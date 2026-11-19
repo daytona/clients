@@ -353,8 +353,8 @@ export class Sandbox {
    * across pause/resume; undefined until known. */
   public get persistent(): boolean | undefined { return this.observed.persistent }
   /** Resolved create-time settings, not live status. Guest desktop restarts may
-   * change live settings; use computerUse.status(). Absent until reported;
-   * batch-wait omits this metadata. */
+   * change live settings; use computerUse.display.info() for the live display size.
+   * Absent until reported; batch-wait omits this metadata. */
   public get desktop(): SandboxHandleJSON['desktop'] { return this.observed.desktop }
   public get spot(): boolean | undefined { return this.observed.spot }
   public get spotEvictedAt(): string | undefined { return this.observed.spotEvictedAt }
