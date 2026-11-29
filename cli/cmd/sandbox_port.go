@@ -65,11 +65,11 @@ func newSandboxPortSubcommand() *cobra.Command {
 	return cmd
 }
 
-// sandboxToolboxClient is sandboxToolboxClientFor with a token granting
-// every toolbox route (the `toolbox` operation): for a command that needs a
-// route outside the narrower operations, such as Docker status.
+// sandboxToolboxClient resolves the sandbox with the API credential, then
+// returns a toolbox client whose sandbox access token grants execOperations:
+// the client of `sandbox exec` and the `sandbox process` commands.
 func sandboxToolboxClient(ctx context.Context, a *app.App, sandboxID string) (*toolboxclient.Client, *toolboxclient.Target, *api.Client, error) {
-	return sandboxToolboxClientFor(ctx, a, sandboxID, []string{toolboxclient.OperationToolbox})
+	return sandboxToolboxClientFor(ctx, a, sandboxID, execOperations)
 }
 
 // sandboxToolboxClientFor resolves the sandbox with the API credential and

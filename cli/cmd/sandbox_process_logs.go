@@ -42,7 +42,7 @@ func newSandboxProcessLogsCommand() *cobra.Command {
 			if limit < 0 {
 				return cerr.Usage("--limit must not be negative")
 			}
-			toolClient, _, _, err := sandboxToolboxClientFor(cmd.Context(), a, args[0], execOperations)
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
 			if err != nil {
 				return err
 			}

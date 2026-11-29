@@ -91,7 +91,7 @@ func newSandboxExecSubcommand() *cobra.Command {
 				cancel = deadlineCancel
 			}
 			defer cancel()
-			toolClient, _, _, err := sandboxToolboxClientFor(execCtx, a, args[0], execOperations)
+			toolClient, _, _, err := sandboxToolboxClient(execCtx, a, args[0])
 			if err != nil {
 				return timeoutForDeadline(execCtx, timeout, err)
 			}
