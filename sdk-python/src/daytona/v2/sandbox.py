@@ -1039,9 +1039,11 @@ class AsyncSandbox:
         it has decided nothing by then, the reserve is a long-poll read of the
         server, so a state the stream never reported still ends the wait.
         ``missing_is_destroyed`` (delete) reads a 404 as ``destroyed``.
-        ``confirm_target`` (restart) takes a target the events hub reports only
-        once a read shows it: the hub may hold a state from before the wait
-        registered, so a failed or impossible read keeps the wait going.
+        ``confirm_target`` (restart) takes a state the events hub reports, a
+        target or a terminal state, only once a read shows it: the hub may hold
+        a state from before the wait registered. A transiently failing read
+        leaves it to the long-poll reads, any other failed read is raised as
+        itself, and a spent budget is the wait's timeout.
         """
         if not states:
             raise create_error("wait requires at least one target state", 400, "BAD_REQUEST", "SDK")
@@ -1198,6 +1200,15 @@ class AsyncSandbox:
                 # read, or for `destroyed` (the GET would 404).
                 remaining = None if deadline is None else deadline - _clock.monotonic()
                 if (
+                    confirm_target
+                    and not refreshed_by_poll
+                    and error.state != "destroyed"
+                    and remaining is not None
+                    and remaining <= 0
+                ):
+                    # Nothing read can confirm the reported state any more.
+                    raise _wait_timed_out() from None
+                if (
                     refreshed_by_poll
                     or error.state == "destroyed"
                     or (remaining is not None and remaining <= 0)
@@ -1209,16 +1220,21 @@ class AsyncSandbox:
                 try:
                     await self._refresh_data_within(timeout=remaining, deadline=deadline)
                 except NotFoundError:
+                    if confirm_target and not missing_is_destroyed:
+                        raise
                     if not missing_is_destroyed:
                         raise error from None
                     # A sandbox the API no longer finds is gone.
                     self._update(state="destroyed", raw_state="deleted")
                 except DaytonaError as read_error:
                     # The terminal outcome takes precedence over a failed read,
-                    # unless the wait confirms what the hub reports: then the
-                    # long-poll reads decide, after this failure's back-off.
-                    if not (confirm_target and retry.note(read_error)):
+                    # unless the wait confirms what the hub reports: then a
+                    # transient failure leaves it to the long-poll reads (after
+                    # its back-off), and any other is raised as itself.
+                    if not confirm_target:
                         raise error from None
+                    if not retry.note(read_error):
+                        raise
                     read_failed = True
                 if self.state in target_states and not read_failed:
                     return
@@ -1563,15 +1579,18 @@ class AsyncSandbox:
         value above about 24.8 days, = no deadline); running out raises
         :class:`RequestTimeoutError`, and a terminal state raises
         :class:`SandboxTerminalStateError`, as does a return to ``stopped``
-        or ``paused`` once the start has begun.
+        or ``paused`` once a read has shown the start begun.
 
         The wait counts ``started`` only after it has seen the sandbox leave
         it (``stopping`` or later), and a state the events hub reports counts
         only once a read shows it, so the state before the restart never ends
         it. A restart that both stops and starts again between two of the
-        wait's observations is not seen and runs the wait out. When the
-        start that follows the stop is refused, the sandbox stays ``stopped``
-        with the reason in :attr:`error`, and the wait runs out.
+        wait's observations is not seen and runs the wait out, and a read
+        that shows a start state before the stop (reads are not always in
+        order) can let the ``started`` before the restart end it. When the
+        start that follows the stop is refused, or fails before a read shows
+        it, the sandbox stays ``stopped`` with the reason in :attr:`error`,
+        and the wait runs out.
 
         Whether the sandbox can restart is the API's decision; a refusal
         surfaces as its typed error. A sandbox class that cannot restart

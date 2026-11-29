@@ -10,7 +10,8 @@
 
 import { WaitHub } from '../src/v2/events'
 import { createHttpClient } from '../src/v2/http'
-import { BadRequestError, ConflictError, NotSupportedForClassError, OrgSuspendedError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
+import { JOINED_START_TERMINAL_STATES } from '../src/v2/sandboxWait'
 import { createSandbox } from './helpers/sandbox'
 import { startFakeApi } from './networkPolicyTestServer'
 
@@ -141,7 +142,24 @@ async function drain(): Promise<void> {
  * updated. Each read answers the next of `answers` (`'503'` fails it; the last
  * one repeats). Resolves with what the reads answered.
  */
-async function restartWithAHeldRunning(answers: readonly string[]): Promise<{ state: string | undefined, seen: string[] }> {
+type Run = (sandbox: ReturnType<typeof createSandbox>) => Promise<void>
+
+const restartRun: Run = async (sandbox) => { await sandbox.restart({ timeoutSeconds: 20 }) }
+
+/** The last restart phase's wait, run directly on the engine with confirmation. */
+const lastPhaseRun: Run = async (sandbox) => {
+  // SAFETY: a test reaches the handle's private engine entry point.
+  const engine = sandbox as unknown as { waitForState: (states: readonly string[], options: Record<string, unknown>) => Promise<void> }
+  await engine.waitForState(['started'], { timeoutSeconds: 20, terminalStates: JOINED_START_TERMINAL_STATES, confirmTarget: true })
+}
+
+const FAILED_READS: Record<string, () => Error> = {
+  '503': () => new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' }),
+  '403': () => new ForbiddenError('refused', { statusCode: 403, code: 'FORBIDDEN', source: 'DAYTONA_API' }),
+  '404': () => new NotFoundError('refused', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' }),
+}
+
+async function restartWithAHeldRunning(answers: readonly string[], held = 'running', run: Run = restartRun): Promise<{ state: string | undefined, seen: string[] }> {
   const id = 'abc-regiona'
   const queue = [...answers]
   const seen: string[] = []
@@ -153,7 +171,8 @@ async function restartWithAHeldRunning(answers: readonly string[]): Promise<{ st
   jest.spyOn(api, 'get').mockImplementation(async () => {
     const status = queue.length > 1 ? queue.shift()! : queue[0]!
     seen.push(status)
-    if (status === '503') throw new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' })
+    const failure = FAILED_READS[status]
+    if (failure !== undefined) throw failure()
     return { data: { ...detail(status), id } }
   })
   const socket = new FakeSocket()
@@ -163,10 +182,10 @@ async function restartWithAHeldRunning(answers: readonly string[]): Promise<{ st
     .catch(() => undefined)
   try {
     await drain()
-    socket.inject({ type: 'snapshot', id, status: 'running', version: 1, error: null })
+    socket.inject({ type: 'snapshot', id, status: held, version: 1, error: null })
     await drain()
     const sandbox = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
-    await sandbox.restart({ timeoutSeconds: 20 })
+    await run(sandbox)
     return { state: sandbox.state, seen }
   } finally {
     await hub.detach()
@@ -191,4 +210,31 @@ it('does not end on a held started a read contradicts', async () => {
 
   expect(state).toBe('started')
   expect(seen.slice(-2)).toEqual(['booting', 'running'])
+})
+
+// The hub holds `stopped` (as it can hold the stop of the restart itself when
+// a read decided the phase before), so the last phase's wait rejects at once
+// on it, and the read that confirms it decides.
+it.each([
+  { refused: '403', errorClass: ForbiddenError },
+  { refused: '404', errorClass: NotFoundError },
+])('throws a $refused read of a held stopped as itself', async ({ refused, errorClass }) => {
+  const error = await restartWithAHeldRunning([refused], 'stopped', lastPhaseRun).catch((failure: unknown) => failure)
+
+  expect(error).toBeInstanceOf(errorClass)
+  expect(error).not.toBeInstanceOf(SandboxTerminalStateError)
+})
+
+it('reads past a held stopped whose read fails transiently', async () => {
+  const { state, seen } = await restartWithAHeldRunning(['503', 'booting', 'running'], 'stopped', lastPhaseRun)
+
+  expect(state).toBe('started')
+  expect(seen).toEqual(['503', 'booting', 'running'])
+})
+
+it('throws a held stopped a read confirms', async () => {
+  const error = await restartWithAHeldRunning(['booting', 'stopped'], 'stopped', lastPhaseRun).catch((failure: unknown) => failure)
+
+  expect(error).toBeInstanceOf(SandboxTerminalStateError)
+  expect((error as SandboxTerminalStateError).state).toBe('stopped')
 })

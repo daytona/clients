@@ -844,15 +844,17 @@ export class Sandbox {
    * The sandbox stops, keeping its disk, then starts again; running processes
    * and memory are not kept. Linux and Windows sandboxes only. A terminal
    * state throws `SandboxTerminalStateError`, as does a return to `stopped`
-   * or `paused` once the start has begun.
+   * or `paused` once a read has shown the start begun.
    *
    * The wait counts `started` only after it has seen the sandbox leave it
    * (`stopping` or later), and a state the events hub reports counts only
    * once a read shows it, so the state before the restart never ends it. A
    * restart that both stops and starts again between two of the wait's
-   * observations is not seen and runs the wait out. When the start that
-   * follows the stop is refused, the sandbox stays `stopped` with the reason
-   * in `error`, and the wait runs out.
+   * observations is not seen and runs the wait out, and a read that shows a
+   * start state before the stop (reads are not always in order) can let the
+   * `started` before the restart end it. When the start that follows the
+   * stop is refused, or fails before a read shows it, the sandbox stays
+   * `stopped` with the reason in `error`, and the wait runs out.
    *
    * Whether the sandbox can restart is the API's decision; a refusal surfaces
    * as its typed error. A sandbox class that cannot restart (macOS) throws

@@ -58,10 +58,12 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // (stopping or later), and a state the events stream reports counts only once
 // a read shows it, so the state before the restart never ends it. A
 // restart that both stops and starts again between two of the wait's
-// observations is not seen and runs the wait out. Once the start has begun, a
+// observations is not seen and runs the wait out, and a read that shows a
+// start state before the stop (reads are not always in order) can let the
+// started before the restart end it. Once a read has shown the start begun, a
 // return to stopped or paused is a *SandboxTerminalStateError. When the start
-// that follows the stop is refused, the sandbox stays stopped with the reason
-// in Info().Error, and the wait runs out.
+// that follows the stop is refused, or fails before a read shows it, the
+// sandbox stays stopped with the reason in Info().Error, and the wait runs out.
 //
 // Whether the sandbox can restart is the API's decision; a refusal returns its
 // typed error. A sandbox class that cannot restart (macOS) returns

@@ -30,7 +30,7 @@ func (w *sandboxWait) withEvents(
 			return false, nil
 		}
 		if event != nil {
-			return w.confirmEvent(ctx, *event)
+			return w.confirmEvent(ctx, *event, retry)
 		}
 		if waitRemaining(share) == 0 {
 			return false, waitTimeout(nil)
@@ -40,7 +40,7 @@ func (w *sandboxWait) withEvents(
 		}
 		result := w.raceRead(ctx, watch.events, share)
 		if result.event != nil {
-			return w.confirmEvent(ctx, *result.event)
+			return w.confirmEvent(ctx, *result.event, retry)
 		}
 		if result.closed {
 			return false, nil
@@ -136,9 +136,11 @@ func (w *sandboxWait) raceRead(
 // failure. A target event is followed by a metadata refresh that also decides:
 // a target returns, a terminal state no lag can show fails, and any other
 // state polls on under the same deadline; a failed refresh keeps the observed
-// success.
+// success, except under confirmTarget (see unread).
 // A terminal disappearance is final and must not be replaced by an API read.
-func (w *sandboxWait) confirmEvent(ctx context.Context, event stateObservation) (bool, error) {
+func (w *sandboxWait) confirmEvent(
+	ctx context.Context, event stateObservation, retry *waitReadRetry,
+) (bool, error) {
 	if event.NotFound {
 		return true, w.missing()
 	}
@@ -163,7 +165,7 @@ func (w *sandboxWait) confirmEvent(ctx context.Context, event stateObservation) 
 		return true, err
 	}
 	if err != nil {
-		return w.unread(reported, success)
+		return w.unread(reported, success, err, retry)
 	}
 	if w.target(fresh.State) {
 		return true, nil
@@ -180,11 +182,19 @@ func (w *sandboxWait) confirmEvent(ctx context.Context, event stateObservation) 
 	return false, nil
 }
 
-// unread decides a reported state whose confirming read failed.
-func (w *sandboxWait) unread(reported stateObservation, success bool) (bool, error) {
+// unread decides a reported state whose confirming read failed. Under
+// confirmTarget the reported state is unconfirmed (the source may hold it
+// from before this wait): a transient failure is the poll reads' to decide,
+// after its back-off and kept as a timeout's cause; any other is returned as
+// itself, never as the reported state.
+func (w *sandboxWait) unread(
+	reported stateObservation, success bool, err error, retry *waitReadRetry,
+) (bool, error) {
 	if w.confirmTarget {
-		// The reported state is unconfirmed (the source may hold it from
-		// before this wait): the poll reads decide.
+		if !readRetryable(err) {
+			return true, err
+		}
+		retry.missed(err)
 		w.lastRead = time.Now()
 		return false, nil
 	}

@@ -64,9 +64,11 @@ export interface SandboxStateWaitOptions {
   /** Accept `creating` among several targets (restart's phases); public waits refuse it. */
   readonly creatingTarget?: boolean
   /**
-   * Take a state the events hub reports only once a read shows it (restart's
-   * phases): the hub may hold a state from before the wait registered, so a
-   * failed or impossible read keeps the wait going.
+   * Take a state the events hub reports, a target or a terminal state, only
+   * once a read shows it (restart's phases): the hub may hold a state from
+   * before the wait registered. A transiently failing read leaves it to the
+   * long-poll reads, any other failed read is thrown as itself, and a spent
+   * budget is the wait's timeout.
    */
   readonly confirmTarget?: boolean
 }
@@ -280,16 +282,20 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       // read decides. No read is possible once the budget is spent, when the
       // state already came from a full read, or for `destroyed`.
       const budget = remaining()
+      // Nothing read can confirm the reported state any more.
+      if (options.confirmTarget === true && !refreshedByPoll && error.state !== 'destroyed' && budget !== undefined && budget <= 0) throw timeoutError()
       if (refreshedByPoll || error.state === 'destroyed' || (budget !== undefined && budget <= 0)) throw refreshedByPoll ? withReason(error, seen) : error
       let outcome: SandboxReadOutcome
       try {
         outcome = await read(budget === undefined ? undefined : Math.min(Math.ceil(budget), MAX_TIMER_DELAY_MS))
       } catch (refreshError) {
         // The terminal outcome takes precedence over a failed metadata read,
-        // unless the wait confirms what the hub reports: then the long-poll
-        // reads decide, after this failure's back-off.
+        // unless the wait confirms what the hub reports: then a transient
+        // failure leaves it to the long-poll reads (after its back-off), and
+        // any other is thrown as itself.
         if (!(refreshError instanceof DaytonaError)) throw refreshError
-        if (options.confirmTarget !== true || !retry.note(refreshError)) throw error
+        if (options.confirmTarget !== true) throw error
+        if (!retry.note(refreshError)) throw refreshError
         await pollForState()
         return
       }
