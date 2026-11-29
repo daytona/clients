@@ -82,7 +82,8 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
 - `Pause` / `Resume` preserve disk, memory and processes.
 - `Restart` stops a running persistent Linux or Windows sandbox, keeping its
   disk, starts it again and waits until it is started; the wait counts
-  started only after it has seen the sandbox leave it. macOS returns
+  started only after it has seen the sandbox leave it, and a state the events
+  stream reports counts only once a read shows it. macOS returns
   `ErrNotSupportedForClass`; a sandbox that is not persistent or not running
   returns `ErrConflict`.
 - Linux stop, start, pause, resume and fork require persistence; the

@@ -359,7 +359,7 @@ make asynchronous callback work cancellation-aware when needed.
 ### Surface overview
 
 - **`daytona.v2` client** — sandbox lifecycle (`create`, `get`, `list`, `iter`,
-  `start`, `stop`, `pause`, `resume`, `delete`) plus platform
+  `start`, `stop`, `pause`, `resume`, `restart`, `delete`) plus platform
   services: `images`, `snapshots`, `volumes`, `secrets`, `reservations`,
   `macModels`.
 - **Bucket volumes** — to mount an S3 bucket you own, create a bucket volume
@@ -1273,11 +1273,6 @@ Pass `persistent: true` to `daytona.v2.create()` or `createFromBuild()` to
 preserve a Linux sandbox. `stop()` / `start()` keep its disk but boot fresh
 processes; `pause()` / `resume()` also preserve memory and running processes.
 These verbs and Linux `fork()` require persistence.
-`restart({ timeoutSeconds })` stops a running persistent Linux or Windows
-sandbox, keeping its disk, starts it again and waits until it is `started`;
-the wait counts `started` only after it has seen the sandbox leave it. A macOS
-sandbox throws `NotSupportedForClassError`, and one that is not persistent or
-not running `ConflictError`.
 Sandboxes with attached volumes cannot pause or fork.
 When neither a per-create policy nor a project lifecycle default overrides it,
 a persistent Linux sandbox has
@@ -1298,6 +1293,16 @@ await saved.resume()
 
 `createFromSnapshot()` inherits persistence from the snapshot; it does not
 accept a `persistent` option.
+
+### Restarting a sandbox
+
+`restart({ timeoutSeconds })` stops a running persistent Linux or Windows
+sandbox, keeping its disk, starts it again and waits until it is `started`;
+running processes and memory are not kept. The wait counts `started` only
+after it has seen the sandbox leave it, and a state the events stream reports
+counts only once a read shows it. A macOS sandbox throws
+`NotSupportedForClassError`, and a sandbox that is not persistent or not
+running throws `ConflictError`.
 
 ### Waiting for lifecycle states
 
@@ -1330,7 +1335,7 @@ probes of a sandbox wait keep waiting through any failure other than 401,
 as its cause. A failed probe is retried on the probes' own schedule (after
 about 10 s of socket silence), not on the read backoff.
 
-`start()`, `stop()`, `pause()`, `resume()` and `delete()` accept
+`start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` accept
 `{ timeoutSeconds }` with the same default and unbounded form. They wait for
 completion: `stop()` returns at `stopped`, and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
