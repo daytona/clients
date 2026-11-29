@@ -4,7 +4,6 @@
 package cmd
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -286,6 +285,7 @@ func TestToolboxRequest_mintsOnceMoreAndRetries_whenTheToolboxRefusesTheToken(t 
 				// the API credential, which minted it.
 				require.Contains(t, stderr, "refused the sandbox access token")
 				require.NotContains(t, stderr, "project credential")
+				require.NotContains(t, stderr, "write:sandboxes")
 			}
 			require.Equal(t, []string{"sandbox-access-token-1", "sandbox-access-token-2"}, seen)
 			require.Equal(t, 2, ledger.minted)
@@ -319,11 +319,11 @@ func TestProcessAttach_sendsTheSandboxAccessTokenOnTheAttachSocket(t *testing.T)
 	}))
 	defer srv.Close()
 	serverURL = srv.URL
-	t.Setenv("DAYTONA_CONFIG_DIR", cfgDir(t))
-	root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
-	root.SetArgs([]string{"--api-url", srv.URL, "--api-key", "k", "sandbox", "process", "attach", "sbx", "p1"})
 	// When attaching.
-	_ = root.ExecuteContext(t.Context())
-	// Then the socket carries the sandbox access token, not the API key.
+	_, stderr, code := run(t, cfgDir(t), nil, "--api-url", srv.URL, "--api-key", "k", "-o", "json", "sandbox", "process", "attach", "sbx", "p1")
+	// Then the socket carried the sandbox access token, not the API key, and
+	// the toolbox's not-found answer to it is what ended the command.
+	require.Equal(t, cerr.ExitNotFound, code, stderr)
+	require.Contains(t, stderr, "PROCESS_NOT_FOUND")
 	require.Equal(t, testSandboxAccessToken, attachToken)
 }

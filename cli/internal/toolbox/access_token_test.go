@@ -166,6 +166,28 @@ func TestSandboxCredential_countsTheRequestedLifetime_whenTheLocalClockRunsAhead
 	require.Equal(t, "tok-2", third)
 }
 
+func TestSandboxCredential_holdsATokenNoLongerThanTheRequestedLifetime_whenTheLocalClockRunsBehind(t *testing.T) {
+	// Given a local clock ten minutes behind the API's, so expires_at looks
+	// fifteen minutes away.
+	server := newMintServer(t, 5*time.Minute)
+	credential := NewSandboxCredential(api.New(server.URL, "api-key", "test"), "sbx", nil)
+	now := time.Now().Add(-10 * time.Minute)
+	credential.now = func() time.Time { return now }
+	first, err := credential.Bearer(t.Context())
+	require.NoError(t, err)
+	// When asking again just before the requested lifetime's refresh time.
+	now = now.Add(3*time.Minute + 59*time.Second)
+	second, err := credential.Bearer(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, first, second)
+	// Then the token is replaced a minute before the requested lifetime
+	// ends, not a minute before the expires_at the skewed clock reads.
+	now = now.Add(2 * time.Second)
+	third, err := credential.Bearer(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []string{"tok-1", "tok-2"}, []string{first, third})
+}
+
 func TestSandboxCredential_refusesAMintResponseWithoutExpiresAt(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -218,8 +240,10 @@ func TestSandboxCredential_remintsWithAnExchangedAPICredential_eachTimeItIsRejec
 	}))
 	defer server.Close()
 	apiClient := api.New(server.URL, current, "test")
-	apiClient.OnUnauthorized = func(context.Context) (string, error) {
+	var rejected []string
+	apiClient.OnUnauthorized = func(_ context.Context, refused string) (string, error) {
 		exchanges++
+		rejected = append(rejected, refused)
 		return current, nil
 	}
 	credential := NewSandboxCredential(apiClient, "sbx", nil)
@@ -232,6 +256,8 @@ func TestSandboxCredential_remintsWithAnExchangedAPICredential_eachTimeItIsRejec
 		require.NoError(t, err, "round %d", round)
 	}
 	require.Equal(t, 2, exchanges)
+	// Each exchange was told the credential refused that time, not the first.
+	require.Equal(t, []string{"api-key-1", "api-key-2"}, rejected)
 }
 
 func TestClientWithSandboxCredential_neverSendsTheAPICredentialToTheToolbox(t *testing.T) {

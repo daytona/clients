@@ -157,7 +157,7 @@ func TestHintFor_statusHints(t *testing.T) {
 		env    daemonErrorEnvelope
 		want   string
 	}{
-		{http.StatusUnauthorized, daemonErrorEnvelope{}, "refused the sandbox access token or pre-signed URL"},
+		{http.StatusUnauthorized, daemonErrorEnvelope{}, "refused the sandbox access token or pre-signed URL — retry; check that the sandbox is running"},
 		{http.StatusForbidden, daemonErrorEnvelope{}, "not allowed"},
 		{http.StatusNotFound, daemonErrorEnvelope{}, "check the sandbox"},
 		{http.StatusConflict, daemonErrorEnvelope{}, "not in a state"},

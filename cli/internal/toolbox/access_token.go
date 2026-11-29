@@ -148,15 +148,18 @@ func (s *SandboxCredential) mintLocked(ctx context.Context) (string, error) {
 	if minted.ExpiresAt.IsZero() {
 		return "", cerr.New(cerr.ExitFailure, "sandbox access token response has no expires_at")
 	}
-	// The API never answers with a token that has expired, so an expires_at
-	// already in the past means the local clock runs ahead: the lifetime is
-	// then the one requested, counted from now (should the API have granted
-	// less, the toolbox's 401 replaces the token). Otherwise expires_at
-	// decides.
+	// expires_at is read against the local clock, which may run ahead or
+	// behind the API's. The API grants exactly the lifetime requested (it
+	// refuses one over its cap rather than shortening it), so the token is
+	// held for at most that lifetime counted from now: a clock running behind
+	// cannot keep it past its real expiry, and one running ahead (expires_at
+	// already past) does not mint again on every request.
 	now := s.now()
 	expiresAt := minted.ExpiresAt
-	if !expiresAt.After(now) && s.request.TTL > 0 {
-		expiresAt = now.Add(s.request.TTL)
+	if s.request.TTL > 0 {
+		if local := now.Add(s.request.TTL); !expiresAt.After(now) || expiresAt.After(local) {
+			expiresAt = local
+		}
 	}
 	margin := accessTokenRefreshMargin
 	if lifetime := expiresAt.Sub(now); lifetime < 2*margin {

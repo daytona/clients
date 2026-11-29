@@ -269,7 +269,7 @@ func IsDaemonCode(err error, code string) bool {
 func hintFor(status int, env daemonErrorEnvelope) string {
 	switch status {
 	case http.StatusUnauthorized:
-		return "the toolbox refused the sandbox access token or pre-signed URL — retry; check that the sandbox is running and that your credential may mint sandbox access tokens (write:sandboxes)"
+		return "the toolbox refused the sandbox access token or pre-signed URL — retry; check that the sandbox is running"
 	case http.StatusForbidden:
 		if env.Code == api.CodeFileAccessDenied {
 			// File routes run as the sandbox user; the credential was accepted.

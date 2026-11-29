@@ -200,8 +200,11 @@ func (a *App) WorkloadClient(ctx context.Context, pick func(ctx context.Context)
 		}
 		if ok {
 			c := a.newClient(base, tok)
-			c.OnUnauthorized = func(ctx context.Context) (string, error) {
-				fresh, _, err := a.PlatformTokenFn(ctx, project, tok)
+			// The refused token is the client's current one, which a
+			// long command (a copy that re-arms it) may have replaced
+			// since: drop that one, not the first.
+			c.OnUnauthorized = func(ctx context.Context, rejected string) (string, error) {
+				fresh, _, err := a.PlatformTokenFn(ctx, project, rejected)
 				return fresh, err
 			}
 			return c, project, nil
@@ -259,8 +262,8 @@ func (a *App) workloadKeyClient(ctx context.Context, base, project string) (*api
 		if cached := a.CachedWorkloadKeyFn(project); cached != "" {
 			c := a.newClient(base, cached)
 			c.RetryForbidden = true
-			c.OnUnauthorized = func(ctx context.Context) (string, error) {
-				return a.WorkloadCredentialFn(ctx, project, cached)
+			c.OnUnauthorized = func(ctx context.Context, rejected string) (string, error) {
+				return a.WorkloadCredentialFn(ctx, project, rejected)
 			}
 			return c, project, nil
 		}

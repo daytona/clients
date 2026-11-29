@@ -441,13 +441,18 @@ func TestToolboxUsesSandboxAccessTokenUnderLogin(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("%d %s", code, errb)
 	}
-	var apiCalls, toolboxCalls int
+	var sandboxReads, mints, toolboxCalls int
 	for _, r := range f.requests {
 		switch {
-		case r.Path == "/sandboxes/sbx" || r.Path == "/sandboxes/sbx/access-token":
-			apiCalls++
+		case r.Path == "/sandboxes/sbx":
+			sandboxReads++
 			if r.Auth != "Bearer dtn_minted" {
 				t.Fatalf("%s %s sent %q, want the minted key", r.Method, r.Path, r.Auth)
+			}
+		case r.Path == "/sandboxes/sbx/access-token":
+			mints++
+			if r.Auth != "Bearer dtn_minted" {
+				t.Fatalf("the mint sent %q, want the minted key", r.Auth)
 			}
 		case strings.HasPrefix(r.Path, "/test-tools/"):
 			toolboxCalls++
@@ -456,8 +461,8 @@ func TestToolboxUsesSandboxAccessTokenUnderLogin(t *testing.T) {
 			}
 		}
 	}
-	if apiCalls != 2 || toolboxCalls != 1 {
-		t.Fatalf("expected the sandbox read, one mint and one toolbox call, saw api=%d toolbox=%d", apiCalls, toolboxCalls)
+	if sandboxReads != 1 || mints != 1 || toolboxCalls != 1 {
+		t.Fatalf("expected one sandbox read, one mint and one toolbox call, saw read=%d mint=%d toolbox=%d", sandboxReads, mints, toolboxCalls)
 	}
 }
 
