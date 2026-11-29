@@ -847,7 +847,8 @@ export class Sandbox {
    * or `paused` once the start has begun.
    *
    * The wait counts `started` only after it has seen the sandbox leave it
-   * (`stopping` or later), so the state before the restart never ends it. A
+   * (`stopping` or later), and a state the events hub reports counts only
+   * once a read shows it, so the state before the restart never ends it. A
    * restart that both stops and starts again between two of the wait's
    * observations is not seen and runs the wait out. When the start that
    * follows the stop is refused, the sandbox stays `stopped` with the reason
@@ -875,13 +876,15 @@ export class Sandbox {
     }
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/restart`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
-    await this.waitForState(RESTART_LEFT_STARTED_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true })
+    // The events hub may hold a state from before the restart (its `started`
+    // above all), so a target it reports counts once a read shows it.
+    await this.waitForState(RESTART_LEFT_STARTED_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmTarget: true })
     if (this.state === 'stopping' || this.state === 'stopped') {
-      await this.waitForState(RESTART_START_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true })
+      await this.waitForState(RESTART_START_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmTarget: true })
     }
     if (this.state !== 'started') {
       // The start has begun: a return to stopped or paused is its failure.
-      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: JOINED_START_TERMINAL_STATES })
+      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: JOINED_START_TERMINAL_STATES, confirmTarget: true })
     }
   }
 

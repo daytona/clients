@@ -4,6 +4,7 @@
 package daytona
 
 import (
+	"context"
 	"net/http"
 	"sync"
 	"testing"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go.daytona.com/sdk/v2/internal/events"
 )
 
 // restartServer answers POST /restart and then each read with the next of
@@ -120,4 +123,90 @@ func TestRestart_whenInvalid_rejectsBeforeRequests(t *testing.T) {
 	require.ErrorIs(t, client.Restart(t.Context(), "..", nil), ErrBadRequest)
 	require.ErrorIs(t, client.Restart(t.Context(), "sbx", &LifecycleWaitOptions{Timeout: -2 * time.Hour}), ErrBadRequest)
 	require.Empty(t, fake.requests())
+}
+
+// heldStateSource is an events source that, like the hub replaying the state
+// it holds, sends each watch the next of its frame lists.
+type heldStateSource struct {
+	mu      sync.Mutex
+	watches [][]stateObservation
+}
+
+func (s *heldStateSource) watch(context.Context, string, string) (<-chan stateObservation, func(), events.WatchLiveness) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var frames []stateObservation
+	if len(s.watches) > 0 {
+		frames, s.watches = s.watches[0], s.watches[1:]
+	}
+	channel := make(chan stateObservation, len(frames))
+	for _, frame := range frames {
+		channel <- frame
+	}
+	return channel, func() {}, events.WatchLiveness{
+		RegisteredAt: time.Now(), Jitter: func(d time.Duration) time.Duration { return d },
+		Frame: func() events.FrameStamp { return events.FrameStamp{} },
+	}
+}
+
+// restartReads answers each GET with the next status ("503" fails it; the
+// last one repeats) and records what it answered.
+func restartReads(t *testing.T, seen *[]string, statuses ...string) http.HandlerFunc {
+	t.Helper()
+	var mu sync.Mutex
+	return func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		status := statuses[min(len(*seen), len(statuses)-1)]
+		*seen = append(*seen, status)
+		mu.Unlock()
+		if status == "503" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, err := w.Write([]byte(`{"code":"SERVICE_UNAVAILABLE","message":"busy","source":"DAYTONA_API"}`))
+			assert.NoError(t, err)
+			return
+		}
+		detail := sandboxFixture("sbx")
+		detail["status"] = status
+		writeJSON(t, w, detail)
+	}
+}
+
+func TestRestart_whenTheSourceHoldsStartedAndItsReadFails_waitsForARead(t *testing.T) {
+	// Given: phase 1 sees stopped; the next phases get the started the source
+	// held from before the restart, and the read that would confirm it fails.
+	var seen []string
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
+		"GET /sandboxes/sbx":          restartReads(t, &seen, "stopped", "503", "stopped", "booting", "running"),
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	held := stateObservation{State: SandboxStateStarted, RawState: "running"}
+	sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{
+		{{State: SandboxStateStopped, RawState: "stopped"}}, {held}, {held},
+	}}
+	// When
+	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
+	// Then: it returned only once a read showed the sandbox running again.
+	require.NoError(t, err)
+	require.Equal(t, SandboxStateStarted, sandbox.State())
+	require.Equal(t, []string{"stopped", "503", "stopped", "booting", "running"}, seen)
+}
+
+func TestRestart_whenTheSourceHoldsStartedAndAReadContradictsIt_waits(t *testing.T) {
+	var seen []string
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
+		"GET /sandboxes/sbx":          restartReads(t, &seen, "stopped", "stopped", "booting", "running"),
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	held := stateObservation{State: SandboxStateStarted, RawState: "running"}
+	sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{
+		{{State: SandboxStateStopped, RawState: "stopped"}}, {held}, {held},
+	}}
+	require.NoError(t, sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second}))
+	require.Equal(t, SandboxStateStarted, sandbox.State())
+	require.Equal(t, []string{"booting", "running"}, seen[len(seen)-2:])
 }

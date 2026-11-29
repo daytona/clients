@@ -140,12 +140,7 @@ func (w *sandboxWait) raceRead(
 // A terminal disappearance is final and must not be replaced by an API read.
 func (w *sandboxWait) confirmEvent(ctx context.Context, event stateObservation) (bool, error) {
 	if event.NotFound {
-		if w.missingIsDestroyed {
-			w.sandbox.observeWait(stateObservation{State: SandboxStateDestroyed, RawState: "deleted"})
-			return true, nil
-		}
-		return true, newSDKError(CodeNotFound, 404,
-			"sandbox "+w.sandbox.id+" is no longer present; its final state was not retained")
+		return true, w.missing()
 	}
 	reported := event
 	if reported.Reason == "" {
@@ -153,7 +148,14 @@ func (w *sandboxWait) confirmEvent(ctx context.Context, event stateObservation) 
 	}
 	w.sandbox.observeWait(reported)
 	success := w.target(event.State)
-	if event.State == SandboxStateDestroyed || waitRemaining(w.deadline) == 0 {
+	if event.State == SandboxStateDestroyed {
+		return w.readOutcome(reported)
+	}
+	if waitRemaining(w.deadline) == 0 {
+		if w.confirmTarget {
+			// Nothing read can confirm the reported state any more.
+			return true, waitTimeout(nil)
+		}
 		return w.readOutcome(reported)
 	}
 	fresh, err := w.read(ctx, waitReadOptions{deadline: w.deadline})
@@ -161,11 +163,7 @@ func (w *sandboxWait) confirmEvent(ctx context.Context, event stateObservation) 
 		return true, err
 	}
 	if err != nil {
-		if success {
-			// All read failures are SDK errors at this boundary. Success survives.
-			return true, nil
-		}
-		return true, w.terminalError(reported)
+		return w.unread(reported, success)
 	}
 	if w.target(fresh.State) {
 		return true, nil
@@ -180,6 +178,32 @@ func (w *sandboxWait) confirmEvent(ctx context.Context, event stateObservation) 
 	}
 	w.lastRead = time.Now()
 	return false, nil
+}
+
+// unread decides a reported state whose confirming read failed.
+func (w *sandboxWait) unread(reported stateObservation, success bool) (bool, error) {
+	if w.confirmTarget {
+		// The reported state is unconfirmed (the source may hold it from
+		// before this wait): the poll reads decide.
+		w.lastRead = time.Now()
+		return false, nil
+	}
+	if success {
+		// All read failures are SDK errors at this boundary. Success survives.
+		return true, nil
+	}
+	return true, w.terminalError(reported)
+}
+
+// missing decides an event reporting the sandbox gone: done for a delete,
+// otherwise ErrNotFound.
+func (w *sandboxWait) missing() error {
+	if w.missingIsDestroyed {
+		w.sandbox.observeWait(stateObservation{State: SandboxStateDestroyed, RawState: "deleted"})
+		return nil
+	}
+	return newSDKError(CodeNotFound, 404,
+		"sandbox "+w.sandbox.id+" is no longer present; its final state was not retained")
 }
 
 // irreversibleState reports the terminal states a lagging read cannot show by

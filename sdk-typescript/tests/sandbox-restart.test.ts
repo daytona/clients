@@ -9,21 +9,10 @@
 // tests/test_sandbox_restart.py, the Go one sandbox_restart_test.go.
 
 import { WaitHub } from '../src/v2/events'
-import type { WaitOutcome } from '../src/v2/events'
 import { createHttpClient } from '../src/v2/http'
-import { BadRequestError, ConflictError, NotSupportedForClassError, OrgSuspendedError, RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/errors/DaytonaError'
-import type { SandboxState } from '../src/v2/types'
+import { BadRequestError, ConflictError, NotSupportedForClassError, OrgSuspendedError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
 import { createSandbox } from './helpers/sandbox'
 import { startFakeApi } from './networkPolicyTestServer'
-
-const PUBLIC: Record<string, SandboxState> = {
-  assigned: 'creating',
-  booting: 'starting',
-  running: 'started',
-  stopping: 'stopping',
-  stopped: 'stopped',
-  failed: 'error',
-}
 
 const eventsSetting = process.env.DAYTONA_SANDBOX_EVENTS
 beforeEach(() => { delete process.env.DAYTONA_SANDBOX_EVENTS })
@@ -98,11 +87,12 @@ it('runs its budget out when the sandbox never leaves started', async () => {
 })
 
 it('rejects invalid options before any request', async () => {
-  const { sandbox, post } = polling(['running'])
+  const { sandbox, post, get } = polling(['running'])
 
   await expect(sandbox.restart({ timeoutSeconds: -1 })).rejects.toBeInstanceOf(BadRequestError)
   await expect(sandbox.restart({ timeout: 5 } as never)).rejects.toThrow('`timeout` was renamed to `timeoutSeconds` (seconds)')
   expect(post).not.toHaveBeenCalled()
+  expect(get).not.toHaveBeenCalled()
 })
 
 it.each([
@@ -122,34 +112,83 @@ it.each([
   }
 })
 
-it('does not end on the started state the events hub holds', async () => {
-  // A hub that holds the sandbox's last reported state (`running`, from
-  // before the restart) and then delivers the restart's frames in order, as
-  // the real hub does for each wait registered on it.
+/** A socket the real events hub drives: open at once, frames injected by the test. */
+class FakeSocket {
+  readyState = 1
+  onopen: ((event: Event) => void) | null = null
+  onmessage: ((event: MessageEvent) => void) | null = null
+  onerror: ((event: Event) => void) | null = null
+  onclose: ((event: CloseEvent) => void) | null = null
+  send(): void {}
+  close(code = 1000): void {
+    if (this.readyState === 3) return
+    this.readyState = 3
+    this.onclose?.({ code, reason: '', wasClean: code === 1000 } as CloseEvent)
+  }
+  inject(frame: Record<string, unknown>): void {
+    this.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent)
+  }
+}
+
+async function drain(): Promise<void> {
+  for (let i = 0; i < 15; i++) await new Promise<void>((resolve) => setImmediate(resolve))
+}
+
+/**
+ * Restart through a real events hub that holds the `running` from before the
+ * restart: another wait keeps the subscription and the socket then stays
+ * quiet, so the hub's early probes (reads) decide and its held state is never
+ * updated. Each read answers the next of `answers` (`'503'` fails it; the last
+ * one repeats). Resolves with what the reads answered.
+ */
+async function restartWithAHeldRunning(answers: readonly string[]): Promise<{ state: string | undefined, seen: string[] }> {
+  const id = 'abc-regiona'
+  const queue = [...answers]
+  const seen: string[] = []
   const api = createHttpClient('http://api.invalid')
-  jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'stopping' }, headers: {} })
-  let held = 'running'
-  // A read shows what the hub last reported.
-  const get = jest.spyOn(api, 'get').mockImplementation(async () => ({ data: detail(held) }))
-  const hub = new WaitHub('http://api.invalid', 'key', { enabled: true }, async () => { throw new Error('unexpected socket') }, api)
-  const frames = ['stopping', 'stopped', 'booting', 'running']
-  jest.spyOn(hub, 'wait').mockImplementation(async (id, predicate, options) => {
-    for (;;) {
-      const frame: WaitOutcome = { state: PUBLIC[held]!, rawState: held }
-      if (predicate.states.has(frame.state)) return frame
-      if (predicate.terminalStates.has(frame.state)) throw new SandboxTerminalStateError(id, frame.state, { rawState: held })
-      options?.onObserved?.(frame)
-      const next = frames.shift()
-      if (next === undefined) throw new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
-      held = next
-    }
+  jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
+    if (url.endsWith('/ticket')) return { data: { ticket: 't0k3n', expires_in_ms: 30_000, subprotocol: 'daytona.events.v1' }, headers: {} }
+    return { data: { id, status: 'stopping' }, headers: {} }
   })
-  const sandbox = createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+  jest.spyOn(api, 'get').mockImplementation(async () => {
+    const status = queue.length > 1 ? queue.shift()! : queue[0]!
+    seen.push(status)
+    if (status === '503') throw new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' })
+    return { data: { ...detail(status), id } }
+  })
+  const socket = new FakeSocket()
+  const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, (() => socket) as never, api, { earlyProbeMs: 20, noFrameTimeoutMs: 60_000, clientPingAfterMs: 60_000 })
+  const background = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    .wait({ until: 'destroyed', timeoutSeconds: 0 })
+    .catch(() => undefined)
+  try {
+    await drain()
+    socket.inject({ type: 'snapshot', id, status: 'running', version: 1, error: null })
+    await drain()
+    const sandbox = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    await sandbox.restart({ timeoutSeconds: 20 })
+    return { state: sandbox.state, seen }
+  } finally {
+    await hub.detach()
+    await background
+  }
+}
 
-  await sandbox.restart({ timeoutSeconds: 30 })
+it('does not end on a held started whose confirming read fails', async () => {
+  // Phase 1 is decided by a probe that reads `stopped`; the next phase
+  // registers on the hub, which resolves at once on the `running` it held
+  // from before the restart, and the read that would confirm it fails.
+  const { state, seen } = await restartWithAHeldRunning(['stopped', 'stopped', '503', 'stopped', 'booting', 'running'])
 
-  expect(sandbox.state).toBe('started')
-  expect(frames).toEqual([])
-  // A target event is followed by one read that fills in the handle.
-  expect(get.mock.calls.length).toBeGreaterThan(0)
+  expect(state).toBe('started')
+  // The restart returned only once a read showed the sandbox running again.
+  expect(seen.slice(-3)).toEqual(['stopped', 'booting', 'running'])
+  expect(seen).toContain('503')
+})
+
+it('does not end on a held started a read contradicts', async () => {
+  const { state, seen } = await restartWithAHeldRunning(['stopped', 'stopped', 'booting', 'running'])
+
+  expect(state).toBe('started')
+  expect(seen.slice(-2)).toEqual(['booting', 'running'])
 })

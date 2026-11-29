@@ -55,7 +55,8 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // are not kept. Linux and Windows sandboxes only.
 //
 // The wait counts started only after it has seen the sandbox leave it
-// (stopping or later), so the state before the restart never ends it. A
+// (stopping or later), and a state the events stream reports counts only once
+// a read shows it, so the state before the restart never ends it. A
 // restart that both stops and starts again between two of the wait's
 // observations is not seen and runs the wait out. Once the start has begun, a
 // return to stopped or paused is a *SandboxTerminalStateError. When the start
@@ -87,6 +88,7 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 		return nil
 	}
 	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
+	w.confirmTarget = true
 	// A restart ends in started, the state it begins in, so a started seen
 	// before the sandbox left it is the state before the restart: the wait
 	// first sees the sandbox leave started, then come back through its start.
@@ -94,14 +96,16 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 	// creating (the start's assigned).
 	leaving := *w
 	leaving.states = []SandboxState{
-		SandboxStateStopping, SandboxStateStopped, SandboxStateCreating, SandboxStateStarting,
+		SandboxStateStopping, SandboxStateStopped, SandboxStateQueued, SandboxStateCreating, SandboxStateStarting,
 	}
 	if err = leaving.run(ctx); err != nil {
 		return err
 	}
 	if state := s.State(); state == SandboxStateStopping || state == SandboxStateStopped {
 		starting := *w
-		starting.states = []SandboxState{SandboxStateCreating, SandboxStateStarting, SandboxStateStarted}
+		starting.states = []SandboxState{
+			SandboxStateQueued, SandboxStateCreating, SandboxStateStarting, SandboxStateStarted,
+		}
 		if err = starting.run(ctx); err != nil {
 			return err
 		}

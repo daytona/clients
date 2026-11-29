@@ -26,8 +26,8 @@ export type EngineWaitState = SandboxWaitState | 'creating'
 // A restart ends in `started`, the state it begins in, so a `started` seen
 // before the sandbox left it is the state before the restart: the wait first
 // sees the sandbox leave `started`, then come back through its start.
-export const RESTART_LEFT_STARTED_STATES = ['stopping', 'stopped', 'creating', 'starting'] as const satisfies readonly EngineWaitState[]
-export const RESTART_START_STATES = ['creating', 'starting', 'started'] as const satisfies readonly EngineWaitState[]
+export const RESTART_LEFT_STARTED_STATES = ['stopping', 'stopped', 'queued', 'creating', 'starting'] as const satisfies readonly EngineWaitState[]
+export const RESTART_START_STATES = ['queued', 'creating', 'starting', 'started'] as const satisfies readonly EngineWaitState[]
 // The terminal states a read that lags behind an events report cannot show by
 // lagging. The operation-specific ones (`started` for a pause, `stopped` /
 // `paused` for a start) are also the state before the operation, so only a
@@ -63,6 +63,12 @@ export interface SandboxStateWaitOptions {
   readonly missingIsDestroyed?: boolean
   /** Accept `creating` among several targets (restart's phases); public waits refuse it. */
   readonly creatingTarget?: boolean
+  /**
+   * Take a state the events hub reports only once a read shows it (restart's
+   * phases): the hub may hold a state from before the wait registered, so a
+   * failed or impossible read keeps the wait going.
+   */
+  readonly confirmTarget?: boolean
 }
 
 function timeoutError(cause?: unknown): RequestTimeoutError {
@@ -279,9 +285,13 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       try {
         outcome = await read(budget === undefined ? undefined : Math.min(Math.ceil(budget), MAX_TIMER_DELAY_MS))
       } catch (refreshError) {
-        // The terminal outcome takes precedence over a failed metadata read.
+        // The terminal outcome takes precedence over a failed metadata read,
+        // unless the wait confirms what the hub reports: then the long-poll
+        // reads decide, after this failure's back-off.
         if (!(refreshError instanceof DaytonaError)) throw refreshError
-        throw error
+        if (options.confirmTarget !== true || !retry.note(refreshError)) throw error
+        await pollForState()
+        return
       }
       if (states.some((target) => target === outcome.state)) return
       if (confirmedTerminal.includes(outcome.state)) throw terminalError(outcome)
@@ -302,12 +312,20 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       // turns that success into an error.
       if (refreshedByPoll || resolved.state === 'destroyed') return
       const budget = remaining()
-      if (budget !== undefined && budget <= 0) return
+      if (budget !== undefined && budget <= 0) {
+        if (options.confirmTarget === true) throw timeoutError()
+        return
+      }
       let outcome: SandboxReadOutcome
       try {
         outcome = await read(budget === undefined ? undefined : Math.min(Math.ceil(budget), MAX_TIMER_DELAY_MS))
       } catch (error) {
         if (!(error instanceof DaytonaError)) throw error
+        if (options.confirmTarget !== true) return
+        // The reported target is unconfirmed: the long-poll reads decide,
+        // after this failure's back-off.
+        if (!retry.note(error)) throw error
+        await pollForState()
         return
       }
       // The read the handle now carries decides: a lifecycle wait never
