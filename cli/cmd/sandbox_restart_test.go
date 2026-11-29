@@ -83,6 +83,22 @@ func TestSandboxRestart_neverLeavingRunningTimesOut(t *testing.T) {
 	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 }
 
+// A start the platform refuses after the stop leaves the sandbox stopped
+// without any start state: that is no conflict, and the wait runs out.
+func TestSandboxRestart_stoppedWithoutAStartTimesOut(t *testing.T) {
+	expected := []expectedRequest{
+		{method: http.MethodGet, path: "/sandboxes/" + restartID, status: 200, response: sandboxDetailFixture(restartID, "linux", "running")},
+		restartAccepted(),
+		restartRead("stopping"),
+	}
+	for range 2 {
+		expected = append(expected, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + restartID, status: 200, response: sandboxDetailFixture(restartID, "linux", "stopped")})
+	}
+	_, _, err := runCLI(t, []string{"sandbox", "restart", restartID, "--timeout", "500ms"}, expected)
+	require.Error(t, err)
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+}
+
 func TestSandboxRestart_noWait(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"sandbox", "restart", restartID, "--no-wait"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + restartID, status: 200, response: sandboxDetailFixture(restartID, "linux", "running")},
