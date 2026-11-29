@@ -143,6 +143,21 @@ func TestSandboxCredential_refreshesHalfwayThroughAShortLifetime(t *testing.T) {
 	require.Equal(t, "tok-2", token)
 }
 
+func TestSandboxCredential_usesATokenThatLooksExpiredForOneRequestOnly(t *testing.T) {
+	// Given a local clock ten minutes ahead of the API's.
+	server := newMintServer(t, 5*time.Minute)
+	credential := NewSandboxCredential(api.New(server.URL, "api-key", "test"), "sbx", nil)
+	credential.now = func() time.Time { return time.Now().Add(10 * time.Minute) }
+	// When asking for a bearer twice.
+	first, err := credential.Bearer(t.Context())
+	require.NoError(t, err)
+	second, err := credential.Bearer(t.Context())
+	require.NoError(t, err)
+	// Then each request gets a freshly minted token, never one kept past its
+	// expires_at.
+	require.Equal(t, []string{"tok-1", "tok-2"}, []string{first, second})
+}
+
 func TestSandboxCredential_rejectedDropsOnlyTheCurrentToken(t *testing.T) {
 	server := newMintServer(t, 10*time.Minute)
 	credential := NewSandboxCredential(api.New(server.URL, "api-key", "test"), "sbx", nil)
