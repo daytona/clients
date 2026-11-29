@@ -1273,6 +1273,11 @@ Pass `persistent: true` to `daytona.v2.create()` or `createFromBuild()` to
 preserve a Linux sandbox. `stop()` / `start()` keep its disk but boot fresh
 processes; `pause()` / `resume()` also preserve memory and running processes.
 These verbs and Linux `fork()` require persistence.
+`restart({ timeoutSeconds })` stops a running persistent Linux or Windows
+sandbox, keeping its disk, starts it again and waits until it is `started`;
+the wait counts `started` only after it has seen the sandbox leave it. A macOS
+sandbox throws `NotSupportedForClassError`, and one that is not persistent or
+not running `ConflictError`.
 Sandboxes with attached volumes cannot pause or fork.
 When neither a per-create policy nor a project lifecycle default overrides it,
 a persistent Linux sandbox has
