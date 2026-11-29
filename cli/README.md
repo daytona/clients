@@ -238,9 +238,11 @@ like `sandbox exec`: the words after `--` are joined with spaces into one
 shell command, its output is streamed as raw bytes, a piped stdin is its
 input, and the CLI exits with its exit code. The command runs inside the
 session's shell, so `exit` ends the session; `return N` ends only the
-command, with status `N`. `--execution-timeout` stops the
-command without ending the session, its clock starting when the command
-starts (after any command queued ahead of it); interrupting the CLI sends the
+command, with status `N`. `--execution-timeout` stops the command, its clock
+starting when the command starts (after any command queued ahead of it); the
+session survives unless the command is still running 5 seconds after the
+deadline (the shell could not interrupt it and it runs no process to kill),
+which ends the session; interrupting the CLI sends the
 command INT, escalating to KILL after one second, and the session survives.
 `session start` queues a command and prints its process record without
 waiting (follow it with `sandbox process logs`, `wait` or `signal`).
@@ -248,8 +250,9 @@ waiting (follow it with `sandbox process logs`, `wait` or `signal`).
 process list --session-id` with the session's id; a name is resolved first), `session list` the sandbox's sessions,
 `session get` one session with the shell's current directory, and
 `session delete` ends the shell, including a command still running in it, and
-deletes the session with every command record and log. `get` and `delete`
-refuse a process that is not a session. Sessions do not survive a sandbox
+deletes the session with every command record and log; like every `delete`,
+it asks for confirmation at a terminal and needs `--yes` otherwise. `get`,
+`commands` and `delete` refuse a process that is not a session. Sessions do not survive a sandbox
 stop or start.
 
 `sandbox ssh [CLI FLAGS] <id> [SSH OPTIONS] [-- COMMAND [ARGS...]]` applies CLI

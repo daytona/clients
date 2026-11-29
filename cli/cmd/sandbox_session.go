@@ -15,6 +15,7 @@ import (
 
 	tbgen "github.com/daytona/clients/cli/gen/toolbox"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/app"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/input"
 	"github.com/daytona/clients/cli/internal/output"
@@ -105,10 +106,7 @@ func newSandboxSessionCreateCommand() *cobra.Command {
 				request.Tag = &tag
 			}
 			session, err := toolClient.StartProcess(cmd.Context(), request)
-			if err != nil {
-				return err
-			}
-			return printToolboxObject(a, session, processKV(session.V))
+			return printStartedProcess(a, session, err)
 		},
 	}
 	cmd.Flags().StringVar(&cwd, "cwd", "", "working directory of the shell, for every command in the session")
@@ -151,7 +149,7 @@ func newSandboxSessionListCommand() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&state, "state", "", "filter by running|terminal|all")
+	addSessionStateFlag(cmd, &state)
 	return cmd
 }
 
@@ -186,8 +184,9 @@ func newSandboxSessionRunCommand() *cobra.Command {
 			"The words after -- are joined with spaces into one shell command (quote it to keep it as written), and\n" +
 			"the command waits for any command queued ahead of it. A piped stdin is the command's input. The command runs\n" +
 			"inside the session's shell, so `exit` ends the session; use `return N` to end only the command. --timeout only\n" +
-			"limits the client wait; --execution-timeout stops the command without ending the session (its clock starts\n" +
-			"when the command starts). Interrupting the CLI signals the command with INT, escalating to KILL after 1s;\n" +
+			"limits the client wait; --execution-timeout stops the command (its clock starts when the command starts);\n" +
+			"the session survives unless the command is still running 5s after the deadline, which ends the session.\n" +
+			"Interrupting the CLI signals the command with INT, escalating to KILL after 1s;\n" +
 			"the session survives.\n\n" +
 			"Examples:\n" +
 			"  daytona sandbox session run sbx-123 <session-id> -- 'cd /tmp && export X=1'\n" +
@@ -265,10 +264,7 @@ func newSandboxSessionStartCommand() *cobra.Command {
 			keepLogs := tbgen.KeepLogsOnExitTtl
 			request.KeepLogs = &keepLogs
 			process, err := toolClient.StartProcess(cmd.Context(), request)
-			if err != nil {
-				return err
-			}
-			return printToolboxObject(a, process, processKV(process.V))
+			return printStartedProcess(a, process, err)
 		},
 	}
 	addSessionCommandFlags(cmd, &name, &executionTimeout)
@@ -316,7 +312,7 @@ func newSandboxSessionCommandsCommand() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&state, "state", "", "filter by running|terminal|all")
+	addSessionStateFlag(cmd, &state)
 	return cmd
 }
 
@@ -325,16 +321,25 @@ func newSandboxSessionDeleteCommand() *cobra.Command {
 		Use:   "delete <sandbox-id> <session-id>",
 		Short: "End a shell session and delete it",
 		Long: "Ends the session's shell, including a command still running in it, and deletes the session with every\n" +
-			"command record and log. Prints {\"id\", \"deleted\": true}. A process that is not a session is refused.",
+			"command record and log. Prints {\"id\", \"deleted\": true}. A process that is not a session is refused.\n" +
+			"It asks for confirmation at a terminal; off a terminal it needs --yes (or DAYTONA_YES=1).\n\n" +
+			"Example:\n  daytona sandbox session delete sbx-123 <session-id> --yes",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
+			target := "session " + args[1] + " of sandbox " + args[0]
+			if err := a.PreflightConfirm("delete", target); err != nil {
+				return err
+			}
 			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
 			if err != nil {
 				return err
 			}
 			session, err := getSession(cmd.Context(), toolClient, args[1])
 			if err != nil {
+				return err
+			}
+			if err := a.Confirm("delete", target); err != nil {
 				return err
 			}
 			// Delete by the stable id: a live name can move to another
@@ -345,6 +350,19 @@ func newSandboxSessionDeleteCommand() *cobra.Command {
 			return printAck(a, "id", session.V.Id, "deleted", "")
 		},
 	}
+}
+
+// printStartedProcess prints the record of a process StartProcess created.
+// When the CLI was interrupted after the toolbox created it, the record is
+// still printed, so its id is known, and the interruption is returned.
+func printStartedProcess(a *app.App, process api.Raw[tbgen.ProcessDto], err error) error {
+	if process.V.Id == "" {
+		return err
+	}
+	if printErr := printToolboxObject(a, process, processKV(process.V)); printErr != nil {
+		return printErr
+	}
+	return err
 }
 
 // getSession reads a process by id or live name and refuses one that is not
@@ -363,7 +381,7 @@ func getSession(ctx context.Context, toolClient *toolboxclient.Client, ref strin
 
 func addSessionCommandFlags(cmd *cobra.Command, name *string, executionTimeout *time.Duration) {
 	cmd.Flags().StringVar(name, "name", "", "live name of the command while it runs ([A-Za-z0-9._-], 1-128 characters, not . or ..)")
-	cmd.Flags().DurationVar(executionTimeout, "execution-timeout", 0, "server-side execution deadline (positive Go duration, rounded up to milliseconds); the session survives it")
+	cmd.Flags().DurationVar(executionTimeout, "execution-timeout", 0, "server-side execution deadline (positive Go duration, rounded up to milliseconds); a command still running 5s after it ends the session")
 }
 
 // sessionCommandRequest builds the create request of a command run in a
@@ -415,4 +433,9 @@ func checkSessionIdentifier(flag, value string) error {
 		return cerr.Usage("%s must be 1-128 characters of [A-Za-z0-9._-], not . or .., got %q", flag, value)
 	}
 	return nil
+}
+
+func addSessionStateFlag(cmd *cobra.Command, state *string) {
+	cmd.Flags().StringVar(state, "state", "", "filter by running|terminal|all")
+	_ = cmd.RegisterFlagCompletionFunc("state", cobra.FixedCompletions([]string{"running", "terminal", "all"}, cobra.ShellCompDirectiveNoFileComp))
 }

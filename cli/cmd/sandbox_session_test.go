@@ -136,7 +136,7 @@ func TestSessionGetAndDelete(t *testing.T) {
 	require.Equal(t, "/work", requireJSONStdout(t, stdout)["cwd"])
 
 	// A live name is resolved first; the delete names the stable id.
-	stdout, _, err = runToolboxCLI(t, []string{"sandbox", "session", "delete", "sbx", "dev"}, []toolboxExpectedRequest{
+	stdout, _, err = runToolboxCLI(t, []string{"sandbox", "session", "delete", "sbx", "dev", "--yes"}, []toolboxExpectedRequest{
 		sessionSandboxDetail(),
 		{method: http.MethodGet, path: "/test-tools/sbx/processes/dev", status: 200, auth: true, response: sessionRecord},
 		{method: http.MethodDelete, path: "/test-tools/sbx/processes/s1", status: 204, auth: true},
@@ -147,7 +147,7 @@ func TestSessionGetAndDelete(t *testing.T) {
 
 func TestSessionCommandsRefuseAProcessThatIsNotASession(t *testing.T) {
 	for _, verb := range []string{"get", "delete", "commands"} {
-		_, _, err := runToolboxCLI(t, []string{"sandbox", "session", verb, "sbx", "p1"}, []toolboxExpectedRequest{
+		_, _, err := runToolboxCLI(t, []string{"sandbox", "session", verb, "sbx", "p1", "--yes"}, []toolboxExpectedRequest{
 			sessionSandboxDetail(),
 			{method: http.MethodGet, path: "/test-tools/sbx/processes/p1", status: 200, auth: true, response: `{"id":"p1","kind":"exec","state":"running","stdin":"closed","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-11-29T00:00:00Z"}`},
 		})
@@ -215,4 +215,66 @@ func TestSessionRunForwardsAnInterruptToTheCommand(t *testing.T) {
 	err := root.ExecuteContext(ctx)
 	require.Equal(t, cerr.ExitInterrupted, cerr.ExitCode(err))
 	require.Equal(t, int32(1), signals.Load())
+}
+
+// Off a terminal, `session delete` without --yes is refused before any
+// request; the kind check runs before the confirmation, so a process that is
+// not a session is still refused as such.
+func TestSessionDeleteNeedsConfirmation(t *testing.T) {
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "session", "delete", "sbx", "s1"}, nil)
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+	require.Contains(t, err.Error(), "--yes")
+
+	_, _, err = runToolboxCLI(t, []string{"sandbox", "session", "delete", "sbx", "p1", "--yes"}, []toolboxExpectedRequest{
+		sessionSandboxDetail(),
+		{method: http.MethodGet, path: "/test-tools/sbx/processes/p1", status: 200, auth: true, response: `{"id":"p1","kind":"exec","state":"running","stdin":"closed","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-11-29T00:00:00Z"}`},
+	})
+	require.Contains(t, err.Error(), "not a shell session")
+}
+
+// An interrupt that lands while the create request is in flight does not
+// abandon the request: the process the toolbox created is printed, so its
+// id is known, and the CLI then reports the interruption (exit 130).
+func TestSessionCreateAndStartReportTheProcessCreatedDuringAnInterrupt(t *testing.T) {
+	for _, args := range [][]string{
+		{"sandbox", "session", "create", "sbx"},
+		{"sandbox", "session", "start", "sbx", "s1", "--", "make"},
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		serverURL := ""
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/sandboxes/sbx":
+				_, _ = io.WriteString(w, strings.ReplaceAll(toolboxSandboxDetailFixture("sbx", "linux", "running"), "__SERVER__", serverURL))
+			case "/test-tools/sbx/processes":
+				cancel()
+				<-ctx.Done()
+				w.WriteHeader(http.StatusCreated)
+				_, _ = io.WriteString(w, sessionRecord)
+			default:
+				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		serverURL = srv.URL
+		t.Setenv("DAYTONA_CONFIG_DIR", cfgDir(t))
+		stdout := &bytes.Buffer{}
+		root := NewRoot(stdout, &bytes.Buffer{})
+		root.SetArgs(append([]string{"--api-url", srv.URL, "--api-key", "k", "-o", "json"}, args...))
+		err := root.ExecuteContext(ctx)
+		srv.Close()
+		require.Equal(t, cerr.ExitInterrupted, cerr.ExitCode(err), args)
+		require.Equal(t, "s1", requireJSONStdout(t, stdout.String())["id"], args)
+	}
+}
+
+func TestSessionStateCompletes(t *testing.T) {
+	for _, verb := range []string{"list", "commands"} {
+		stdout := &bytes.Buffer{}
+		root := NewRoot(stdout, &bytes.Buffer{})
+		root.SetArgs([]string{"__complete", "sandbox", "session", verb, "sbx", "--state", ""})
+		require.NoError(t, root.Execute())
+		require.Equal(t, "running\nterminal\nall\n:4\n", stdout.String(), verb)
+	}
 }

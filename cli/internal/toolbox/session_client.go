@@ -6,21 +6,41 @@ package toolbox
 import (
 	"context"
 	"net/url"
+	"time"
 
 	tbgen "github.com/daytona/clients/cli/gen/toolbox"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/cerr"
 )
 
 // StartProcess creates a process without waiting for it (POST /processes):
 // a shell session (kind=session) or a command queued in one. The result
 // keeps the toolbox's JSON.
+//
+// As in createStreamProcess, the create is detached from cancellation (not
+// from the caller's deadline, and bounded at 30s): when the caller is
+// interrupted while the request is in flight, the process the toolbox
+// created is returned together with the interruption, so the caller can
+// report its id instead of leaving it untracked.
 func (c *Client) StartProcess(ctx context.Context, body tbgen.CreateProcessRequest) (api.Raw[tbgen.ProcessDto], error) {
+	if err := cerr.FromContext(ctx); err != nil {
+		return api.Raw[tbgen.ProcessDto]{}, err
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	if callerDeadline, ok := ctx.Deadline(); ok && callerDeadline.Before(deadline) {
+		deadline = callerDeadline
+	}
+	createCtx, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
+	defer cancel()
 	var out api.Raw[tbgen.ProcessDto]
-	if err := c.PostJSON(ctx, "/processes", nil, body, &out); err != nil {
+	if err := c.PostJSON(createCtx, "/processes", nil, body, &out); err != nil {
+		if contextErr := cerr.FromContext(createCtx); contextErr != nil {
+			return api.Raw[tbgen.ProcessDto]{}, contextErr
+		}
 		return api.Raw[tbgen.ProcessDto]{}, err
 	}
 	out.V = normalizeProcess(out.V)
-	return out, nil
+	return out, cerr.FromContext(ctx)
 }
 
 // DeleteProcess deletes a process record and its logs (DELETE
