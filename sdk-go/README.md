@@ -83,9 +83,16 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
 - `Restart` stops a running persistent Linux or Windows sandbox, keeping its
   disk, starts it again and waits until it is started; the wait counts
   started only after it has seen the sandbox leave it, and a state the events
-  stream reports counts only once a read shows it. macOS returns
-  `ErrNotSupportedForClass`; a sandbox that is not persistent or not running
-  returns `ErrConflict`.
+  stream reports counts only once a read shows it. Running processes and
+  memory are not kept. macOS returns `ErrNotSupportedForClass`; a sandbox that
+  is not persistent or not running returns `ErrConflict`, a suspended
+  organization `ErrOrgSuspended`, and a project at its monthly budget
+  `ErrProjectBudgetExceeded`. The wait runs out (`ErrRequestTimeout`) when a
+  restart stops and starts again between two of its reads, and when the start
+  after the stop is refused or fails before a read shows it (the sandbox stays
+  stopped, with the reason in `Info().Error`). Reads are not always in order,
+  so a read that shows a start state before the stop can let the started
+  before the restart end the wait.
 - Linux stop, start, pause, resume and fork require persistence; the
   API checks support.
 - Lifecycle policies allow `delete` everywhere, `stop` on persistent non-GPU

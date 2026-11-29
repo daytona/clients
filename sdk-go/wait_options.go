@@ -117,9 +117,11 @@ type sandboxWait struct {
 	// wait timeout, even before the context's own timer has fired.
 	contextDeadline    bool
 	missingIsDestroyed bool
-	// confirmTarget takes a state the events source reports only once a read
-	// shows it (restart's phases): the source may hold a state from before the
-	// wait registered, so a failed or impossible read keeps the wait going.
+	// confirmTarget takes a state the events source reports, a target or a
+	// terminal state, only once a read shows it (restart's phases): the source
+	// may hold a state from before the wait registered. A transiently failing
+	// read leaves it to the poll reads, any other failed read is returned as
+	// itself, and a spent budget is the wait's timeout.
 	confirmTarget bool
 	// lastRead is when the read that confirmed an event and handed over to
 	// polling ended; the first poll read keeps the minimum spacing after it.

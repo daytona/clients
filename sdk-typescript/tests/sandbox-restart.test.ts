@@ -8,9 +8,10 @@
 // after it has seen the sandbox leave it. The Python twin is
 // tests/test_sandbox_restart.py, the Go one sandbox_restart_test.go.
 
-import { WaitHub } from '../src/v2/events'
+import { WaitHub, targetPredicate } from '../src/v2/events'
 import { createHttpClient } from '../src/v2/http'
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, ProjectBudgetExceededError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
+import type { SandboxState } from '../src/v2/types'
 import { JOINED_START_TERMINAL_STATES } from '../src/v2/sandboxWait'
 import { createSandbox } from './helpers/sandbox'
 import { startFakeApi } from './networkPolicyTestServer'
@@ -100,6 +101,7 @@ it.each([
   { status: 409, code: 'NOT_SUPPORTED_FOR_CLASS', errorClass: NotSupportedForClassError },
   { status: 409, code: 'CONFLICT', errorClass: ConflictError },
   { status: 402, code: 'ORG_SUSPENDED', errorClass: OrgSuspendedError },
+  { status: 402, code: 'PROJECT_BUDGET_EXCEEDED', errorClass: ProjectBudgetExceededError },
 ])('maps a $code refusal to its typed error', async ({ status, code, errorClass }) => {
   const api = await startFakeApi([{ status, body: { code, message: 'refused', source: 'DAYTONA_API' } }])
   const sandbox = createSandbox('sbx', createHttpClient(api.url))
@@ -177,8 +179,10 @@ async function restartWithAHeldRunning(answers: readonly string[], held = 'runni
   })
   const socket = new FakeSocket()
   const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, (() => socket) as never, api, { earlyProbeMs: 20, noFrameTimeoutMs: 60_000, clientPingAfterMs: 60_000 })
-  const background = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
-    .wait({ until: 'destroyed', timeoutSeconds: 0 })
+  // Another wait keeps the subscription, so the hub holds what the socket
+  // reports. It has no poll function, so it reads none of the scripted reads.
+  const background = hub
+    .wait(id, targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>()), { timeout: 0 })
     .catch(() => undefined)
   try {
     await drain()
@@ -237,4 +241,19 @@ it('throws a held stopped a read confirms', async () => {
 
   expect(error).toBeInstanceOf(SandboxTerminalStateError)
   expect((error as SandboxTerminalStateError).state).toBe('stopped')
+})
+
+it('counts its budget from acceptance', async () => {
+  // As for the other lifecycle verbs: a POST slower than the budget still
+  // leaves the whole budget to the wait.
+  const { sandbox, get, post } = polling(['stopping', 'booting', 'running'])
+  post.mockImplementation(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    return { data: { id: 'sbx', status: 'stopping' }, headers: {} }
+  })
+
+  await sandbox.restart({ timeoutSeconds: 0.5 })
+
+  expect(sandbox.state).toBe('started')
+  expect(get).toHaveBeenCalledTimes(3)
 })

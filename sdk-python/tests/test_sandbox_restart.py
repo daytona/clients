@@ -27,9 +27,12 @@ from daytona.v2 import (
     NotFoundError,
     NotSupportedForClassError,
     OrgSuspendedError,
+    ProjectBudgetExceededError,
     RequestTimeoutError,
     SandboxTerminalStateError,
 )
+from daytona.v2._core import RequestSpec
+from daytona.v2._events import _TargetPredicate
 from daytona.v2._sync import Daytona
 from daytona.v2.daytona import AsyncDaytona
 from daytona.v2.sandbox import _JOINED_START_TERMINAL_STATES, AsyncSandbox
@@ -37,6 +40,17 @@ from daytona.v2.types import DaytonaConfig
 
 _API_URL = "https://api.test"
 _ACCEPTED = {"id": "sbx", "status": "stopping"}
+
+
+async def _hold_subscription(client: AsyncDaytona, sandbox_id: str) -> object:
+    """Another wait on the sandbox, keeping its subscription so the hub holds
+    the states the socket reports. It has no poll function, so it reads
+    nothing of the test's scripted reads."""
+    hub = client._acquire_hub()
+    assert hub is not None
+    return await hub.wait(
+        sandbox_id, _TargetPredicate(states=frozenset({"destroyed"}), terminal_states=frozenset())
+    )
 
 
 def _client(responses: list[object]) -> tuple[AsyncDaytona, RecordingTransport]:
@@ -155,6 +169,7 @@ async def test_restart_validates_its_timeout_before_any_request() -> None:
         (409, "NOT_SUPPORTED_FOR_CLASS", NotSupportedForClassError),
         (409, "CONFLICT", ConflictError),
         (402, "ORG_SUSPENDED", OrgSuspendedError),
+        (402, "PROJECT_BUDGET_EXCEEDED", ProjectBudgetExceededError),
     ],
 )
 async def test_restart_refusals_are_typed(
@@ -229,9 +244,7 @@ async def test_restart_does_not_end_on_the_started_state_the_events_hub_holds(
             ws = connector.prepare()
             # Another wait on the sandbox keeps its subscription, so the hub
             # holds the `running` it last reported.
-            background = asyncio.create_task(
-                lazy_sandbox(client, sandbox_id).wait(until="destroyed", timeout=0)
-            )
+            background = asyncio.create_task(_hold_subscription(client, sandbox_id))
             await drain()
             ws.inject(
                 {"type": "snapshot", "id": sandbox_id, "status": "running", "version": 1, "error": None}
@@ -308,9 +321,7 @@ async def _restart_with_a_held_running(
             )
             respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(side_effect=answer)
             ws = connector.prepare()
-            background = asyncio.create_task(
-                lazy_sandbox(client, sandbox_id).wait(until="destroyed", timeout=0)
-            )
+            background = asyncio.create_task(_hold_subscription(client, sandbox_id))
             await drain()
             ws.inject(
                 {"type": "snapshot", "id": sandbox_id, "status": "running", "version": 1, "error": None}
@@ -391,9 +402,7 @@ async def _confirm_a_held_stopped(
             ticket_mock("region-a")
             respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(side_effect=answer)
             ws = connector.prepare()
-            background = asyncio.create_task(
-                lazy_sandbox(client, sandbox_id).wait(until="destroyed", timeout=0)
-            )
+            background = asyncio.create_task(_hold_subscription(client, sandbox_id))
             await drain()
             ws.inject(
                 {"type": "snapshot", "id": sandbox_id, "status": "stopped", "version": 1, "error": None}
@@ -442,3 +451,39 @@ async def test_restart_raises_a_held_stopped_a_read_confirms(monkeypatch: pytest
         await _confirm_a_held_stopped(monkeypatch, ["booting", "stopped"])
 
     assert exc.value.state == "stopped"
+
+
+class _SlowAcceptance(RecordingTransport):
+    """Answers the restart POST after ``delay`` seconds."""
+
+    def __init__(self, responses: list[object], delay: float) -> None:
+        super().__init__(responses)
+        self.delay = delay
+
+    async def send(self, spec: RequestSpec):  # type: ignore[no-untyped-def]
+        if spec.method == "POST":
+            await asyncio.sleep(self.delay)
+        return await super().send(spec)
+
+
+@pytest.mark.anyio
+async def test_restart_counts_its_budget_from_acceptance() -> None:
+    # As for the other lifecycle verbs: a POST slower than the budget still
+    # leaves the whole budget to the wait.
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    api = _SlowAcceptance(
+        [
+            _ACCEPTED,
+            _sandbox_detail_payload("sbx", "stopping"),
+            _sandbox_detail_payload("sbx", "booting"),
+            _sandbox_detail_payload("sbx", "running"),
+        ],
+        delay=0.6,
+    )
+    bind_api(client, api)
+    sandbox = lazy_sandbox(client, "sbx")
+
+    await sandbox.restart(timeout=0.5)
+
+    assert sandbox.state == "started"
+    assert [spec.method for spec in api.specs] == ["POST", "GET", "GET", "GET"]

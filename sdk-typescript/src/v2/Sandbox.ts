@@ -867,6 +867,9 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/restart`)
+    this.learnEventDestination(eventDestinationFromHeaders(r.headers))
+    // The budget counts from acceptance, as for the other lifecycle verbs.
     const deadline = waitDeadline(timeoutSeconds)
     const remainingSeconds = (): number => {
       if (deadline === undefined) return 0
@@ -876,8 +879,6 @@ export class Sandbox {
       }
       return left
     }
-    const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/restart`)
-    this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // The events hub may hold a state from before the restart (its `started`
     // above all), so a target it reports counts once a read shows it.
     await this.waitForState(RESTART_LEFT_STARTED_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmTarget: true })

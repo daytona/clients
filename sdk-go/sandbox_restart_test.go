@@ -288,3 +288,22 @@ func TestRestart_whenAnUnconfirmedTargetsReadFailed_timesOutWithThatCause(t *tes
 	require.ErrorIs(t, err, ErrRequestTimeout)
 	require.ErrorIs(t, err, ErrServiceUnavailable)
 }
+
+func TestRestart_whenTheRequestIsSlow_countsTheBudgetFromAcceptance(t *testing.T) {
+	// Given: the restart is accepted after longer than the wait budget.
+	var seen []string
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/restart": func(w http.ResponseWriter, _ *http.Request) {
+			time.Sleep(600 * time.Millisecond)
+			writeJSON(t, w, map[string]string{"id": "sbx", "status": "stopping"})
+		},
+		"GET /sandboxes/sbx": restartReads(t, &seen, "stopping", "booting", "running"),
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	// When
+	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 500 * time.Millisecond})
+	// Then: as for the other lifecycle verbs, the whole budget is the wait's.
+	require.NoError(t, err)
+	require.Equal(t, []string{"stopping", "booting", "running"}, seen)
+}

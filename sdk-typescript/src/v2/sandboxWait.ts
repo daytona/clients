@@ -283,7 +283,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       // state already came from a full read, or for `destroyed`.
       const budget = remaining()
       // Nothing read can confirm the reported state any more.
-      if (options.confirmTarget === true && !refreshedByPoll && error.state !== 'destroyed' && budget !== undefined && budget <= 0) throw timeoutError()
+      if (options.confirmTarget === true && !refreshedByPoll && error.state !== 'destroyed' && budget !== undefined && budget <= 0) throw timeoutError(retry.lastError)
       if (refreshedByPoll || error.state === 'destroyed' || (budget !== undefined && budget <= 0)) throw refreshedByPoll ? withReason(error, seen) : error
       let outcome: SandboxReadOutcome
       try {
@@ -319,7 +319,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       if (refreshedByPoll || resolved.state === 'destroyed') return
       const budget = remaining()
       if (budget !== undefined && budget <= 0) {
-        if (options.confirmTarget === true) throw timeoutError()
+        if (options.confirmTarget === true) throw timeoutError(retry.lastError)
         return
       }
       let outcome: SandboxReadOutcome

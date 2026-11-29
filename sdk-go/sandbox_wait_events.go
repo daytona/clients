@@ -156,7 +156,7 @@ func (w *sandboxWait) confirmEvent(
 	if waitRemaining(w.deadline) == 0 {
 		if w.confirmTarget {
 			// Nothing read can confirm the reported state any more.
-			return true, waitTimeout(nil)
+			return true, waitTimeout(retry.lastErr)
 		}
 		return w.readOutcome(reported)
 	}

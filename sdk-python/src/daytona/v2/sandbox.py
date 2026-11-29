@@ -1207,7 +1207,7 @@ class AsyncSandbox:
                     and remaining <= 0
                 ):
                     # Nothing read can confirm the reported state any more.
-                    raise _wait_timed_out() from None
+                    raise _wait_timed_out() from retry.last_error
                 if (
                     refreshed_by_poll
                     or error.state == "destroyed"
@@ -1262,7 +1262,7 @@ class AsyncSandbox:
                 remaining = None if deadline is None else deadline - _clock.monotonic()
                 if remaining is not None and remaining <= 0:
                     if confirm_target:
-                        raise _wait_timed_out()
+                        raise _wait_timed_out() from retry.last_error
                     return
                 try:
                     await self._refresh_data_within(timeout=remaining, deadline=deadline)
@@ -1601,6 +1601,8 @@ class AsyncSandbox:
         monthly budget :class:`ProjectBudgetExceededError`.
         """
         timeout = _validate_timeout(timeout)
+        await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/restart"))
+        # The budget counts from acceptance, as for the other lifecycle verbs.
         deadline = _wait_deadline(timeout)
 
         def remaining() -> float:
@@ -1611,7 +1613,6 @@ class AsyncSandbox:
                 raise _wait_timed_out()
             return left
 
-        await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/restart"))
         # The events hub may hold a state from before the restart (its
         # `started` above all), so a target it reports counts once a read shows it.
         await self._wait_for_state(_RESTART_LEFT_STARTED_STATES, timeout=remaining(), confirm_target=True)
