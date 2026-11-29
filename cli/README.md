@@ -128,6 +128,11 @@ daytona sandbox delete <id>
 `sandbox create --persistent` keeps disk across stop/start and memory plus
 running processes across pause/resume. Linux stop, start, pause,
 resume and fork require persistence; an ephemeral sandbox can only be deleted.
+`sandbox restart` stops a running persistent Linux or Windows sandbox, keeping
+its disk, and starts it again; it waits until the sandbox is `running` after
+it was seen leaving `running` (`--no-wait` returns once accepted). A macOS
+sandbox, or one that is not persistent or not running, is refused with 409
+(exit code 6).
 When neither a per-create policy nor a project lifecycle default overrides it,
 persistent Linux sandboxes pause after 300 seconds
 instead of being deleted. Persistent Linux creation accepts volumes, but
@@ -341,7 +346,7 @@ intermediate `stopped` state. A fork of a paused or stopped source waits for
 | `login`, `logout`, `whoami` | sign in (`--device`, `--browser`, `--token`), sign out, show the credential and the selected organization and project |
 | `profile` | `list`, `use`, `delete` (`login --profile NAME` creates one) |
 | `config` | `get`, `set`, `path` (the only setting is `confirm`) |
-| `sandbox` | `create`, `create-from-snapshot`, `create-macos`, `list`, `search`, `get`, `wait`, `start`, `stop`, `pause`, `resume`, `fork`, `delete`, `update`, `logs`, `usage`, `exec`, `ssh`, `cp` |
+| `sandbox` | `create`, `create-from-snapshot`, `create-macos`, `list`, `search`, `get`, `wait`, `start`, `stop`, `pause`, `resume`, `restart`, `fork`, `delete`, `update`, `logs`, `usage`, `exec`, `ssh`, `cp` |
 | `sandbox port` | `list`, `endpoints`, `expose`, `unexpose`, `preview-url` (and `preview-url expire`) |
 | `sandbox process` | `list`, `get`, `wait`, `signal`, `kill`, `logs`, `attach` |
 | `sandbox docker` | `status` |
@@ -560,7 +565,7 @@ whole seconds where the API stores seconds:
 
 | Flag | Commands | Meaning |
 |---|---|---|
-| `--timeout` | commands that wait (`sandbox create*`, `start`, `stop`, `pause`, `resume`, `fork`, `delete`, `wait`, `exec`, `process wait`, `process logs --follow`, `docker status --wait`, `snapshot create`, `image create`, `build`, `capture`, `logs --follow`) | how long the CLI waits; never sent to the server |
+| `--timeout` | commands that wait (`sandbox create*`, `start`, `stop`, `pause`, `resume`, `restart`, `fork`, `delete`, `wait`, `exec`, `process wait`, `process logs --follow`, `docker status --wait`, `snapshot create`, `image create`, `build`, `capture`, `logs --follow`) | how long the CLI waits; never sent to the server |
 | `--execution-timeout` | `sandbox exec` | server-side execution deadline, greater than zero and rounded up to milliseconds; omitted means no execution deadline |
 | `--lifecycle-timeout` / `--on-lifecycle-timeout ACTION` | `sandbox create*`, `sandbox update` | the sandbox's wall-clock lifetime and the action when it ends |
 | `--idle-timeout` / `--on-idle-timeout ACTION` | `sandbox create*`, `sandbox update` | idle time before the action, at least `1m` (the API's minimum); `sandbox update --idle-timeout off` clears it |

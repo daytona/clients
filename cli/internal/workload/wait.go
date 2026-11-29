@@ -31,6 +31,10 @@ type SandboxWaitOptions struct {
 	// A macOS fork of a running source rests stopped until its disk is ready,
 	// then starts: a wait for running must continue past stopping/stopped.
 	StoppedPassed bool
+	// A restart begins and ends running: a running answer counts only after the
+	// sandbox was seen leaving running, and the stop before its start (stopping,
+	// stopped) is expected. Once the start has begun, stopped is its failure.
+	Restart bool
 }
 
 func ParseTimeout(raw string) (time.Duration, error) {
@@ -61,6 +65,9 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 	// state counts as a conflict only after the sandbox was seen somewhere
 	// else first.
 	var seenProgress bool
+	// For a restart: whether the sandbox was seen leaving running, and whether
+	// its start was seen beginning.
+	var leftRunning, restartStarting bool
 	interval := 200 * time.Millisecond
 	if options.StoppedPassed {
 		// Disk preparation can return stopped immediately instead of long-polling.
@@ -73,11 +80,19 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 				queryKey:     {options.Target},
 				"timeout_ms": {strconv.FormatInt(longPollMillis(remaining), 10)},
 			}
+			if options.Restart && !leftRunning {
+				// A long poll for running would answer with the running the
+				// restart begins in.
+				query = nil
+			}
 			err := client.Do(ctx, http.MethodGet, fmt.Sprintf("/sandboxes/%s", url.PathEscape(options.ID)), query, nil, &detail)
 			return detail, err
 		},
 		func(raw api.Raw[gen.Sandbox]) (bool, error) {
 			detail := raw.V
+			if options.Restart {
+				return restartObserved(options, detail, &leftRunning, &restartStarting)
+			}
 			if detail.Status == options.Target {
 				return true, nil
 			}
@@ -115,6 +130,40 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 		},
 		nil,
 	)
+}
+
+// restartObserved decides a restart's wait on one read of the sandbox.
+func restartObserved(options SandboxWaitOptions, detail gen.Sandbox, leftRunning, starting *bool) (bool, error) {
+	switch detail.Status {
+	case "running":
+		return *leftRunning, nil
+	case "stopping":
+		*leftRunning = true
+		return false, nil
+	case "stopped":
+		*leftRunning = true
+		if *starting {
+			if detail.Error != nil && *detail.Error != "" {
+				return false, cerr.New(cerr.ExitConflict, "sandbox %s reached stopped, not running: %s", options.ID, *detail.Error)
+			}
+			return false, cerr.New(cerr.ExitConflict, "sandbox %s reached stopped, not running", options.ID)
+		}
+		return false, nil
+	case "queued", "pending", "assigned", "booting":
+		*leftRunning, *starting = true, true
+		return false, nil
+	case "failed", "lost":
+		if detail.Error != nil && *detail.Error != "" {
+			return false, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not running: %s", options.ID, detail.Status, *detail.Error)
+		}
+		return false, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not running", options.ID, detail.Status)
+	case "deleted":
+		return false, cerr.New(cerr.ExitConflict, "sandbox %s reached deleted, not running", options.ID)
+	case "deleting":
+		return false, cerr.New(cerr.ExitConflict, "sandbox %s is being deleted, will not reach running", options.ID)
+	default:
+		return false, nil
+	}
 }
 
 func WaitForImage(ctx context.Context, client *api.Client, id string, timeout time.Duration) (api.Raw[gen.Image], error) {

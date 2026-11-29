@@ -41,6 +41,7 @@ func newSandboxCommand() *cobra.Command {
 		newSandboxStopCommand(),
 		newSandboxPauseCommand(),
 		newSandboxResumeCommand(),
+		newSandboxRestartCommand(),
 		newSandboxForkCommand(),
 		newSandboxDeleteCommand(),
 		newSandboxUpdateCommand(),
