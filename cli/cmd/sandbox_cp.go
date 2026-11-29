@@ -52,7 +52,7 @@ func newSandboxCPSubcommand() *cobra.Command {
 				}
 			}
 			if srcRemote {
-				toolClient, target, _, signer, err := sandboxClients(cmd.Context(), a, src.SandboxID)
+				toolClient, target, _, signer, err := sandboxClients(cmd.Context(), a, src.SandboxID, cpOperations(recursive))
 				if err != nil {
 					return err
 				}
@@ -65,7 +65,7 @@ func newSandboxCPSubcommand() *cobra.Command {
 				}
 				return toolClient.DownloadFile(cmd.Context(), signedURL, toolboxclient.SingleFileLocalDestination(args[1], src.Path))
 			}
-			toolClient, target, _, signer, err := sandboxClients(cmd.Context(), a, dst.SandboxID)
+			toolClient, target, _, signer, err := sandboxClients(cmd.Context(), a, dst.SandboxID, cpOperations(recursive))
 			if err != nil {
 				return err
 			}

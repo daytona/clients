@@ -244,8 +244,9 @@ func (a *App) checkStaticKeyProject(ctx context.Context, selected string) error 
 }
 
 // workloadKeyClient returns a client that uses a project key for the
-// selected project; the CLI sends toolbox and sandbox requests with it when
-// it cannot use the login's platform token.
+// selected project; the CLI sends sandbox requests (and mints sandbox access
+// tokens for the toolbox) with it when it cannot use the login's platform
+// token, and signs `sandbox cp` transfers with it.
 func (a *App) workloadKeyClient(ctx context.Context, base, project string) (*api.Client, string, error) {
 	// Cache first (no GET /orgs or key-mint request): use an unexpired key
 	// the login minted earlier. Its

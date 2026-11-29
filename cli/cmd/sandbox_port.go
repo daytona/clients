@@ -86,19 +86,24 @@ func sandboxToolboxClientFor(ctx context.Context, a *app.App, sandboxID string, 
 }
 
 // cpOperations are the operations of the sandbox access token `sandbox cp`
-// sends to the toolbox: the remote path lookup reads file info, a recursive
-// copy runs tar in the sandbox. The file itself moves over a pre-signed URL,
+// sends to the toolbox: a recursive copy runs tar in the sandbox, a file copy
+// only looks the remote path up. The file itself moves over a pre-signed URL,
 // which carries no token, and a copy that makes no toolbox request mints none.
-var cpOperations = []string{toolboxclient.OperationExec, toolboxclient.OperationFS}
+func cpOperations(recursive bool) []string {
+	if recursive {
+		return []string{toolboxclient.OperationExec}
+	}
+	return []string{toolboxclient.OperationFS}
+}
 
 // execOperations are the operations of the sandbox access token the process
 // commands (`sandbox exec`, `sandbox process ...`) send to the toolbox.
 var execOperations = []string{toolboxclient.OperationExec}
 
-// sandboxClients is sandboxToolboxClientFor (with cpOperations) plus the
-// SIGNING client, the one that mints pre-signed file URLs through the API
-// (app.SigningClient) for `sandbox cp`.
-func sandboxClients(ctx context.Context, a *app.App, sandboxID string) (*toolboxclient.Client, *toolboxclient.Target, *api.Client, *api.Client, error) {
+// sandboxClients is sandboxToolboxClientFor plus the SIGNING client, the one
+// that mints pre-signed file URLs through the API (app.SigningClient) for
+// `sandbox cp`.
+func sandboxClients(ctx context.Context, a *app.App, sandboxID string, operations []string) (*toolboxclient.Client, *toolboxclient.Target, *api.Client, *api.Client, error) {
 	target, apiClient, project, err := resolveToolboxTarget(ctx, a, sandboxID)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -107,7 +112,7 @@ func sandboxClients(ctx context.Context, a *app.App, sandboxID string) (*toolbox
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	return scopedToolboxClient(apiClient, target, cpOperations), target, apiClient, signer, nil
+	return scopedToolboxClient(apiClient, target, operations), target, apiClient, signer, nil
 }
 
 func resolveToolboxTarget(ctx context.Context, a *app.App, sandboxID string) (*toolboxclient.Target, *api.Client, string, error) {

@@ -38,10 +38,11 @@ type Client struct {
 	Version    string // sent as X-Daytona-SDK-Version
 	// Debug, when set, receives one line per request/response.
 	Debug func(format string, a ...any)
-	// OnUnauthorized, when set, is consulted ONCE per client after a 401: it
+	// OnUnauthorized, when set, is consulted once per arming after a 401: it
 	// may return a replacement bearer (e.g. a project key minted with the
-	// current credential), and the request is
-	// retried once with it. Returning "" keeps the original 401.
+	// current credential), and the request is retried once with it.
+	// Returning "" keeps the original 401. A client is armed when built, and
+	// RearmUnauthorized arms it again.
 	OnUnauthorized func(ctx context.Context) (string, error)
 	// RetryForbidden widens the OnUnauthorized trigger to 403: set when the
 	// Credential is a CACHED exchanged key, which may have been minted under
