@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -421,14 +422,20 @@ func TestDestructiveNeedsYesOffTTY(t *testing.T) {
 	}
 }
 
-// A login-sourced profile uses the minted project key for sandbox and
-// toolbox requests, never the account JWT.
-func TestToolboxUsesProjectKeyUnderLogin(t *testing.T) {
+// A login-sourced profile resolves the sandbox and mints its sandbox access
+// token with the minted project key; toolbox requests carry only that token,
+// never the project key or the account JWT.
+func TestToolboxUsesSandboxAccessTokenUnderLogin(t *testing.T) {
 	f := newFakeAPI(t)
 	f.on("GET", "/orgs", 200, organizationsFixture())
 	f.on("POST", "/projects/"+testProjP1+"/api-keys", 201, apiKeyFixture("8", testProjP1, "dtn_minted", []string{"write:sandboxes", "read:sandboxes"}))
 	f.handle("GET", "/sandboxes/sbx", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"id":"sbx","class":"linux","name":"box","status":"running","region_id":"r1","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"spot":false,"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + f.srv.URL + `/test-tools"}`))
+	})
+	f.handle("POST", "/sandboxes/sbx/access-token", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(sandboxAccessTokenResponse(testSandboxAccessToken, time.Now().Add(5*time.Minute), body)))
 	})
 	f.on("GET", "/test-tools/sbx/port", 200, `{"ports":[8080]}`)
 	d := cfgDir(t)
@@ -437,17 +444,23 @@ func TestToolboxUsesProjectKeyUnderLogin(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("%d %s", code, errb)
 	}
-	seen := 0
+	var apiCalls, toolboxCalls int
 	for _, r := range f.requests {
-		if r.Path == "/sandboxes/sbx" || strings.HasPrefix(r.Path, "/test-tools/") {
-			seen++
+		switch {
+		case r.Path == "/sandboxes/sbx" || r.Path == "/sandboxes/sbx/access-token":
+			apiCalls++
 			if r.Auth != "Bearer dtn_minted" {
 				t.Fatalf("%s %s sent %q, want the minted key", r.Method, r.Path, r.Auth)
 			}
+		case strings.HasPrefix(r.Path, "/test-tools/"):
+			toolboxCalls++
+			if r.Auth != "Bearer "+testSandboxAccessToken {
+				t.Fatalf("%s %s sent %q, want the sandbox access token", r.Method, r.Path, r.Auth)
+			}
 		}
 	}
-	if seen < 2 {
-		t.Fatalf("expected /sandboxes + toolbox calls, saw %d", seen)
+	if apiCalls != 2 || toolboxCalls != 1 {
+		t.Fatalf("expected the sandbox read, one mint and one toolbox call, saw api=%d toolbox=%d", apiCalls, toolboxCalls)
 	}
 }
 

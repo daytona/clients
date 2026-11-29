@@ -423,8 +423,8 @@ func TestClient_BaseURL(t *testing.T) {
 func TestClient_Credential(t *testing.T) {
 	t.Parallel()
 	c := New(api.New("http://example.com", "secret", "v"))
-	if c.Credential() != "secret" {
-		t.Fatalf("credential=%q", c.Credential())
+	if got, err := c.bearer(t.Context()); err != nil || got != "secret" {
+		t.Fatalf("credential=%q err=%v", got, err)
 	}
 }
 

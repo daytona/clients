@@ -66,6 +66,9 @@ func TestSandboxDockerStatus_waitFailsOnTerminalReason(t *testing.T) {
 func TestSandboxDockerStatus_waitHonoursTimeoutWhenStatusRequestStalls(t *testing.T) {
 	serverURL := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		switch r.URL.Path {
 		case "/sandboxes/sbx":
 			w.Header().Set("Content-Type", "application/json")

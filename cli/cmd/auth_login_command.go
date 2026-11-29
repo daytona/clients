@@ -46,8 +46,9 @@ like a JWT.
 After a browser or device login the CLI selects your personal organization
 and its default project the first time, and remembers your last selection
 afterwards. Sandbox commands use a short-lived platform token where supported;
-toolbox access and other deployments use a CLI-minted project API key with a
-24-hour expiry. Replacement attempts to revoke superseded keys; logout attempts
+pre-signed file transfers and other deployments use a CLI-minted project API
+key with a 24-hour expiry. Toolbox requests carry a sandbox access token minted
+for the command, never the login's credentials. Replacement attempts to revoke superseded keys; logout attempts
 to revoke cached login-minted keys.
 
 Examples:

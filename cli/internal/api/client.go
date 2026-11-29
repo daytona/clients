@@ -111,6 +111,13 @@ func (c *Client) WithCredential(cred string) *Client {
 	return &cp
 }
 
+// RearmUnauthorized lets the client consult OnUnauthorized again after its
+// next 401 (or 403 with RetryForbidden): for a client used across a long
+// command, whose short-lived credential can expire more than once.
+func (c *Client) RearmUnauthorized() {
+	c.exchanged = false
+}
+
 // WithTimeoutAtLeast returns a shallow copy whose requests may run for d, or
 // for the client's own timeout when that is longer or unbounded.
 func (c *Client) WithTimeoutAtLeast(d time.Duration) *Client {

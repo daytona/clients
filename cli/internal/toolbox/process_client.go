@@ -112,7 +112,11 @@ func (c *Client) AttachWebSocket(ctx context.Context, processID string, cursor s
 	if cursor != "" {
 		values.Set("cursor", cursor)
 	}
-	if token := strings.TrimSpace(c.Credential()); token != "" {
+	token, err := c.bearer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if token = strings.TrimSpace(token); token != "" {
 		values.Set("daytona_token", token)
 	}
 	if encoded := values.Encode(); encoded != "" {

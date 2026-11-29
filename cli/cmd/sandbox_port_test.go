@@ -26,6 +26,9 @@ func TestToolboxPortList_routesTaggedHyphenatedRegionIDs(t *testing.T) {
 	var regionalHits int
 	regionalURL := ""
 	regional := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		switch r.URL.Path {
 		case "/sandboxes/abc-region-b":
 			regionalHits++
@@ -62,6 +65,9 @@ func TestToolboxPortList_fallsBackAcrossRegionsForBareUUID(t *testing.T) {
 	id := "11111111-1111-1111-1111-111111111111"
 	regionalURL := ""
 	regional := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		switch r.URL.Path {
 		case "/sandboxes/" + id:
 			w.Header().Set("Content-Type", "application/json")

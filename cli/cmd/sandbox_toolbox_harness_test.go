@@ -6,6 +6,8 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -32,6 +34,8 @@ type toolboxExpectedRequest struct {
 
 type runToolboxCLIOptions struct {
 	output string
+	// mints, when set, receives the body of every sandbox access token mint.
+	mints *[]map[string]any
 }
 
 var toolboxEnvMu sync.Mutex
@@ -57,7 +61,31 @@ func runToolboxCLIWithOptions(t *testing.T, opts runToolboxCLIOptions, args []st
 	// require (FailNow is only valid on the test goroutine). An unexpected
 	// request answers 500 so the CLI side fails too and the test goroutine's
 	// own assertions report the mismatch.
+	// Sandbox access token mints are answered here, outside the declared
+	// requests: each mint returns a new token, and the toolbox requests that
+	// follow must carry the latest one, never the API key.
+	var mintedToken string
+	var mintCount int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isSandboxAccessTokenMint(r) {
+			body, err := io.ReadAll(r.Body)
+			assert.NoError(t, err)
+			assert.Equal(t, "Bearer k", r.Header.Get("Authorization"), "the mint is authorized by the API credential")
+			validateRequestAgainstContract(t, r, body)
+			if opts.mints != nil {
+				var request map[string]any
+				assert.NoError(t, json.Unmarshal(body, &request))
+				*opts.mints = append(*opts.mints, request)
+			}
+			mintCount++
+			mintedToken = fmt.Sprintf("sandbox-access-token-%d", mintCount)
+			response := sandboxAccessTokenResponse(mintedToken, time.Now().Add(5*time.Minute), body)
+			w.Header().Set("Content-Type", "application/json")
+			validateAgainstContractRequest(t, r, http.StatusCreated, []byte(response), "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, response)
+			return
+		}
 		if index >= len(expected) {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.String())
 			w.WriteHeader(http.StatusInternalServerError)
@@ -70,9 +98,13 @@ func runToolboxCLIWithOptions(t *testing.T, opts runToolboxCLIOptions, args []st
 		if exp.query != nil {
 			assert.Equal(t, exp.query, r.URL.Query())
 		}
-		if exp.auth {
+		switch {
+		case exp.auth && strings.HasPrefix(r.URL.Path, "/test-tools/"):
+			assert.NotEmpty(t, mintedToken, "a toolbox request before any sandbox access token mint")
+			assert.Equal(t, "Bearer "+mintedToken, r.Header.Get("Authorization"), "toolbox requests carry the sandbox access token")
+		case exp.auth:
 			assert.Equal(t, "Bearer k", r.Header.Get("Authorization"))
-		} else {
+		default:
 			assert.Empty(t, r.Header.Get("Authorization"))
 		}
 		body, err := io.ReadAll(r.Body)

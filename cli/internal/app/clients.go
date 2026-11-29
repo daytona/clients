@@ -274,32 +274,14 @@ func (a *App) workloadKeyClient(ctx context.Context, base, project string) (*api
 }
 
 // SigningClient returns the client that mints pre-signed toolbox file URLs
-// (`POST /sandboxes/{id}/files/sign`) for `sandbox cp`: the same
-// credential rule as ToolboxClient — the explicit or profile credential as
-// is, else a project key minted under the login — against the API base URL.
-// The CLI signs with the login's project key.
+// (`POST /sandboxes/{id}/files/sign`) for `sandbox cp`: the explicit or
+// profile credential as is, else a project key minted under the login,
+// against the API base URL.
 func (a *App) SigningClient(ctx context.Context, apiClient *api.Client, project string) (*api.Client, error) {
 	if a.HasExplicitCredential() || a.CredentialSource == "profile-token" || a.PlatformTokenFn == nil || project == "" {
 		return apiClient, nil
 	}
 	keyed, _, err := a.workloadKeyClient(ctx, apiClient.BaseURL, project)
-	if err != nil {
-		return nil, err
-	}
-	keyed.Debug = apiClient.Debug
-	return keyed, nil
-}
-
-// ToolboxClient returns the client for the sandbox's toolbox proxy given the
-// API client that resolved the sandbox: a static credential is reused
-// as-is; the CLI sends toolbox requests with the login's project KEY instead
-// of its platform token. The key is minted with the
-// JWT's expiry and cached for subsequent requests.
-func (a *App) ToolboxClient(ctx context.Context, apiClient *api.Client, toolboxBase, project string) (*api.Client, error) {
-	if a.HasExplicitCredential() || a.CredentialSource == "profile-token" || a.PlatformTokenFn == nil || project == "" {
-		return apiClient.WithBaseURL(toolboxBase), nil
-	}
-	keyed, _, err := a.workloadKeyClient(ctx, toolboxBase, project)
 	if err != nil {
 		return nil, err
 	}

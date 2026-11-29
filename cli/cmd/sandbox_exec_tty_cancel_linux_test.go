@@ -34,6 +34,9 @@ func TestExecTTY_returnsProcessFailureOrInterrupt_whenCommandCannotContinue(t *t
 			var signals atomic.Int32
 			serverURL := ""
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if answerSandboxAccessTokenMint(w, r) {
+					return
+				}
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
 				case "/sandboxes/sbx":
