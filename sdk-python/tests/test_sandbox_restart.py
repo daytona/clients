@@ -12,6 +12,7 @@ sandbox_restart_test.go.
 from __future__ import annotations
 
 import asyncio
+from typing import Callable
 
 import httpx
 import pytest
@@ -40,6 +41,12 @@ from daytona.v2.types import DaytonaConfig
 
 _API_URL = "https://api.test"
 _ACCEPTED = {"id": "sbx", "status": "stopping"}
+
+
+async def _until(condition: Callable[[], bool]) -> None:
+    """Yield to the loop until ``condition`` holds (bound it with ``wait_for``)."""
+    while not condition():
+        await asyncio.sleep(0.005)
 
 
 async def _hold_subscription(client: AsyncDaytona, sandbox_id: str) -> object:
@@ -253,12 +260,12 @@ async def test_restart_does_not_end_on_the_started_state_the_events_hub_holds(
 
             sandbox = lazy_sandbox(client, sandbox_id)
             restart = asyncio.create_task(sandbox.restart(timeout=10))
-            await asyncio.sleep(0.05)
-            assert restart_route.call_count == 1
+            await asyncio.wait_for(_until(lambda: restart_route.call_count == 1), timeout=5)
+            await drain()
             assert not restart.done()
 
             ws.inject({"type": "event", "id": sandbox_id, "status": "stopping", "version": 2, "error": None})
-            await asyncio.sleep(0.05)
+            await drain()
             assert not restart.done()
 
             ws.inject({"type": "event", "id": sandbox_id, "status": "running", "version": 3, "error": None})
@@ -345,13 +352,14 @@ async def test_restart_does_not_end_on_a_held_started_whose_read_fails(
     # Phase 1 is decided by a probe that reads `stopped`; the next phase
     # registers on the hub, which resolves at once on the `running` it held
     # from before the restart, and the read that would confirm it fails.
+    # Reads: phase 1's probe, the failing confirming read, then the long polls.
     sandbox, seen = await _restart_with_a_held_running(
-        monkeypatch, ["stopped", "stopped", "503", "stopped", "booting", "running"]
+        monkeypatch, ["stopped", "503", "stopped", "booting", "running"]
     )
 
     assert sandbox.state == "started"
     # The restart returned only once a read showed the sandbox running again.
-    assert seen == ["stopped", "stopped", "503", "stopped", "booting", "running"]
+    assert seen == ["stopped", "503", "stopped", "booting", "running"]
 
 
 @pytest.mark.anyio
@@ -363,7 +371,8 @@ async def test_restart_does_not_end_on_a_held_started_a_read_contradicts(
     )
 
     assert sandbox.state == "started"
-    assert seen[-2:] == ["booting", "running"]
+    # Phase 1's probe, the confirming read (`stopped`), then the long polls.
+    assert seen == ["stopped", "stopped", "booting", "running"]
 
 
 async def _confirm_a_held_stopped(

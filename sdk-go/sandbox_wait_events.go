@@ -155,7 +155,12 @@ func (w *sandboxWait) confirmEvent(
 	}
 	if waitRemaining(w.deadline) == 0 {
 		if w.confirmTarget {
-			// Nothing read can confirm the reported state any more.
+			// Nothing read can confirm the reported state any more: the
+			// caller's context deadline when it is the one that binds, else
+			// the wait's timeout with the last failed read as its cause.
+			if w.contextDeadline {
+				return true, w.expiredAt(ctx, w.deadline)
+			}
 			return true, waitTimeout(retry.lastErr)
 		}
 		return w.readOutcome(reported)

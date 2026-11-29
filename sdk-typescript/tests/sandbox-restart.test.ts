@@ -201,19 +201,20 @@ it('does not end on a held started whose confirming read fails', async () => {
   // Phase 1 is decided by a probe that reads `stopped`; the next phase
   // registers on the hub, which resolves at once on the `running` it held
   // from before the restart, and the read that would confirm it fails.
-  const { state, seen } = await restartWithAHeldRunning(['stopped', 'stopped', '503', 'stopped', 'booting', 'running'])
+  // Reads: phase 1's probe, the failing confirming read, then the long polls.
+  const { state, seen } = await restartWithAHeldRunning(['stopped', '503', 'stopped', 'booting', 'running'])
 
   expect(state).toBe('started')
   // The restart returned only once a read showed the sandbox running again.
-  expect(seen.slice(-3)).toEqual(['stopped', 'booting', 'running'])
-  expect(seen).toContain('503')
+  expect(seen).toEqual(['stopped', '503', 'stopped', 'booting', 'running'])
 })
 
 it('does not end on a held started a read contradicts', async () => {
   const { state, seen } = await restartWithAHeldRunning(['stopped', 'stopped', 'booting', 'running'])
 
   expect(state).toBe('started')
-  expect(seen.slice(-2)).toEqual(['booting', 'running'])
+  // Phase 1's probe, the confirming read (`stopped`), then the long polls.
+  expect(seen).toEqual(['stopped', 'stopped', 'booting', 'running'])
 })
 
 // The hub holds `stopped` (as it can hold the stop of the restart itself when

@@ -96,6 +96,7 @@ func TestRestart_whenRefused_returnsTypedError(t *testing.T) {
 		{409, "NOT_SUPPORTED_FOR_CLASS", ErrNotSupportedForClass},
 		{409, "CONFLICT", ErrConflict},
 		{402, "ORG_SUSPENDED", ErrOrgSuspended},
+		{402, "PROJECT_BUDGET_EXCEEDED", ErrProjectBudgetExceeded},
 	} {
 		t.Run(test.code, func(t *testing.T) {
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
@@ -306,4 +307,37 @@ func TestRestart_whenTheRequestIsSlow_countsTheBudgetFromAcceptance(t *testing.T
 	// Then: as for the other lifecycle verbs, the whole budget is the wait's.
 	require.NoError(t, err)
 	require.Equal(t, []string{"stopping", "booting", "running"}, seen)
+}
+
+func TestConfirmEvent_whenTheCallersDeadlineHasPassed_reportsItUnderConfirmTarget(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		contextDeadline bool
+		want, notWant   error
+	}{
+		{"caller deadline", true, context.DeadlineExceeded, nil},
+		{"own budget", false, ErrRequestTimeout, context.DeadlineExceeded},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given a restart phase whose deadline passed as an event arrived
+			sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
+			w, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+			require.NoError(t, err)
+			w.confirmTarget = true
+			w.deadline, w.contextDeadline = time.Now().Add(-time.Millisecond), test.contextDeadline
+			// When the event is confirmed
+			decided, err := w.confirmEvent(t.Context(),
+				stateObservation{State: SandboxStateStarted, RawState: "running"}, &waitReadRetry{})
+			// Then the deadline that binds is the one reported
+			require.True(t, decided)
+			require.ErrorIs(t, err, test.want)
+			if test.notWant != nil {
+				require.NotErrorIs(t, err, test.notWant)
+			} else {
+				// The caller's deadline (a client timeout), not the SDK's wait timeout.
+				require.ErrorIs(t, err, ErrClientTimeout)
+				require.False(t, waitSDKTimeout(err))
+			}
+		})
+	}
 }
