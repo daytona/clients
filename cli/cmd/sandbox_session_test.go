@@ -217,10 +217,17 @@ func sessionReply(t *testing.T, w http.ResponseWriter, r *http.Request, status i
 	_, _ = io.WriteString(w, body)
 }
 
-// runSessionCLI runs the CLI against srv with a static API key.
+// runSessionCLI runs the CLI against srv with a static API key, with the
+// same environment isolation as runToolboxCLIWithOptions: no ambient
+// DAYTONA_* setting reaches the run.
 func runSessionCLI(t *testing.T, ctx context.Context, srv *httptest.Server, args ...string) (string, error) {
 	t.Helper()
-	t.Setenv("DAYTONA_CONFIG_DIR", cfgDir(t))
+	toolboxEnvMu.Lock()
+	defer toolboxEnvMu.Unlock()
+	for _, key := range []string{"DAYTONA_API_URL", "DAYTONA_V2_API_URL", "DAYTONA_API_KEY", "DAYTONA_PROFILE", "DAYTONA_ORG", "DAYTONA_PROJECT", "DAYTONA_REGION", "DAYTONA_OIDC_CLIENT_ID", "DAYTONA_YES"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
 	stdout := &bytes.Buffer{}
 	root := NewRoot(stdout, &bytes.Buffer{})
 	root.SetArgs(append([]string{"--api-url", srv.URL, "--api-key", "k", "-o", "json"}, args...))
