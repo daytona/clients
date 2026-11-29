@@ -1301,8 +1301,9 @@ sandbox, keeping its disk, starts it again and waits until it is `started`;
 running processes and memory are not kept. The wait counts `started` only
 after it has seen the sandbox leave it, and a state the events stream reports
 counts only once a read shows it. A macOS sandbox throws
-`NotSupportedForClassError`, and a sandbox that is not persistent or not
-running throws `ConflictError`.
+`NotSupportedForClassError`, a sandbox that is not persistent or not
+running throws `ConflictError`, a suspended organization `OrgSuspendedError`,
+and a project at its monthly budget `ProjectBudgetExceededError`.
 
 ### Waiting for lifecycle states
 

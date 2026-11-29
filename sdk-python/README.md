@@ -798,8 +798,10 @@ inherit it. Delete erases the writable state.
 sandbox, keeping its disk, starts it again and waits until it is `started`;
 the wait counts `started` only after it has seen the sandbox leave it, and a
 state the events stream reports counts only once a read shows it. A macOS
-sandbox raises `NotSupportedForClassError`, and a sandbox that is not
-persistent or not running raises `ConflictError`.
+sandbox raises `NotSupportedForClassError`, a sandbox that is not
+persistent or not running raises `ConflictError`, a suspended organization
+`OrgSuspendedError`, and a project at its monthly budget
+`ProjectBudgetExceededError`.
 When neither a per-create policy nor a project lifecycle default overrides it,
 the platform lifetime timeout pauses persistent Linux sandboxes after 300 seconds;
 this is not an idle timeout. Sandboxes with volumes cannot pause or fork (409).
