@@ -251,7 +251,8 @@ process list --session-id` with the session's id; a name is resolved first), `se
 `session get` one session with the shell's current directory, and
 `session delete` ends the shell, including a command still running in it, and
 deletes the session with every command record and log; like every `delete`,
-it asks for confirmation at a terminal and needs `--yes` otherwise. `get`,
+it asks for confirmation at a terminal and otherwise needs `--yes` or
+`DAYTONA_YES=1`. `get`,
 `commands` and `delete` refuse a process that is not a session. Sessions do not survive a sandbox
 stop or start.
 

@@ -6,6 +6,7 @@ package toolbox
 import (
 	"context"
 	"net/url"
+	"strings"
 	"time"
 
 	tbgen "github.com/daytona/clients/cli/gen/toolbox"
@@ -38,6 +39,10 @@ func (c *Client) StartProcess(ctx context.Context, body tbgen.CreateProcessReque
 			return api.Raw[tbgen.ProcessDto]{}, contextErr
 		}
 		return api.Raw[tbgen.ProcessDto]{}, err
+	}
+	if strings.TrimSpace(out.V.Id) == "" {
+		// Without an id nothing can follow, wait for or delete the process.
+		return api.Raw[tbgen.ProcessDto]{}, cerr.New(cerr.ExitFailure, "POST /processes: the toolbox answered without a process id")
 	}
 	out.V = normalizeProcess(out.V)
 	return out, cerr.FromContext(ctx)

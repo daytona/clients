@@ -278,3 +278,37 @@ func TestSessionStateCompletes(t *testing.T) {
 		require.Equal(t, "running\nterminal\nall\n:4\n", stdout.String(), verb)
 	}
 }
+
+// A create answer without a process id (it breaks the contract) is an
+// error, never a silent success with nothing printed.
+func TestSessionCreateAndStartRefuseAnAnswerWithoutAnID(t *testing.T) {
+	for _, args := range [][]string{
+		{"sandbox", "session", "create", "sbx"},
+		{"sandbox", "session", "start", "sbx", "s1", "--", "make"},
+	} {
+		serverURL := ""
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/sandboxes/sbx":
+				_, _ = io.WriteString(w, strings.ReplaceAll(toolboxSandboxDetailFixture("sbx", "linux", "running"), "__SERVER__", serverURL))
+			case "/test-tools/sbx/processes":
+				w.WriteHeader(http.StatusCreated)
+				_, _ = io.WriteString(w, `{"kind":"session","state":"running"}`)
+			default:
+				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		serverURL = srv.URL
+		t.Setenv("DAYTONA_CONFIG_DIR", cfgDir(t))
+		stdout := &bytes.Buffer{}
+		root := NewRoot(stdout, &bytes.Buffer{})
+		root.SetArgs(append([]string{"--api-url", srv.URL, "--api-key", "k", "-o", "json"}, args...))
+		err := root.ExecuteContext(t.Context())
+		srv.Close()
+		require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err), args)
+		require.Contains(t, err.Error(), "without a process id", args)
+		require.Empty(t, stdout.String(), args)
+	}
+}

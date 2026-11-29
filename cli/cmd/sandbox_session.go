@@ -357,6 +357,9 @@ func newSandboxSessionDeleteCommand() *cobra.Command {
 // still printed, so its id is known, and the interruption is returned.
 func printStartedProcess(a *app.App, process api.Raw[tbgen.ProcessDto], err error) error {
 	if process.V.Id == "" {
+		if err == nil {
+			return cerr.New(cerr.ExitFailure, "the toolbox answered without a process id")
+		}
 		return err
 	}
 	if printErr := printToolboxObject(a, process, processKV(process.V)); printErr != nil {
