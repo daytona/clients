@@ -110,14 +110,18 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		return nil, err
 	}
 	resp, err := c.send(ctx, credential, method, path, query, body, contentType, noClientTimeout)
-	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.credential == nil || !rewind(body) {
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.credential == nil {
 		return c.answer(method, path, resp, err)
 	}
 	// A sandbox access token the toolbox refuses (revoked, or expired early
-	// by a clock that runs behind) is replaced once.
+	// by a clock that runs behind) is dropped, and the request is sent once
+	// more with a new one when its body can be sent again.
+	c.credential.Rejected(credential)
+	if !rewind(body) {
+		return c.answer(method, path, resp, nil)
+	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
-	c.credential.Rejected(credential)
 	credential, err = c.bearer(ctx)
 	if err != nil {
 		return nil, err

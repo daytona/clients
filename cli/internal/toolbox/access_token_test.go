@@ -219,7 +219,7 @@ func TestClientWithSandboxCredential_neverSendsTheAPICredentialToTheToolbox(t *t
 	}
 }
 
-func TestClientWithSandboxCredential_doesNotReplayAStreamedBodyAfterARefusal(t *testing.T) {
+func TestClientWithSandboxCredential_dropsARefusedTokenWithoutReplayingAStreamedBody(t *testing.T) {
 	mint := newMintServer(t, 10*time.Minute)
 	requests := 0
 	toolbox := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -237,4 +237,8 @@ func TestClientWithSandboxCredential_doesNotReplayAStreamedBodyAfterARefusal(t *
 	require.Equal(t, cerr.ExitAuth, cerr.ExitCode(err))
 	require.Equal(t, 1, requests)
 	require.Equal(t, 1, mint.mints())
+	// The refused token is still dropped: the next request mints a new one.
+	_, _ = client.ListPorts(t.Context())
+	require.Equal(t, 3, requests)
+	require.Equal(t, 3, mint.mints())
 }
