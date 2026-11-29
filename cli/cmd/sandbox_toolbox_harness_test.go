@@ -63,9 +63,17 @@ func runToolboxCLIWithOptions(t *testing.T, opts runToolboxCLIOptions, args []st
 	// own assertions report the mismatch.
 	// Sandbox access token mints are answered here, outside the declared
 	// requests: each mint returns a new token, and the toolbox requests that
-	// follow must carry the latest one, never the API key.
+	// follow must carry the latest one, never the API key. The run must mint
+	// exactly one token when it expects authenticated toolbox requests, and
+	// none otherwise (a copy over pre-signed URLs only, a local refusal).
 	var mintedToken string
 	var mintCount int
+	wantMints := 0
+	for _, exp := range expected {
+		if exp.auth && strings.HasPrefix(exp.path, "/test-tools/") {
+			wantMints = 1
+		}
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isSandboxAccessTokenMint(r) {
 			body, err := io.ReadAll(r.Body)
@@ -153,5 +161,6 @@ func runToolboxCLIWithOptions(t *testing.T, opts runToolboxCLIOptions, args []st
 	defer cancel()
 	err := root.ExecuteContext(ctx)
 	require.Equal(t, len(expected), index, "declared requests not made (err: %v)", err)
+	require.Equal(t, wantMints, mintCount, "sandbox access token mints (err: %v)", err)
 	return stdout.String(), stderr.String(), err
 }

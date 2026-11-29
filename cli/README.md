@@ -806,6 +806,13 @@ Cached platform tokens and minted keys are sent only to the API that issued
 them, and to the build-log endpoints that API names for an image, which can be
 on other (regional) hosts.
 
+`daytona whoami` reports `org_id` and `project_id` only when they are resolved
+IDs; a selection given by name appears in `org_ref` / `project_ref`, and
+`context_resolved` is `false` when a name could not be resolved. With a static
+credential it asks the API about the key: a refused key fails with exit 3, and
+a project API key reports its own organization and project, with the API's
+description of the key (no secret) in `api_key`.
+
 ### Toolbox requests
 
 The commands that talk to a sandbox's toolbox (`sandbox exec`, `sandbox
@@ -819,25 +826,23 @@ lifetime, no preview ports and only the operations the command needs:
 | Command | Operations |
 | --- | --- |
 | `sandbox exec`, `sandbox process ...` | `toolbox:exec` |
-| `sandbox cp` | `toolbox:exec`, `toolbox:fs` |
+| `sandbox cp` (remote path check) | `toolbox:fs` |
+| `sandbox cp -r` | `toolbox:exec` |
 | `sandbox port list` | none (port listing comes with any sandbox access token) |
 | `sandbox docker status` | `toolbox` |
 
-A command that runs longer than that (`exec`, `process wait`, `process attach`,
-`process logs --follow`) mints a new token a minute before the current one's
-`expires_at`, and once more if the toolbox refuses a token. If the API refuses
+A command that keeps sending toolbox requests for longer than that (`process
+wait`, the stdin and resize requests of `exec`, the resize requests of `process
+attach`) mints a new token a minute before the current one's `expires_at`. An output stream or
+an attach connection is authorized once, when it opens, and keeps running after
+that token expires. When the toolbox refuses a token, the CLI mints a new one
+and sends the request (or opens the connection) once more. If the API refuses
 the mint, the command fails with the API's error; the CLI does not fall back to
 the API credential. Your credential therefore needs permission to mint sandbox
 access tokens (`write:sandboxes`) for these commands. The file contents of
 `sandbox cp` move over pre-signed URLs (`POST /sandboxes/{id}/files/sign`),
-which carry no token.
-
-`daytona whoami` reports `org_id` and `project_id` only when they are resolved
-IDs; a selection given by name appears in `org_ref` / `project_ref`, and
-`context_resolved` is `false` when a name could not be resolved. With a static
-credential it asks the API about the key: a refused key fails with exit 3, and
-a project API key reports its own organization and project, with the API's
-description of the key (no secret) in `api_key`.
+which carry no token, and a copy that makes no other toolbox request mints no
+token.
 
 ## Environment
 

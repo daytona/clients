@@ -65,7 +65,13 @@ func TestToolboxCommands_mintSandboxAccessTokenLimitedToTheirOperations(t *testi
 			name:       "cp remote path check",
 			args:       []string{"sandbox", "cp", src, "sbx:/destination"},
 			toolbox:    toolboxExpectedRequest{method: http.MethodGet, path: "/test-tools/sbx/files/info", status: 403, auth: true, response: `{"code":"FILE_ACCESS_DENIED","message":"denied"}`},
-			operations: []any{"toolbox:exec", "toolbox:fs"},
+			operations: []any{"toolbox:fs"},
+		},
+		{
+			name:       "cp -r runs tar",
+			args:       []string{"sandbox", "cp", "-r", "sbx:/remote", filepath.Join(t.TempDir(), "out")},
+			toolbox:    toolboxExpectedRequest{method: http.MethodPost, path: "/test-tools/sbx/processes", status: 400, auth: true, response: `{"code":"PROCESS_START_FAILED","source":"DAYTONA_DAEMON","message":"cannot start command"}`},
+			operations: []any{"toolbox:exec"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,6 +84,46 @@ func TestToolboxCommands_mintSandboxAccessTokenLimitedToTheirOperations(t *testi
 			// token, never the API key).
 			require.Len(t, mints, 1)
 			require.Equal(t, map[string]any{"operations": tc.operations, "ports": []any{}, "ttl_seconds": float64(300)}, mints[0])
+		})
+	}
+}
+
+func TestSandboxCP_mintsNoSandboxAccessToken_whenItMakesNoToolboxRequest(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "in.txt")
+	require.NoError(t, os.WriteFile(src, []byte("payload"), 0o600))
+	detail := toolboxExpectedRequest{method: http.MethodGet, path: "/sandboxes/sbx", status: 200, auth: true, response: toolboxSandboxDetailFixture("sbx", "linux", "running")}
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		expected []toolboxExpectedRequest
+	}{
+		{
+			name: "download of one file",
+			args: []string{"sandbox", "cp", "sbx:/tmp/demo.txt", filepath.Join(t.TempDir(), "out.txt")},
+			expected: []toolboxExpectedRequest{
+				detail,
+				{method: http.MethodPost, path: "/sandboxes/sbx/files/sign", status: 200, auth: true, response: signedFileURLFixture(t, "GET", "/tmp/demo.txt")},
+				{method: http.MethodGet, path: "/test-tools/sbx/files/download", status: 200, auth: false, responseContentType: "application/octet-stream", response: `payload`},
+			},
+		},
+		{
+			name: "upload of one file into a directory",
+			args: []string{"sandbox", "cp", src, "sbx:/tmp/"},
+			expected: []toolboxExpectedRequest{
+				detail,
+				{method: http.MethodPost, path: "/sandboxes/sbx/files/sign", status: 200, auth: true, response: signedFileURLFixture(t, "POST", "/tmp/in.txt")},
+				{method: http.MethodPost, path: "/test-tools/sbx/files/upload", status: 200, auth: false},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a copy that moves the file over a pre-signed URL only.
+			var mints []map[string]any
+			// When copying.
+			_, _, err := runToolboxCLIWithOptions(t, runToolboxCLIOptions{output: "json", mints: &mints}, tc.args, tc.expected)
+			// Then no sandbox access token is minted.
+			require.NoError(t, err)
+			require.Empty(t, mints)
 		})
 	}
 }
@@ -235,6 +281,12 @@ func TestToolboxRequest_mintsOnceMoreAndRetries_whenTheToolboxRefusesTheToken(t 
 			_, stderr, code := run(t, cfgDir(t), nil, "--api-url", srv.URL, "--api-key", "k", "-o", "json", "sandbox", "port", "list", "sbx")
 			// Then the request is retried once, with a newly minted token.
 			require.Equal(t, tc.code, code, stderr)
+			if tc.code != 0 {
+				// A refusal that stands names the sandbox access token, not
+				// the API credential, which minted it.
+				require.Contains(t, stderr, "refused the sandbox access token")
+				require.NotContains(t, stderr, "project credential")
+			}
 			require.Equal(t, []string{"sandbox-access-token-1", "sandbox-access-token-2"}, seen)
 			require.Equal(t, 2, ledger.minted)
 		})

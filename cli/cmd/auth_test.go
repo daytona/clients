@@ -5,7 +5,6 @@ package cmd
 
 import (
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -433,9 +432,7 @@ func TestToolboxUsesSandboxAccessTokenUnderLogin(t *testing.T) {
 		_, _ = w.Write([]byte(`{"id":"sbx","class":"linux","name":"box","status":"running","region_id":"r1","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"spot":false,"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + f.srv.URL + `/test-tools"}`))
 	})
 	f.handle("POST", "/sandboxes/sbx/access-token", func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(sandboxAccessTokenResponse(testSandboxAccessToken, time.Now().Add(5*time.Minute), body)))
+		answerSandboxAccessTokenMint(w, r)
 	})
 	f.on("GET", "/test-tools/sbx/port", 200, `{"ports":[8080]}`)
 	d := cfgDir(t)
