@@ -158,6 +158,13 @@ WAIT_FINAL_READ_RESERVE_S = 5.0
 _PAUSE_TERMINAL_STATES: tuple[SandboxState, ...] = (*DEFAULT_SANDBOX_TERMINAL_STATES, "started")
 _RESUME_TERMINAL_STATES: tuple[SandboxState, ...] = (*DEFAULT_SANDBOX_TERMINAL_STATES, "stopped")
 _JOINED_START_TERMINAL_STATES: tuple[SandboxState, ...] = (*_RESUME_TERMINAL_STATES, "paused")
+# A restart ends in ``started``, the state it begins in, so a ``started`` seen
+# before the sandbox left it is the state before the restart: the wait first
+# sees the sandbox leave ``started``, then come back through its start.
+# ``creating`` (the start's ``assigned``) is no wait state of the public
+# surface; a wait of several targets reads without ``wait=``, so it may name it.
+_RESTART_LEFT_STARTED_STATES: tuple[SandboxState, ...] = ("stopping", "stopped", "creating", "starting")
+_RESTART_START_STATES: tuple[SandboxState, ...] = ("creating", "starting", "started")
 # The terminal states a read that lags behind an events report cannot show by
 # lagging. The operation-specific ones (``started`` for a pause, ``stopped`` /
 # ``paused`` for a start) are also the state before the operation, so only a
@@ -995,7 +1002,7 @@ class AsyncSandbox:
 
     async def _wait_for_state(
         self,
-        states: Sequence[SandboxWaitState],
+        states: Sequence[SandboxState],
         terminal_states: Sequence[SandboxState] = DEFAULT_SANDBOX_TERMINAL_STATES,
         *,
         timeout: Optional[float] = None,
@@ -1032,7 +1039,8 @@ class AsyncSandbox:
         deadline = _wait_deadline(timeout)
         target_states = frozenset(states)
         terminal_state_set = frozenset(terminal_states)
-        wait_target = states[0] if len(target_states) == 1 else None
+        # One target is held with `wait=`; `creating` has no single wire status to hold.
+        wait_target = _WAIT_STATES.get(states[0]) if len(target_states) == 1 else None
         effective_terminal = terminal_state_set - ({"destroying"} if "destroyed" in target_states else set())
         # What a plain read that confirms an events report may raise on its own.
         confirmed_terminal = effective_terminal & _IRREVERSIBLE_STATES
@@ -1263,7 +1271,7 @@ class AsyncSandbox:
 
     async def _poll_for_state(
         self,
-        target_states: frozenset[SandboxWaitState],
+        target_states: frozenset[SandboxState],
         effective_terminal: frozenset[SandboxState],
         wait_target: SandboxWaitState | None,
         deadline: Optional[float],
@@ -1519,6 +1527,51 @@ class AsyncSandbox:
         timeout = _validate_timeout(timeout)
         await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/resume"))
         await self._wait_for_state(["started"], _RESUME_TERMINAL_STATES, timeout=timeout)
+
+    async def restart(self, *, timeout: float = 60) -> None:
+        """Restart a running persistent sandbox and wait until it is ``started`` again.
+
+        The sandbox stops, keeping its disk, then starts again; running
+        processes and memory are not kept. Linux and Windows sandboxes only.
+        ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
+        value above about 24.8 days, = no deadline); running out raises
+        :class:`RequestTimeoutError`, and a terminal state raises
+        :class:`SandboxTerminalStateError`, as does a return to ``stopped``
+        or ``paused`` once the start has begun.
+
+        The wait counts ``started`` only after it has seen the sandbox leave
+        it (``stopping`` or later), so the state before the restart never
+        ends it. A restart that both stops and starts again between two of
+        the wait's observations is not seen and runs the wait out. When the
+        start that follows the stop is refused, the sandbox stays ``stopped``
+        with the reason in :attr:`error`, and the wait runs out.
+
+        Whether the sandbox can restart is the API's decision; a refusal
+        surfaces as its typed error. A sandbox class that cannot restart
+        (macOS) raises :class:`NotSupportedForClassError`
+        (``NOT_SUPPORTED_FOR_CLASS``), and a sandbox that is not persistent or
+        not running raises :class:`ConflictError` (``CONFLICT``). A suspended
+        organization raises :class:`OrgSuspendedError`, and a project at its
+        monthly budget :class:`ProjectBudgetExceededError`.
+        """
+        timeout = _validate_timeout(timeout)
+        deadline = _wait_deadline(timeout)
+
+        def remaining() -> float:
+            if deadline is None:
+                return 0.0
+            left = deadline - _clock.monotonic()
+            if left <= 0:
+                raise _wait_timed_out()
+            return left
+
+        await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/restart"))
+        await self._wait_for_state(_RESTART_LEFT_STARTED_STATES, timeout=remaining())
+        if self.state in ("stopping", "stopped"):
+            await self._wait_for_state(_RESTART_START_STATES, timeout=remaining())
+        if self.state != "started":
+            # The start has begun: a return to stopped or paused is its failure.
+            await self._wait_for_state(["started"], _JOINED_START_TERMINAL_STATES, timeout=remaining())
 
     async def fork(
         self,

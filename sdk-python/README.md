@@ -444,7 +444,7 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
 
 - **`Daytona` client** (sync) and **`AsyncDaytona`** (async) — sandbox
   lifecycle through `d.v2`: `create`, `get`, `list`, `iter`, `start`,
-  `stop`, `pause`, `resume`, `delete`. Both expose the same
+  `stop`, `pause`, `resume`, `restart`, `delete`. Both expose the same
   methods; the examples above use the sync form.
 - **Sandbox search** — `d.v2.list(cursor=, limit=)` returns one page
   without filters, and `d.v2.iter(cursor=, limit=)` walks those pages. Where
@@ -794,6 +794,11 @@ across stop/start and memory and processes across pause/resume. Omitted or
 `None` leaves the server default (`False`); an explicit `False` is sent as such.
 Linux stop/start, pause/resume and fork require persistence; forks
 inherit it. Delete erases the writable state.
+`sandbox.restart(timeout=60)` stops a running persistent Linux or Windows
+sandbox, keeping its disk, starts it again and waits until it is `started`;
+the wait counts `started` only after it has seen the sandbox leave it. A macOS
+sandbox raises `NotSupportedForClassError`, and one that is not persistent or
+not running `ConflictError`.
 When neither a per-create policy nor a project lifecycle default overrides it,
 the platform lifetime timeout pauses persistent Linux sandboxes after 300 seconds;
 this is not an idle timeout. Sandboxes with volumes cannot pause or fork (409).

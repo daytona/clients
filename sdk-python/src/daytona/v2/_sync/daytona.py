@@ -601,6 +601,10 @@ class Daytona:
         """Pause a sandbox by handle or id; see :meth:`Sandbox.pause`."""
         return self._bridge.call(lambda: self._impl.pause(_rt.unwrap(sandbox), timeout=timeout))
 
+    def restart(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
+        """Restart a sandbox by handle or id; see :meth:`Sandbox.restart`."""
+        return self._bridge.call(lambda: self._impl.restart(_rt.unwrap(sandbox), timeout=timeout))
+
     def resume(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
         """Resume a sandbox by handle or id; see :meth:`Sandbox.resume`."""
         return self._bridge.call(lambda: self._impl.resume(_rt.unwrap(sandbox), timeout=timeout))

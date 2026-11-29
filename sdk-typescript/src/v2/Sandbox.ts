@@ -51,7 +51,8 @@ import { deepFrozen } from './frozen.js'
 import { assertSandboxResponse, isSandboxInfo, metadataFromInfo, metadataFromSandbox, parseLabels, sandboxHandleJSON } from './sandboxMetadata.js'
 import type { SandboxMetadata } from './sandboxMetadata.js'
 import { SandboxAuth, rfc3339EpochMs } from './sandboxAuth.js'
-import { DEFAULT_SANDBOX_TERMINAL_STATES, JOINED_START_TERMINAL_STATES, PAUSE_TERMINAL_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState } from './sandboxWait.js'
+import { DEFAULT_SANDBOX_TERMINAL_STATES, JOINED_START_TERMINAL_STATES, PAUSE_TERMINAL_STATES, RESTART_LEFT_STARTED_STATES, RESTART_START_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState } from './sandboxWait.js'
+import type { EngineWaitState } from './sandboxWait.js'
 import type { SandboxStateWaitOptions } from './sandboxWait.js'
 import type {
   CreateAccessTokenOptions,
@@ -694,7 +695,7 @@ export class Sandbox {
     return this.auth.createAccessToken(options)
   }
 
-  private async waitForState(states: readonly SandboxWaitState[], options: SandboxStateWaitOptions = {}): Promise<void> {
+  private async waitForState(states: readonly EngineWaitState[], options: SandboxStateWaitOptions = {}): Promise<void> {
     this.httpOptions?.ensureOpen?.()
     await waitForSandboxState({
       id: this.id,
@@ -836,6 +837,52 @@ export class Sandbox {
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/resume`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     await this.waitForState(['started'], { timeoutSeconds, terminalStates: RESUME_TERMINAL_STATES })
+  }
+
+  /**
+   * Restart a running persistent sandbox and wait until it is started again.
+   * The sandbox stops, keeping its disk, then starts again; running processes
+   * and memory are not kept. Linux and Windows sandboxes only. A terminal
+   * state throws `SandboxTerminalStateError`, as does a return to `stopped`
+   * or `paused` once the start has begun.
+   *
+   * The wait counts `started` only after it has seen the sandbox leave it
+   * (`stopping` or later), so the state before the restart never ends it. A
+   * restart that both stops and starts again between two of the wait's
+   * observations is not seen and runs the wait out. When the start that
+   * follows the stop is refused, the sandbox stays `stopped` with the reason
+   * in `error`, and the wait runs out.
+   *
+   * Whether the sandbox can restart is the API's decision; a refusal surfaces
+   * as its typed error. A sandbox class that cannot restart (macOS) throws
+   * `NotSupportedForClassError` (`NOT_SUPPORTED_FOR_CLASS`), and a sandbox
+   * that is not persistent or not running throws `ConflictError`
+   * (`CONFLICT`). A suspended organization throws `OrgSuspendedError`, and a
+   * project at its monthly budget `ProjectBudgetExceededError`.
+   */
+  public async restart(options: LifecycleWaitOptions = {}): Promise<void> {
+    assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
+    const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
+    if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    const deadline = waitDeadline(timeoutSeconds)
+    const remainingSeconds = (): number => {
+      if (deadline === undefined) return 0
+      const left = (deadline - Date.now()) / 1000
+      if (left <= 0) {
+        throw new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
+      }
+      return left
+    }
+    const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/restart`)
+    this.learnEventDestination(eventDestinationFromHeaders(r.headers))
+    await this.waitForState(RESTART_LEFT_STARTED_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true })
+    if (this.state === 'stopping' || this.state === 'stopped') {
+      await this.waitForState(RESTART_START_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true })
+    }
+    if (this.state !== 'started') {
+      // The start has begun: a return to stopped or paused is its failure.
+      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: JOINED_START_TERMINAL_STATES })
+    }
   }
 
   /**

@@ -80,6 +80,11 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
 - `Stop` / `Start` preserve disk, not memory or running processes.
   `Stop` requires persistence, including on macOS, and is unavailable on GPU.
 - `Pause` / `Resume` preserve disk, memory and processes.
+- `Restart` stops a running persistent Linux or Windows sandbox, keeping its
+  disk, starts it again and waits until it is started; the wait counts
+  started only after it has seen the sandbox leave it. macOS returns
+  `ErrNotSupportedForClass`; a sandbox that is not persistent or not running
+  returns `ErrConflict`.
 - Linux stop, start, pause, resume and fork require persistence; the
   API checks support.
 - Lifecycle policies allow `delete` everywhere, `stop` on persistent non-GPU

@@ -376,6 +376,34 @@ class Sandbox:
     def reset_network_policy(self, *, if_match: str) -> NetworkPolicyInfo:
         return self._bridge.call(lambda: self._impl.reset_network_policy(if_match=if_match))
 
+    def restart(self, *, timeout: float = 60) -> None:
+        """Restart a running persistent sandbox and wait until it is ``started`` again.
+
+        The sandbox stops, keeping its disk, then starts again; running
+        processes and memory are not kept. Linux and Windows sandboxes only.
+        ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
+        value above about 24.8 days, = no deadline); running out raises
+        :class:`RequestTimeoutError`, and a terminal state raises
+        :class:`SandboxTerminalStateError`, as does a return to ``stopped``
+        or ``paused`` once the start has begun.
+
+        The wait counts ``started`` only after it has seen the sandbox leave
+        it (``stopping`` or later), so the state before the restart never
+        ends it. A restart that both stops and starts again between two of
+        the wait's observations is not seen and runs the wait out. When the
+        start that follows the stop is refused, the sandbox stays ``stopped``
+        with the reason in :attr:`error`, and the wait runs out.
+
+        Whether the sandbox can restart is the API's decision; a refusal
+        surfaces as its typed error. A sandbox class that cannot restart
+        (macOS) raises :class:`NotSupportedForClassError`
+        (``NOT_SUPPORTED_FOR_CLASS``), and a sandbox that is not persistent or
+        not running raises :class:`ConflictError` (``CONFLICT``). A suspended
+        organization raises :class:`OrgSuspendedError`, and a project at its
+        monthly budget :class:`ProjectBudgetExceededError`.
+        """
+        return self._bridge.call(lambda: self._impl.restart(timeout=timeout))
+
     def resume(self, *, timeout: float = 60) -> None:
         """Resume a paused sandbox and wait until it is ``started``.
 

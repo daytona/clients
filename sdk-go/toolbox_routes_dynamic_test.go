@@ -26,6 +26,7 @@ var routeForwarders = map[string][]sdkRoute{
 	"sandbox_list.go|GET|path":             apiRouteUses("GET", "/sandboxes", "/sandboxes/search"),
 	"sandbox_lifecycle.go|POST|w.path + \"/\" + transition.action": apiRouteUses("POST",
 		"/sandboxes/{param}/stop", "/sandboxes/{param}/pause", "/sandboxes/{param}/resume"),
+	"sandbox_lifecycle.go|POST|w.path + \"/restart\"": apiRouteUses("POST", "/sandboxes/{param}/restart"),
 	"sandbox_lifecycle_start.go|POST|w.path + \"/\" + action": apiRouteUses("POST",
 		"/sandboxes/{param}/start", "/sandboxes/{param}/resume"),
 	"sandbox_network.go|GET|":                       apiRouteUses("GET", "/sandboxes/{param}/network-policy"),
