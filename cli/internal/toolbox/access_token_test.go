@@ -100,8 +100,8 @@ func TestMintAccessToken_refusesATokenThatCannotBeSentAsABearer(t *testing.T) {
 }
 
 func TestSandboxCredential_reusesTheTokenUntilItsRefreshTime(t *testing.T) {
-	// Given a credential over a mint whose tokens live ten minutes.
-	server := newMintServer(t, 10*time.Minute)
+	// Given a credential over a mint that grants the requested five minutes.
+	server := newMintServer(t, 5*time.Minute)
 	credential := NewSandboxCredential(api.New(server.URL, "api-key", "test"), "sbx", []string{OperationExec})
 	now := time.Now()
 	credential.now = func() time.Time { return now }
@@ -117,8 +117,14 @@ func TestSandboxCredential_reusesTheTokenUntilItsRefreshTime(t *testing.T) {
 	require.Equal(t, first, second)
 	require.Equal(t, []map[string]any{{"operations": []any{"toolbox:exec"}, "ports": []any{}, "ttl_seconds": float64(300)}}, server.bodies)
 
-	// When the clock reaches a minute before its expiry.
-	now = now.Add(9*time.Minute + time.Second)
+	// When the clock is just short of a minute before its expiry.
+	now = now.Add(3*time.Minute + 59*time.Second)
+	still, err := credential.Bearer(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, first, still)
+
+	// When the clock passes a minute before its expiry.
+	now = now.Add(2 * time.Second)
 	third, err := credential.Bearer(t.Context())
 
 	// Then a new token is minted.

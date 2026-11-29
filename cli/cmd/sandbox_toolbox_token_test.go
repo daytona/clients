@@ -182,7 +182,8 @@ func (l *tokenLedger) mint(w http.ResponseWriter, r *http.Request) {
 	l.mu.Lock()
 	l.minted++
 	token := fmt.Sprintf("sandbox-access-token-%d", l.minted)
-	expiresAt := time.Now().Add(l.lifetime)
+	// expires_at goes over the wire in whole seconds: record what was sent.
+	expiresAt := time.Now().Add(l.lifetime).Truncate(time.Second)
 	l.expiry[token] = expiresAt
 	l.mu.Unlock()
 	w.WriteHeader(http.StatusCreated)
@@ -201,8 +202,9 @@ func (l *tokenLedger) check(r *http.Request) string {
 }
 
 func TestProcessWait_mintsANewSandboxAccessToken_whenTheCurrentOneNearsItsExpiry(t *testing.T) {
-	// Given tokens that live 1.2s and a process that runs for longer.
-	ledger := &tokenLedger{t: t, lifetime: 1200 * time.Millisecond, expiry: map[string]time.Time{}}
+	// Given tokens that live about 2s (expires_at is whole seconds) and a
+	// process that runs for 3s.
+	ledger := &tokenLedger{t: t, lifetime: 2 * time.Second, expiry: map[string]time.Time{}}
 	started := time.Now()
 	var used []string
 	serverURL := ""
@@ -215,7 +217,7 @@ func TestProcessWait_mintsANewSandboxAccessToken_whenTheCurrentOneNearsItsExpiry
 			ledger.mint(w, r)
 		case r.URL.Path == "/test-tools/sbx/processes/p1/wait":
 			used = append(used, ledger.check(r))
-			if time.Since(started) < 2*time.Second {
+			if time.Since(started) < 3*time.Second {
 				time.Sleep(150 * time.Millisecond)
 				_, _ = io.WriteString(w, `{"reason":"timed_out"}`)
 				return

@@ -31,6 +31,7 @@ func TestToolboxSSH_neverExecutesSSH_whenTokenMintFails(t *testing.T) {
 		{"forbidden", http.StatusForbidden, `{"code":"FORBIDDEN","message":"not permitted"}`, cerr.ExitForbidden},
 		{"unavailable", http.StatusServiceUnavailable, `{"code":"SERVICE_UNAVAILABLE","message":"temporarily unavailable"}`, cerr.ExitFailure},
 		{"empty token", http.StatusCreated, `{"access_token":""}`, cerr.ExitFailure},
+		{"no expiry", http.StatusCreated, `{"access_token":"sandbox-ssh-token","token_type":"Bearer","operations":["ssh"]}`, cerr.ExitFailure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given a resolved gateway whose token mint cannot supply a token.
@@ -71,7 +72,7 @@ func TestToolboxSSH_neverExecutesSSH_whenTokenMintFails(t *testing.T) {
 			require.Equal(t, tc.exit, cerr.ExitCode(err))
 			switch tc.status {
 			case http.StatusCreated:
-				require.Contains(t, err.Error(), "access_token")
+				require.Contains(t, err.Error(), "sandbox access token response has")
 			default:
 				var ae *api.APIError
 				require.ErrorAs(t, err, &ae)
@@ -95,7 +96,7 @@ func TestToolboxSSH_usesPlatformToken_whenBrowserLoginIsAvailable(t *testing.T) 
 			_, _ = io.WriteString(w, `{"id":"sbx","class":"linux","status":"running","toolbox_proxy_url":"https://tb.example","ssh_gateway_host":"ssh.example","ssh_gateway_port":2222}`)
 		case "/sandboxes/sbx/access-token":
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"access_token":"sandbox-ssh-token"}`)
+			_, _ = io.WriteString(w, `{"access_token":"sandbox-ssh-token","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","operations":["ssh"]}`)
 		default:
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
 			http.NotFound(w, r)

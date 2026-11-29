@@ -212,7 +212,7 @@ func TestMintSSHAccessToken_encodesTheIDLikeOtherSandboxPaths(t *testing.T) {
 		got = r.URL.EscapedPath()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"access_token":"tok"}`))
+		_, _ = w.Write([]byte(`{"access_token":"tok","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","operations":["ssh"]}`))
 	}))
 	defer server.Close()
 
