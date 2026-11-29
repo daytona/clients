@@ -683,6 +683,7 @@ than the configured duration. While a sandbox is stopped, commands that work ins
 - Raw streams are never JSON: the output of `sandbox exec`, `ssh`,
   `process attach` and `cp`, `--follow` in table mode, `billing invoice pdf`,
   `docs`, `completion`, `help` and `--version`.
+  `sandbox session run` is a raw stream too, like `sandbox exec`.
 - The local configuration commands (`login`, `logout`, `org use`, `project
   use`, `profile use`, `profile delete`, `config set`) print nothing on
   stdout, except the device-login event described above. A successful login

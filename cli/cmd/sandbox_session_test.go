@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/assert"
@@ -175,6 +176,58 @@ func TestSessionInputIsCheckedBeforeAnyRequest(t *testing.T) {
 	}
 }
 
+// sessionTestServer serves a test that needs control over the timing of a
+// request (an interrupt mid-request) and so cannot use runToolboxCLI. Like
+// that harness it checks every request against the contracts, and replies
+// through sessionReply check JSON answers too. The sandbox detail is
+// answered here; a sandbox access token mint (a toolbox request may need one
+// first) is answered with a short-lived token, so the tests hold whether or
+// not the CLI mints one. Every other request goes to handle.
+func sessionTestServer(t *testing.T, handle func(w http.ResponseWriter, r *http.Request, body []byte)) *httptest.Server {
+	t.Helper()
+	loadContracts(t)
+	serverURL := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if !assert.NoError(t, err) {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		validateRequestAgainstContract(t, r, body)
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/sandboxes/sbx":
+			sessionReply(t, w, r, http.StatusOK, strings.ReplaceAll(toolboxSandboxDetailFixture("sbx", "linux", "running"), "__SERVER__", serverURL))
+		case r.Method == http.MethodPost && r.URL.Path == "/sandboxes/sbx/access-token":
+			expires := time.Now().Add(5 * time.Minute).UTC().Format(time.RFC3339)
+			sessionReply(t, w, r, http.StatusCreated, `{"access_token":"session-test-token","token_type":"Bearer","expires_at":"`+expires+`","operations":["toolbox"],"ports":[]}`)
+		default:
+			handle(w, r, body)
+		}
+	}))
+	serverURL = srv.URL
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// sessionReply writes a JSON answer after checking it against the contracts.
+func sessionReply(t *testing.T, w http.ResponseWriter, r *http.Request, status int, body string) {
+	validateAgainstContractRequest(t, r, status, []byte(body), "application/json")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, body)
+}
+
+// runSessionCLI runs the CLI against srv with a static API key.
+func runSessionCLI(t *testing.T, ctx context.Context, srv *httptest.Server, args ...string) (string, error) {
+	t.Helper()
+	t.Setenv("DAYTONA_CONFIG_DIR", cfgDir(t))
+	stdout := &bytes.Buffer{}
+	root := NewRoot(stdout, &bytes.Buffer{})
+	root.SetArgs(append([]string{"--api-url", srv.URL, "--api-key", "k", "-o", "json"}, args...))
+	err := root.ExecuteContext(ctx)
+	return stdout.String(), err
+}
+
 // Interrupting `session run` interrupts the command (INT, then KILL after 1s),
 // as `sandbox exec` does; the session itself is left alone.
 func TestSessionRunForwardsAnInterruptToTheCommand(t *testing.T) {
@@ -182,23 +235,19 @@ func TestSessionRunForwardsAnInterruptToTheCommand(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var signals atomic.Int32
-	serverURL := ""
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/sandboxes/sbx":
-			_, _ = io.WriteString(w, strings.ReplaceAll(toolboxSandboxDetailFixture("sbx", "linux", "running"), "__SERVER__", serverURL))
-		case "/test-tools/sbx/processes":
-			_, _ = io.WriteString(w, `{"id":"c1","state":"running","kind":"exec","sessionId":"s1","stdin":"open","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-11-29T00:00:00Z","logs":{"frames":[],"nextCursor":"c0","truncatedHead":false,"eof":false}}`)
-		case "/test-tools/sbx/processes/c1/stdin":
+	srv := sessionTestServer(t, func(w http.ResponseWriter, r *http.Request, body []byte) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /test-tools/sbx/processes":
+			assert.JSONEq(t, `{"kind":"exec","sessionId":"s1","shellCommand":"sleep 123","stdin":"open"}`, string(body))
+			sessionReply(t, w, r, http.StatusCreated, `{"id":"c1","state":"running","kind":"exec","sessionId":"s1","stdin":"open","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-11-29T00:00:00Z","logs":{"frames":[],"nextCursor":"c0","truncatedHead":false,"eof":false}}`)
+		case "POST /test-tools/sbx/processes/c1/stdin":
 			w.WriteHeader(http.StatusNoContent)
-		case "/test-tools/sbx/processes/c1/logs":
+		case "GET /test-tools/sbx/processes/c1/logs":
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.(http.Flusher).Flush()
 			cancel()
 			<-r.Context().Done()
-		case "/test-tools/sbx/processes/c1/signals":
-			body, _ := io.ReadAll(r.Body)
+		case "POST /test-tools/sbx/processes/c1/signals":
 			assert.JSONEq(t, `{"signal":"SIGINT","escalateAfterMs":1000,"escalateTo":"SIGKILL"}`, string(body))
 			signals.Add(1)
 			w.WriteHeader(http.StatusNoContent)
@@ -206,13 +255,8 @@ func TestSessionRunForwardsAnInterruptToTheCommand(t *testing.T) {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	defer srv.Close()
-	serverURL = srv.URL
-	t.Setenv("DAYTONA_CONFIG_DIR", cfgDir(t))
-	root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
-	root.SetArgs([]string{"--api-url", srv.URL, "--api-key", "k", "sandbox", "session", "run", "sbx", "s1", "--", "sleep", "123"})
-	err := root.ExecuteContext(ctx)
+	})
+	_, err := runSessionCLI(t, ctx, srv, "sandbox", "session", "run", "sbx", "s1", "--", "sleep", "123")
 	require.Equal(t, cerr.ExitInterrupted, cerr.ExitCode(err))
 	require.Equal(t, int32(1), signals.Load())
 }
@@ -241,31 +285,20 @@ func TestSessionCreateAndStartReportTheProcessCreatedDuringAnInterrupt(t *testin
 		{"sandbox", "session", "start", "sbx", "s1", "--", "make"},
 	} {
 		ctx, cancel := context.WithCancel(t.Context())
-		serverURL := ""
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			switch r.URL.Path {
-			case "/sandboxes/sbx":
-				_, _ = io.WriteString(w, strings.ReplaceAll(toolboxSandboxDetailFixture("sbx", "linux", "running"), "__SERVER__", serverURL))
-			case "/test-tools/sbx/processes":
-				cancel()
-				<-ctx.Done()
-				w.WriteHeader(http.StatusCreated)
-				_, _ = io.WriteString(w, sessionRecord)
-			default:
+		srv := sessionTestServer(t, func(w http.ResponseWriter, r *http.Request, _ []byte) {
+			if r.Method != http.MethodPost || r.URL.Path != "/test-tools/sbx/processes" {
 				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 				w.WriteHeader(http.StatusNotFound)
+				return
 			}
-		}))
-		serverURL = srv.URL
-		t.Setenv("DAYTONA_CONFIG_DIR", cfgDir(t))
-		stdout := &bytes.Buffer{}
-		root := NewRoot(stdout, &bytes.Buffer{})
-		root.SetArgs(append([]string{"--api-url", srv.URL, "--api-key", "k", "-o", "json"}, args...))
-		err := root.ExecuteContext(ctx)
-		srv.Close()
+			cancel()
+			<-ctx.Done()
+			sessionReply(t, w, r, http.StatusCreated, sessionRecord)
+		})
+		stdout, err := runSessionCLI(t, ctx, srv, args...)
+		cancel()
 		require.Equal(t, cerr.ExitInterrupted, cerr.ExitCode(err), args)
-		require.Equal(t, "s1", requireJSONStdout(t, stdout.String())["id"], args)
+		require.Equal(t, "s1", requireJSONStdout(t, stdout)["id"], args)
 	}
 }
 
@@ -279,36 +312,27 @@ func TestSessionStateCompletes(t *testing.T) {
 	}
 }
 
-// A create answer without a process id (it breaks the contract) is an
-// error, never a silent success with nothing printed.
+// A create answer without a process id is an error, never a silent success
+// with nothing printed. The answer breaks the contract on purpose, so only
+// the request is checked against it.
 func TestSessionCreateAndStartRefuseAnAnswerWithoutAnID(t *testing.T) {
 	for _, args := range [][]string{
 		{"sandbox", "session", "create", "sbx"},
 		{"sandbox", "session", "start", "sbx", "s1", "--", "make"},
 	} {
-		serverURL := ""
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			switch r.URL.Path {
-			case "/sandboxes/sbx":
-				_, _ = io.WriteString(w, strings.ReplaceAll(toolboxSandboxDetailFixture("sbx", "linux", "running"), "__SERVER__", serverURL))
-			case "/test-tools/sbx/processes":
-				w.WriteHeader(http.StatusCreated)
-				_, _ = io.WriteString(w, `{"kind":"session","state":"running"}`)
-			default:
+		srv := sessionTestServer(t, func(w http.ResponseWriter, r *http.Request, _ []byte) {
+			if r.Method != http.MethodPost || r.URL.Path != "/test-tools/sbx/processes" {
 				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 				w.WriteHeader(http.StatusNotFound)
+				return
 			}
-		}))
-		serverURL = srv.URL
-		t.Setenv("DAYTONA_CONFIG_DIR", cfgDir(t))
-		stdout := &bytes.Buffer{}
-		root := NewRoot(stdout, &bytes.Buffer{})
-		root.SetArgs(append([]string{"--api-url", srv.URL, "--api-key", "k", "-o", "json"}, args...))
-		err := root.ExecuteContext(t.Context())
-		srv.Close()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"kind":"session","state":"running"}`)
+		})
+		stdout, err := runSessionCLI(t, t.Context(), srv, args...)
 		require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err), args)
 		require.Contains(t, err.Error(), "without a process id", args)
-		require.Empty(t, stdout.String(), args)
+		require.Empty(t, stdout, args)
 	}
 }
