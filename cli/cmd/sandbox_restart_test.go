@@ -39,6 +39,7 @@ func TestSandboxRestart_waitsPastTheRunningItBeginsIn(t *testing.T) {
 		{method: http.MethodGet, path: "/sandboxes/" + restartID, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(restartID, "linux", "booting")},
 		{method: http.MethodGet, path: "/sandboxes/" + restartID, status: 200, response: sandboxDetailFixture(restartID, "linux", "running"), check: func(t *testing.T, r *http.Request, _ []byte) {
 			assert.Equal(t, "running", r.URL.Query().Get("wait"))
+			assert.NotEmpty(t, r.URL.Query().Get("timeout_ms"))
 		}},
 	})
 	require.NoError(t, err)
@@ -55,6 +56,18 @@ func TestSandboxRestart_stoppedAfterTheStartBeganIsAConflict(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
 	require.ErrorContains(t, err, "sandbox "+restartID+" reached stopped, not running")
+}
+
+func TestSandboxRestart_pausedAfterTheStartBeganIsAConflict(t *testing.T) {
+	_, _, err := runCLI(t, []string{"sandbox", "restart", restartID}, []expectedRequest{
+		{method: http.MethodGet, path: "/sandboxes/" + restartID, status: 200, response: sandboxDetailFixture(restartID, "linux", "running")},
+		restartAccepted(),
+		restartRead("booting"),
+		{method: http.MethodGet, path: "/sandboxes/" + restartID, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(restartID, "linux", "paused")},
+	})
+	require.Error(t, err)
+	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "sandbox "+restartID+" reached paused, not running")
 }
 
 func TestSandboxRestart_neverLeavingRunningTimesOut(t *testing.T) {

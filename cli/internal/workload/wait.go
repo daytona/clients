@@ -33,7 +33,8 @@ type SandboxWaitOptions struct {
 	StoppedPassed bool
 	// A restart begins and ends running: a running answer counts only after the
 	// sandbox was seen leaving running, and the stop before its start (stopping,
-	// stopped) is expected. Once the start has begun, stopped is its failure.
+	// stopped) is expected. Once the start has begun, stopped or paused is its
+	// failure.
 	Restart bool
 }
 
@@ -151,6 +152,11 @@ func restartObserved(options SandboxWaitOptions, detail gen.Sandbox, leftRunning
 		return false, nil
 	case "queued", "pending", "assigned", "booting":
 		*leftRunning, *starting = true, true
+		return false, nil
+	case "paused":
+		if *starting {
+			return false, cerr.New(cerr.ExitConflict, "sandbox %s reached paused, not running", options.ID)
+		}
 		return false, nil
 	case "failed", "lost":
 		if detail.Error != nil && *detail.Error != "" {
