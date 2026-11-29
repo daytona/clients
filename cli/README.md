@@ -103,6 +103,8 @@ daytona sandbox list
 daytona sandbox search python --status running
 daytona sandbox search --created-start-at 2026-10-01T00:00:00Z --created-end-at 2026-11-01T00:00:00Z
 daytona sandbox exec <id> -- python -c 'print("hello")'
+daytona sandbox session create <id> --cwd /work   # a persistent shell: cd and exports carry over
+daytona sandbox session run <id> <session-id> -- 'cd app && export MODE=dev'
 daytona sandbox docker status <id> --wait
 daytona sandbox ssh <id>
 daytona sandbox cp ./data.csv <id>:/work/data.csv
@@ -223,6 +225,32 @@ attach` ends normally when the sandbox closes it normally and then reports the
 process's exit; when the sandbox closes it for another reason (an expired
 replay position, a client too slow to keep up), the CLI fails with that reason
 (exit 1).
+
+`sandbox session create <id>` starts a shell session, one persistent shell
+whose commands run one at a time, in order; the working directory, exported
+variables and functions carry over between them. It prints the session's
+process record: its `id` is the session id the other `sandbox session`
+commands take (a `--name` given at create works in its place while the
+session runs). `--cwd`, `--env`, `--shell` (a POSIX shell on Linux and macOS),
+`--login` and `--tag` apply to the session and every command in it.
+`session run <id> <session-id> -- COMMAND…` runs one command in the shell
+like `sandbox exec`: the words after `--` are joined with spaces into one
+shell command, its output is streamed as raw bytes, a piped stdin is its
+input, and the CLI exits with its exit code. The command runs inside the
+session's shell, so `exit` ends the session; `return N` ends only the
+command, with status `N`. `--execution-timeout` stops the
+command without ending the session, its clock starting when the command
+starts (after any command queued ahead of it); interrupting the CLI sends the
+command INT, escalating to KILL after one second, and the session survives.
+`session start` queues a command and prints its process record without
+waiting (follow it with `sandbox process logs`, `wait` or `signal`).
+`session commands <id> <session-id>` lists the session's commands (`sandbox
+process list --session-id` with the session's id; a name is resolved first), `session list` the sandbox's sessions,
+`session get` one session with the shell's current directory, and
+`session delete` ends the shell, including a command still running in it, and
+deletes the session with every command record and log. `get` and `delete`
+refuse a process that is not a session. Sessions do not survive a sandbox
+stop or start.
 
 `sandbox ssh [CLI FLAGS] <id> [SSH OPTIONS] [-- COMMAND [ARGS...]]` applies CLI
 flags only before the sandbox id; arguments after it are forwarded to OpenSSH.
@@ -345,6 +373,7 @@ intermediate `stopped` state. A fork of a paused or stopped source waits for
 | `sandbox port` | `list`, `endpoints`, `expose`, `unexpose`, `preview-url` (and `preview-url expire`) |
 | `sandbox process` | `list`, `get`, `wait`, `signal`, `kill`, `logs`, `attach` |
 | `sandbox docker` | `status` |
+| `sandbox session` | `create`, `list`, `get`, `run`, `start`, `commands`, `delete` |
 | `image` | `create`, `build`, `capture`, `promote`, `list`, `get`, `delete`, `logs` |
 | `snapshot` | `create`, `list`, `get`, `delete` |
 | `volume` | `create`, `list`, `get`, `delete` |
@@ -422,7 +451,8 @@ never prompts:
   `cursor`, and the SDKs' cursors are not CLI tokens.
   Results merge regional cursors and de-duplicate resources by ID. The
   catalogs (`region`, `cpu-type`, `mac-model`, `role`, `billing plan`) and the
-  in-sandbox lists (`sandbox port list`, `sandbox process list`) are returned
+  in-sandbox lists (`sandbox port list`, `sandbox process list`, `sandbox
+  session list` / `commands`) are returned
   whole and take no paging flags. An unknown `--region` on `sandbox list` or
   `image list` is a usage error (exit 2) before any list request. When some
   regions fail, the list prints the others' items with `"incomplete": true`
@@ -560,8 +590,8 @@ whole seconds where the API stores seconds:
 
 | Flag | Commands | Meaning |
 |---|---|---|
-| `--timeout` | commands that wait (`sandbox create*`, `start`, `stop`, `pause`, `resume`, `fork`, `delete`, `wait`, `exec`, `process wait`, `process logs --follow`, `docker status --wait`, `snapshot create`, `image create`, `build`, `capture`, `logs --follow`) | how long the CLI waits; never sent to the server |
-| `--execution-timeout` | `sandbox exec` | server-side execution deadline, greater than zero and rounded up to milliseconds; omitted means no execution deadline |
+| `--timeout` | commands that wait (`sandbox create*`, `start`, `stop`, `pause`, `resume`, `fork`, `delete`, `wait`, `exec`, `session run`, `process wait`, `process logs --follow`, `docker status --wait`, `snapshot create`, `image create`, `build`, `capture`, `logs --follow`) | how long the CLI waits; never sent to the server |
+| `--execution-timeout` | `sandbox exec`, `sandbox session run`, `sandbox session start` | server-side execution deadline, greater than zero and rounded up to milliseconds; omitted means no execution deadline |
 | `--lifecycle-timeout` / `--on-lifecycle-timeout ACTION` | `sandbox create*`, `sandbox update` | the sandbox's wall-clock lifetime and the action when it ends |
 | `--idle-timeout` / `--on-idle-timeout ACTION` | `sandbox create*`, `sandbox update` | idle time before the action, at least `1m` (the API's minimum); `sandbox update --idle-timeout off` clears it |
 | `--server-wait` | `sandbox create*` | how long the server holds the create response (`0s` answers at once; server default `3s`); the CLI still waits for `running` unless `--no-wait`, which neither `--server-wait` nor a `--file` `wait_seconds` combines with |
@@ -578,7 +608,7 @@ inherited persistence for the server to check.
 A lifecycle or idle timeout is when the action becomes due, not an exact
 time: the platform runs it on its next check, so it can fire somewhat later
 than the configured duration. While a sandbox is stopped, commands that work inside it
-(`sandbox exec`, `sandbox cp`, `sandbox process …`) and its preview URLs answer 409
+(`sandbox exec`, `sandbox cp`, `sandbox process …`, `sandbox session …`) and its preview URLs answer 409
 `SANDBOX_NOT_RUNNING` (exit code `6`, with a hint to start it), not 404.
 
 ### JSON output
@@ -588,7 +618,8 @@ than the configured duration. While a sandbox is stopped, commands that work ins
   (snake_case), its nulls, and fields a newer API adds, without a CLI
   release. A field the API leaves out is absent; the CLI never fills one in.
 - Output that comes from inside the sandbox (`sandbox process list`, `get`,
-  `wait`, `logs`, `sandbox docker status`) is the toolbox API's JSON with every
+  `wait`, `logs`, `sandbox session` except `run` and `delete`, `sandbox docker
+  status`) is the toolbox API's JSON with every
   key converted to snake_case (`exit_code`, `next_cursor`, `process_id`,
   `truncated_head`) and signal names without `SIG`.
 - A list prints `{"items": [...], "incomplete": false}` plus `next_cursor` when
@@ -633,7 +664,7 @@ than the configured duration. While a sandbox is stopped, commands that work ins
   - `id`: `org`, `project delete` (`deleted`), `key` /
     `org-key` / `invite revoke` (`revoked`), `service-account delete`
     (`archived`), `project service-account remove` (`removed`), `org leave`
-    (`left`);
+    (`left`), `sandbox session delete` (`deleted`, the session's stable id);
   - `user_id`: `member remove`, `project member remove` (`removed`);
   - `name`: `secret delete` (`deleted`);
   - `host`: `registry delete` (`deleted`);
@@ -703,7 +734,7 @@ status apart from the CLI's own:
 
 | Command | Exit status |
 |---|---|
-| `sandbox exec`, `process wait`, `process logs --follow`, `process attach` | the process's exit code; for `sandbox exec`, a command that cannot be started → `127`; a process ended by a signal → `128` + its number for `HUP`, `INT`, `QUIT`, `ILL`, `TRAP`, `ABRT`, `FPE`, `KILL`, `SEGV`, `PIPE`, `ALRM`, `TERM`, `XCPU`, `XFSZ`, `VTALRM`, `PROF` and `WINCH`, whose numbers are the same on Linux and macOS (`SIGINT` → `130`, `SIGKILL` → `137`, `SIGTERM` → `143`); any other signal → `1`; its own timeout → `8`; `lost` / `failed` → its code, else `1` |
+| `sandbox exec`, `session run`, `process wait`, `process logs --follow`, `process attach` | the process's exit code; for `sandbox exec`, a command that cannot be started → `127`; a process ended by a signal → `128` + its number for `HUP`, `INT`, `QUIT`, `ILL`, `TRAP`, `ABRT`, `FPE`, `KILL`, `SEGV`, `PIPE`, `ALRM`, `TERM`, `XCPU`, `XFSZ`, `VTALRM`, `PROF` and `WINCH`, whose numbers are the same on Linux and macOS (`SIGINT` → `130`, `SIGKILL` → `137`, `SIGTERM` → `143`); any other signal → `1`; its own timeout → `8`; `lost` / `failed` → its code, else `1` |
 | `sandbox ssh` | the `ssh` client's exit status |
 | `sandbox cp` | the remote `tar`'s exit status when the in-sandbox side of the copy fails |
 

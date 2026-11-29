@@ -96,7 +96,7 @@ func TestBlankPositionalArgumentsFailLocally(t *testing.T) {
 func TestPositionalPlaceholdersAreKnown(t *testing.T) {
 	refused := map[string]bool{
 		"<id>": true, "ID": true, "<id|name>": true, "<id-or-name>": true, "<name>": true,
-		"<host>": true, "<sandbox>": true, "<sandbox-id>": true, "<process-id>": true, "<signal>": true,
+		"<host>": true, "<sandbox>": true, "<sandbox-id>": true, "<process-id>": true, "<session-id>": true, "<signal>": true,
 		"<port>": true, "<src>": true, "<dst>": true, "<user>": true, "<email>": true,
 		"<token|link>": true, "<code>": true, "<key>": true, "<image>": true, "<service-account>": true,
 		"<snapshot-name-or-snap_id>": true, "<starter|team|enterprise>": true, "<amount-cents>": true,
