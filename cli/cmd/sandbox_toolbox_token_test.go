@@ -296,9 +296,11 @@ func TestToolboxRequest_mintsOnceMoreAndRetries_whenTheToolboxRefusesTheToken(t 
 func TestProcessAttach_sendsTheSandboxAccessTokenOnTheAttachSocket(t *testing.T) {
 	// Given a process the CLI attaches to.
 	var attachToken string
+	mints := 0
 	serverURL := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if answerSandboxAccessTokenMint(w, r) {
+			mints++
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -326,4 +328,6 @@ func TestProcessAttach_sendsTheSandboxAccessTokenOnTheAttachSocket(t *testing.T)
 	require.Equal(t, cerr.ExitNotFound, code, stderr)
 	require.Contains(t, stderr, "PROCESS_NOT_FOUND")
 	require.Equal(t, testSandboxAccessToken, attachToken)
+	// One token serves the process read and the socket.
+	require.Equal(t, 1, mints)
 }

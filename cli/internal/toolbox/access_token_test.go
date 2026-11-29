@@ -201,6 +201,38 @@ func TestSandboxCredential_refusesAMintResponseWithoutExpiresAt(t *testing.T) {
 	require.Contains(t, err.Error(), "no expires_at")
 }
 
+func TestSandboxCredential_waiterGivesUpWithItsOwnContext_whileAnotherRequestMints(t *testing.T) {
+	// Given a mint that does not answer until released.
+	release := make(chan struct{})
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = fmt.Fprintf(w, `{"access_token":"tok","token_type":"Bearer","expires_at":%q,"operations":[]}`, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+	}))
+	defer server.Close()
+	defer close(release)
+	credential := NewSandboxCredential(api.New(server.URL, "api-key", "test"), "sbx", nil)
+	minted := make(chan error, 1)
+	go func() {
+		_, err := credential.Bearer(context.Background())
+		minted <- err
+	}()
+	<-started
+	// When a second request waits for that mint with a context that ends.
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	waitStarted := time.Now()
+	_, err := credential.Bearer(ctx)
+	// Then it returns its own timeout promptly, without waiting for the mint.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.Less(t, time.Since(waitStarted), 2*time.Second)
+	release <- struct{}{}
+	require.NoError(t, <-minted)
+}
+
 func TestSandboxCredential_rejectedDropsOnlyTheCurrentToken(t *testing.T) {
 	server := newMintServer(t, 10*time.Minute)
 	credential := NewSandboxCredential(api.New(server.URL, "api-key", "test"), "sbx", nil)

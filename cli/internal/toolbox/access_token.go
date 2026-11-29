@@ -7,7 +7,6 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	genapi "github.com/daytona/clients/cli/gen/api"
@@ -98,7 +97,10 @@ type SandboxCredential struct {
 	request   AccessTokenRequest
 	now       func() time.Time
 
-	mu        sync.Mutex
+	// lock is a one-slot semaphore guarding the fields below and the mint:
+	// concurrent requests of one command share a single mint, and a request
+	// waiting for it gives up when its own context ends.
+	lock      chan struct{}
 	token     string
 	refreshAt time.Time
 }
@@ -115,14 +117,19 @@ func NewSandboxCredential(apiClient *api.Client, sandboxID string, operations []
 		sandboxID: sandboxID,
 		request:   AccessTokenRequest{Operations: append([]string{}, operations...), Ports: []int32{}, TTL: AccessTokenTTL},
 		now:       time.Now,
+		lock:      make(chan struct{}, 1),
 	}
 }
 
 // Bearer returns the current token, minting one when there is none or the
 // current one reaches its refresh time.
 func (s *SandboxCredential) Bearer(ctx context.Context) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	select {
+	case s.lock <- struct{}{}:
+	case <-ctx.Done():
+		return "", cerr.FromContext(ctx)
+	}
+	defer func() { <-s.lock }()
 	if s.token != "" && s.now().Before(s.refreshAt) {
 		return s.token, nil
 	}
@@ -132,8 +139,8 @@ func (s *SandboxCredential) Bearer(ctx context.Context) (string, error) {
 // Rejected drops token after the toolbox refused it, so the next Bearer mints
 // a fresh one; a token already replaced is left alone.
 func (s *SandboxCredential) Rejected(token string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.lock <- struct{}{}
+	defer func() { <-s.lock }()
 	if s.token == token {
 		s.token = ""
 	}
