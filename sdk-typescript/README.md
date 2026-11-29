@@ -1305,6 +1305,12 @@ counts only once a read shows it. A macOS sandbox throws
 running throws `ConflictError`, a suspended organization `OrgSuspendedError`,
 and a project at its monthly budget `ProjectBudgetExceededError`.
 
+The wait runs out (`RequestTimeoutError`) when a restart stops and starts
+again between two of its reads, and when the start after the stop is refused
+or fails before a read shows it: the sandbox then stays `stopped`, with the
+reason in `error`. Reads are not always in order, so a read that shows a start
+state before the stop can let the `started` before the restart end the wait.
+
 ### Waiting for lifecycle states
 
 Use `sandbox.wait({ until: 'started', timeoutSeconds: 120 })` to wait for a

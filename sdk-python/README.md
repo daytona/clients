@@ -796,12 +796,17 @@ Linux stop/start, pause/resume and fork require persistence; forks
 inherit it. Delete erases the writable state.
 `sandbox.restart(timeout=60)` stops a running persistent Linux or Windows
 sandbox, keeping its disk, starts it again and waits until it is `started`;
-the wait counts `started` only after it has seen the sandbox leave it, and a
-state the events stream reports counts only once a read shows it. A macOS
-sandbox raises `NotSupportedForClassError`, a sandbox that is not
-persistent or not running raises `ConflictError`, a suspended organization
-`OrgSuspendedError`, and a project at its monthly budget
-`ProjectBudgetExceededError`.
+running processes and memory are not kept. The wait counts `started` only
+after it has seen the sandbox leave it, and a state the events stream reports
+counts only once a read shows it. A macOS sandbox raises
+`NotSupportedForClassError`, a sandbox that is not persistent or not running
+raises `ConflictError`, a suspended organization `OrgSuspendedError`, and a
+project at its monthly budget `ProjectBudgetExceededError`.
+The wait runs out (`RequestTimeoutError`) when a restart stops and starts
+again between two of its reads, and when the start after the stop is refused
+or fails before a read shows it: the sandbox then stays `stopped`, with the
+reason in `error`. Reads are not always in order, so a read that shows a start
+state before the stop can let the `started` before the restart end the wait.
 When neither a per-create policy nor a project lifecycle default overrides it,
 the platform lifetime timeout pauses persistent Linux sandboxes after 300 seconds;
 this is not an idle timeout. Sandboxes with volumes cannot pause or fork (409).
