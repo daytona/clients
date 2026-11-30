@@ -1,0 +1,1 @@
+**CLI `--file` sandbox secrets as name/variable objects** — a `--file` body for `sandbox create` / `create-macos` may list a secret as `{"name": "…", "env": "…"}` (attach the secret under another environment variable) as well as by name; the object's keys are checked exactly. `--secret` still attaches by name.
