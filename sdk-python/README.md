@@ -816,9 +816,11 @@ for any wait. A macOS sandbox raises
 raises `ConflictError`, a suspended organization `OrgSuspendedError`, and a
 project at its monthly budget `ProjectBudgetExceededError`.
 The wait runs out (`RequestTimeoutError`) when a restart stops and starts
-again between two of its reads, and when the start after the stop is refused
-or fails before the wait sees it begin: the sandbox then stays `stopped`, with the
-reason in `error`. Reads are not always in order, so a read that shows a start
+again between two of the wait's observations (reads or events), and when the
+start after the stop is refused, or fails before the wait sees it begin, and
+the sandbox stays `stopped` (the reason is in `error`). A start failure that
+ends in `error` (or `destroying` / `destroyed`) raises
+`SandboxTerminalStateError` instead. Reads are not always in order, so a read that shows a start
 state before the stop can let the `started` before the restart end the wait.
 When neither a per-create policy nor a project lifecycle default overrides it,
 the platform lifetime timeout pauses persistent Linux sandboxes after 300 seconds;

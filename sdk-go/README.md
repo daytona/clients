@@ -91,9 +91,11 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   is not persistent or not running returns `ErrConflict`, a suspended
   organization `ErrOrgSuspended`, and a project at its monthly budget
   `ErrProjectBudgetExceeded`. The wait runs out (`ErrRequestTimeout`) when a
-  restart stops and starts again between two of its reads, and when the start
-  after the stop is refused or fails before the wait sees it begin (the sandbox stays
-  stopped, with the reason in `Info().Error`). Reads are not always in order,
+  restart stops and starts again between two of the wait's observations
+  (reads or events), and when the start after the stop is refused, or fails
+  before the wait sees it begin, and the sandbox stays stopped (the reason is
+  in `Info().Error`). A start failure that ends in `error` (or `destroying` /
+  `destroyed`) returns `*SandboxTerminalStateError` instead. Reads are not always in order,
   so a read that shows a start state before the stop can let the started
   before the restart end the wait.
 - Linux stop, start, pause, resume and fork require persistence; the

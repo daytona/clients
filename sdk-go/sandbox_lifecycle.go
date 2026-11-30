@@ -71,8 +71,10 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // start state before the stop (reads are not always in order) can let the
 // started before the restart end it. Once the wait has seen the start begin, a
 // return to stopped or paused is a *SandboxTerminalStateError. When the start
-// that follows the stop is refused, or fails before the wait sees it begin, the
-// sandbox stays stopped with the reason in Info().Error, and the wait runs out.
+// that follows the stop is refused, or fails before the wait sees it begin, and
+// the sandbox stays stopped (the reason is in Info().Error), the wait runs out;
+// a start failure that ends in error (or destroying / destroyed) returns
+// *SandboxTerminalStateError instead.
 //
 // Whether the sandbox can restart is the API's decision; a refusal returns its
 // typed error. A sandbox class that cannot restart (macOS) returns

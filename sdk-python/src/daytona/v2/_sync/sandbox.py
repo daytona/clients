@@ -398,8 +398,10 @@ class Sandbox:
         that shows a start state before the stop (reads are not always in
         order) can let the ``started`` before the restart end it. When the
         start that follows the stop is refused, or fails before the wait sees
-        it begin, the sandbox stays ``stopped`` with the reason in :attr:`error`,
-        and the wait runs out.
+        it begin, and the sandbox stays ``stopped`` (the reason is in
+        :attr:`error`), the wait runs out; a start failure that ends in
+        ``error`` (or ``destroying`` / ``destroyed``) raises
+        :class:`SandboxTerminalStateError` instead.
 
         Whether the sandbox can restart is the API's decision; a refusal
         surfaces as its typed error. A sandbox class that cannot restart

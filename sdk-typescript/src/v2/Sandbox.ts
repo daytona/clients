@@ -872,8 +872,10 @@ export class Sandbox {
    * observations is not seen and runs the wait out, and a read that shows a
    * start state before the stop (reads are not always in order) can let the
    * `started` before the restart end it. When the start that follows the
-   * stop is refused, or fails before the wait sees it begin, the sandbox stays
-   * `stopped` with the reason in `error`, and the wait runs out.
+   * stop is refused, or fails before the wait sees it begin, and the sandbox
+   * stays `stopped` (the reason is in `error`), the wait runs out; a start
+   * failure that ends in `error` (or `destroying` / `destroyed`) throws
+   * `SandboxTerminalStateError` instead.
    *
    * Whether the sandbox can restart is the API's decision; a refusal surfaces
    * as its typed error. A sandbox class that cannot restart (macOS) throws
