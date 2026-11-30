@@ -62,15 +62,16 @@ func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
 	}
 	// A failed proactive refresh keeps the still-valid token, and the mint is
 	// tried again only after a pause (the API's RetryAfter when longer), so
-	// every call in the meantime does not send one.
-	if ctx.Err() == nil {
-		pause := sandboxTokenRefreshRetry
-		var detail *Error
-		if errors.As(err, &detail) {
-			pause = max(pause, detail.RetryAfter)
-		}
-		s.pauseRefresh(pause)
+	// every call in the meantime does not send one. A caller whose context
+	// ended pauses it too: the shared mint runs on and may fail with nobody to
+	// see it, while one that succeeds refreshes the cache, which bypasses the
+	// pause.
+	pause := sandboxTokenRefreshRetry
+	var detail *Error
+	if errors.As(err, &detail) {
+		pause = max(pause, detail.RetryAfter)
 	}
+	s.pauseRefresh(pause)
 	return latest.token, nil
 }
 

@@ -363,6 +363,47 @@ async def test_a_refresh_refused_with_a_retry_hint_is_not_retried_before_the_hin
 
 
 @pytest.mark.anyio
+async def test_a_refresh_its_only_caller_abandoned_is_not_retried_at_once():
+    # The shared mint outlives its cancelled caller and fails with nobody to
+    # see it: the next call within the pause uses the still-valid token and
+    # sends no mint of its own.
+    client = _client()
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=TOOLBOX_URL)
+    sandbox._update(sandbox_class="linux")
+    sandbox._access_token = "old_jwt"
+    sandbox._access_token_expires_at = datetime.fromtimestamp(time.time() + 30, tz=timezone.utc)
+    gate = asyncio.Event()
+    mints = [0]
+
+    async def failing_mint() -> str:
+        mints[0] += 1
+        await gate.wait()
+        raise create_error("boom", 500, "INTERNAL_SERVER_ERROR", "DAYTONA_API")
+
+    sandbox._mint_sandbox_token_now = failing_mint  # type: ignore[assignment]
+    seen: list[Optional[str]] = []
+    _bind_toolbox(sandbox, _recording_handler(seen))
+
+    caller = asyncio.create_task(sandbox.ports.list())
+    for _ in range(100):  # until the caller waits on the shared mint
+        if mints[0]:
+            break
+        await asyncio.sleep(0)
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    gate.set()
+    for _ in range(3):  # the abandoned mint fails; its done-callback runs
+        await asyncio.sleep(0)
+    assert sandbox._sandbox_token_mint is None
+
+    await sandbox.ports.list()
+
+    assert seen == ["Bearer old_jwt"]
+    assert mints == [1]
+
+
+@pytest.mark.anyio
 async def test_toolbox_401_mints_once_and_retries_once():
     client = _client()
     # An opaque create-response token is reused until a 401 requires refreshing it.

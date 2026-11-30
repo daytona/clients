@@ -4,6 +4,7 @@
 package daytona
 
 import (
+	"context"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -427,4 +428,52 @@ func TestSandboxTokenRefreshFailureSendsTheCachesLatestToken(t *testing.T) {
 		}
 	}
 	require.Equal(t, 1, calls)
+}
+
+func TestSandboxTokenRefreshItsOnlyCallerAbandonedIsNotRetriedAtOnce(t *testing.T) {
+	// Given a still-valid token inside its refresh lead, and a mint that fails
+	// after the only caller waiting on it gave up.
+	var mu sync.Mutex
+	mints := 0
+	release := make(chan struct{})
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/access-token": func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			mints++
+			mu.Unlock()
+			<-release
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			writeJSON(t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "source": SourceAPI, "message": "busy"})
+		},
+		"GET /toolbox/sbx/files": jsonHandler(t, struct{}{}),
+	})
+	client := newTestClient(t, fake.Server)
+	sandbox, err := client.newSandbox(sandboxInit{
+		Info: SandboxInfo{ID: "sbx"}, ToolboxURL: fake.Server.URL + "/toolbox",
+		AccessToken: "old", AccessTokenExpiresAt: time.Now().Add(50 * time.Second), FromCreate: true,
+	})
+	require.NoError(t, err)
+	abandoned, cancel := context.WithCancel(t.Context())
+	cancel()
+	token, err := sandbox.auth.bearer(abandoned)
+	require.NoError(t, err)
+	require.Equal(t, "old", token)
+	close(release)
+	require.Eventually(t, func() bool {
+		sandbox.auth.cache.mu.Lock()
+		defer sandbox.auth.cache.mu.Unlock()
+		return sandbox.auth.cache.flight == nil
+	}, 5*time.Second, 10*time.Millisecond)
+	// When the next call follows while the pause lasts.
+	require.NoError(t, sandbox.toolbox().do(t.Context(), toolboxRequest{Path: "/files"}))
+	// Then it sends the held token and no mint of its own.
+	mu.Lock()
+	require.Equal(t, 1, mints)
+	mu.Unlock()
+	for _, request := range fake.requests() {
+		if request.Path == "/toolbox/sbx/files" {
+			require.Equal(t, "Bearer old", request.Header.Get("Authorization"))
+		}
+	}
 }

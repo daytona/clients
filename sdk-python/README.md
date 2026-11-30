@@ -1471,8 +1471,8 @@ other than `LIMIT_EXCEEDED`, or a 5xx other than 501) with backoff (0.2 s
 doubling to 5 s, or the server's retry hint when longer: the error's
 `retry_after_ms` / `retry_after_seconds`, else the `Retry-After` header)
 within the same budget, and never sooner than the wait's own poll spacing
-(0.2 s for sandbox waits, 0.5 s for Docker, 1 s for image and snapshot
-readiness). Successive polling reads of a sandbox wait (with the events stream
+(for sandbox waits 0.2 s, growing to 2 s as described next; 0.5 s for Docker;
+1 s for image and snapshot readiness). Successive polling reads of a sandbox wait (with the events stream
 off or unavailable, and in the final reads of its budget) start 0.2 s apart;
 the spacing doubles, up to 2 s, while the sandbox stays in the same state, and
 returns to 0.2 s when it changes. A polling read the server held longer than

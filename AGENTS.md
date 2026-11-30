@@ -1124,11 +1124,15 @@ skipping exist only in the TypeScript tool).
   pre-check support by class or persistence: the API decides; `fork()` still
   needs the class, because its wait target depends on it. The target comes
   from the source read just before the request (Python `_fork_wait_targets`,
-  TypeScript `forkWaitStates`, Go `forkWaitTargets`): a source read while it
-  moves (`queued` / `creating` / `starting`, `pausing`, `stopping`) counts as
-  the state it moves to, which is the state the API forks it from (a read can
-  lag a transition the API already saw), and any other state waits for the
-  first of `started`, `paused` and `stopped`.
+  TypeScript `forkWaitStates`, Go `forkWaitTargets`): `started` for a source
+  read `started`; for a `paused` one, `paused` when the source is Linux and
+  the fork keeps memory (`memory` not false, the default), else `stopped`
+  (macOS, or `memory` false); `stopped` for a `stopped` one. A source read
+  while it moves (`queued` / `creating` / `starting`, `pausing`, `stopping`)
+  counts as the state it moves to, which is the state the API forks it from
+  (a read can lag a transition the API already saw). A source read as
+  `unknown`, `error`, `destroying` or `destroyed` waits for the first of
+  `started`, `paused` and `stopped`.
 - **Public models are SDK-owned and immutable.** Python: frozen,
   keyword-only dataclasses with tuples and timezone-aware datetimes; TS:
   readonly camelCase interfaces and model classes (`Image`, `Snapshot`) with

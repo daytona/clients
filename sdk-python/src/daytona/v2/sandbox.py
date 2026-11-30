@@ -2320,6 +2320,13 @@ class AsyncSandbox:
             return self.access_token
         try:
             return await self._refresh_sandbox_token(failed_token=None)
+        except asyncio.CancelledError:
+            # The shared mint outlives a cancelled caller and may fail with
+            # nobody to see it: hold the next refresh back as after a failure
+            # (a mint that succeeds clears the pause, and the pause only
+            # applies while the held token is still valid).
+            self._sandbox_token_refresh_after = _clock.monotonic() + SANDBOX_TOKEN_REFRESH_RETRY_SECONDS
+            raise
         except Exception as exc:
             if _mint_route_unavailable(exc):
                 self._sandbox_token_mint_unsupported = _mint_route_unsupported(exc)

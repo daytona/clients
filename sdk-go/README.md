@@ -374,8 +374,8 @@ Every duration is a `time.Duration`:
   client read timeout, HTTP 429 other than `daytona.ErrLimitExceeded`, or a
   5xx other than 501) with backoff (200 ms doubling to 5 s, or the server's
   `RetryAfter` when longer) within the same budget, and never sooner than the
-  wait's own poll spacing (200 ms for sandbox waits, 500 ms for Docker, 1 s
-  for image and snapshot readiness). Successive polling reads of a sandbox
+  wait's own poll spacing (for sandbox waits 200 ms, growing to 2 s as
+  described next; 500 ms for Docker; 1 s for image and snapshot readiness). Successive polling reads of a sandbox
   wait (with the events stream off or unavailable, and in the final reads of
   its budget) start 200 ms apart; the spacing doubles, up to 2 s, while the
   sandbox stays in the same state, and returns to 200 ms when it changes. A
