@@ -1054,7 +1054,7 @@
       ],
       "notes": [
         "Python and TypeScript: retain the returned v2 process handle as handle; TypeScript attachment separately returns connection",
-        "Python: is_connected is synchronous on both classes; only sync wait accepts on_data and timeout and only sync wait_for_connection accepts timeout",
+        "Python: is_connected is synchronous on both classes; only sync wait accepts on_data; both waits accept timeout (async since 0.234.1); only sync wait_for_connection accepts timeout",
         "Python: v2 attach requires an external WebSocket adapter; TypeScript: exitCode and error are properties, not methods"
       ]
     }
@@ -2877,7 +2877,7 @@
         "py": [
           "Returns WaitResult with reason rather than PtyResult with error",
           "Output consumption is separate through handle.stream_logs()",
-          "For the v0 sync timeout argument use handle.wait(timeout=timeout)"
+          "v0 timeout maps to handle.wait(timeout=timeout), which returns reason timed_out (v0 async raised DaytonaTimeoutError, sync returned exit_code None)"
         ],
         "ts": [
           "Returns WaitResult with reason rather than PtyResult with error",
