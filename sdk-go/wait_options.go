@@ -33,9 +33,44 @@ const (
 	waitSlice        = 30 * time.Second
 	waitReadSlack    = 5 * time.Second
 	waitMinInterval  = 200 * time.Millisecond
+	waitMaxInterval  = 2 * time.Second
 	waitFinalReserve = 5 * time.Second
 	waitEarlyProbe   = 10 * time.Second
 )
+
+// pollSpacing is the spacing of a wait's reads that the server answers
+// without holding. A read answered sooner than the current spacing, with the
+// same state as the read before it, doubles the spacing, up to
+// waitMaxInterval. Any other read (a long poll the server held, or a changed
+// state) resets it to waitMinInterval. A state that does not move then costs
+// one read per waitMaxInterval instead of one per waitMinInterval, and the
+// read after a change still follows within waitMinInterval. The zero value is
+// ready to use.
+type pollSpacing struct {
+	interval time.Duration
+	last     string
+	seen     bool
+}
+
+// current is the spacing due after the latest read.
+func (p *pollSpacing) current() time.Duration {
+	if p.interval == 0 {
+		return waitMinInterval
+	}
+	return p.interval
+}
+
+// observe records a read that answered state after elapsed and returns the
+// pause due before the next read (zero when none is).
+func (p *pollSpacing) observe(state string, elapsed time.Duration) time.Duration {
+	if p.seen && state == p.last && elapsed < p.current() {
+		p.interval = min(p.current()*2, waitMaxInterval)
+	} else {
+		p.interval = waitMinInterval
+	}
+	p.last, p.seen = state, true
+	return max(0, p.interval-elapsed)
+}
 
 func lifecycleWaitBudget(value time.Duration) (time.Duration, error) {
 	switch {
@@ -134,8 +169,11 @@ type sandboxWait struct {
 	// clock) stay as of the last read.
 	readAfterMacOSTarget bool
 	// lastRead is when the read that confirmed an event and handed over to
-	// polling ended; the first poll read keeps the minimum spacing after it.
+	// polling ended; the first poll read keeps the spacing after it.
 	lastRead time.Time
+	// spacing paces every read of this wait the server answers at once: the
+	// events fallback, the early probes and the final reserve.
+	spacing pollSpacing
 }
 
 func (w *sandboxWait) target(state SandboxState) bool { return slices.Contains(w.states, state) }

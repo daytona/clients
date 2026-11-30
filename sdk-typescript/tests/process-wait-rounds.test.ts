@@ -73,11 +73,12 @@ describe('process wait rounds', () => {
 
   it('waits out a long run() budget in bounded rounds', async () => {
     // run({ timeoutSeconds: 100 }) on a command that runs ~70 s: the start
-    // request holds one 30 s round, then /wait rounds of at most 30 s.
+    // request holds one 30 s round, then /wait rounds of at most 30 s. The
+    // started record shows no execution timeout, so a held `timed_out` round
+    // is an expired hold: no record read follows it.
     const { transport, calls } = holdingTransport([
       processWire('running'),
       { reason: 'timed_out' },
-      processWire('running'),
       { reason: 'exited', exitCode: 0 },
       eofPage('done'),
     ])
@@ -86,15 +87,16 @@ describe('process wait rounds', () => {
     expectBoundedRound(calls[0], ROUND)
     expect(waits(calls)).toHaveLength(2)
     for (const call of waits(calls)) expectBoundedRound(call, ROUND)
+    expect(calls.map((call) => call.path)).not.toContain('/processes/proc')
   })
 
   it('keeps the caller deadline across rounds', async () => {
     // A 70 s budget: 30 s on the start request, a 30 s round, then a last
-    // round of only the 10 s that are left; then the call times out.
+    // round of only the 10 s that are left; then the call times out. Only the
+    // round that spends the budget is followed by a record read.
     const { transport, calls, now } = holdingTransport([
       processWire('running'),
       { reason: 'timed_out' },
-      processWire('running'),
       { reason: 'timed_out' },
       processWire('running'),
       eofPage(),
@@ -106,17 +108,49 @@ describe('process wait rounds', () => {
   })
 
   it.each([undefined, 0, 10 ** 9])('waits with no deadline (timeoutSeconds %p) as a series of bounded rounds', async (timeoutSeconds) => {
+    // A reconnected handle knows nothing of the process: the first `timed_out`
+    // round is followed by a record read, which shows no execution timeout, so
+    // the later held rounds are not.
     const { transport, calls } = holdingTransport([
       { reason: 'timed_out' },
       processWire('running'),
       { reason: 'timed_out' },
-      processWire('running'),
       { reason: 'exited', exitCode: 0 },
     ])
     const handle = new ProcessService(INTERNAL, transport, 'sbx').connect('proc')
     await expect(handle.wait(timeoutSeconds === undefined ? {} : { timeoutSeconds })).resolves.toMatchObject({ reason: 'exited', exitCode: 0 })
     expect(waits(calls)).toHaveLength(3)
     for (const call of waits(calls)) expectBoundedRound(call, ROUND)
+    expect(calls.filter((call) => call.path === '/processes/proc')).toHaveLength(1)
+  })
+
+  it('reads the record after every round of a process with an execution timeout', async () => {
+    // `timed_out` may be the process's own deadline: the record says which.
+    const { transport, calls } = holdingTransport([
+      processWire('running', { timeoutMs: 600_000 }),
+      { reason: 'timed_out' },
+      processWire('running', { timeoutMs: 600_000 }),
+      { reason: 'timed_out' },
+      processWire('terminal', { reason: 'timed_out', signal: 'SIGKILL', timeoutMs: 600_000 }),
+      eofPage(),
+    ])
+    const result = await new ProcessService(INTERNAL, transport, 'sbx').run('sleep 900', { timeoutSeconds: 0, executionTimeoutSeconds: 600 })
+    expect(result).toMatchObject({ reason: 'timed_out', signal: 'KILL' })
+    expect(calls.filter((call) => call.path === '/processes/proc')).toHaveLength(2)
+  })
+
+  it('checks a timed_out round answered early against the record', async () => {
+    // A round that ends `timed_out` long before its hold is no expired hold:
+    // the record decides, even for a process with no execution timeout.
+    const { transport, calls } = holdingTransport([
+      processWire('running'),
+      { reason: 'timed_out' },
+      processWire('terminal', { reason: 'exited', exitCode: 3 }),
+    ])
+    jest.spyOn(Date, 'now').mockImplementation(() => 0)
+    const handle = await new ProcessService(INTERNAL, transport, 'sbx').start('true')
+    await expect(handle.wait({ timeoutSeconds: 600 })).resolves.toMatchObject({ reason: 'exited', exitCode: 3 })
+    expect(calls.slice(1).map((call) => `${call.method} ${call.path.split('?')[0]}`)).toEqual(['GET /processes/proc/wait', 'GET /processes/proc'])
   })
 
   it('retries a round the network dropped or stalled, within the budget', async () => {

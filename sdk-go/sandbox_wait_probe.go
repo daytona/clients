@@ -68,7 +68,8 @@ func (p *waitProbe) accept(ctx context.Context, w *sandboxWait, result waitReadR
 	if decided, outcomeErr := w.readOutcome(outcome); decided {
 		return true, outcomeErr
 	}
-	p.delay = p.watch.quietDelay(waitMinInterval)
+	w.spacing.observe(observedState(outcome), result.elapsed)
+	p.delay = p.watch.quietDelay(w.spacing.current())
 	return false, nil
 }
 
@@ -81,7 +82,7 @@ func (s sandboxWatch) silentFor(frame events.FrameStamp) time.Duration {
 }
 
 // quietDelay measures silence from this wait's registration, never from an
-// older wait on the shared socket. A nonterminal poll also gets minimum spacing.
+// older wait on the shared socket. A nonterminal poll also gets the wait's spacing.
 func (s sandboxWatch) quietDelay(minimum time.Duration) time.Duration {
 	delay := max(minimum, waitEarlyProbe-s.silentFor(s.activity.Frame()))
 	if delay <= 0 {

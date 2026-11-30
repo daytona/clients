@@ -802,7 +802,11 @@ skipping exist only in the TypeScript tool).
   limit. The process-record read after a `timed_out` round is bounded the same
   way (one round plus slack, never the whole budget or the client's request
   timeout) and also follows the round that spends the budget, so a process
-  that ended with it is reported. The create request is never retried.
+  that ended with it is reported. It is skipped after any other round that the
+  sandbox held for at least half its hold when a record of the process (its
+  create response, or an earlier record read) showed no execution timeout:
+  then `timed_out` can only be the expired hold. The create request is never
+  retried.
 - **Blocking runs refuse `stdin="open"`**; `start()` / `session.start()` send
   `keep_logs` `on_exit_ttl` when none is given; an execution timeout of `0` is
   omitted (no deadline); PTYs get `TERM=xterm-256color` unless `env` sets it.
@@ -1020,7 +1024,17 @@ skipping exist only in the TypeScript tool).
   never labels the other). A wait for `destroyed` whose terminal states are
   only `destroyed` / `error` (`delete()`, `wait(until="destroyed")`) holds
   its long polls with `wait_exact=deleted` (Python `wait_query_key`,
-  TypeScript `waitQueryKey`); the confirming read is a plain read. A
+  TypeScript `waitQueryKey`, Go `sandboxWait.waitQueryKey`); the confirming
+  read is a plain read. A wait for `stopped` alone (`stop()`) holds them with
+  `wait_exact=stopped` once a read or an event showed `stopping`, which the
+  loose form answers at once; before that the loose form stays, so a deletion
+  already under way is seen at once, while one that starts during the stop is
+  seen when the held read ends. Every read the server answers at once (a wait
+  for several states holds none) is spaced by the wait's poll spacing (Python
+  and TypeScript `PollSpacing`, Go `pollSpacing`): 200 ms, doubling up to 2 s
+  while the wire status stays the same, back to 200 ms after a change or a
+  read the server held; it paces the events fallback, the early probes and
+  the final reserve. A
   bounded wait never times out on the events hub alone: the hub gets the
   budget less a final reserve (at most 5 s, at most a quarter of it; Python
   `WAIT_FINAL_READ_RESERVE_S`, TypeScript `WAIT_FINAL_READ_RESERVE_MS`; its
@@ -1102,7 +1116,13 @@ skipping exist only in the TypeScript tool).
   carry the idempotency key because a sandbox may exist), caller
   cancellation, and an unexpected non-SDK error during the wait. The lifecycle methods do not
   pre-check support by class or persistence: the API decides; `fork()` still
-  needs the class, because its wait target depends on it.
+  needs the class, because its wait target depends on it. The target comes
+  from the source read just before the request (Python `_fork_wait_targets`,
+  TypeScript `forkWaitStates`, Go `forkWaitTargets`): a source read while it
+  moves (`queued` / `creating` / `starting`, `pausing`, `stopping`) counts as
+  the state it moves to, which is the state the API forks it from (a read can
+  lag a transition the API already saw), and any other state waits for the
+  first of `started`, `paused` and `stopped`.
 - **Public models are SDK-owned and immutable.** Python: frozen,
   keyword-only dataclasses with tuples and timezone-aware datetimes; TS:
   readonly camelCase interfaces and model classes (`Image`, `Snapshot`) with

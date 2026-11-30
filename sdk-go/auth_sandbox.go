@@ -10,11 +10,19 @@ import (
 	"time"
 )
 
+// sandboxTokenRefreshRetry is how long requests keep using a still-valid
+// sandbox token after its proactive refresh failed, before the refresh is
+// tried again (longer when the API's RetryAfter says so).
+const sandboxTokenRefreshRetry = 5 * time.Second
+
 type sandboxCredential struct {
 	sandbox         *Sandbox
 	cache           tokenCache
 	mintable        bool
 	mintUnsupported atomic.Bool
+	// refreshAfter is when a failed proactive refresh may be tried again, in
+	// the cache clock's Unix nanoseconds; zero when none failed.
+	refreshAfter atomic.Int64
 }
 
 func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
@@ -25,8 +33,12 @@ func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
 	if s.mintUnsupported.Load() {
 		return s.compatBearer(ctx)
 	}
+	if s.stillValid(current) && s.cache.now().UnixNano() < s.refreshAfter.Load() {
+		return current.token, nil
+	}
 	token, err := s.cache.resolve(ctx, "", s.mint)
 	if err == nil {
+		s.refreshAfter.Store(0)
 		return token, nil
 	}
 	switch errorStatus(err) {
@@ -36,10 +48,26 @@ func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
 	case 404:
 		return s.sandbox.client.auth.bearer(ctx)
 	}
-	if current.token != "" && !current.expiresAt.IsZero() && s.cache.now().Before(current.expiresAt) {
-		return current.token, nil
+	if !s.stillValid(current) {
+		return "", err
 	}
-	return "", err
+	// A failed proactive refresh keeps the still-valid token, and the mint is
+	// tried again only after a pause (the API's RetryAfter when longer), so
+	// every call in the meantime does not send one.
+	if ctx.Err() == nil {
+		pause := sandboxTokenRefreshRetry
+		var detail *Error
+		if errors.As(err, &detail) {
+			pause = max(pause, detail.RetryAfter)
+		}
+		s.refreshAfter.Store(s.cache.now().Add(pause).UnixNano())
+	}
+	return current.token, nil
+}
+
+// stillValid reports whether token has a known expiry that has not passed.
+func (s *sandboxCredential) stillValid(token cachedToken) bool {
+	return token.token != "" && !token.expiresAt.IsZero() && s.cache.now().Before(token.expiresAt)
 }
 
 func (s *sandboxCredential) compatBearer(ctx context.Context) (string, error) {

@@ -88,11 +88,11 @@ from ._gen.api import (
     SandboxListItem,
     SignSandboxFileUrlRequest,
 )
-from ._read_retry import ReadRetry
+from ._read_retry import ReadRetry, retry_after_seconds
 from ._timestamps import rfc3339_timestamp
 from ._transition_retry import send_with_transition_retry
 from ._transport import AsyncTransport
-from ._wait import WAIT_FOR_STATE_MIN_INTERVAL_S
+from ._wait import WAIT_FOR_STATE_MAX_INTERVAL_S, WAIT_FOR_STATE_MIN_INTERVAL_S, PollSpacing
 from .build_logs import (
     BuildLogEventCallback,
     BuildLogFollowResult,
@@ -188,6 +188,10 @@ _RESTART_START_STATES: tuple[SandboxState, ...] = ("queued", "creating", "starti
 # long-poll read decides them.
 _IRREVERSIBLE_STATES: frozenset[SandboxState] = frozenset(DEFAULT_SANDBOX_TERMINAL_STATES)
 SANDBOX_TOKEN_REFRESH_LEAD_SECONDS = 60.0
+#: After a failed proactive refresh of a still-valid sandbox token, how long
+#: requests keep using that token before the refresh is tried again (longer
+#: when the API's retry hint says so).
+SANDBOX_TOKEN_REFRESH_RETRY_SECONDS = 5.0
 
 
 class _SandboxTokenAuth:
@@ -319,6 +323,8 @@ class AsyncSandbox:
         self._sandbox_token_lock = asyncio.Lock()
         self._sandbox_token_mint: Optional[asyncio.Task[str]] = None
         self._sandbox_token_mint_unsupported = False
+        # When a failed proactive refresh may be tried again (`_clock`).
+        self._sandbox_token_refresh_after: Optional[float] = None
         self._toolbox_proxy_url = _toolbox_url
         self._direct_toolbox_url = _direct_toolbox_url
         self._toolbox_base_url = _toolbox_base_url
@@ -957,7 +963,8 @@ class AsyncSandbox:
         deadline: the read never outlives it, and a read the deadline cut is the
         wait running out (:class:`RequestTimeoutError`, source ``SDK``), as in
         TypeScript's ``refreshDataWithin``. ``exact`` holds the long poll with
-        ``wait_exact`` instead of ``wait`` (a wait for ``destroyed`` alone,
+        ``wait_exact`` instead of ``wait`` (a wait for ``destroyed`` alone, or
+        for ``stopped`` once the sandbox was seen ``stopping``:
         :func:`wait_query_key`).
         """
         api = self._require_api()
@@ -1102,12 +1109,11 @@ class AsyncSandbox:
         # What a plain read that confirms an events report may raise on its own.
         confirmed_terminal = effective_terminal & _IRREVERSIBLE_STATES
         # When the read that confirms a terminal events report ended, if one
-        # hands over to polling: the first long poll keeps the minimum spacing.
+        # hands over to polling: the first long poll keeps the spacing.
         confirm_read_end: Optional[float] = None
-        exact = (
-            wait_target is not None
-            and wait_query_key(_wait_query_state(wait_target), effective_terminal) == "wait_exact"
-        )
+        # The spacing of every read of this wait the server answers at once:
+        # the events fallback, the hub's probes and the final reserve.
+        spacing = PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_S, WAIT_FOR_STATE_MAX_INTERVAL_S)
 
         # One back-off and last failure for every read of this wait: the
         # events fallback, the hub's probes and the final reserve.
@@ -1129,11 +1135,11 @@ class AsyncSandbox:
 
             async def _sandbox_poll_fn() -> WaitOutcome:
                 # The hub's long-poll fallback: one refresh per call, paced
-                # like the polling loop below (the back-off floor sits
-                # BETWEEN two polls, never after a resolving one).
+                # like the polling loop below (the spacing sits BETWEEN two
+                # polls, never after a resolving one).
                 nonlocal last_poll_end, refreshed_by_poll
                 if last_poll_end is not None:
-                    pause = WAIT_FOR_STATE_MIN_INTERVAL_S - (_clock.monotonic() - last_poll_end)
+                    pause = spacing.interval - (_clock.monotonic() - last_poll_end)
                     if deadline is not None:
                         pause = min(pause, max(0.0, deadline - _clock.monotonic()))
                     if pause > 0:
@@ -1154,6 +1160,7 @@ class AsyncSandbox:
                     if held is None
                     else min(WAIT_FOR_STATE_SLICE_MS, max(1, math.ceil(held * 1000)))
                 )
+                poll_started = _clock.monotonic()
                 try:
                     await self._refresh_data_within(
                         timeout=None if remaining is None else ms / 1000,
@@ -1161,7 +1168,7 @@ class AsyncSandbox:
                         wait_timeout_ms=ms if wait_target is not None else None,
                         # The read itself (its slack included) ends with the hub's share.
                         deadline=deadline if hub_deadline is None else hub_deadline,
-                        exact=exact,
+                        exact=self._long_poll_exact(wait_target, effective_terminal),
                     )
                 except DaytonaError as error:
                     # A failed read schedules the next one and is the wait's
@@ -1170,6 +1177,7 @@ class AsyncSandbox:
                     raise
                 retry.succeeded()
                 last_poll_end = _clock.monotonic()
+                spacing.observe(self.raw_state or self.state, last_poll_end - poll_started)
                 refreshed_by_poll = True
                 return WaitOutcome(self.state, self.raw_state or "", self.error)
 
@@ -1209,9 +1217,9 @@ class AsyncSandbox:
                         effective_terminal,
                         wait_target,
                         deadline,
-                        exact,
                         last_read_end=last_poll_end,
                         retry=retry,
+                        spacing=spacing,
                     )
                 except (
                     SandboxTerminalStateError,
@@ -1330,7 +1338,7 @@ class AsyncSandbox:
                     if not retry.note(error):
                         raise
                     await self._poll_for_state(
-                        target_states, effective_terminal, wait_target, deadline, exact, retry=retry
+                        target_states, effective_terminal, wait_target, deadline, retry=retry, spacing=spacing
                     )
                     return
                 # The read the handle now carries decides: a lifecycle wait
@@ -1351,9 +1359,9 @@ class AsyncSandbox:
                     effective_terminal,
                     wait_target,
                     deadline,
-                    exact,
                     last_read_end=_clock.monotonic(),
                     retry=retry,
+                    spacing=spacing,
                 )
                 return
 
@@ -1362,9 +1370,9 @@ class AsyncSandbox:
             effective_terminal,
             wait_target,
             deadline,
-            exact,
             retry=retry,
             last_read_end=confirm_read_end,
+            spacing=spacing,
         )
 
     async def _poll_for_state(
@@ -1373,23 +1381,28 @@ class AsyncSandbox:
         effective_terminal: frozenset[SandboxState],
         wait_target: SandboxWaitState | None,
         deadline: Optional[float],
-        exact: bool,
         *,
         last_read_end: Optional[float] = None,
         retry: Optional[ReadRetry] = None,
+        spacing: Optional[PollSpacing] = None,
     ) -> None:
         """The polling half of :meth:`_wait_for_state`: long-poll reads until a target or terminal state.
 
         ``last_read_end`` (a ``_clock.monotonic()`` instant) is when the wait's
-        previous read ended; the first read keeps the minimum spacing after it.
-        A read that fails transiently is retried with back-off under the same
-        deadline (:mod:`._read_retry`); a spent deadline raises the wait's
-        timeout with the last failed read as its cause.
+        previous read ended; the first read keeps the wait's spacing after it.
+        A read the server answers at once is followed by the wait's spacing
+        (:class:`PollSpacing`: 0.2 s, doubling up to 2 s while the state
+        stays the same). A read that fails transiently is retried with
+        back-off under the same deadline (:mod:`._read_retry`); a spent
+        deadline raises the wait's timeout with the last failed read as its
+        cause.
         """
         if retry is None:
             retry = ReadRetry(self._api)
+        if spacing is None:
+            spacing = PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_S, WAIT_FOR_STATE_MAX_INTERVAL_S)
         if last_read_end is not None:
-            pause = WAIT_FOR_STATE_MIN_INTERVAL_S - (_clock.monotonic() - last_read_end)
+            pause = spacing.interval - (_clock.monotonic() - last_read_end)
             # The spacing never spends what is left: with less than it, the
             # one read happens at once.
             if pause > 0 and (deadline is None or deadline - _clock.monotonic() > pause):
@@ -1424,7 +1437,7 @@ class AsyncSandbox:
                     wait=wait_target,
                     wait_timeout_ms=wait_timeout_ms if wait_target is not None else None,
                     deadline=deadline,
-                    exact=exact,
+                    exact=self._long_poll_exact(wait_target, effective_terminal),
                 )
             except DaytonaError as error:
                 if retry.note(error):
@@ -1440,13 +1453,21 @@ class AsyncSandbox:
                 raise _sandbox_terminal_state_error(
                     self.id, self.state, raw_state=self.raw_state or None, reason=self.error
                 )
-            elapsed = _clock.monotonic() - poll_started
-            if elapsed < WAIT_FOR_STATE_MIN_INTERVAL_S:
-                pause = WAIT_FOR_STATE_MIN_INTERVAL_S - elapsed
-                if deadline is not None:
-                    pause = min(pause, max(0.0, deadline - _clock.monotonic()))
-                if pause > 0:
-                    await asyncio.sleep(pause)
+            pause = spacing.observe(self.raw_state or self.state, _clock.monotonic() - poll_started)
+            if deadline is not None:
+                pause = min(pause, max(0.0, deadline - _clock.monotonic()))
+            if pause > 0:
+                await asyncio.sleep(pause)
+
+    def _long_poll_exact(
+        self, wait_target: SandboxWaitState | None, effective_terminal: frozenset[SandboxState]
+    ) -> bool:
+        """Whether this wait's next long poll is held with ``wait_exact``
+        (:func:`wait_query_key`, given the wire status the handle last saw)."""
+        if wait_target is None:
+            return False
+        key = wait_query_key(_wait_query_state(wait_target), effective_terminal, self.raw_state)
+        return key == "wait_exact"
 
     def _events_hub(self) -> Optional[WaitHub]:
         """The hub, attached on first use if the handle was created off-loop."""
@@ -1739,7 +1760,12 @@ class AsyncSandbox:
         temporarily ``stopped`` while its source releases the disk. A fork of
         a paused or stopped macOS source waits for ``stopped``. Forks of a
         persistent Linux source otherwise rest ``paused`` for a memory fork of a paused source, else
-        ``stopped`` (call ``start()``). Like ``create()``, ``fork()`` never raises
+        ``stopped`` (call ``start()``). The source is read just before the
+        request; a source read while it moves (``queued``, ``creating`` or
+        ``starting`` toward ``started``, ``pausing`` toward ``paused``,
+        ``stopping`` toward ``stopped``) counts as the state it moves to, since
+        the API forks it from there, and a source in any other state waits for
+        the first of ``started``, ``paused`` and ``stopped``. Like ``create()``, ``fork()`` never raises
         because of how the wait ended: the default 60-second budget may return
         a not-yet-started handle. When the budget runs out or the fork fails,
         it returns the handle — check ``fork.state``.
@@ -1804,31 +1830,7 @@ class AsyncSandbox:
                     if retried:
                         # A refused POST invalidates the pre-submission state.
                         await self.refresh_data()
-                    source_state = self.state
-                    match source_state:
-                        case "started":
-                            targets = ["started"]
-                        case "paused":
-                            targets = (
-                                ["paused"]
-                                if sandbox_class == "linux" and memory is not False
-                                else ["stopped"]
-                            )
-                        case (
-                            "queued"
-                            | "creating"
-                            | "starting"
-                            | "pausing"
-                            | "stopping"
-                            | "stopped"
-                            | "destroying"
-                            | "destroyed"
-                            | "error"
-                            | "unknown"
-                        ):
-                            targets = ["stopped"]
-                        case unreachable:
-                            assert_never(unreachable)
+                    targets = _fork_wait_targets(self.state, sandbox_class, memory)
                     detail = sandbox_detail_wire(
                         await self._require_api().send(
                             RequestSpec("GET", f"/sandboxes/{quote(fork_id, safe='')}")
@@ -2286,6 +2288,8 @@ class AsyncSandbox:
             return self.access_token
         if self._sandbox_token_mint_unsupported:
             return await self._fallback_sandbox_bearer()
+        if self._sandbox_token_refresh_held():
+            return self.access_token
         try:
             return await self._refresh_sandbox_token(failed_token=None)
         except Exception as exc:
@@ -2294,13 +2298,27 @@ class AsyncSandbox:
                 return await self._fallback_sandbox_bearer()
             # A failed proactive refresh must not fail requests a still-valid
             # token would have served: inside the 60 s refresh lead but before
-            # ``expires_at``, use the held token until expiry and let the next
-            # call retry the mint.
+            # ``expires_at``, use the held token until expiry, and try the mint
+            # again only after a pause (the API's retry hint when longer), so
+            # every call in the meantime does not send a mint of its own.
             # Only a token that is actually gone surfaces the mint error.
             expires = _rfc3339_epoch(self.access_token_expires_at)
             if self.access_token and expires is not None and expires > time.time():
+                hint = retry_after_seconds(exc) if isinstance(exc, DaytonaError) else 0.0
+                self._sandbox_token_refresh_after = _clock.monotonic() + max(
+                    SANDBOX_TOKEN_REFRESH_RETRY_SECONDS, hint
+                )
                 return self.access_token
             raise
+
+    def _sandbox_token_refresh_held(self) -> bool:
+        """Whether a failed proactive refresh is still pausing and the held
+        token is still valid to use meanwhile."""
+        after = self._sandbox_token_refresh_after
+        if after is None or _clock.monotonic() >= after:
+            return False
+        expires = _rfc3339_epoch(self.access_token_expires_at)
+        return bool(self.access_token) and expires is not None and expires > time.time()
 
     async def _fallback_sandbox_bearer(self) -> Optional[str]:
         """The bearer on a deployment without the mint routes: the held token
@@ -2416,6 +2434,7 @@ class AsyncSandbox:
         )
         self._access_token = access_token
         self._access_token_expires_at = expires_at
+        self._sandbox_token_refresh_after = None
         return access_token
 
     async def _mint_preview_token(self, port: int) -> Optional[SandboxAccessToken]:
@@ -2831,6 +2850,35 @@ def _validate_timeout(timeout: float) -> float:
 
 
 _WAIT_STATES: Final[Mapping[str, SandboxWaitState]] = {state: state for state in get_args(SandboxWaitState)}
+
+
+def _fork_wait_targets(
+    source_state: SandboxState, sandbox_class: Optional[str], memory: Optional[bool]
+) -> list[SandboxWaitState]:
+    """The states a fork's wait ends on, from its source's last read state.
+
+    The API forks a source that is ``started``, ``paused`` or ``stopped``, and
+    one still moving toward them from the state it moves to, so a read taken
+    during that move (or one that lags it) names the state the fork follows.
+    A fork of a running source lands resting and is then started; a memory fork
+    of a paused Linux source rests ``paused``; every other fork rests
+    ``stopped``. A source state that names none of them waits for the first
+    resting state the fork reaches.
+    """
+    paused_rest: list[SandboxWaitState] = (
+        ["paused"] if sandbox_class == "linux" and memory is not False else ["stopped"]
+    )
+    match source_state:
+        case "started" | "queued" | "creating" | "starting":
+            return ["started"]
+        case "paused" | "pausing":
+            return paused_rest
+        case "stopped" | "stopping":
+            return ["stopped"]
+        case "destroying" | "destroyed" | "error" | "unknown":
+            return ["started", "paused", "stopped"]
+        case unreachable:
+            assert_never(unreachable)
 
 
 def _wait_states(until: object) -> list[SandboxWaitState]:

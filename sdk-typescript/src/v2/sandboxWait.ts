@@ -11,7 +11,7 @@ import { sleep } from './http.js'
 import { MAX_TIMER_DELAY_MS, optionalSeconds, waitDeadline } from './options.js'
 import { ReadRetry } from './readRetry.js'
 import type { SandboxState, SandboxWaitState } from './types.js'
-import { WAIT_FOR_STATE_MIN_INTERVAL_MS } from './waitConstants.js'
+import { PollSpacing, WAIT_FOR_STATE_MAX_INTERVAL_MS, WAIT_FOR_STATE_MIN_INTERVAL_MS } from './waitConstants.js'
 
 export const DEFAULT_SANDBOX_TERMINAL_STATES = ['destroying', 'destroyed', 'error'] as const satisfies readonly SandboxState[]
 export const PAUSE_TERMINAL_STATES = [...DEFAULT_SANDBOX_TERMINAL_STATES, 'started'] as const
@@ -149,13 +149,15 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
   // One target is held with `wait=`; `creating` has no single wire status to hold.
   const single = new Set(states).size === 1 ? states[0] : undefined
   const waitTarget = single === 'creating' ? undefined : single
-  // A wait for `destroyed` alone holds its long polls with `wait_exact=deleted`.
+  // A wait for `destroyed` alone holds its long polls with `wait_exact=deleted`,
+  // and a wait for `stopped` alone with `wait_exact=stopped` once the sandbox
+  // was seen `stopping` (waitQueryKey).
   const waitValue = waitQueryState(waitTarget)
-  const exact = waitValue !== undefined && waitQueryKey(waitValue, effectiveTerminal) === 'wait_exact'
+  const exact = (): boolean => waitValue !== undefined && waitQueryKey(waitValue, effectiveTerminal, context.current().rawState) === 'wait_exact'
   const remaining = (): number | undefined => deadline === undefined ? undefined : Math.max(0, deadline - Date.now())
   const read = async (timeoutMs?: number, wait?: SandboxWaitState, readDeadline = deadline): Promise<SandboxReadOutcome> => {
     try {
-      return await context.read(timeoutMs, wait, readDeadline, wait !== undefined && exact)
+      return await context.read(timeoutMs, wait, readDeadline, wait !== undefined && exact())
     } catch (error) {
       if (options.missingIsDestroyed && error instanceof NotFoundError) {
         const destroyed = destroyedOutcome(context)
@@ -182,15 +184,18 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
   // One back-off and last failure for every read of this wait: the events
   // fallback, the hub's probes and the final reserve (readRetry.ts).
   const retry = new ReadRetry(context.closed)
+  // One spacing for every read of this wait the server answers at once: 200 ms,
+  // doubling up to 2 s while the state stays the same.
+  const spacing = new PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_MS, WAIT_FOR_STATE_MAX_INTERVAL_MS)
 
   // Long-poll reads until a target or terminal state. `lastReadEnd` is when
-  // the wait's previous read ended; the first read keeps the minimum spacing.
+  // the wait's previous read ended; the first read keeps the wait's spacing.
   // A read that fails transiently is retried with back-off under the same
   // deadline; a spent deadline throws the wait's timeout with the last failed
   // read as its cause.
   const pollForState = async (lastReadEnd?: number): Promise<void> => {
     if (lastReadEnd !== undefined) {
-      const pause = WAIT_FOR_STATE_MIN_INTERVAL_MS - (Date.now() - lastReadEnd)
+      const pause = spacing.intervalMs - (Date.now() - lastReadEnd)
       // The spacing never spends what is left: with less than it, the one
       // read happens at once.
       if (pause > 0 && (remaining() ?? Infinity) > pause) await sleep(pause)
@@ -213,7 +218,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       retry.succeeded()
       if (states.some((target) => target === outcome.state)) return
       if (effectiveTerminal.includes(outcome.state)) throw terminalError(outcome)
-      const pause = Math.min(WAIT_FOR_STATE_MIN_INTERVAL_MS - (Date.now() - pollStarted), remaining() ?? Infinity)
+      const pause = Math.min(spacing.observe(outcome.rawState || outcome.state, Date.now() - pollStarted), remaining() ?? Infinity)
       if (pause > 0) await sleep(pause)
     }
   }
@@ -230,7 +235,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     const hubSettled = new AbortController()
     const sandboxPollFn = async (): Promise<WaitOutcome> => {
       if (lastPollEnd !== undefined) {
-        const pause = Math.min(WAIT_FOR_STATE_MIN_INTERVAL_MS - (Date.now() - lastPollEnd), remaining() ?? Infinity)
+        const pause = Math.min(spacing.intervalMs - (Date.now() - lastPollEnd), remaining() ?? Infinity)
         if (pause > 0) await sleep(pause)
       }
       // A failed read (a probe's or the fallback's) holds the next one back by
@@ -243,6 +248,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       const held = budget === undefined || hubDeadline === undefined ? budget : Math.max(1, Math.min(budget, hubDeadline - Date.now()))
       // The read itself (its slack included) ends with the hub's share.
       let result: SandboxReadOutcome
+      const pollStarted = Date.now()
       try {
         result = await read(Math.min(WAIT_FOR_STATE_SLICE_MS, Math.ceil(held ?? WAIT_FOR_STATE_SLICE_MS)), waitTarget, hubDeadline ?? deadline)
       } catch (error) {
@@ -253,6 +259,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       }
       retry.succeeded()
       lastPollEnd = Date.now()
+      spacing.observe(result.rawState || result.state, lastPollEnd - pollStarted)
       refreshedByPoll = true
       return result
     }

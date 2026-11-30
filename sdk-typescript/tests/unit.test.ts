@@ -47,6 +47,7 @@ import { ProcessHandle, ProcessService, PtyService, TIMED_OUT_LOG_PAGE_LIMIT, WA
 import { Sandbox } from '../src/v2/Sandbox'
 import { createSandbox } from './helpers/sandbox'
 import type { SandboxConnectOptionsFromCreate } from '../src/v2/Sandbox'
+import { REFRESH_RETRY_MS } from '../src/v2/sandboxAuth'
 import { DOCKER_WAIT_DEADLINE_GRACE_MS, DockerService } from '../src/v2/Docker'
 import {
   API_CODE_EXTRAS,
@@ -3137,15 +3138,17 @@ describe('V2 model', () => {
       .mockResolvedValueOnce({ data: { id: 'sbx', class: 'linux', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     try {
       const waiting = sandbox.wait({ until: 'started', timeoutSeconds: 10 })
-      // Two instant answers: without the back-off floor the third refresh would
-      // already have fired here.
+      // Two instant answers: the floor after the first, and twice the floor
+      // after a second one with the same state.
       await jest.advanceTimersByTimeAsync(0)
       expect(get).toHaveBeenCalledTimes(1)
       await jest.advanceTimersByTimeAsync(199)
       expect(get).toHaveBeenCalledTimes(1)
       await jest.advanceTimersByTimeAsync(1)
       expect(get).toHaveBeenCalledTimes(2)
-      await jest.advanceTimersByTimeAsync(200)
+      await jest.advanceTimersByTimeAsync(399)
+      expect(get).toHaveBeenCalledTimes(2)
+      await jest.advanceTimersByTimeAsync(1)
       expect(get).toHaveBeenCalledTimes(3)
       await expect(waiting).resolves.toBe(sandbox)
       for (const call of get.mock.calls) expect(call).toEqual(['/sandboxes/sbx', { timeout: expect.any(Number), params: { wait: 'running', timeout_ms: expect.any(Number) } }])
@@ -3181,31 +3184,28 @@ describe('V2 model', () => {
     const sandbox = createSandbox({ class: 'linux', id: 'sbx', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
     jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { id: 'ep', class: 'linux', port: 8080, public: false, url: 'https://p', name: 'ep', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [], created_at: '2026-01-01T00:00:00Z' } })
     const post = jest.spyOn(api, 'post')
-      .mockResolvedValueOnce({ data: { url: 'https://p', token: 'preview-token' } })
       .mockResolvedValueOnce({
         data: { access_token: 'scoped-jwt', token_type: 'Bearer', expires_at: '2027-01-01T00:00:00Z', operations: [], ports: [8080] },
       })
 
-    // URL unchanged; the token is the ports-scoped sandbox token.
+    // The endpoint's URL; the token is the ports-scoped sandbox token, so the
+    // preview-url route, which would mint a token of its own, is not called.
     await expect(sandbox.ports.previewLink(8080)).resolves.toEqual({ url: 'https://p', token: 'scoped-jwt', expiresAt: '2027-01-01T00:00:00Z' })
-    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/ports/8080/preview-url')
-    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/access-token', { operations: [], ports: [8080] })
+    expect(post.mock.calls).toEqual([['/sandboxes/sbx/access-token', { operations: [], ports: [8080] }]])
   })
 
-  it('previewLink mints a port-scoped token even when the route token has JWT claims', async () => {
+  it('previewLink passes a route token with JWT claims through when the port-scoped mint fails', async () => {
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
     const sandbox = createSandbox({ class: 'linux', id: 'sbx', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
     const routeToken = sandboxJwt(1_900_000_000)
     jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { port: 8080, public: false, url: 'https://p', created_at: '2026-01-01T00:00:00Z' } })
     const post = jest.spyOn(api, 'post')
+      .mockRejectedValueOnce(new DaytonaError('boom', { statusCode: 500 }))
       .mockResolvedValueOnce({ data: { url: 'https://p', token: routeToken } })
-      .mockResolvedValueOnce({
-        data: { access_token: 'scoped-jwt', token_type: 'Bearer', expires_at: '2027-01-01T00:00:00Z', operations: [], ports: [8080] },
-      })
 
-    await expect(sandbox.ports.previewLink(8080)).resolves.toEqual({ url: 'https://p', token: 'scoped-jwt', expiresAt: '2027-01-01T00:00:00Z' })
-    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/ports/8080/preview-url', '/sandboxes/sbx/access-token'])
+    await expect(sandbox.ports.previewLink(8080)).resolves.toEqual({ url: 'https://p', token: routeToken, expiresAt: '2030-03-17T17:46:40Z' })
+    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/access-token', '/sandboxes/sbx/ports/8080/preview-url'])
   })
 
   it.each([
@@ -3245,21 +3245,18 @@ describe('V2 model', () => {
     expect(link.expiresAt).toBe(want)
   })
 
-  it('previewLink mints for a malformed JWT-like route token without raising', async () => {
-    // A malformed route token does not prevent minting a port-scoped token.
+  it('previewLink passes a malformed JWT-like route token through without raising', async () => {
+    // A malformed route token a failed mint falls back to is returned as given.
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
     const sandbox = createSandbox({ class: 'linux', id: 'sbx', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
     const routeToken = 'eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0K2p3dCJ9.bm90LWpzb24.signature'
     jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { port: 8080, public: false, url: 'https://p', created_at: '2026-01-01T00:00:00Z' } })
-    const post = jest.spyOn(api, 'post')
+    jest.spyOn(api, 'post')
+      .mockRejectedValueOnce(new DaytonaError('boom', { statusCode: 500 }))
       .mockResolvedValueOnce({ data: { url: 'https://p', token: routeToken } })
-      .mockResolvedValueOnce({
-        data: { access_token: 'scoped-jwt', token_type: 'Bearer', expires_at: '2027-01-01T00:00:00Z', operations: [], ports: [8080] },
-      })
 
-    await expect(sandbox.ports.previewLink(8080)).resolves.toEqual({ url: 'https://p', token: 'scoped-jwt', expiresAt: '2027-01-01T00:00:00Z' })
-    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/access-token', { operations: [], ports: [8080] })
+    await expect(sandbox.ports.previewLink(8080)).resolves.toEqual({ url: 'https://p', token: routeToken })
   })
 
   it('previewLink returns a route token with an unrepresentable expiry when minting is unavailable', async () => {
@@ -3285,13 +3282,13 @@ describe('V2 model', () => {
     const sandbox = createSandbox({ class: 'linux', id: 'sbx', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
     jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { port: 8080, public: false, url: 'https://p', created_at: '2026-01-01T00:00:00Z' } })
     const post = jest.spyOn(api, 'post')
-      .mockResolvedValueOnce({ data: { url: 'https://p', token: sandboxJwt(1_900_000_000, 'unrelated-application') } })
       .mockResolvedValueOnce({
         data: { access_token: 'scoped-jwt', token_type: 'Bearer', expires_at: '2027-01-01T00:00:00Z', operations: [], ports: [8080] },
       })
+      .mockResolvedValueOnce({ data: { url: 'https://p', token: sandboxJwt(1_900_000_000, 'unrelated-application') } })
 
     await expect(sandbox.ports.previewLink(8080)).resolves.toEqual({ url: 'https://p', token: 'scoped-jwt', expiresAt: '2027-01-01T00:00:00Z' })
-    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/access-token', { operations: [], ports: [8080] })
+    expect(post.mock.calls).toEqual([['/sandboxes/sbx/access-token', { operations: [], ports: [8080] }]])
   })
 
   it('previewLink raises a typed error on a malformed preview-url body', async () => {
@@ -3299,7 +3296,9 @@ describe('V2 model', () => {
     const api = clientInstance(client)
     const sandbox = createSandbox({ class: 'linux', id: 'sbx', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
     jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { port: 8080, public: false, url: 'https://p', created_at: '2026-01-01T00:00:00Z' } })
-    jest.spyOn(api, 'post').mockResolvedValueOnce({ data: { url: 'https://p', token: null } })
+    jest.spyOn(api, 'post')
+      .mockRejectedValueOnce(new DaytonaError('boom', { statusCode: 500 }))
+      .mockResolvedValueOnce({ data: { url: 'https://p', token: null } })
 
     const caught = await sandbox.ports.previewLink(8080).catch((error: unknown) => error)
     expect(caught).toBeInstanceOf(BadRequestError)
@@ -3311,14 +3310,14 @@ describe('V2 model', () => {
     const api = clientInstance(client)
     const sandbox = createSandbox({ class: 'linux', id: 'sbx', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
     jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { id: 'ep', class: 'linux', port: 8080, public: false, url: 'https://p', name: 'ep', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [], created_at: '2026-01-01T00:00:00Z' } })
-    // The preview-url route already answered with a usable token; a transient
-    // mint failure must not discard it and fail the whole call.
+    // A transient mint failure must not fail the whole call: the preview-url
+    // route's token is used instead.
     const post = jest.spyOn(api, 'post')
-      .mockResolvedValueOnce({ data: { url: 'https://p', token: 'preview-token' } })
       .mockRejectedValueOnce(new DaytonaError('boom', { statusCode: 500 }))
+      .mockResolvedValueOnce({ data: { url: 'https://p', token: 'preview-token' } })
 
     await expect(sandbox.ports.previewLink(8080)).resolves.toEqual({ url: 'https://p', token: 'preview-token' })
-    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/access-token', { operations: [], ports: [8080] })
+    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/access-token', '/sandboxes/sbx/ports/8080/preview-url'])
   })
 
   it('passes the route token through for a caller-supplied-token configuration', async () => {
@@ -3351,15 +3350,13 @@ describe('V2 model', () => {
     jest.spyOn(api, 'get').mockRejectedValueOnce(new NotFoundError('missing', { statusCode: 404, code: 'NOT_FOUND' }))
     jest.spyOn(api, 'put').mockResolvedValueOnce({ data: { id: 'ep', class: 'linux', port: 8080, public: false, url: 'https://p', name: 'ep', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [], created_at: '2026-01-01T00:00:00Z' } })
     const post = jest.spyOn(api, 'post')
-      .mockResolvedValueOnce({ data: { url: 'https://p', token: 'preview-token' } })
       .mockResolvedValueOnce({
         data: { access_token: 'scoped-jwt', token_type: 'Bearer', expires_at: '2027-01-01T00:00:00Z', operations: [], ports: [8080] },
       })
 
     await expect(sandbox.ports.previewLink(8080)).resolves.toEqual({ url: 'https://p', token: 'scoped-jwt', expiresAt: '2027-01-01T00:00:00Z' })
     expect(api.put).toHaveBeenCalledWith('/sandboxes/sbx/ports/8080', { public: false })
-    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/ports/8080/preview-url')
-    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/access-token', { operations: [], ports: [8080] })
+    expect(post.mock.calls).toEqual([['/sandboxes/sbx/access-token', { operations: [], ports: [8080] }]])
   })
 
   it('mints signed preview links with an explicit TTL query', async () => {
@@ -11169,13 +11166,40 @@ describe('sandbox access tokens', () => {
     const listed = await sandbox.ports.list()
     expect(listed.items).toEqual([])
     expect(get.mock.calls.map(authorizationOf)).toEqual(['Bearer old-jwt'])
-    // Not latched as unsupported: the next call retries the mint.
+    // The calls of the next few seconds use the token without a mint of their own...
+    await sandbox.ports.list()
+    await sandbox.ports.list()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(get.mock.calls.map(authorizationOf)).toEqual(['Bearer old-jwt', 'Bearer old-jwt', 'Bearer old-jwt'])
+    // ...and, not latched as unsupported, a call after that pause retries the mint.
+    jest.setSystemTime(Date.now() + REFRESH_RETRY_MS)
     await sandbox.ports.list()
     expect(post).toHaveBeenCalledTimes(2)
 
     // An EXPIRED token cannot be ridden — the mint error surfaces.
     jest.setSystemTime(Date.now() + 31_000)
     await expect(sandbox.ports.list()).rejects.toMatchObject({ statusCode: 500 })
+  })
+
+  it('does not retry a refresh refused with a retry hint before the hint', async () => {
+    const client = new Daytona({ apiKey: 'key' })
+    const options: SandboxConnectOptionsFromCreate = { toolboxUrl: TOOLBOX, accessToken: 'old-jwt', accessTokenFromCreate: true, accessTokenExpiresAt: new Date(Date.now() + 50_000).toISOString() }
+    const sandbox = lazySandbox(client, { sandboxId: 'sbx', sandboxClass: 'linux' }, options)
+    const api = clientInstance(client)
+    const post = jest.spyOn(api, 'post')
+      .mockRejectedValueOnce(new DaytonaError('slow down', { statusCode: 429, code: 'RATE_LIMITED', retryAfterSeconds: 30 }))
+      .mockResolvedValueOnce({ data: mintPayload('fresh-jwt') })
+    const transport = toolboxTransportOf(sandbox)
+    const get = jest.spyOn(transport.http, 'get').mockResolvedValue({ data: { ports: [] } })
+
+    await sandbox.ports.list()
+    jest.setSystemTime(Date.now() + 10_000)
+    await sandbox.ports.list()
+    expect(post).toHaveBeenCalledTimes(1)
+    jest.setSystemTime(Date.now() + 20_000)
+    await sandbox.ports.list()
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(get.mock.calls.map(authorizationOf)).toEqual(['Bearer old-jwt', 'Bearer old-jwt', 'Bearer fresh-jwt'])
   })
 
   it('file I/O carries the minted sandbox token on every op, not the static credential', async () => {

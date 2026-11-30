@@ -281,13 +281,21 @@ async def test_cancelled_joiners_leave_no_unhandled_mint_exception():
 
 
 @pytest.mark.anyio
-async def test_still_unexpired_token_rides_through_a_transient_refresh_failure():
+async def test_still_unexpired_token_rides_through_a_transient_refresh_failure(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from daytona.v2 import _clock
+
+    shift = [0.0]
+    real_monotonic = _clock.monotonic
+    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: real_monotonic() + shift[0])
     client = _client()
     sandbox = lazy_sandbox(client, "sbx", toolbox_url=TOOLBOX_URL)
     sandbox._update(sandbox_class="linux")
     # Inside the 60 s refresh lead but before expiry: this token remains valid,
-    # so a failed refresh must not fail the request
-    # that triggered it — and the next call retries the mint (no latch).
+    # so a failed refresh must not fail the request that triggered it. The
+    # calls of the next few seconds use it without a mint of their own, and a
+    # call after that pause retries the mint (no latch).
     sandbox._access_token = "old_jwt"
     sandbox._access_token_expires_at = datetime.fromtimestamp(time.time() + 30, tz=timezone.utc)
     api = _RecordingApi(
@@ -304,13 +312,54 @@ async def test_still_unexpired_token_rides_through_a_transient_refresh_failure()
     result = await sandbox.ports.list()
     assert list(result.items) == []
     await sandbox.ports.list()
-    assert seen == ["Bearer old_jwt", "Bearer old_jwt"]
-    assert [spec.path for spec in api.specs] == ["/sandboxes/sbx/access-token", "/sandboxes/sbx/access-token"]
+    await sandbox.ports.list()
+    assert seen == ["Bearer old_jwt"] * 3
+    assert [spec.path for spec in api.specs] == ["/sandboxes/sbx/access-token"]
+
+    shift[0] = 5.0
+    await sandbox.ports.list()
+    assert seen == ["Bearer old_jwt"] * 4
+    assert [spec.path for spec in api.specs] == ["/sandboxes/sbx/access-token"] * 2
 
     # An EXPIRED token cannot be ridden — the mint error surfaces.
     sandbox._access_token_expires_at = datetime.fromtimestamp(time.time() - 1, tz=timezone.utc)
     with pytest.raises(Exception, match="boom"):
         await sandbox.ports.list()
+
+
+@pytest.mark.anyio
+async def test_a_refresh_refused_with_a_retry_hint_is_not_retried_before_the_hint(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from daytona.v2 import _clock
+
+    shift = [0.0]
+    real_monotonic = _clock.monotonic
+    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: real_monotonic() + shift[0])
+    client = _client()
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=TOOLBOX_URL)
+    sandbox._update(sandbox_class="linux")
+    sandbox._access_token = "old_jwt"
+    sandbox._access_token_expires_at = datetime.fromtimestamp(time.time() + 50, tz=timezone.utc)
+    api = _RecordingApi(
+        [
+            create_error("slow down", 429, "RATE_LIMITED", "DAYTONA_API", retry_after_seconds=30),
+            _mint_payload("fresh_jwt"),
+        ]
+    )
+    sandbox._api = api  # type: ignore[assignment]
+    seen: list[Optional[str]] = []
+    _bind_toolbox(sandbox, _recording_handler(seen))
+
+    await sandbox.ports.list()
+    shift[0] = 10.0
+    await sandbox.ports.list()
+    assert [spec.path for spec in api.specs] == ["/sandboxes/sbx/access-token"]
+
+    shift[0] = 30.0
+    await sandbox.ports.list()
+    assert seen == ["Bearer old_jwt", "Bearer old_jwt", "Bearer fresh_jwt"]
+    assert [spec.path for spec in api.specs] == ["/sandboxes/sbx/access-token"] * 2
 
 
 @pytest.mark.anyio
@@ -547,7 +596,6 @@ async def test_preview_link_mints_a_ports_scoped_token_when_a_key_is_present():
                 "url": "https://3000-sbx.preview.example",
                 "created_at": "2026-01-01T00:00:00Z",
             },
-            {"url": "https://3000-sbx.preview.example", "token": "preview-token"},
             minted,
         ]
     )
@@ -555,15 +603,18 @@ async def test_preview_link_mints_a_ports_scoped_token_when_a_key_is_present():
 
     link = await sandbox.ports.preview_link(3000)
 
-    # URL unchanged; the token comes from the explicit port-scoped request.
+    # The endpoint's URL; the token comes from the explicit port-scoped request,
+    # so the preview-url route, which would mint a token of its own, is not called.
     assert link == PreviewLink(
         url="https://3000-sbx.preview.example",
         token="scoped_jwt",
         expires_at=parse_timestamp(minted["expires_at"]),
     )
-    mint = api.specs[2]
-    assert (mint.method, mint.path) == ("POST", "/sandboxes/sbx/access-token")
-    assert mint.json_body == {"operations": [], "ports": [3000]}
+    assert [(spec.method, spec.path) for spec in api.specs] == [
+        ("GET", "/sandboxes/sbx/ports/3000"),
+        ("POST", "/sandboxes/sbx/access-token"),
+    ]
+    assert api.specs[1].json_body == {"operations": [], "ports": [3000]}
 
 
 @pytest.mark.anyio
@@ -599,13 +650,13 @@ async def test_preview_link_keeps_route_token_and_advisory_expiry_when_caller_su
 @pytest.mark.parametrize(
     "route_token", [_jwt_with_exp(1_900_000_000), "header.invalid.signature", "opaque-token"]
 )
-async def test_preview_link_mints_port_scoped_token_independently_of_route_token_contents(route_token):
+async def test_preview_link_passes_the_route_token_through_whatever_its_contents(route_token):
     # The token's provenance and explicit requested scope determine its use,
-    # never claims read from an unverified token payload.
+    # never claims read from an unverified token payload: a route token a
+    # failed mint falls back to is returned as given.
     client = _client()
     sandbox = lazy_sandbox(client, "sbx", toolbox_url=TOOLBOX_URL)
     sandbox._update(sandbox_class="linux")
-    minted = _mint_payload("scoped_jwt", operations=[], ports=[3000])
     api = _RecordingApi(
         [
             {
@@ -615,23 +666,20 @@ async def test_preview_link_mints_port_scoped_token_independently_of_route_token
                 "url": "https://3000-sbx.preview.example",
                 "created_at": "2026-01-01T00:00:00Z",
             },
+            create_error("boom", 500, "INTERNAL_SERVER_ERROR", "DAYTONA_API"),
             {
                 "url": "https://3000-sbx.preview.example",
                 "token": route_token,
             },
-            minted,
         ]
     )
     sandbox._api = api  # type: ignore[assignment]
 
     link = await sandbox.ports.preview_link(3000)
 
-    assert link == PreviewLink(
-        url="https://3000-sbx.preview.example",
-        token="scoped_jwt",
-        expires_at=parse_timestamp(minted["expires_at"]),
-    )
+    assert link.token == route_token
     assert [spec.method for spec in api.specs] == ["GET", "POST", "POST"]
+    assert api.specs[2].path == "/sandboxes/sbx/ports/3000/preview-url"
 
 
 @pytest.mark.anyio
@@ -639,8 +687,8 @@ async def test_preview_link_falls_back_to_the_route_token_when_the_mint_fails_tr
     client = _client()
     sandbox = lazy_sandbox(client, "sbx", toolbox_url=TOOLBOX_URL)
     sandbox._update(sandbox_class="linux")
-    # The preview-url route already answered with a usable token; a transient
-    # mint failure must not discard it and fail the whole call.
+    # A transient mint failure must not fail the whole call: the preview-url
+    # route's token is used instead.
     api = _RecordingApi(
         [
             {
@@ -650,8 +698,8 @@ async def test_preview_link_falls_back_to_the_route_token_when_the_mint_fails_tr
                 "url": "https://3000-sbx.preview.example",
                 "created_at": "2026-01-01T00:00:00Z",
             },
-            {"url": "https://3000-sbx.preview.example", "token": "preview-token"},
             create_error("boom", 500, "INTERNAL_SERVER_ERROR", "DAYTONA_API"),
+            {"url": "https://3000-sbx.preview.example", "token": "preview-token"},
         ]
     )
     sandbox._api = api  # type: ignore[assignment]
@@ -659,8 +707,11 @@ async def test_preview_link_falls_back_to_the_route_token_when_the_mint_fails_tr
     link = await sandbox.ports.preview_link(3000)
 
     assert link == PreviewLink(url="https://3000-sbx.preview.example", token="preview-token")
-    mint = api.specs[2]
-    assert (mint.method, mint.path) == ("POST", "/sandboxes/sbx/access-token")
+    assert [(spec.method, spec.path) for spec in api.specs] == [
+        ("GET", "/sandboxes/sbx/ports/3000"),
+        ("POST", "/sandboxes/sbx/access-token"),
+        ("POST", "/sandboxes/sbx/ports/3000/preview-url"),
+    ]
 
 
 @pytest.mark.anyio

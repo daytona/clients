@@ -129,7 +129,7 @@ func (w *sandboxWait) poll(ctx context.Context, retry *waitReadRetry) error {
 	retry.fallback = true
 	spacing := time.Duration(0)
 	if !w.lastRead.IsZero() {
-		spacing = waitMinInterval - time.Since(w.lastRead)
+		spacing = w.spacing.current() - time.Since(w.lastRead)
 		// The spacing never spends what is left: with less, the read is at once.
 		if remaining := waitRemaining(w.deadline); remaining >= 0 && remaining <= spacing {
 			spacing = 0
@@ -153,7 +153,7 @@ func (w *sandboxWait) poll(ctx context.Context, retry *waitReadRetry) error {
 		if decided, outcomeErr := w.readOutcome(outcome); decided {
 			return outcomeErr
 		}
-		if err = w.pause(ctx, waitMinInterval-time.Since(started)); err != nil {
+		if err = w.pause(ctx, w.spacing.observe(observedState(outcome), time.Since(started))); err != nil {
 			return retry.finish(err)
 		}
 	}

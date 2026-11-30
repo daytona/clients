@@ -188,6 +188,41 @@ function isScopedProxyToolboxUrl(toolboxUrl: string, sandboxId: string): boolean
   return false
 }
 
+/**
+ * The states a fork's wait ends on, from its source's last read state. The
+ * API forks a source that is `started`, `paused` or `stopped`, and one still
+ * moving toward them from the state it moves to, so a read taken during that
+ * move (or one that lags it) names the state the fork follows. A fork of a
+ * running source lands resting and is then started; a memory fork of a paused
+ * Linux source rests `paused`; every other fork rests `stopped`. A source
+ * state that names none of them waits for the first resting state the fork
+ * reaches.
+ */
+export function forkWaitStates(sourceState: SandboxState, sandboxClass: SandboxClass | 'unknown' | undefined, memory: boolean | undefined): readonly SandboxWaitState[] {
+  switch (sourceState) {
+    case 'started':
+    case 'queued':
+    case 'creating':
+    case 'starting':
+      return ['started']
+    case 'paused':
+    case 'pausing':
+      return sandboxClass === 'linux' && memory !== false ? ['paused'] : ['stopped']
+    case 'stopped':
+    case 'stopping':
+      return ['stopped']
+    case 'destroying':
+    case 'destroyed':
+    case 'error':
+    case 'unknown':
+      return ['started', 'paused', 'stopped']
+    default: {
+      const unhandled: never = sourceState
+      return unhandled
+    }
+  }
+}
+
 function emptyStringMap(): Record<string, string> {
   return Object.create(null) as Record<string, string>
 }
@@ -891,6 +926,11 @@ export class Sandbox {
    * source's fork waits for `started`, past a macOS fork's temporary `stopped`
    * state while the source releases its disk. A paused or stopped macOS
    * source's fork waits for `stopped`; Linux uses the resting states above.
+   * The source is read just before the request; a source read while it moves
+   * (`queued`, `creating` or `starting` toward `started`, `pausing` toward
+   * `paused`, `stopping` toward `stopped`) counts as the state it moves to,
+   * since the API forks it from there, and a source in any other state waits
+   * for the first of `started`, `paused` and `stopped`.
    * Like `create()`, the wait returns the handle when its budget expires or
    * the fork fails: even the default 60 seconds may return a not-yet-started
    * handle. Check the returned handle's `state`.
@@ -1012,8 +1052,7 @@ export class Sandbox {
       throw error
     }
     // Use the refreshed source state after a retried submission.
-    const states: readonly SandboxWaitState[] = sourceState === 'started' ? ['started']
-      : sandboxClass === 'linux' && sourceState === 'paused' && options.memory !== false ? ['paused'] : ['stopped']
+    const states = forkWaitStates(sourceState, sandboxClass, options.memory)
     // `timeoutSeconds: 0` is the state wait's no deadline.
     const remainingSeconds = deadline === undefined ? 0 : (deadline - Date.now()) / 1000
     if ((deadline === undefined || remainingSeconds > 0) && !states.some((state) => state === fork.state)) {

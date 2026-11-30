@@ -8449,11 +8449,11 @@ async def test_sandbox_wait_for_state_backs_off_when_the_server_answers_early(mo
 
     # Every refresh still asks the API to long-poll for the target...
     assert all(spec.params.get("wait") == "running" for spec in api.specs)
-    # ...but two instant answers must be separated by the back-off floor rather
-    # than issued back-to-back.
+    # ...but instant answers are spaced rather than issued back-to-back: the
+    # floor after the first, doubled after a second one with the same state.
     assert len(api.specs) == 3
-    assert len(pauses) == 2
-    assert all(abs(p - sandbox_module.WAIT_FOR_STATE_MIN_INTERVAL_S) < 0.05 for p in pauses)
+    floor = sandbox_module.WAIT_FOR_STATE_MIN_INTERVAL_S
+    assert pauses == pytest.approx([floor, 2 * floor], abs=0.05)
 
 
 @pytest.mark.anyio

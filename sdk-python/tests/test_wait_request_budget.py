@@ -1,0 +1,158 @@
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+"""How many requests a sandbox wait spends: the reads the server answers at
+once are spaced out, a stop's long poll is held through ``stopping``, and a
+fork waits for the state its source moves to. The TypeScript suite's
+``tests/wait-request-budget.test.ts`` and the Go suite's
+``wait_request_budget_test.go`` hold the same expectations."""
+
+from __future__ import annotations
+
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from _handles import lazy_sandbox
+from network_policy_test_server import FakeApi, PlannedResponse
+from test_client_lifecycle_contract import _detail
+
+from daytona import AsyncDaytona, DaytonaConfig
+from daytona.v2 import SandboxEventsConfig
+from daytona.v2._events import wait_query_key
+from daytona.v2._wait import WAIT_FOR_STATE_MAX_INTERVAL_S, WAIT_FOR_STATE_MIN_INTERVAL_S, PollSpacing
+from daytona.v2.sandbox import _fork_wait_targets
+
+
+def _query(path: str) -> dict[str, list[str]]:
+    return parse_qs(urlsplit(path).query)
+
+
+def test_poll_spacing_doubles_while_the_state_stays_and_resets_on_a_change() -> None:
+    spacing = PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_S, WAIT_FOR_STATE_MAX_INTERVAL_S)
+
+    pauses = [spacing.observe("pending", 0.0) for _ in range(6)]
+
+    assert pauses == pytest.approx([0.2, 0.4, 0.8, 1.6, 2.0, 2.0])
+    assert spacing.observe("running", 0.0) == pytest.approx(0.2)
+
+
+def test_poll_spacing_resets_after_a_read_the_server_held() -> None:
+    spacing = PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_S, WAIT_FOR_STATE_MAX_INTERVAL_S)
+    spacing.observe("pending", 0.0)
+    spacing.observe("pending", 0.0)
+
+    assert spacing.observe("pending", 30.0) == 0.0
+    assert spacing.interval == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize(
+    ("observed", "key"),
+    [(None, "wait"), ("running", "wait"), ("stopping", "wait_exact"), ("deleting", "wait")],
+)
+def test_a_stop_wait_holds_its_long_poll_exactly_once_the_sandbox_is_stopping(
+    observed: str | None, key: str
+) -> None:
+    assert wait_query_key("stopped", ("destroying", "destroyed", "error"), observed) == key
+
+
+@pytest.mark.parametrize(
+    ("source", "sandbox_class", "memory", "targets"),
+    [
+        ("started", "linux", None, ["started"]),
+        ("creating", "linux", None, ["started"]),
+        ("queued", "linux", None, ["started"]),
+        ("starting", "macos", None, ["started"]),
+        ("paused", "linux", None, ["paused"]),
+        ("pausing", "linux", None, ["paused"]),
+        ("pausing", "linux", False, ["stopped"]),
+        ("paused", "macos", None, ["stopped"]),
+        ("stopping", "linux", None, ["stopped"]),
+        ("stopped", "linux", True, ["stopped"]),
+        ("unknown", "linux", None, ["started", "paused", "stopped"]),
+        ("error", "linux", None, ["started", "paused", "stopped"]),
+    ],
+)
+def test_a_fork_waits_for_the_state_its_source_moves_to(
+    source: str, sandbox_class: str, memory: bool | None, targets: list[str]
+) -> None:
+    assert _fork_wait_targets(source, sandbox_class, memory) == targets  # type: ignore[arg-type]
+
+
+def _client() -> AsyncDaytona:
+    return AsyncDaytona(DaytonaConfig(api_key="key", events=SandboxEventsConfig(enabled=False)))
+
+
+@pytest.mark.anyio
+async def test_a_stop_reads_stopping_once_then_holds_until_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    responses = [
+        PlannedResponse(202, {"id": "sbx", "status": "stopping"}),
+        PlannedResponse(200, _detail("sbx", "stopping")),
+        PlannedResponse(200, _detail("sbx", "stopped")),
+    ]
+    with FakeApi(responses) as api:
+        monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
+        async with _client() as root:
+            sandbox = lazy_sandbox(root.v2, "sbx")
+            await sandbox.stop(timeout=60)
+            assert sandbox.state == "stopped"
+
+    reads = [_query(request.path) for request in api.requests[1:]]
+    assert reads == [
+        {"wait": ["stopped"], "timeout_ms": ["30000"]},
+        {"wait_exact": ["stopped"], "timeout_ms": [reads[1]["timeout_ms"][0]]},
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_fork_of_a_source_read_while_it_starts_waits_for_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The source read lags the start the API already saw: it is forked as a
+    # running sandbox, so its fork comes up started, and the wait ends there
+    # instead of waiting out its budget for `stopped`.
+    responses = [
+        PlannedResponse(200, _detail("src", "pending", persistent=True)),
+        PlannedResponse(202, {"id": "fork", "status": "pending", "forked_from": "src"}),
+        PlannedResponse(200, _detail("fork", "pending", persistent=True)),
+        PlannedResponse(200, _detail("fork", "running", persistent=True)),
+    ]
+    with FakeApi(responses) as api:
+        monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
+        async with _client() as root:
+            fork = await lazy_sandbox(root.v2, "src").fork(wait_seconds=60)
+            assert (fork.id, fork.state) == ("fork", "started")
+
+    assert [urlsplit(request.path).path for request in api.requests] == [
+        "/sandboxes/src",
+        "/sandboxes/src/fork",
+        "/sandboxes/fork",
+        "/sandboxes/fork",
+    ]
+    assert _query(api.requests[-1].path)["wait"] == ["running"]
+
+
+@pytest.mark.anyio
+async def test_a_wait_for_several_states_spaces_out_reads_of_an_unchanged_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from daytona.v2 import sandbox as sandbox_module
+
+    pauses: list[float] = []
+
+    async def record_sleep(delay: float) -> None:
+        pauses.append(delay)
+
+    monkeypatch.setattr(sandbox_module.asyncio, "sleep", record_sleep)
+    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: 1000.0)
+    responses = [PlannedResponse(200, _detail("sbx", "pending")) for _ in range(6)]
+    responses.append(PlannedResponse(200, _detail("sbx", "stopped")))
+    with FakeApi(responses) as api:
+        monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
+        async with _client() as root:
+            sandbox = lazy_sandbox(root.v2, "sbx")
+            await sandbox.wait(until=["stopped", "paused"], timeout=0)
+
+    # Plain reads (a wait for several states holds no long poll): 0.2 s after
+    # the first, doubling up to 2 s while the sandbox stays `pending`.
+    assert all(_query(request.path) == {} for request in api.requests)
+    assert pauses == pytest.approx([0.2, 0.4, 0.8, 1.6, 2.0, 2.0])

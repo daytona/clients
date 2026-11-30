@@ -95,11 +95,12 @@ def _assert_bounded_round(spec: RequestSpec, hold_ms: int) -> None:
 async def test_run_with_a_long_budget_waits_in_bounded_rounds(clock: list[float]) -> None:
     # run(timeout=100) on a command that runs ~70 s: the start request holds
     # one 30 s round, then /wait rounds of at most 30 s, never 100 s at once.
+    # The started record shows no execution timeout, so a held `timed_out`
+    # round is an expired hold: no record read follows it.
     transport = HoldingTransport(
         [
             _process("running"),
             {"reason": "timed_out"},
-            _process("running"),
             {"reason": "exited", "exitCode": 0},
             _eof_page("done"),
         ],
@@ -115,17 +116,18 @@ async def test_run_with_a_long_budget_waits_in_bounded_rounds(clock: list[float]
     assert len(waits) == 2
     for spec in waits:
         _assert_bounded_round(spec, 30000)
+    assert ("GET", "/processes/proc") not in [(spec.method, spec.path) for spec in transport.specs]
 
 
 @pytest.mark.anyio
 async def test_run_keeps_the_caller_deadline_across_rounds(clock: list[float]) -> None:
     # A 70 s budget: 30 s on the start request, a 30 s round, then a last
-    # round of only the 10 s that are left; then the call times out.
+    # round of only the 10 s that are left; then the call times out. Only the
+    # round that spends the budget is followed by a record read.
     transport = HoldingTransport(
         [
             _process("running"),
             {"reason": "timed_out"},
-            _process("running"),
             {"reason": "timed_out"},
             _process("running"),
             _eof_page(),
@@ -146,12 +148,14 @@ async def test_run_keeps_the_caller_deadline_across_rounds(clock: list[float]) -
 async def test_an_unlimited_wait_is_a_series_of_bounded_rounds(
     clock: list[float], timeout: Optional[float]
 ) -> None:
+    # A reconnected handle knows nothing of the process: the first `timed_out`
+    # round is followed by a record read, which shows no execution timeout, so
+    # the later held rounds are not.
     transport = HoldingTransport(
         [
             {"reason": "timed_out"},
             _process("running"),
             {"reason": "timed_out"},
-            _process("running"),
             {"reason": "exited", "exitCode": 0},
         ],
         clock,
@@ -165,6 +169,55 @@ async def test_an_unlimited_wait_is_a_series_of_bounded_rounds(
     assert len(waits) == 3
     for spec in waits:
         _assert_bounded_round(spec, 30000)
+    assert [spec.path for spec in transport.specs].count("/processes/proc") == 1
+
+
+@pytest.mark.anyio
+async def test_a_process_with_an_execution_timeout_reads_the_record_after_every_round(
+    clock: list[float],
+) -> None:
+    # `timed_out` may be the process's own deadline: the record says which.
+    transport = HoldingTransport(
+        [
+            _process("running", timeoutMs=600_000),
+            {"reason": "timed_out"},
+            _process("running", timeoutMs=600_000),
+            {"reason": "timed_out"},
+            _process("terminal", reason="timed_out", signal="SIGKILL", timeoutMs=600_000),
+            _eof_page(),
+        ],
+        clock,
+    )
+    process = AsyncProcessService("sbx", transport)  # type: ignore[arg-type]
+
+    result = await process.run("sleep 900", timeout=0, execution_timeout=600)
+
+    assert (result.reason, result.signal) == ("timed_out", "KILL")
+    assert [spec.path for spec in transport.specs].count("/processes/proc") == 2
+
+
+@pytest.mark.anyio
+async def test_a_timed_out_round_answered_early_is_checked_against_the_record(clock: list[float]) -> None:
+    # A round that ends `timed_out` long before its hold is no expired hold:
+    # the record decides, even for a process with no execution timeout.
+    class EarlyTransport(HoldingTransport):
+        async def send(self, spec: RequestSpec) -> object:
+            self.specs.append(spec)
+            return self.responses.pop(0)
+
+    transport = EarlyTransport(
+        [_process("running"), {"reason": "timed_out"}, _process("terminal", reason="exited", exitCode=3)],
+        clock,
+    )
+    handle = await AsyncProcessService("sbx", transport).start("true")  # type: ignore[arg-type]
+
+    result = await handle.wait(timeout=600)
+
+    assert (result.reason, result.exit_code) == ("exited", 3)
+    assert [(spec.method, spec.path) for spec in transport.specs][1:] == [
+        ("GET", "/processes/proc/wait"),
+        ("GET", "/processes/proc"),
+    ]
 
 
 @pytest.mark.anyio

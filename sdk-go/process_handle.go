@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"sync/atomic"
+	"time"
 )
 
 // ProcessHandle controls one process and is safe for concurrent use. Code handles
@@ -17,6 +19,17 @@ type ProcessHandle struct {
 	sandbox *Sandbox
 	id      string
 	kind    ProcessKind
+	// noExecutionTimeout records that a record of this process (its create
+	// response, or a record a wait read) showed no execution timeout: then a
+	// timed_out wait round that the sandbox held is an expired long poll, never
+	// the process's own deadline. The timeout is fixed at create.
+	noExecutionTimeout atomic.Bool
+}
+
+// observeExecutionTimeout records the execution timeout a record of this
+// process reported (nil: none).
+func (h *ProcessHandle) observeExecutionTimeout(timeout *time.Duration) {
+	h.noExecutionTimeout.Store(timeout == nil || *timeout == 0)
 }
 
 // ProcessHandleJSON is the credential-free, cross-SDK process identity.

@@ -72,7 +72,9 @@ func (s *Processes) startedHandle(info *ProcessInfo, body processCreateRequest) 
 			kind = ProcessKindExec
 		}
 	}
-	return &ProcessHandle{sandbox: s.sandbox, id: info.ID, kind: kind}
+	handle := &ProcessHandle{sandbox: s.sandbox, id: info.ID, kind: kind}
+	handle.observeExecutionTimeout(info.ExecutionTimeout)
+	return handle
 }
 
 // Get fetches metadata by process ID or live alias. Missing processes return ErrProcessNotFound.
