@@ -389,8 +389,9 @@ class Sandbox:
 
         The wait counts ``started`` only after it has seen the sandbox leave
         it (``stopping`` or later), so the state before the restart never ends
-        it. An events report received during the wait ends a step of it with
-        no read, as for the other lifecycle waits; a state the events hub
+        it. As for the other lifecycle waits, a target the events hub reports
+        during the wait ends a step of it with no read, and a terminal state it
+        reports gets one confirming read; a state the events hub
         already held when a step began (possibly from before the restart)
         counts only once a read shows it. A restart that both stops and starts again between two of the
         wait's observations is not seen and runs the wait out, and a read

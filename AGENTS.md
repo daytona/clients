@@ -1055,7 +1055,8 @@ skipping exist only in the TypeScript tool).
   `sandboxWait.confirmHeld`: a state the hub held when a step registered
   (Python `WaitOutcome.held` / `held_rejection`, TypeScript `held` /
   `isHeldRejection`, Go `stateObservation.Held`), target or terminal, gets
-  one read, since a restart ends in the state it began in; a transient
+  one read (none for a held `destroyed`, as for any `destroyed` report),
+  since a restart ends in the state it began in; a transient
   failure of that read is left to the long polls, any other is raised as
   itself, and a spent budget is the timeout. Once the target
   was observed, a failed read there does not turn that success into an

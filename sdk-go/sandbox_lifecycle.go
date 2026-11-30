@@ -61,9 +61,10 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // are not kept. Linux and Windows sandboxes only.
 //
 // The wait counts started only after it has seen the sandbox leave it
-// (stopping or later), so the state before the restart never ends it. An
-// event received during the wait ends a step of it with no read, as for the
-// other lifecycle waits; a state the events stream already held when a step
+// (stopping or later), so the state before the restart never ends it. As for
+// the other lifecycle waits, a target event received during the wait ends a
+// step of it with no read, and a terminal event gets one confirming read; a
+// state the events stream already held when a step
 // began (possibly from before the restart) counts only once a read shows it. A
 // restart that both stops and starts again between two of the wait's
 // observations is not seen and runs the wait out, and a read that shows a

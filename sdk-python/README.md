@@ -809,8 +809,9 @@ inherit it. Delete erases the writable state.
 sandbox, keeping its disk, starts it again and waits until it is `started`;
 running processes and memory are not kept. The wait counts `started` only
 after it has seen the sandbox leave it, and a state the events stream already held when a step of the wait
-began counts only once a read shows it; an event received during the wait
-ends a step with no read. A macOS sandbox raises
+began counts only once a read shows it; a target event received during the
+wait ends a step with no read, and a terminal one gets one confirming read, as
+for any wait. A macOS sandbox raises
 `NotSupportedForClassError`, a sandbox that is not persistent or not running
 raises `ConflictError`, a suspended organization `OrgSuspendedError`, and a
 project at its monthly budget `ProjectBudgetExceededError`.
