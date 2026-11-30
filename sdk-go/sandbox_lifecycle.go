@@ -32,6 +32,12 @@ func (s *Sandbox) Pause(ctx context.Context, opts *LifecycleWaitOptions) error {
 
 // Resume resumes a paused sandbox and waits for started (default 60 seconds).
 // Returning to stopped is a *SandboxTerminalStateError. NoWait skips waiting.
+// A macOS sandbox is read once more after the events stream reports started,
+// while budget remains, for its boot mode and reservation; a failed read keeps
+// the observed success. Client.Resume by ID knows the class only when a read
+// during the wait reported it, and otherwise makes no such read. Other fields,
+// SpotEvictedAt and the lifecycle-policy deadlines included, are as of the
+// last read.
 //
 // Whether the sandbox can resume is the API's decision; a refusal returns its
 // typed error. A sandbox that is not paused, or whose saved state is
@@ -55,14 +61,16 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // are not kept. Linux and Windows sandboxes only.
 //
 // The wait counts started only after it has seen the sandbox leave it
-// (stopping or later), and a state the events stream reports counts only once
-// a read shows it, so the state before the restart never ends it. A
+// (stopping or later), so the state before the restart never ends it. An
+// event received during the wait ends a step of it with no read, as for the
+// other lifecycle waits; a state the events stream already held when a step
+// began (possibly from before the restart) counts only once a read shows it. A
 // restart that both stops and starts again between two of the wait's
 // observations is not seen and runs the wait out, and a read that shows a
 // start state before the stop (reads are not always in order) can let the
-// started before the restart end it. Once a read has shown the start begun, a
+// started before the restart end it. Once the wait has seen the start begin, a
 // return to stopped or paused is a *SandboxTerminalStateError. When the start
-// that follows the stop is refused, or fails before a read shows it, the
+// that follows the stop is refused, or fails before the wait sees it begin, the
 // sandbox stays stopped with the reason in Info().Error, and the wait runs out.
 //
 // Whether the sandbox can restart is the API's decision; a refusal returns its
@@ -90,7 +98,7 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 		return nil
 	}
 	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
-	w.confirmTarget = true
+	w.confirmHeld = true
 	// A restart ends in started, the state it begins in, so a started seen
 	// before the sandbox left it is the state before the restart: the wait
 	// first sees the sandbox leave started, then come back through its start.
@@ -149,6 +157,10 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 	if transition.failure != "" {
 		w.terminal = append(w.terminal, transition.failure)
 	}
+	// A macOS resume can change the boot mode: one read after the target
+	// event fills it in. The class is checked when the event arrives: a
+	// handle built from an id alone learns it only from a read during the wait.
+	w.readAfterMacOSTarget = transition.action == "resume"
 	request := apiRequest{Method: http.MethodPost, Path: w.path + "/" + transition.action}
 	if transition.action == "" {
 		request.Method, request.Path = http.MethodDelete, w.path

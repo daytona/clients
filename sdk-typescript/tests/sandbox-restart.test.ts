@@ -152,7 +152,7 @@ const restartRun: Run = async (sandbox) => { await sandbox.restart({ timeoutSeco
 const lastPhaseRun: Run = async (sandbox) => {
   // SAFETY: a test reaches the handle's private engine entry point.
   const engine = sandbox as unknown as { waitForState: (states: readonly string[], options: Record<string, unknown>) => Promise<void> }
-  await engine.waitForState(['started'], { timeoutSeconds: 20, terminalStates: JOINED_START_TERMINAL_STATES, confirmTarget: true })
+  await engine.waitForState(['started'], { timeoutSeconds: 20, terminalStates: JOINED_START_TERMINAL_STATES, confirmHeld: true })
 }
 
 const FAILED_READS: Record<string, () => Error> = {
@@ -257,4 +257,43 @@ it('counts its budget from acceptance', async () => {
 
   expect(sandbox.state).toBe('started')
   expect(get).toHaveBeenCalledTimes(3)
+})
+
+it('ends each step at an event received during it, with no read', async () => {
+  const id = 'abc-regiona'
+  const api = createHttpClient('http://api.invalid')
+  jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
+    if (url.endsWith('/ticket')) return { data: { ticket: 't0k3n', expires_in_ms: 30_000, subprotocol: 'daytona.events.v1' }, headers: {} }
+    return { data: { id, status: 'stopping' }, headers: {} }
+  })
+  const get = jest.spyOn(api, 'get').mockImplementation(async () => ({ data: { ...detail('running'), id } }))
+  const socket = new FakeSocket()
+  const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, (() => socket) as never, api, { earlyProbeMs: 60_000, noFrameTimeoutMs: 60_000, clientPingAfterMs: 60_000 })
+  const background = hub
+    .wait(id, targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>()), { timeout: 0 })
+    .catch(() => undefined)
+  try {
+    await drain()
+    socket.inject({ type: 'snapshot', id, status: 'running', version: 1, error: null })
+    await drain()
+    const sandbox = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    let done = false
+    const restart = sandbox.restart({ timeoutSeconds: 20 }).finally(() => { done = true })
+    await drain()
+    // The `running` the hub holds from before the restart does not end it.
+    expect(done).toBe(false)
+    socket.inject({ type: 'event', id, status: 'stopping', version: 2, error: null })
+    await drain()
+    socket.inject({ type: 'event', id, status: 'booting', version: 3, error: null })
+    await drain()
+    expect(done).toBe(false)
+    socket.inject({ type: 'event', id, status: 'running', version: 4, error: null })
+    await restart
+
+    expect(sandbox.state).toBe('started')
+    expect(get).not.toHaveBeenCalled()
+  } finally {
+    await hub.detach()
+    await background
+  }
 })

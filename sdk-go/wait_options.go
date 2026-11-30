@@ -117,12 +117,22 @@ type sandboxWait struct {
 	// wait timeout, even before the context's own timer has fired.
 	contextDeadline    bool
 	missingIsDestroyed bool
-	// confirmTarget takes a state the events source reports, a target or a
-	// terminal state, only once a read shows it (restart's phases): the source
-	// may hold a state from before the wait registered. A transiently failing
-	// read leaves it to the poll reads, any other failed read is returned as
-	// itself, and a spent budget is the wait's timeout.
-	confirmTarget bool
+	// confirmHeld takes a state the events source replays from what it held
+	// when the wait registered (stateObservation.Held), a target or a terminal
+	// state, only once a read shows it (restart's phases): that state may be
+	// from before the operation. A frame received after the wait registered is
+	// taken as for any wait. For a held state, a transiently failing read
+	// leaves the decision to the poll reads, any other failed read is returned
+	// as itself, and a spent budget is the wait's timeout.
+	confirmHeld bool
+	// readAfterMacOSTarget follows a target event with one read when the
+	// handle's class is macOS as the event arrives (a read during the wait
+	// may have learned it). An event carries the state and the error message;
+	// the boot mode and the reservation a macOS start or resume changes are in
+	// no response, so only Start and Resume set it. Other fields that move on
+	// a transition (SpotEvictedAt, lifecycle-policy deadlines, the activity
+	// clock) stay as of the last read.
+	readAfterMacOSTarget bool
 	// lastRead is when the read that confirmed an event and handed over to
 	// polling ended; the first poll read keeps the minimum spacing after it.
 	lastRead time.Time

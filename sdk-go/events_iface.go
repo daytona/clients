@@ -17,6 +17,9 @@ type stateObservation struct {
 	At       time.Time
 	// NotFound is a terminal disappearance, not a sandbox state observation.
 	NotFound bool
+	// Held is the state the source already held when the wait registered,
+	// replayed to it, rather than a frame received since.
+	Held bool
 }
 
 // watch's release is idempotent. A nil channel means no event source is

@@ -245,7 +245,7 @@ async def test_restart_does_not_end_on_the_started_state_the_events_hub_holds(
             restart_route = respx.post(f"{_API_URL}/sandboxes/{sandbox_id}/restart").mock(
                 return_value=httpx.Response(202, json={"id": sandbox_id, "status": "stopping"})
             )
-            respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(
+            get_route = respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(
                 side_effect=lambda _request: httpx.Response(200, json=reads.pop(0))
             )
             ws = connector.prepare()
@@ -271,6 +271,8 @@ async def test_restart_does_not_end_on_the_started_state_the_events_hub_holds(
             ws.inject({"type": "event", "id": sandbox_id, "status": "running", "version": 3, "error": None})
             await asyncio.wait_for(restart, timeout=2)
             assert sandbox.state == "started"
+            # Each step ended at an event received during it, with no read.
+            assert get_route.call_count == 0
     finally:
         if background is not None:
             background.cancel()
@@ -420,7 +422,7 @@ async def _confirm_a_held_stopped(
             sandbox = lazy_sandbox(client, sandbox_id)
             await asyncio.wait_for(
                 sandbox._wait_for_state(
-                    ["started"], _JOINED_START_TERMINAL_STATES, timeout=20, confirm_target=True
+                    ["started"], _JOINED_START_TERMINAL_STATES, timeout=20, confirm_held=True
                 ),
                 timeout=15,
             )

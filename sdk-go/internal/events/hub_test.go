@@ -73,17 +73,21 @@ func TestWatchSharesSocketAndCacheWhenSameIDIsWatched(t *testing.T) {
 	p := receive(t, f.accepted)
 	nextFrame(t, p, "subscribe")
 	send(t, p, `{"type":"snapshot","id":"sbx","status":"running","version":2}`)
-	receive(t, first)
+	require.False(t, receive(t, first).Held)
 
 	// When
 	second, releaseSecond := f.hub.Watch(t.Context(), "sbx", "a")
 	defer releaseSecond()
 	releaseFirst()
 
-	// Then
-	require.Equal(t, "running", receive(t, second).Status)
+	// Then: the cached state is replayed marked held; a later frame is not.
+	replayed := receive(t, second)
+	require.Equal(t, "running", replayed.Status)
+	require.True(t, replayed.Held)
 	send(t, p, `{"type":"event","id":"sbx","status":"stopped","version":3}`)
-	require.Equal(t, "stopped", receive(t, second).Status)
+	live := receive(t, second)
+	require.Equal(t, "stopped", live.Status)
+	require.False(t, live.Held)
 }
 
 func TestWatchUnsubscribesWhenContextCancelled(t *testing.T) {

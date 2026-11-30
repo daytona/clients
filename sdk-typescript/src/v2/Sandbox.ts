@@ -334,9 +334,10 @@ export class Sandbox {
   public get snapshot(): SnapshotRef | undefined { return this.observed.snapshot }
   /**
    * The sandbox labels; undefined until the API has reported them (a
-   * `create*()` or `fork()` handle whose wait read nothing holds only what the
-   * create response carries: call `refreshData()` to load them). Replace them
-   * with `setLabels()`.
+   * `create*()` handle whose wait read nothing, or a `fork()` handle whose
+   * detail read failed or was skipped, holds only what the create or fork
+   * response carries: call `refreshData()` to load them). Replace them with
+   * `setLabels()`.
    */
   public get labels(): Readonly<Record<string, string>> | undefined { return this.observed.labels }
   /** Reserved CPU (the guarantee), in cores (1 core = 2 vCPUs; a macOS core is one Mac CPU). */
@@ -710,6 +711,9 @@ export class Sandbox {
         this.observed.state = outcome.state
         // A frame without a status leaves the wire status unknown (never '').
         this.observed.rawState = outcome.rawState || undefined
+        // The observation's error message, verbatim: none means the sandbox
+        // has none, so it clears the handle's.
+        this.observed.error = outcome.reason
       },
       closed: this.httpOptions?.closed,
     }, states, options)
@@ -725,8 +729,11 @@ export class Sandbox {
    * wait's long-poll reads confirm either state (up to one 30-second slice).
    *
    * A stopped macOS sandbox starts with its disk and size on any Mac of the
-   * organization; after a start on a different Mac, iCloud asks the user to
-   * sign in again. It throws `ConflictError` with `DISK_NOT_READY` while its
+   * organization (the handle reads the sandbox once more after the events
+   * stream reports `started`, while budget remains, for its boot mode and
+   * reservation; a failed read keeps the observed success). Other fields,
+   * `spotEvictedAt` and the lifecycle-policy deadlines included, are as of
+   * the last read. After a start on a different Mac, iCloud asks the user to sign in again. It throws `ConflictError` with `DISK_NOT_READY` while its
    * disk is not ready yet (retry later), `NO_FREE_SLOT` when no Mac of the
    * organization has space for its size, `MAC_DISK_FULL` when the Mac with
    * space is low on free disk space, and `NO_ACTIVE_RESERVATION` when the
@@ -774,7 +781,9 @@ export class Sandbox {
       // sandbox goes back to stopped or paused.
       terminalStates = JOINED_START_TERMINAL_STATES
     }
-    await this.waitForState(['started'], { timeoutSeconds, terminalStates })
+    // A macOS start can change the boot mode and the reservation: one read
+    // after the events report fills them in.
+    await this.waitForState(['started'], { timeoutSeconds, terminalStates, readAfterTarget: () => this.sandboxClass === 'macos' })
   }
 
   /**
@@ -815,7 +824,11 @@ export class Sandbox {
   /**
    * Resume a paused sandbox and wait until it is started.
    * A return to stopped means the resume failed; this then throws
-   * `SandboxTerminalStateError`.
+   * `SandboxTerminalStateError`. A macOS sandbox is read once more after the
+   * events stream reports `started`, while budget remains, for its boot mode
+   * and reservation; a failed read keeps the observed success. Other fields,
+   * `spotEvictedAt` and the lifecycle-policy deadlines included, are as of
+   * the last read.
    *
    * Whether the sandbox can resume is the API's decision; a refusal surfaces
    * as its typed error. A sandbox that is not paused, or whose saved state is
@@ -836,7 +849,9 @@ export class Sandbox {
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/resume`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
-    await this.waitForState(['started'], { timeoutSeconds, terminalStates: RESUME_TERMINAL_STATES })
+    // Asked when the events report arrives: a handle built from an id alone
+    // learns its class only from a read during the wait.
+    await this.waitForState(['started'], { timeoutSeconds, terminalStates: RESUME_TERMINAL_STATES, readAfterTarget: () => this.sandboxClass === 'macos' })
   }
 
   /**
@@ -844,16 +859,19 @@ export class Sandbox {
    * The sandbox stops, keeping its disk, then starts again; running processes
    * and memory are not kept. Linux and Windows sandboxes only. A terminal
    * state throws `SandboxTerminalStateError`, as does a return to `stopped`
-   * or `paused` once a read has shown the start begun.
+   * or `paused` once the wait has seen the start begin.
    *
    * The wait counts `started` only after it has seen the sandbox leave it
-   * (`stopping` or later), and a state the events hub reports counts only
-   * once a read shows it, so the state before the restart never ends it. A
+   * (`stopping` or later), so the state before the restart never ends it. An
+   * events report received during the wait ends a step of it with no read,
+   * as for the other lifecycle waits; a state the events hub already held
+   * when a step began (possibly from before the restart) counts only once a
+   * read shows it. A
    * restart that both stops and starts again between two of the wait's
    * observations is not seen and runs the wait out, and a read that shows a
    * start state before the stop (reads are not always in order) can let the
    * `started` before the restart end it. When the start that follows the
-   * stop is refused, or fails before a read shows it, the sandbox stays
+   * stop is refused, or fails before the wait sees it begin, the sandbox stays
    * `stopped` with the reason in `error`, and the wait runs out.
    *
    * Whether the sandbox can restart is the API's decision; a refusal surfaces
@@ -880,14 +898,15 @@ export class Sandbox {
       return left
     }
     // The events hub may hold a state from before the restart (its `started`
-    // above all), so a target it reports counts once a read shows it.
-    await this.waitForState(RESTART_LEFT_STARTED_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmTarget: true })
+    // above all): a state it held when a step registered counts once a read
+    // shows it; a frame received since needs no read.
+    await this.waitForState(RESTART_LEFT_STARTED_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true })
     if (this.state === 'stopping' || this.state === 'stopped') {
-      await this.waitForState(RESTART_START_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmTarget: true })
+      await this.waitForState(RESTART_START_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true })
     }
     if (this.state !== 'started') {
       // The start has begun: a return to stopped or paused is its failure.
-      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: JOINED_START_TERMINAL_STATES, confirmTarget: true })
+      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: JOINED_START_TERMINAL_STATES, confirmHeld: true })
     }
   }
 
@@ -1222,15 +1241,18 @@ export class Sandbox {
    * `timeoutSeconds` is a caller wait budget in seconds. The default is 60; `0`,
    * or a value above about 24.8 days (the timer maximum), waits without a deadline. Timeout raises {@link RequestTimeoutError}, and
    * a terminal state before the target raises {@link SandboxTerminalStateError}.
-   * A terminal state the events hub reports is confirmed with one read before it raises,
-   * while the wait has budget left, unless that state already came from a full read or
-   * is `destroyed`. A target state the events hub reports is followed by one read of
-   * the sandbox's details; when that read shows another state, it decides instead:
-   * a state terminal for this wait throws, and any other state keeps the wait
-   * going under the same deadline, so the returned handle is in a requested state. No
-   * read follows a `destroyed` report (it would be a 404) or a report that arrives as
-   * the budget runs out, and a failed read keeps the reported state; the handle then
-   * carries the reported target. When the events hub has reported nothing decisive, the last part
+   * A wait decided by a target event from the sandbox events stream makes no further
+   * request. A terminal event (`error`, `destroying`) gets one confirming read before
+   * the wait throws, except after a `destroyed` report, once the budget is spent, or
+   * when that state already came from a full read; when that read is skipped or fails,
+   * the handle carries the reported state and the wait throws it. The handle takes an
+   * event's state and error message (an event without one clears the handle's), and keeps
+   * its other fields, `spotEvictedAt`, the
+   * lifecycle-policy deadlines and the activity clock included, as of the last read
+   * (`refreshData()` reloads them). Only `start()` and `resume()` of a macOS sandbox read
+   * once more after the target event, while budget remains and never after `destroyed`,
+   * for the boot mode and the reservation; a failed read keeps the observed success.
+   * When the events hub has reported nothing decisive, the last part
    * of a bounded budget (up to 5 s) reads the state from the server, so a state the
    * hub missed still ends the wait; the same holds for the other lifecycle waits and
    * the create and fork waits.

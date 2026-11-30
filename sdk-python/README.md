@@ -546,12 +546,19 @@ Update it with methods such as `set_labels()` and reload it with
 `refresh_data()`. A handle from `create*()` holds only what the create response
 carries (id, name, state, image, reservation and, when reported, the lifecycle
 policy) plus what the request fixed (`sandbox_class`, `region`, an `img_` / `snap_`
-id you passed) until something reads the sandbox, and a sandbox that is already started when the
-create answers (the usual case) is not read: call `refresh_data()` before
-reading `cpu`, `memory`, `disk`, their limits, `labels` or any other field the
-response does not report. Until then they are `None` (unknown), with
-`labels is None` rather than `{}`. A `fork()` handle whose wait did not read the
-sandbox (`wait_seconds=0`, or a failed read) is the same. `state` is
+id you passed) until something reads the sandbox. A create returns with no
+wait and no read when its response already reports the sandbox started (the
+usual case), when `wait_seconds=0`, or when the server's hold used up a
+finite `wait_seconds`; otherwise its wait reads the sandbox only as every wait does (see
+"Waits and reads" below: never after a target event, once to confirm a
+terminal event, and while it polls when the events stream decides nothing).
+Call
+`refresh_data()` before reading `cpu`, `memory`, `disk`, their limits,
+`labels` or any other field the response does not report. Until then they are
+`None` (unknown), with `labels is None` rather than `{}`. A `fork()` handle
+holds the fork's detail read, made before its wait (a fork wait decided by a
+target event adds none); with `wait_seconds=0`, or when that read fails, it
+is the same as a create handle. `state` is
 `"unknown"` and `raw_state` is `None` before a status is known. A class this SDK does not know reads as
 `sandbox_class == "unknown"` with the API's value in `raw_sandbox_class`.
 `sandbox.access_token` is the sandbox-scoped token the handle authenticates
@@ -797,14 +804,15 @@ inherit it. Delete erases the writable state.
 `sandbox.restart(timeout=60)` stops a running persistent Linux or Windows
 sandbox, keeping its disk, starts it again and waits until it is `started`;
 running processes and memory are not kept. The wait counts `started` only
-after it has seen the sandbox leave it, and a state the events stream reports
-counts only once a read shows it. A macOS sandbox raises
+after it has seen the sandbox leave it, and a state the events stream already held when a step of the wait
+began counts only once a read shows it; an event received during the wait
+ends a step with no read. A macOS sandbox raises
 `NotSupportedForClassError`, a sandbox that is not persistent or not running
 raises `ConflictError`, a suspended organization `OrgSuspendedError`, and a
 project at its monthly budget `ProjectBudgetExceededError`.
 The wait runs out (`RequestTimeoutError`) when a restart stops and starts
 again between two of its reads, and when the start after the stop is refused
-or fails before a read shows it: the sandbox then stays `stopped`, with the
+or fails before the wait sees it begin: the sandbox then stays `stopped`, with the
 reason in `error`. Reads are not always in order, so a read that shows a start
 state before the stop can let the `started` before the restart end the wait.
 When neither a per-create policy nor a project lifecycle default overrides it,
@@ -1424,12 +1432,21 @@ cause. A failed probe is retried on the probes' own schedule (after about
 completion: `stop()` returns at `stopped`, and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
 Client methods accept a sandbox or its id and the same options, for example
-`d.v2.stop(sandbox.id, timeout=120)`. Once the target state has been
-observed, a failed metadata refresh afterwards does not turn that success into
-an error; a refresh that shows another state decides instead (a state
-terminal for that wait raises, any other state keeps the wait going under the
-same budget), so a lifecycle wait that returns leaves the handle in a
-requested state. `start()` on a sandbox that is already `starting`, because
+`d.v2.stop(sandbox.id, timeout=120)`. **Waits and reads:** a wait decided by
+a target event from the sandbox events stream makes no further request. A
+terminal event (`error`, `destroying`) gets one confirming read before the
+wait raises, except after a `destroyed` report or once the budget is spent;
+when that read is skipped or fails, the handle carries the reported state and
+the wait raises it. A wait the stream leaves undecided reads the sandbox
+while it polls. The handle takes an event's state and error message (an
+event without one clears the handle's), and its other fields, `spot_evicted_at`, the `lifecycle_policy`
+deadlines and the activity clock included, are as of the last read
+(`refresh_data()` reloads them). `start()` / `resume()` of a macOS sandbox
+read it once more after the target event, while budget remains and never
+after `destroyed`, for the boot mode and the reservation: a failed read keeps
+the observed success, and a read that shows another state decides
+(`destroying`, `destroyed` or `error` raise at once; any other state, such
+as `stopped` or `paused`, keeps the wait polling under the same deadline). `start()` on a sandbox that is already `starting`, because
 another caller started or resumed it, joins that operation and raises
 `SandboxTerminalStateError` when the sandbox returns to `stopped` or `paused`,
 once the wait's long-poll reads confirm it (up to one 30-second slice). A `pause()` that fails is reported the same way,
