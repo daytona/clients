@@ -6,6 +6,7 @@ package daytona
 import (
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -248,6 +249,31 @@ func TestProcessWaitReadsNoRecordAfterARoundThatExpired(t *testing.T) {
 	require.Len(t, fake.requests(), 3)
 }
 
+func TestProcessGetThatShowsNoExecutionTimeoutSparesTheWaitsRecordRead(t *testing.T) {
+	// Given a reconnected handle whose Get showed no execution timeout.
+	sandbox, fake := processTestSandbox(t, map[string]http.HandlerFunc{
+		"GET /processes/p": jsonHandler(t, processFixture("p")),
+		"GET /processes/p/wait": sequence(
+			jsonHandler(t, map[string]string{"reason": "timed_out"}),
+			jsonHandler(t, map[string]any{"reason": "exited", "exitCode": 0}),
+		),
+	})
+	handle, err := sandbox.Process().Connect("p")
+	require.NoError(t, err)
+	_, err = handle.Get(t.Context())
+	require.NoError(t, err)
+	// When its wait's first round answers a bare timed_out.
+	result, err := handle.Wait(t.Context(), &WaitProcessOptions{Timeout: 10 * time.Minute})
+	// Then no record read follows that round.
+	require.NoError(t, err)
+	require.Equal(t, ProcessReasonExited, result.Reason)
+	paths := make([]string, 0, 3)
+	for _, request := range fake.requests() {
+		paths = append(paths, request.Path)
+	}
+	require.Equal(t, []string{"/processes/p", "/processes/p/wait", "/processes/p/wait"}, paths)
+}
+
 func TestProcessWaitReadsTheRecordAfterTheRoundThatSpendsTheBudget(t *testing.T) {
 	// Given a process with no execution timeout and a budget shorter than a round.
 	sandbox, fake := processTestSandbox(t, map[string]http.HandlerFunc{
@@ -365,4 +391,40 @@ func TestSandboxTokenRefreshFailureIsRetriedAfterAPause(t *testing.T) {
 			require.Equal(t, "Bearer old", request.Header.Get("Authorization"))
 		}
 	}
+}
+
+func TestSandboxTokenRefreshFailureSendsTheCachesLatestToken(t *testing.T) {
+	// Given a still-valid token inside its refresh lead, and a mint that fails
+	// after a concurrent 401 re-mint replaced the cached token.
+	var cache atomic.Pointer[tokenCache]
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/access-token": func(w http.ResponseWriter, _ *http.Request) {
+			replaced := cache.Load()
+			replaced.mu.Lock()
+			replaced.value = cachedToken{token: "new", expiresAt: time.Now().Add(time.Hour)}
+			replaced.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			writeJSON(t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "source": SourceAPI, "message": "busy"})
+		},
+		"GET /toolbox/sbx/files": jsonHandler(t, struct{}{}),
+	})
+	client := newTestClient(t, fake.Server)
+	sandbox, err := client.newSandbox(sandboxInit{
+		Info: SandboxInfo{ID: "sbx"}, ToolboxURL: fake.Server.URL + "/toolbox",
+		AccessToken: "old", AccessTokenExpiresAt: time.Now().Add(50 * time.Second), FromCreate: true,
+	})
+	require.NoError(t, err)
+	cache.Store(&sandbox.auth.cache)
+	// When a call follows the failed refresh.
+	require.NoError(t, sandbox.toolbox().do(t.Context(), toolboxRequest{Path: "/files"}))
+	// Then it sends the token the re-mint left, not the one read before the refresh.
+	calls := 0
+	for _, request := range fake.requests() {
+		if request.Path == "/toolbox/sbx/files" {
+			calls++
+			require.Equal(t, "Bearer new", request.Header.Get("Authorization"))
+		}
+	}
+	require.Equal(t, 1, calls)
 }

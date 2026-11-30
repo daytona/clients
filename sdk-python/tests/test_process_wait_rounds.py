@@ -173,6 +173,27 @@ async def test_an_unlimited_wait_is_a_series_of_bounded_rounds(
 
 
 @pytest.mark.anyio
+async def test_a_get_that_shows_no_execution_timeout_spares_the_waits_record_read(clock: list[float]) -> None:
+    # A reconnected handle learns from `get()` that the process has no
+    # execution timeout: its wait's bare `timed_out` round needs no record.
+    transport = HoldingTransport(
+        [_process("running"), {"reason": "timed_out"}, {"reason": "exited", "exitCode": 0}],
+        clock,
+    )
+    handle = AsyncProcessService("sbx", transport).connect("proc")  # type: ignore[arg-type]
+
+    await handle.get()
+    result = await handle.wait(timeout=600)
+
+    assert (result.reason, result.exit_code) == ("exited", 0)
+    assert [spec.path for spec in transport.specs] == [
+        "/processes/proc",
+        "/processes/proc/wait",
+        "/processes/proc/wait",
+    ]
+
+
+@pytest.mark.anyio
 async def test_a_process_with_an_execution_timeout_reads_the_record_after_every_round(
     clock: list[float],
 ) -> None:

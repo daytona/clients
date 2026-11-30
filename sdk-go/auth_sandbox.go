@@ -54,7 +54,10 @@ func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
 	case 404:
 		return s.sandbox.client.auth.bearer(ctx)
 	}
-	if !s.stillValid(current) {
+	// Read the cache again: a concurrent 401 re-mint may have replaced or
+	// dropped the token since the snapshot above.
+	latest := s.cache.snapshot()
+	if !s.stillValid(latest) {
 		return "", err
 	}
 	// A failed proactive refresh keeps the still-valid token, and the mint is
@@ -68,7 +71,7 @@ func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
 		}
 		s.pauseRefresh(pause)
 	}
-	return current.token, nil
+	return latest.token, nil
 }
 
 // refreshPaused reports whether a failed proactive refresh is still pausing.

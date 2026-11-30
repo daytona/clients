@@ -98,7 +98,7 @@ describe('sandbox waits without the events stream', () => {
     const params = get.mock.calls.map((call) => (call[1] as { params?: Record<string, unknown> } | undefined)?.params)
     expect(params).toEqual([
       { wait: 'stopped', timeout_ms: 30_000 },
-      { wait_exact: 'stopped', timeout_ms: expect.any(Number) },
+      { wait_exact: 'stopped', timeout_ms: 30_000 },
     ])
   })
 

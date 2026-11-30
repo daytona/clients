@@ -1410,11 +1410,13 @@ with backoff (200 ms doubling to 5 s, or the server's retry hint when longer:
 the error's `retryAfterMs` / `retryAfterSeconds`, else the `Retry-After`
 header) within the same budget, and never sooner than the wait's own poll
 spacing (200 ms for sandbox waits, 500 ms for Docker, 1 s for image and
-snapshot readiness). Successive sandbox-wait reads start 200 ms apart; the
-spacing doubles, up to 2 s, while the sandbox stays in the same state, and
-returns to 200 ms when it changes. A read the server held longer than the
-spacing is followed at once. When the budget runs out, its timeout error carries the
-last failed read as `cause`. A wait without a deadline keeps
+snapshot readiness). Successive polling reads of a sandbox wait (with the
+events stream off or unavailable, and in the final reads of its budget) start
+200 ms apart; the spacing doubles, up to 2 s, while the sandbox stays in the
+same state, and returns to 200 ms when it changes. A polling read the server
+held longer than the spacing is followed at once. When the budget runs out,
+its timeout error carries the last failed read as `cause`. A wait without a
+deadline keeps
 retrying until the server answers or the client is closed (which ends it with
 `ClientClosedError`); `images.get()` / `snapshots.get()` with
 `wait: 'ready'` but no `timeoutSeconds` make a single server-default hold and
@@ -1423,7 +1425,8 @@ at once, with one exception: while the events stream is live, its early
 probes of a sandbox wait keep waiting through any failure other than 401,
 403, 404 or a closed client, and the wait's timeout then carries that failure
 as its cause. A failed probe is retried on the probes' own schedule (after
-about 10 s of socket silence), not on the read backoff.
+about 10 s of socket silence, or the server's retry hint when longer), not on
+the read backoff.
 
 `start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` accept
 `{ timeoutSeconds }` with the same default and unbounded form. They wait for

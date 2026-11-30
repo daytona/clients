@@ -109,7 +109,7 @@ async def test_a_stop_reads_stopping_once_then_holds_until_stopped(monkeypatch: 
     reads = [_query(request.path) for request in api.requests[1:]]
     assert reads == [
         {"wait": ["stopped"], "timeout_ms": ["30000"]},
-        {"wait_exact": ["stopped"], "timeout_ms": [reads[1]["timeout_ms"][0]]},
+        {"wait_exact": ["stopped"], "timeout_ms": ["30000"]},
     ]
 
 

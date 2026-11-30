@@ -125,6 +125,20 @@ describe('process wait rounds', () => {
     expect(calls.filter((call) => call.path === '/processes/proc')).toHaveLength(1)
   })
 
+  it('reads no record after a bare timed_out round once get() showed no execution timeout', async () => {
+    // A reconnected handle learns from get() that the process has no
+    // execution timeout: its wait's bare `timed_out` round needs no record.
+    const { transport, calls } = holdingTransport([
+      processWire('running'),
+      { reason: 'timed_out' },
+      { reason: 'exited', exitCode: 0 },
+    ])
+    const handle = new ProcessService(INTERNAL, transport, 'sbx').connect('proc')
+    await handle.get()
+    await expect(handle.wait({ timeoutSeconds: 600 })).resolves.toMatchObject({ reason: 'exited', exitCode: 0 })
+    expect(calls.map((call) => `${call.method} ${call.path.split('?')[0]}`)).toEqual(['GET /processes/proc', 'GET /processes/proc/wait', 'GET /processes/proc/wait'])
+  })
+
   it('reads the record after every round of a process with an execution timeout', async () => {
     // `timed_out` may be the process's own deadline: the record says which.
     const { transport, calls } = holdingTransport([

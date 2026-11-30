@@ -60,9 +60,9 @@ export class ProcessHandle {
   public readonly kind?: ProcessKind
   private readonly transport: HttpTransport
   // Whether a record of this process showed no execution timeout (its create
-  // response, or a record a wait read): then a `timed_out` wait round is an
-  // expired long poll, never the process's own deadline. The timeout is fixed
-  // at create.
+  // response, a `get()`, or a record a wait read): then a `timed_out` wait
+  // round is an expired long poll, never the process's own deadline. The
+  // timeout is fixed at create.
   private noExecutionTimeout = false
 
   /** @internal */
@@ -91,7 +91,9 @@ export class ProcessHandle {
 
   /** Fetch current process metadata. */
   public async get(): Promise<ProcessInfo> {
-    return processFromWire(await this.transport.get<toolbox.ProcessDto>(`/processes/${pathSegment(this.id, 'process id')}`))
+    const info = processFromWire(await this.transport.get<toolbox.ProcessDto>(`/processes/${pathSegment(this.id, 'process id')}`))
+    this.observeExecutionTimeout(info.executionTimeoutSeconds)
+    return info
   }
 
   /** Read one page of the process log, from `cursor`. */

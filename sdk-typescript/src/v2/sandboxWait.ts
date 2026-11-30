@@ -296,7 +296,8 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
         // wait never runs out on the stream alone. A server's 408 is not this
         // wait running out.
         try {
-          await pollForState(lastPollStart)
+          // The spacing after the latest poll, failed or not.
+          await pollForState(failedPollStart === undefined || (lastPollStart !== undefined && lastPollStart > failedPollStart) ? lastPollStart : failedPollStart)
         } catch (readError) {
           // What the read decided (a 404 outside a delete: the sandbox is
           // gone), the wait's own deadline, or a credential the API refuses
@@ -336,12 +337,12 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       } catch (refreshError) {
         // The terminal outcome takes precedence over a failed metadata read,
         // unless the wait confirms what the hub reports: then a transient
-        // failure leaves it to the long-poll reads (after its back-off), and
-        // any other is thrown as itself.
+        // failure leaves it to the long-poll reads (after its back-off and the
+        // spacing), and any other is thrown as itself.
         if (!(refreshError instanceof DaytonaError)) throw refreshError
         if (!confirm) throw error
         if (!retry.note(refreshError)) throw refreshError
-        await pollForState()
+        await pollForState(confirmReadStart)
         return
       }
       if (states.some((target) => target === outcome.state)) return
@@ -384,9 +385,9 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
         if (!(error instanceof DaytonaError)) throw error
         if (!confirm) return
         // The reported target is unconfirmed: the long-poll reads decide,
-        // after this failure's back-off.
+        // after this failure's back-off and the spacing.
         if (!retry.note(error)) throw error
-        await pollForState()
+        await pollForState(readStart)
         return
       }
       // The read the handle now carries decides: a lifecycle wait never

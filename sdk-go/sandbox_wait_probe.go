@@ -61,7 +61,9 @@ func (p *waitProbe) accept(ctx context.Context, w *sandboxWait, result waitReadR
 		if stopped := w.retryReadError(ctx, err, p.retry); stopped != nil {
 			return true, stopped
 		}
-		p.delay = p.watch.activity.Jitter(waitEarlyProbe)
+		// A failed probe re-arms on the probes' own schedule, and no sooner
+		// than the server's retry hint when that is longer.
+		p.delay = max(p.watch.activity.Jitter(waitEarlyProbe), p.retry.remaining())
 		return false, nil
 	}
 	p.retry.succeeded()

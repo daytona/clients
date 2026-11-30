@@ -172,3 +172,30 @@ func TestWait_whenProbeFails_rearmsFreshDelayFromCompletion(t *testing.T) {
 		require.Equal(t, []time.Duration{10 * time.Second, 22 * time.Second}, reads)
 	})
 }
+
+func TestWait_whenProbeFailsWithALongRetryHint_rearmsAfterTheHint(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a quiet socket whose first probe is rate limited for 30 s.
+		began := time.Now()
+		var reads []time.Duration
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads = append(reads, time.Since(began))
+			if len(reads) == 1 {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Retry-After", "30")
+				w.WriteHeader(http.StatusTooManyRequests)
+				writeJSON(t, w, map[string]string{"code": "RATE_LIMITED", "source": SourceAPI, "message": "slow down"})
+				return
+			}
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation)}
+
+		// When
+		err := sandbox.Wait(t.Context(), nil)
+
+		// Then: the next probe waits out the hint, not only the ten-second re-arm.
+		require.NoError(t, err)
+		require.Equal(t, []time.Duration{10 * time.Second, 40 * time.Second}, reads)
+	})
+}

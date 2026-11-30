@@ -262,9 +262,9 @@ class AsyncProcessHandle:
         self.kind: Optional[ProcessKind] = _kind
         self._transport = _transport
         # Whether a record of this process showed no execution timeout (its
-        # create response, or a record a wait read): then a `timed_out` wait
-        # round is an expired long poll, never the process's own deadline. The
-        # timeout is fixed at create.
+        # create response, a `get()`, or a record a wait read): then a
+        # `timed_out` wait round is an expired long poll, never the process's
+        # own deadline. The timeout is fixed at create.
         self._no_execution_timeout = False
 
     def __repr__(self) -> str:
@@ -279,11 +279,13 @@ class AsyncProcessHandle:
 
     async def get(self) -> ProcessInfo:
         """Fetch current process metadata."""
-        return parse_process(
+        info = parse_process(
             expect_process_dto(
                 await self._send(RequestSpec("GET", f"/processes/{path_segment(self.id, 'process id')}"))
             )
         )
+        self._no_execution_timeout = not info.execution_timeout
+        return info
 
     async def wait(self, *, timeout: Optional[float] = None) -> WaitResult:
         """Wait for terminal state using the process long-poll contract.

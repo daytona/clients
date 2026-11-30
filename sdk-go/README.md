@@ -375,19 +375,21 @@ Every duration is a `time.Duration`:
   5xx other than 501) with backoff (200 ms doubling to 5 s, or the server's
   `RetryAfter` when longer) within the same budget, and never sooner than the
   wait's own poll spacing (200 ms for sandbox waits, 500 ms for Docker, 1 s
-  for image and snapshot readiness). Successive sandbox-wait reads start
-  200 ms apart; the spacing doubles, up to 2 s, while the sandbox stays in
-  the same state, and returns to 200 ms when it changes. A read the server
-  held longer than the spacing is followed at once. The timeout then wraps the last failed
-  read. A wait without a deadline keeps retrying until the server answers,
+  for image and snapshot readiness). Successive polling reads of a sandbox
+  wait (with the events stream off or unavailable, and in the final reads of
+  its budget) start 200 ms apart; the spacing doubles, up to 2 s, while the
+  sandbox stays in the same state, and returns to 200 ms when it changes. A
+  polling read the server held longer than the spacing is followed at once.
+  The timeout then wraps the last failed read. A wait without a deadline
+  keeps retrying until the server answers,
   the context ends or the client is closed. `Images.Get` / `Snapshots.Get`
   with `Wait` but no `Timeout` make a single server-default hold and do not
   retry. Any other failure returns at once, with one exception: while the
   events stream is live, its early probes of a sandbox wait keep waiting
   through any failure other than 401, 403, 404 or a closed client, and the
   wait's timeout then wraps that failure. A failed probe is retried on the
-  probes' own schedule (after about 10 s of socket silence), not on the read
-  backoff.
+  probes' own schedule (after about 10 s of socket silence, or the server's
+  `RetryAfter` when longer), not on the read backoff.
 
 The caller's context always applies, including to unbounded waits.
 

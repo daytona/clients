@@ -1225,7 +1225,11 @@ class AsyncSandbox:
                         effective_terminal,
                         wait_target,
                         deadline,
-                        last_read_start=last_poll_start,
+                        # The spacing after the latest poll, failed or not.
+                        last_read_start=max(
+                            (start for start in (last_poll_start, failed_poll_start) if start is not None),
+                            default=None,
+                        ),
                         retry=retry,
                         spacing=spacing,
                     )
@@ -1346,11 +1350,17 @@ class AsyncSandbox:
                     if not confirm:
                         return
                     # The reported target is unconfirmed: the long-poll reads
-                    # decide, after this failure's back-off.
+                    # decide, after this failure's back-off and the spacing.
                     if not retry.note(error):
                         raise
                     await self._poll_for_state(
-                        target_states, effective_terminal, wait_target, deadline, retry=retry, spacing=spacing
+                        target_states,
+                        effective_terminal,
+                        wait_target,
+                        deadline,
+                        last_read_start=read_started,
+                        retry=retry,
+                        spacing=spacing,
                     )
                     return
                 # The read the handle now carries decides: a lifecycle wait

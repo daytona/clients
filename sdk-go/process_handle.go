@@ -20,10 +20,10 @@ type ProcessHandle struct {
 	id      string
 	kind    ProcessKind
 	// noExecutionTimeout records that a record of this process (its create
-	// response, or a record a wait read) showed no execution timeout: then a
-	// timed_out wait round is an expired long poll, never the process's own
-	// deadline. The timeout is fixed at create. A record that failed to parse
-	// says nothing about it.
+	// response, a Get, or a record a wait read) showed no execution timeout:
+	// then a timed_out wait round is an expired long poll, never the process's
+	// own deadline. The timeout is fixed at create. A record that failed to
+	// parse says nothing about it.
 	noExecutionTimeout atomic.Bool
 }
 
@@ -95,7 +95,12 @@ func (h *ProcessHandle) Get(ctx context.Context) (*ProcessInfo, error) {
 	if err = h.sandbox.toolbox().do(ctx, toolboxRequest{Path: "/processes/" + segment, Result: &raw}); err != nil {
 		return nil, err
 	}
-	return parseProcess(raw)
+	info, err := parseProcess(raw)
+	if err != nil {
+		return nil, err
+	}
+	h.observeExecutionTimeout(info.ExecutionTimeout)
+	return info, nil
 }
 
 // Delete removes the process and its logs, stopping it if needed. It does not

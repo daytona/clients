@@ -6,5 +6,6 @@ server held longer than that is followed at once. A wait whose reads return at
 once (a wait for several states, such as `wait(until=[...])` or `restart()`)
 now sends one read every 2 seconds instead of up to five a second while nothing
 changes, however slow the network. This applies when the events stream is off
-or unavailable and in the final reads of a wait's budget, and a failed read is
-retried no sooner than the current spacing. Python, TypeScript and Go.
+or unavailable and in the final reads of a wait's budget, and a read that
+fails transiently is retried no sooner than the current spacing. Python,
+TypeScript and Go.
