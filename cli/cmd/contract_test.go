@@ -53,6 +53,9 @@ func loadContractRouter(path string) (routers.Router, error) {
 	downconvert31(generic)
 	if m, ok := generic.(map[string]any); ok {
 		m["openapi"] = "3.0.3"
+		// Webhooks (OpenAPI 3.1 only) describe deliveries the platform sends,
+		// not routes the CLI calls; the 3.0 loader refuses the field.
+		delete(m, "webhooks")
 	}
 	raw, _ = json.Marshal(generic)
 	loader := openapi3.NewLoader()
