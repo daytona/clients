@@ -1195,7 +1195,7 @@ jobs:
       npm: ${{ ((steps.npm_node.outcome == 'failure' || steps.npm_tool.outcome == 'failure' || steps.npm_download.outcome == 'failure') && 'failure') || steps.npm_publish.outcome }}
       upgrade_pypi: ${{ ((steps.upgrade_pypi_wait.outcome == 'failure' || steps.upgrade_pypi_download.outcome == 'failure' || steps.upgrade_pypi_files.outcome == 'failure') && 'failure') || steps.upgrade_pypi_publish.outcome }}
       upgrade_npm: ${{ ((steps.npm_node.outcome == 'failure' || steps.npm_tool.outcome == 'failure' || steps.upgrade_npm_wait.outcome == 'failure' || steps.upgrade_npm_download.outcome == 'failure') && 'failure') || steps.upgrade_npm_publish.outcome }}
-      go: ${{ steps.go_publish.outcome }}
+      go: ${{ (steps.go_setup.outcome == 'failure' && 'failure') || steps.go_publish.outcome }}
       cli: ${{ (steps.cli_download.outcome == 'failure' && 'failure') || steps.cli_release.outcome }}
       homebrew: ${{ steps.homebrew.outcome }}
       latest: ${{ steps.latest.outcome }}
@@ -1526,7 +1526,14 @@ jobs:
           if [ "$NPM_DIST_TAG" = latest ]; then bash -c "$NPM_LATEST_GUARD" guard verify @daytona/upgrade "$NPM_VERSION"; fi
 
       # ── Go: immutable source tag, then have the module proxy fetch it ──
-      - name: Release the Go SDK tag and wait for the module proxy
+      - name: Set up Go for the Go SDK tag check
+        id: go_setup
+        if: needs.gate.outputs.go != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Release the Go SDK tag and resolve it from source
         id: go_publish
         if: needs.gate.outputs.go != ''
         env:
@@ -1551,31 +1558,30 @@ jobs:
               -f ref="refs/tags/${GO_TAG}" -f sha="$SOURCE_SHA" >/dev/null
             echo "created ${GO_TAG} at ${SOURCE_SHA}"
           fi
-          url="https://proxy.golang.org/${GO_MODULE}/@v/${GO_VERSION}.info"
-          # Up to 35 minutes: a version someone requested before the tag existed
-          # stays "not found" in the proxy cache for up to 30 minutes.
-          deadline=$(( SECONDS + 2100 ))
+          # Gate on what a release can break: the vanity import path, the tag
+          # and its go.mod, resolved straight from this repository
+          # (GOPROXY=direct, no checksum database). `go list -m` only reads
+          # module metadata; nothing from the module runs. The public module
+          # proxy is waited for in the go-proxy job: a proxy that cached a
+          # failed fetch answers "not found" for up to 30 minutes, which must
+          # not hold back the CLI release and the Homebrew formula.
+          work="$RUNNER_TEMP/go-resolve"
+          mkdir -p "$work"
+          deadline=$(( SECONDS + 180 ))
           while :; do
-            code=000
-            if ! code=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/go-version.info" -w '%{http_code}' "$url"); then code=000; fi
-            case "$code" in
-              200)
-                jq -e --arg version "$GO_VERSION" '.Version == $version' "$RUNNER_TEMP/go-version.info" >/dev/null \
-                  || { echo "::error::Go proxy returned invalid metadata or a different Version for ${GO_MODULE}@${GO_VERSION}"; exit 1; }
-                if [ "$RESUME" = true ]; then
-                  echo "::notice::${GO_MODULE}@${GO_VERSION} is on the Go module proxy — skipping (force_republish or re-run)"
-                else
-                  echo "Go module proxy fetched ${GO_MODULE}@${GO_VERSION}"
-                fi
-                echo "Go SDK: \`go get ${GO_MODULE}@${GO_VERSION}\` (tag \`${GO_TAG}\` at \`${SOURCE_SHA}\`)" >> "$GITHUB_STEP_SUMMARY"
-                break ;;
-              000|404|410|429|5??) ;;
-              *) echo "::error::Go proxy answered HTTP ${code} for ${url}"; exit 1 ;;
-            esac
-            [ "$SECONDS" -lt "$deadline" ] || { echo "::error::Go proxy did not fetch ${GO_MODULE}@${GO_VERSION} within 35 minutes (last HTTP ${code}); the tag remains — resume this run, never move it"; exit 1; }
-            echo "Go proxy HTTP ${code}; retrying in 10s"
-            sleep 10
+            if out=$(cd "$work" && GOPROXY=direct GOPRIVATE=go.daytona.com GOFLAGS=-mod=mod GOTOOLCHAIN=local \
+                GOPATH="$work/gopath" GOMODCACHE="$work/modcache" \
+                go list -m -json "${GO_MODULE}@${GO_VERSION}" 2>&1); then
+              printf '%s' "$out" | jq -e --arg version "$GO_VERSION" '.Version == $version' >/dev/null \
+                || { echo "::error::${GO_MODULE}@${GO_VERSION} resolved from source to a different version"; printf '%s\n' "$out"; exit 1; }
+              echo "${GO_MODULE}@${GO_VERSION} resolves from source (tag ${GO_TAG} at ${SOURCE_SHA})"
+              break
+            fi
+            [ "$SECONDS" -lt "$deadline" ] || { echo "::error::${GO_MODULE}@${GO_VERSION} does not resolve from source; the tag remains — fix and resume this run, never move it"; printf '%s\n' "$out"; exit 1; }
+            echo "go list failed; retrying in 15s:"; printf '%s\n' "$out" | tail -3
+            sleep 15
           done
+          echo "Go SDK: \`go get ${GO_MODULE}@${GO_VERSION}\` (tag \`${GO_TAG}\` at \`${SOURCE_SHA}\`); the module proxy is checked by the go-proxy job" >> "$GITHUB_STEP_SUMMARY"
 
       # ── CLI: GitHub Release + the channel's Homebrew formula ──
       - name: Download the CLI release assets
@@ -1868,9 +1874,51 @@ jobs:
           gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${TAG}" -f sha="$SOURCE_SHA" >/dev/null
           echo "created tag ${TAG} at ${SOURCE_SHA}"
 
+  go-proxy:
+    # The public Go module proxy fetches the tag the publish job created.
+    # Separate from publish so that a proxy that cached a failed fetch (it
+    # answers "not found" for up to 30 minutes) holds back nothing else; it
+    # still fails the run if the proxy never serves the version.
+    name: Go module proxy serves ${{ needs.gate.outputs.go_tag }}
+    needs: [gate, publish]
+    if: >-
+      !cancelled() && needs.gate.outputs.go != '' && needs.publish.outputs.go == 'success'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Wait for the module proxy
+        env:
+          GO_VERSION: ${{ needs.gate.outputs.go }}
+          GO_MODULE: ${{ needs.gate.outputs.go_module }}
+        run: |
+          set -euo pipefail
+          url="https://proxy.golang.org/${GO_MODULE}/@v/${GO_VERSION}.info"
+          # Up to 35 minutes: a failed or early fetch stays "not found" in the
+          # proxy cache for up to 30 minutes.
+          deadline=$(( SECONDS + 2100 ))
+          delay=10
+          while :; do
+            code=000
+            if ! code=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/go-version.info" -w '%{http_code}' "$url"); then code=000; fi
+            case "$code" in
+              200)
+                jq -e --arg version "$GO_VERSION" '.Version == $version' "$RUNNER_TEMP/go-version.info" >/dev/null \
+                  || { echo "::error::Go proxy returned invalid metadata or a different Version for ${GO_MODULE}@${GO_VERSION}"; exit 1; }
+                echo "Go module proxy serves ${GO_MODULE}@${GO_VERSION}"
+                echo "Go module proxy: ${url}" >> "$GITHUB_STEP_SUMMARY"
+                break ;;
+              000|404|410|429|5??) ;;
+              *) echo "::error::Go proxy answered HTTP ${code} for ${url}"; exit 1 ;;
+            esac
+            [ "$SECONDS" -lt "$deadline" ] || { echo "::error::Go proxy did not serve ${GO_MODULE}@${GO_VERSION} within 35 minutes (last HTTP ${code}). The release is complete and the module resolves from source (GOPROXY=direct); re-run this job once the proxy recovers."; exit 1; }
+            echo "Go proxy HTTP ${code}; retrying in ${delay}s"
+            sleep "$delay"
+            delay=$(( delay < 60 ? delay * 2 : 60 ))
+          done
+
   summary:
     name: Publish summary
-    needs: [gate, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go, publish, record-tag]
+    needs: [gate, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go, publish, record-tag, go-proxy]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -1902,6 +1950,7 @@ jobs:
           GO_MODULE: ${{ needs.gate.outputs.go_module }}
           GO_BUILD: ${{ needs.build-go.result }}
           GO_PUBLISH: ${{ needs.publish.outputs.go }}
+          GO_PROXY: ${{ needs.go-proxy.result }}
           CLI_PUBLISH: ${{ needs.publish.outputs.cli }}
           HOMEBREW_PUBLISH: ${{ needs.publish.outputs.homebrew }}
           LATEST_PIN: ${{ needs.publish.outputs.latest }}
@@ -1973,7 +2022,7 @@ jobs:
                 "${NPM_VERSION:+https://www.npmjs.com/package/@daytona/sdk/v/${NPM_VERSION}}"
             row "Go \`${GO_MODULE:-go.daytona.com/sdk/v2}\` (tag \`${GO_TAG:-—}\`)" "$GO_VERSION" "$(status "$GO_VERSION" "$GO_BUILD" "$GO_PUBLISH")" \
                 "${GO_VERSION:+\`go get ${GO_MODULE}@${GO_VERSION}\`}" \
-                "${GO_VERSION:+https://proxy.golang.org/${GO_MODULE}/@v/${GO_VERSION}.info}"
+                "${GO_VERSION:+https://proxy.golang.org/${GO_MODULE}/@v/${GO_VERSION}.info (proxy: ${GO_PROXY})}"
             row "CLI \`daytona\`" "$CLI_VERSION" "$(status "$CLI_VERSION" "$CLI_BUILD" "$cli_outcome")" \
                 "${CLI_VERSION:+\`brew install daytonaio/cli/${HOMEBREW_FORMULA}\` · \`install.sh --version ${CLI_VERSION}\`}" \
                 "${CLI_VERSION:+${SERVER}/${REPO}/releases/tag/v${CLI_VERSION}}"
@@ -1992,7 +2041,7 @@ jobs:
             echo
             echo "Nothing was committed; the versions above were stamped into the runner's checkout only. Registries refuse re-uploads — to finish a half-landed run, re-run the failed publish job, or re-dispatch the same version from the same commit with \`force_republish=true\` (already-published targets are skipped)."
           } >> "$GITHUB_STEP_SUMMARY"
-          for r in "$GATE_RESULT" "$REGISTRY_RESULT" "$PY_BUILD" "$NPM_BUILD" "$CLI_BUILD" "$UPGRADE_BUILD" "$GO_BUILD" "$PUBLISH_RESULT" "$TAG_RESULT"; do
+          for r in "$GATE_RESULT" "$REGISTRY_RESULT" "$PY_BUILD" "$NPM_BUILD" "$CLI_BUILD" "$UPGRADE_BUILD" "$GO_BUILD" "$PUBLISH_RESULT" "$TAG_RESULT" "$GO_PROXY"; do
             case "$r" in failure|cancelled) exit 1;; esac
           done
           exit 0
