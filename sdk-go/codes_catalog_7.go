@@ -4,6 +4,24 @@
 
 package daytona
 
+// CodeV0BackupRegistryUnconfigured is V0_BACKUP_REGISTRY_UNCONFIGURED (API).
+const CodeV0BackupRegistryUnconfigured = "V0_BACKUP_REGISTRY_UNCONFIGURED"
+
+// ErrV0BackupRegistryUnconfigured matches code V0_BACKUP_REGISTRY_UNCONFIGURED, independently of its source.
+var ErrV0BackupRegistryUnconfigured = codeSentinel{"V0_BACKUP_REGISTRY_UNCONFIGURED", 503}
+
+// CodeV0MigrationDefaultProjectOnly is V0_MIGRATION_DEFAULT_PROJECT_ONLY (API).
+const CodeV0MigrationDefaultProjectOnly = "V0_MIGRATION_DEFAULT_PROJECT_ONLY"
+
+// ErrV0MigrationDefaultProjectOnly matches code V0_MIGRATION_DEFAULT_PROJECT_ONLY, independently of its source.
+var ErrV0MigrationDefaultProjectOnly = codeSentinel{"V0_MIGRATION_DEFAULT_PROJECT_ONLY", 403}
+
+// CodeSandboxNotRunning is SANDBOX_NOT_RUNNING (PROXY).
+const CodeSandboxNotRunning = "SANDBOX_NOT_RUNNING"
+
+// ErrSandboxNotRunning matches code SANDBOX_NOT_RUNNING, independently of its source.
+var ErrSandboxNotRunning = codeSentinel{"SANDBOX_NOT_RUNNING", 409}
+
 // CodeRegionMismatch is REGION_MISMATCH (ROUTER).
 const CodeRegionMismatch = "REGION_MISMATCH"
 
@@ -85,23 +103,20 @@ const CodeRequestTimeout = "REQUEST_TIMEOUT"
 // ErrRequestTimeout matches code REQUEST_TIMEOUT, independently of its source.
 var ErrRequestTimeout = codeSentinel{"REQUEST_TIMEOUT", 408}
 
-// CodeServiceUnavailable is SERVICE_UNAVAILABLE (GENERIC).
-const CodeServiceUnavailable = "SERVICE_UNAVAILABLE"
-
-// CodeTooManyRequests is TOO_MANY_REQUESTS (GENERIC).
-const CodeTooManyRequests = "TOO_MANY_REQUESTS"
-
-// ErrTooManyRequests matches code TOO_MANY_REQUESTS, independently of its source.
-var ErrTooManyRequests = codeSentinel{"TOO_MANY_REQUESTS", 429}
-
-// CodeUnauthorized is UNAUTHORIZED (GENERIC).
-const CodeUnauthorized = "UNAUTHORIZED"
-
-// ErrUnauthorized matches code UNAUTHORIZED, independently of its source.
-var ErrUnauthorized = codeSentinel{"UNAUTHORIZED", 401}
-
 func catalogStatus7(source, code string) int {
 	switch code {
+	case "V0_BACKUP_REGISTRY_UNCONFIGURED":
+		if source == "DAYTONA_API" {
+			return 503
+		}
+	case "V0_MIGRATION_DEFAULT_PROJECT_ONLY":
+		if source == "DAYTONA_API" {
+			return 403
+		}
+	case "SANDBOX_NOT_RUNNING":
+		if source == "DAYTONA_PROXY" {
+			return 409
+		}
 	case "REGION_MISMATCH":
 		if source == "DAYTONA_ROUTER" {
 			return 400
@@ -144,12 +159,6 @@ func catalogStatus7(source, code string) int {
 		return 413
 	case "REQUEST_TIMEOUT":
 		return 408
-	case "SERVICE_UNAVAILABLE":
-		return 503
-	case "TOO_MANY_REQUESTS":
-		return 429
-	case "UNAUTHORIZED":
-		return 401
 	}
 	return 0
 }

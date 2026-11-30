@@ -4,6 +4,21 @@
 
 package daytona
 
+// CodeServiceUnavailable is SERVICE_UNAVAILABLE (GENERIC).
+const CodeServiceUnavailable = "SERVICE_UNAVAILABLE"
+
+// CodeTooManyRequests is TOO_MANY_REQUESTS (GENERIC).
+const CodeTooManyRequests = "TOO_MANY_REQUESTS"
+
+// ErrTooManyRequests matches code TOO_MANY_REQUESTS, independently of its source.
+var ErrTooManyRequests = codeSentinel{"TOO_MANY_REQUESTS", 429}
+
+// CodeUnauthorized is UNAUTHORIZED (GENERIC).
+const CodeUnauthorized = "UNAUTHORIZED"
+
+// ErrUnauthorized matches code UNAUTHORIZED, independently of its source.
+var ErrUnauthorized = codeSentinel{"UNAUTHORIZED", 401}
+
 // CodeUnprocessableEntity is UNPROCESSABLE_ENTITY (GENERIC).
 const CodeUnprocessableEntity = "UNPROCESSABLE_ENTITY"
 
@@ -24,6 +39,12 @@ var ErrRequestCancelled = codeSentinel{"REQUEST_CANCELLED", 499}
 
 func catalogStatus8(source, code string) int {
 	switch code {
+	case "SERVICE_UNAVAILABLE":
+		return 503
+	case "TOO_MANY_REQUESTS":
+		return 429
+	case "UNAUTHORIZED":
+		return 401
 	case "UNPROCESSABLE_ENTITY":
 		return 422
 	case "UNSUPPORTED_MEDIA_TYPE":
