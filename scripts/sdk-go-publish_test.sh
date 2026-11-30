@@ -98,7 +98,8 @@ cat > "$tmp/bin/go" <<'SH'
 set -euo pipefail
 printf 'go %s\n' "$*" >> "$CALLS"
 case "${GO_LIST:-ok}" in
-  ok) printf '{"Path":"%s","Version":"%s"}\n' "$GO_MODULE" "$GO_VERSION" ;;
+  ok) echo "go: downloading $GO_MODULE $GO_VERSION" >&2
+      printf '{"Path":"%s","Version":"%s"}\n' "$GO_MODULE" "$GO_VERSION" ;;
   retry)
     if [ -f "$RUNNER_TEMP/go-retried" ]; then printf '{"Path":"%s","Version":"%s"}\n' "$GO_MODULE" "$GO_VERSION"
     else touch "$RUNNER_TEMP/go-retried"; echo "go: unknown revision $GO_TAG" >&2; exit 1

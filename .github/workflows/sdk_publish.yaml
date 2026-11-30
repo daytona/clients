@@ -1569,16 +1569,17 @@ jobs:
           mkdir -p "$work"
           deadline=$(( SECONDS + 180 ))
           while :; do
+            # stdout is the JSON; go's progress and errors go to a file.
             if out=$(cd "$work" && GOPROXY=direct GOPRIVATE=go.daytona.com GOFLAGS=-mod=mod GOTOOLCHAIN=local \
                 GOPATH="$work/gopath" GOMODCACHE="$work/modcache" \
-                go list -m -json "${GO_MODULE}@${GO_VERSION}" 2>&1); then
+                go list -m -json "${GO_MODULE}@${GO_VERSION}" 2>"$work/stderr"); then
               printf '%s' "$out" | jq -e --arg version "$GO_VERSION" '.Version == $version' >/dev/null \
-                || { echo "::error::${GO_MODULE}@${GO_VERSION} resolved from source to a different version"; printf '%s\n' "$out"; exit 1; }
+                || { echo "::error::${GO_MODULE}@${GO_VERSION} resolved from source to an unexpected version, or go printed no module JSON"; printf '%s\n' "$out"; cat "$work/stderr"; exit 1; }
               echo "${GO_MODULE}@${GO_VERSION} resolves from source (tag ${GO_TAG} at ${SOURCE_SHA})"
               break
             fi
-            [ "$SECONDS" -lt "$deadline" ] || { echo "::error::${GO_MODULE}@${GO_VERSION} does not resolve from source; the tag remains — fix and resume this run, never move it"; printf '%s\n' "$out"; exit 1; }
-            echo "go list failed; retrying in 15s:"; printf '%s\n' "$out" | tail -3
+            [ "$SECONDS" -lt "$deadline" ] || { echo "::error::${GO_MODULE}@${GO_VERSION} does not resolve from source; the tag remains — fix and resume this run, never move it"; cat "$work/stderr"; exit 1; }
+            echo "go list failed; retrying in 15s:"; tail -3 "$work/stderr"
             sleep 15
           done
           echo "Go SDK: \`go get ${GO_MODULE}@${GO_VERSION}\` (tag \`${GO_TAG}\` at \`${SOURCE_SHA}\`); the module proxy is checked by the go-proxy job" >> "$GITHUB_STEP_SUMMARY"
@@ -2020,7 +2021,7 @@ jobs:
             row "TypeScript \`@daytona/sdk\`" "$NPM_VERSION" "$(status "$NPM_VERSION" "$NPM_BUILD" "$NPM_PUBLISH")" \
                 "${NPM_VERSION:+\`npm install @daytona/sdk@${NPM_VERSION}\` (dist-tag \`${NPM_DIST_TAG}\`)}" \
                 "${NPM_VERSION:+https://www.npmjs.com/package/@daytona/sdk/v/${NPM_VERSION}}"
-            row "Go \`${GO_MODULE:-go.daytona.com/sdk/v2}\` (tag \`${GO_TAG:-—}\`)" "$GO_VERSION" "$(status "$GO_VERSION" "$GO_BUILD" "$GO_PUBLISH")" \
+            row "Go \`${GO_MODULE:-go.daytona.com/sdk/v2}\` (tag \`${GO_TAG:-—}\`)" "$GO_VERSION" "$(if [ "$GO_PUBLISH" = success ] && [ "${GO_PROXY:-}" = failure ]; then echo ":warning: TAGGED, MODULE PROXY NOT SERVING — re-run the go-proxy job"; else status "$GO_VERSION" "$GO_BUILD" "$GO_PUBLISH"; fi)" \
                 "${GO_VERSION:+\`go get ${GO_MODULE}@${GO_VERSION}\`}" \
                 "${GO_VERSION:+https://proxy.golang.org/${GO_MODULE}/@v/${GO_VERSION}.info (proxy: ${GO_PROXY:-skipped})}"
             row "CLI \`daytona\`" "$CLI_VERSION" "$(status "$CLI_VERSION" "$CLI_BUILD" "$cli_outcome")" \

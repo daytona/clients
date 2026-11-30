@@ -186,9 +186,10 @@ code under test never sees a publishing credential. The publish job is the only 
 requested build is green; a failed or cancelled build skips it (nothing is
 published, no approval is asked). Inside it the targets run in order — PyPI,
 npm, the migration tool (PyPI, then npm, each once the SDK version it pins is
-visible on that registry), the Go tag and proxy fetch, the CLI's GitHub
-Release, the Homebrew formula —
-and a failed target stops the ones after it. A failed tool upload therefore
+visible on that registry), the Go tag (resolved from source), the CLI's
+GitHub Release, the Homebrew formula —
+and a failed target stops the ones after it. The Go module proxy fetch runs
+afterwards in its own `go-proxy` job and holds back none of them. A failed tool upload therefore
 also holds back the CLI: re-run the publish job to finish it (targets already
 published are skipped). The
 environment's deployment-branch policy still decides whether a run's
