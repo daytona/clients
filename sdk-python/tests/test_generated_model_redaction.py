@@ -24,6 +24,8 @@ from daytona.v2._gen.api.models.preview_url import PreviewUrl
 from daytona.v2._gen.api.models.project_api_key_with_token import ProjectApiKeyWithToken
 from daytona.v2._gen.api.models.set_registry_request import SetRegistryRequest
 from daytona.v2._gen.api.models.signed_preview_url import SignedPreviewUrl
+from daytona.v2._gen.api.models.update_secret_request import UpdateSecretRequest
+from daytona.v2._gen.api.models.webhook_portal_access import WebhookPortalAccess
 from daytona.v2._gen.toolbox.models.clone_request import CloneRequest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +56,8 @@ def _generated_models() -> list[type[BaseModel]]:
         PreviewUrl(token=SECRET, url=PREVIEW_URL),
         LookupInvitationRequest(token=SECRET),
         CloneRequest(url=REPO_URL, path="/w", password=SECRET),
+        UpdateSecretRequest(value=SECRET),
+        WebhookPortalAccess(token=SECRET, url=f"https://portal.example.test/?token={SECRET}"),
     ],
     ids=lambda model: type(model).__name__,
 )
@@ -127,6 +131,8 @@ def test_generated_redaction_matches_the_marking_of_the_contract() -> None:
     assert actual == expected
     for model, props in {
         "SetSecretRequest": {"value"},
+        "UpdateSecretRequest": {"value"},
+        "WebhookPortalAccess": {"token", "url"},
         "SetOtelConfigRequest": {"headers"},
         "CloneRequest": {"username", "password"},
         "SignedPreviewUrl": {"token", "url"},

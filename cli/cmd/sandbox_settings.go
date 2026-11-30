@@ -310,13 +310,17 @@ func newSandboxSecretsSetCommand() *cobra.Command {
 			if err := mustOneOf(btoi(cmd.Flags().Changed("secret"))+btoi(clear), "--secret", "--clear"); err != nil {
 				return err
 			}
-			body := gen.SetSandboxSecretsRequest{Secrets: []string{}}
+			body := gen.SetSandboxSecretsRequest{Secrets: []gen.SandboxSecretAttachment{}}
 			for _, name := range names {
 				name = strings.TrimSpace(name)
 				if name == "" {
 					return cerr.Usage("--secret is empty").WithHint("pass a project secret name, or --clear to detach every secret")
 				}
-				body.Secrets = append(body.Secrets, name)
+				var item gen.SandboxSecretAttachment
+				if err := item.FromSandboxSecretAttachment0(name); err != nil {
+					return err
+				}
+				body.Secrets = append(body.Secrets, item)
 			}
 			a := FromContext(cmd.Context())
 			resolved, err := resolveSandboxArg(cmd.Context(), a, args[0])

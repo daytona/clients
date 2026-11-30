@@ -71,6 +71,27 @@ func TestSandboxCreate_blankFileImageNamesTheField(t *testing.T) {
 	require.ErrorContains(t, err, "--image must not be empty")
 }
 
+// A blank secret name from --file, in either form, is refused locally like a
+// blank --secret.
+func TestSandboxCreate_blankFileSecretNamesAreRefused(t *testing.T) {
+	for _, tc := range []struct{ body, want string }{
+		{`{"secrets":["  "]}`, `"secrets.0" must not be blank`},
+		{`{"secrets":["A",{"name":" \t","env":"X"}]}`, `field "name" (in "secrets.1") must not be blank`},
+	} {
+		bodyPath := filepath.Join(t.TempDir(), "create.json")
+		require.NoError(t, os.WriteFile(bodyPath, []byte(tc.body), 0o600))
+		for _, args := range [][]string{
+			{"sandbox", "create", "--file", bodyPath, "--no-wait"},
+			{"sandbox", "create-macos", "--image", "base-macos", "--file", bodyPath, "--no-wait"},
+		} {
+			_, _, err := runCLI(t, args, nil)
+			require.Error(t, err, "%v %s", args, tc.body)
+			require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v %s", args, tc.body)
+			require.ErrorContains(t, err, tc.want, "%v %s", args, tc.body)
+		}
+	}
+}
+
 func TestSandboxCreate_blankImageAndMacosStillRequiresImage(t *testing.T) {
 	for _, tt := range []struct {
 		args    []string

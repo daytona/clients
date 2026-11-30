@@ -29,6 +29,9 @@ fi
 # camelCase `showCursor` query alias, which collide as Go fields in their
 # generated *Params types; the SDK builds those queries itself, so they are
 # left out (as in cli/hack/gen.sh). Every schema is still generated.
+# The API spec is not pruned: its `webhooks` reference component schemas that
+# no path does, and oapi-codegen's pruning ignores webhooks, so a pruned run
+# emits webhook request-body aliases for types it dropped.
 exclude_toolbox='  exclude-operation-ids: [screenshot, screenshot_compressed, screenshot_region, screenshot_region_compressed]'
 
 config=$(mktemp "${TMPDIR:-/tmp}/daytona-oapi.XXXXXX")
@@ -41,7 +44,7 @@ output: internal/gen/$spec/models.gen.go
 generate:
   models: true
 output-options:
-  skip-prune: false
+  skip-prune: $([ "$spec" = api ] && echo true || echo false)
 $([ "$spec" = toolbox ] && echo "$exclude_toolbox")
 EOF
   "$BIN" -config "$config" "../contract/$spec-openapi.json"

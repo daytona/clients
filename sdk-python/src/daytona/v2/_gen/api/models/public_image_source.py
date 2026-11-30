@@ -19,8 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError, f
 from typing import Any, List, Optional
 from daytona.v2._gen.api.models.public_image_source_one_of import PublicImageSourceOneOf
 from daytona.v2._gen.api.models.public_image_source_one_of1 import PublicImageSourceOneOf1
-from pydantic import StrictStr, Field
-from typing import Union, List, Set, Optional, Dict
+from pydantic import StrictStr, Field, model_validator
+from typing import Any, Union, List, Set, Optional, Dict
 from typing_extensions import Literal, Self
 
 PUBLICIMAGESOURCE_ONE_OF_SCHEMAS = ["PublicImageSourceOneOf", "PublicImageSourceOneOf1"]
@@ -52,8 +52,29 @@ class PublicImageSource(BaseModel):
         else:
             super().__init__(**kwargs)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _wrap_wire_value(cls, data: Any) -> Any:
+        if isinstance(data, cls):
+            return data
+        if isinstance(data, dict) and (not data or "actual_instance" in data) and set(data) <= set(cls.model_fields):
+            value = data.get("actual_instance")
+            if not isinstance(value, dict):
+                return data
+            data = value
+        if isinstance(data, BaseModel):
+            return {"actual_instance": data}
+        try:
+            json_str = json.dumps(data)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"{cls.__name__} cannot hold a value of type {type(data).__name__}") from e
+        return {"actual_instance": cls.from_json(json_str).actual_instance}
+
     @field_validator('actual_instance')
     def actual_instance_must_validate_oneof(cls, v):
+        if v is None:
+            raise ValueError("PublicImageSource cannot be null")
+
         instance = PublicImageSource.model_construct()
         error_messages = []
         match = 0

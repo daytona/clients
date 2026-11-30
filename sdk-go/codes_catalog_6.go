@@ -34,6 +34,24 @@ const CodeWorkloadPlaneElsewhere = "WORKLOAD_PLANE_ELSEWHERE"
 // ErrWorkloadPlaneElsewhere matches code WORKLOAD_PLANE_ELSEWHERE, independently of its source.
 var ErrWorkloadPlaneElsewhere = codeSentinel{"WORKLOAD_PLANE_ELSEWHERE", 501}
 
+// CodeWebhooksNotConfigured is WEBHOOKS_NOT_CONFIGURED (API).
+const CodeWebhooksNotConfigured = "WEBHOOKS_NOT_CONFIGURED"
+
+// ErrWebhooksNotConfigured matches code WEBHOOKS_NOT_CONFIGURED, independently of its source.
+var ErrWebhooksNotConfigured = codeSentinel{"WEBHOOKS_NOT_CONFIGURED", 501}
+
+// CodeWebhooksNotInitialized is WEBHOOKS_NOT_INITIALIZED (API).
+const CodeWebhooksNotInitialized = "WEBHOOKS_NOT_INITIALIZED"
+
+// ErrWebhooksNotInitialized matches code WEBHOOKS_NOT_INITIALIZED, independently of its source.
+var ErrWebhooksNotInitialized = codeSentinel{"WEBHOOKS_NOT_INITIALIZED", 409}
+
+// CodeWebhooksProviderUnavailable is WEBHOOKS_PROVIDER_UNAVAILABLE (API).
+const CodeWebhooksProviderUnavailable = "WEBHOOKS_PROVIDER_UNAVAILABLE"
+
+// ErrWebhooksProviderUnavailable matches code WEBHOOKS_PROVIDER_UNAVAILABLE, independently of its source.
+var ErrWebhooksProviderUnavailable = codeSentinel{"WEBHOOKS_PROVIDER_UNAVAILABLE", 502}
+
 // CodeNoActiveReservation is NO_ACTIVE_RESERVATION (API).
 const CodeNoActiveReservation = "NO_ACTIVE_RESERVATION"
 
@@ -106,24 +124,6 @@ const CodeV0SandboxNotImportable = "V0_SANDBOX_NOT_IMPORTABLE"
 // ErrV0SandboxNotImportable matches code V0_SANDBOX_NOT_IMPORTABLE, independently of its source.
 var ErrV0SandboxNotImportable = codeSentinel{"V0_SANDBOX_NOT_IMPORTABLE", 409}
 
-// CodeV0BackupRegistryUnconfigured is V0_BACKUP_REGISTRY_UNCONFIGURED (API).
-const CodeV0BackupRegistryUnconfigured = "V0_BACKUP_REGISTRY_UNCONFIGURED"
-
-// ErrV0BackupRegistryUnconfigured matches code V0_BACKUP_REGISTRY_UNCONFIGURED, independently of its source.
-var ErrV0BackupRegistryUnconfigured = codeSentinel{"V0_BACKUP_REGISTRY_UNCONFIGURED", 503}
-
-// CodeV0MigrationDefaultProjectOnly is V0_MIGRATION_DEFAULT_PROJECT_ONLY (API).
-const CodeV0MigrationDefaultProjectOnly = "V0_MIGRATION_DEFAULT_PROJECT_ONLY"
-
-// ErrV0MigrationDefaultProjectOnly matches code V0_MIGRATION_DEFAULT_PROJECT_ONLY, independently of its source.
-var ErrV0MigrationDefaultProjectOnly = codeSentinel{"V0_MIGRATION_DEFAULT_PROJECT_ONLY", 403}
-
-// CodeSandboxNotRunning is SANDBOX_NOT_RUNNING (PROXY).
-const CodeSandboxNotRunning = "SANDBOX_NOT_RUNNING"
-
-// ErrSandboxNotRunning matches code SANDBOX_NOT_RUNNING, independently of its source.
-var ErrSandboxNotRunning = codeSentinel{"SANDBOX_NOT_RUNNING", 409}
-
 func catalogStatus6(source, code string) int {
 	switch code {
 	case "SIGNUP_NOT_INVITED":
@@ -145,6 +145,18 @@ func catalogStatus6(source, code string) int {
 	case "WORKLOAD_PLANE_ELSEWHERE":
 		if source == "DAYTONA_API" {
 			return 501
+		}
+	case "WEBHOOKS_NOT_CONFIGURED":
+		if source == "DAYTONA_API" {
+			return 501
+		}
+	case "WEBHOOKS_NOT_INITIALIZED":
+		if source == "DAYTONA_API" {
+			return 409
+		}
+	case "WEBHOOKS_PROVIDER_UNAVAILABLE":
+		if source == "DAYTONA_API" {
+			return 502
 		}
 	case "NO_ACTIVE_RESERVATION":
 		if source == "DAYTONA_API" {
@@ -192,18 +204,6 @@ func catalogStatus6(source, code string) int {
 		}
 	case "V0_SANDBOX_NOT_IMPORTABLE":
 		if source == "DAYTONA_API" {
-			return 409
-		}
-	case "V0_BACKUP_REGISTRY_UNCONFIGURED":
-		if source == "DAYTONA_API" {
-			return 503
-		}
-	case "V0_MIGRATION_DEFAULT_PROJECT_ONLY":
-		if source == "DAYTONA_API" {
-			return 403
-		}
-	case "SANDBOX_NOT_RUNNING":
-		if source == "DAYTONA_PROXY" {
 			return 409
 		}
 	}

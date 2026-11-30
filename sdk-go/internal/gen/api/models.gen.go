@@ -143,6 +143,9 @@ const (
 	V0SANDBOXNOTFOUND                   ApiErrorCode = "V0_SANDBOX_NOT_FOUND"
 	V0SANDBOXNOTIMPORTABLE              ApiErrorCode = "V0_SANDBOX_NOT_IMPORTABLE"
 	VOLUMENOTFOUND                      ApiErrorCode = "VOLUME_NOT_FOUND"
+	WEBHOOKSNOTCONFIGURED               ApiErrorCode = "WEBHOOKS_NOT_CONFIGURED"
+	WEBHOOKSNOTINITIALIZED              ApiErrorCode = "WEBHOOKS_NOT_INITIALIZED"
+	WEBHOOKSPROVIDERUNAVAILABLE         ApiErrorCode = "WEBHOOKS_PROVIDER_UNAVAILABLE"
 	WORKLOADPLANEELSEWHERE              ApiErrorCode = "WORKLOAD_PLANE_ELSEWHERE"
 )
 
@@ -408,6 +411,12 @@ func (e ApiErrorCode) Valid() bool {
 	case V0SANDBOXNOTIMPORTABLE:
 		return true
 	case VOLUMENOTFOUND:
+		return true
+	case WEBHOOKSNOTCONFIGURED:
+		return true
+	case WEBHOOKSNOTINITIALIZED:
+		return true
+	case WEBHOOKSPROVIDERUNAVAILABLE:
 		return true
 	case WORKLOADPLANEELSEWHERE:
 		return true
@@ -809,6 +818,45 @@ func (e BuildContextUploadState) Valid() bool {
 	case BuildContextUploadStateReady:
 		return true
 	case BuildContextUploadStateUploading:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BuildLogDoneReason.
+const (
+	Deadline        BuildLogDoneReason = "deadline"
+	NotApplicable   BuildLogDoneReason = "not_applicable"
+	ResourceDeleted BuildLogDoneReason = "resource_deleted"
+	Terminal        BuildLogDoneReason = "terminal"
+)
+
+// Valid indicates whether the value is a known member of the BuildLogDoneReason enum.
+func (e BuildLogDoneReason) Valid() bool {
+	switch e {
+	case Deadline:
+		return true
+	case NotApplicable:
+		return true
+	case ResourceDeleted:
+		return true
+	case Terminal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BuildLogGapReason.
+const (
+	Truncated BuildLogGapReason = "truncated"
+)
+
+// Valid indicates whether the value is a known member of the BuildLogGapReason enum.
+func (e BuildLogGapReason) Valid() bool {
+	switch e {
+	case Truncated:
 		return true
 	default:
 		return false
@@ -2117,6 +2165,54 @@ func (e VolumeType) Valid() bool {
 	}
 }
 
+// Defines values for WebhookEventType.
+const (
+	V2ImageCreated          WebhookEventType = "v2.image.created"
+	V2ImageDeleted          WebhookEventType = "v2.image.deleted"
+	V2ImageStatusChanged    WebhookEventType = "v2.image.status_changed"
+	V2SandboxCreated        WebhookEventType = "v2.sandbox.created"
+	V2SandboxStatusChanged  WebhookEventType = "v2.sandbox.status_changed"
+	V2SnapshotCreated       WebhookEventType = "v2.snapshot.created"
+	V2SnapshotDeleted       WebhookEventType = "v2.snapshot.deleted"
+	V2SnapshotStatusChanged WebhookEventType = "v2.snapshot.status_changed"
+	V2VolumeCreated         WebhookEventType = "v2.volume.created"
+	V2VolumeStatusChanged   WebhookEventType = "v2.volume.status_changed"
+	V2WalletDepleted        WebhookEventType = "v2.wallet.depleted"
+	V2WalletLowBalance      WebhookEventType = "v2.wallet.low_balance"
+)
+
+// Valid indicates whether the value is a known member of the WebhookEventType enum.
+func (e WebhookEventType) Valid() bool {
+	switch e {
+	case V2ImageCreated:
+		return true
+	case V2ImageDeleted:
+		return true
+	case V2ImageStatusChanged:
+		return true
+	case V2SandboxCreated:
+		return true
+	case V2SandboxStatusChanged:
+		return true
+	case V2SnapshotCreated:
+		return true
+	case V2SnapshotDeleted:
+		return true
+	case V2SnapshotStatusChanged:
+		return true
+	case V2VolumeCreated:
+		return true
+	case V2VolumeStatusChanged:
+		return true
+	case V2WalletDepleted:
+		return true
+	case V2WalletLowBalance:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListPermissionsParamsScope.
 const (
 	ListPermissionsParamsScopeOrganization ListPermissionsParamsScope = "organization"
@@ -2632,6 +2728,95 @@ type BuildContextUploadPart struct {
 // BuildContextUploadState The state of a build-context upload.
 type BuildContextUploadState string
 
+// BuildLogChunk defines model for BuildLogChunk.
+type BuildLogChunk struct {
+	// DataBase64 Base64-encoded log bytes.
+	DataBase64 string `json:"data_base64"`
+
+	// NextOffset The byte offset to request next.
+	NextOffset string `json:"next_offset"`
+
+	// StartOffset The first byte offset in this chunk.
+	StartOffset string `json:"start_offset"`
+}
+
+// BuildLogDone defines model for BuildLogDone.
+type BuildLogDone struct {
+	// Cursor The final cursor, or `null` when no cursor is available.
+	Cursor *string `json:"cursor,omitempty"`
+
+	// OutputComplete Whether all build output was delivered.
+	OutputComplete bool `json:"output_complete"`
+
+	// Reason Why the log stream ended.
+	Reason BuildLogDoneReason `json:"reason"`
+
+	// Status The build status when the log stream ended.
+	Status string `json:"status"`
+}
+
+// BuildLogDoneReason defines model for BuildLogDoneReason.
+type BuildLogDoneReason string
+
+// BuildLogError defines model for BuildLogError.
+type BuildLogError struct {
+	// Code The machine-readable error code.
+	Code string `json:"code"`
+
+	// Error The user-facing error detail.
+	Error string `json:"error"`
+
+	// Retryable Whether the reader may retry the request.
+	Retryable bool `json:"retryable"`
+
+	// TraceId The trace ID for support, or `null` when unavailable.
+	TraceId *string `json:"trace_id,omitempty"`
+}
+
+// BuildLogGap defines model for BuildLogGap.
+type BuildLogGap struct {
+	// DroppedBytes The number of unavailable bytes.
+	DroppedBytes string `json:"dropped_bytes"`
+
+	// FirstAvailableOffset The earliest byte offset still available.
+	FirstAvailableOffset string `json:"first_available_offset"`
+
+	// Reason Why bytes are unavailable.
+	Reason BuildLogGapReason `json:"reason"`
+
+	// RequestedOffset The byte offset the reader requested.
+	RequestedOffset string `json:"requested_offset"`
+}
+
+// BuildLogGapReason defines model for BuildLogGapReason.
+type BuildLogGapReason string
+
+// BuildLogSourceChanged defines model for BuildLogSourceChanged.
+type BuildLogSourceChanged struct {
+	// Reason Why the log source changed.
+	Reason string `json:"reason"`
+}
+
+// BuildLogState The build's current state, sent on the build-log stream. Offsets are
+// decimal strings counting raw bytes, not Unicode positions, and event IDs
+// are opaque cursors.
+type BuildLogState struct {
+	// DeadlineAt The build deadline, or `null` when no deadline applies.
+	DeadlineAt *time.Time `json:"deadline_at,omitempty"`
+
+	// Error The build failure detail, or `null` when no failure is reported.
+	Error *string `json:"error,omitempty"`
+
+	// Status The current build status.
+	Status string `json:"status"`
+}
+
+// BuildLogUnavailable defines model for BuildLogUnavailable.
+type BuildLogUnavailable struct {
+	// Reason Why build logs are unavailable.
+	Reason string `json:"reason"`
+}
+
 // BuildLogsUrl A link to build logs.
 type BuildLogsUrl struct {
 	// Url The URL for reading the build logs.
@@ -2982,8 +3167,11 @@ type CreateMacosSandboxRequest struct {
 	// Reservation Omitted uses any Mac reservation of the organization in the region that fits this size. "new" buys a reservation of the cheapest available Mac model that fits this size. A reservation ID uses only that reservation. An accepted create can wait for space on a Mac until `create_timeout_seconds`.
 	Reservation *string `json:"reservation,omitempty"`
 
-	// Secrets Names of project secrets to attach. Secret values are used only for requests to their allowed hosts.
-	Secrets *[]string `json:"secrets,omitempty"`
+	// Secrets Project secrets to attach. Each is a secret name, injected under an
+	// environment variable of the same name, or an object that names the
+	// variable: `{"name": "tenant-a-openai", "env": "OPENAI_API_KEY"}`.
+	// Secret values are used only for requests to their allowed hosts.
+	Secrets *[]SandboxSecretAttachment `json:"secrets,omitempty"`
 
 	// Volumes Disk volumes to attach, as on Linux: at most 8, each read-write. Each
 	// volume uses its `size_gib` (100 GiB when omitted) of disk space on the
@@ -3254,7 +3442,9 @@ type CreateSandboxRequest struct {
 	// NetworkPolicy Outbound network rules applied to the sandbox.
 	NetworkPolicy *SetSandboxNetworkPolicyRequest `json:"network_policy,omitempty"`
 
-	// Persistent Whether writable state persists across stops. Defaults to `false`.
+	// Persistent Whether the sandbox keeps its disk across stop and start and its memory
+	// across pause and resume. Linux stop, start, pause, resume and fork require
+	// a persistent sandbox. Defaults to `false`.
 	Persistent *bool `json:"persistent,omitempty"`
 
 	// Ports Ports exposed when the sandbox starts.
@@ -3265,8 +3455,10 @@ type CreateSandboxRequest struct {
 	// the organization's, then `earth`.
 	RegionId *string `json:"region_id,omitempty"`
 
-	// Secrets Secret names made available to the sandbox.
-	Secrets *[]string `json:"secrets,omitempty"`
+	// Secrets Project secrets to attach. Each is a secret name, injected under an
+	// environment variable of the same name, or an object that names the
+	// variable: `{"name": "tenant-a-openai", "env": "OPENAI_API_KEY"}`.
+	Secrets *[]SandboxSecretAttachment `json:"secrets,omitempty"`
 
 	// Spot Whether to use discounted interruptible capacity. Defaults to `false`.
 	Spot *bool `json:"spot,omitempty"`
@@ -6047,6 +6239,13 @@ type Sandbox struct {
 	// sandboxes created after it.
 	DataPolicy *DataPolicy `json:"data_policy,omitempty"`
 
+	// DeletedAt When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,
+	// and only when the status is `deleted`; omitted from batch-wait
+	// (`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays
+	// readable for a while after its deletion; after that, reading it
+	// returns 404.
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+
 	// Desktop Desktop settings this sandbox was created with: the create request, or for
 	// a restored or forked sandbox the settings captured from its source. Not
 	// live state: a desktop restart can change them. GET /computeruse/display/info
@@ -6295,6 +6494,13 @@ type SandboxListItem struct {
 	// sandboxes created after it.
 	DataPolicy *DataPolicy `json:"data_policy,omitempty"`
 
+	// DeletedAt When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,
+	// and only when the status is `deleted`; omitted from batch-wait
+	// (`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays
+	// readable for a while after its deletion; after that, reading it
+	// returns 404.
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+
 	// Desktop Desktop settings this sandbox was created with: the create request, or for
 	// a restored or forked sandbox the settings captured from its source. Not
 	// live state: a desktop restart can change them. GET /computeruse/display/info
@@ -6464,11 +6670,44 @@ type SandboxSearchPage struct {
 // SandboxSearchSort defines model for SandboxSearchSort.
 type SandboxSearchSort string
 
+// SandboxSecretAttachment One secret to attach: a secret name, injected under that name, or an
+// object that names the variable separately.
+type SandboxSecretAttachment struct {
+	union json.RawMessage
+}
+
+// SandboxSecretAttachment0 The secret name. The secret is injected under an environment variable
+// of the same name.
+type SandboxSecretAttachment0 = string
+
+// SandboxSecretAttachmentBinding A secret and the environment variable it is injected under.
+type SandboxSecretAttachmentBinding struct {
+	// Env The environment variable the secret is injected under. Defaults to the
+	// secret name.
+	Env *string `json:"env,omitempty"`
+
+	// Name The secret name.
+	Name string `json:"name"`
+}
+
+// SandboxSecretBinding One attached secret as a sandbox reports it.
+type SandboxSecretBinding struct {
+	// Env The environment variable the secret is injected under.
+	Env string `json:"env"`
+
+	// Name The secret name.
+	Name string `json:"name"`
+}
+
 // SandboxSecrets The secrets attached to a sandbox: the requested names and how far the
 // sandbox has applied them.
 type SandboxSecrets struct {
 	// AppliedRevision Revision the sandbox has applied, or null before the first one.
 	AppliedRevision *int64 `json:"applied_revision,omitempty"`
+
+	// Bindings The requested secrets and the environment variable each is injected
+	// under, in the order of `secrets`.
+	Bindings *[]SandboxSecretBinding `json:"bindings,omitempty"`
 
 	// CaptureStatus For a restored or forked sandbox, how much of the source's secrets the
 	// copy received: `complete`, `partial` or an unknown status.
@@ -6760,9 +6999,12 @@ type SetSandboxPortRequest struct {
 
 // SetSandboxSecretsRequest defines model for SetSandboxSecretsRequest.
 type SetSandboxSecretsRequest struct {
-	// Secrets The complete desired set of project secret names. Required; send `[]`
-	// to detach every secret.
-	Secrets []string `json:"secrets"`
+	// Secrets The complete desired set of project secrets. Each is a secret name or
+	// an object that names the variable. A secret already attached keeps its
+	// variable unless the item sets `env`; a newly attached one is injected
+	// under its own name unless the item sets `env`. Required; send `[]` to
+	// detach every secret.
+	Secrets []SandboxSecretAttachment `json:"secrets"`
 }
 
 // SetSecretRequest A secret value and its metadata. Values are encrypted at rest and are
@@ -7223,6 +7465,25 @@ type UpdateSandboxLifecyclePolicyRequest struct {
 	TimeoutSeconds *int64 `json:"timeout_seconds,omitempty"`
 }
 
+// UpdateSecretRequest A partial update of an existing secret. Every field is optional; an
+// absent field keeps its stored value. Without `value`, `allowed_domains`
+// can only remove hosts from the stored scope.
+type UpdateSecretRequest struct {
+	// AllowedDomains The replacement egress scope, in the same form as on create. Without
+	// `value`, every entry must already be covered by the stored scope: a
+	// request can remove hosts the value reaches, never add them. To add
+	// hosts, send `value` too. Omit it to keep the stored scope.
+	AllowedDomains *[]string `json:"allowed_domains,omitempty"`
+
+	// Description The replacement description; `null` clears it. Omit it to keep the
+	// stored description.
+	Description *string `json:"description,omitempty"`
+
+	// Value The replacement value (max 64 KiB). Write-only — never echoed back.
+	// Omit it to keep the stored value.
+	Value *string `json:"value,omitempty"`
+}
+
 // UpdateServiceAccountRequest defines model for UpdateServiceAccountRequest.
 type UpdateServiceAccountRequest struct {
 	// Description The replacement description; `null` clears it.
@@ -7501,6 +7762,270 @@ type V0SandboxPage struct {
 	Sandboxes []V0Sandbox `json:"sandboxes"`
 }
 
+// V2ImageCreatedWebhook The `v2.image.created` webhook payload.
+type V2ImageCreatedWebhook struct {
+	// Image The image.
+	Image WebhookImage `json:"image"`
+
+	// OccurredAt When the image was created on the platform, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order an image's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owns the image.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ProjectId The ID of the project that owns the image.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.image.created`.
+	Type WebhookEventType `json:"type"`
+}
+
+// V2ImageDeletedWebhook The `v2.image.deleted` webhook payload.
+type V2ImageDeletedWebhook struct {
+	// Image The image as it was when it was deleted.
+	Image WebhookImage `json:"image"`
+
+	// OccurredAt When the image was deleted, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order an image's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owned the image.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ProjectId The ID of the project that owned the image.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.image.deleted`.
+	Type WebhookEventType `json:"type"`
+}
+
+// V2ImageStatusChangedWebhook The `v2.image.status_changed` webhook payload.
+type V2ImageStatusChangedWebhook struct {
+	// FromStatus The status before the change.
+	FromStatus ImageStatus `json:"from_status"`
+
+	// Image The image, with its status after the change.
+	Image WebhookImage `json:"image"`
+
+	// OccurredAt When the status changed, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order an image's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owns the image.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ProjectId The ID of the project that owns the image.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.image.status_changed`.
+	Type WebhookEventType `json:"type"`
+}
+
+// V2SandboxCreatedWebhook The `v2.sandbox.created` webhook payload.
+type V2SandboxCreatedWebhook struct {
+	// OccurredAt When the sandbox was created on the platform, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owns the sandbox.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ProjectId The ID of the project that owns the sandbox.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// Sandbox The sandbox.
+	Sandbox WebhookSandbox `json:"sandbox"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.sandbox.created`.
+	Type WebhookEventType `json:"type"`
+}
+
+// V2SandboxStatusChangedWebhook The `v2.sandbox.status_changed` webhook payload.
+type V2SandboxStatusChangedWebhook struct {
+	// FromStatus The status before the change.
+	FromStatus SandboxStatus `json:"from_status"`
+
+	// OccurredAt When the status changed, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field. Two steps of one change can, rarely, carry the same value.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owns the sandbox.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ProjectId The ID of the project that owns the sandbox.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// Sandbox The sandbox, with its status after the change.
+	Sandbox WebhookSandbox `json:"sandbox"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.sandbox.status_changed`.
+	Type WebhookEventType `json:"type"`
+}
+
+// V2SnapshotCreatedWebhook The `v2.snapshot.created` webhook payload.
+type V2SnapshotCreatedWebhook struct {
+	// OccurredAt When the snapshot was created on the platform, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a snapshot's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owns the snapshot.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ProjectId The ID of the project that owns the snapshot.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// Snapshot The snapshot.
+	Snapshot WebhookSnapshot `json:"snapshot"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.snapshot.created`.
+	Type WebhookEventType `json:"type"`
+}
+
+// V2SnapshotDeletedWebhook The `v2.snapshot.deleted` webhook payload.
+type V2SnapshotDeletedWebhook struct {
+	// OccurredAt When the snapshot was deleted, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a snapshot's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owned the snapshot.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ProjectId The ID of the project that owned the snapshot.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// Snapshot The snapshot as it was when it was deleted.
+	Snapshot WebhookSnapshot `json:"snapshot"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.snapshot.deleted`.
+	Type WebhookEventType `json:"type"`
+}
+
+// V2SnapshotStatusChangedWebhook The `v2.snapshot.status_changed` webhook payload.
+type V2SnapshotStatusChangedWebhook struct {
+	// FromStatus The status before the change.
+	FromStatus SnapshotStatus `json:"from_status"`
+
+	// OccurredAt When the status changed, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a snapshot's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owns the snapshot.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ProjectId The ID of the project that owns the snapshot.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// Snapshot The snapshot, with its status after the change.
+	Snapshot WebhookSnapshot `json:"snapshot"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.snapshot.status_changed`.
+	Type WebhookEventType `json:"type"`
+}
+
+// V2VolumeCreatedWebhook The `v2.volume.created` webhook payload.
+type V2VolumeCreatedWebhook struct {
+	// OccurredAt When the volume was created on the platform, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a volume's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owns the volume.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ProjectId The ID of the project that owns the volume.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.volume.created`.
+	Type WebhookEventType `json:"type"`
+
+	// Volume The volume.
+	Volume WebhookVolume `json:"volume"`
+}
+
+// V2VolumeStatusChangedWebhook The `v2.volume.status_changed` webhook payload.
+type V2VolumeStatusChangedWebhook struct {
+	// FromStatus The status before the change.
+	FromStatus VolumeStatus `json:"from_status"`
+
+	// OccurredAt When the status changed, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a volume's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owns the volume.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ProjectId The ID of the project that owns the volume.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.volume.status_changed`.
+	Type WebhookEventType `json:"type"`
+
+	// Volume The volume, with its status after the change. A deleted volume has the status `deleted`.
+	Volume WebhookVolume `json:"volume"`
+}
+
+// V2WalletDepletedWebhook The `v2.wallet.depleted` webhook payload.
+type V2WalletDepletedWebhook struct {
+	// OccurredAt When the platform found the wallet depleted and requested the organization's suspension, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a wallet's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owns the wallet.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.wallet.depleted`.
+	Type WebhookEventType `json:"type"`
+
+	// Wallet The wallet.
+	Wallet WebhookWallet `json:"wallet"`
+}
+
+// V2WalletLowBalanceWebhook The `v2.wallet.low_balance` webhook payload.
+type V2WalletLowBalanceWebhook struct {
+	// Currency The lowercase ISO 4217 currency code of the threshold.
+	Currency string `json:"currency"`
+
+	// OccurredAt When the platform found the balance at or below the threshold, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a wallet's events by this field.
+	OccurredAt time.Time `json:"occurred_at"`
+
+	// OrganizationId The ID of the organization that owns the wallet.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// ThresholdCents The organization's low-balance notification threshold in cents. The event is sent when the wallet's promotional plus purchased credit balance is at or below it.
+	ThresholdCents int64 `json:"threshold_cents"`
+
+	// Timestamp When the webhook was sent, as an RFC 3339 timestamp in UTC.
+	Timestamp time.Time `json:"timestamp"`
+
+	// Type The event type, `v2.wallet.low_balance`.
+	Type WebhookEventType `json:"type"`
+
+	// Wallet The wallet.
+	Wallet WebhookWallet `json:"wallet"`
+}
+
 // Volume A volume available to the project.
 type Volume struct {
 	// CreatedAt When the volume was created.
@@ -7680,6 +8205,178 @@ type Wallet struct {
 	TotalSpentThisMonthCents int64 `json:"total_spent_this_month_cents"`
 }
 
+// WebhookEventType The event type of a webhook delivery. Every v2 event type is
+// `v2.<resource>.<event>`. More event types may be added; receivers must
+// accept values they don't recognize.
+type WebhookEventType string
+
+// WebhookImage The image a webhook is about: a subset of the `Image` returned by
+// `GET /images/{image_id}`, with the same field names and values.
+type WebhookImage struct {
+	// Class The sandbox class supported by the image.
+	Class string `json:"class"`
+
+	// CreatedAt When the image was created, as an RFC 3339 timestamp in UTC.
+	CreatedAt time.Time `json:"created_at"`
+
+	// Error Build failure reason, or null when no failure is recorded.
+	Error *string `json:"error,omitempty"`
+
+	// Id The image ID.
+	Id string `json:"id"`
+
+	// Name The image name.
+	Name string `json:"name"`
+
+	// Origin How the image was created.
+	Origin ImageOrigin `json:"origin"`
+
+	// RegionId The home region.
+	RegionId string `json:"region_id"`
+
+	// Status The build status.
+	Status ImageStatus `json:"status"`
+}
+
+// WebhookPortalAccess A short-lived webhook portal session.
+type WebhookPortalAccess struct {
+	// Token The portal session token, a short-lived bearer credential scoped to
+	// the organization's webhook application.
+	Token string `json:"token"`
+
+	// Url The portal URL to embed, carrying the token.
+	Url string `json:"url"`
+}
+
+// WebhookSandbox The sandbox a webhook is about: a subset of the `Sandbox` returned by
+// `GET /sandboxes/{sandbox_id}`, with the same field names and values.
+type WebhookSandbox struct {
+	// Class The sandbox class.
+	Class SandboxClass `json:"class"`
+
+	// CreatedAt When the sandbox was created, as an RFC 3339 timestamp in UTC.
+	CreatedAt time.Time `json:"created_at"`
+
+	// Error Failure detail, or null when no failure is recorded.
+	Error *string `json:"error,omitempty"`
+
+	// Id The sandbox ID.
+	Id string `json:"id"`
+
+	// Labels User-defined sandbox labels.
+	Labels map[string]string `json:"labels"`
+
+	// Name The sandbox name.
+	Name string `json:"name"`
+
+	// RegionId The region the sandbox runs in.
+	RegionId string `json:"region_id"`
+
+	// Status The sandbox status.
+	Status SandboxStatus `json:"status"`
+}
+
+// WebhookSnapshot The memory snapshot a webhook is about: a subset of the `Snapshot`
+// returned by `GET /snapshots/{snapshot_id}`, with the same field names and
+// values.
+type WebhookSnapshot struct {
+	// Class The sandbox class.
+	Class SnapshotClass `json:"class"`
+
+	// CreatedAt When the snapshot was created, as an RFC 3339 timestamp in UTC.
+	CreatedAt time.Time `json:"created_at"`
+
+	// Error The failure detail, or null when capture has not failed.
+	Error *string `json:"error,omitempty"`
+
+	// Id The snapshot ID.
+	Id string `json:"id"`
+
+	// Kind The snapshot kind. A `full` snapshot captures memory and disk.
+	Kind SnapshotKind `json:"kind"`
+
+	// Name The project-unique snapshot name.
+	Name string `json:"name"`
+
+	// RegionId The home region.
+	RegionId string `json:"region_id"`
+
+	// SandboxId The ID of the sandbox the snapshot was captured from, or null when that sandbox no longer exists.
+	SandboxId *string `json:"sandbox_id,omitempty"`
+
+	// Status The snapshot status.
+	Status SnapshotStatus `json:"status"`
+}
+
+// WebhookVolume The volume a webhook is about: a subset of the `Volume` returned by
+// `GET /volumes/{volume_id}`, with the same field names and values.
+type WebhookVolume struct {
+	// CreatedAt When the volume was created, as an RFC 3339 timestamp in UTC.
+	CreatedAt time.Time `json:"created_at"`
+
+	// Error Failure detail, or null when no failure is recorded.
+	Error *string `json:"error,omitempty"`
+
+	// Id The volume ID.
+	Id string `json:"id"`
+
+	// Name The project-unique volume name.
+	Name string `json:"name"`
+
+	// SizeGib Scratch capacity in GiB. Disk volumes only; null for a bucket volume.
+	SizeGib *int32 `json:"size_gib,omitempty"`
+
+	// Status The volume status.
+	Status VolumeStatus `json:"status"`
+
+	// Type The volume type.
+	Type VolumeType `json:"type"`
+}
+
+// WebhookWallet The organization's wallet, read when the event is sent: a subset
+// of the `Wallet` returned by `GET /orgs/{org_id}/billing/wallet`, with the
+// same field names and values. The event's condition is checked against
+// `free_credits_balance_cents` plus `paid_credits_balance_cents`, which
+// count the current month's unbilled usage; `balance_cents` does not, so it
+// can be higher.
+type WebhookWallet struct {
+	// BalanceCents The total available balance in cents.
+	BalanceCents int64 `json:"balance_cents"`
+
+	// Currency The lowercase ISO 4217 currency code.
+	Currency string `json:"currency"`
+
+	// FreeCreditsBalanceCents The promotional-credit balance in cents.
+	FreeCreditsBalanceCents int64 `json:"free_credits_balance_cents"`
+
+	// PaidCreditsBalanceCents The purchased-credit balance in cents.
+	PaidCreditsBalanceCents int64 `json:"paid_credits_balance_cents"`
+}
+
+// WebhooksStatus An organization's webhook state, as the management routes answer it.
+type WebhooksStatus struct {
+	// CreatedAt When the organization's webhook state was first recorded.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+
+	// HasEndpoints Whether the application has at least one endpoint, as last checked.
+	HasEndpoints bool `json:"has_endpoints"`
+
+	// Initialized Whether the organization has a webhook application.
+	Initialized bool `json:"initialized"`
+
+	// LastError The last initialization error code, or `null` after a success.
+	LastError *string `json:"last_error,omitempty"`
+
+	// OrganizationId The organization ID.
+	OrganizationId openapi_types.UUID `json:"organization_id"`
+
+	// SvixApplicationId The webhook provider's application ID, when initialized.
+	SvixApplicationId *string `json:"svix_application_id,omitempty"`
+
+	// UpdatedAt When the organization's webhook state last changed.
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
 // ApiKeyId defines model for ApiKeyId.
 type ApiKeyId = openapi_types.UUID
 
@@ -7757,6 +8454,9 @@ type EntitlementRequired = ErrorBody
 
 // Forbidden The JSON error envelope every non-2xx response carries.
 type Forbidden = ErrorBody
+
+// NotServedHere The JSON error envelope every non-2xx response carries.
+type NotServedHere = ErrorBody
 
 // TooManyRequests The JSON error envelope every non-2xx response carries.
 type TooManyRequests = ErrorBody
@@ -8775,11 +9475,50 @@ type SetSandboxSecretsJSONRequestBody = SetSandboxSecretsRequest
 // CreateSandboxSnapshotJSONRequestBody defines body for CreateSandboxSnapshot for application/json ContentType.
 type CreateSandboxSnapshotJSONRequestBody = CreateSandboxSnapshotRequest
 
+// UpdateSecretJSONRequestBody defines body for UpdateSecret for application/json ContentType.
+type UpdateSecretJSONRequestBody = UpdateSecretRequest
+
 // SetSecretJSONRequestBody defines body for SetSecret for application/json ContentType.
 type SetSecretJSONRequestBody = SetSecretRequest
 
 // CreateVolumeJSONRequestBody defines body for CreateVolume for application/json ContentType.
 type CreateVolumeJSONRequestBody = CreateVolumeRequest
+
+// V2ImageCreatedJSONRequestBody defines body for V2ImageCreated for application/json ContentType.
+type V2ImageCreatedJSONRequestBody = V2ImageCreatedWebhook
+
+// V2ImageDeletedJSONRequestBody defines body for V2ImageDeleted for application/json ContentType.
+type V2ImageDeletedJSONRequestBody = V2ImageDeletedWebhook
+
+// V2ImageStatusChangedJSONRequestBody defines body for V2ImageStatusChanged for application/json ContentType.
+type V2ImageStatusChangedJSONRequestBody = V2ImageStatusChangedWebhook
+
+// V2SandboxCreatedJSONRequestBody defines body for V2SandboxCreated for application/json ContentType.
+type V2SandboxCreatedJSONRequestBody = V2SandboxCreatedWebhook
+
+// V2SandboxStatusChangedJSONRequestBody defines body for V2SandboxStatusChanged for application/json ContentType.
+type V2SandboxStatusChangedJSONRequestBody = V2SandboxStatusChangedWebhook
+
+// V2SnapshotCreatedJSONRequestBody defines body for V2SnapshotCreated for application/json ContentType.
+type V2SnapshotCreatedJSONRequestBody = V2SnapshotCreatedWebhook
+
+// V2SnapshotDeletedJSONRequestBody defines body for V2SnapshotDeleted for application/json ContentType.
+type V2SnapshotDeletedJSONRequestBody = V2SnapshotDeletedWebhook
+
+// V2SnapshotStatusChangedJSONRequestBody defines body for V2SnapshotStatusChanged for application/json ContentType.
+type V2SnapshotStatusChangedJSONRequestBody = V2SnapshotStatusChangedWebhook
+
+// V2VolumeCreatedJSONRequestBody defines body for V2VolumeCreated for application/json ContentType.
+type V2VolumeCreatedJSONRequestBody = V2VolumeCreatedWebhook
+
+// V2VolumeStatusChangedJSONRequestBody defines body for V2VolumeStatusChanged for application/json ContentType.
+type V2VolumeStatusChangedJSONRequestBody = V2VolumeStatusChangedWebhook
+
+// V2WalletDepletedJSONRequestBody defines body for V2WalletDepleted for application/json ContentType.
+type V2WalletDepletedJSONRequestBody = V2WalletDepletedWebhook
+
+// V2WalletLowBalanceJSONRequestBody defines body for V2WalletLowBalance for application/json ContentType.
+type V2WalletLowBalanceJSONRequestBody = V2WalletLowBalanceWebhook
 
 // AsDesktopEnvironment returns the union data inside the DesktopConfig_Environment as a DesktopEnvironment
 func (t DesktopConfig_Environment) AsDesktopEnvironment() (DesktopEnvironment, error) {
@@ -9025,6 +9764,68 @@ func (t PublicImageSource) MarshalJSON() ([]byte, error) {
 }
 
 func (t *PublicImageSource) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsSandboxSecretAttachment0 returns the union data inside the SandboxSecretAttachment as a SandboxSecretAttachment0
+func (t SandboxSecretAttachment) AsSandboxSecretAttachment0() (SandboxSecretAttachment0, error) {
+	var body SandboxSecretAttachment0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSandboxSecretAttachment0 overwrites any union data inside the SandboxSecretAttachment as the provided SandboxSecretAttachment0
+func (t *SandboxSecretAttachment) FromSandboxSecretAttachment0(v SandboxSecretAttachment0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSandboxSecretAttachment0 performs a merge with any union data inside the SandboxSecretAttachment, using the provided SandboxSecretAttachment0
+func (t *SandboxSecretAttachment) MergeSandboxSecretAttachment0(v SandboxSecretAttachment0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSandboxSecretAttachmentBinding returns the union data inside the SandboxSecretAttachment as a SandboxSecretAttachmentBinding
+func (t SandboxSecretAttachment) AsSandboxSecretAttachmentBinding() (SandboxSecretAttachmentBinding, error) {
+	var body SandboxSecretAttachmentBinding
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSandboxSecretAttachmentBinding overwrites any union data inside the SandboxSecretAttachment as the provided SandboxSecretAttachmentBinding
+func (t *SandboxSecretAttachment) FromSandboxSecretAttachmentBinding(v SandboxSecretAttachmentBinding) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSandboxSecretAttachmentBinding performs a merge with any union data inside the SandboxSecretAttachment, using the provided SandboxSecretAttachmentBinding
+func (t *SandboxSecretAttachment) MergeSandboxSecretAttachmentBinding(v SandboxSecretAttachmentBinding) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SandboxSecretAttachment) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SandboxSecretAttachment) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

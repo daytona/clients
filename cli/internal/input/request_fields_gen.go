@@ -55,7 +55,13 @@ var requestFields = map[string]*Fields{
 		}}},
 		"region_id":   nil,
 		"reservation": nil,
-		"secrets":     &Fields{IsList: true, List: nil},
+		"secrets": &Fields{IsList: true, List: &Fields{Choice: &Choice{Scalars: []string{"string"}, Object: map[string]*Fields{
+			"env":  nil,
+			"name": nil,
+		}, Required: []string{"name"}, Kinds: map[string][]string{
+			"env":  []string{"null", "string"},
+			"name": []string{"string"},
+		}}}},
 		"volumes": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
 			"mount_path": nil,
 			"read_only":  nil,
@@ -138,9 +144,15 @@ var requestFields = map[string]*Fields{
 			"proto": nil,
 		}}},
 		"region_id": nil,
-		"secrets":   &Fields{IsList: true, List: nil},
-		"spot":      nil,
-		"user":      nil,
+		"secrets": &Fields{IsList: true, List: &Fields{Choice: &Choice{Scalars: []string{"string"}, Object: map[string]*Fields{
+			"env":  nil,
+			"name": nil,
+		}, Required: []string{"name"}, Kinds: map[string][]string{
+			"env":  []string{"null", "string"},
+			"name": []string{"string"},
+		}}}},
+		"spot": nil,
+		"user": nil,
 		"volumes": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
 			"mount_path": nil,
 			"read_only":  nil,

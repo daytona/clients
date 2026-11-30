@@ -37,6 +37,23 @@ func TestSandboxSecretsGet(t *testing.T) {
 	require.Equal(t, "apply detail", info.Error)
 }
 
+// The contract's bindings field is read past (not exposed yet): a response
+// that carries it decodes as before.
+func TestSandboxSecretsGetWithBindings(t *testing.T) {
+	// Given
+	body := sandboxSecretsFixture()
+	body["bindings"] = []map[string]any{{"name": "SERVICE_KEY", "env": "SERVICE_KEY"}}
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx/secrets": policyResponse(t, body)})
+	sandbox := newMutatorSandbox(t, fake)
+	// When
+	info, err := sandbox.GetSecrets(t.Context())
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, []string{"SERVICE_KEY"}, info.Secrets)
+	require.Equal(t, int64(7), info.DesiredRevision)
+	require.Equal(t, "apply detail", info.Error)
+}
+
 func TestSandboxSecretsReplace(t *testing.T) {
 	for name, secrets := range map[string][]string{"names": {"SERVICE_KEY"}, "clear": nil} {
 		t.Run(name, func(t *testing.T) {
