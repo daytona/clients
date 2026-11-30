@@ -12,14 +12,15 @@ WAIT_FOR_STATE_MAX_INTERVAL_S = 2.0
 
 
 class PollSpacing:
-    """The spacing of a wait's reads that the server answers without holding.
+    """The spacing of a wait's reads.
 
-    A read answered sooner than the current spacing, with the same state as
-    the read before it, doubles the spacing, up to ``maximum``. Any other read
-    (a long poll the server held, or a changed state) resets it to
-    ``minimum``. A state that does not move then costs one read per
-    ``maximum`` instead of one per ``minimum``, and the read after a change
-    still follows within ``minimum``.
+    A read that answers the same wire status as the read before it doubles the
+    spacing, up to ``maximum``; one that answers another resets it to
+    ``minimum``. The next read starts once the spacing has passed since the
+    previous one began, so a read that took longer (one the server held, for
+    instance) is followed at once. A state that does not move then costs one
+    read per ``maximum`` instead of one per ``minimum``, however long each read
+    takes, and the read after a change still follows within ``minimum``.
     """
 
     def __init__(self, minimum: float, maximum: float) -> None:
@@ -31,7 +32,7 @@ class PollSpacing:
     def observe(self, state: str, elapsed: float) -> float:
         """Record a read that answered ``state`` after ``elapsed`` seconds and
         return the pause due before the next read (``0`` when none is)."""
-        if state == self._last and elapsed < self.interval:
+        if state == self._last:
             self.interval = min(self.interval * 2, self.maximum)
         else:
             self.interval = self.minimum

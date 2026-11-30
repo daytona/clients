@@ -579,6 +579,33 @@ async def test_a_failed_probe_holds_back_the_fallback_read_by_its_retry_hint() -
     assert _gaps(transport)[0] >= 0.59
 
 
+class _PollingHub:
+    """A hub whose events stream is down: it polls with the wait's own read."""
+
+    enabled = True
+
+    async def wait(self, sandbox_id: str, predicate: object, **kwargs: object) -> WaitOutcome:
+        poll = kwargs["sandbox_poll_fn"]
+        assert callable(poll)
+        retry = kwargs["read_retry"]
+        return await _run_poll_loop(sandbox_id, predicate, deadline=None, fn=poll, retry=retry)  # type: ignore[arg-type]
+
+
+async def test_a_failed_hub_poll_is_retried_no_sooner_than_the_waits_spacing() -> None:
+    # Two unchanged answers grew the spacing to 0.4 s: the failed read is
+    # retried no sooner than that, not after the 0.2 s first back-off.
+    pending = _sandbox_detail_payload("sbx", "pending")
+    transport = _Scripted(
+        [pending, pending, create_error("busy", 503, None, None), _sandbox_detail_payload("sbx", "stopped")]
+    )
+    sandbox = _sandbox(transport)
+    sandbox._hub = _PollingHub()  # type: ignore[assignment]
+    await sandbox.wait(until=["stopped", "paused"], timeout=20)
+    gaps = _gaps(transport)
+    assert len(gaps) == 3
+    assert gaps[2] >= 0.39
+
+
 async def test_a_failed_probe_that_is_not_retried_is_still_the_timeouts_cause() -> None:
     # The hub keeps waiting through a probe's 400 (it stops only on 401, 403
     # and 404); the wait's timeout then carries it.

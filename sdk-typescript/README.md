@@ -1410,10 +1410,10 @@ with backoff (200 ms doubling to 5 s, or the server's retry hint when longer:
 the error's `retryAfterMs` / `retryAfterSeconds`, else the `Retry-After`
 header) within the same budget, and never sooner than the wait's own poll
 spacing (200 ms for sandbox waits, 500 ms for Docker, 1 s for image and
-snapshot readiness). Sandbox-wait reads that the server answers at once are
-spaced 200 ms apart; the spacing doubles, up to 2 s, while the sandbox stays
-in the same state, and returns to 200 ms after a change or after a read the
-server held. When the budget runs out, its timeout error carries the
+snapshot readiness). Successive sandbox-wait reads start 200 ms apart; the
+spacing doubles, up to 2 s, while the sandbox stays in the same state, and
+returns to 200 ms when it changes. A read the server held longer than the
+spacing is followed at once. When the budget runs out, its timeout error carries the
 last failed read as `cause`. A wait without a deadline keeps
 retrying until the server answers or the client is closed (which ends it with
 `ClientClosedError`); `images.get()` / `snapshots.get()` with

@@ -5,5 +5,6 @@ round used to read the process record after every round that ended
 timeout. For a process with no execution timeout (its create response or an
 earlier record shows none), a round that answers a bare `timed_out` (no exit
 code, no signal) is now taken as the expired round with no record read,
-halving the requests of a long wait. The round that spends the wait's budget
-is still followed by the record read. Python, TypeScript and Go.
+halving the requests of a long wait. The round that spends the wait's budget,
+or is answered after it ran out, is still followed by the record read.
+Python, TypeScript and Go.

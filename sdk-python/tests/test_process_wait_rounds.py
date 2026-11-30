@@ -197,16 +197,21 @@ async def test_a_process_with_an_execution_timeout_reads_the_record_after_every_
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [({"signal": "SIGKILL"}, ("timed_out", None, "KILL")), ({"exitCode": 124}, ("timed_out", 124, None))],
+    ids=["signal", "exit-code"],
+)
 async def test_a_timed_out_round_with_an_exit_code_or_signal_is_checked_against_the_record(
-    clock: list[float],
+    clock: list[float], reported: dict[str, object], expected: tuple[object, ...]
 ) -> None:
     # Only a bare `timed_out` is the expired hold's answer: one that reports how
     # the process ended is checked against the record, timeout or not.
     transport = HoldingTransport(
         [
             _process("running"),
-            {"reason": "timed_out", "signal": "SIGKILL"},
-            _process("terminal", reason="timed_out", signal="SIGKILL"),
+            {"reason": "timed_out", **reported},
+            _process("terminal", reason="timed_out", **reported),
         ],
         clock,
     )
@@ -214,11 +219,36 @@ async def test_a_timed_out_round_with_an_exit_code_or_signal_is_checked_against_
 
     result = await handle.wait(timeout=600)
 
-    assert (result.reason, result.signal) == ("timed_out", "KILL")
+    assert (result.reason, result.exit_code, result.signal) == expected
     assert [(spec.method, spec.path) for spec in transport.specs][1:] == [
         ("GET", "/processes/proc/wait"),
         ("GET", "/processes/proc"),
     ]
+
+
+@pytest.mark.anyio
+async def test_a_round_answered_after_the_budget_ran_out_is_followed_by_the_record_read(
+    clock: list[float],
+) -> None:
+    # The budget is just over one round, and the round's answer arrives after
+    # it ran out: the record read still reports a process that ended meanwhile.
+    class LateTransport(HoldingTransport):
+        async def send(self, spec: RequestSpec) -> object:
+            response = await super().send(spec)
+            if spec.path.endswith("/wait"):
+                self.clock[0] += 1.0
+            return response
+
+    transport = LateTransport(
+        [_process("running"), {"reason": "timed_out"}, _process("terminal", reason="exited", exitCode=0)],
+        clock,
+    )
+    handle = await AsyncProcessService("sbx", transport).start("true")  # type: ignore[arg-type]
+
+    result = await handle.wait(timeout=30.5)
+
+    assert (result.reason, result.exit_code) == ("exited", 0)
+    assert [spec.path for spec in transport.specs][1:] == ["/processes/proc/wait", "/processes/proc"]
 
 
 @pytest.mark.anyio

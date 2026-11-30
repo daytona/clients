@@ -36,16 +36,55 @@ func TestPollSpacingDoublesWhileTheStateStays(t *testing.T) {
 	require.Equal(t, 200*time.Millisecond, changed)
 }
 
-func TestPollSpacingResetsAfterAHeldRead(t *testing.T) {
+func TestPollSpacingFollowsALongReadAtOnce(t *testing.T) {
 	// Given a spacing that already grew.
 	var spacing pollSpacing
 	spacing.observe("pending", 0)
 	spacing.observe("pending", 0)
 	// When a read the server held answers the same state.
 	pause := spacing.observe("pending", waitSlice)
-	// Then no pause is due and the spacing is back at its floor.
+	// Then no pause is due before the next read.
 	require.Zero(t, pause)
-	require.Equal(t, waitMinInterval, spacing.current())
+}
+
+func TestPollSpacingDoublesForReadsSlowerThanItsFloor(t *testing.T) {
+	// Given a slow network: every read takes 300 ms.
+	var spacing pollSpacing
+	pauses := make([]time.Duration, 0, 5)
+	for range 5 {
+		pauses = append(pauses, spacing.observe("pending", 300*time.Millisecond))
+	}
+	// Then the next read still starts the grown spacing after this one began.
+	require.Equal(t, []time.Duration{
+		0, 100 * time.Millisecond, 500 * time.Millisecond, 1300 * time.Millisecond, 1700 * time.Millisecond,
+	}, pauses)
+}
+
+func TestProcessWaitExpiredRound(t *testing.T) {
+	exitCode := 124
+	for _, test := range []struct {
+		name       string
+		noTimeout  bool
+		result     WaitResult
+		lastRound  bool
+		deadline   time.Time
+		skipRecord bool
+	}{
+		{"bare, no deadline", true, WaitResult{Reason: ProcessReasonTimedOut}, false, time.Time{}, true},
+		{"bare, budget left", true, WaitResult{Reason: ProcessReasonTimedOut}, false, time.Now().Add(time.Hour), true},
+		{"execution timeout", false, WaitResult{Reason: ProcessReasonTimedOut}, false, time.Time{}, false},
+		{"exit code", true, WaitResult{Reason: ProcessReasonTimedOut, ExitCode: &exitCode}, false, time.Time{}, false},
+		{"signal", true, WaitResult{Reason: ProcessReasonTimedOut, RawSignal: "KILL"}, false, time.Time{}, false},
+		{"last round", true, WaitResult{Reason: ProcessReasonTimedOut}, true, time.Now().Add(time.Hour), false},
+		{"answered after the budget", true, WaitResult{Reason: ProcessReasonTimedOut}, false, time.Now().Add(-time.Millisecond), false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			handle := &ProcessHandle{}
+			handle.noExecutionTimeout.Store(test.noTimeout)
+			result := test.result
+			require.Equal(t, test.skipRecord, handle.expiredRound(&result, test.lastRound, test.deadline))
+		})
+	}
 }
 
 func TestForkWaitTargetsFollowTheSourceTransition(t *testing.T) {

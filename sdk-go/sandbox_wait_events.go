@@ -165,6 +165,7 @@ func (w *sandboxWait) confirmEvent(
 		}
 		return w.readOutcome(reported)
 	}
+	started := time.Now()
 	fresh, err := w.read(ctx, waitReadOptions{deadline: w.deadline})
 	if err != nil && confirm && ctx.Err() == nil && !errors.Is(err, ErrClientClosed) {
 		return w.heldUnread(err, retry)
@@ -172,7 +173,7 @@ func (w *sandboxWait) confirmEvent(
 	if err != nil {
 		return w.confirmingReadFailed(ctx, err, success, reported)
 	}
-	return w.decideConfirmingRead(fresh)
+	return w.decideConfirmingRead(fresh, started)
 }
 
 func (w *sandboxWait) eventNotFound() (bool, error) {
@@ -218,7 +219,7 @@ func (w *sandboxWait) confirmingReadFailed(
 	return true, w.terminalError(reported)
 }
 
-func (w *sandboxWait) decideConfirmingRead(fresh stateObservation) (bool, error) {
+func (w *sandboxWait) decideConfirmingRead(fresh stateObservation, started time.Time) (bool, error) {
 	if w.target(fresh.State) {
 		return true, nil
 	}
@@ -230,9 +231,9 @@ func (w *sandboxWait) decideConfirmingRead(fresh stateObservation) (bool, error)
 	if slices.Contains(w.terminal, fresh.State) && irreversibleState(fresh.State) {
 		return true, w.terminalError(fresh)
 	}
-	// The read (a plain one, answered at once) sets the polls' spacing.
-	w.spacing.observe(observedState(fresh), 0)
-	w.lastRead = time.Now()
+	// The read sets the polls' spacing.
+	w.spacing.observe(observedState(fresh), time.Since(started))
+	w.lastRead = started
 	return false, nil
 }
 

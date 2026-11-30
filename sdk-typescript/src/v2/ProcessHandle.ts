@@ -196,12 +196,15 @@ export class ProcessHandle {
         // execution timeout has no deadline of its own, so a bare `timed_out`
         // (no exit code, no signal: the expired hold's answer) needs no record.
         // The record is read after the round that spends the budget too (the
-        // round whose hold is the rest of the budget), so a process that ended
-        // with that round is reported, not `timed_out`. The read is bounded
-        // like a round, never by the whole budget.
-        const lastRound = remaining !== undefined && remaining <= PROCESS_WAIT_ROUND_MS
-        const expiredHold = result.exitCode === undefined && result.signal === undefined
-        if (this.noExecutionTimeout && expiredHold && !lastRound) {
+        // round whose hold is the rest of the budget, or one answered after the
+        // budget ran out), so a process that ended with that round is reported,
+        // not `timed_out`. The read is bounded like a round, never by the whole
+        // budget.
+        if (
+          this.noExecutionTimeout && result.exitCode === undefined && result.signal === undefined
+          && !(remaining !== undefined && remaining <= PROCESS_WAIT_ROUND_MS)
+          && (deadline === undefined || remainingWaitBudgetMs(deadline) > 0)
+        ) {
           consecutiveTransportFailures = 0
           continue
         }

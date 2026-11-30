@@ -802,11 +802,12 @@ skipping exist only in the TypeScript tool).
   limit. The process-record read after a `timed_out` round is bounded the same
   way (one round plus slack, never the whole budget or the client's request
   timeout) and also follows the round that spends the budget, so a process
-  that ended with it is reported. It is skipped after any other round that
-  answers a bare `timed_out` (no exit code, no signal) when a record of the
-  process (its create response, or an earlier record read) showed no
-  execution timeout: then `timed_out` can only be the expired hold. The create
-  request is never retried.
+  that ended with it is reported, as does a round answered after the budget
+  ran out. It is skipped after any other round that answers a bare
+  `timed_out` (no exit code, no signal) when a record of the process (its
+  create response, or an earlier record read) showed no execution timeout:
+  then `timed_out` can only be the expired hold; a record the SDK could not
+  parse shows nothing. The create request is never retried.
 - **Blocking runs refuse `stdin="open"`**; `start()` / `session.start()` send
   `keep_logs` `on_exit_ttl` when none is given; an execution timeout of `0` is
   omitted (no deadline); PTYs get `TERM=xterm-256color` unless `env` sets it.
@@ -1029,12 +1030,13 @@ skipping exist only in the TypeScript tool).
   `wait_exact=stopped` once a read or an event showed `stopping`, which the
   loose form answers at once; before that the loose form stays, so a deletion
   already under way is seen at once, while one that starts during the stop is
-  seen when the held read ends. Every read the server answers at once (a wait
-  for several states holds none) is spaced by the wait's poll spacing (Python
-  and TypeScript `PollSpacing`, Go `pollSpacing`): 200 ms, doubling up to 2 s
-  while the wire status stays the same, back to 200 ms after a change or a
-  read the server held; it paces the events fallback, the early probes and
-  the final reserve. A
+  seen when the held read ends. Successive reads of a wait (the events
+  fallback, the early probes and the final reserve) start no sooner than the
+  wait's poll spacing (Python and TypeScript `PollSpacing`, Go `pollSpacing`)
+  after the previous one began: 200 ms, doubling up to 2 s while the wire
+  status stays the same and back to 200 ms when it changes, so a read the
+  server held longer is followed at once; a failed read is retried no sooner
+  than the spacing (or its retry hint, when longer). A
   bounded wait never times out on the events hub alone: the hub gets the
   budget less a final reserve (at most 5 s, at most a quarter of it; Python
   `WAIT_FINAL_READ_RESERVE_S`, TypeScript `WAIT_FINAL_READ_RESERVE_MS`; its

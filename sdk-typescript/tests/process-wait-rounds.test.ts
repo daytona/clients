@@ -33,7 +33,7 @@ interface Call { readonly method: 'GET' | 'POST', readonly path: string, readonl
  * would hold it: a round's full `timeoutMs` / `waitMs` when it answers
  * `timed_out` / a running record; a failure at the request's own read bound.
  */
-function holdingTransport(responses: unknown[]): { readonly transport: HttpTransport, readonly calls: Call[], readonly now: () => number } {
+function holdingTransport(responses: unknown[], waitLatencyMs = 0): { readonly transport: HttpTransport, readonly calls: Call[], readonly now: () => number } {
   let clock = 0
   const calls: Call[] = []
   const transport = new HttpTransport('http://toolbox.invalid')
@@ -49,6 +49,7 @@ function holdingTransport(responses: unknown[]): { readonly transport: HttpTrans
     const held = typeof response === 'object' && response !== null &&
       ((response as { reason?: string }).reason === 'timed_out' || (response as { state?: string }).state === 'running')
     if (held && hold !== null) clock += Number(hold[1])
+    if (/\/wait\?/.test(path)) clock += waitLatencyMs
     return response
   }
   jest.spyOn(Date, 'now').mockImplementation(() => clock)
@@ -139,16 +140,32 @@ describe('process wait rounds', () => {
     expect(calls.filter((call) => call.path === '/processes/proc')).toHaveLength(2)
   })
 
-  it('checks a timed_out round that reports an exit code or signal against the record', async () => {
+  it.each([
+    ['signal', { signal: 'SIGKILL' }, { reason: 'timed_out', signal: 'KILL' }],
+    ['exit code', { exitCode: 124 }, { reason: 'timed_out', exitCode: 124 }],
+  ] as const)('checks a timed_out round that reports an %s against the record', async (_name, reported, expected) => {
     // Only a bare `timed_out` is the expired hold's answer: one that reports how
     // the process ended is checked against the record, timeout or not.
     const { transport, calls } = holdingTransport([
       processWire('running'),
-      { reason: 'timed_out', signal: 'SIGKILL' },
-      processWire('terminal', { reason: 'timed_out', signal: 'SIGKILL' }),
+      { reason: 'timed_out', ...reported },
+      processWire('terminal', { reason: 'timed_out', ...reported }),
     ])
     const handle = await new ProcessService(INTERNAL, transport, 'sbx').start('true')
-    await expect(handle.wait({ timeoutSeconds: 600 })).resolves.toMatchObject({ reason: 'timed_out', signal: 'KILL' })
+    await expect(handle.wait({ timeoutSeconds: 600 })).resolves.toMatchObject(expected)
+    expect(calls.slice(1).map((call) => `${call.method} ${call.path.split('?')[0]}`)).toEqual(['GET /processes/proc/wait', 'GET /processes/proc'])
+  })
+
+  it('reads the record after a round answered after the budget ran out', async () => {
+    // The budget is just over one round, and the round's answer arrives after
+    // it ran out: the record read still reports a process that ended meanwhile.
+    const { transport, calls } = holdingTransport([
+      processWire('running'),
+      { reason: 'timed_out' },
+      processWire('terminal', { reason: 'exited', exitCode: 0 }),
+    ], 1_000)
+    const handle = await new ProcessService(INTERNAL, transport, 'sbx').start('true')
+    await expect(handle.wait({ timeoutSeconds: 30.5 })).resolves.toMatchObject({ reason: 'exited', exitCode: 0 })
     expect(calls.slice(1).map((call) => `${call.method} ${call.path.split('?')[0]}`)).toEqual(['GET /processes/proc/wait', 'GET /processes/proc'])
   })
 

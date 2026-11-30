@@ -101,14 +101,11 @@ func (h *ProcessHandle) waitOnce(ctx context.Context, deadline time.Time) (*Wait
 		return result, true, nil
 	}
 	// timed_out can mean a server execution deadline, not only an expired
-	// hold, and the record says which. A process with no execution timeout has
-	// no deadline of its own, so a bare timed_out (no exit code, no signal: the
-	// expired hold's answer) needs no record. The record is read after the round
-	// that spends the budget too, so a process that ended with that round is
+	// hold, and the record says which. The record is read after the round that
+	// spends the budget too, so a process that ended with that round is
 	// reported. The read is bounded like a round (the slack alone once the
 	// budget is spent), never by the whole budget or the client request timeout.
-	expiredHold := result.ExitCode == nil && result.RawSignal == ""
-	if h.noExecutionTimeout.Load() && expiredHold && !lastRound {
+	if h.expiredRound(result, lastRound, deadline) {
 		return result, false, nil
 	}
 	_, requestTimeout = processWaitBudget(deadline)
@@ -121,6 +118,16 @@ func (h *ProcessHandle) waitOnce(ctx context.Context, deadline time.Time) (*Wait
 	}
 	h.observeExecutionTimeout(info.ExecutionTimeout)
 	return &info.WaitResult, info.State == ProcessStateTerminal, nil
+}
+
+// expiredRound reports whether a timed_out round needs no record read: the
+// process has no execution timeout (a record showed none), so a bare timed_out
+// (no exit code, no signal) is the expired hold's answer; and the round did not
+// spend the budget, neither by holding for the rest of it (lastRound) nor by
+// being answered after it ran out.
+func (h *ProcessHandle) expiredRound(result *WaitResult, lastRound bool, deadline time.Time) bool {
+	return h.noExecutionTimeout.Load() && result.ExitCode == nil && result.RawSignal == "" &&
+		!lastRound && !processWaitExpired(deadline)
 }
 
 func processWaitExpired(deadline time.Time) bool {

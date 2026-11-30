@@ -38,12 +38,13 @@ const (
 	waitEarlyProbe   = 10 * time.Second
 )
 
-// pollSpacing is the spacing of a wait's reads that the server answers
-// without holding. A read answered sooner than the current spacing, with the
-// same state as the read before it, doubles the spacing, up to
-// waitMaxInterval. Any other read (a long poll the server held, or a changed
-// state) resets it to waitMinInterval. A state that does not move then costs
-// one read per waitMaxInterval instead of one per waitMinInterval, and the
+// pollSpacing is the spacing of a wait's reads. A read that answers the same
+// wire status as the read before it doubles the spacing, up to
+// waitMaxInterval; one that answers another resets it to waitMinInterval. The
+// next read starts once the spacing has passed since the previous one began,
+// so a read that took longer (one the server held, for instance) is followed
+// at once. A state that does not move then costs one read per waitMaxInterval
+// instead of one per waitMinInterval, however long each read takes, and the
 // read after a change still follows within waitMinInterval. The zero value is
 // ready to use.
 type pollSpacing struct {
@@ -63,7 +64,7 @@ func (p *pollSpacing) current() time.Duration {
 // observe records a read that answered state after elapsed and returns the
 // pause due before the next read (zero when none is).
 func (p *pollSpacing) observe(state string, elapsed time.Duration) time.Duration {
-	if p.seen && state == p.last && elapsed < p.current() {
+	if p.seen && state == p.last {
 		p.interval = min(p.current()*2, waitMaxInterval)
 	} else {
 		p.interval = waitMinInterval
@@ -168,8 +169,9 @@ type sandboxWait struct {
 	// a transition (SpotEvictedAt, lifecycle-policy deadlines, the activity
 	// clock) stay as of the last read.
 	readAfterMacOSTarget bool
-	// lastRead is when the read that confirmed an event and handed over to
-	// polling ended; the first poll read keeps the spacing after it.
+	// lastRead is when the read that handed over to polling (one that confirmed
+	// an event, or an early probe) began, or when a failed confirming read
+	// ended; the first poll read keeps the spacing after it.
 	lastRead time.Time
 	// spacing paces every read of this wait the server answers at once: the
 	// events fallback, the early probes and the final reserve.

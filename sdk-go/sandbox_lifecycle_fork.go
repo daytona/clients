@@ -28,11 +28,11 @@ type ForkOptions struct {
 // requires a persistent sandbox (CreateOptions.Persistent); others return
 // ErrConflict. A running source waits for Started; a paused Linux memory fork waits for Paused; all
 // other forks wait for Stopped. Waiting forks refresh the source before POST.
-// The source read a waiting fork takes counts a source still moving (queued,
-// creating or starting toward started, pausing toward paused, stopping toward
-// stopped) as the state it moves to, since the API forks it from there; a
-// source read as unknown, error, destroying or destroyed waits for the first
-// of Started, Paused and Stopped.
+// A waiting fork reads its source just before the POST. A source read while
+// it moves (queued, creating or starting toward started, pausing toward
+// paused, stopping toward stopped) counts as the state it moves to, since the
+// API forks it from there; a source read as unknown, error, destroying or
+// destroyed waits for the first of Started, Paused and Stopped.
 // NoWait skips every GET, including the source refresh. Accepted forks return
 // their handle with a nil error when the wait times out, fails a read, or ends
 // in a terminal state; check State() or Info(). If the server accepted the request,

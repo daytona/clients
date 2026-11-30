@@ -329,6 +329,28 @@ describe('sandbox waits', () => {
     expect(gaps(record)[0]).toBeGreaterThanOrEqual(590)
   })
 
+  it('retry a failed hub poll no sooner than the spacing the wait has grown to', async () => {
+    // A hub whose events stream is down polls with the wait's own read. Two
+    // unchanged answers grew the spacing to 400 ms: the failed read is retried
+    // no sooner than that, not after the 200 ms first back-off.
+    const http = createHttpClient('http://api.invalid', 'key')
+    const record = script(http, [
+      { body: detail('pending') },
+      { body: detail('pending') },
+      { status: 503, body: { code: 'SERVICE_UNAVAILABLE', message: 'busy', source: 'DAYTONA_API' } },
+      { body: detail('stopped') },
+    ])
+    const hub = {
+      enabled: true,
+      wait: async (id: string, predicate: Parameters<typeof runPollLoop>[1], options: { readonly sandboxPollFn?: () => Promise<WaitOutcome>, readonly readRetry?: ReadRetry }) =>
+        runPollLoop(id, predicate, { deadline: undefined, fn: options.sandboxPollFn!, retry: options.readRetry }),
+    } as unknown as WaitHub
+    const sandbox = createSandbox('sbx', http, undefined, 'key', undefined, {}, undefined, undefined, hub)
+    await sandbox.wait({ until: ['stopped', 'paused'], timeoutSeconds: 20 })
+    expect(gaps(record)).toHaveLength(3)
+    expect(gaps(record)[2]).toBeGreaterThanOrEqual(390)
+  })
+
   it('keep a failed probe the hub waits through as the timeout cause', async () => {
     const http = createHttpClient('http://api.invalid', 'key')
     script(http, [{ status: 400, body: { code: 'BAD_REQUEST', message: 'bad', source: 'DAYTONA_API' } }, { body: detail('booting') }])

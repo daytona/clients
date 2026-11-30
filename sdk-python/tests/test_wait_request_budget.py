@@ -36,13 +36,23 @@ def test_poll_spacing_doubles_while_the_state_stays_and_resets_on_a_change() -> 
     assert spacing.observe("running", 0.0) == pytest.approx(0.2)
 
 
-def test_poll_spacing_resets_after_a_read_the_server_held() -> None:
+def test_a_read_that_took_longer_than_the_spacing_is_followed_at_once() -> None:
     spacing = PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_S, WAIT_FOR_STATE_MAX_INTERVAL_S)
     spacing.observe("pending", 0.0)
     spacing.observe("pending", 0.0)
 
+    # A read the server held for 30 s: no pause before the next one.
     assert spacing.observe("pending", 30.0) == 0.0
-    assert spacing.interval == pytest.approx(0.2)
+
+
+def test_poll_spacing_doubles_for_reads_slower_than_its_floor() -> None:
+    # A slow network (0.3 s a read) does not hold the spacing at its floor:
+    # the next read starts the spacing after this one began.
+    spacing = PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_S, WAIT_FOR_STATE_MAX_INTERVAL_S)
+
+    pauses = [spacing.observe("pending", 0.3) for _ in range(5)]
+
+    assert pauses == pytest.approx([0.0, 0.1, 0.5, 1.3, 1.7])
 
 
 @pytest.mark.parametrize(

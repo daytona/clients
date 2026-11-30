@@ -70,7 +70,7 @@ func (p *waitProbe) accept(ctx context.Context, w *sandboxWait, result waitReadR
 	}
 	w.spacing.observe(observedState(outcome), result.elapsed)
 	// A poll that takes over when the stream closes keeps the spacing too.
-	w.lastRead = time.Now()
+	w.lastRead = time.Now().Add(-result.elapsed)
 	p.delay = max(p.watch.quietDelay(w.spacing.current()), w.spacing.current())
 	return false, nil
 }

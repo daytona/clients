@@ -1108,9 +1108,9 @@ class AsyncSandbox:
         effective_terminal = terminal_state_set - ({"destroying"} if "destroyed" in target_states else set())
         # What a plain read that confirms an events report may raise on its own.
         confirmed_terminal = effective_terminal & _IRREVERSIBLE_STATES
-        # When the read that confirms a terminal events report ended, if one
-        # hands over to polling: the first long poll keeps the spacing.
-        confirm_read_end: Optional[float] = None
+        # When the read that confirms a terminal events report began, if one
+        # hands over to polling: the first long poll keeps the spacing after it.
+        confirm_read_start: Optional[float] = None
         # The spacing of every read of this wait the server answers at once:
         # the events fallback, the hub's probes and the final reserve.
         spacing = PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_S, WAIT_FOR_STATE_MAX_INTERVAL_S)
@@ -1124,7 +1124,10 @@ class AsyncSandbox:
                 states=target_states,
                 terminal_states=effective_terminal,
             )
-            last_poll_end: Optional[float] = None
+            # When the latest successful and the latest failed poll began: the
+            # next poll keeps the spacing after either.
+            last_poll_start: Optional[float] = None
+            failed_poll_start: Optional[float] = None
             # Whether the latest outcome came from a full GET (the fallback
             # poll) rather than a socket frame, which carries only the state.
             refreshed_by_poll = False
@@ -1137,16 +1140,20 @@ class AsyncSandbox:
                 # The hub's long-poll fallback: one refresh per call, paced
                 # like the polling loop below (the spacing sits BETWEEN two
                 # polls, never after a resolving one).
-                nonlocal last_poll_end, refreshed_by_poll
-                if last_poll_end is not None:
-                    pause = spacing.interval - (_clock.monotonic() - last_poll_end)
+                nonlocal last_poll_start, failed_poll_start, refreshed_by_poll
+                if last_poll_start is not None:
+                    pause = spacing.interval - (_clock.monotonic() - last_poll_start)
                     if deadline is not None:
                         pause = min(pause, max(0.0, deadline - _clock.monotonic()))
                     if pause > 0:
                         await asyncio.sleep(pause)
                 # A failed read (a probe's or the fallback's) holds the next
-                # one back by its back-off or the server's retry hint.
-                await retry.pause(deadline if hub_deadline is None else hub_deadline)
+                # one back by its back-off or the server's retry hint, and by
+                # the spacing.
+                await retry.pause(
+                    deadline if hub_deadline is None else hub_deadline,
+                    not_before=None if failed_poll_start is None else failed_poll_start + spacing.interval,
+                )
                 remaining = None if deadline is None else deadline - _clock.monotonic()
                 if remaining is not None and remaining <= 0:
                     raise _wait_timed_out() from retry.last_error
@@ -1174,10 +1181,11 @@ class AsyncSandbox:
                     # A failed read schedules the next one and is the wait's
                     # timeout cause if nothing later fails.
                     retry.probe_failed(error)
+                    failed_poll_start = poll_started
                     raise
                 retry.succeeded()
-                last_poll_end = _clock.monotonic()
-                spacing.observe(self.raw_state or self.state, last_poll_end - poll_started)
+                last_poll_start = poll_started
+                spacing.observe(self.raw_state or self.state, _clock.monotonic() - poll_started)
                 refreshed_by_poll = True
                 return WaitOutcome(self.state, self.raw_state or "", self.error)
 
@@ -1217,7 +1225,7 @@ class AsyncSandbox:
                         effective_terminal,
                         wait_target,
                         deadline,
-                        last_read_end=last_poll_end,
+                        last_read_start=last_poll_start,
                         retry=retry,
                         spacing=spacing,
                     )
@@ -1274,6 +1282,7 @@ class AsyncSandbox:
                         self.id, error, seen if refreshed_by_poll else None
                     ) from None
                 read_failed = False
+                confirm_read_start = _clock.monotonic()
                 try:
                     await self._refresh_data_within(timeout=remaining, deadline=deadline)
                 except NotFoundError:
@@ -1304,10 +1313,9 @@ class AsyncSandbox:
                 # as well): the long-poll reads that follow decide, under the
                 # same deadline. They are no proof against a lagging row: a
                 # loose `wait=running` still answers `stopped` at once. The
-                # read (a plain one, answered at once) sets their spacing.
+                # read sets their spacing.
                 if not read_failed:
-                    spacing.observe(self.raw_state or self.state, 0.0)
-                confirm_read_end = _clock.monotonic()
+                    spacing.observe(self.raw_state or self.state, _clock.monotonic() - confirm_read_start)
             else:
                 _observe_outcome(resolved)
                 # An events frame carries the state and the error message, and
@@ -1331,6 +1339,7 @@ class AsyncSandbox:
                     if confirm:
                         raise _wait_timed_out() from retry.last_error
                     return
+                read_started = _clock.monotonic()
                 try:
                     await self._refresh_data_within(timeout=remaining, deadline=deadline)
                 except DaytonaError as error:
@@ -1357,13 +1366,13 @@ class AsyncSandbox:
                     raise _sandbox_terminal_state_error(
                         self.id, self.state, raw_state=self.raw_state or None, reason=self.error
                     )
-                spacing.observe(self.raw_state or self.state, 0.0)
+                spacing.observe(self.raw_state or self.state, _clock.monotonic() - read_started)
                 await self._poll_for_state(
                     target_states,
                     effective_terminal,
                     wait_target,
                     deadline,
-                    last_read_end=_clock.monotonic(),
+                    last_read_start=read_started,
                     retry=retry,
                     spacing=spacing,
                 )
@@ -1375,7 +1384,7 @@ class AsyncSandbox:
             wait_target,
             deadline,
             retry=retry,
-            last_read_end=confirm_read_end,
+            last_read_start=confirm_read_start,
             spacing=spacing,
         )
 
@@ -1386,27 +1395,28 @@ class AsyncSandbox:
         wait_target: SandboxWaitState | None,
         deadline: Optional[float],
         *,
-        last_read_end: Optional[float] = None,
+        last_read_start: Optional[float] = None,
         retry: Optional[ReadRetry] = None,
         spacing: Optional[PollSpacing] = None,
     ) -> None:
         """The polling half of :meth:`_wait_for_state`: long-poll reads until a target or terminal state.
 
-        ``last_read_end`` (a ``_clock.monotonic()`` instant) is when the wait's
-        previous read ended; the first read keeps the wait's spacing after it.
-        A read the server answers at once is followed by the wait's spacing
-        (:class:`PollSpacing`: 0.2 s, doubling up to 2 s while the state
-        stays the same). A read that fails transiently is retried with
-        back-off under the same deadline (:mod:`._read_retry`); a spent
-        deadline raises the wait's timeout with the last failed read as its
-        cause.
+        ``last_read_start`` (a ``_clock.monotonic()`` instant) is when the
+        wait's previous read began; the first read keeps the wait's spacing
+        after it. Each read starts no sooner than the wait's spacing after the
+        one before it began (:class:`PollSpacing`: 0.2 s, doubling up to 2 s
+        while the state stays the same), so a read the server held is followed
+        at once. A read that fails transiently is retried with back-off under
+        the same deadline (:mod:`._read_retry`), and no sooner than the
+        spacing; a spent deadline raises the wait's timeout with the last
+        failed read as its cause.
         """
         if retry is None:
             retry = ReadRetry(self._api)
         if spacing is None:
             spacing = PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_S, WAIT_FOR_STATE_MAX_INTERVAL_S)
-        if last_read_end is not None:
-            pause = spacing.interval - (_clock.monotonic() - last_read_end)
+        if last_read_start is not None:
+            pause = spacing.interval - (_clock.monotonic() - last_read_start)
             # The spacing never spends what is left: with less than it, the
             # one read happens at once.
             if pause > 0 and (deadline is None or deadline - _clock.monotonic() > pause):

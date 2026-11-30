@@ -325,12 +325,19 @@ class AsyncProcessHandle:
                 # bare `timed_out` (no exit code, no signal: the expired hold's
                 # answer) needs no record. The record is read after the round
                 # that spends the budget too (the round whose hold is the rest
-                # of the budget), so a process that ended with that round is
-                # reported, not `timed_out`. The read is bounded like a round,
-                # never by the whole budget.
-                last_round = remaining_timeout is not None and remaining_timeout <= PROCESS_WAIT_ROUND_SECONDS
-                expired_hold = result.exit_code is None and result.signal is None
-                if self._no_execution_timeout and expired_hold and not last_round:
+                # of the budget, or one answered after the budget ran out), so
+                # a process that ended with that round is reported, not
+                # `timed_out`. The read is bounded like a round, never by the
+                # whole budget.
+                if (
+                    self._no_execution_timeout
+                    and result.exit_code is None
+                    and result.signal is None
+                    and not (
+                        remaining_timeout is not None and remaining_timeout <= PROCESS_WAIT_ROUND_SECONDS
+                    )
+                    and (deadline is None or _clock.monotonic() < deadline)
+                ):
                     consecutive_transport_failures = 0
                     continue
                 record = expect_process_dto(

@@ -27,12 +27,19 @@ describe('poll spacing', () => {
     expect(spacing.observe('running', 0)).toBe(200)
   })
 
-  it('resets after a read the server held', () => {
+  it('follows a read that took longer than the spacing at once', () => {
     const spacing = new PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_MS, WAIT_FOR_STATE_MAX_INTERVAL_MS)
     spacing.observe('pending', 0)
     spacing.observe('pending', 0)
+    // A read the server held for 30 s: no pause before the next one.
     expect(spacing.observe('pending', 30_000)).toBe(0)
-    expect(spacing.intervalMs).toBe(200)
+  })
+
+  it('doubles for reads slower than its floor', () => {
+    // A slow network (300 ms a read) does not hold the spacing at its floor:
+    // the next read starts the spacing after this one began.
+    const spacing = new PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_MS, WAIT_FOR_STATE_MAX_INTERVAL_MS)
+    expect(Array.from({ length: 5 }, () => spacing.observe('pending', 300))).toEqual([0, 100, 500, 1300, 1700])
   })
 })
 

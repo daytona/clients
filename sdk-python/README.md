@@ -1472,10 +1472,10 @@ doubling to 5 s, or the server's retry hint when longer: the error's
 `retry_after_ms` / `retry_after_seconds`, else the `Retry-After` header)
 within the same budget, and never sooner than the wait's own poll spacing
 (0.2 s for sandbox waits, 0.5 s for Docker, 1 s for image and snapshot
-readiness). Sandbox-wait reads that the server answers at once are spaced
-0.2 s apart; the spacing doubles, up to 2 s, while the sandbox stays in the
-same state, and returns to 0.2 s after a change or after a read the server
-held. When the budget runs out, its timeout error carries the last
+readiness). Successive sandbox-wait reads start 0.2 s apart; the spacing
+doubles, up to 2 s, while the sandbox stays in the same state, and returns to
+0.2 s when it changes. A read the server held longer than the spacing is
+followed at once. When the budget runs out, its timeout error carries the last
 failed read as `__cause__`. A wait without a deadline keeps
 retrying until the server answers, the caller cancels or the client is closed
 (which ends it with `ClientClosedError`); `images.get()` / `snapshots.get()`

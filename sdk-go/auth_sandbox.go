@@ -35,8 +35,12 @@ func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
 	if s.mintUnsupported.Load() {
 		return s.compatBearer(ctx)
 	}
-	if s.stillValid(current) && s.refreshPaused() {
-		return current.token, nil
+	if s.refreshPaused() {
+		// Read the cache again: a concurrent 401 re-mint may have replaced or
+		// dropped the token since the snapshot above.
+		if latest := s.cache.snapshot(); s.stillValid(latest) {
+			return latest.token, nil
+		}
 	}
 	token, err := s.cache.resolve(ctx, "", s.mint)
 	if err == nil {
