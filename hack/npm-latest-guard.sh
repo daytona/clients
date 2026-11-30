@@ -33,11 +33,11 @@ run_guard() {
   # `|| return 1` is required: callers invoke run_guard in a condition, which
   # turns off `set -e` here, so a registry error would otherwise read as
   # "nothing published" and let the publish through.
-  if ! versions=$(npm view "$pkg" versions --json --registry "$registry"); then
+  if ! versions=$(npm view "$pkg" versions --json --prefer-online --registry "$registry"); then
     echo "::error::Could not read the published versions of $pkg from the npm registry (npm view failed). If $pkg was never published, publish it to npm once before a release branch publishes it with the latest tag."
     return 1
   fi
-  if ! latest=$(npm view "$pkg" dist-tags.latest --registry "$registry"); then
+  if ! latest=$(npm view "$pkg" dist-tags.latest --prefer-online --registry "$registry"); then
     echo "::error::Could not read the npm latest tag of $pkg (npm view failed)"
     return 1
   fi
@@ -97,7 +97,10 @@ for pkg in "${packages[@]}"; do
     run_guard "$pkg" || status=1
     continue
   fi
-  # The registry can take a few seconds to show a fresh publish.
+  # The registry can take a few seconds to show a fresh publish. Every read
+  # uses --prefer-online: npm otherwise answers from the metadata it cached
+  # in the `check` step before publishing (max-age 300 s), so `verify` would
+  # read the pre-publish versions and tags for all its attempts.
   for attempt in 1 2 3 4 5 6; do
     if run_guard "$pkg"; then
       break
