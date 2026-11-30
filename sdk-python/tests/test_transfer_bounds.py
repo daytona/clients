@@ -568,8 +568,9 @@ async def test_api_key_clients_with_different_request_timeouts_get_their_own_sha
     jwt = AsyncDaytona(DaytonaConfig(jwt_token="j", project_id="p", request_timeout=7))
     try:
         hubs = [client.v2._acquire_hub() for client in (fast, slow, twin, jwt)]  # type: ignore[attr-defined]
-        # The hub's ticket mint and long-poll fallback run under the attaching
-        # client's request timeout, so a different timeout gets its own hub.
+        # The hub's transport and token exchange use the attaching client's
+        # request timeout (ticket mints and long polls keep their own budgets),
+        # so a different timeout gets its own hub.
         assert hubs[0] is hubs[2]
         assert hubs[0] is not hubs[1]
         assert hubs[0]._api._request_timeout_seconds == 5
