@@ -15,7 +15,7 @@
  * 2. B appends a line, then A and B are deleted.
  * 3. Sandbox C mounts the volume and pulls until it sees both writers' data.
  *
- * EXAMPLE_SYNC_TIMEOUT_SECONDS bounds each wait for data (default 120), and
+ * EXAMPLE_SYNC_TIMEOUT_SECONDS sets how long a reader keeps pulling (default 120), and
  * EXAMPLE_POLL_SECONDS sets the pause between pulls (default 3). Run from
  * examples:
  *
@@ -58,7 +58,9 @@ async function pullUntil(box: Sandbox, volumeId: string, markers: string[]): Pro
   for (;;) {
     const contents = await sh(box, READ)
     if (markers.every((marker) => contents.includes(marker)) || performance.now() >= deadline) return contents
-    const result = await box.volumes.pull(volumeId, { requestId })
+    // A pull waits at most this long (the sandbox holds it while the pull is pending).
+    const hold = Math.min(30, Math.max((deadline - performance.now()) / 1000, 0))
+    const result = await box.volumes.pull(volumeId, { requestId, timeoutSeconds: hold })
     console.log(`   pull into ${box.name ?? box.id}: ${result.rawStatus}`)
     // Keep the requestId while a pull is pending; a new one asks for the latest data.
     if (result.status !== 'pending') requestId = `pull-${RUN}-${++pulls}`

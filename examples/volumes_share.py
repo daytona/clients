@@ -15,7 +15,7 @@ until it is there:
 2. B appends a line, then A and B are deleted.
 3. Sandbox C mounts the volume and pulls until it sees both writers' data.
 
-EXAMPLE_SYNC_TIMEOUT_SECONDS bounds each wait for data (default 120), and
+EXAMPLE_SYNC_TIMEOUT_SECONDS sets how long a reader keeps pulling (default 120), and
 EXAMPLE_POLL_SECONDS sets the pause between pulls (default 3). Run from the
 repository root:
 
@@ -65,7 +65,9 @@ def pull_until(sandbox: Sandbox, volume_id: str, markers: list[str]) -> str:
         contents = sh(sandbox, READ)
         if all(marker in contents for marker in markers) or time.monotonic() >= deadline:
             return contents
-        result = sandbox.volumes.pull(volume_id, request_id=request_id)
+        # A pull waits at most this long (the sandbox holds it while the pull is pending).
+        hold = min(30.0, max(deadline - time.monotonic(), 0.0))
+        result = sandbox.volumes.pull(volume_id, request_id=request_id, timeout=hold)
         print(f"   pull into {sandbox.name or sandbox.id}: {result.raw_status}")
         # Keep the request_id while a pull is pending; a new one asks for the latest data.
         if result.status != "pending":

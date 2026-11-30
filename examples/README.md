@@ -158,7 +158,7 @@ check for the data they need and pull until it is there:
 2. B appends a line, then A and B are deleted.
 3. Sandbox C mounts the volume and pulls until it sees both writers' data.
 
-`EXAMPLE_SYNC_TIMEOUT_SECONDS` bounds each wait for data (default 120) and
+`EXAMPLE_SYNC_TIMEOUT_SECONDS` sets how long a reader keeps pulling (default 120) and
 `EXAMPLE_POLL_SECONDS` sets the pause between pulls (default 3).
 `DAYTONA_KEEP=1` retains the resources for inspection. Both scripts use
 `https://api.daytona.com` by default.
