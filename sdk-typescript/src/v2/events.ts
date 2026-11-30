@@ -28,7 +28,7 @@ import {
 import type { SandboxEventsConfig, SandboxState } from './types.js'
 import { MAX_TIMER_DELAY_MS, badRequest, optionalSeconds } from './options.js'
 import { WAIT_FOR_STATE_MIN_INTERVAL_MS } from './waitConstants.js'
-import { isRetryableReadError } from './readRetry.js'
+import { isRetryableReadError, retryAfterMs } from './readRetry.js'
 import type { ReadRetry } from './readRetry.js'
 
 // ---------------------------------------------------------------------------
@@ -1375,7 +1375,10 @@ export class WaitHub {
           sock.consecutiveFailures = 0
           continue
         }
-        await sleepUnref(backoffMs(sock.reconnectAttempt))
+        // The server's retry hint (a rate-limited ticket mint) lengthens the
+        // pause, up to the backoff cap.
+        const hintMs = err instanceof DaytonaError ? Math.min(retryAfterMs(err), BACKOFF_CAP_MS) : 0
+        await sleepUnref(Math.max(backoffMs(sock.reconnectAttempt), hintMs))
         sock.reconnectAttempt++
       }
     }

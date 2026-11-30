@@ -26,6 +26,7 @@ import {
   ForbiddenError,
   DaytonaError,
   NotFoundError,
+  RateLimitError,
   RequestTimeoutError,
   SandboxTerminalStateError,
   ServiceUnavailableError,
@@ -1979,6 +1980,44 @@ describe('WaitHub: 3 failures → transient fallback then sandboxPollFn', () => 
     expect(result.state).toBe('started')
     expect(pollCalls).toBeGreaterThanOrEqual(1)
   }, 15_000)
+})
+
+describe('WaitHub: a rate-limited ticket mint', () => {
+  test.each([
+    ['the retry hint', { retryAfterMs: 300 }, 300],
+    ['the retry hint, capped by the backoff cap', { retryAfterSeconds: 3_600 }, 30_000],
+  ])('waits for %s before the next mint', async (_name, hint, expectedMs) => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
+    try {
+      const fc = makeFakeConnector()
+      const ws = fc.prepare()
+      const api = mockAxios()
+      const post = api.post as jest.Mock
+      const original = post.getMockImplementation()
+      let mints = 0
+      post.mockImplementation(async (...args: unknown[]) => {
+        mints++
+        if (mints === 1) {
+          throw new RateLimitError('request rate limit exceeded', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', ...hint })
+        }
+        return original?.(...args)
+      })
+      const hub = makeHub(fc, { api, idleCloseMs: 0 })
+      const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })
+      await drain()
+      expect(mints).toBe(1)
+      jest.advanceTimersByTime(expectedMs - 1)
+      await drain()
+      expect(mints).toBe(1)
+      jest.advanceTimersByTime(2)
+      await drain()
+      expect(mints).toBe(2)
+      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'running', version: 1 })
+      await expect(prom).resolves.toMatchObject({ state: 'started' })
+    } finally {
+      jest.useRealTimers()
+    }
+  })
 })
 
 describe('WaitHub: shutdown during ticket mint', () => {

@@ -1041,6 +1041,51 @@ class TestHubReconnect:
 
         assert result.state == "started"
 
+    @pytest.mark.parametrize(
+        ("hint_ms", "cap_s", "min_gap_s", "max_gap_s"),
+        [(300, 30.0, 0.29, 2.0), (60_000, 0.2, 0.19, 2.0)],
+        ids=["hint", "hint-capped-by-backoff-cap"],
+    )
+    async def test_a_rate_limited_ticket_mint_waits_for_the_retry_hint(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        hint_ms: int,
+        cap_s: float,
+        min_gap_s: float,
+        max_gap_s: float,
+    ) -> None:
+        import daytona.v2._events as events_module
+
+        monkeypatch.setattr(events_module, "_backoff", lambda attempt: 0.0)
+        monkeypatch.setattr(events_module, "_BACKOFF_CAP_S", cap_s)
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        ws = fc.prepare()
+        mint_times: List[float] = []
+
+        def mint_response(request: httpx.Request) -> httpx.Response:
+            mint_times.append(asyncio.get_running_loop().time())
+            if len(mint_times) == 1:
+                return httpx.Response(
+                    429,
+                    json={"message": "request rate limit exceeded", "retryAfterMs": hint_ms},
+                )
+            return httpx.Response(
+                200,
+                json={"ticket": "t0k3n", "expires_in_ms": 30000, "subprotocol": "daytona.events.v1"},
+            )
+
+        with respx.mock:
+            respx.post(f"{_API_URL}/events/region-a/ticket").mock(side_effect=mint_response)
+            task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=10))
+            await asyncio.wait_for(_wait_for(lambda: len(mint_times) == 2), timeout=5)
+            await drain()
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
+            assert (await asyncio.wait_for(task, timeout=5)).state == "started"
+        gap = mint_times[1] - mint_times[0]
+        assert min_gap_s <= gap < max_gap_s
+        await hub._close_hub()
+
     async def test_a_session_frame_resets_the_reconnect_backoff_to_the_first_attempt(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
