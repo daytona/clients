@@ -280,8 +280,10 @@ major version; Go uses its module path's `/v2` suffix instead:
   v0's runtime imports that its manifests leave undeclared
   (`@opentelemetry/resources`, `@opentelemetry/otlp-exporter-base`) are pinned
   to the single version v0's `yarn.lock` resolves — what the published v0
-  package declares (3.1.1 / 0.301.2 at `v0.234.0`) — so strict layouts
-  (pnpm) resolve them; an ambiguous lockfile fails the bundle. The bundle also
+  package declares (3.1.1 / 0.301.2 at `v0.234.1`) — so strict layouts
+  (pnpm) resolve them; an ambiguous lockfile fails the bundle. The dependency
+  scan also reads v0's `requireUntraced('…')` calls, through which v0 loads
+  the OpenTelemetry SDK at run time. The bundle also
   rewrites v0's `getPackageInfo()` to the bundled release, so its
   `X-Daytona-SDK-Version` / `User-Agent` report it (bundled one directory
   deeper, v0's `../../package.json` would be `dist/cjs/package.json`).
@@ -387,7 +389,9 @@ major version; Go uses its module path's `/v2` suffix instead:
   none). `./v0` has a `browser` condition pointing at an ESM build of the
   bundle (`dist/esm/v0`, built by `scripts/build-v0.mjs` with the 0.x SDK's
   `__esmRequire` shim over every `require(`, so bundlers do not try to pull
-  v0's lazily required Node modules, and with every relative import fully
+  v0's lazily required Node modules, with v0's statically importing Node
+  loaders (`utils/NodeLoaders`) replaced by the empty stub v0's own ESM build
+  gives non-node conditions, and with every relative import fully
   specified, which webpack's strict ES module resolution needs) and
   package.json carries v0's own `browser` stub map (`bundle-v0.mjs` fails if
   it drifts from the pinned release's). `bundle-v0.mjs` also defers the one

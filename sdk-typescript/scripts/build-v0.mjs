@@ -112,6 +112,17 @@ if (shimmed === 0) {
 }
 console.log(`build:v0: ESM v0 build for browsers, require() shimmed in ${shimmed} files`)
 
+// v0 (from 0.234.1) imports its Node-only modules statically in
+// utils/NodeLoaders. Its own ESM build publishes that file behind a
+// `#node-loaders` import whose non-node conditions get an empty stub; this
+// build is only reached through the "browser" condition, so it gets the stub
+// itself, and v0 falls back to its guarded loaders as in its own browser builds.
+const nodeLoaders = join(esmDir, 'utils', 'NodeLoaders.js')
+if (existsSync(nodeLoaders)) {
+  writeFileSync(nodeLoaders, 'export const nodeLoaders = {};\nexport const nodeImporters = {};\n')
+  console.log('build:v0: utils/NodeLoaders.js in the ESM v0 build replaced by its browser stub')
+}
+
 // v0's sources import relatively without extensions (`./Daytona`). Inside this
 // "type": "module" package webpack resolves ES modules strictly
 // (`fullySpecified`) and fails on every one of them, so the root's browser

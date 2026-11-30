@@ -15,6 +15,7 @@
 //   - v2-only use never loads the v0 SDK (a fresh child process, CJS and ESM);
 //   - `Daytona().v0` is the bundled v0 `Daytona` itself, loaded synchronously on
 //     first access and the same instance after, from CJS and ESM consumers;
+//   - `otelEnabled` reaches v0 and the OpenTelemetry SDK v0 loads is installed;
 //   - `@daytona/sdk/v0` does not export the client: `require` gets an
 //     error naming the root form, and ESM sees no `Daytona` export;
 //   - the bundle is the pinned release (when a tag is given);
@@ -53,6 +54,14 @@ for (const [label, args] of [
 ]) {
   assert.equal(child(args), 'Daytona true true VolumeService true', `${label}: d.v0 is not the real, cached v0 client`)
 }
+// `otelEnabled` reaches v0, which loads the OpenTelemetry SDK at run time
+// (through `requireUntraced`, which no import scan sees): the install must
+// carry every package it loads, or building d.v0 throws naming the missing one.
+assert.equal(
+  child(['-e', "const { Daytona } = require('@daytona/sdk'); const d = new Daytona({ apiKey: 'k', otelEnabled: true }); console.log(d.v0.volume.constructor.name); d.close().then(() => process.exit(0))"]),
+  'VolumeService',
+  'd.v0 with otelEnabled: the OpenTelemetry SDK is not installed with @daytona/sdk',
+)
 
 const root = require('@daytona/sdk')
 const v0 = require('@daytona/sdk/v0')
