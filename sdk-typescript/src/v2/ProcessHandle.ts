@@ -13,7 +13,7 @@ import { ConnectionError, ClientTimeoutError, UnsupportedOperationError } from '
 import {
   base64Encode, frameFromWire, invalidPtyVerbError, invalidStdinVerbError, processFromWire,
   processRecordReadTimeoutMs, processWaitHoldMs, remainingWaitBudgetMs, exactMs, signalWire, streamEvent, terminalDimension, waitResult,
-  WAIT_READ_SLACK_MS, WAIT_TRANSPORT_RETRY_LIMIT,
+  PROCESS_WAIT_ROUND_MS, WAIT_READ_SLACK_MS, WAIT_TRANSPORT_RETRY_LIMIT,
 } from './ProcessWire.js'
 import type { LogFrameWire, LogsWire } from './ProcessWire.js'
 import { assertInternal } from './internal.js'
@@ -60,9 +60,9 @@ export class ProcessHandle {
   public readonly kind?: ProcessKind
   private readonly transport: HttpTransport
   // Whether a record of this process showed no execution timeout (its create
-  // response, or a record a wait read): then a `timed_out` wait round that the
-  // sandbox held is an expired long poll, never the process's own deadline.
-  // The timeout is fixed at create.
+  // response, or a record a wait read): then a `timed_out` wait round is an
+  // expired long poll, never the process's own deadline. The timeout is fixed
+  // at create.
   private noExecutionTimeout = false
 
   /** @internal */
@@ -167,10 +167,10 @@ export class ProcessHandle {
    * whole budget; a dropped or stalled round is retried within the budget. A
    * round that ends `timed_out` is followed by a read of the process record,
    * which tells an expired round from the process's own execution timeout,
-   * unless a record already showed that the process has none and the sandbox
-   * held the round (at least half its hold). A timed-out wait may return a few
-   * seconds past the budget: the process record is read once after the last
-   * round, so a process that ended with it is reported.
+   * unless a record already showed that the process has none and the round
+   * answered a bare `timed_out` (no exit code, no signal). A timed-out wait may
+   * return a few seconds past the budget: the process record is read once
+   * after the last round, so a process that ended with it is reported.
    */
   public async wait(options: WaitProcessOptions = {}): Promise<WaitResult> {
     assertKnownOptions('WaitProcessOptions', options, WAIT_OPTION_KEYS)
@@ -183,7 +183,6 @@ export class ProcessHandle {
       // stalled request costs one round, never the whole wait.
       const holdMs = processWaitHoldMs(remaining)
       try {
-        const roundStarted = Date.now()
         const data = await this.transport.get<toolbox.ExitResult>(
           `/processes/${pathSegment(this.id, 'process id')}/wait${encodeQuery({ timeoutMs: holdMs })}`,
           { timeout: holdMs + WAIT_READ_SLACK_MS },
@@ -194,16 +193,15 @@ export class ProcessHandle {
         if (result.reason !== 'timed_out') return result
         // `timed_out` is either an expired long-poll or a command its own
         // deadline stopped, and the record says which. A process with no
-        // execution timeout has no deadline of its own, so a round the
-        // sandbox held for (at least half) its hold expired; one answered
-        // sooner is a settled result, read below. The record is read after
-        // the round that spends the budget too, so a process that ended with
-        // that round is reported, not `timed_out`. The read is bounded like a
-        // round, never by the whole budget.
-        if (
-          this.noExecutionTimeout && Date.now() - roundStarted >= holdMs / 2
-          && (deadline === undefined || remainingWaitBudgetMs(deadline) > 0)
-        ) {
+        // execution timeout has no deadline of its own, so a bare `timed_out`
+        // (no exit code, no signal: the expired hold's answer) needs no record.
+        // The record is read after the round that spends the budget too (the
+        // round whose hold is the rest of the budget), so a process that ended
+        // with that round is reported, not `timed_out`. The read is bounded
+        // like a round, never by the whole budget.
+        const lastRound = remaining !== undefined && remaining <= PROCESS_WAIT_ROUND_MS
+        const expiredHold = result.exitCode === undefined && result.signal === undefined
+        if (this.noExecutionTimeout && expiredHold && !lastRound) {
           consecutiveTransportFailures = 0
           continue
         }

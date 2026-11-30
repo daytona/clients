@@ -33,7 +33,7 @@ from ._core import (
 from ._gen.api import SandboxPort as PreviewEndpointDto
 from ._pages import iter_pages
 from ._transport import AsyncTransport
-from .errors import create_error
+from .errors import ClientClosedError, create_error
 from .types import ListResult, PreviewEndpoint, PreviewLink, SandboxAccessToken, SignedPreviewLink
 
 # Request header (and its value) that skips the preview warning page. Send it
@@ -249,7 +249,9 @@ class AsyncPortsService:
         if self._mint_preview_token is not None:
             try:
                 minted = await self._mint_preview_token(port)
-            except Exception:  # any mint failure falls back to the route token
+            except ClientClosedError:
+                raise
+            except Exception:  # any other mint failure falls back to the route token
                 # A failed port-scoped mint (a transient 5xx, a just-stopped
                 # sandbox) falls back to the preview-url route's token below.
                 minted = None

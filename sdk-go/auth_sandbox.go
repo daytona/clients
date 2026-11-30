@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -20,9 +21,10 @@ type sandboxCredential struct {
 	cache           tokenCache
 	mintable        bool
 	mintUnsupported atomic.Bool
-	// refreshAfter is when a failed proactive refresh may be tried again, in
-	// the cache clock's Unix nanoseconds; zero when none failed.
-	refreshAfter atomic.Int64
+	// refreshAfter is when a failed proactive refresh may be tried again (a
+	// cache-clock time, compared on its monotonic reading); zero when none failed.
+	refreshMu    sync.Mutex
+	refreshAfter time.Time
 }
 
 func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
@@ -33,12 +35,12 @@ func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
 	if s.mintUnsupported.Load() {
 		return s.compatBearer(ctx)
 	}
-	if s.stillValid(current) && s.cache.now().UnixNano() < s.refreshAfter.Load() {
+	if s.stillValid(current) && s.refreshPaused() {
 		return current.token, nil
 	}
 	token, err := s.cache.resolve(ctx, "", s.mint)
 	if err == nil {
-		s.refreshAfter.Store(0)
+		s.pauseRefresh(0)
 		return token, nil
 	}
 	switch errorStatus(err) {
@@ -60,9 +62,27 @@ func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
 		if errors.As(err, &detail) {
 			pause = max(pause, detail.RetryAfter)
 		}
-		s.refreshAfter.Store(s.cache.now().Add(pause).UnixNano())
+		s.pauseRefresh(pause)
 	}
 	return current.token, nil
+}
+
+// refreshPaused reports whether a failed proactive refresh is still pausing.
+func (s *sandboxCredential) refreshPaused() bool {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	return !s.refreshAfter.IsZero() && s.cache.now().Before(s.refreshAfter)
+}
+
+// pauseRefresh holds the next proactive refresh back for pause; zero clears it.
+func (s *sandboxCredential) pauseRefresh(pause time.Duration) {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	if pause <= 0 {
+		s.refreshAfter = time.Time{}
+		return
+	}
+	s.refreshAfter = s.cache.now().Add(pause)
 }
 
 // stillValid reports whether token has a known expiry that has not passed.

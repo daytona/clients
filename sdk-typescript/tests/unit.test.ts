@@ -3320,6 +3320,19 @@ describe('V2 model', () => {
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/access-token', '/sandboxes/sbx/ports/8080/preview-url'])
   })
 
+  it('previewLink rethrows a closed client from the port-scoped mint instead of falling back', async () => {
+    const client = new Daytona({ apiKey: 'key' })
+    const api = clientInstance(client)
+    const sandbox = createSandbox({ class: 'linux', id: 'sbx', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
+    jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { port: 8080, public: false, url: 'https://p', created_at: '2026-01-01T00:00:00Z' } })
+    const post = jest.spyOn(api, 'post')
+      .mockRejectedValueOnce(new ClientClosedError('client closed', { code: 'CLIENT_CLOSED', source: 'SDK' }))
+      .mockResolvedValueOnce({ data: { url: 'https://p', token: 'preview-token' } })
+
+    await expect(sandbox.ports.previewLink(8080)).rejects.toBeInstanceOf(ClientClosedError)
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
   it('passes the route token through for a caller-supplied-token configuration', async () => {
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
@@ -5967,7 +5980,6 @@ describe('toolbox service request shaping', () => {
     transport.post.mockResolvedValue(createdWire({ id: 'p' }))
     transport.get
       .mockResolvedValueOnce({ reason: 'timed_out' })
-      .mockResolvedValueOnce({ id: 'p', kind: 'code', state: 'running', createdAt: '2026-01-01T00:00:00Z', cwd: '/w', stdin: 'closed', keepLogs: 'until_cleanup', truncatedHead: false })
       .mockResolvedValueOnce({ reason: 'exited', exitCode: 0 })
       .mockResolvedValueOnce({ frames: [], nextCursor: '0', truncatedHead: false, eof: true })
     const interpreter = new InterpreterService(INTERNAL, transport.object, 'sbx')
@@ -5975,8 +5987,10 @@ describe('toolbox service request shaping', () => {
     try {
       await expect(context.run('1', { timeoutSeconds: 600.001 })).resolves.toMatchObject({ process: { exitCode: 0 } })
       // The 600 s budget is waited out in 30 s rounds, never one 600 s request.
+      // The created record shows no execution timeout, so the expired round
+      // needs no record read.
       expect(transport.get.mock.calls[0]?.[0]).toBe('/processes/p/wait?timeoutMs=30000')
-      expect(transport.get.mock.calls[2]?.[0]).toBe('/processes/p/wait?timeoutMs=30000')
+      expect(transport.get.mock.calls[1]?.[0]).toBe('/processes/p/wait?timeoutMs=30000')
     } finally {
       now.mockRestore()
     }

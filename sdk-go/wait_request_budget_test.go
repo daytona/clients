@@ -154,15 +154,45 @@ func TestWaitForSeveralStatesSpacesOutReadsOfAnUnchangedState(t *testing.T) {
 	}
 }
 
-func TestProcessWaitReadsNoRecordAfterAHeldRound(t *testing.T) {
-	// Given a process with no execution timeout whose first round the sandbox holds.
+func TestWaitRetriesAFailedReadNoSoonerThanItsSpacing(t *testing.T) {
+	// Given two unchanged answers (spacing 400 ms), a transient failure, then the target.
+	pending, stopped := sandboxFixture("sbx"), sandboxFixture("sbx")
+	pending["status"], stopped["status"] = "pending", "stopped"
+	var mu sync.Mutex
+	var readAt []time.Time
+	answer := sequence(jsonHandler(t, pending), jsonHandler(t, pending),
+		func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			writeJSON(t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "source": SourceAPI, "message": "busy"})
+		},
+		jsonHandler(t, stopped))
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/sbx": func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			readAt = append(readAt, time.Now())
+			mu.Unlock()
+			answer(w, r)
+		},
+	})
+	client := newTestClient(t, fake.Server)
+	sandbox, err := client.newSandbox(sandboxInit{Info: SandboxInfo{ID: "sbx"}})
+	require.NoError(t, err)
+	// When it waits for either of two states.
+	require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{SandboxStateStopped, SandboxStatePaused}}))
+	// Then the failed read is retried after the grown spacing, not the 200 ms backoff.
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, readAt, 4)
+	require.GreaterOrEqual(t, readAt[3].Sub(readAt[2]), 380*time.Millisecond)
+}
+
+func TestProcessWaitReadsNoRecordAfterARoundThatExpired(t *testing.T) {
+	// Given a process with no execution timeout whose first round expires.
 	sandbox, fake := processTestSandbox(t, map[string]http.HandlerFunc{
 		"POST /processes": jsonHandler(t, processFixture("p")),
 		"GET /processes/p/wait": sequence(
-			func(w http.ResponseWriter, _ *http.Request) {
-				time.Sleep(1100 * time.Millisecond)
-				writeJSON(t, w, map[string]string{"reason": "timed_out"})
-			},
+			jsonHandler(t, map[string]string{"reason": "timed_out"}),
 			jsonHandler(t, map[string]any{"reason": "exited", "exitCode": 0}),
 		),
 		"GET /processes/p": func(http.ResponseWriter, *http.Request) {
@@ -171,12 +201,59 @@ func TestProcessWaitReadsNoRecordAfterAHeldRound(t *testing.T) {
 	})
 	handle, err := sandbox.Process().Start(t.Context(), "sleep 1", nil)
 	require.NoError(t, err)
-	// When it waits with a budget the held round does not spend.
-	result, err := handle.Wait(t.Context(), &WaitProcessOptions{Timeout: 2 * time.Second})
-	// Then the held `timed_out` is read as an expired round, without a record read.
+	// When it waits with a budget longer than one round.
+	result, err := handle.Wait(t.Context(), &WaitProcessOptions{Timeout: 10 * time.Minute})
+	// Then `timed_out` is read as an expired round, without a record read.
 	require.NoError(t, err)
 	require.Equal(t, ProcessReasonExited, result.Reason)
 	require.Len(t, fake.requests(), 3)
+}
+
+func TestProcessWaitReadsTheRecordAfterTheRoundThatSpendsTheBudget(t *testing.T) {
+	// Given a process with no execution timeout and a budget shorter than a round.
+	sandbox, fake := processTestSandbox(t, map[string]http.HandlerFunc{
+		"POST /processes":       jsonHandler(t, processFixture("p")),
+		"GET /processes/p/wait": jsonHandler(t, map[string]string{"reason": "timed_out"}),
+		"GET /processes/p":      jsonHandler(t, processFixture("p")),
+	})
+	handle, err := sandbox.Process().Start(t.Context(), "sleep 600", nil)
+	require.NoError(t, err)
+	// When its only round ends timed_out.
+	result, err := handle.Wait(t.Context(), &WaitProcessOptions{Timeout: 50 * time.Millisecond})
+	// Then the record is read after it, so a process that ended with it is reported.
+	require.NoError(t, err)
+	require.Equal(t, ProcessReasonTimedOut, result.Reason)
+	paths := make([]string, 0, 3)
+	for _, request := range fake.requests() {
+		paths = append(paths, request.Path)
+	}
+	require.Equal(t, []string{"/processes", "/processes/p/wait", "/processes/p"}, paths[:3])
+}
+
+func TestProcessStartWithAMalformedRecordKeepsReadingTheRecord(t *testing.T) {
+	// Given a create response the SDK cannot parse in full.
+	record := processFixture("p")
+	delete(record, "createdAt")
+	sandbox, fake := processTestSandbox(t, map[string]http.HandlerFunc{
+		"POST /processes": jsonHandler(t, record),
+		"GET /processes/p/wait": sequence(
+			jsonHandler(t, map[string]string{"reason": "timed_out"}),
+			jsonHandler(t, map[string]any{"reason": "exited", "exitCode": 0}),
+		),
+		"GET /processes/p": jsonHandler(t, processFixture("p")),
+	})
+	handle, err := sandbox.Process().Start(t.Context(), "sleep 1", nil)
+	require.Error(t, err)
+	require.NotNil(t, handle)
+	// When the caller waits on the handle it got back.
+	_, err = handle.Wait(t.Context(), &WaitProcessOptions{Timeout: 10 * time.Minute})
+	// Then the unparsed record proved nothing: the round is checked against the record.
+	require.NoError(t, err)
+	paths := make([]string, 0, 4)
+	for _, request := range fake.requests() {
+		paths = append(paths, request.Path)
+	}
+	require.Equal(t, []string{"/processes", "/processes/p/wait", "/processes/p", "/processes/p/wait"}, paths)
 }
 
 func TestProcessWaitReadsTheRecordOfAProcessWithAnExecutionTimeout(t *testing.T) {
@@ -186,10 +263,7 @@ func TestProcessWaitReadsTheRecordOfAProcessWithAnExecutionTimeout(t *testing.T)
 	sandbox, fake := processTestSandbox(t, map[string]http.HandlerFunc{
 		"POST /processes": jsonHandler(t, record),
 		"GET /processes/p/wait": sequence(
-			func(w http.ResponseWriter, _ *http.Request) {
-				time.Sleep(1100 * time.Millisecond)
-				writeJSON(t, w, map[string]string{"reason": "timed_out"})
-			},
+			jsonHandler(t, map[string]string{"reason": "timed_out"}),
 			jsonHandler(t, map[string]any{"reason": "exited", "exitCode": 0}),
 		),
 		"GET /processes/p": jsonHandler(t, record),
@@ -197,7 +271,7 @@ func TestProcessWaitReadsTheRecordOfAProcessWithAnExecutionTimeout(t *testing.T)
 	handle, err := sandbox.Process().Start(t.Context(), "sleep 1", &ProcessStartOptions{ExecutionTimeout: 10 * time.Minute})
 	require.NoError(t, err)
 	// When it waits.
-	result, err := handle.Wait(t.Context(), &WaitProcessOptions{Timeout: 2 * time.Second})
+	result, err := handle.Wait(t.Context(), &WaitProcessOptions{Timeout: 10 * time.Minute})
 	// Then `timed_out` may be its own deadline: the record decides.
 	require.NoError(t, err)
 	require.Equal(t, ProcessReasonExited, result.Reason)

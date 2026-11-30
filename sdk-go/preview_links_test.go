@@ -65,8 +65,8 @@ func TestPortsPreviewLink_whenScopedMintSucceeds(t *testing.T) {
 	sandbox.auth.mintable = true
 	// When
 	link, err := sandbox.Ports().PreviewLink(t.Context(), 8080)
-	// Then the endpoint's URL carries the scoped token, and the preview route,
-	// which would mint a token of its own, is not called.
+	// Then the endpoint's URL is returned with the scoped token, and the preview
+	// route, which would mint a token of its own, is not called.
 	require.NoError(t, err)
 	require.Equal(t, "scoped", link.Token)
 	require.Equal(t, previewEndpointFixture()["url"], link.URL)

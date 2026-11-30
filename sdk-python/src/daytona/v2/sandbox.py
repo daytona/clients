@@ -1303,7 +1303,10 @@ class AsyncSandbox:
                 # hub may hold it from an earlier wait, and the read may lag
                 # as well): the long-poll reads that follow decide, under the
                 # same deadline. They are no proof against a lagging row: a
-                # loose `wait=running` still answers `stopped` at once.
+                # loose `wait=running` still answers `stopped` at once. The
+                # read (a plain one, answered at once) sets their spacing.
+                if not read_failed:
+                    spacing.observe(self.raw_state or self.state, 0.0)
                 confirm_read_end = _clock.monotonic()
             else:
                 _observe_outcome(resolved)
@@ -1354,6 +1357,7 @@ class AsyncSandbox:
                     raise _sandbox_terminal_state_error(
                         self.id, self.state, raw_state=self.raw_state or None, reason=self.error
                     )
+                spacing.observe(self.raw_state or self.state, 0.0)
                 await self._poll_for_state(
                     target_states,
                     effective_terminal,
@@ -1408,6 +1412,8 @@ class AsyncSandbox:
             if pause > 0 and (deadline is None or deadline - _clock.monotonic() > pause):
                 await asyncio.sleep(pause)
         fresh = False
+        # A failed read is retried no sooner than the spacing after it began.
+        not_before: Optional[float] = None
         while True:
             if fresh:
                 if self.state in target_states:
@@ -1418,7 +1424,7 @@ class AsyncSandbox:
                     )
             # After a failed read (this loop's or an earlier probe's), the
             # back-off or the server's retry hint, within the deadline.
-            await retry.pause(deadline)
+            await retry.pause(deadline, not_before=not_before)
             remaining_timeout = None if deadline is None else deadline - _clock.monotonic()
             if remaining_timeout is not None and remaining_timeout <= 0:
                 raise _wait_timed_out() from retry.last_error
@@ -1441,6 +1447,7 @@ class AsyncSandbox:
                 )
             except DaytonaError as error:
                 if retry.note(error):
+                    not_before = poll_started + spacing.interval
                     continue
                 if retry.last_error is not None and _is_wait_timeout(error):
                     raise _wait_timed_out() from retry.last_error
@@ -1760,12 +1767,13 @@ class AsyncSandbox:
         temporarily ``stopped`` while its source releases the disk. A fork of
         a paused or stopped macOS source waits for ``stopped``. Forks of a
         persistent Linux source otherwise rest ``paused`` for a memory fork of a paused source, else
-        ``stopped`` (call ``start()``). The source is read just before the
-        request; a source read while it moves (``queued``, ``creating`` or
-        ``starting`` toward ``started``, ``pausing`` toward ``paused``,
-        ``stopping`` toward ``stopped``) counts as the state it moves to, since
-        the API forks it from there, and a source in any other state waits for
-        the first of ``started``, ``paused`` and ``stopped``. Like ``create()``, ``fork()`` never raises
+        ``stopped`` (call ``start()``). A fork that waits reads its source just
+        before the request; a source read while it moves (``queued``,
+        ``creating`` or ``starting`` toward ``started``, ``pausing`` toward
+        ``paused``, ``stopping`` toward ``stopped``) counts as the state it
+        moves to, since the API forks it from there, and a source read as
+        ``unknown``, ``error``, ``destroying`` or ``destroyed`` waits for the
+        first of ``started``, ``paused`` and ``stopped``. Like ``create()``, ``fork()`` never raises
         because of how the wait ended: the default 60-second budget may return
         a not-yet-started handle. When the budget runs out or the fork fails,
         it returns the handle — check ``fork.state``.

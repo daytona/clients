@@ -197,23 +197,24 @@ async def test_a_process_with_an_execution_timeout_reads_the_record_after_every_
 
 
 @pytest.mark.anyio
-async def test_a_timed_out_round_answered_early_is_checked_against_the_record(clock: list[float]) -> None:
-    # A round that ends `timed_out` long before its hold is no expired hold:
-    # the record decides, even for a process with no execution timeout.
-    class EarlyTransport(HoldingTransport):
-        async def send(self, spec: RequestSpec) -> object:
-            self.specs.append(spec)
-            return self.responses.pop(0)
-
-    transport = EarlyTransport(
-        [_process("running"), {"reason": "timed_out"}, _process("terminal", reason="exited", exitCode=3)],
+async def test_a_timed_out_round_with_an_exit_code_or_signal_is_checked_against_the_record(
+    clock: list[float],
+) -> None:
+    # Only a bare `timed_out` is the expired hold's answer: one that reports how
+    # the process ended is checked against the record, timeout or not.
+    transport = HoldingTransport(
+        [
+            _process("running"),
+            {"reason": "timed_out", "signal": "SIGKILL"},
+            _process("terminal", reason="timed_out", signal="SIGKILL"),
+        ],
         clock,
     )
     handle = await AsyncProcessService("sbx", transport).start("true")  # type: ignore[arg-type]
 
     result = await handle.wait(timeout=600)
 
-    assert (result.reason, result.exit_code) == ("exited", 3)
+    assert (result.reason, result.signal) == ("timed_out", "KILL")
     assert [(spec.method, spec.path) for spec in transport.specs][1:] == [
         ("GET", "/processes/proc/wait"),
         ("GET", "/processes/proc"),

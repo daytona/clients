@@ -21,8 +21,9 @@ type ProcessHandle struct {
 	kind    ProcessKind
 	// noExecutionTimeout records that a record of this process (its create
 	// response, or a record a wait read) showed no execution timeout: then a
-	// timed_out wait round that the sandbox held is an expired long poll, never
-	// the process's own deadline. The timeout is fixed at create.
+	// timed_out wait round is an expired long poll, never the process's own
+	// deadline. The timeout is fixed at create. A record that failed to parse
+	// says nothing about it.
 	noExecutionTimeout atomic.Bool
 }
 

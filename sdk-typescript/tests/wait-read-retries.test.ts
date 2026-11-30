@@ -235,6 +235,20 @@ describe('sandbox waits', () => {
     expect(gaps(record)[0]).toBeGreaterThanOrEqual(690)
   })
 
+  it('retry a failed read no sooner than the spacing the wait has grown to', async () => {
+    // Two unchanged answers grew the spacing to 400 ms: the failed read is
+    // retried no sooner than that, not after the 200 ms first back-off.
+    const { sandbox, record } = sandboxWith([
+      { body: detail('pending') },
+      { body: detail('pending') },
+      { status: 503, body: { code: 'SERVICE_UNAVAILABLE', message: 'busy', source: 'DAYTONA_API' } },
+      { body: detail('stopped') },
+    ])
+    await sandbox.wait({ until: ['stopped', 'paused'], timeoutSeconds: 20 })
+    expect(gaps(record)).toHaveLength(3)
+    expect(gaps(record)[2]).toBeGreaterThanOrEqual(390)
+  })
+
   it('end at the deadline when the retry hint is past it, with the failure as the cause', async () => {
     const { sandbox, record } = sandboxWith([{ status: 429, body: { code: 'RATE_LIMITED', message: 'slow down' }, headers: { 'retry-after': '60' } }])
     const started = Date.now()

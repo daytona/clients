@@ -28,7 +28,7 @@ import {
 import type { SandboxEventsConfig, SandboxState } from './types.js'
 import { MAX_TIMER_DELAY_MS, badRequest, optionalSeconds } from './options.js'
 import { PollSpacing, WAIT_FOR_STATE_MAX_INTERVAL_MS, WAIT_FOR_STATE_MIN_INTERVAL_MS } from './waitConstants.js'
-import { isRetryableReadError } from './readRetry.js'
+import { isRetryableReadError, retryAfterMs } from './readRetry.js'
 import type { ReadRetry } from './readRetry.js'
 
 // ---------------------------------------------------------------------------
@@ -1298,12 +1298,14 @@ export class WaitHub {
         // clear "not found" or "forbidden" into a wait that ends in a
         // timeout. (Python's fallback lets these propagate too.)
         if (isPermanentHttpError(err)) throw err
-        await sleepUnref(FALLBACK_MIN_INTERVAL_MS)
+        // Never sooner than the spacing, nor than the server's retry hint.
+        const delay = Math.max(spacing.intervalMs, err instanceof DaytonaError ? retryAfterMs(err) : 0)
+        await sleepUnref(deadline === undefined ? delay : Math.min(delay, Math.max(0, deadline - Date.now())))
         continue
       }
 
       if (data === null || typeof data !== 'object') {
-        await sleepUnref(FALLBACK_MIN_INTERVAL_MS)
+        await sleepUnref(spacing.intervalMs)
         continue
       }
 

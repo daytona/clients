@@ -152,10 +152,11 @@ class ProcessHandle:
         dropped or stalled round is retried within the budget. A round that
         ends ``timed_out`` is followed by a read of the process record, which
         tells an expired round from the process's own execution timeout,
-        unless a record already showed that the process has none and the
-        sandbox held the round (at least half its hold). A timed-out wait may return
-        a few seconds past the budget: the process record is read once after
-        the last round, so a process that ended with it is reported.
+        unless a record already showed that the process has none and the round
+        answered a bare ``timed_out`` (no exit code, no signal). A timed-out
+        wait may return a few seconds past the budget: the process record is
+        read once after the last round, so a process that ended with it is
+        reported.
         """
         return self._bridge.call(lambda: self._impl.wait(timeout=timeout))
 

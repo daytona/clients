@@ -802,11 +802,11 @@ skipping exist only in the TypeScript tool).
   limit. The process-record read after a `timed_out` round is bounded the same
   way (one round plus slack, never the whole budget or the client's request
   timeout) and also follows the round that spends the budget, so a process
-  that ended with it is reported. It is skipped after any other round that the
-  sandbox held for at least half its hold when a record of the process (its
-  create response, or an earlier record read) showed no execution timeout:
-  then `timed_out` can only be the expired hold. The create request is never
-  retried.
+  that ended with it is reported. It is skipped after any other round that
+  answers a bare `timed_out` (no exit code, no signal) when a record of the
+  process (its create response, or an earlier record read) showed no
+  execution timeout: then `timed_out` can only be the expired hold. The create
+  request is never retried.
 - **Blocking runs refuse `stdin="open"`**; `start()` / `session.start()` send
   `keep_logs` `on_exit_ttl` when none is given; an execution timeout of `0` is
   omitted (no deadline); PTYs get `TERM=xterm-256color` unless `env` sets it.

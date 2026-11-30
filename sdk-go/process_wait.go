@@ -27,10 +27,10 @@ const processWaitRound = 30 * time.Second
 // dropped or stalled round is retried within the budget. A round that ends
 // timed_out is followed by a read of the process record, which tells an expired
 // round from the process's own execution timeout, unless a record already
-// showed that the process has none and the sandbox held the round (at least
-// half its hold). A timed-out wait may return a few seconds past the budget:
-// the process record is read once after the last round, so a process that
-// ended with it is reported.
+// showed that the process has none and the round answered a bare timed_out (no
+// exit code, no signal). A timed-out wait may return a few seconds past the
+// budget: the process record is read once after the last round, so a process
+// that ended with it is reported.
 // Cancellation and transport errors return err. Non-zero exit codes are
 // successful observations, not errors.
 func (h *ProcessHandle) Wait(ctx context.Context, opts *WaitProcessOptions) (*WaitResult, error) {
@@ -80,8 +80,9 @@ func (h *ProcessHandle) Wait(ctx context.Context, opts *WaitProcessOptions) (*Wa
 
 func (h *ProcessHandle) waitOnce(ctx context.Context, deadline time.Time) (*WaitResult, bool, error) {
 	milliseconds, requestTimeout := processWaitBudget(deadline)
+	// The round that spends the budget: its hold is the rest of the budget.
+	lastRound := !deadline.IsZero() && time.Until(deadline) <= processWaitRound
 	var raw json.RawMessage
-	started := time.Now()
 	if err := h.request(ctx, toolboxRequest{
 		Path: "/wait", Query: url.Values{"timeoutMs": {strconv.FormatInt(milliseconds, 10)}},
 		Timeout: requestTimeout, Result: &raw,
@@ -101,14 +102,13 @@ func (h *ProcessHandle) waitOnce(ctx context.Context, deadline time.Time) (*Wait
 	}
 	// timed_out can mean a server execution deadline, not only an expired
 	// hold, and the record says which. A process with no execution timeout has
-	// no deadline of its own, so a round the sandbox held for (at least half)
-	// its hold expired; one answered sooner is a settled result, read below. The
-	// record is read after the round that spends the budget too, so a process
-	// that ended with that round is reported. The read is bounded like a round
-	// (the slack alone once the budget is spent), never by the whole budget or
-	// the client request timeout.
-	hold := time.Duration(milliseconds) * time.Millisecond
-	if h.noExecutionTimeout.Load() && time.Since(started) >= hold/2 && !processWaitExpired(deadline) {
+	// no deadline of its own, so a bare timed_out (no exit code, no signal: the
+	// expired hold's answer) needs no record. The record is read after the round
+	// that spends the budget too, so a process that ended with that round is
+	// reported. The read is bounded like a round (the slack alone once the
+	// budget is spent), never by the whole budget or the client request timeout.
+	expiredHold := result.ExitCode == nil && result.RawSignal == ""
+	if h.noExecutionTimeout.Load() && expiredHold && !lastRound {
 		return result, false, nil
 	}
 	_, requestTimeout = processWaitBudget(deadline)

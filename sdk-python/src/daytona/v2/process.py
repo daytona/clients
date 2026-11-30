@@ -10,6 +10,7 @@ from typing import AsyncIterator, List, Optional, Sequence, Union
 from . import _clock
 from . import _codes as codes
 from ._core import (
+    PROCESS_WAIT_ROUND_SECONDS,
     RequestSpec,
     delete_process_spec,
     enum_str,
@@ -153,15 +154,6 @@ def _started_process_kind(reported: ProcessReportedKind, requested: ProcessKind)
 TIMED_OUT_LOG_PAGE_LIMIT = 8
 
 
-def _held_round_expired(round_started: float, remaining: Optional[float], deadline: Optional[float]) -> bool:
-    """Whether a ``timed_out`` wait round of a process with no execution
-    timeout ended as an expired hold: the sandbox held it for at least half its
-    hold, and the wait's budget is not spent (the round that spends it is
-    followed by a record read, which reports a process that ended with it)."""
-    now = _clock.monotonic()
-    return now - round_started >= process_wait_hold(remaining) / 2 and (deadline is None or now < deadline)
-
-
 async def _all_logs(handle: AsyncProcessHandle, *, max_pages: Optional[int] = None) -> List[LogFrame]:
     frames: List[LogFrame] = []
     cursor: Optional[str] = None
@@ -271,8 +263,8 @@ class AsyncProcessHandle:
         self._transport = _transport
         # Whether a record of this process showed no execution timeout (its
         # create response, or a record a wait read): then a `timed_out` wait
-        # round that the sandbox held is an expired long poll, never the
-        # process's own deadline. The timeout is fixed at create.
+        # round is an expired long poll, never the process's own deadline. The
+        # timeout is fixed at create.
         self._no_execution_timeout = False
 
     def __repr__(self) -> str:
@@ -303,10 +295,11 @@ class AsyncProcessHandle:
         dropped or stalled round is retried within the budget. A round that
         ends ``timed_out`` is followed by a read of the process record, which
         tells an expired round from the process's own execution timeout,
-        unless a record already showed that the process has none and the
-        sandbox held the round (at least half its hold). A timed-out wait may return
-        a few seconds past the budget: the process record is read once after
-        the last round, so a process that ended with it is reported.
+        unless a record already showed that the process has none and the round
+        answered a bare ``timed_out`` (no exit code, no signal). A timed-out
+        wait may return a few seconds past the budget: the process record is
+        read once after the last round, so a process that ended with it is
+        reported.
         """
         timeout = wait_budget(timeout)
         deadline = None if timeout is None or timeout == 0 else _clock.monotonic() + timeout
@@ -321,8 +314,6 @@ class AsyncProcessHandle:
             # One retried unit: the long-poll plus, on `timed_out`, the
             # record read; the failure streak resets only when both succeed.
             try:
-                # Timed only for a process known to have no execution timeout.
-                round_started = _clock.monotonic() if self._no_execution_timeout else None
                 result = parse_wait(
                     expect_exit_result(await self._send(wait_spec(self.id, timeout=remaining_timeout)))
                 )
@@ -331,15 +322,15 @@ class AsyncProcessHandle:
                 # `timed_out` is either an expired long-poll or a command its
                 # own deadline stopped, and the record says which. A process
                 # with no execution timeout has no deadline of its own, so a
-                # round the sandbox held for (at least half) its hold expired;
-                # one answered sooner is a settled result, read below. The
-                # record is read after the round that spends the budget too,
-                # so a process that ended with that round is reported, not
-                # `timed_out`. The read is bounded like a round, never by the
-                # whole budget.
-                if round_started is not None and _held_round_expired(
-                    round_started, remaining_timeout, deadline
-                ):
+                # bare `timed_out` (no exit code, no signal: the expired hold's
+                # answer) needs no record. The record is read after the round
+                # that spends the budget too (the round whose hold is the rest
+                # of the budget), so a process that ended with that round is
+                # reported, not `timed_out`. The read is bounded like a round,
+                # never by the whole budget.
+                last_round = remaining_timeout is not None and remaining_timeout <= PROCESS_WAIT_ROUND_SECONDS
+                expired_hold = result.exit_code is None and result.signal is None
+                if self._no_execution_timeout and expired_hold and not last_round:
                     consecutive_transport_failures = 0
                     continue
                 record = expect_process_dto(

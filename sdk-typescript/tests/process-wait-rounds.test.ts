@@ -139,17 +139,16 @@ describe('process wait rounds', () => {
     expect(calls.filter((call) => call.path === '/processes/proc')).toHaveLength(2)
   })
 
-  it('checks a timed_out round answered early against the record', async () => {
-    // A round that ends `timed_out` long before its hold is no expired hold:
-    // the record decides, even for a process with no execution timeout.
+  it('checks a timed_out round that reports an exit code or signal against the record', async () => {
+    // Only a bare `timed_out` is the expired hold's answer: one that reports how
+    // the process ended is checked against the record, timeout or not.
     const { transport, calls } = holdingTransport([
       processWire('running'),
-      { reason: 'timed_out' },
-      processWire('terminal', { reason: 'exited', exitCode: 3 }),
+      { reason: 'timed_out', signal: 'SIGKILL' },
+      processWire('terminal', { reason: 'timed_out', signal: 'SIGKILL' }),
     ])
-    jest.spyOn(Date, 'now').mockImplementation(() => 0)
     const handle = await new ProcessService(INTERNAL, transport, 'sbx').start('true')
-    await expect(handle.wait({ timeoutSeconds: 600 })).resolves.toMatchObject({ reason: 'exited', exitCode: 3 })
+    await expect(handle.wait({ timeoutSeconds: 600 })).resolves.toMatchObject({ reason: 'timed_out', signal: 'KILL' })
     expect(calls.slice(1).map((call) => `${call.method} ${call.path.split('?')[0]}`)).toEqual(['GET /processes/proc/wait', 'GET /processes/proc'])
   })
 

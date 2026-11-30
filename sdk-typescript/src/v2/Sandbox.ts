@@ -926,11 +926,12 @@ export class Sandbox {
    * source's fork waits for `started`, past a macOS fork's temporary `stopped`
    * state while the source releases its disk. A paused or stopped macOS
    * source's fork waits for `stopped`; Linux uses the resting states above.
-   * The source is read just before the request; a source read while it moves
-   * (`queued`, `creating` or `starting` toward `started`, `pausing` toward
-   * `paused`, `stopping` toward `stopped`) counts as the state it moves to,
-   * since the API forks it from there, and a source in any other state waits
-   * for the first of `started`, `paused` and `stopped`.
+   * A fork that waits reads its source just before the request; a source read
+   * while it moves (`queued`, `creating` or `starting` toward `started`,
+   * `pausing` toward `paused`, `stopping` toward `stopped`) counts as the
+   * state it moves to, since the API forks it from there, and a source read as
+   * `unknown`, `error`, `destroying` or `destroyed` waits for the first of
+   * `started`, `paused` and `stopped`.
    * Like `create()`, the wait returns the handle when its budget expires or
    * the fork fails: even the default 60 seconds may return a not-yet-started
    * handle. Check the returned handle's `state`.

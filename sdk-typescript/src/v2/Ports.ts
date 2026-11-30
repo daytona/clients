@@ -14,7 +14,7 @@ import { assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
 import type * as toolbox from './gen/toolbox-types.js'
 import type * as api from './gen/api-types.js'
-import { BadRequestError, DaytonaError, createDaytonaError } from './errors/DaytonaError.js'
+import { BadRequestError, ClientClosedError, DaytonaError, createDaytonaError } from './errors/DaytonaError.js'
 import { strictUriEncode } from './http.js'
 import { HttpTransport } from './http.js'
 import type { ListResult, PreviewEndpoint, PreviewLink, SandboxAccessToken, SignedPreviewLink } from './types.js'
@@ -258,7 +258,8 @@ export class PortsService {
     if (this.mintPreviewToken) {
       try {
         minted = await this.mintPreviewToken(port)
-      } catch {
+      } catch (error) {
+        if (error instanceof ClientClosedError) throw error
         // A failed port-scoped mint (a transient 5xx, a just-stopped sandbox)
         // falls back to the preview-url route's token below.
       }

@@ -58,7 +58,11 @@ func (s *Processes) start(
 		return nil, err
 	}
 	info, err := parseCreatedProcess(raw)
-	return s.startedHandle(info, body), err
+	handle := s.startedHandle(info, body)
+	if err == nil {
+		handle.observeExecutionTimeout(info.ExecutionTimeout)
+	}
+	return handle, err
 }
 
 func (s *Processes) startedHandle(info *ProcessInfo, body processCreateRequest) *ProcessHandle {
@@ -72,9 +76,7 @@ func (s *Processes) startedHandle(info *ProcessInfo, body processCreateRequest) 
 			kind = ProcessKindExec
 		}
 	}
-	handle := &ProcessHandle{sandbox: s.sandbox, id: info.ID, kind: kind}
-	handle.observeExecutionTimeout(info.ExecutionTimeout)
-	return handle
+	return &ProcessHandle{sandbox: s.sandbox, id: info.ID, kind: kind}
 }
 
 // Get fetches metadata by process ID or live alias. Missing processes return ErrProcessNotFound.

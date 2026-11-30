@@ -147,6 +147,8 @@ func (w *sandboxWait) poll(ctx context.Context, retry *waitReadRetry) error {
 			if stopped := w.retryReadError(ctx, err, retry); stopped != nil {
 				return retry.finish(stopped)
 			}
+			// A retried read keeps the wait's spacing, whatever the backoff.
+			spacing = w.spacing.current() - time.Since(started)
 			continue
 		}
 		retry.succeeded()

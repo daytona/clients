@@ -200,10 +200,12 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       // read happens at once.
       if (pause > 0 && (remaining() ?? Infinity) > pause) await sleep(pause)
     }
+    // A failed read is retried no sooner than the spacing after it began.
+    let notBefore: number | undefined
     for (;;) {
       // After a failed read (this loop's or an earlier probe's), the back-off
       // or the server's retry hint, within the deadline.
-      await retry.pause(deadline)
+      await retry.pause(deadline, notBefore)
       const budget = remaining()
       if (budget !== undefined && budget <= 0) throw timeoutError(retry.lastError)
       const pollStarted = Date.now()
@@ -211,7 +213,10 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       try {
         outcome = await read(Math.min(WAIT_FOR_STATE_SLICE_MS, Math.ceil(budget ?? WAIT_FOR_STATE_SLICE_MS)), waitTarget)
       } catch (error) {
-        if (retry.note(error)) continue
+        if (retry.note(error)) {
+          notBefore = pollStarted + spacing.intervalMs
+          continue
+        }
         if (retry.lastError !== undefined && error instanceof RequestTimeoutError && error.source === 'SDK') throw timeoutError(retry.lastError)
         throw error
       }
@@ -337,7 +342,9 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       // hold it from an earlier wait, and the read may lag as well): the
       // long-poll reads that follow decide, under the same deadline. They are
       // no proof against a lagging row: a loose `wait=running` still answers
-      // `stopped` at once. The first long poll keeps the minimum spacing.
+      // `stopped` at once. The read (a plain one, answered at once) sets their
+      // spacing, which the first long poll keeps.
+      spacing.observe(outcome.rawState || outcome.state, 0)
       await pollForState(Date.now())
       return
     }
@@ -381,6 +388,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       // `stopped` at once, so they are no proof against a lagging row).
       if (states.some((target) => target === outcome.state)) return
       if (confirmedTerminal.includes(outcome.state)) throw terminalError(outcome)
+      spacing.observe(outcome.rawState || outcome.state, 0)
       await pollForState(Date.now())
       return
     }

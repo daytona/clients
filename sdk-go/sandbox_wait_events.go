@@ -230,6 +230,8 @@ func (w *sandboxWait) decideConfirmingRead(fresh stateObservation) (bool, error)
 	if slices.Contains(w.terminal, fresh.State) && irreversibleState(fresh.State) {
 		return true, w.terminalError(fresh)
 	}
+	// The read (a plain one, answered at once) sets the polls' spacing.
+	w.spacing.observe(observedState(fresh), 0)
 	w.lastRead = time.Now()
 	return false, nil
 }

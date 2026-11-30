@@ -715,6 +715,33 @@ async def test_preview_link_falls_back_to_the_route_token_when_the_mint_fails_tr
 
 
 @pytest.mark.anyio
+async def test_preview_link_raises_a_closed_client_instead_of_falling_back():
+    from daytona.v2.errors import ClientClosedError
+
+    client = _client()
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=TOOLBOX_URL)
+    sandbox._update(sandbox_class="linux")
+    api = _RecordingApi(
+        [
+            {
+                "id": "e1",
+                "port": 3000,
+                "public": False,
+                "url": "https://3000-sbx.preview.example",
+                "created_at": "2026-01-01T00:00:00Z",
+            },
+            ClientClosedError("client closed", status_code=None, code="CLIENT_CLOSED", source="SDK"),
+            {"url": "https://3000-sbx.preview.example", "token": "preview-token"},
+        ]
+    )
+    sandbox._api = api  # type: ignore[assignment]
+
+    with pytest.raises(ClientClosedError):
+        await sandbox.ports.preview_link(3000)
+    assert [spec.method for spec in api.specs] == ["GET", "POST"]
+
+
+@pytest.mark.anyio
 async def test_preview_link_keeps_the_route_token_for_a_caller_supplied_config():
     client = _client()
     sandbox = lazy_sandbox(client, "sbx", toolbox_url=TOOLBOX_URL, access_token="caller_tok")
