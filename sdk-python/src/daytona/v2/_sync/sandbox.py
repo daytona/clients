@@ -47,7 +47,7 @@ class Sandbox:
         self._bridge = _bridge
 
     def __repr__(self) -> str:
-        return f"Sandbox({self._impl!r})"
+        return "Sandbox" + repr(self._impl).removeprefix("AsyncSandbox")
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Sandbox) and other._impl == self._impl

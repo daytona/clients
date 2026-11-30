@@ -35,7 +35,7 @@ class InterpreterContext:
         self._bridge = _bridge
 
     def __repr__(self) -> str:
-        return f"InterpreterContext({self._impl!r})"
+        return "InterpreterContext" + repr(self._impl).removeprefix("AsyncInterpreterContext")
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, InterpreterContext) and other._impl == self._impl

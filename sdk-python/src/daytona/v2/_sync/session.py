@@ -44,7 +44,7 @@ class Session:
         self._bridge = _bridge
 
     def __repr__(self) -> str:
-        return f"Session({self._impl!r})"
+        return "Session" + repr(self._impl).removeprefix("AsyncSession")
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Session) and other._impl == self._impl
