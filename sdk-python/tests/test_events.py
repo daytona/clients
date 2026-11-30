@@ -1062,7 +1062,7 @@ class TestHubReconnect:
         ws = fc.prepare()
         loop = asyncio.get_running_loop()
         mint_times: List[float] = []
-        reads = 0
+        read_params: List[Dict[str, str]] = []
 
         def mint_response(request: httpx.Request) -> httpx.Response:
             mint_times.append(loop.time())
@@ -1077,8 +1077,7 @@ class TestHubReconnect:
             )
 
         def sandbox_detail(request: httpx.Request) -> httpx.Response:
-            nonlocal reads
-            reads += 1
+            read_params.append(dict(request.url.params))
             return httpx.Response(
                 200, json=_sandbox_detail_payload("abc-region-a", "running", region="region-a")
             )
@@ -1098,16 +1097,21 @@ class TestHubReconnect:
                 hub.wait("abc-region-a", _started_predicate(), timeout=30), timeout=5
             )
             assert second.state == "started"
-            assert (len(mint_times), reads) == (1, 2)
-            # The next mint waits for the hint.
-            await asyncio.sleep(pause_s - (loop.time() - mint_times[0]) + 0.05)
+            assert len(mint_times) == 1
+            # Both are long polls, not plain reads.
+            assert [p["wait"] for p in read_params] == ["running", "running"]
+            assert all(0 < int(p["timeout_ms"]) <= 30_000 for p in read_params)
+            # The next mint waits for the hint, and no longer.
+            (sock,) = hub._sockets.values()
+            assert sock.fallback_until is not None
+            await asyncio.wait_for(_wait_for(lambda: sock.fallback_until is None), timeout=5)
             third = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=30))
             await asyncio.wait_for(_wait_for(lambda: len(mint_times) == 2), timeout=5)
             await drain()
             ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
             assert (await asyncio.wait_for(third, timeout=5)).state == "started"
-        assert mint_times[1] - mint_times[0] >= pause_s
-        assert reads == 2
+        assert pause_s <= mint_times[1] - mint_times[0] < pause_s + 0.5
+        assert len(read_params) == 2
         await hub._close_hub()
 
     async def test_a_session_frame_resets_the_reconnect_backoff_to_the_first_attempt(
@@ -3227,9 +3231,13 @@ class TestIdleClose:
             ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
             with pytest.raises(RequestTimeoutError):
                 await task
-            await asyncio.sleep(0.25)
+            left_at = asyncio.get_running_loop().time()
+            # The ping timer (0.15 s) fires about 0.05 s after the waiter left;
+            # the socket outlives it and closes once idle_close has passed.
+            await asyncio.sleep(0.3)
             assert not ws.closed
             await asyncio.wait_for(_wait_for(lambda: ws.closed), timeout=1)
+            assert asyncio.get_running_loop().time() - left_at < 0.4 + 0.25
         await hub._close_hub()
 
     async def test_idle_close_closes_after_the_last_waiter(self) -> None:

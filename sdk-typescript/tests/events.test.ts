@@ -2021,6 +2021,43 @@ describe('WaitHub: a rate-limited ticket mint', () => {
       ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'running', version: 1 })
       await expect(prom).resolves.toMatchObject({ state: 'started' })
       expect(get.mock.calls.length).toBe(2)
+      // Both polls are long polls, not plain reads.
+      for (const [, config] of get.mock.calls as Array<[string, { params?: Record<string, unknown> }]>) {
+        expect(config.params?.['wait']).toBe('running')
+        expect(config.params?.['timeout_ms']).toBe(30_000)
+      }
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})
+
+describe('WaitHub: a rate-limited fallback poll', () => {
+  test.each([
+    ['the retry hint', undefined, 5_000],
+    ['the retry hint, cut at the deadline', 3_000, 3_000],
+  ])('waits for %s before the next read', async (_name, timeout, expectedMs) => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
+    try {
+      const fc = makeFakeConnector()
+      const api = mockAxios({ ticketStatus: 404 })
+      const get = jest.spyOn(api, 'get')
+        .mockRejectedValueOnce(new RateLimitError('request rate limit exceeded', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 5_000 }))
+        .mockResolvedValueOnce({ data: { id: SANDBOX_ID, status: 'running' }, headers: {} })
+      const hub = makeHub(fc, { api, idleCloseMs: 0 })
+      const settled = hub.wait(SANDBOX_ID, startedPredicate(), { timeout }).then(
+        (outcome) => outcome.state,
+        (error: Error) => error.name,
+      )
+      await drain()
+      expect(get).toHaveBeenCalledTimes(1)
+      jest.advanceTimersByTime(expectedMs - 1)
+      await drain()
+      expect(get).toHaveBeenCalledTimes(1)
+      jest.advanceTimersByTime(2)
+      await drain()
+      expect(await settled).toBe(timeout === undefined ? 'started' : 'RequestTimeoutError')
+      expect(get).toHaveBeenCalledTimes(timeout === undefined ? 2 : 1)
     } finally {
       jest.useRealTimers()
     }

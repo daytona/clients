@@ -170,15 +170,6 @@ type forkWait struct {
 func (s *Sandbox) observeFork(ctx context.Context, wait forkWait) (*Sandbox, error) {
 	started := time.Now()
 	target, budget := wait.target, wait.budget
-	from := s.Info().ForkedFrom
-	// Refreshes need not repeat forked_from; keep the already known provenance.
-	defer func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.info.ForkedFrom == "" {
-			s.info.ForkedFrom = from
-		}
-	}()
 	readCtx := ctx
 	if budget != WaitForever {
 		var cancel context.CancelFunc

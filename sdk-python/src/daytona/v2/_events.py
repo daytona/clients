@@ -1168,8 +1168,9 @@ class WaitHub:
         sock.reconnect_attempt += 1
         if retry_after > 0:
             # The server's retry hint (a rate-limited ticket mint) lengthens
-            # the pause, up to the backoff cap. Waits poll meanwhile: none is
-            # held on a socket that will not connect before the hint ends.
+            # the pause, up to the backoff cap. No wait is held on a socket
+            # that will not connect before the hint ends: pending waits and
+            # those that start during the pause read the API until they end.
             pause = max(pause, min(retry_after, _BACKOFF_CAP_S))
             sock.fallback_until = _clock.monotonic() + pause
             self._notify_fallback_active(sock)
