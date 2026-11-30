@@ -21,7 +21,9 @@ from daytona.v2._gen.api.models.create_image_request import CreateImageRequest
 from daytona.v2._gen.api.models.create_macos_sandbox_request import CreateMacosSandboxRequest
 from daytona.v2._gen.api.models.create_sandbox_request import CreateSandboxRequest
 from daytona.v2._gen.api.models.image import Image
+from daytona.v2._gen.api.models.image_source_value import ImageSourceValue
 from daytona.v2._gen.api.models.image_source_value_one_of3 import ImageSourceValueOneOf3
+from daytona.v2._gen.api.models.public_image_source import PublicImageSource
 from daytona.v2._gen.api.models.public_image_source_one_of import PublicImageSourceOneOf
 from daytona.v2._gen.api.models.sandbox_secret_attachment import SandboxSecretAttachment
 from daytona.v2._gen.api.models.sandbox_secret_attachment_binding import SandboxSecretAttachmentBinding
@@ -197,3 +199,27 @@ def test_a_member_model_of_another_wrapper_is_refused() -> None:
 def test_a_dict_of_wrapper_field_names_is_resolved_as_a_wire_value() -> None:
     with pytest.raises(ValidationError):
         CreateImageRequest(source={"one_of_schemas": ["str"]})
+
+
+@pytest.mark.parametrize(
+    ("wrapper", "value"),
+    [
+        (ImageSourceValue, {"type": "registry", "ref": "alpine:3", "digest": "sha256:0"}),
+        (PublicImageSource, {"type": "named", "name": "base", "note": "x"}),
+        (SandboxSecretAttachment, {"name": "a", "env": "B"}),
+    ],
+    ids=lambda item: item.__name__ if isinstance(item, type) else "",
+)
+def test_an_object_given_to_the_wrapper_is_resolved_as_a_wire_value(
+    wrapper: type[Any], value: object
+) -> None:
+    expected = wrapper.from_dict(value).to_dict()
+    assert wrapper(value).to_dict() == expected
+    assert wrapper(actual_instance=value).to_dict() == expected
+
+
+def test_an_object_given_to_the_wrapper_that_matches_no_member_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        SandboxSecretAttachment({"env": "B"})
+    with pytest.raises(ValidationError):
+        ImageSourceValue(actual_instance={"type": "unknown"})

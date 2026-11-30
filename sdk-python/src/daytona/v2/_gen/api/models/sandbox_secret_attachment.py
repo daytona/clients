@@ -57,7 +57,10 @@ class SandboxSecretAttachment(BaseModel):
         if isinstance(data, cls):
             return data
         if isinstance(data, dict) and (not data or "actual_instance" in data) and set(data) <= set(cls.model_fields):
-            return data
+            value = data.get("actual_instance")
+            if not isinstance(value, dict):
+                return data
+            data = value
         if isinstance(data, BaseModel):
             return {"actual_instance": data}
         try:
