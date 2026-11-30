@@ -5,8 +5,9 @@
 
 /**
  * Runs under the fake SDK only (examples.test.ts): looks up an absent volume,
- * then writes to a volume, deletes it, creates it again under the same name
- * and reads it back. Prints one line per step.
+ * then writes to a volume, reads the write from a sandbox that was already
+ * running (before and after a pull), deletes the volume, creates it again
+ * under the same name and reads it back. Prints one line per step.
  */
 
 import { ConflictError, ImageBuilder, NotFoundError, type Sandbox } from '@daytona/sdk/v2'
@@ -41,7 +42,17 @@ async function main(): Promise<void> {
     return before.output
   }
   const first = await daytona.volumes.create({ name: 'reused' })
+  // A sandbox that was running before the write sees it only after a pull.
+  const earlier = await daytona.createFromBuild(ImageBuilder.fromRegistry(IMAGE), { volumes: [{ volumeId: first.id, mountPath: '/data' }] })
   console.log(`first: ${await writeThenRead(first.id)}`)
+  const readEarlier = async (): Promise<string> => (await earlier.process.run(read)).output
+  console.log(`earlier before pull: ${await readEarlier()}`)
+  console.log(`pull: ${(await earlier.volumes.pull(first.id, { requestId: 'r1' })).status}`)
+  console.log(`earlier after pull: ${await readEarlier()}`)
+  console.log(`pull again: ${(await earlier.volumes.pull(first.id, { requestId: 'r2' })).status}`)
+  const unattached = await earlier.volumes.pull('vol-other', { requestId: 'r3' }).then(() => 'pulled', (error: unknown) => error instanceof ConflictError ? 'ConflictError' : String(error))
+  console.log(`pull unattached: ${unattached}`)
+  await earlier.delete()
   // A mounted volume cannot be deleted: delete its sandbox first, as the API requires.
   const inUse = await daytona.volumes.delete(first.id, { idOnly: true }).then(() => 'deleted', (error: unknown) => error instanceof ConflictError ? 'ConflictError' : String(error))
   console.log(`delete mounted: ${inUse}`)

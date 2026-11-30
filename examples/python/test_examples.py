@@ -20,6 +20,7 @@ import inspect
 import itertools
 import re
 import sys
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
@@ -61,6 +62,8 @@ from daytona.v2 import (
     RequestTimeoutError,
     VolumeMount,
     ReplaceResult,
+    PullVolumeResult,
+    PullVolumeStatus,
 )
 from daytona.v2._sync.computer_use import ComputerUseService
 from daytona.v2._sync.computer_use_services import (
@@ -75,6 +78,7 @@ from daytona.v2._sync.git import GitService
 from daytona.v2._sync.interpreter import InterpreterService
 from daytona.v2._sync.process import ProcessService
 from daytona.v2._sync.sandbox import Sandbox
+from daytona.v2._sync.sandbox_volumes import SandboxVolumesService
 from daytona.v2._sync.services import ImagesService, SecretsService, VolumesService
 
 # (pattern, exit_code, output): the first pattern that matches a command wins.
@@ -90,6 +94,35 @@ class Mount(NamedTuple):
     mount_path: str
     subpath: Optional[str]
     read_only: bool
+
+
+class VolumeView(dict[str, bytes]):
+    """A sandbox's copy of a volume, taken when the sandbox is created. Its
+    own writes are saved to the volume at once; other sandboxes' writes reach
+    it only through ``pull()``."""
+
+    def __init__(self, saved: dict[str, bytes]) -> None:
+        super().__init__(saved)
+        self.saved = saved
+
+    def __setitem__(self, key: str, value: bytes) -> None:
+        super().__setitem__(key, value)
+        self.saved[key] = value
+
+    def pull(self) -> bool:
+        """Take the volume's saved files; return whether that changed the copy."""
+        changed = dict(self) != self.saved
+        self.clear()
+        self.update(self.saved)
+        return changed
+
+
+class SandboxDisk(dict[str, bytes]):
+    """A sandbox's own disk, plus its copy of each volume it mounts."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.views: dict[str, VolumeView] = {}
 
 
 def _absolute(path: str) -> str:
@@ -131,6 +164,11 @@ class FakeWorld:
         self.mounts: list[tuple[Mount, ...]] = []
         self.volume_files: dict[str, dict[str, bytes]] = {}
         self.volumes: dict[str, SimpleNamespace] = {}
+        # sandbox.volumes.pull() calls (sandbox id, volume id, request id); the
+        # first ``pull_lag`` of them answer "unchanged" without pulling, as
+        # while a write is still being saved.
+        self.volume_pulls: list[tuple[str, str, str]] = []
+        self.pull_lag = 0
         self.fail_builds_containing: Optional[str] = None
         self.empty_build_logs = False
         self.build_logs_fail_after_output = False
@@ -316,16 +354,16 @@ class FakeWorld:
         return tuple(mounts)
 
     def file_store(
-        self, path: str, mounts: tuple[Mount, ...], disk: dict[str, bytes]
+        self, path: str, mounts: tuple[Mount, ...], disk: SandboxDisk
     ) -> tuple[dict[str, bytes], str, bool]:
-        """Where a path lives: under a mount, in that volume below its subpath
-        (and read-only when the mount is); else on the sandbox's own disk."""
+        """Where a path lives: under a mount, in the sandbox's copy of that
+        volume below its subpath (and read-only when the mount is); else on the
+        sandbox's own disk."""
         mount = next((m for m in mounts if path == m.mount_path or path.startswith(m.mount_path + "/")), None)
         if mount is None:
             return disk, path, False
         below = "" if mount.subpath is None else "/" + mount.subpath.strip("/")
-        store = self.volume_files.setdefault(mount.volume_id, {})
-        return store, below + path[len(mount.mount_path) :], mount.read_only
+        return disk.views[mount.volume_id], below + path[len(mount.mount_path) :], mount.read_only
 
     def _sandbox_env(self, kwargs: Mapping[str, object]) -> dict[str, str]:
         env = kwargs.get("env") or {}
@@ -384,8 +422,11 @@ class FakeWorld:
         sandbox: MagicMock = create_autospec(Sandbox, instance=True)
         self.mounts.append(mounts)
         # One store for the commands and the fs alike: a mounted path lives in
-        # its volume, any other on this sandbox's own disk.
-        disk: dict[str, bytes] = {}
+        # this sandbox's copy of its volume, any other on its own disk.
+        disk = SandboxDisk()
+        for mount in mounts:
+            if mount.volume_id not in disk.views:
+                disk.views[mount.volume_id] = VolumeView(self.volume_files.setdefault(mount.volume_id, {}))
         sandbox.id = f"sbx-{len(self.sandboxes)}"
         sandbox.name = name
         sandbox.state = self.sandbox_state
@@ -455,6 +496,19 @@ class FakeWorld:
         )
         git.list_branches.return_value = ListResult(items=["master"])
         sandbox.git = git
+
+        def pull(volume_id: str, *, request_id: str, **_: object) -> PullVolumeResult:
+            # As the sandbox: only a mounted volume can be pulled.
+            if volume_id not in disk.views:
+                raise ConflictError(f"volume {volume_id} is not attached", status_code=409, code="CONFLICT", source="DAEMON")
+            self.volume_pulls.append((sandbox.id, volume_id, request_id))
+            lagging = len(self.volume_pulls) <= self.pull_lag
+            status: PullVolumeStatus = "unchanged" if lagging or not disk.views[volume_id].pull() else "pulled"
+            return PullVolumeResult(request_id=request_id, status=status, raw_status=status, manifest_id="manifest")
+
+        volumes = create_autospec(SandboxVolumesService, instance=True)
+        volumes.pull.side_effect = pull
+        sandbox.volumes = volumes
 
         sandbox.computer_use = self._computer_use()
         sandbox.build_logs.return_value = "STEP 2: the marker\n"
@@ -526,7 +580,7 @@ class FakeWorld:
         env: Mapping[str, str],
         dockerfile: str,
         mounts: tuple[Mount, ...] = (),
-        disk: Optional[dict[str, bytes]] = None,
+        disk: Optional[SandboxDisk] = None,
     ) -> ProcessResult:
         for pattern, exit_code, output in self.overrides:
             if re.search(pattern, command):
@@ -1033,10 +1087,12 @@ def _patch_volumes_share(
         volumes_share, "Daytona", lambda config: SimpleNamespace(v2=world.client)
     )
     monkeypatch.setattr(
-        volumes_share, "time", SimpleNamespace(sleep=lambda seconds: None)
+        volumes_share, "time", SimpleNamespace(sleep=lambda seconds: None, monotonic=time.monotonic)
     )
     # DAYTONA_KEEP in the caller's shell would skip the cleanup under test.
     monkeypatch.setattr(volumes_share, "KEEP", False)
+    # A pull that never brings the data ends the wait quickly (sleep is a no-op).
+    monkeypatch.setattr(volumes_share, "SYNC_TIMEOUT_SECONDS", 2.0)
     return volumes_share
 
 
@@ -1051,7 +1107,7 @@ def _volume_world(read_fails: bool = False) -> FakeWorld:
         env: Mapping[str, str],
         dockerfile: str,
         mounts: tuple[Mount, ...] = (),
-        disk: Optional[dict[str, bytes]] = None,
+        disk: Optional[SandboxDisk] = None,
     ) -> ProcessResult:
         path = "/data/message.txt"
         if path not in command:
@@ -1077,11 +1133,37 @@ def _volume_world(read_fails: bool = False) -> FakeWorld:
 
 def test_volumes_share_round_trip_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     # The fake keeps /data on a sandbox's own disk unless a volume is mounted
-    # there, so the round trip passes only through the mounted volume.
+    # there, so the round trip passes only through the mounted volume; and a
+    # running sandbox sees another's write only once it pulls the volume.
     world = _volume_world()
     assert _patch_volumes_share(monkeypatch, world).main() == 0
     assert len(world.deleted_volumes) == 1
     assert world.mounts == [(Mount(world.created_volumes[0], "/data", None, False),)] * len(world.sandboxes)
+    # B pulls once, for A's write; C, created after both writes were saved, needs none.
+    assert [(box, volume) for box, volume, _ in world.volume_pulls] == [("sbx-1", world.created_volumes[0])]
+
+
+def test_volumes_share_pulls_again_until_the_write_arrives(monkeypatch: pytest.MonkeyPatch) -> None:
+    # While a write is still being saved, a pull answers "unchanged": the
+    # reader pulls again, each time with a new request_id.
+    world = _volume_world()
+    world.pull_lag = 2
+    assert _patch_volumes_share(monkeypatch, world).main() == 0
+    request_ids = [request_id for _, _, request_id in world.volume_pulls]
+    assert len(request_ids) == 3 and len(set(request_ids)) == 3
+
+
+def test_volumes_share_fails_when_the_write_never_arrives(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = _volume_world()
+    world.pull_lag = 10**6
+    volumes_share = _patch_volumes_share(monkeypatch, world)
+    monkeypatch.setattr(volumes_share, "SYNC_TIMEOUT_SECONDS", 0.0)
+    assert volumes_share.main() == 1
+    assert "FAIL: B did not see A's data: ''" in capsys.readouterr().out
+    assert world.deleted_sandboxes == [s.id for s in world.sandboxes]
+    assert len(world.deleted_volumes) == 1
 
 
 def test_the_fake_volumes_follow_the_sdk() -> None:
@@ -1105,7 +1187,19 @@ def test_the_fake_volumes_follow_the_sdk() -> None:
         output: str = before.output
         return output
 
+    # A sandbox that was running before the write sees it only after a pull.
+    earlier = world._create_from_build(
+        ImageBuilder.from_registry("python:3.12"), name="a", volumes=[VolumeMount(volume_id="vol-absent", mount_path="/data")]
+    )
     assert write_then_read("vol-absent") == "<missing>"
+    read = "if [ -e /data/message.txt ]; then cat /data/message.txt; fi"
+    assert earlier.process.run(read).output == ""
+    assert earlier.volumes.pull("vol-absent", request_id="r1").status == "pulled"
+    assert earlier.process.run(read).output == "written"
+    assert earlier.volumes.pull("vol-absent", request_id="r2").status == "unchanged"
+    with pytest.raises(ConflictError):
+        earlier.volumes.pull("vol-other", request_id="r3")
+    earlier.delete()
     # A mounted volume cannot be deleted; deleting its sandbox first frees it.
     with pytest.raises(ConflictError):
         world.client.volumes.delete("vol-absent", id_only=True)

@@ -45,6 +45,8 @@ export interface Scenario {
   leakSecrets?: boolean
   /** Keep /data/message.txt writes and serve them back (volumes_share). */
   volumeData?: boolean
+  /** The first this-many sandbox.volumes.pull() calls answer 'unchanged' without pulling, as while a write is still being saved. */
+  readonly pullLag?: number
   /** Project images that exist before the run: [name, status, statuses its waits return (default ['ready'])]. */
   images?: [string, string, string[]?][]
   /** Every registration fails during its wait, with this error. */
@@ -83,6 +85,7 @@ export interface Record {
   deletedImages: string[]
   imageWaits: { wait?: string; timeoutSeconds?: number }[]
   mounts: { sandboxId: string; mounts: Mount[] }[]
+  volumePulls: { sandboxId: string; volumeId: string; requestId: string }[]
   recordingsStopped: string[]
   recordingDownloads: string[]
 }
@@ -102,6 +105,7 @@ const record: Record = {
   deletedImages: [],
   imageWaits: [],
   mounts: [],
+  volumePulls: [],
   recordingsStopped: [],
   recordingDownloads: [],
 }
@@ -116,11 +120,40 @@ let nextImage = 0
 let imageDeleteConflicts = scenario.imageDeleteConflicts ?? 0
 const newImage = (name: string, status: string, waits: string[] = ['ready'], error?: string) => ({ id: `img-${nextImage++}`, name, status, waits, error })
 const images = (scenario.images ?? []).map(([name, status, waits]) => newImage(name, status, waits))
-// Each volume's files (path inside the volume → bytes); a sandbox reads and
-// writes a path, through its commands and its `fs` alike, in the volume
-// mounted over it, else on its own disk.
+// Each volume's saved files (path inside the volume → bytes); a sandbox reads
+// and writes a path, through its commands and its `fs` alike, in its copy of
+// the volume mounted over it, else on its own disk.
 type FileStore = Map<string, Uint8Array>
 const volumeFiles = new Map<string, FileStore>()
+
+/**
+ * A sandbox's copy of a volume, taken when the sandbox is created. Its own
+ * writes are saved to the volume at once; other sandboxes' writes reach it
+ * only through pull().
+ */
+class VolumeView extends Map<string, Uint8Array> {
+  private readonly saved: FileStore
+  constructor(saved: FileStore) {
+    super()
+    this.saved = saved
+    for (const [key, value] of saved) super.set(key, value)
+  }
+  override set(key: string, value: Uint8Array): this {
+    super.set(key, value)
+    this.saved.set(key, value)
+    return this
+  }
+  /** Take the volume's saved files; return whether that changed the copy. */
+  pull(): boolean {
+    const changed = this.size !== this.saved.size || [...this.saved].some(([key, value]) => super.get(key) !== value)
+    super.clear()
+    for (const [key, value] of this.saved) super.set(key, value)
+    return changed
+  }
+}
+
+/** A sandbox's own disk, plus its copy of each volume it mounts. */
+type SandboxDisk = { readonly own: FileStore; readonly views: Map<string, VolumeView> }
 type Mount = { readonly volumeId: string; readonly mountPath: string; readonly subpath?: string; readonly readOnly?: boolean }
 
 function mountsOf(requested: CreateSandboxOptions['volumes']): Mount[] {
@@ -137,14 +170,14 @@ function mountsOf(requested: CreateSandboxOptions['volumes']): Mount[] {
 }
 
 /**
- * Where a path lives: under a mount, in that volume below its subpath (and
- * read-only when the mount is); else on the sandbox's own disk.
+ * Where a path lives: under a mount, in the sandbox's copy of that volume
+ * below its subpath (and read-only when the mount is); else on the sandbox's
+ * own disk.
  */
-function fileStore(path: string, mounts: readonly Mount[], disk: FileStore): { store: FileStore; key: string; readOnly: boolean } {
+function fileStore(path: string, mounts: readonly Mount[], disk: SandboxDisk): { store: FileStore; key: string; readOnly: boolean } {
   const mount = mounts.find(({ mountPath }) => path === mountPath || path.startsWith(`${mountPath}/`))
-  if (mount === undefined) return { store: disk, key: path, readOnly: false }
-  const store = volumeFiles.get(mount.volumeId) ?? new Map<string, Uint8Array>()
-  volumeFiles.set(mount.volumeId, store)
+  if (mount === undefined) return { store: disk.own, key: path, readOnly: false }
+  const store = disk.views.get(mount.volumeId) as VolumeView
   const below = mount.subpath === undefined ? '' : `/${mount.subpath.replace(/^\/+|\/+$/g, '')}`
   return { store, key: `${below}${path.slice(mount.mountPath.length)}`, readOnly: mount.readOnly === true }
 }
@@ -160,7 +193,7 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text)
 const decode = (bytes: Uint8Array | undefined): string => new TextDecoder().decode(bytes ?? new Uint8Array())
 const readOnlyFailure = (path: string) => `sh: can't create ${path}: Read-only file system`
 
-function run(command: string, env: { [name: string]: string }, dockerfile: string, mounts: readonly Mount[], disk: FileStore, name: string) {
+function run(command: string, env: { [name: string]: string }, dockerfile: string, mounts: readonly Mount[], disk: SandboxDisk, name: string) {
   for (const [pattern, exitCode, output] of scenario.overrides ?? []) {
     if (new RegExp(pattern).test(command)) return result(exitCode, output)
   }
@@ -200,7 +233,14 @@ function sandbox(name: string, env: { [name: string]: string }, dockerfile: stri
   const id = `sbx-${record.sandboxes.length}`
   record.sandboxes.push(id)
   record.mounts.push({ sandboxId: id, mounts: [...mounts] })
-  const disk: FileStore = new Map()
+  const disk: SandboxDisk = { own: new Map(), views: new Map() }
+  for (const { volumeId } of mounts) {
+    if (!disk.views.has(volumeId)) {
+      const saved = volumeFiles.get(volumeId) ?? new Map<string, Uint8Array>()
+      volumeFiles.set(volumeId, saved)
+      disk.views.set(volumeId, new VolumeView(saved))
+    }
+  }
   // The `fs` calls go through the same mount-aware store as the commands.
   const at = (path: string) => fileStore(absolute(path), mounts, disk)
   const write = (path: string, data: Uint8Array): void => {
@@ -261,6 +301,17 @@ function sandbox(name: string, env: { [name: string]: string }, dockerfile: stri
       checkoutBranch: async () => undefined,
       listBranches: async () => ({ items: ['master'] }),
       deleteBranch: async () => undefined,
+    },
+    volumes: {
+      pull: async (volumeId: string, { requestId }: { requestId: string; timeoutSeconds?: number }) => {
+        const view = disk.views.get(volumeId)
+        // As the sandbox: only a mounted volume can be pulled.
+        if (view === undefined) throw new ConflictError(`volume ${volumeId} is not attached`, { statusCode: 409, code: 'CONFLICT', source: 'DAEMON' })
+        record.volumePulls.push({ sandboxId: id, volumeId, requestId })
+        const lagging = record.volumePulls.length <= (scenario.pullLag ?? 0)
+        const status = lagging || !view.pull() ? 'unchanged' : 'pulled'
+        return { requestId, status, rawStatus: status, manifestId: 'manifest' } as const
+      },
     },
     computerUse: computerUse(),
     buildLogs: async () => 'STEP 2: the marker\n',

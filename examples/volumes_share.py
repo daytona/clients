@@ -2,11 +2,22 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Share a volume across sandboxes and verify data survives sandbox deletion.
+"""Share a volume across sandboxes, and keep its data after they are deleted.
 
-Sandbox A writes, B reads and appends, then C reads both writers' data.
-Writes synchronize asynchronously; EXAMPLE_SYNC_WAIT_SECONDS sets the wait in seconds
-before deleting a writer (default 20). Run from the repository root:
+Each sandbox works on its own copy of a volume. Its writes are saved to the
+volume in the background, while it runs and after it is deleted, and nothing
+reports when that is done. A sandbox sees the volume as it was when the
+sandbox was created; it picks up later changes only when it calls
+``sandbox.volumes.pull()``. So a reader checks for the data it needs and pulls
+until it is there:
+
+1. Sandboxes A and B mount the volume. A writes a file; B pulls until it sees it.
+2. B appends a line, then A and B are deleted.
+3. Sandbox C mounts the volume and pulls until it sees both writers' data.
+
+EXAMPLE_SYNC_TIMEOUT_SECONDS bounds each wait for data (default 120), and
+EXAMPLE_POLL_SECONDS sets the pause between pulls (default 3). Run from the
+repository root:
 
     DAYTONA_API_KEY=dtn_... python examples/volumes_share.py
 
@@ -16,18 +27,24 @@ python:3.12-slim. Set DAYTONA_KEEP=1 to retain the resources for inspection.
 
 from __future__ import annotations
 
+import itertools
 import os
 import sys
 import time
 import uuid
 
 from daytona import Daytona, DaytonaConfig, DaytonaError
-from daytona.v2 import ImageBuilder, Sandbox, VolumeMount
+from daytona.v2 import ConflictError, ImageBuilder, Sandbox, VolumeMount
 
 IMAGE = os.environ.get("DAYTONA_IMAGE", "python:3.12-slim")
-SYNC_WAIT_SECONDS = int(os.environ.get("EXAMPLE_SYNC_WAIT_SECONDS", "20"))
+SYNC_TIMEOUT_SECONDS = float(os.environ.get("EXAMPLE_SYNC_TIMEOUT_SECONDS", "120"))
+POLL_SECONDS = float(os.environ.get("EXAMPLE_POLL_SECONDS", "3"))
 KEEP = bool(os.environ.get("DAYTONA_KEEP"))
 RUN = uuid.uuid4().hex[:8]
+PULLS = itertools.count(1)
+# A sandbox with a volume can take longer to delete when it wrote a lot.
+DELETE_TIMEOUT_SECONDS = 600
+READ = "if [ -e /data/message.txt ]; then cat /data/message.txt; fi"
 
 
 def sh(sandbox: Sandbox, command: str) -> str:
@@ -37,6 +54,24 @@ def sh(sandbox: Sandbox, command: str) -> str:
     if result.exit_code != 0:
         raise RuntimeError(f"{command!r} failed (exit={result.exit_code}): {output}")
     return output
+
+
+def pull_until(sandbox: Sandbox, volume_id: str, markers: list[str]) -> str:
+    """Read /data/message.txt, pulling the volume until it shows every marker
+    or SYNC_TIMEOUT_SECONDS pass; return what the sandbox last read."""
+    deadline = time.monotonic() + SYNC_TIMEOUT_SECONDS
+    request_id = f"pull-{RUN}-{next(PULLS)}"
+    while True:
+        contents = sh(sandbox, READ)
+        if all(marker in contents for marker in markers) or time.monotonic() >= deadline:
+            return contents
+        result = sandbox.volumes.pull(volume_id, request_id=request_id)
+        print(f"   pull into {sandbox.name or sandbox.id}: {result.raw_status}")
+        # Keep the request_id while a pull is pending; a new one asks for the latest data.
+        if result.status != "pending":
+            request_id = f"pull-{RUN}-{next(PULLS)}"
+        if result.status != "pulled":
+            time.sleep(POLL_SECONDS)
 
 
 def main() -> int:
@@ -56,35 +91,30 @@ def main() -> int:
         return box
 
     try:
-        print("1. sandbox A writes /data/message.txt")
+        print("1. sandbox A writes /data/message.txt; running sandbox B pulls until it sees it")
         a = new_box("vol-a")
-        marker = f"hello-from-A-{RUN}"
-        sh(a, f"echo {marker} > /data/message.txt && sync")
-        print(f"waiting {SYNC_WAIT_SECONDS}s for A's changes to synchronize")
-        time.sleep(SYNC_WAIT_SECONDS)
-        a.delete()
-        boxes.remove(a)
-
-        print("2. sandbox B reads A's file and appends a line")
         b = new_box("vol-b")
-        got = sh(b, "if [ -e /data/message.txt ]; then cat /data/message.txt; else echo '<missing>'; fi")
+        marker = f"hello-from-A-{RUN}"
+        sh(a, f"echo {marker} > /data/message.txt")
+        got = pull_until(b, volume.id, [marker])
         if got == marker:
-            print("PASS: B read A's file after A was deleted")
+            print("PASS: B sees A's file")
         else:
             print(f"FAIL: B did not see A's data: {got!r}")
             ok = False
-        marker_b = f"hello-from-B-{RUN}"
-        sh(b, f"echo {marker_b} >> /data/message.txt && sync")
-        print(f"waiting {SYNC_WAIT_SECONDS}s for B's changes to synchronize")
-        time.sleep(SYNC_WAIT_SECONDS)
-        b.delete()
-        boxes.remove(b)
 
-        print("3. sandbox C reads both writers' data")
+        print("2. B appends a line; A and B are deleted")
+        marker_b = f"hello-from-B-{RUN}"
+        sh(b, f"echo {marker_b} >> /data/message.txt")
+        for box in (a, b):
+            box.delete(timeout=DELETE_TIMEOUT_SECONDS)
+            boxes.remove(box)
+
+        print("3. sandbox C mounts the volume and pulls until it sees both writers' data")
         c = new_box("vol-c")
-        contents = sh(c, "if [ -e /data/message.txt ]; then cat /data/message.txt; fi")
+        contents = pull_until(c, volume.id, [marker, marker_b])
         if marker in contents and marker_b in contents:
-            print("PASS: C sees changes from both A and B")
+            print("PASS: C sees changes from both A and B after they were deleted")
         else:
             print(f"FAIL: C is missing a writer's data: {contents!r}")
             ok = False
@@ -92,16 +122,20 @@ def main() -> int:
         if not KEEP:
             for box in boxes:
                 try:
-                    box.delete()
+                    box.delete(timeout=DELETE_TIMEOUT_SECONDS)
                 except DaytonaError as error:
                     print(f"delete sandbox failed: {error}")
-            # delete() waits until each sandbox is destroyed.
-            try:
-                daytona.volumes.delete(volume.id, id_only=True)
-            except DaytonaError as error:
-                print(f"delete volume failed (retrying once): {error}")
-                time.sleep(5)
-                daytona.volumes.delete(volume.id, id_only=True)
+            # A volume stays attached for a few seconds after its last sandbox
+            # is destroyed, and refuses deletion until then.
+            for retry in range(12):
+                try:
+                    daytona.volumes.delete(volume.id, id_only=True)
+                    break
+                except ConflictError as error:
+                    if retry == 11:
+                        raise
+                    print(f"volume still attached, retrying: {error}")
+                    time.sleep(5)
     print("SUCCESS" if ok else "FAILURE")
     return 0 if ok else 1
 
