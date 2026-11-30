@@ -155,7 +155,10 @@ func newSandboxPreviewURLCommand() *cobra.Command {
 			// token itself when it is a JWT, and added next to the API's fields.
 			var out any = resp
 			rows := [][2]string{{"url", resp.V.Url}, {"token", resp.V.Token}}
-			if expiresAt, ok := previewTokenExpiry(resp.V.Token); ok && !hasTopLevelField(resp.JSON, "expires_at") {
+			if sent, ok := topLevelField(resp.JSON, "expires_at"); ok {
+				// An expiry the API sends itself is printed as sent.
+				rows = append(rows, [2]string{"expires_at", rawText(sent)})
+			} else if expiresAt, ok := previewTokenExpiry(resp.V.Token); ok {
 				withExpiry, err := withField(resp.JSON, "expires_at", expiresAt)
 				if err != nil {
 					return err

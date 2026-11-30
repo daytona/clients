@@ -544,8 +544,9 @@ never prompts:
   empty entries, including in comma-separated lists. Omit it to preserve an
   existing scope (creating a secret requires it); use `--allowed-domain '*'`
   to remove domain restrictions (the value can then reach any verified HTTPS
-  host). An empty scope is not supported by the API; delete the secret to
-  remove it entirely. `--description ''` clears the description.
+  host). A secret cannot be created or given an empty scope; a secret
+  stored with one before scopes were required keeps it (see below) until
+  `--allowed-domain` sets one. Delete the secret to remove it entirely. `--description ''` clears the description.
   An existing secret is updated in place (`PATCH`): the value and only the
   options you pass are sent, and the API keeps every other field, so there
   is no read and two concurrent updates each change only what they send.

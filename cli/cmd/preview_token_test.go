@@ -93,7 +93,7 @@ func TestSandboxPreviewURL_printsTheTokenExpiry(t *testing.T) {
 			require.Equal(t, 0, code, stderr)
 			if tc.want == "" {
 				require.NotContains(t, stdout, "expires_at")
-			} else if tc.apiExpiry == "" {
+			} else {
 				// The table shows the same instant as JSON, milliseconds included.
 				require.Regexp(t, `expires_at\s+`+regexp.QuoteMeta(tc.want)+`\n`, stdout)
 			}

@@ -134,14 +134,24 @@ func marshalLiteral(v any) (json.RawMessage, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
-// hasTopLevelField reports whether the JSON object raw has key.
-func hasTopLevelField(raw json.RawMessage, key string) bool {
+// topLevelField returns the JSON value of key in the object raw.
+func topLevelField(raw json.RawMessage, key string) (json.RawMessage, bool) {
 	var object map[string]json.RawMessage
 	if json.Unmarshal(raw, &object) != nil {
-		return false
+		return nil, false
 	}
-	_, ok := object[key]
-	return ok
+	value, ok := object[key]
+	return value, ok
+}
+
+// rawText is a JSON value as table text: a string's content, any other value
+// as its JSON.
+func rawText(value json.RawMessage) string {
+	var text string
+	if json.Unmarshal(value, &text) == nil {
+		return text
+	}
+	return string(value)
 }
 
 // writeOnlyFields are the request fields that carry a credential: the CLI
