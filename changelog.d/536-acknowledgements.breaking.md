@@ -17,8 +17,8 @@ setting deletes printed nothing with JSON output; `image`, `snapshot` and
 was given. `secret set` now prints the secret's metadata the API returns, like
 `secret get` (it printed `{"name": "API_KEY", "updated": true}`), and
 `registry set` the registry credential's metadata, like `registry get` (it
-printed `{"host": "ghcr.io", "updated": true}`). They read the stored resource
-first, so they need read as well as write access. The `secret` and `registry`
+printed `{"host": "ghcr.io", "updated": true}`). `registry set` reads the
+stored registry first, so it needs read as well as write access. The `secret` and `registry`
 commands drop a top-level `value` (secrets) or `password` (registries) field,
 matched in any case, from what they print, so the credential set with
 `secret set` or `registry set` is not printed even when a response returns it.

@@ -226,7 +226,7 @@ func TestSecretAndVolume_anUppercaseSearchNameIsSent(t *testing.T) {
 		body   any
 	}{
 		{[]string{"secret", "get", "SEARCH"}, "GET", "/secrets/SEARCH", 200, secret},
-		{[]string{"secret", "set", "SEARCH", "--value", "v", "--allowed-domain", "*"}, "PUT", "/secrets/SEARCH", 200, secret},
+		{[]string{"secret", "set", "SEARCH", "--value", "v", "--allowed-domain", "*"}, "PATCH", "/secrets/SEARCH", 200, secret},
 		{[]string{"secret", "delete", "SEARCH", "--yes"}, "DELETE", "/secrets/SEARCH", 204, nil},
 		{[]string{"volume", "get", "SEARCH"}, "GET", "/volumes/SEARCH", 200, volume},
 		{[]string{"volume", "create", "SEARCH"}, "POST", "/volumes", 201, volume},
