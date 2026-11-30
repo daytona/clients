@@ -1052,8 +1052,9 @@ skipping exist only in the TypeScript tool).
   arrived) can end a wait early, an accepted residual risk, except in
   `restart()` (`POST /sandboxes/{id}/restart`; Python `timeout`, TypeScript
   `timeoutSeconds`, default 60 s counted from acceptance, `0` = no deadline,
-  no no-wait form; Go `LifecycleWaitOptions`, `NoWait` returns once
-  accepted; CLI `--timeout` / `--no-wait`). Its steps (left `started`, start
+  no no-wait form; Go `LifecycleWaitOptions`, `Timeout` 0 = the 60 s
+  default, `NoWait` returns once accepted, `WaitForever` removes the SDK
+  deadline; CLI `--timeout` / `--no-wait`). Its steps (left `started`, start
   begun, `started`) run with Python `confirm_held`, TypeScript
   `confirmHeld`, Go `sandboxWait.confirmHeld`: a target event received
   during a step ends it with no read and a terminal one gets the usual
@@ -1068,8 +1069,10 @@ skipping exist only in the TypeScript tool).
   wait has seen the start begin, raise `SandboxTerminalStateError` (CLI exit
   6); a start refused or failed before the wait sees it begin, which leaves
   the sandbox `stopped`, runs the wait out, as does a stop and start between
-  two observations. The 409 / 402 refusals are `NotSupportedForClassError`,
-  `ConflictError`, `OrgSuspendedError` and `ProjectBudgetExceededError`. Once the target
+  two observations. Refusals: 409 is `NotSupportedForClassError` /
+  `ConflictError` (Go `ErrNotSupportedForClass` / `ErrConflict`), 402 is
+  `OrgSuspendedError` / `ProjectBudgetExceededError` (Go `ErrOrgSuspended` /
+  `ErrProjectBudgetExceeded`). Once the target
   was observed, a failed read there does not turn that success into an
   error; a read that succeeds decides: a target
   returns, a state terminal for that wait that no lag can show
