@@ -56,32 +56,39 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 }
 
 // Restart restarts a running persistent sandbox and waits until it is started
-// again (default 60 seconds); NoWait returns after acceptance. The sandbox
-// stops, keeping its disk, then starts again; running processes and memory
-// are not kept. Linux and Windows sandboxes only.
+// again.
+//
+// The sandbox stops, keeping its disk, then starts again; running processes and
+// memory are not kept. Linux and Windows sandboxes only. The wait budget,
+// counted from the restart's acceptance, is 60 seconds when Timeout is zero; NoWait
+// returns once the restart is accepted, and WaitForever waits with no deadline
+// (the context still applies).
 //
 // The wait counts started only after it has seen the sandbox leave it
-// (stopping or later), so the state before the restart never ends it. As for
-// the other lifecycle waits, a target event received during the wait ends a
-// step of it with no read, and a terminal event gets one confirming read; a
-// state the events stream already held when a step
-// began (possibly from before the restart) counts only once a read shows it. A
-// restart that both stops and starts again between two of the wait's
-// observations is not seen and runs the wait out, and a read that shows a
-// start state before the stop (reads are not always in order) can let the
-// started before the restart end it. Once the wait has seen the start begin, a
-// return to stopped or paused is a *SandboxTerminalStateError. When the start
-// that follows the stop is refused, or fails before the wait sees it begin, and
-// the sandbox stays stopped (the reason is in Info().Error), the wait runs out;
-// a start failure that ends in error (or destroying / destroyed) returns
-// *SandboxTerminalStateError instead.
+// (stopping, stopped or a start state), so the started before the restart never
+// ends it. A target state the events stream reports during the wait ends a step
+// of it with no read. A terminal state it reports gets one confirming read,
+// which decides, except destroyed; when that read fails, the reported state is
+// returned. A state the events stream already held when a step began (possibly
+// from before the restart), target or terminal, counts only once a read shows
+// it, except a held destroyed; when that read fails transiently, the long-poll
+// reads decide, any other failed read is returned as itself, and a spent budget
+// is the timeout.
 //
-// Whether the sandbox can restart is the API's decision; a refusal returns its
-// typed error. A sandbox class that cannot restart (macOS) returns
-// ErrNotSupportedForClass, and a sandbox that is not persistent or not running
-// returns ErrConflict with CodeConflict. A suspended organization returns
-// ErrOrgSuspended, and a project at its monthly budget
-// ErrProjectBudgetExceeded.
+// Reaching error, destroying or destroyed returns *SandboxTerminalStateError; so does a
+// return to stopped or paused once the wait has seen the start begin. The wait
+// runs out (ErrRequestTimeout) when the start after the stop is refused, or
+// fails before the wait sees it begin, and the sandbox stays stopped (the
+// reason is in Info().Error), and when the sandbox stops and starts again
+// between two of the wait's observations (reads or events). Reads are not
+// always in order: a read that shows a start state before the stop can let the
+// started before the restart end the wait.
+//
+// Whether the sandbox can restart is the API's decision; a refusal surfaces as
+// its typed error: a sandbox class that cannot restart (macOS) returns
+// ErrNotSupportedForClass, a sandbox that is not persistent or not running
+// ErrConflict with CodeConflict, a suspended organization ErrOrgSuspended, and
+// a project at its monthly budget ErrProjectBudgetExceeded.
 func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error {
 	if err := s.client.ensureOpen(); err != nil {
 		return err

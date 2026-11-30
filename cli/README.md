@@ -135,10 +135,14 @@ daytona sandbox delete <id>
 running processes across pause/resume. Linux stop, start, pause,
 resume and fork require persistence; an ephemeral sandbox can only be deleted.
 `sandbox restart` stops a running persistent Linux or Windows sandbox, keeping
-its disk, and starts it again; it waits until the sandbox is `running` after
-it was seen leaving `running` (`--no-wait` returns once accepted). A macOS
-sandbox, or one that is not persistent or not running, is refused with 409
-(exit code 6).
+its disk (not its running processes or memory), and starts it again. It waits
+up to `--timeout` (default 10m) until the sandbox is `running` after it was
+seen leaving `running`; `--no-wait` returns once the restart is accepted.
+`failed`, `lost`, `deleting` or `deleted`, and a return to `stopped` or
+`paused` once a start state was seen, exit with code 6; a start refused or
+failed before a start state was seen, which leaves the sandbox `stopped`, runs
+out `--timeout`. A macOS sandbox, or one that is not persistent or not
+running, is refused with 409 (exit code 6).
 When neither a per-create policy nor a project lifecycle default overrides it,
 persistent Linux sandboxes pause after 300 seconds
 instead of being deleted. Persistent Linux creation accepts volumes, but

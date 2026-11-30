@@ -1349,24 +1349,39 @@ accept a `persistent` option.
 
 ### Restarting a sandbox
 
-`restart({ timeoutSeconds })` stops a running persistent Linux or Windows
-sandbox, keeping its disk, starts it again and waits until it is `started`;
-running processes and memory are not kept. The wait counts `started` only
-after it has seen the sandbox leave it, and a state the events stream already held when a step of the wait
-began counts only once a read shows it; a target event received during the
-wait ends a step with no read, and a terminal one gets one confirming read, as
-for any wait. A macOS sandbox throws
-`NotSupportedForClassError`, a sandbox that is not persistent or not
-running throws `ConflictError`, a suspended organization `OrgSuspendedError`,
-and a project at its monthly budget `ProjectBudgetExceededError`.
+`sandbox.restart({ timeoutSeconds })` (or
+`daytona.v2.restart(sandboxOrId, { timeoutSeconds })`) stops a running
+persistent Linux or Windows sandbox, keeping its disk (not its running
+processes or memory), starts it again and waits until it is `started`.
+`timeoutSeconds` is the wait budget, counted from the
+restart's acceptance: 60 by default, and `0` (or a value above about 24.8
+days) waits with no deadline; there is no option to return without waiting.
+How the wait ends:
 
-The wait runs out (`RequestTimeoutError`) when a restart stops and starts
-again between two of the wait's observations (reads or events), and when the
-start after the stop is refused, or fails before the wait sees it begin, and
-the sandbox stays `stopped` (the reason is in `error`). A start failure that
-ends in `error` (or `destroying` / `destroyed`) raises
-`SandboxTerminalStateError` instead. Reads are not always in order, so a read that shows a start
-state before the stop can let the `started` before the restart end the wait.
+- It counts `started` only after it has seen the sandbox leave it
+  (`stopping`, `stopped` or a start state), so the `started` before the
+  restart never ends it.
+- A target state the events stream reports during the wait ends a step of it
+  with no read. A terminal state it reports gets one confirming read, which
+  decides, except `destroyed`; when that read fails, the reported state is
+  thrown.
+- A state the events stream already held when a step began (possibly from
+  before the restart), target or terminal, counts only once a read shows it,
+  except a held `destroyed`. When that read fails transiently, the wait's
+  long-poll reads decide; any other failed read is thrown as itself, and a
+  spent budget is the timeout.
+- Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so does a
+  return to `stopped` or `paused` once the wait has seen the start begin.
+- The wait runs out (`RequestTimeoutError`) when the start after the stop is
+  refused, or fails before the wait sees it begin, and the sandbox stays
+  `stopped` (the reason is in `error`), and when the sandbox stops and starts
+  again between two of the wait's observations (reads or events). Reads are
+  not always in order: a read that shows a start state before the stop can
+  let the `started` before the restart end the wait.
+- Refusals: a macOS sandbox throws `NotSupportedForClassError`, a sandbox
+  that is not persistent or not running `ConflictError`, a suspended
+  organization `OrgSuspendedError`, and a project at its monthly budget
+  `ProjectBudgetExceededError`.
 
 ### Waiting for lifecycle states
 

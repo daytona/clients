@@ -856,33 +856,39 @@ export class Sandbox {
 
   /**
    * Restart a running persistent sandbox and wait until it is started again.
+   *
    * The sandbox stops, keeping its disk, then starts again; running processes
-   * and memory are not kept. Linux and Windows sandboxes only. A terminal
-   * state throws `SandboxTerminalStateError`, as does a return to `stopped`
-   * or `paused` once the wait has seen the start begin.
+   * and memory are not kept. Linux and Windows sandboxes only. `timeoutSeconds`
+   * is the wait budget, counted from the restart's acceptance (default 60; `0`,
+   * or a value above about 24.8 days, = no deadline); there is no option to
+   * return without waiting.
    *
    * The wait counts `started` only after it has seen the sandbox leave it
-   * (`stopping` or later), so the state before the restart never ends it.
-   * As for the other lifecycle waits, a target the events hub reports during
-   * the wait ends a step of it with no read, and a terminal state it reports
-   * gets one confirming read; a state the events hub already held
-   * when a step began (possibly from before the restart) counts only once a
-   * read shows it. A
-   * restart that both stops and starts again between two of the wait's
-   * observations is not seen and runs the wait out, and a read that shows a
-   * start state before the stop (reads are not always in order) can let the
-   * `started` before the restart end it. When the start that follows the
+   * (`stopping`, `stopped` or a start state), so the `started` before the
+   * restart never ends it. A target state the events stream reports during the
+   * wait ends a step of it with no read. A terminal state it reports gets one
+   * confirming read, which decides, except `destroyed`; when that read fails,
+   * the reported state is thrown. A state the events stream already held when a
+   * step began (possibly from before the restart), target or terminal, counts
+   * only once a read shows it, except a held `destroyed`; when that read fails
+   * transiently, the long-poll reads decide, any other failed read is thrown as
+   * itself, and a spent budget is the timeout.
+   *
+   * Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so
+   * does a return to `stopped` or `paused` once the wait has seen the start
+   * begin. The wait runs out (`RequestTimeoutError`) when the start after the
    * stop is refused, or fails before the wait sees it begin, and the sandbox
-   * stays `stopped` (the reason is in `error`), the wait runs out; a start
-   * failure that ends in `error` (or `destroying` / `destroyed`) throws
-   * `SandboxTerminalStateError` instead.
+   * stays `stopped` (the reason is in `error`), and when the sandbox stops and
+   * starts again between two of the wait's observations (reads or events).
+   * Reads are not always in order: a read that shows a start state before the
+   * stop can let the `started` before the restart end the wait.
    *
    * Whether the sandbox can restart is the API's decision; a refusal surfaces
-   * as its typed error. A sandbox class that cannot restart (macOS) throws
-   * `NotSupportedForClassError` (`NOT_SUPPORTED_FOR_CLASS`), and a sandbox
-   * that is not persistent or not running throws `ConflictError`
-   * (`CONFLICT`). A suspended organization throws `OrgSuspendedError`, and a
-   * project at its monthly budget `ProjectBudgetExceededError`.
+   * as its typed error: a sandbox class that cannot restart (macOS) throws
+   * `NotSupportedForClassError` (`NOT_SUPPORTED_FOR_CLASS`), a sandbox that is
+   * not persistent or not running `ConflictError` (`CONFLICT`), a suspended
+   * organization `OrgSuspendedError`, and a project at its monthly budget
+   * `ProjectBudgetExceededError`.
    */
   public async restart(options: LifecycleWaitOptions = {}): Promise<void> {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
