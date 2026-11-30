@@ -72,6 +72,9 @@ class PublicImageSource(BaseModel):
 
     @field_validator('actual_instance')
     def actual_instance_must_validate_oneof(cls, v):
+        if v is None:
+            raise ValueError("PublicImageSource cannot be null")
+
         instance = PublicImageSource.model_construct()
         error_messages = []
         match = 0

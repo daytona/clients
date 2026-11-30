@@ -223,3 +223,17 @@ def test_an_object_given_to_the_wrapper_that_matches_no_member_is_refused() -> N
         SandboxSecretAttachment({"env": "B"})
     with pytest.raises(ValidationError):
         ImageSourceValue(actual_instance={"type": "unknown"})
+
+
+@pytest.mark.parametrize(
+    "wrapper", [SandboxSecretAttachment, PublicImageSource, ImageSourceValue], ids=lambda w: w.__name__
+)
+def test_an_explicit_null_is_refused_but_the_omitted_default_is_not(wrapper: type[Any]) -> None:
+    with pytest.raises(ValidationError):
+        wrapper(actual_instance=None)
+    with pytest.raises(ValidationError):
+        wrapper(None)
+    with pytest.raises(ValueError):
+        wrapper.from_json("null")
+    assert wrapper().actual_instance is None
+    assert wrapper().to_dict() is None

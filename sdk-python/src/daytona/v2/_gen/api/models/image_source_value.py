@@ -78,6 +78,9 @@ class ImageSourceValue(BaseModel):
 
     @field_validator('actual_instance')
     def actual_instance_must_validate_oneof(cls, v):
+        if v is None:
+            raise ValueError("ImageSourceValue cannot be null")
+
         instance = ImageSourceValue.model_construct()
         error_messages = []
         match = 0
