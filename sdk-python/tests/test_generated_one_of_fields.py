@@ -10,7 +10,7 @@ from __future__ import annotations
 import importlib
 import json
 import pkgutil
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -20,7 +20,11 @@ from daytona.v2._gen import toolbox as toolbox_models
 from daytona.v2._gen.api.models.create_image_request import CreateImageRequest
 from daytona.v2._gen.api.models.create_macos_sandbox_request import CreateMacosSandboxRequest
 from daytona.v2._gen.api.models.create_sandbox_request import CreateSandboxRequest
+from daytona.v2._gen.api.models.image import Image
+from daytona.v2._gen.api.models.image_source_value_one_of3 import ImageSourceValueOneOf3
+from daytona.v2._gen.api.models.public_image_source_one_of import PublicImageSourceOneOf
 from daytona.v2._gen.api.models.sandbox_secret_attachment import SandboxSecretAttachment
+from daytona.v2._gen.api.models.sandbox_secret_attachment_binding import SandboxSecretAttachmentBinding
 from daytona.v2._gen.api.models.set_sandbox_secrets_request import SetSandboxSecretsRequest
 
 ATTACHMENTS: List[Any] = ["TOKEN", {"name": "tenant-a-openai", "env": "OPENAI_API_KEY"}, {"name": "plain"}]
@@ -72,6 +76,56 @@ def test_object_members_are_resolved_by_shape(source: Dict[str, Any]) -> None:
     assert CreateImageRequest.model_validate({"source": source}).to_dict()["source"] == source
 
 
+_IMAGE: Dict[str, Any] = {
+    "id": "img",
+    "anonymous": False,
+    "class": "linux",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "origin": "registry",
+    "region_id": "region-a",
+    "retention": "permanent",
+    "status": "ready",
+    "format_version": 2,
+    "format_outdated": False,
+    "region_ids": ["region-a"],
+    "platform": False,
+    "default": False,
+    "deprecated": False,
+}
+
+# Every generated oneOf wrapper: a parent model and field that hold it, the
+# parent's other required fields, and one wire value per member.
+WIRE_VALUES: Dict[str, Tuple[type, str, Dict[str, Any], bool, List[Any]]] = {
+    "SandboxSecretAttachment": (
+        SetSandboxSecretsRequest,
+        "secrets",
+        {},
+        True,
+        ["TOKEN", {"name": "tenant-a-openai", "env": "OPENAI_API_KEY"}],
+    ),
+    "PublicImageSource": (
+        CreateImageRequest,
+        "source",
+        {},
+        False,
+        [{"type": "registry", "ref": "alpine:3"}, {"type": "named", "name": "base"}],
+    ),
+    "ImageSourceValue": (
+        Image,
+        "source",
+        _IMAGE,
+        False,
+        [
+            {"type": "registry", "ref": "alpine:3"},
+            {"type": "dockerfile", "context_object": "ctx-1", "dockerfile": "Dockerfile"},
+            {"type": "named", "name": "base"},
+            {"type": "manifest", "name": "base@sha256"},
+        ],
+    ),
+}
+
+
 def _one_of_wrappers() -> List[type]:
     found: List[type] = []
     for package in (api_models, toolbox_models):
@@ -89,8 +143,57 @@ def _one_of_wrappers() -> List[type]:
     return found
 
 
-def test_every_one_of_wrapper_resolves_wire_values() -> None:
-    wrappers = _one_of_wrappers()
-    assert wrappers
-    for wrapper in wrappers:
-        assert "_wrap_wire_value" in wrapper.__pydantic_decorators__.model_validators, wrapper.__name__
+def test_every_one_of_wrapper_has_wire_fixtures() -> None:
+    assert {wrapper.__name__ for wrapper in _one_of_wrappers()} == set(WIRE_VALUES)
+
+
+@pytest.mark.parametrize(
+    ("wrapper", "value"),
+    [(wrapper, value) for wrapper in _one_of_wrappers() for value in WIRE_VALUES[wrapper.__name__][4]],
+    ids=lambda item: (
+        item.__name__
+        if isinstance(item, type)
+        else str(item.get("type", item))
+        if isinstance(item, dict)
+        else item
+    ),
+)
+def test_each_wire_value_round_trips_through_its_wrapper_and_parent(
+    wrapper: type[Any], value: object
+) -> None:
+    parent, field, required, is_list, _ = WIRE_VALUES[wrapper.__name__]
+    assert wrapper.model_validate(value).to_dict() == value
+    assert wrapper.from_dict(value).to_dict() == value
+
+    held = [value] if is_list else value
+    body = {**required, field: held}
+    for model in (parent(**body), parent.model_validate(body), parent.from_dict(body)):
+        assert model.to_dict()[field] == held
+        assert json.loads(model.to_json())[field] == held
+
+
+@pytest.mark.parametrize(
+    ("parent", "field", "member"),
+    [
+        (SetSandboxSecretsRequest, "secrets", SandboxSecretAttachmentBinding(name="a", env="B")),
+        (CreateImageRequest, "source", PublicImageSourceOneOf(ref="alpine:3", type="registry")),
+        (Image, "source", ImageSourceValueOneOf3(name="base@sha256", type="manifest")),
+    ],
+    ids=lambda item: type(item).__name__ if isinstance(item, BaseModel) else "",
+)
+def test_a_member_model_is_held_as_it_is(parent: type[Any], field: str, member: BaseModel) -> None:
+    held: object = [member] if field == "secrets" else member
+    required = _IMAGE if parent is Image else {}
+    expected = member.to_dict()  # type: ignore[attr-defined]
+    shown = parent(**required, **{field: held}).to_dict()[field]
+    assert shown == ([expected] if field == "secrets" else expected)
+
+
+def test_a_member_model_of_another_wrapper_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        SetSandboxSecretsRequest(secrets=[PublicImageSourceOneOf(ref="alpine:3", type="registry")])
+
+
+def test_a_dict_of_wrapper_field_names_is_resolved_as_a_wire_value() -> None:
+    with pytest.raises(ValidationError):
+        CreateImageRequest(source={"one_of_schemas": ["str"]})

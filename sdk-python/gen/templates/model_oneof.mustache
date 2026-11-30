@@ -53,14 +53,21 @@ class {{classname}}({{#parent}}{{{.}}}{{/parent}}{{^parent}}BaseModel{{/parent}}
         fields, so `Parent(field=raw)` / `Parent.model_validate(...)` would
         refuse a primitive member and turn an object member into an empty
         wrapper that serializes as null. Such a value is resolved the way
-        from_dict() resolves it. }}
+        from_dict() resolves it; a member model is held as it is. Only the
+        wrapper's own constructor input passes through unchanged: one that
+        names actual_instance, or none at all. Pydantic validates a dict
+        into a model with a custom __init__ by calling `cls(**data)`, so a
+        wire `{}` cannot be told from the no-argument constructor and stays
+        an empty wrapper, as in the stock template. }}
     @model_validator(mode="before")
     @classmethod
     def _wrap_wire_value(cls, data: Any) -> Any:
         if isinstance(data, cls):
             return data
-        if isinstance(data, dict) and set(data) <= set(cls.model_fields):
+        if isinstance(data, dict) and (not data or "actual_instance" in data) and set(data) <= set(cls.model_fields):
             return data
+        if isinstance(data, BaseModel):
+            return {"actual_instance": data}
         try:
             json_str = json.dumps(data)
         except (TypeError, ValueError) as e:

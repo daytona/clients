@@ -57,8 +57,10 @@ class PublicImageSource(BaseModel):
     def _wrap_wire_value(cls, data: Any) -> Any:
         if isinstance(data, cls):
             return data
-        if isinstance(data, dict) and set(data) <= set(cls.model_fields):
+        if isinstance(data, dict) and (not data or "actual_instance" in data) and set(data) <= set(cls.model_fields):
             return data
+        if isinstance(data, BaseModel):
+            return {"actual_instance": data}
         try:
             json_str = json.dumps(data)
         except (TypeError, ValueError) as e:
