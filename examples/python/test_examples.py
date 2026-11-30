@@ -508,6 +508,8 @@ class FakeWorld:
             status: PullVolumeStatus
             if call <= len(self.pull_script):
                 status = self.pull_script[call - 1]
+                if status == "pulled":
+                    disk.views[volume_id].pull()
             elif call - len(self.pull_script) <= self.pull_lag or not disk.views[volume_id].pull():
                 status = "unchanged"
             else:
