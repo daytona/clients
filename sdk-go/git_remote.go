@@ -23,19 +23,24 @@ type GitCloneOptions struct {
 	Depth int
 	// InsecureSkipTLS disables certificate checks only for this clone.
 	InsecureSkipTLS bool
-	// Username authenticates to the remote.
+	// Username authenticates to the remote. The sandbox uses credentials only
+	// as a pair: with just one of Username and Password the clone runs without
+	// credentials.
 	Username string
 	// Password authenticates to the remote. For a personal access token, set
 	// Username to "git" and Password to the token.
 	Password string
 	// Timeout replaces the total request deadline; zero defaults to 30 minutes,
 	// NoTimeout disables it. The caller context always bounds the request.
+	// Expiry ends the SDK's wait, not the clone (see [Git.Clone]).
 	Timeout time.Duration
 }
 
 // GitCredentialOptions selects a remote and its authentication.
 type GitCredentialOptions struct {
-	// Username authenticates to the remote.
+	// Username authenticates to the remote. The sandbox uses credentials only
+	// as a pair: with just one of Username and Password the operation runs
+	// without credentials.
 	Username string
 	// Password authenticates to the remote. For a personal access token, set
 	// Username to "git" and Password to the token.
@@ -58,6 +63,11 @@ type GitPushOptions struct {
 }
 
 // Clone clones url into path. Depth and Timeout are validated locally.
+//
+// A timeout ends the SDK's wait, not the clone in the sandbox: a clone that
+// times out can keep running and leave path behind, and a retry into the same
+// path then fails because it is not empty. Clone into a new path, or remove
+// the old one first.
 func (g *Git) Clone(ctx context.Context, url, path string, opts *GitCloneOptions) error {
 	options := GitCloneOptions{}
 	if opts != nil {
@@ -89,6 +99,7 @@ func (g *Git) Clone(ctx context.Context, url, path string, opts *GitCloneOptions
 }
 
 // Pull pulls from the named or configured remote, with a default 30-minute total deadline.
+// It is fast-forward only: when the histories have diverged it fails instead of merging.
 func (g *Git) Pull(ctx context.Context, path string, opts *GitCredentialOptions) error {
 	options := GitCredentialOptions{}
 	if opts != nil {
