@@ -395,9 +395,12 @@ test('volumes_share pulls again until the write arrives', () => {
 })
 
 test('volumes_share fails when the write never arrives', () => {
-  const { code, record, output } = runExample('volumes_share.ts', { volumeData: true, pullLag: 1_000_000 }, { EXAMPLE_SYNC_TIMEOUT_SECONDS: '0' })
+  // Every pull answers 'unchanged': each reader pulls, pausing between pulls,
+  // until its short wait ends, and the run still cleans up.
+  const { code, record, output } = runExample('volumes_share.ts', { volumeData: true, pullLag: 1_000_000 }, { EXAMPLE_SYNC_TIMEOUT_SECONDS: '0.3', EXAMPLE_POLL_SECONDS: '0.1' })
   assert.equal(code, 1, output)
   assert.match(output, /FAIL: B did not see A's data: ""/)
+  assert.ok(record.volumePulls.length >= 2, output)
   assertCleanedUp(record)
   assert.deepEqual(record.deletedVolumes, record.createdVolumes)
 })
@@ -445,6 +448,18 @@ test('volumes cleans up the volume acquired with create enabled', () => {
   assert.deepEqual(record.deletedVolumes, record.createdVolumes)
   assertCleanedUp(record)
 })
+
+for (const name of ['EXAMPLE_SYNC_TIMEOUT_SECONDS', 'EXAMPLE_POLL_SECONDS']) {
+  for (const value of ['soon', 'NaN', 'Infinity', '-1']) {
+    test(`volumes_share refuses ${name}=${value} before creating anything`, () => {
+      const { code, record, output } = runExample('volumes_share.ts', { volumeData: true }, { [name]: value })
+      assert.equal(code, 2, output)
+      assert.match(output, new RegExp(`${name} must be a non-negative number of seconds`))
+      assert.deepEqual(record.createdVolumes, [])
+      assert.deepEqual(record.sandboxes, [])
+    })
+  }
+}
 
 test('volumes_share reports a failed read instead of a partial result', () => {
   const { code, record, output } = runExample('volumes_share.ts', {

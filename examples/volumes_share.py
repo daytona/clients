@@ -28,6 +28,7 @@ python:3.12-slim. Set DAYTONA_KEEP=1 to retain the resources for inspection.
 from __future__ import annotations
 
 import itertools
+import math
 import os
 import sys
 import time
@@ -37,14 +38,27 @@ from daytona import Daytona, DaytonaConfig, DaytonaError
 from daytona.v2 import ConflictError, ImageBuilder, Sandbox, VolumeMount
 
 IMAGE = os.environ.get("DAYTONA_IMAGE", "python:3.12-slim")
-SYNC_TIMEOUT_SECONDS = float(os.environ.get("EXAMPLE_SYNC_TIMEOUT_SECONDS", "120"))
-POLL_SECONDS = float(os.environ.get("EXAMPLE_POLL_SECONDS", "3"))
 KEEP = bool(os.environ.get("DAYTONA_KEEP"))
 RUN = uuid.uuid4().hex[:8]
 PULLS = itertools.count(1)
 # A sandbox with a volume can take longer to delete when it wrote a lot.
 DELETE_TIMEOUT_SECONDS = 600
 READ = "if [ -e /data/message.txt ]; then cat /data/message.txt; fi"
+
+
+def seconds(name: str, default: float) -> float:
+    """A duration from the environment; exits on a value that is not a finite, non-negative number."""
+    raw = os.environ.get(name, "")
+    if raw == "":
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value < 0:
+        print(f"{name} must be a non-negative number of seconds, got {raw!r}", file=sys.stderr)
+        sys.exit(2)
+    return value
 
 
 def sh(sandbox: Sandbox, command: str) -> str:
@@ -56,10 +70,11 @@ def sh(sandbox: Sandbox, command: str) -> str:
     return output
 
 
-def pull_until(sandbox: Sandbox, volume_id: str, markers: list[str]) -> str:
+def pull_until(sandbox: Sandbox, volume_id: str, markers: list[str], *, timeout: float, poll: float) -> str:
     """Read /data/message.txt, pulling the volume until it shows every marker
-    or SYNC_TIMEOUT_SECONDS pass; return what the sandbox last read."""
-    deadline = time.monotonic() + SYNC_TIMEOUT_SECONDS
+    or ``timeout`` seconds pass, pausing ``poll`` seconds between pulls; return
+    what the sandbox last read."""
+    deadline = time.monotonic() + timeout
     request_id = f"pull-{RUN}-{next(PULLS)}"
     while True:
         contents = sh(sandbox, READ)
@@ -73,10 +88,12 @@ def pull_until(sandbox: Sandbox, volume_id: str, markers: list[str]) -> str:
         if result.status != "pending":
             request_id = f"pull-{RUN}-{next(PULLS)}"
         if result.status != "pulled":
-            time.sleep(min(POLL_SECONDS, max(deadline - time.monotonic(), 0.0)))
+            time.sleep(min(poll, max(deadline - time.monotonic(), 0.0)))
 
 
 def main() -> int:
+    sync_timeout = seconds("EXAMPLE_SYNC_TIMEOUT_SECONDS", 120)
+    poll = seconds("EXAMPLE_POLL_SECONDS", 3)
     daytona = Daytona(DaytonaConfig(api_key=os.environ.get("DAYTONA_API_KEY"))).v2
     volume = daytona.volumes.create(name=f"shared-vol-{RUN}")
     print(f"volume id={volume.id} name={volume.name} status={volume.status}")
@@ -98,7 +115,7 @@ def main() -> int:
         b = new_box("vol-b")
         marker = f"hello-from-A-{RUN}"
         sh(a, f"echo {marker} > /data/message.txt")
-        got = pull_until(b, volume.id, [marker])
+        got = pull_until(b, volume.id, [marker], timeout=sync_timeout, poll=poll)
         if got == marker:
             print("PASS: B sees A's file")
         else:
@@ -110,7 +127,7 @@ def main() -> int:
         sh(b, f"echo {marker_b} >> /data/message.txt")
         # Another sandbox seeing B's line is what shows it was saved to the
         # volume; delete B only after that.
-        got = pull_until(a, volume.id, [marker, marker_b])
+        got = pull_until(a, volume.id, [marker, marker_b], timeout=sync_timeout, poll=poll)
         if marker_b in got:
             print("PASS: A sees B's line")
         else:
@@ -122,7 +139,7 @@ def main() -> int:
 
         print("3. sandbox C mounts the volume and pulls until it sees both writers' data")
         c = new_box("vol-c")
-        contents = pull_until(c, volume.id, [marker, marker_b])
+        contents = pull_until(c, volume.id, [marker, marker_b], timeout=sync_timeout, poll=poll)
         if marker in contents and marker_b in contents:
             print("PASS: C sees changes from both A and B after they were deleted")
         else:

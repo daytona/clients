@@ -32,8 +32,6 @@ import type { Sandbox } from '@daytona/sdk/v2'
 import { assertStarted } from './typescript/_common'
 
 const IMAGE = process.env.DAYTONA_IMAGE ?? 'python:3.12-slim'
-const SYNC_TIMEOUT_SECONDS = Number(process.env.EXAMPLE_SYNC_TIMEOUT_SECONDS ?? '120')
-const POLL_SECONDS = Number(process.env.EXAMPLE_POLL_SECONDS ?? '3')
 const KEEP = Boolean(process.env.DAYTONA_KEEP)
 const RUN = randomUUID().replace(/-/g, '').slice(0, 8)
 // A sandbox with a volume can take longer to delete when it wrote a lot.
@@ -41,6 +39,21 @@ const DELETE_TIMEOUT_SECONDS = 600
 const READ = 'if [ -e /data/message.txt ]; then cat /data/message.txt; fi'
 let pulls = 0
 const sleep = (seconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, seconds * 1000))
+
+// A duration from the environment; exits on a value that is not a finite, non-negative number.
+function seconds(name: string, fallback: number): number {
+  const raw = process.env[name] ?? ''
+  if (raw === '') return fallback
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value < 0) {
+    console.error(`${name} must be a non-negative number of seconds, got ${JSON.stringify(raw)}`)
+    process.exit(2)
+  }
+  return value
+}
+
+/** How long a reader keeps pulling, and the pause between pulls, in seconds. */
+interface Timing { readonly timeoutSeconds: number; readonly pollSeconds: number }
 
 // Run a shell command and return trimmed stdout; throw if it exits non-zero.
 async function sh(box: Sandbox, command: string): Promise<string> {
@@ -51,9 +64,9 @@ async function sh(box: Sandbox, command: string): Promise<string> {
 }
 
 // Read /data/message.txt, pulling the volume until it shows every marker or
-// SYNC_TIMEOUT_SECONDS pass; return what the sandbox last read.
-async function pullUntil(box: Sandbox, volumeId: string, markers: string[]): Promise<string> {
-  const deadline = performance.now() + SYNC_TIMEOUT_SECONDS * 1000
+// the timing's timeout passes; return what the sandbox last read.
+async function pullUntil(box: Sandbox, volumeId: string, markers: string[], timing: Timing): Promise<string> {
+  const deadline = performance.now() + timing.timeoutSeconds * 1000
   let requestId = `pull-${RUN}-${++pulls}`
   for (;;) {
     const contents = await sh(box, READ)
@@ -64,11 +77,12 @@ async function pullUntil(box: Sandbox, volumeId: string, markers: string[]): Pro
     console.log(`   pull into ${box.name ?? box.id}: ${result.rawStatus}`)
     // Keep the requestId while a pull is pending; a new one asks for the latest data.
     if (result.status !== 'pending') requestId = `pull-${RUN}-${++pulls}`
-    if (result.status !== 'pulled') await sleep(Math.min(POLL_SECONDS, Math.max((deadline - performance.now()) / 1000, 0)))
+    if (result.status !== 'pulled') await sleep(Math.min(timing.pollSeconds, Math.max((deadline - performance.now()) / 1000, 0)))
   }
 }
 
 async function main(): Promise<number> {
+  const timing: Timing = { timeoutSeconds: seconds('EXAMPLE_SYNC_TIMEOUT_SECONDS', 120), pollSeconds: seconds('EXAMPLE_POLL_SECONDS', 3) }
   const daytona = new Daytona({ apiKey: process.env.DAYTONA_API_KEY }).v2
   const volume = await daytona.volumes.create({ name: `shared-vol-${RUN}` })
   console.log(`volume id=${volume.id} name=${volume.name} status=${volume.status}`)
@@ -91,7 +105,7 @@ async function main(): Promise<number> {
     const b = await newBox('vol-b')
     const marker = `hello-from-A-${RUN}`
     await sh(a, `echo ${marker} > /data/message.txt`)
-    const got = await pullUntil(b, volume.id, [marker])
+    const got = await pullUntil(b, volume.id, [marker], timing)
     if (got === marker) {
       console.log("PASS: B sees A's file")
     } else {
@@ -104,7 +118,7 @@ async function main(): Promise<number> {
     await sh(b, `echo ${markerB} >> /data/message.txt`)
     // Another sandbox seeing B's line is what shows it was saved to the
     // volume; delete B only after that.
-    const seen = await pullUntil(a, volume.id, [marker, markerB])
+    const seen = await pullUntil(a, volume.id, [marker, markerB], timing)
     if (seen.includes(markerB)) {
       console.log("PASS: A sees B's line")
     } else {
@@ -118,7 +132,7 @@ async function main(): Promise<number> {
 
     console.log("3. sandbox C mounts the volume and pulls until it sees both writers' data")
     const c = await newBox('vol-c')
-    const contents = await pullUntil(c, volume.id, [marker, markerB])
+    const contents = await pullUntil(c, volume.id, [marker, markerB], timing)
     if (contents.includes(marker) && contents.includes(markerB)) {
       console.log('PASS: C sees changes from both A and B after they were deleted')
     } else {

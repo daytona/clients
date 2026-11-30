@@ -1092,7 +1092,8 @@ def _patch_volumes_share(
     # DAYTONA_KEEP in the caller's shell would skip the cleanup under test.
     monkeypatch.setattr(volumes_share, "KEEP", False)
     # A pull that never brings the data ends the wait quickly (sleep is a no-op).
-    monkeypatch.setattr(volumes_share, "SYNC_TIMEOUT_SECONDS", 2.0)
+    monkeypatch.setenv("EXAMPLE_SYNC_TIMEOUT_SECONDS", "2")
+    monkeypatch.delenv("EXAMPLE_POLL_SECONDS", raising=False)
     return volumes_share
 
 
@@ -1160,14 +1161,34 @@ def test_volumes_share_pulls_again_until_the_write_arrives(monkeypatch: pytest.M
 def test_volumes_share_fails_when_the_write_never_arrives(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # Every pull answers "unchanged": each reader pulls, pausing between pulls,
+    # until its short wait ends, and the run still cleans up.
     world = _volume_world()
     world.pull_lag = 10**6
     volumes_share = _patch_volumes_share(monkeypatch, world)
-    monkeypatch.setattr(volumes_share, "SYNC_TIMEOUT_SECONDS", 0.0)
+    monkeypatch.setattr(volumes_share, "time", time)
+    monkeypatch.setenv("EXAMPLE_SYNC_TIMEOUT_SECONDS", "0.3")
+    monkeypatch.setenv("EXAMPLE_POLL_SECONDS", "0.1")
     assert volumes_share.main() == 1
     assert "FAIL: B did not see A's data: ''" in capsys.readouterr().out
+    assert len(world.volume_pulls) >= 2
     assert world.deleted_sandboxes == [s.id for s in world.sandboxes]
     assert len(world.deleted_volumes) == 1
+
+
+@pytest.mark.parametrize("name", ["EXAMPLE_SYNC_TIMEOUT_SECONDS", "EXAMPLE_POLL_SECONDS"])
+@pytest.mark.parametrize("value", ["soon", "nan", "inf", "-1"])
+def test_volumes_share_refuses_a_wait_that_is_not_a_finite_duration_before_creating(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], name: str, value: str
+) -> None:
+    world = _volume_world()
+    volumes_share = _patch_volumes_share(monkeypatch, world)
+    monkeypatch.setenv(name, value)
+    with pytest.raises(SystemExit) as exited:
+        volumes_share.main()
+    assert exited.value.code == 2
+    assert f"{name} must be a non-negative number of seconds" in capsys.readouterr().err
+    assert world.created_volumes == [] and world.sandboxes == []
 
 
 def test_the_fake_volumes_follow_the_sdk() -> None:
