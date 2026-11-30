@@ -44,7 +44,9 @@ type AccessTokenRequest struct {
 	TTL time.Duration
 }
 
-// AccessToken is a minted sandbox access token.
+// AccessToken is a minted sandbox access token. ExpiresAt is zero when the
+// response did not carry one; SandboxCredential refuses such a token because
+// it renews by expires_at, while a single-use caller (sandbox ssh) can use it.
 type AccessToken struct {
 	Token     string
 	ExpiresAt time.Time
@@ -78,11 +80,6 @@ func MintAccessToken(ctx context.Context, apiClient *api.Client, sandboxID strin
 	}
 	if problem := api.CredentialProblem(token.AccessToken); problem != "" {
 		return AccessToken{}, cerr.New(cerr.ExitFailure, "sandbox access token response has an access_token with %s", problem)
-	}
-	// The contract requires expires_at: a token whose lifetime is unknown is
-	// refused, for SSH as for the toolbox, rather than held without a bound.
-	if token.ExpiresAt.IsZero() {
-		return AccessToken{}, cerr.New(cerr.ExitFailure, "sandbox access token response has no expires_at")
 	}
 	return AccessToken{Token: token.AccessToken, ExpiresAt: token.ExpiresAt}, nil
 }
@@ -155,6 +152,10 @@ func (s *SandboxCredential) mintLocked(ctx context.Context) (string, error) {
 	minted, err := MintAccessToken(ctx, s.minter, s.sandboxID, s.request)
 	if err != nil {
 		return "", err
+	}
+	// A held token is renewed by expires_at, so one without it cannot be held.
+	if minted.ExpiresAt.IsZero() {
+		return "", cerr.New(cerr.ExitFailure, "sandbox access token response has no expires_at")
 	}
 	// expires_at is read against the local clock, which may run ahead or
 	// behind the API's. The API grants exactly the lifetime requested (it
