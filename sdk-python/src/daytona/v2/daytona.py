@@ -1379,6 +1379,7 @@ class AsyncDaytona:
                 auth=self._auth,
                 identity=self._hub_identity,
                 max_response_bytes=self._max_response_bytes,
+                request_timeout=self._request_timeout,
             )
         return self._hub
 

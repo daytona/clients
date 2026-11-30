@@ -431,6 +431,7 @@ class WaitHub:
         loop: asyncio.AbstractEventLoop | None = None,
         auth: Optional[ProjectTokenAuth] = None,
         max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+        request_timeout: Optional[float] = None,
     ) -> None:
         self._api_url = api_url.rstrip("/")
         self._api_key = api_key
@@ -467,9 +468,15 @@ class WaitHub:
         # instance because the hub outlives any one ``Daytona``.
         # `auth`: a JWT-configured client's project-token exchange, so the
         # ticket mint is authenticated the same way (there is no API key then).
-        # `max_response_bytes`: the attaching client's cap on buffered bodies.
+        # `max_response_bytes` / `request_timeout`: the attaching client's cap
+        # on buffered bodies and its request timeout.
         self._api = AsyncTransport(
-            self._api_url, api_key or None, source=source, auth=auth, max_response_bytes=max_response_bytes
+            self._api_url,
+            api_key or None,
+            source=source,
+            request_timeout=request_timeout,
+            auth=auth,
+            max_response_bytes=max_response_bytes,
         )
 
     @property
@@ -1858,8 +1865,9 @@ def _hub_identity(
     request_timeout: Optional[float] = None,
 ) -> Tuple[object, ...]:
     """What a shared hub is keyed on: clients that differ in any of it (their
-    body cap, or the request timeout the hub's token exchange copies) get
-    their own hub, so each client's limits apply to its hub's requests."""
+    body cap, or the request timeout the hub's transport and token exchange
+    copy) get their own hub, so each client's limits apply to its hub's
+    requests."""
     effective = config if config is not None else SandboxEventsConfig()
     return (
         _normalize_hub_url_identity(api_url),
@@ -1885,7 +1893,10 @@ def attach_hub(
     auth: Optional[ProjectTokenAuth] = None,
     identity: Optional[str] = None,
     max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+    request_timeout: Optional[float] = None,
 ) -> WaitHub:
+    if request_timeout is None and auth is not None:
+        request_timeout = auth._request_timeout
     key: Optional[Tuple[int, Tuple[object, ...]]] = None
     running_loop: asyncio.AbstractEventLoop | None = None
     if shared:
@@ -1899,7 +1910,7 @@ def attach_hub(
                     target,
                     config,
                     max_response_bytes,
-                    auth._request_timeout if auth is not None else None,
+                    request_timeout,
                 ),
             )
         except RuntimeError:
@@ -1936,6 +1947,7 @@ def attach_hub(
         loop=running_loop,
         auth=hub_auth,
         max_response_bytes=max_response_bytes,
+        request_timeout=request_timeout,
     )
     hub._attach()
     if key is not None:

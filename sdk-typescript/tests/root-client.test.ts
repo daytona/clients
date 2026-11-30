@@ -113,6 +113,23 @@ describe('root Daytona client', () => {
     await expect(new Daytona({ apiKey: 'key' }).close()).resolves.toBeUndefined() // nothing built
   })
 
+  it('API-key clients with different request timeouts get their own shared events hub', async () => {
+    type Hub = { api: { defaults: { timeout?: number } } }
+    const hubOf = (root: Daytona) => (root.v2 as unknown as { acquireHub(): Hub }).acquireHub()
+    const fast = new Daytona({ apiKey: 'key', requestTimeoutSeconds: 5 })
+    const slow = new Daytona({ apiKey: 'key', requestTimeoutSeconds: 60 })
+    const twin = new Daytona({ apiKey: 'key', requestTimeoutSeconds: 5 })
+    try {
+      const [fastHub, slowHub, twinHub] = [hubOf(fast), hubOf(slow), hubOf(twin)]
+      expect(fastHub).toBe(twinHub)
+      expect(fastHub).not.toBe(slowHub)
+      expect(fastHub.api.defaults.timeout).toBe(5_000)
+      expect(slowHub.api.defaults.timeout).toBe(60_000)
+    } finally {
+      await Promise.all([fast.close(), slow.close(), twin.close()])
+    }
+  })
+
   it('close() disposes a created v0 client, does nothing for v0 never accessed, and a later root.v0 is fresh', async () => {
     const disposed: DisposableV0[] = []
     class DisposableV0 extends IteratorV0Daytona {
