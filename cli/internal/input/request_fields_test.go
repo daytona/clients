@@ -478,11 +478,13 @@ func TestDecode_secretAttachmentsRefuseWrongItems(t *testing.T) {
 		{"boolean", true, `"secrets.0" must be a string or an object, not a boolean`},
 		{"array", []any{"a"}, `"secrets.0" must be a string or an object, not an array`},
 		{"null", nil, `"secrets.0" must be a string or an object, not null`},
-		{"empty name", "", `"secrets.0" must not be empty`},
+		{"empty name", "", `"secrets.0" must not be blank`},
+		{"whitespace name", " \t", `"secrets.0" must not be blank`},
 		{"empty object", map[string]any{}, `field "name" is required (in "secrets.0")`},
 		{"env only", map[string]any{"env": "X"}, `field "name" is required (in "secrets.0")`},
 		{"numeric name", map[string]any{"name": json.Number("1")}, `field "name" (in "secrets.0") must be a string, not an integer`},
-		{"blank object name", map[string]any{"name": ""}, `field "name" (in "secrets.0") must not be empty`},
+		{"empty object name", map[string]any{"name": ""}, `field "name" (in "secrets.0") must not be blank`},
+		{"whitespace object name", map[string]any{"name": "  ", "env": "X"}, `field "name" (in "secrets.0") must not be blank`},
 		{"numeric env", map[string]any{"name": "a", "env": json.Number("5")}, `field "env" (in "secrets.0") must be null or a string, not an integer`},
 		{"unknown key", map[string]any{"name": "a", "extra": "x"}, `unknown field "extra" (in "secrets.0")`},
 	}
@@ -531,7 +533,7 @@ func TestDecode_secretAttachmentsKeepValidItems(t *testing.T) {
 
 // A repeatable flag sets a []string, which is checked like a decoded list.
 func TestDecode_secretAttachmentsFromAFlagAreChecked(t *testing.T) {
-	if _, err := Decode[gen.CreateSandboxRequest](Body{"secrets": []string{"A", ""}}); err == nil || !strings.Contains(err.Error(), `"secrets.1" must not be empty`) {
+	if _, err := Decode[gen.CreateSandboxRequest](Body{"secrets": []string{"A", ""}}); err == nil || !strings.Contains(err.Error(), `"secrets.1" must not be blank`) {
 		t.Fatalf("Decode: %v", err)
 	}
 	req, err := Decode[gen.CreateSandboxRequest](Body{"secrets": []string{"A", "B"}})

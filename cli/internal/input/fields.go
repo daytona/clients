@@ -36,7 +36,8 @@ type Fields struct {
 // whose keys are exactly Object's, with every Required key present and each
 // key's value of one of its Kinds. null is refused unless a kind allows it.
 // A string the value must carry (a scalar member, a required key) must not
-// be empty: these strings name things, and the platform takes no empty name.
+// be blank (empty or whitespace-only): these strings name things, and the
+// platform takes no blank name.
 type Choice struct {
 	Scalars  []string
 	Object   map[string]*Fields
@@ -170,8 +171,8 @@ func checkChoice(c *Choice, v any, path *[]string) error {
 		if !slices.Contains(c.Scalars, kind) && !(kind == "integer" && slices.Contains(c.Scalars, "number")) {
 			return cerr.Usage("invalid request body: %q must be %s, not %s", at, kindsText(c.Scalars, c.Object != nil), kindArticle(kind))
 		}
-		if s, ok := v.(string); ok && s == "" {
-			return cerr.Usage("invalid request body: %q must not be empty", at)
+		if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
+			return cerr.Usage("invalid request body: %q must not be blank", at)
 		}
 		return nil
 	}
@@ -186,8 +187,8 @@ func checkChoice(c *Choice, v any, path *[]string) error {
 		if !present {
 			return cerr.Usage("invalid request body: field %q is required%s", key, where)
 		}
-		if s, ok := value.(string); ok && s == "" {
-			return cerr.Usage("invalid request body: field %q%s must not be empty", key, where)
+		if s, ok := value.(string); ok && strings.TrimSpace(s) == "" {
+			return cerr.Usage("invalid request body: field %q%s must not be blank", key, where)
 		}
 	}
 	for _, key := range sortedKeys(object) {
