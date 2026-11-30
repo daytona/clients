@@ -1,0 +1,26 @@
+changelog.d/events-idle-socket.fixed.md
+  s_885e27fe57b22c::t_2c49b0b3312aca 1-6
+sdk-typescript/tests/events.test.ts
+  s_885e27fe57b22c::t_fccc7192e8dfea 2561-2581
+sdk-python/tests/test_events.py
+  s_885e27fe57b22c::t_0353697b80155f 3120-3125,3127-3129,3131,3135-3150,3153-3155,3157,3162-3165
+  s_885e27fe57b22c::t_bd79eb90e808b8 3126,3130,3132-3134,3151-3152,3156,3158-3161
+sdk-python/src/daytona/v2/_events.py
+  s_885e27fe57b22c::t_20e5213ef3b0b2 1271-1273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "829dd7cb8c8bd46ce92e5b87aed9127db19f825b",
+  "prompts": {},
+  "sessions": {
+    "s_885e27fe57b22c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd31292e7ffejHgpzR500jBD6k",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
