@@ -186,9 +186,10 @@ code under test never sees a publishing credential. The publish job is the only 
 requested build is green; a failed or cancelled build skips it (nothing is
 published, no approval is asked). Inside it the targets run in order — PyPI,
 npm, the migration tool (PyPI, then npm, each once the SDK version it pins is
-visible on that registry), the Go tag and proxy fetch, the CLI's GitHub
-Release, the Homebrew formula —
-and a failed target stops the ones after it. A failed tool upload therefore
+visible on that registry), the Go tag (resolved from source), the CLI's
+GitHub Release, the Homebrew formula —
+and a failed target stops the ones after it. The Go module proxy fetch runs
+afterwards in its own `go-proxy` job and holds back none of them. A failed tool upload therefore
 also holds back the CLI: re-run the publish job to finish it (targets already
 published are skipped). The
 environment's deployment-branch policy still decides whether a run's
@@ -238,10 +239,15 @@ gh run watch "$(gh run list --workflow sdk_publish.yaml --limit 1 --json databas
   `sdk-go/v2.1.0`) at that same source SHA, which the CLI release or
   `record-tag` also records as `v2.1.0`. An existing Go tag at another commit
   is always refused, including on resume; a same-source tag is left alone.
-  The job asks the Go module proxy for the version, retrying for up to 35
-  minutes to outlast cached not-found responses and checking its returned
-  `Version`. If that times out, the tag remains: resume the run, never move
-  the tag. Verify the result with
+  The job then resolves the version straight from this repository
+  (`GOPROXY=direct`), which proves the vanity import path, the tag and its
+  `go.mod`, and goes on to the CLI release. A separate `go-proxy` job asks the
+  Go module proxy for the version, retrying for up to 35 minutes to outlast
+  cached not-found responses (the proxy keeps a failed fetch for up to 30
+  minutes) and checking its returned `Version`; it fails the run if the proxy
+  never serves it, without holding back anything else. If it times out, the
+  release is complete and the tag remains: re-run that job, never move the
+  tag. Verify the result with
   `go list -m go.daytona.com/sdk/v2@vX.Y.Z` (substitute the release version).
   Proxy versions are **permanent**: deleting a Git tag cannot unpublish one.
   If the proxy already lists a version but its `sdk-go/<version>` tag is
