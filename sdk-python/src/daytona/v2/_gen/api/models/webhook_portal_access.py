@@ -74,7 +74,7 @@ class WebhookPortalAccess(BaseModel):
     url: StrictStr = Field(description="The portal URL to embed, carrying the token.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["token", "url"]
-    _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["token", ])
+    _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["token", "url", ])
 
     model_config = ConfigDict(
         populate_by_name=True,

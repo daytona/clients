@@ -33,6 +33,9 @@ SENSITIVE_NAMES = frozenset(
 SENSITIVE_PROPERTIES = frozenset(
     {
         ("SetSecretRequest", "value"),
+        ("UpdateSecretRequest", "value"),
+        # The portal URL embeds the portal session token.
+        ("WebhookPortalAccess", "url"),
         # A presigned storage URL: its query string is the credential.
         ("BuildContextUploadPart", "url"),
         # The signed token is the hostname's first label.

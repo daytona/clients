@@ -21,8 +21,8 @@ from daytona.v2._gen.api.models.image_source_value_one_of import ImageSourceValu
 from daytona.v2._gen.api.models.image_source_value_one_of1 import ImageSourceValueOneOf1
 from daytona.v2._gen.api.models.image_source_value_one_of2 import ImageSourceValueOneOf2
 from daytona.v2._gen.api.models.image_source_value_one_of3 import ImageSourceValueOneOf3
-from pydantic import StrictStr, Field
-from typing import Union, List, Set, Optional, Dict
+from pydantic import StrictStr, Field, model_validator
+from typing import Any, Union, List, Set, Optional, Dict
 from typing_extensions import Literal, Self
 
 IMAGESOURCEVALUE_ONE_OF_SCHEMAS = ["ImageSourceValueOneOf", "ImageSourceValueOneOf1", "ImageSourceValueOneOf2", "ImageSourceValueOneOf3"]
@@ -57,6 +57,19 @@ class ImageSourceValue(BaseModel):
             super().__init__(actual_instance=args[0])
         else:
             super().__init__(**kwargs)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _wrap_wire_value(cls, data: Any) -> Any:
+        if isinstance(data, cls):
+            return data
+        if isinstance(data, dict) and set(data) <= set(cls.model_fields):
+            return data
+        try:
+            json_str = json.dumps(data)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"{cls.__name__} cannot hold a value of type {type(data).__name__}") from e
+        return {"actual_instance": cls.from_json(json_str).actual_instance}
 
     @field_validator('actual_instance')
     def actual_instance_must_validate_oneof(cls, v):
