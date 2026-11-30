@@ -2019,6 +2019,42 @@ async def test_fork_does_not_inherit_the_parent_toolbox_override():
 
 
 @pytest.mark.anyio
+async def test_a_fork_keeps_forked_from_across_reads_that_omit_it():
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx")
+    sandbox._update(sandbox_class="linux")
+    api = RecordingTransport(
+        [
+            _sandbox_detail_payload("sbx", "running"),
+            {"status": "pending", "toolbox_proxy_url": "https://proxy.example", "id": "f"},
+            _sandbox_detail_payload("f", "pending"),
+            _sandbox_detail_payload("f", "running"),
+            _sandbox_detail_payload("f", "running"),
+            {**_sandbox_detail_payload("f", "running"), "forked_from": "other"},
+        ]
+    )
+    sandbox._api = api  # type: ignore[attr-defined]
+
+    fork = await sandbox.fork(wait_seconds=5)
+
+    assert (fork.state, fork.forked_from) == ("started", "sbx")
+    # The merge costs no request: the source read, the fork, its detail read
+    # and one wait read.
+    assert [(spec.method, spec.path) for spec in api.specs] == [
+        ("GET", "/sandboxes/sbx"),
+        ("POST", "/sandboxes/sbx/fork"),
+        ("GET", "/sandboxes/f"),
+        ("GET", "/sandboxes/f"),
+    ]
+    await fork.refresh_data()
+    assert fork.forked_from == "sbx"
+    assert fork.to_json()["forkedFrom"] == "sbx"
+    await fork.refresh_data()
+    assert fork.forked_from == "other"
+    assert api.responses == []
+
+
+@pytest.mark.anyio
 async def test_fork_sends_memory_only_when_given():
     # memory=False asks for a disk-only fork; an omitted
     # argument leaves the server default (a memory fork) in charge.
