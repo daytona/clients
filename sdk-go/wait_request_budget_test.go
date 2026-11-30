@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -164,68 +165,51 @@ func TestForkOfASourceReadWhileItStartsWaitsForStarted(t *testing.T) {
 }
 
 func TestWaitForSeveralStatesSpacesOutReadsOfAnUnchangedState(t *testing.T) {
-	// Given a sandbox that stays pending for three reads.
-	pending, stopped := sandboxFixture("sbx"), sandboxFixture("sbx")
-	pending["status"], stopped["status"] = "pending", "stopped"
-	var mu sync.Mutex
-	var readAt []time.Time
-	answer := sequence(jsonHandler(t, pending), jsonHandler(t, pending), jsonHandler(t, pending), jsonHandler(t, stopped))
-	fake := newFakeServer(t, map[string]http.HandlerFunc{
-		"GET /sandboxes/sbx": func(w http.ResponseWriter, r *http.Request) {
-			mu.Lock()
-			readAt = append(readAt, time.Now())
-			mu.Unlock()
+	synctest.Test(t, func(t *testing.T) {
+		// Given a sandbox that stays pending for three reads.
+		pending, stopped := sandboxFixture("sbx"), sandboxFixture("sbx")
+		pending["status"], stopped["status"] = "pending", "stopped"
+		began := time.Now()
+		var reads []time.Duration
+		var queries []string
+		answer := sequence(jsonHandler(t, pending), jsonHandler(t, pending), jsonHandler(t, pending), jsonHandler(t, stopped))
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			reads = append(reads, time.Since(began))
+			queries = append(queries, r.URL.RawQuery)
 			answer(w, r)
-		},
+		})
+		// When it waits for either of two states (plain reads, no long poll).
+		require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{SandboxStateStopped, SandboxStatePaused}}))
+		// Then the reads are 200 ms apart after the first, doubling each time.
+		require.Equal(t, []time.Duration{0, 200 * time.Millisecond, 600 * time.Millisecond, 1400 * time.Millisecond}, reads)
+		require.Equal(t, []string{"", "", "", ""}, queries)
 	})
-	client := newTestClient(t, fake.Server)
-	sandbox, err := client.newSandbox(sandboxInit{Info: SandboxInfo{ID: "sbx"}})
-	require.NoError(t, err)
-	// When it waits for either of two states (plain reads, no long poll).
-	require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{SandboxStateStopped, SandboxStatePaused}}))
-	// Then the reads are 200 ms apart after the first, doubling each time.
-	mu.Lock()
-	defer mu.Unlock()
-	require.Len(t, readAt, 4)
-	for i, floor := range []time.Duration{200, 400, 800} {
-		require.GreaterOrEqual(t, readAt[i+1].Sub(readAt[i]), floor*time.Millisecond-20*time.Millisecond)
-	}
-	for _, request := range fake.requests() {
-		require.Empty(t, request.Query)
-	}
 }
 
 func TestWaitRetriesAFailedReadNoSoonerThanItsSpacing(t *testing.T) {
-	// Given two unchanged answers (spacing 400 ms), a transient failure, then the target.
-	pending, stopped := sandboxFixture("sbx"), sandboxFixture("sbx")
-	pending["status"], stopped["status"] = "pending", "stopped"
-	var mu sync.Mutex
-	var readAt []time.Time
-	answer := sequence(jsonHandler(t, pending), jsonHandler(t, pending),
-		func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			writeJSON(t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "source": SourceAPI, "message": "busy"})
-		},
-		jsonHandler(t, stopped))
-	fake := newFakeServer(t, map[string]http.HandlerFunc{
-		"GET /sandboxes/sbx": func(w http.ResponseWriter, r *http.Request) {
-			mu.Lock()
-			readAt = append(readAt, time.Now())
-			mu.Unlock()
+	synctest.Test(t, func(t *testing.T) {
+		// Given two unchanged answers (spacing 400 ms), a transient failure, then the target.
+		pending, stopped := sandboxFixture("sbx"), sandboxFixture("sbx")
+		pending["status"], stopped["status"] = "pending", "stopped"
+		began := time.Now()
+		var reads []time.Duration
+		answer := sequence(jsonHandler(t, pending), jsonHandler(t, pending),
+			func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				writeJSON(t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "source": SourceAPI, "message": "busy"})
+			},
+			jsonHandler(t, stopped))
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			reads = append(reads, time.Since(began))
 			answer(w, r)
-		},
+		})
+		// When it waits for either of two states.
+		require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{SandboxStateStopped, SandboxStatePaused}}))
+		// Then the failed read is retried after the grown spacing (400 ms), not
+		// the 200 ms backoff.
+		require.Equal(t, []time.Duration{0, 200 * time.Millisecond, 600 * time.Millisecond, 1000 * time.Millisecond}, reads)
 	})
-	client := newTestClient(t, fake.Server)
-	sandbox, err := client.newSandbox(sandboxInit{Info: SandboxInfo{ID: "sbx"}})
-	require.NoError(t, err)
-	// When it waits for either of two states.
-	require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{SandboxStateStopped, SandboxStatePaused}}))
-	// Then the failed read is retried after the grown spacing, not the 200 ms backoff.
-	mu.Lock()
-	defer mu.Unlock()
-	require.Len(t, readAt, 4)
-	require.GreaterOrEqual(t, readAt[3].Sub(readAt[2]), 380*time.Millisecond)
 }
 
 func TestProcessWaitReadsNoRecordAfterARoundThatExpired(t *testing.T) {
@@ -459,6 +443,12 @@ func TestSandboxTokenRefreshItsOnlyCallerAbandonedIsNotRetriedAtOnce(t *testing.
 	token, err := sandbox.auth.bearer(abandoned)
 	require.NoError(t, err)
 	require.Equal(t, "old", token)
+	// The abandoned caller started the shared mint, which runs on without it.
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return mints == 1
+	}, 5*time.Second, 10*time.Millisecond)
 	close(release)
 	require.Eventually(t, func() bool {
 		sandbox.auth.cache.mu.Lock()
