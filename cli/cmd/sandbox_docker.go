@@ -51,7 +51,7 @@ func newSandboxDockerStatusCommand() *cobra.Command {
 				}
 				runCtx, cancel := context.WithTimeout(cmd.Context(), timeout)
 				defer cancel()
-				toolClient, _, _, err := sandboxToolboxClient(runCtx, a, args[0])
+				toolClient, _, _, err := sandboxToolboxClientFor(runCtx, a, args[0], dockerOperations)
 				if err != nil {
 					if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 						return sandboxDockerTimeoutError(timeout, nil)
@@ -63,7 +63,7 @@ func newSandboxDockerStatusCommand() *cobra.Command {
 					return err
 				}
 			} else {
-				toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+				toolClient, _, _, err := sandboxToolboxClientFor(cmd.Context(), a, args[0], dockerOperations)
 				if err != nil {
 					return err
 				}
@@ -79,6 +79,11 @@ func newSandboxDockerStatusCommand() *cobra.Command {
 	addTimeoutFlag(cmd, "60s", "with --wait, how long to wait for Docker (Go duration)")
 	return cmd
 }
+
+// dockerOperations are the operations of the sandbox access token `sandbox
+// docker status` sends: the Docker status route belongs to no narrower
+// operation, so it takes the toolbox-wide one.
+var dockerOperations = []string{toolboxclient.OperationToolbox}
 
 func sandboxDockerStatus(ctx context.Context, toolClient *toolboxclient.Client, waitFor time.Duration) (api.Raw[tbgen.DockerStatus], error) {
 	query := url.Values{}

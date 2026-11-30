@@ -66,6 +66,9 @@ func TestExecTTY_replaysEarlyBytesAndResizes_whenTerminalStartsAtZero(t *testing
 	terminalChanged := make(chan struct{})
 	serverURL := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/sandboxes/sbx":
@@ -153,6 +156,9 @@ func TestProcessAttach_keepsExitCode_whenLiveAliasReleased(t *testing.T) {
 	execTerminal(t)
 	serverURL := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/sandboxes/sbx":
@@ -193,6 +199,9 @@ func TestExecTTY_timeoutClosesIdleWebsocketAndReturnsExitTimeout(t *testing.T) {
 	execTerminal(t)
 	serverURL := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/sandboxes/sbx":

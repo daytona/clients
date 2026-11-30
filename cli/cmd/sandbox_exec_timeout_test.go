@@ -36,6 +36,9 @@ func TestToolboxExec_timeoutCoversLogFollow(t *testing.T) {
 	// Handler goroutine: report with t.Errorf (never FailNow) — the test
 	// goroutine asserts the exit code, which is what a broken request breaks.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		switch r.URL.Path {
 		case "/sandboxes/sbx":
 			if got := r.Header.Get("Authorization"); got != "Bearer k" {

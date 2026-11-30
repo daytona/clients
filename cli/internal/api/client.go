@@ -38,11 +38,13 @@ type Client struct {
 	Version    string // sent as X-Daytona-SDK-Version
 	// Debug, when set, receives one line per request/response.
 	Debug func(format string, a ...any)
-	// OnUnauthorized, when set, is consulted ONCE per client after a 401: it
-	// may return a replacement bearer (e.g. a project key minted with the
-	// current credential), and the request is
-	// retried once with it. Returning "" keeps the original 401.
-	OnUnauthorized func(ctx context.Context) (string, error)
+	// OnUnauthorized, when set, is consulted once per arming after a 401 with
+	// the credential that was refused: it may return a replacement bearer
+	// (e.g. a project key minted with the current credential), and the
+	// request is retried once with it.
+	// Returning "" keeps the original 401. A client is armed when built, and
+	// RearmUnauthorized arms it again.
+	OnUnauthorized func(ctx context.Context, rejected string) (string, error)
 	// RetryForbidden widens the OnUnauthorized trigger to 403: set when the
 	// Credential is a CACHED exchanged key, which may have been minted under
 	// a since-widened ceiling (or revoked) — the exchange then re-evaluates
@@ -111,6 +113,13 @@ func (c *Client) WithCredential(cred string) *Client {
 	return &cp
 }
 
+// RearmUnauthorized lets the client consult OnUnauthorized again after its
+// next 401 (or 403 with RetryForbidden): for a client used across a long
+// command, whose short-lived credential can expire more than once.
+func (c *Client) RearmUnauthorized() {
+	c.exchanged = false
+}
+
 // WithTimeoutAtLeast returns a shallow copy whose requests may run for d, or
 // for the client's own timeout when that is longer or unbounded.
 func (c *Client) WithTimeoutAtLeast(d time.Duration) *Client {
@@ -168,30 +177,37 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 }
 
 func (c *Client) DoWithHeaders(ctx context.Context, method, path string, query url.Values, headers http.Header, in, out any) error {
+	_, err := c.DoReturningHeaders(ctx, method, path, query, headers, in, out)
+	return err
+}
+
+// DoReturningHeaders is DoWithHeaders that also returns the 2xx response's
+// headers (an ETag for a conditional update).
+func (c *Client) DoReturningHeaders(ctx context.Context, method, path string, query url.Values, headers http.Header, in, out any) (http.Header, error) {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
-			return fmt.Errorf("encode request: %w", err)
+			return nil, fmt.Errorf("encode request: %w", err)
 		}
 		body = bytes.NewReader(b)
 	}
 	resp, err := c.raw(ctx, method, path, query, headers, body, "application/json", false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if out == nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
-		return nil
+		return resp.Header, nil
 	}
 	if resp.StatusCode == http.StatusNoContent {
-		return nil
+		return resp.Header, nil
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return fmt.Errorf("decode %s %s response: %w", method, path, err)
+		return nil, fmt.Errorf("decode %s %s response: %w", method, path, err)
 	}
-	return nil
+	return resp.Header, nil
 }
 
 // Stream performs a request and returns the open response for the caller to
@@ -277,7 +293,7 @@ func (c *Client) raw(ctx context.Context, method, path string, query url.Values,
 			replay = serr == nil
 		}
 		if replay {
-			if cred, err := c.OnUnauthorized(ctx); err == nil && cred != "" && cred != c.Credential {
+			if cred, err := c.OnUnauthorized(ctx, c.Credential); err == nil && cred != "" && cred != c.Credential {
 				if c.Debug != nil {
 					c.Debug("~ %d → retrying once with an exchanged credential", resp.StatusCode)
 				}

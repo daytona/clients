@@ -23,6 +23,9 @@ import (
 
 type Client struct {
 	inner *api.Client
+	// credential, when set, supplies the bearer of every request in place
+	// of inner's credential (a sandbox access token).
+	credential *SandboxCredential
 	// OnLogWarning, when set, receives each `warning` event of a followed
 	// log stream (an expired cursor: frames were lost and the stream resumed
 	// from FirstAvailableCursor). Commands print it so a gap never passes
@@ -39,12 +42,22 @@ func New(c *api.Client) *Client {
 	return &Client{inner: c}
 }
 
+// NewWithSandboxCredential returns a client that sends credential's sandbox
+// access tokens, never c's own credential.
+func NewWithSandboxCredential(c *api.Client, credential *SandboxCredential) *Client {
+	return &Client{inner: c.WithCredential(""), credential: credential}
+}
+
 func (c *Client) BaseURL() string {
 	return c.inner.BaseURL
 }
 
-func (c *Client) Credential() string {
-	return c.inner.Credential
+// bearer returns the credential for the next request.
+func (c *Client) bearer(ctx context.Context) (string, error) {
+	if c.credential == nil {
+		return c.inner.Credential, c.inner.CheckCredential()
+	}
+	return c.credential.Bearer(ctx)
 }
 
 func (c *Client) GetJSON(ctx context.Context, path string, query url.Values, out any) error {
@@ -92,9 +105,59 @@ func (c *Client) Stream(ctx context.Context, method, path string, query url.Valu
 }
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body io.Reader, contentType string, noClientTimeout bool) (*http.Response, error) {
-	if err := c.inner.CheckCredential(); err != nil {
+	credential, err := c.bearer(ctx)
+	if err != nil {
 		return nil, err
 	}
+	resp, err := c.send(ctx, credential, method, path, query, body, contentType, noClientTimeout)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.credential == nil {
+		return c.answer(method, path, resp, err)
+	}
+	// A sandbox access token the toolbox refuses (revoked, or expired early
+	// by a clock that runs behind) is dropped, and the request is sent once
+	// more with a new one when its body can be sent again.
+	c.credential.Rejected(credential)
+	if !rewind(body) {
+		return c.answer(method, path, resp, nil)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	credential, err = c.bearer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if c.inner.Debug != nil {
+		c.inner.Debug("~ 401 → retrying once with a new sandbox access token")
+	}
+	resp, err = c.send(ctx, credential, method, path, query, body, contentType, noClientTimeout)
+	return c.answer(method, path, resp, err)
+}
+
+// rewind reports whether a request body can be sent again, rewinding it.
+func rewind(body io.Reader) bool {
+	if body == nil {
+		return true
+	}
+	seeker, ok := body.(io.Seeker)
+	if !ok {
+		return false
+	}
+	_, err := seeker.Seek(0, io.SeekStart)
+	return err == nil
+}
+
+func (c *Client) answer(method, path string, resp *http.Response, err error) (*http.Response, error) {
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+	return nil, mapError(method, path, resp)
+}
+
+func (c *Client) send(ctx context.Context, credential, method, path string, query url.Values, body io.Reader, contentType string, noClientTimeout bool) (*http.Response, error) {
 	reqURL := c.inner.BaseURL + path
 	if len(query) > 0 {
 		reqURL += "?" + query.Encode()
@@ -108,8 +171,8 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	}
 	req.Header.Set("Accept", "application/json")
 	c.inner.SetIdentityHeaders(req)
-	if c.inner.Credential != "" {
-		req.Header.Set("Authorization", "Bearer "+c.inner.Credential)
+	if credential != "" {
+		req.Header.Set("Authorization", "Bearer "+credential)
 	}
 	if c.inner.Debug != nil {
 		c.inner.Debug("> %s %s", method, reqURL)
@@ -134,11 +197,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if c.inner.Debug != nil {
 		c.inner.Debug("< %d", resp.StatusCode)
 	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return resp, nil
-	}
-	defer resp.Body.Close()
-	return nil, mapError(method, path, resp)
+	return resp, nil
 }
 
 func decodeJSON(r io.Reader, out any) error {
@@ -210,7 +269,7 @@ func IsDaemonCode(err error, code string) bool {
 func hintFor(status int, env daemonErrorEnvelope) string {
 	switch status {
 	case http.StatusUnauthorized:
-		return "credential rejected — toolbox calls need a project credential for this sandbox"
+		return "the toolbox refused the sandbox access token or pre-signed URL — retry; check that the sandbox is running"
 	case http.StatusForbidden:
 		if env.Code == api.CodeFileAccessDenied {
 			// File routes run as the sandbox user; the credential was accepted.

@@ -144,23 +144,32 @@ func TestPlatformTokenRejectedIsReexchangedOnce(t *testing.T) {
 	}
 }
 
-// Under a login, /sandboxes is reached with the platform token and toolbox requests with
-// the login's minted key — never the platform token, never the JWT.
-func TestToolboxUsesProjectKeyWhileAPIUsesPlatformToken(t *testing.T) {
+// Under a login on an issuer deployment, /sandboxes and the sandbox access
+// token mint are reached with the platform token, and toolbox requests carry
+// only the sandbox access token: no project key is minted, and neither the
+// platform token nor the JWT reaches the toolbox.
+func TestToolboxUsesSandboxAccessTokenWhileAPIUsesPlatformToken(t *testing.T) {
 	f := newFakeAPI(t)
 	installIssuer(t, f, 300)
 	f.on("GET", "/orgs", 200, organizationsFixture())
-	f.on("POST", "/projects/"+testProjP1+"/api-keys", 201, apiKeyFixture("8", testProjP1, "dtn_minted", []string{"write:sandboxes", "read:sandboxes"}))
-	f.handle("GET", "/sandboxes/sbx", func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer pt_") {
-			w.WriteHeader(401)
-			_, _ = w.Write([]byte(`{"code":"UNAUTHORIZED","message":"unauthorized","source":"DAYTONA_API"}`))
-			return
+	platformOnly := func(next func(w http.ResponseWriter, r *http.Request)) func(w http.ResponseWriter, r *http.Request) {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer pt_") {
+				w.WriteHeader(401)
+				_, _ = w.Write([]byte(`{"code":"UNAUTHORIZED","message":"unauthorized","source":"DAYTONA_API"}`))
+				return
+			}
+			next(w, r)
 		}
+	}
+	f.handle("GET", "/sandboxes/sbx", platformOnly(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"id":"sbx","class":"linux","name":"box","status":"running","region_id":"r1","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"spot":false,"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + f.srv.URL + `/test-tools"}`))
-	})
+	}))
+	f.handle("POST", "/sandboxes/sbx/access-token", platformOnly(func(w http.ResponseWriter, r *http.Request) {
+		answerSandboxAccessTokenMint(w, r)
+	}))
 	f.handle("GET", "/test-tools/sbx/port", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer dtn_minted" {
+		if r.Header.Get("Authorization") != "Bearer "+testSandboxAccessToken {
 			w.WriteHeader(401)
 			_, _ = w.Write([]byte(`{"code":"UNAUTHORIZED","message":"unauthorized","source":"DAYTONA_PROXY"}`))
 			return
@@ -173,7 +182,7 @@ func TestToolboxUsesProjectKeyWhileAPIUsesPlatformToken(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("%d %s", code, errb)
 	}
-	var sandboxCalls, toolboxCalls int
+	var sandboxCalls, mintCalls, toolboxCalls int
 	for _, r := range f.requests {
 		switch {
 		case r.Path == "/sandboxes/sbx":
@@ -181,15 +190,22 @@ func TestToolboxUsesProjectKeyWhileAPIUsesPlatformToken(t *testing.T) {
 			if !strings.HasPrefix(r.Auth, "Bearer pt_") {
 				t.Fatalf("/sandboxes/sbx sent %q, want the platform token", r.Auth)
 			}
+		case r.Path == "/sandboxes/sbx/access-token":
+			mintCalls++
+			if !strings.HasPrefix(r.Auth, "Bearer pt_") {
+				t.Fatalf("the mint sent %q, want the platform token", r.Auth)
+			}
+		case strings.HasPrefix(r.Path, "/projects/"):
+			t.Fatalf("%s %s: no project key is minted for toolbox requests", r.Method, r.Path)
 		case strings.HasPrefix(r.Path, "/test-tools/"):
 			toolboxCalls++
-			if r.Auth != "Bearer dtn_minted" {
-				t.Fatalf("%s sent %q, want the minted project key", r.Path, r.Auth)
+			if r.Auth != "Bearer "+testSandboxAccessToken {
+				t.Fatalf("%s sent %q, want the sandbox access token", r.Path, r.Auth)
 			}
 		}
 	}
-	if sandboxCalls == 0 || toolboxCalls == 0 {
-		t.Fatalf("expected sandbox and toolbox calls, sandbox=%d toolbox=%d", sandboxCalls, toolboxCalls)
+	if sandboxCalls == 0 || mintCalls != 1 || toolboxCalls != 1 {
+		t.Fatalf("expected sandbox, mint and toolbox calls, sandbox=%d mint=%d toolbox=%d", sandboxCalls, mintCalls, toolboxCalls)
 	}
 }
 

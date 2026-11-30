@@ -473,7 +473,7 @@ func TestPostImageMultipart_retriesUnauthorizedWhenBodyIsSeekable(t *testing.T) 
 	}))
 	defer srv.Close()
 	client := apiinternal.New(srv.URL, "old", "test")
-	client.OnUnauthorized = func(context.Context) (string, error) { return "new", nil }
+	client.OnUnauthorized = func(context.Context, string) (string, error) { return "new", nil }
 	resp, err := postImageMultipart(context.Background(), client, map[string]string{"name": "img"}, "Dockerfile", contextPath)
 	require.NoError(t, err)
 	require.Equal(t, "11111111-1111-1111-1111-111111111111", resp.V.Id)
@@ -506,7 +506,7 @@ func TestPostImageMultipart_largeContextIsOneShot(t *testing.T) {
 	}))
 	defer srv.Close()
 	client := apiinternal.New(srv.URL, "old", "test")
-	client.OnUnauthorized = func(context.Context) (string, error) { return "new", nil }
+	client.OnUnauthorized = func(context.Context, string) (string, error) { return "new", nil }
 	_, err := postImageMultipart(context.Background(), client, map[string]string{"name": "img"}, "Dockerfile", contextPath)
 	require.Error(t, err)
 	require.Equal(t, cerr.ExitAuth, cerr.ExitCode(err))

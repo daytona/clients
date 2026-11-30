@@ -199,6 +199,9 @@ const outputArgYAML = "yaml"
 func TestSandboxProcessLogsFollow_timeoutReturnsExitTimeout(t *testing.T) {
 	serverURL := ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		switch r.URL.Path {
 		case "/sandboxes/sbx":
 			w.Header().Set("Content-Type", "application/json")
@@ -228,6 +231,9 @@ func TestSandboxProcessLogsFollow_cancelAfterStreamEstablishedReturnsInterrupted
 	started := make(chan struct{}, 1)
 	serverURL := ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		switch r.URL.Path {
 		case "/sandboxes/sbx":
 			w.Header().Set("Content-Type", "application/json")

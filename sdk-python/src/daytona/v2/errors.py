@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copyreg
 from typing import TYPE_CHECKING, Dict, Optional, Type
 
 from typing_extensions import TypedDict, Unpack
@@ -109,6 +110,41 @@ class DaytonaError(_shared.DaytonaError):
         self.request_id = request_id
         self.retry_after_ms = retry_after_ms
 
+    def __reduce__(self) -> tuple[object, ...]:
+        # Rebuilt without calling __init__: several subclasses take arguments
+        # other than the message (SandboxTerminalStateError(sandbox_id, state),
+        # ...), so replaying ``args`` into them, as BaseException does, fails or
+        # corrupts their fields. pickle and copy restore the attributes after.
+        return (_rebuild_error, (type(self), self.args), self._state())
+
+    def _state(self) -> dict[str, object]:
+        """The instance attributes, ``__slots__`` of a subclass included
+        (``BaseException.__setstate__`` sets each one back)."""
+        state = dict(self.__dict__)
+        for name in copyreg._slotnames(type(self)):  # type: ignore[attr-defined]
+            if hasattr(self, name):
+                state[name] = getattr(self, name)
+        return state
+
+    def __copy__(self) -> DaytonaError:
+        # A shallow copy keeps the exception chain by reference. pickle and
+        # deepcopy leave it out, as for every built-in exception: a chained
+        # transport error can hold the request and its credential, and may not
+        # be picklable at all.
+        duplicate = _rebuild_error(type(self), self.args)
+        for name, value in self._state().items():
+            setattr(duplicate, name, value)
+        duplicate.__cause__ = self.__cause__
+        duplicate.__context__ = self.__context__
+        duplicate.__suppress_context__ = self.__suppress_context__
+        duplicate.__traceback__ = self.__traceback__
+        return duplicate
+
+
+def _rebuild_error(cls: Type[DaytonaError], args: tuple[object, ...]) -> DaytonaError:
+    """An instance of ``cls`` with ``args`` and no state yet (internal; see ``DaytonaError.__reduce__``)."""
+    return cls.__new__(cls, *args)
+
 
 class ClientClosedError(DaytonaError):
     """A request was started on a closed client; no HTTP status applies."""
@@ -198,7 +234,11 @@ class DockerNotReadyError(ConflictError):
 class SandboxTerminalStateError(ConflictError):
     """A lifecycle wait (``wait()``, ``start()``, ``stop()``, ...) saw the sandbox reach a terminal state first.
 
-    ``state`` is the observed public sandbox state (e.g. ``"destroyed"``).
+    ``state`` is the observed public sandbox state (e.g. ``"destroyed"``). It
+    can be a state the operation fell back to rather than its target: a
+    ``pause()`` that fails reports ``started``, and a ``resume()`` that
+    cannot finish reports ``stopped``. Either way, the operation did not
+    complete.
     ``reason`` is the server's explanation of that state, when it gave one
     (for example why a deletion did not finish); the message ends with it.
     """
@@ -226,7 +266,18 @@ class SandboxTerminalStateError(ConflictError):
 
 
 class PreconditionFailedError(DaytonaError):
-    """HTTP 412 — the ``If-Match`` revision no longer matches (network policy CAS)."""
+    """HTTP 412 — the ``If-Match`` revision no longer matches.
+
+    Raised by the conditional writes (network policy, sandbox secrets) when
+    the ETag passed as ``if_match`` is stale: read the resource again and
+    retry with its new ``etag``. Pass the ETag exactly as returned (an opaque,
+    quoted string). The SDK refuses an empty one, or one that is not printable
+    ASCII or has leading or trailing spaces, with ``BadRequestError`` (400)
+    before sending; any other value is sent as given, and the API answers 400,
+    not 412, for some values it cannot parse.
+    A create-only ``secrets.set(..., if_not_exists=True)`` that finds the
+    secret raises the subclass ``SecretAlreadyExistsError``.
+    """
 
 
 class SecretAlreadyExistsError(PreconditionFailedError):

@@ -45,6 +45,12 @@ function assertPresentStringOption(name: 'apiKey' | 'jwtToken' | 'projectId', va
   }
 }
 
+function optionalBoolean(name: 'otelEnabled' | 'sharedHub', value: boolean | undefined): boolean | undefined {
+  // `null` keeps its current meaning (unset); only another type is refused.
+  if (value != null && typeof value !== 'boolean') throw badRequest(`${name} must be a boolean`)
+  return value
+}
+
 /**
  * The credential sent as `Authorization: Bearer <credential>`. Surrounding HTTP
  * whitespace (space, tab, CR, LF) is trimmed from an explicit value, as from an
@@ -96,6 +102,8 @@ interface ClientConnectionConfig {
   readonly maxResponseBytes: number
   readonly httpOptions: HttpClientOptions
   readonly hubIdentityKey: string
+  /** Whether the client shares its events hub (`sharedHub`, default true). */
+  readonly sharedHub: boolean
   readonly events?: SandboxEventsConfig
 }
 
@@ -139,17 +147,18 @@ export function clientConnectionConfig(config: DaytonaConfig): ClientConnectionC
   const requestTimeoutSeconds = optionalSeconds('requestTimeoutSeconds', config.requestTimeoutSeconds)
   // Above the timer maximum (about 24.8 days) means no bound, like 0.
   const requestTimeoutMs = requestTimeoutSeconds === undefined ? DEFAULT_REQUEST_TIMEOUT_MS : boundedTimerDelay(requestTimeoutSeconds * 1000)
-  const otelEnabled = config.otelEnabled ?? envFlag('DAYTONA_OTEL_ENABLED') ?? false
+  const otelEnabled = optionalBoolean('otelEnabled', config.otelEnabled) ?? envFlag('DAYTONA_OTEL_ENABLED') ?? false
+  const sharedHub = optionalBoolean('sharedHub', config.sharedHub) ?? true
   const poolMaxsize = connectionPoolMaxsize(config.connectionPoolMaxsize)
   const maxResponseBytes = maxResponseBytesOption('maxResponseBytes', config.maxResponseBytes) ?? DEFAULT_MAX_RESPONSE_BYTES
   if (!apiKey && !jwtToken) {
-    throw new AuthenticationError('configure apiKey or jwtToken (set config.* or DAYTONA_API_KEY / DAYTONA_JWT_TOKEN)', { statusCode: 401, code: 'UNAUTHORIZED', source: 'SDK' })
+    throw new AuthenticationError('configure apiKey or jwtToken (in DaytonaConfig or as DAYTONA_API_KEY / DAYTONA_JWT_TOKEN)', { statusCode: 401, code: 'UNAUTHORIZED', source: 'SDK' })
   }
   if (apiKey && jwtToken) {
-    throw new BadRequestError('configure exactly one of apiKey or jwtToken (set config.* or DAYTONA_API_KEY / DAYTONA_JWT_TOKEN)', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+    throw new BadRequestError('configure exactly one of apiKey or jwtToken (in DaytonaConfig or as DAYTONA_API_KEY / DAYTONA_JWT_TOKEN)', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   }
   if (jwtToken && !projectId) {
-    throw new BadRequestError('projectId is required when jwtToken is set (set config.projectId or DAYTONA_PROJECT_ID)', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+    throw new BadRequestError('jwtToken requires projectId (in DaytonaConfig or as DAYTONA_PROJECT_ID)', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   }
   const base = apiUrl.replace(/\/+$/, '') || DEFAULT_V2_API_URL
   // Hub registry identity: the API key, or for JWT auth the project plus an
@@ -172,5 +181,5 @@ export function clientConnectionConfig(config: DaytonaConfig): ClientConnectionC
     otelEnabled,
     otelApi: config.otelApi,
   }
-  return { apiUrl: base, apiKey: apiKey ?? undefined, requestTimeoutMs, maxResponseBytes, httpOptions, hubIdentityKey, events }
+  return { apiUrl: base, apiKey: apiKey ?? undefined, requestTimeoutMs, maxResponseBytes, httpOptions, hubIdentityKey, sharedHub, events }
 }

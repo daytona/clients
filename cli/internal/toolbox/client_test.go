@@ -157,7 +157,7 @@ func TestHintFor_statusHints(t *testing.T) {
 		env    daemonErrorEnvelope
 		want   string
 	}{
-		{http.StatusUnauthorized, daemonErrorEnvelope{}, "credential rejected"},
+		{http.StatusUnauthorized, daemonErrorEnvelope{}, "refused the sandbox access token or pre-signed URL — retry; check that the sandbox is running"},
 		{http.StatusForbidden, daemonErrorEnvelope{}, "not allowed"},
 		{http.StatusNotFound, daemonErrorEnvelope{}, "check the sandbox"},
 		{http.StatusConflict, daemonErrorEnvelope{}, "not in a state"},
@@ -423,8 +423,8 @@ func TestClient_BaseURL(t *testing.T) {
 func TestClient_Credential(t *testing.T) {
 	t.Parallel()
 	c := New(api.New("http://example.com", "secret", "v"))
-	if c.Credential() != "secret" {
-		t.Fatalf("credential=%q", c.Credential())
+	if got, err := c.bearer(t.Context()); err != nil || got != "secret" {
+		t.Fatalf("credential=%q err=%v", got, err)
 	}
 }
 

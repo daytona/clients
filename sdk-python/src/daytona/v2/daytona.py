@@ -47,17 +47,21 @@ from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES, validated_max_response_byte
 from ._core import (
     INT32_MAX,
     MAX_BOUNDED_TIMEOUT_SECONDS,
+    MAX_IDEMPOTENCY_KEY_BYTES,
     MAX_SAFE_INTEGER,
     MAX_WIRE_WAIT_SECONDS,
     WAIT_READ_SLACK_SECONDS,
     RequestSpec,
     artifact_ref_from_wire,
     assert_lifecycle_class_support,
+    check_env_key,
+    check_env_value,
     check_labels,
     expect_object,
     finite_number,
     gib_to_mib,
     header_text,
+    idempotency_key_text,
     image_options_body,
     lifecycle_body,
     page_params,
@@ -95,6 +99,7 @@ from .image import ImageBuilder
 from .network_policy import serialize_network_policy_input
 from .sandbox import (
     AsyncSandbox,
+    _check_toolbox_override_url,
     _lifecycle_wire_timestamps,
     _scoped_toolbox_url,
     _wait_without_raising_for_its_end,
@@ -204,7 +209,9 @@ class AsyncDaytona:
         # events hub key carries no region either.
         self._target = "local"
         self._request_timeout = resolved.request_timeout
-        shared_hub = config.shared_hub if config is not None else True
+        # None is not refused (2.2.0 ran with it); what it means is the pending
+        # null-as-unset decision, so it keeps its current reading.
+        shared_hub = _optional_bool("shared_hub", config.shared_hub) if config is not None else True
         events_config = _resolve_events_config(config.events if config is not None else None)
         # `_source` is the X-Daytona-Source label; Daytona passes "sdk-python"
         # because it drives this class through a bridge and would otherwise be
@@ -365,10 +372,17 @@ class AsyncDaytona:
         when the response carries one) plus what the request fixed (the class,
         the region, an ``img_`` / ``snap_`` id you passed). The rest (``cpu``,
         ``memory``, ``disk`` and their limits, ``labels``, ``user``, ...) is
-        ``None`` (unknown, not empty) until a detail read. ``create()`` does
-        not read the sandbox itself when the create response already reports
-        it started (the usual case), so call
-        :meth:`AsyncSandbox.refresh_data` before reading them. The same holds
+        ``None`` (unknown, not empty) until a detail read. A create returns
+        with no wait and no read when its response already reports the sandbox
+        started, when ``wait_seconds=0``, or when the server's hold
+        (``wait_cap_seconds``) used up a finite ``wait_seconds``. Otherwise
+        its wait reads as every wait does: a wait decided by a target event
+        from the sandbox events stream makes no further request; a terminal
+        event (``error``, ``destroying``) gets one confirming read, except
+        after a ``destroyed`` report or once the budget is spent, and when
+        that read is skipped or fails the handle carries the reported state;
+        a wait the stream leaves undecided reads the sandbox while it polls.
+        So call :meth:`AsyncSandbox.refresh_data` before reading them. The same holds
         for :meth:`create_from_snapshot`, :meth:`create_from_build` and
         :meth:`create_macos`.
 
@@ -438,7 +452,7 @@ class AsyncDaytona:
             source_kind="image",
             source=image,
             name=name,
-            env=_dict_or_none(env, "env"),
+            env=_create_env(env),
             labels=_dict_or_none(labels, "labels"),
             resources=resources,
             ports=ports,
@@ -592,7 +606,7 @@ class AsyncDaytona:
             source_kind="image",
             source=resolved_image,
             name=name,
-            env=_dict_or_none(env, "env"),
+            env=_create_env(env),
             labels=_dict_or_none(labels, "labels"),
             secrets=secrets,
             ports=ports,
@@ -971,8 +985,9 @@ class AsyncDaytona:
         ``access_token`` is a sandbox access token the handle sends to sandbox
         services instead of minting its own; the handle never replaces it.
 
-        Both are checked before any request: ``toolbox_url`` must be a
-        non-blank string, and ``access_token`` (sent as a bearer credential)
+        Both are checked before any request: ``toolbox_url`` must be an
+        absolute ``http``/``https`` URL with a host and no query or fragment
+        (a ``{sandbox_id}`` placeholder only in its path), and ``access_token`` (sent as a bearer credential)
         non-empty printable ASCII with no surrounding whitespace, never
         stripped; ``None`` omits either.
         """
@@ -1536,21 +1551,29 @@ def _resolve_config(config: Optional[DaytonaConfig]) -> _ResolvedConfig:
     jwt_token = _credential("jwt_token", config.jwt_token, "DAYTONA_JWT_TOKEN", read_ambient=not explicit)
     if api_key and jwt_token:
         raise create_error(
-            "exactly one of api_key or jwt_token must be configured",
+            "configure exactly one of api_key or jwt_token (in DaytonaConfig or as DAYTONA_API_KEY / DAYTONA_JWT_TOKEN)",
             400,
             "BAD_REQUEST",
             "SDK",
         )
     if not api_key and not jwt_token:
         raise AuthenticationError(
-            "api_key or jwt_token is required", status_code=401, code="UNAUTHORIZED", source="SDK"
+            "configure api_key or jwt_token (in DaytonaConfig or as DAYTONA_API_KEY / DAYTONA_JWT_TOKEN)",
+            status_code=401,
+            code="UNAUTHORIZED",
+            source="SDK",
         )
     project_id = config.project_id if config.project_id is not None else _ambient("DAYTONA_PROJECT_ID")
     if jwt_token and not project_id:
-        raise create_error("jwt_token requires project_id", 400, "BAD_REQUEST", "SDK")
-    otel_enabled = (
-        config.otel_enabled if config.otel_enabled is not None else _env_truthy("DAYTONA_OTEL_ENABLED")
-    )
+        raise create_error(
+            "jwt_token requires project_id (in DaytonaConfig or as DAYTONA_PROJECT_ID)",
+            400,
+            "BAD_REQUEST",
+            "SDK",
+        )
+    otel_enabled = _optional_bool("otel_enabled", config.otel_enabled)
+    if otel_enabled is None:
+        otel_enabled = _env_truthy("DAYTONA_OTEL_ENABLED")
     return _ResolvedConfig(
         api_url=api_url,
         api_key=api_key,
@@ -1613,7 +1636,7 @@ def _non_negative_seconds(name: str, value: object) -> float | int:
     )
     if not valid:
         raise create_error(
-            f"{name} must be a non-negative number of seconds (0 = no limit)", 400, "BAD_REQUEST", "SDK"
+            f"{name} must be a non-negative finite number of seconds", 400, "BAD_REQUEST", "SDK"
         )
     assert isinstance(value, (int, float))
     return value
@@ -1633,6 +1656,11 @@ def _resolve_events_config(config: Optional[SandboxEventsConfig]) -> Optional[Sa
     """
     if config is None:
         return config
+    if not isinstance(config, SandboxEventsConfig):
+        raise create_error(
+            f"events must be a SandboxEventsConfig, got {type(config).__name__}", 400, "BAD_REQUEST", "SDK"
+        )
+    _optional_bool("events.enabled", config.enabled)
     reconcile = _clamped_seconds(
         "events.reconcile_interval", config.reconcile_interval, _MAX_RECONCILE_INTERVAL_SECONDS
     )
@@ -1648,6 +1676,14 @@ def _clamped_seconds(name: str, value: Optional[float], ceiling: float) -> Optio
         return None
     seconds = _non_negative_seconds(name, value)
     return ceiling if seconds > ceiling else value
+
+
+def _optional_bool(name: str, value: object) -> Optional[bool]:
+    """``value`` when it is a ``bool`` or ``None``; anything else (a string
+    such as ``"no"`` would read as true) is the SDK's ``BadRequestError``."""
+    if value is not None and not isinstance(value, bool):
+        raise create_error(f"{name} must be a boolean", 400, "BAD_REQUEST", "SDK")
+    return value
 
 
 def _env_truthy(env_var: str) -> bool:
@@ -1677,6 +1713,17 @@ def _dict_or_none(value: Optional[Mapping[str, str]], label: str) -> Optional[di
     ):
         raise create_error(f"{label} must be a mapping of string to string", 400, "BAD_REQUEST", "SDK")
     return dict(value)
+
+
+def _create_env(env: Optional[Mapping[str, str]]) -> Optional[dict[str, str]]:
+    """``create*(env=...)``: a string mapping whose names and values follow
+    ``update_env``'s rule, refused before any request otherwise."""
+    copied = _dict_or_none(env, "env")
+    if copied is not None:
+        for key, value in copied.items():
+            check_env_key(key)
+            check_env_value(value)
+    return copied
 
 
 def _merge_create_params(**overrides: CreateConfigValue) -> CreateConfig:
@@ -1736,8 +1783,6 @@ def _macos_mib(gib: object, *, axis: str, floor_mib: int) -> Optional[int]:
 # ``labels == {"name": name, …}``. ``AsyncDaytona.find_by_name`` reads it back.
 _NAME_LABEL: Final = "name"
 
-#: Longest idempotency key the API accepts, in characters.
-_MAX_IDEMPOTENCY_KEY_LEN: Final = 256
 _NAME_KEY_PREFIX: Final = "name:"
 _NAME_KEY_HASH_PREFIX: Final = "name:sha256:"
 
@@ -1759,7 +1804,7 @@ def _idempotency_key_for_name(name: str) -> str:
     literal = _NAME_KEY_PREFIX + name
     if (
         name == name.strip()
-        and len(literal) <= _MAX_IDEMPOTENCY_KEY_LEN
+        and len(literal) <= MAX_IDEMPOTENCY_KEY_BYTES
         and all(" " <= char <= "~" for char in name)
     ):
         return literal
@@ -1777,10 +1822,13 @@ def _named_create(name: CreateConfigValue | None) -> Optional[str]:
 
 def _check_connect_options(toolbox_url: object, access_token: object) -> None:
     """``get()``'s connect options, as TypeScript checks them: ``None`` is
-    omitted; a toolbox URL is a non-blank string; an access token follows the
-    header rule (it is sent as a bearer credential), never stripped."""
-    if toolbox_url is not None and (not isinstance(toolbox_url, str) or not toolbox_url.strip()):
-        raise create_error("toolbox_url must be a non-empty string", 400, "BAD_REQUEST", "SDK")
+    omitted; a toolbox URL is a non-blank string and an absolute http(s) URL
+    with a host and no query or fragment; an access token follows the header
+    rule (it is sent as a bearer credential), never stripped."""
+    if toolbox_url is not None:
+        if not isinstance(toolbox_url, str) or not toolbox_url.strip():
+            raise create_error("toolbox_url must be a non-empty string", 400, "BAD_REQUEST", "SDK")
+        _check_toolbox_override_url(toolbox_url, "toolbox_url")
     if access_token is not None:
         if not isinstance(access_token, str):
             raise create_error("access_token must be a string", 400, "BAD_REQUEST", "SDK")
@@ -1789,9 +1837,7 @@ def _check_connect_options(toolbox_url: object, access_token: object) -> None:
 
 def _resolve_idempotency_key(idempotency_key: Optional[str], name: CreateConfigValue | None = None) -> str:
     if idempotency_key is not None:
-        if not isinstance(idempotency_key, str):
-            raise create_error("idempotency_key must be a string", 400, "BAD_REQUEST", "SDK")
-        return header_text(idempotency_key, "idempotency_key")
+        return idempotency_key_text(idempotency_key)
     named = _named_create(name)
     if named is not None:
         return _idempotency_key_for_name(named)
@@ -2128,14 +2174,15 @@ def _is_volume_mount(item: object) -> bool:
 
 
 def _is_port_mapping(item: object) -> bool:
-    return (
-        isinstance(item, PortMapping)
-        and isinstance(item.port, int)
-        and not isinstance(item.port, bool)
-        and 1 <= item.port <= 65535
-        # The contract's PortProtocol values only: SDK inputs are closed.
-        and item.proto in ("tcp", "udp")
-    )
+    if not isinstance(item, PortMapping):
+        return False
+    # Each field gets its own message, as in TypeScript and Go.
+    if isinstance(item.port, bool) or not isinstance(item.port, int) or not 1 <= item.port <= 65535:
+        raise _bad_create_value("ports[].port must be an integer in 1..65535")
+    # The contract's PortProtocol values only: SDK inputs are closed.
+    if item.proto not in ("tcp", "udp"):
+        raise _bad_create_value("ports[].proto must be 'tcp' or 'udp'")
+    return True
 
 
 def _volume_mounts(value: CreateConfigValue | None) -> Sequence[VolumeMount] | None:
@@ -2146,9 +2193,7 @@ def _volume_mounts(value: CreateConfigValue | None) -> Sequence[VolumeMount] | N
 
 
 def _port_requests(value: CreateConfigValue | None) -> Sequence[PortMapping] | None:
-    items = _list_items(
-        value, _is_port_mapping, "ports must be a list of PortMapping(port=...) with a port in 1..65535"
-    )
+    items = _list_items(value, _is_port_mapping, "ports must be a list of PortMapping(port=...)")
     return None if items is None else [item for item in items if isinstance(item, PortMapping)]
 
 

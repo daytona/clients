@@ -77,6 +77,9 @@ func TestToolboxExec_forwardsRegularFileStdin(t *testing.T) {
 	var mu sync.Mutex
 	serverURL := ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		switch r.URL.Path {
 		case "/sandboxes/sbx":
 			w.Header().Set("Content-Type", "application/json")
@@ -133,6 +136,9 @@ func TestToolboxExec_terminalAtCreateSkipsStdinAndKeepsExitCode(t *testing.T) {
 	serverURL := ""
 	var stdinCalls int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		switch r.URL.Path {
 		case "/sandboxes/sbx":
 			w.Header().Set("Content-Type", "application/json")
@@ -175,6 +181,9 @@ func TestToolboxExec_lateStdinTerminalIsBenign(t *testing.T) {
 
 	serverURL := ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answerSandboxAccessTokenMint(w, r) {
+			return
+		}
 		switch r.URL.Path {
 		case "/sandboxes/sbx":
 			w.Header().Set("Content-Type", "application/json")

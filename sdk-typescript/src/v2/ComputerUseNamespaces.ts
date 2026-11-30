@@ -66,7 +66,7 @@ import type {
   ComputerUseScrollResponse,
   ComputerUseStatusResponse,
 } from './ComputerUseTypes.js'
-import { maxResponseBytesOption } from './bodyLimit.js'
+import { maxResponseBytesOption, PER_CALL_HINT, withPerCallHint } from './bodyLimit.js'
 import { pathSegment } from './pathSegment.js'
 
 /** Options of `recording.download()`; see its documentation. */
@@ -237,13 +237,13 @@ export class ScreenService {
   public async screenshot(options: ComputerUseScreenshotOptions = {}): Promise<ComputerUseScreenshotResponse> {
     assertKnownOptions('ComputerUseScreenshotOptions', options, SCREENSHOT_KEYS)
     const { region, format, quality, scale, showCursor } = options
-    if (region != null) assertKnownOptions('ComputerUseRegion', region, REGION_KEYS)
+    const area = region == null ? undefined : screenshotRegion(region)
     const compressed = format !== undefined || quality !== undefined || scale !== undefined
     const query = {
-      x: region == null ? undefined : String(region.x),
-      y: region == null ? undefined : String(region.y),
-      width: region == null ? undefined : String(region.width),
-      height: region == null ? undefined : String(region.height),
+      x: area?.x,
+      y: area?.y,
+      width: area?.width,
+      height: area?.height,
       format,
       quality: quality === undefined ? undefined : String(quality),
       scale: scale === undefined ? undefined : String(scale),
@@ -254,6 +254,23 @@ export class ScreenService {
       : (compressed ? '/computeruse/screenshot/compressed' : '/computeruse/screenshot')
     return mapComputerUseScreenshot(await this.transport.get<toolbox.ComputerUseScreenshotResponse>(route, { params: dropUndefined(query) }))
   }
+}
+
+/**
+ * `screenshot({ region })`'s query: four integers within 2**53 - 1, `width`
+ * and `height` above zero, refused before any request otherwise (Python and Go
+ * check the same).
+ */
+function screenshotRegion(region: ComputerUseRegion): { readonly x: string; readonly y: string; readonly width: string; readonly height: string } {
+  assertKnownOptions('ComputerUseRegion', region, REGION_KEYS)
+  const field = (name: keyof ComputerUseRegion): string => {
+    const value: unknown = region[name]
+    if (typeof value !== 'number' || !Number.isInteger(value)) throw badRequest(`region.${name} must be an integer`)
+    if (!Number.isSafeInteger(value)) throw badRequest(`region.${name} must be between -${Number.MAX_SAFE_INTEGER} and ${Number.MAX_SAFE_INTEGER}`)
+    if ((name === 'width' || name === 'height') && value <= 0) throw badRequest(`region.${name} must be greater than 0`)
+    return String(value)
+  }
+  return { x: field('x'), y: field('y'), width: field('width'), height: field('height') }
 }
 
 export class DisplayService {
@@ -338,6 +355,15 @@ export class RecordingService {
     this.transport = transport
   }
 
+  /**
+   * Start recording the desktop and return the new recording (`status`
+   * `recording`). Throws `DesktopNotReadyError` (409, `DESKTOP_NOT_READY`)
+   * while the desktop is not ready, `AddonUnavailableError` (503,
+   * `ADDON_UNAVAILABLE`) when the sandbox cannot record, and
+   * `BadRequestError` when the recording limits are reached. A recording whose
+   * capture fails after it started is reported with `status` `failed` by
+   * `stop()`, `get()` and `list()`.
+   */
   public async start(request: ComputerUseRecordingStartRequest = {}): Promise<ComputerUseRecording> {
     assertKnownOptions('ComputerUseRecordingStartRequest', request, RECORDING_START_KEYS)
     return mapComputerUseRecording(
@@ -345,6 +371,26 @@ export class RecordingService {
     )
   }
 
+  /**
+   * Stop a recording and return its final metadata (`endTime` set). A
+   * successful return does not mean the file is usable: check `status`
+   * first. A recording is final once `endTime` is set, and only a final
+   * `completed`, `duration_limit_reached` or `size_limit_reached` recording
+   * has a usable file at `filePath`. `failed` (the capture ended on its own or
+   * produced no usable output) has none, and `interrupted` (the encoder had to
+   * be killed) may leave a partial or unplayable file. The vocabulary is open:
+   * treat any other value as not usable.
+   *
+   * @example
+   * const rec = await sandbox.computerUse.recording.start({ label: 'demo' })
+   * // ... drive the desktop ...
+   * const done = await sandbox.computerUse.recording.stop({ id: rec.id })
+   * if (['completed', 'duration_limit_reached', 'size_limit_reached'].includes(done.status)) {
+   *   const data = await sandbox.computerUse.recording.download(done.id)
+   * } else {
+   *   console.warn(`recording ${done.id} ended ${done.status}`)
+   * }
+   */
   public async stop(request: ComputerUseRecordingStopRequest): Promise<ComputerUseRecording> {
     assertKnownOptions('ComputerUseRecordingStopRequest', request, RECORDING_STOP_KEYS)
     return mapComputerUseRecording(
@@ -352,10 +398,26 @@ export class RecordingService {
     )
   }
 
+  /**
+   * List the live and retained recordings (one response, not paginated).
+   * Failed recordings stay in the list with `status` `failed`. A recording
+   * without `endTime` is still live, whatever its `status`
+   * (`duration_limit_reached` and `size_limit_reached` are also reported while
+   * a limit-ended recording is being finalized); check a final recording's
+   * `status` as described on `stop()`.
+   */
   public async list(): Promise<ComputerUseRecordingsResponse> {
     return mapComputerUseRecordings(await this.transport.get<toolbox.ComputerUseRecordingsResponse>('/computeruse/recordings'))
   }
 
+  /**
+   * Read one recording, a live one included. While `endTime` is unset the
+   * recording is live, and its `status` is `recording`, `stopping`,
+   * `duration_limit_reached` or `size_limit_reached` (a limit was hit and the
+   * file is still being finalized), so do not use its file yet. A recording
+   * whose capture failed is still returned, with `status` `failed`; check a
+   * final recording's `status` as described on `stop()` before using its file.
+   */
   public async get(id: string): Promise<ComputerUseRecording> {
     return mapComputerUseRecording(await this.transport.get<toolbox.ComputerUseRecording>(`/computeruse/recordings/${pathSegment(id, 'recording id')}`))
   }
@@ -378,7 +440,9 @@ export class RecordingService {
     const maxResponseBytes = maxResponseBytesOption('maxResponseBytes', options?.maxResponseBytes)
     const path = `/computeruse/recordings/${pathSegment(id, 'recording id')}/download`
     // The one-argument call unless this call overrides the client's cap.
-    return new Uint8Array(await (maxResponseBytes === undefined ? this.transport.getBytes(path) : this.transport.getBytes(path, { maxResponseBytes })))
+    const bytes = await (maxResponseBytes === undefined ? this.transport.getBytes(path) : this.transport.getBytes(path, { maxResponseBytes }))
+      .catch((error: unknown) => { throw withPerCallHint(error, PER_CALL_HINT) })
+    return new Uint8Array(bytes)
   }
 
   public async delete(id: string): Promise<void> {

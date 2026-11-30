@@ -103,9 +103,12 @@ daytona sandbox list
 daytona sandbox search python --status running
 daytona sandbox search --created-start-at 2026-10-01T00:00:00Z --created-end-at 2026-11-01T00:00:00Z
 daytona sandbox exec <id> -- python -c 'print("hello")'
+daytona sandbox session create <id> --cwd /work   # a persistent shell: cd and exports carry over
+daytona sandbox session run <id> <session-id> -- 'cd app && export MODE=dev'
 daytona sandbox docker status <id> --wait
 daytona sandbox ssh <id>
 daytona sandbox cp ./data.csv <id>:/work/data.csv
+daytona sandbox cp <id>:/var/log/app.log - | tail   # - is stdout (or stdin, for an upload)
 daytona sandbox port expose <id> 8080 --public   # a preview URL anyone can open, with no credential
 daytona sandbox port preview-url <id> 8080 --signed --ttl 10m
 daytona volume create shared --type bucket
@@ -114,6 +117,9 @@ daytona snapshot create <id> --name saved-state
 daytona sandbox create-from-snapshot saved-state --name resumed   # resume a memory snapshot
 daytona image build my-app --context .  # honours .dockerignore
 daytona image capture <id> --name py312-after-setup
+daytona image create --ref python:3.12 --idle-expiry 24h   # anonymous: deleted after 24h unused
+daytona sandbox exec <id> --tag build -- make   # then: daytona sandbox process kill-all <id> --tag build
+                                                # (kill-all needs process containment: not on macOS or a Linux guest without it)
 daytona image promote img_123 keep-this   # name an anonymous image (makes it permanent)
 daytona org limits                     # sandbox limits and current usage
 daytona billing usage                  # current open billing period
@@ -136,6 +142,10 @@ attached volumes prevent pause and fork (409). A fork inherits persistence;
 `--persistent` override.
 
 `sandbox fork` retries a sandbox still starting, stopping or pausing.
+`sandbox fork --memory=false` copies only the disk (the source is not
+paused). A fork of a running source comes up running either way; a
+disk-only fork of a paused source, like any fork of a stopped source,
+rests stopped.
 `image capture` retries a Linux or Windows sandbox still starting, or a macOS
 sandbox still stopping. `snapshot create` retries a sandbox still starting.
 These submissions retry for up to 30 seconds before the POST is accepted.
@@ -210,6 +220,12 @@ resource id and its `get` command; the operation keeps running on the server.
 `image capture` and `snapshot create` need `write:sandboxes` in addition to
 `write:images` / `write:snapshots` (exit code `4` without it).
 `image list --platform` accepts only `true`, `false` or `any`.
+`image list --name` and `snapshot list --name` send an explicit empty name
+(`--name ''`) as `name=`, as the Python and TypeScript SDKs send it; `snapshot list
+--sandbox <id>` lists the snapshots of one sandbox. `image create` without a
+name, and `image capture` without `--name`, make an anonymous image, kept for
+`--idle-expiry` (a duration, or `max`) after its last use; omitted, it is kept
+for the longest the platform allows (7 days by default).
 
 `sandbox exec <id> -- COMMAND [ARGS...]` copies stdout and stderr as raw bytes,
 including binary output. `--timeout` only stops the CLI waiting; the process
@@ -223,6 +239,36 @@ attach` ends normally when the sandbox closes it normally and then reports the
 process's exit; when the sandbox closes it for another reason (an expired
 replay position, a client too slow to keep up), the CLI fails with that reason
 (exit 1).
+
+`sandbox session create <id>` starts a shell session, one persistent shell
+whose commands run one at a time, in order; the working directory, exported
+variables and functions carry over between them. It prints the session's
+process record: its `id` is the session id the other `sandbox session`
+commands take (a `--name` given at create works in its place while the
+session runs). `--cwd`, `--env`, `--shell` (a POSIX shell on Linux and macOS),
+`--login` and `--tag` apply to the session and every command in it.
+`session run <id> <session-id> -- COMMAND…` runs one command in the shell
+like `sandbox exec`: the words after `--` are joined with spaces into one
+shell command, its output is streamed as raw bytes, a piped stdin is its
+input, and the CLI exits with its exit code. The command runs inside the
+session's shell, so `exit` ends the session; `return N` ends only the
+command, with status `N`. `--execution-timeout` stops the command, its clock
+starting when the command starts (after any command queued ahead of it); the
+session survives unless the command is still running 5 seconds after the
+deadline (the shell could not interrupt it and it runs no process to kill),
+which ends the session; interrupting the CLI sends the
+command INT, escalating to KILL after one second, and the session survives.
+`session start` queues a command and prints its process record without
+waiting (follow it with `sandbox process logs`, `wait` or `signal`).
+`session commands <id> <session-id>` lists the session's commands (`sandbox
+process list --session-id` with the session's id; a name is resolved first), `session list` the sandbox's sessions,
+`session get` one session with the shell's current directory, and
+`session delete` ends the shell, including a command still running in it, and
+deletes the session with every command record and log; like every `delete`,
+it asks for confirmation at a terminal and otherwise needs `--yes` or
+`DAYTONA_YES=1`. `get`,
+`commands` and `delete` refuse a process that is not a session. Sessions do not survive a sandbox
+stop or start.
 
 `sandbox ssh [CLI FLAGS] <id> [SSH OPTIONS] [-- COMMAND [ARGS...]]` applies CLI
 flags only before the sandbox id; arguments after it are forwarded to OpenSSH.
@@ -341,10 +387,13 @@ intermediate `stopped` state. A fork of a paused or stopped source waits for
 | `login`, `logout`, `whoami` | sign in (`--device`, `--browser`, `--token`), sign out, show the credential and the selected organization and project |
 | `profile` | `list`, `use`, `delete` (`login --profile NAME` creates one) |
 | `config` | `get`, `set`, `path` (the only setting is `confirm`) |
-| `sandbox` | `create`, `create-from-snapshot`, `create-macos`, `list`, `search`, `get`, `wait`, `start`, `stop`, `pause`, `resume`, `fork`, `delete`, `update`, `logs`, `usage`, `exec`, `ssh`, `cp` |
-| `sandbox port` | `list`, `endpoints`, `expose`, `unexpose`, `preview-url` (and `preview-url expire`) |
-| `sandbox process` | `list`, `get`, `wait`, `signal`, `kill`, `logs`, `attach` |
+| `sandbox` | `create`, `create-from-snapshot`, `create-macos`, `list`, `search`, `get`, `wait`, `start`, `stop`, `pause`, `resume`, `fork`, `delete`, `update`, `logs`, `usage`, `exec`, `ssh`, `cp`, `access-token` |
+| `sandbox secrets` | `get`, `set` |
+| `sandbox network-policy` | `get`, `set`, `reset` |
+| `sandbox port` | `list`, `in-use`, `endpoints`, `expose`, `unexpose`, `preview-url` (and `preview-url expire`) |
+| `sandbox process` | `list`, `get`, `wait`, `signal`, `kill`, `kill-all` (needs process containment: not on macOS), `logs`, `attach` |
 | `sandbox docker` | `status` |
+| `sandbox session` | `create`, `list`, `get`, `run`, `start`, `commands`, `delete` |
 | `image` | `create`, `build`, `capture`, `promote`, `list`, `get`, `delete`, `logs` |
 | `snapshot` | `create`, `list`, `get`, `delete` |
 | `volume` | `create`, `list`, `get`, `delete` |
@@ -371,6 +420,15 @@ commands that use them; any other command rejects them as unknown flags
 search`, `image list`, `image create`, `image build`, `reservation create`,
 `cpu-type list` and `mac-model list`. A renamed flag's old spelling is
 refused with a hint that names the new one.
+
+`daytona completion bash|zsh|fish|powershell` prints a completion script.
+Completion is local: it offers the values of flags and arguments with a
+fixed vocabulary (`-o`, `sandbox wait --for`, `volume create --type`,
+`config set`, signal names, …) and the saved profile names (`--profile`,
+`profile use`), sends no request, and does not complete resource ids or
+regions. Arguments that name a remote resource get no local file names;
+`sandbox cp` keeps local file completion for both of its arguments, since
+either one may be the local endpoint.
 
 ## Scripts and agents
 
@@ -422,7 +480,8 @@ never prompts:
   `cursor`, and the SDKs' cursors are not CLI tokens.
   Results merge regional cursors and de-duplicate resources by ID. The
   catalogs (`region`, `cpu-type`, `mac-model`, `role`, `billing plan`) and the
-  in-sandbox lists (`sandbox port list`, `sandbox process list`) are returned
+  in-sandbox lists (`sandbox port list`, `sandbox process list`, `sandbox
+  session list` / `commands`) are returned
   whole and take no paging flags. An unknown `--region` on `sandbox list` or
   `image list` is a usage error (exit 2) before any list request. When some
   regions fail, the list prints the others' items with `"incomplete": true`
@@ -477,6 +536,22 @@ never prompts:
   secret with no scope); use `--allowed-domain '*'` to remove domain restrictions
   (the value can then reach any verified HTTPS host). An empty scope is not
   supported by the API; delete the secret to remove it entirely.
+  Creating a secret is conditional: if another caller created it after
+  `secret set` read it, the command fails with 412 `SECRET_ALREADY_EXISTS`
+  (or 409 `CONFLICT` while that create is in progress; run it again) instead
+  of overwriting it. Updating an existing secret is
+  not: the API has no conditional update, so of two concurrent updates the
+  last one wins, including the metadata it kept from its own read.
+- `sandbox secrets set` and `sandbox network-policy set|reset` replace the
+  whole set or policy of a running sandbox. They send `If-Match`: the
+  `--if-match` you pass (the `etag` that `get` prints), and a change made
+  since that read is refused (412) instead of overwritten. Without
+  `--if-match` the command reads the current etag just before writing, so it
+  replaces whatever is current. The change applies asynchronously: `get` shows
+  `status` and the desired and applied revisions.
+- `sandbox access-token <id>` mints a scoped, short-lived token for one
+  sandbox (`--operations`, `--ports`, each comma-separated or `none`;
+  `--ttl`) and prints it: treat the output as a secret.
 - Repeatable list flags accumulate: `--role a --role b,c` is `a,b,c` (also
   `--permission`, `--allow-domain`, …). `--label` and `--env` take one
   `KEY=VALUE` each and keep commas inside the value; repeat them for more.
@@ -560,9 +635,9 @@ whole seconds where the API stores seconds:
 
 | Flag | Commands | Meaning |
 |---|---|---|
-| `--timeout` | commands that wait (`sandbox create*`, `start`, `stop`, `pause`, `resume`, `fork`, `delete`, `wait`, `exec`, `process wait`, `process logs --follow`, `docker status --wait`, `snapshot create`, `image create`, `build`, `capture`, `logs --follow`) | how long the CLI waits; never sent to the server |
-| `--execution-timeout` | `sandbox exec` | server-side execution deadline, greater than zero and rounded up to milliseconds; omitted means no execution deadline |
-| `--lifecycle-timeout` / `--on-lifecycle-timeout ACTION` | `sandbox create*`, `sandbox update` | the sandbox's wall-clock lifetime and the action when it ends |
+| `--timeout` | commands that wait (`sandbox create*`, `start`, `stop`, `pause`, `resume`, `fork`, `delete`, `wait`, `exec`, `session run`, `process wait`, `process logs --follow`, `docker status --wait`, `snapshot create`, `image create`, `build`, `capture`, `logs --follow`) | how long the CLI waits; never sent to the server |
+| `--execution-timeout` | `sandbox exec`, `sandbox session run`, `sandbox session start` | server-side execution deadline, greater than zero and rounded up to milliseconds; omitted means no execution deadline |
+| `--lifecycle-timeout` / `--on-lifecycle-timeout ACTION` | `sandbox create*`, `sandbox update` | the sandbox's wall-clock lifetime and the action when it ends (the earliest time the action runs, not an exact time: the platform acts shortly after the deadline passes; the same holds for `--idle-timeout`) |
 | `--idle-timeout` / `--on-idle-timeout ACTION` | `sandbox create*`, `sandbox update` | idle time before the action, at least `1m` (the API's minimum); `sandbox update --idle-timeout off` clears it |
 | `--server-wait` | `sandbox create*` | how long the server holds the create response (`0s` answers at once; server default `3s`); the CLI still waits for `running` unless `--no-wait`, which neither `--server-wait` nor a `--file` `wait_seconds` combines with |
 | `--create-ttl` | `sandbox create*` | how long the sandbox may take to reach `running` before the server deletes it; `max` asks for the server's maximum (server default `1h`) |
@@ -578,7 +653,7 @@ inherited persistence for the server to check.
 A lifecycle or idle timeout is when the action becomes due, not an exact
 time: the platform runs it on its next check, so it can fire somewhat later
 than the configured duration. While a sandbox is stopped, commands that work inside it
-(`sandbox exec`, `sandbox cp`, `sandbox process …`) and its preview URLs answer 409
+(`sandbox exec`, `sandbox cp`, `sandbox process …`, `sandbox session …`) and its preview URLs answer 409
 `SANDBOX_NOT_RUNNING` (exit code `6`, with a hint to start it), not 404.
 
 ### JSON output
@@ -588,7 +663,8 @@ than the configured duration. While a sandbox is stopped, commands that work ins
   (snake_case), its nulls, and fields a newer API adds, without a CLI
   release. A field the API leaves out is absent; the CLI never fills one in.
 - Output that comes from inside the sandbox (`sandbox process list`, `get`,
-  `wait`, `logs`, `sandbox docker status`) is the toolbox API's JSON with every
+  `wait`, `logs`, `sandbox session` except `run` and `delete`, `sandbox docker
+  status`) is the toolbox API's JSON with every
   key converted to snake_case (`exit_code`, `next_cursor`, `process_id`,
   `truncated_head`) and signal names without `SIG`.
 - A list prints `{"items": [...], "incomplete": false}` plus `next_cursor` when
@@ -633,7 +709,7 @@ than the configured duration. While a sandbox is stopped, commands that work ins
   - `id`: `org`, `project delete` (`deleted`), `key` /
     `org-key` / `invite revoke` (`revoked`), `service-account delete`
     (`archived`), `project service-account remove` (`removed`), `org leave`
-    (`left`);
+    (`left`), `sandbox session delete` (`deleted`, the session's stable id);
   - `user_id`: `member remove`, `project member remove` (`removed`);
   - `name`: `secret delete` (`deleted`);
   - `host`: `registry delete` (`deleted`);
@@ -643,11 +719,19 @@ than the configured duration. While a sandbox is stopped, commands that work ins
   `invite decline` prints `{"declined": true}` (the token is not echoed),
   `sandbox port preview-url expire` `{"sandbox_id", "revoked": true}`,
   `sandbox port unexpose` `{"sandbox_id", "port", "unexposed": true}`, and `sandbox process signal` / `kill` `{"id", "signal"}`.
+  `sandbox cp` prints `{"source", "destination", "bytes"}` for a file and
+  `{"source", "destination", "recursive": true}` for `-r`, where
+  `destination` is where the file or directory landed: the local path for a
+  download, `<sandbox-id>:<remote path>` for an upload; a download to
+  `-` prints only the file. With table output (`-o table`, or the default at
+  a terminal) `cp` prints no acknowledgement; a download to `-` still writes
+  the file to stdout.
   With table output `org delete`, `project delete` and `project budget
   remove` print a sentence on stderr instead.
 - Raw streams are never JSON: the output of `sandbox exec`, `ssh`,
-  `process attach` and `cp`, `--follow` in table mode, `billing invoice pdf`,
+  `process attach` and `cp … -`, `--follow` in table mode, `billing invoice pdf`,
   `docs`, `completion`, `help` and `--version`.
+  `sandbox session run` is a raw stream too, like `sandbox exec`.
 - The local configuration commands (`login`, `logout`, `org use`, `project
   use`, `profile use`, `profile delete`, `config set`) print nothing on
   stdout, except the device-login event described above. A successful login
@@ -703,7 +787,7 @@ status apart from the CLI's own:
 
 | Command | Exit status |
 |---|---|
-| `sandbox exec`, `process wait`, `process logs --follow`, `process attach` | the process's exit code; for `sandbox exec`, a command that cannot be started → `127`; a process ended by a signal → `128` + its number for `HUP`, `INT`, `QUIT`, `ILL`, `TRAP`, `ABRT`, `FPE`, `KILL`, `SEGV`, `PIPE`, `ALRM`, `TERM`, `XCPU`, `XFSZ`, `VTALRM`, `PROF` and `WINCH`, whose numbers are the same on Linux and macOS (`SIGINT` → `130`, `SIGKILL` → `137`, `SIGTERM` → `143`); any other signal → `1`; its own timeout → `8`; `lost` / `failed` → its code, else `1` |
+| `sandbox exec`, `session run`, `process wait`, `process logs --follow`, `process attach` | the process's exit code; for `sandbox exec`, a command that cannot be started → `127`; a process ended by a signal → `128` + its number for `HUP`, `INT`, `QUIT`, `ILL`, `TRAP`, `ABRT`, `FPE`, `KILL`, `SEGV`, `PIPE`, `ALRM`, `TERM`, `XCPU`, `XFSZ`, `VTALRM`, `PROF` and `WINCH`, whose numbers are the same on Linux and macOS (`SIGINT` → `130`, `SIGKILL` → `137`, `SIGTERM` → `143`); any other signal → `1`; its own timeout → `8`; `lost` / `failed` → its code, else `1` |
 | `sandbox ssh` | the `ssh` client's exit status |
 | `sandbox cp` | the remote `tar`'s exit status when the in-sandbox side of the copy fails |
 
@@ -755,8 +839,9 @@ they need a `daytona login` session. Precedence: `--api-key` >
 An explicit credential is the only one used for that command — the CLI never
 falls back to your saved login, and an empty `--api-key` is a usage error.
 A static credential (`--api-key`, `DAYTONA_API_KEY`, `login --token`) is sent
-as-is on every request: the CLI never mints, caches or substitutes another key
-for it. A project API key always acts in its own project, so a `--project` /
+as-is on every API request: the CLI never mints, caches or substitutes another
+API key for it. It never reaches a sandbox's toolbox either: see "Toolbox
+requests" below. A project API key always acts in its own project, so a `--project` /
 `DAYTONA_PROJECT` that names another project is refused (exit 2) on every
 command that acts in a project (sandbox, image, snapshot, volume, secret,
 registry, reservation, region and catalog commands) and on `whoami`, instead
@@ -781,8 +866,8 @@ pass `--api-key` / `DAYTONA_API_KEY` for that API, or sign in to it with
 After a browser or device `daytona login`, sandbox, image, secret, and registry commands
 use automatically refreshed, project-scoped credentials. Platform tokens expire
 after five minutes; automatically minted project API keys expire after 24 hours.
-The CLI uses project API keys for `exec`, `cp`, `logs` and `port`, and as
-a fallback when platform tokens are unavailable. Automatically minted keys stay
+The CLI uses project API keys to pre-sign `sandbox cp` transfers, and as a
+fallback when platform tokens are unavailable. Automatically minted keys stay
 on Daytona V2. A replacement attempts to revoke its superseded key.
 
 Browser/device relogin clears cached login keys and platform tokens before
@@ -802,8 +887,8 @@ by logout. `daytona profile delete` performs the same revocation for the
 deleted profile.
 
 Cached platform tokens and minted keys are sent only to the API that issued
-them, and to the toolbox and build-log endpoints that API names for a sandbox
-or image, which can be on other (regional) hosts.
+them, and to the build-log endpoints that API names for an image, which can be
+on other (regional) hosts.
 
 `daytona whoami` reports `org_id` and `project_id` only when they are resolved
 IDs; a selection given by name appears in `org_ref` / `project_ref`, and
@@ -811,6 +896,37 @@ IDs; a selection given by name appears in `org_ref` / `project_ref`, and
 credential it asks the API about the key: a refused key fails with exit 3, and
 a project API key reports its own organization and project, with the API's
 description of the key (no secret) in `api_key`.
+
+### Toolbox requests
+
+The commands that talk to a sandbox's toolbox (`sandbox exec`, `sandbox
+process`, `sandbox port list`, `sandbox docker status`, and `sandbox cp` when
+it checks the remote path or copies a directory with `-r`) never send your API
+credential there, whether it is a login or a static key. Before the first
+toolbox request, the CLI uses that credential to mint a sandbox access token
+(`POST /sandboxes/{id}/access-token`) for that one sandbox, with a five-minute
+lifetime, no preview ports and only the operations the command needs:
+
+| Command | Operations |
+| --- | --- |
+| `sandbox exec`, `sandbox process ...` | `toolbox:exec` |
+| `sandbox cp` (remote path check) | `toolbox:fs` |
+| `sandbox cp -r` | `toolbox:exec` |
+| `sandbox port list` | none (port listing comes with any sandbox access token) |
+| `sandbox docker status` | `toolbox` |
+
+A command that keeps sending toolbox requests for longer than that (`process
+wait`, the stdin and resize requests of `exec`, the resize requests of `process
+attach`) mints a new token a minute before the current one's `expires_at`. An output stream or
+an attach connection is authorized once, when it opens, and keeps running after
+that token expires. When the toolbox refuses a token, the CLI mints a new one
+and sends the request (or opens the connection) once more. If the API refuses
+the mint, the command fails with the API's error; the CLI does not fall back to
+the API credential. Your credential therefore needs permission to mint sandbox
+access tokens (`write:sandboxes`) for these commands. The file contents of
+`sandbox cp` move over pre-signed URLs (`POST /sandboxes/{id}/files/sign`),
+which carry no token, and a copy that makes no other toolbox request mints no
+token.
 
 ## Environment
 

@@ -38,7 +38,7 @@ func TestSSH_appliesCLIFlagsAndForwardsSSHFlags_whenSeparatedBySandboxID(t *test
 		}
 		if r.URL.Path == "/sandboxes/sbx/access-token" {
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"access_token":"sandbox-ssh-token"}`)
+			_, _ = io.WriteString(w, `{"access_token":"sandbox-ssh-token","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","operations":["ssh"]}`)
 			return
 		}
 		assert.Equal(t, "/sandboxes/sbx", r.URL.Path)

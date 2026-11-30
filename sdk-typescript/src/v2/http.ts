@@ -5,7 +5,7 @@
 
 import axios, { AxiosError } from 'axios'
 import type { AxiosHeaders, AxiosInstance, AxiosRequestConfig, AxiosResponse, AxiosResponseHeaders, GenericAbortSignal, InternalAxiosRequestConfig } from 'axios'
-import { ConnectionError, createAxiosDaytonaError, createDaytonaError, AuthenticationError, DaytonaError, BadRequestError, errorFromFetchResponse, ClientTimeoutError, isJsonMediaType, isRedirectStatus, responseTooLargeError } from './errors/DaytonaError.js'
+import { ConnectionError, createAxiosDaytonaError, createDaytonaError, AuthenticationError, DaytonaError, BadRequestError, errorFromFetchResponse, ClientTimeoutError, isJsonMediaType, isRedirectStatus, networkCause, responseTooLargeError } from './errors/DaytonaError.js'
 import { DISABLED } from './types.js'
 import { MAX_INT32, boundedTimerDelay, badRequest } from './options.js'
 import { maxContentLengthFor, transferRequest } from './boundedAdapter.js'
@@ -1095,7 +1095,7 @@ class PlatformTokenProvider implements HttpAuthProvider {
         finalize(undefined, reason)
         throw reason
       }
-      const connectionError = new ConnectionError(error instanceof Error ? error.message : String(error))
+      const connectionError = connectionErrorFrom(error)
       finalize(connectionError.statusCode, connectionError)
       throw connectionError
     } finally {
@@ -1278,6 +1278,10 @@ function decodeResponseBody(this: DaytonaAxiosRequestConfig, data: unknown, head
     return text
   }
   if (json && ok && nestedDeeperThan(value)) this.daytonaTooDeepBody = true
+  // An error body that is JSON but no envelope (a string, an array, `null`)
+  // is its text, as the fetch path and the Python and Go SDKs read it; one
+  // nested too deeply stays parsed, so the error mapping can refuse it.
+  if (!ok && (typeof value !== 'object' || value === null || Array.isArray(value)) && !nestedDeeperThan(value)) return text
   return this.daytonaWantsText === true ? text : value
 }
 
@@ -1844,7 +1848,7 @@ export class HttpTransport {
           finalize(undefined, error)
           throw error
         }
-        const connectionError = new ConnectionError(error instanceof Error ? error.message : String(error))
+        const connectionError = connectionErrorFrom(error)
         finalize(connectionError.statusCode, connectionError)
         throw connectionError
       }
@@ -2080,6 +2084,12 @@ class SseReader {
   }
 }
 
+/** The `ConnectionError` of a request that got no response, with its safe underlying cause ({@link networkCause}). */
+function connectionErrorFrom(error: unknown): ConnectionError {
+  const cause = networkCause(error)
+  return new ConnectionError(error instanceof Error ? error.message : String(error), cause === undefined ? undefined : { cause })
+}
+
 /**
  * One read of an SSE body. A failure of the body itself (a truncated body or a
  * reset socket: undici's "terminated") is a dropped connection, so every SSE
@@ -2208,6 +2218,25 @@ export function runtimeUniqueId(prefix?: string): string {
     }
   }
   return prefix === undefined ? suffix : `${prefix}-${suffix}`
+}
+
+/**
+ * A random idempotency key, a lowercase UUID v4 (`8-4-4-4-12` hex digits) as
+ * the Python and Go SDKs generate. @internal
+ */
+export function randomIdempotencyKey(): string {
+  const randomUuid = globalThis.crypto?.randomUUID?.()
+  if (typeof randomUuid === 'string') return randomUuid
+  const bytes = new Uint8Array(16)
+  if (globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes)
+  } else {
+    for (let index = 0; index < bytes.length; index++) bytes[index] = Math.floor(Math.random() * 256)
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
 export function nextCursorOf<T extends object>(payload: T & CursorPagePayload): string | undefined {

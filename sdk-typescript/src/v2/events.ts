@@ -26,7 +26,7 @@ import {
   ServiceUnavailableError,
 } from './errors/DaytonaError.js'
 import type { SandboxEventsConfig, SandboxState } from './types.js'
-import { MAX_TIMER_DELAY_MS, optionalSeconds } from './options.js'
+import { MAX_TIMER_DELAY_MS, badRequest, optionalSeconds } from './options.js'
 import { WAIT_FOR_STATE_MIN_INTERVAL_MS } from './waitConstants.js'
 import { isRetryableReadError } from './readRetry.js'
 import type { ReadRetry } from './readRetry.js'
@@ -75,6 +75,8 @@ export function eventsHubConfig(config: SandboxEventsConfig | undefined): Events
     const valid = optionalSeconds(name, seconds)
     return valid === undefined ? undefined : valid * 1000
   }
+  const enabled: unknown = config?.enabled
+  if (enabled != null && typeof enabled !== 'boolean') throw badRequest('events.enabled must be a boolean')
   return {
     enabled: config?.enabled,
     reconcileIntervalMs: ms('events.reconcileIntervalSeconds', config?.reconcileIntervalSeconds),
@@ -466,6 +468,12 @@ export function waitQueryKey(wireState: string, terminalStates: Iterable<Sandbox
 export interface WaitOutcome {
   readonly state: SandboxState
   readonly rawState: string
+  /** The sandbox's error message as of this observation; absent when it has none. */
+  readonly reason?: string
+}
+
+function withReason(outcome: WaitOutcome, reason: string | undefined): WaitOutcome {
+  return reason === undefined ? outcome : { ...outcome, reason }
 }
 
 interface Waiter {
@@ -501,6 +509,8 @@ interface SocketState {
   ws: WebSocket | undefined
   readonly versions: Map<string, number>
   readonly rawStates: Map<string, string>
+  /** The error message the latest frame carried, per id; absent when it carried none. */
+  readonly reasons: Map<string, string>
   /** Pending `idleCloseMs` close; undefined when the knob is off or a
    *  waiter is live. */
   idleTimer: ReturnType<typeof setTimeout> | undefined
@@ -577,7 +587,7 @@ export async function runPollLoop(
     }
     const result = evaluate(predicate, outcome.state)
     if (result === 'resolve') return outcome
-    if (result === 'reject') throw new SandboxTerminalStateError(sandboxId, outcome.state, { rawState: outcome.rawState })
+    if (result === 'reject') throw new SandboxTerminalStateError(sandboxId, outcome.state, { rawState: outcome.rawState, reason: outcome.reason })
   }
 }
 
@@ -826,6 +836,11 @@ export class WaitHub {
         if (sourceState !== undefined) destination.states.set(sid, sourceState)
         const sourceRawState = source.rawStates.get(sid)
         if (sourceRawState !== undefined) destination.rawStates.set(sid, sourceRawState)
+        // The reason belongs to the state it came with: a source state
+        // without one clears the destination's.
+        const sourceReason = source.reasons.get(sid)
+        if (sourceReason !== undefined) destination.reasons.set(sid, sourceReason)
+        else if (sourceState !== undefined) destination.reasons.delete(sid)
       }
       if (source.refusedRetryIds.has(sid)) destination.refusedRetryIds.add(sid)
     }
@@ -836,6 +851,7 @@ export class WaitHub {
     source.waitedSince.clear()
     source.states.clear()
     source.rawStates.clear()
+    source.reasons.clear()
     source.versions.clear()
     source.snapshotPending.clear()
     source.refusedRetryIds.clear()
@@ -890,6 +906,7 @@ export class WaitHub {
         ws: undefined,
         versions: new Map(),
         rawStates: new Map(),
+        reasons: new Map(),
         idleTimer: undefined,
         closeGraceTimer: undefined,
         clientPingTimer: undefined,
@@ -979,8 +996,8 @@ export class WaitHub {
     const haveSnapshot = held !== undefined
     if (haveSnapshot) {
       const verdict = evaluate(predicate, held!)
-      if (verdict === 'resolve') return { state: held!, rawState: sock.rawStates.get(sandboxId) ?? '' }
-      if (verdict === 'reject') throw new SandboxTerminalStateError(sandboxId, held!, { rawState: sock.rawStates.get(sandboxId) })
+      if (verdict === 'resolve') return withReason({ state: held!, rawState: sock.rawStates.get(sandboxId) ?? '' }, sock.reasons.get(sandboxId))
+      if (verdict === 'reject') throw new SandboxTerminalStateError(sandboxId, held!, { rawState: sock.rawStates.get(sandboxId), reason: sock.reasons.get(sandboxId) })
     }
 
     const waiter = this.registerWaiter(sandboxId, predicate, deadline, onObserved, sandboxPollFn)
@@ -1177,7 +1194,7 @@ export class WaitHub {
     this.clearWaiterTimers(waiter)
     this.removeWaiter(waiter)
     if (result === 'resolve') waiter.resolve(outcome)
-    else waiter.reject(new SandboxTerminalStateError(waiter.sandboxId, outcome.state, { rawState: outcome.rawState }))
+    else waiter.reject(new SandboxTerminalStateError(waiter.sandboxId, outcome.state, { rawState: outcome.rawState, reason: outcome.reason }))
     this.maybeUnsubscribeForId(waiter.sandboxId)
   }
 
@@ -1188,7 +1205,7 @@ export class WaitHub {
     this.clearWaiterTimers(waiter)
     this.removeWaiter(waiter)
     if (result === 'resolve') waiter.resolve(outcome)
-    else waiter.reject(new SandboxTerminalStateError(waiter.sandboxId, outcome.state, { rawState: outcome.rawState }))
+    else waiter.reject(new SandboxTerminalStateError(waiter.sandboxId, outcome.state, { rawState: outcome.rawState, reason: outcome.reason }))
     this.maybeUnsubscribeForId(waiter.sandboxId)
   }
 
@@ -1270,9 +1287,9 @@ export class WaitHub {
       const state = sandboxState(status)
 
       const result = evaluate(predicate, state)
-      if (result === 'resolve') return { state, rawState: status }
+      const reason = typeof record['error'] === 'string' ? record['error'] : undefined
+      if (result === 'resolve') return withReason({ state, rawState: status }, reason || undefined)
       if (result === 'reject') {
-        const reason = typeof record['error'] === 'string' ? record['error'] : undefined
         throw new SandboxTerminalStateError(sandboxId, state, { rawState: status, reason })
       }
 
@@ -1469,6 +1486,7 @@ export class WaitHub {
     for (const sid of sock.subscriptions) {
       sock.states.delete(sid)
       sock.rawStates.delete(sid)
+      sock.reasons.delete(sid)
     }
   }
 
@@ -1617,7 +1635,10 @@ export class WaitHub {
           const decoded = sandboxState(wireState)
           sock.states.set(sid, decoded)
           sock.rawStates.set(sid, wireState)
-          this.dispatchState(sock, sid, { state: decoded, rawState: wireState })
+          const reason = typeof frame['error'] === 'string' && frame['error'] !== '' ? frame['error'] : undefined
+          if (reason === undefined) sock.reasons.delete(sid)
+          else sock.reasons.set(sid, reason)
+          this.dispatchState(sock, sid, withReason({ state: decoded, rawState: wireState }, reason))
           return
         }
 
@@ -1708,7 +1729,7 @@ export class WaitHub {
       if (result === 'resolve') {
         toResolve.push(w)
       } else if (result === 'reject') {
-        toReject.push([w, new SandboxTerminalStateError(sandboxId, state, { rawState: outcome.rawState })])
+        toReject.push([w, new SandboxTerminalStateError(sandboxId, state, { rawState: outcome.rawState, reason: outcome.reason })])
       }
     }
 
@@ -1966,6 +1987,7 @@ export class WaitHub {
     sock.waitedSince.delete(sandboxId)
     sock.states.delete(sandboxId)
     sock.rawStates.delete(sandboxId)
+    sock.reasons.delete(sandboxId)
     sock.versions.delete(sandboxId)
     sock.snapshotPending.delete(sandboxId)
     sock.refusedRetryIds.delete(sandboxId)
@@ -2152,6 +2174,7 @@ export class WaitHub {
     sock.waitedSince.clear()
     sock.states.clear()
     sock.rawStates.clear()
+    sock.reasons.clear()
     sock.versions.clear()
     sock.snapshotPending.clear()
     sock.refusedRetryIds.clear()
@@ -2174,6 +2197,7 @@ export class WaitHub {
     sock.waitedSince.clear()
     sock.states.clear()
     sock.rawStates.clear()
+    sock.reasons.clear()
     sock.versions.clear()
     sock.snapshotPending.clear()
     sock.refusedRetryIds.clear()
@@ -2195,6 +2219,7 @@ export class WaitHub {
     sock.waitedSince.clear()
     sock.states.clear()
     sock.rawStates.clear()
+    sock.reasons.clear()
     sock.versions.clear()
     sock.snapshotPending.clear()
     sock.refusedRetryIds.clear()

@@ -303,8 +303,9 @@ with 400. The SDKs do not list regions or CPU types: use the CLI
 (`daytona region list`, `daytona cpu-type list --region <region>`).
 
 Every `create*()` sends an idempotency key: the one you pass as
-`idempotency_key`, else one derived from `name` (next section), else a random
-one per invocation. If the create request times out or loses its connection,
+`idempotency_key` (printable ASCII with no leading or trailing space, at most
+256 bytes), else one derived from `name` (next section), else a random UUID
+per invocation. If the create request times out or loses its connection,
 `SandboxCreateRequestTimeoutError` / `SandboxCreateConnectionError` exposes
 `idempotency_key`. Retry with that key and **the identical source and create
 arguments**; do not start a fresh-key create to recover a lost response. A
@@ -546,12 +547,19 @@ Update it with methods such as `set_labels()` and reload it with
 `refresh_data()`. A handle from `create*()` holds only what the create response
 carries (id, name, state, image, reservation and, when reported, the lifecycle
 policy) plus what the request fixed (`sandbox_class`, `region`, an `img_` / `snap_`
-id you passed) until something reads the sandbox, and a sandbox that is already started when the
-create answers (the usual case) is not read: call `refresh_data()` before
-reading `cpu`, `memory`, `disk`, their limits, `labels` or any other field the
-response does not report. Until then they are `None` (unknown), with
-`labels is None` rather than `{}`. A `fork()` handle whose wait did not read the
-sandbox (`wait_seconds=0`, or a failed read) is the same. `state` is
+id you passed) until something reads the sandbox. A create returns with no
+wait and no read when its response already reports the sandbox started (the
+usual case), when `wait_seconds=0`, or when the server's hold used up a
+finite `wait_seconds`; otherwise its wait reads the sandbox only as every wait does (see
+"Waits and reads" below: never after a target event, once to confirm a
+terminal event, and while it polls when the events stream decides nothing).
+Call
+`refresh_data()` before reading `cpu`, `memory`, `disk`, their limits,
+`labels` or any other field the response does not report. Until then they are
+`None` (unknown), with `labels is None` rather than `{}`. A `fork()` handle
+holds the fork's detail read, made before its wait (a fork wait decided by a
+target event adds none); with `wait_seconds=0`, or when that read fails, it
+is the same as a create handle. `state` is
 `"unknown"` and `raw_state` is `None` before a status is known. A class this SDK does not know reads as
 `sandbox_class == "unknown"` with the API's value in `raw_sandbox_class`.
 `sandbox.access_token` is the sandbox-scoped token the handle authenticates
@@ -601,6 +609,10 @@ times with `created_start_at` / `updated_start_at` (inclusive) and
 `sort` (`name`, `created_at`, or `updated_at`), `order`, `limit`, and `cursor`
 for ordering and paging. The returned `SearchResult` includes `total` and
 `total_relation` (`"eq"` for an exact count, `"gte"` for a lower bound).
+With neither `sort` nor `order`, secrets come back by name, ascending; sandbox,
+image, snapshot and volume searches (and the `list()` calls that read them)
+default to newest first instead. `sort` and `order` default independently, so
+`order` alone reverses the default field.
 
 Search is eventually consistent. Use `d.v2.secrets.get(name)` when a secret
 must be visible immediately after a write. `secrets.list()` now reads search
@@ -799,6 +811,8 @@ the platform lifetime timeout pauses persistent Linux sandboxes after 300 second
 this is not an idle timeout. Sandboxes with volumes cannot pause or fork (409).
 Lifecycle policies support `delete`
 everywhere, `stop` for persistent non-GPU sandboxes, and `pause` for persistent Linux.
+A policy deadline (`timeout_at`, `idle_timeout_at`) is the earliest time its
+action runs, not an exact time: the platform acts shortly after it passes.
 
 `create_from_snapshot()` inherits the snapshot's
 configuration and takes no resources, CPU selectors, environment, volumes,
@@ -1114,7 +1128,8 @@ immediately after `kill_all()`.
 ### Files
 
 All sandbox filesystem paths are absolute strings starting with `/`; relative
-paths are refused locally with `BadRequestError`. Local upload/download paths
+paths are refused locally with `BadRequestError`, and so is `~` (paths are
+never expanded: write `/home/<user>/notes.txt`, not `~/notes.txt`). Local upload/download paths
 may be relative. Path lists must be sequences of strings, not a bare string.
 `write_text()` requires a string; `write_bytes()` and `write_many()` accept
 bytes-like buffers, including `bytes`, `bytearray` and `memoryview`.
@@ -1197,8 +1212,10 @@ boolean or a string included, is a `BadRequestError`). For large files, or conte
 with progress and cancellation (for a recording, pass its `file_path`, not its
 id).
 
-`upload_file()` streams a local file in chunks, reports `on_progress(bytes,
-total)`, accepts `cancel=` via any event-like object with `is_set()`, and can
+`upload_file()` streams a local regular file in chunks (a directory raises
+`BadRequestError`), reports `on_progress(bytes,
+total)`, accepts `cancel=` via any event-like object with `is_set()` (anything
+else raises `BadRequestError` before the transfer starts), and can
 set `atomic=True` to write through a temp file + rename. Without `atomic=True`
 the upload writes the destination in place, so a cancelled or failed upload
 can leave it truncated; use `atomic=True` when readers must see either the old
@@ -1329,7 +1346,9 @@ send `{PREVIEW_WARNING_SKIP_HEADER: PREVIEW_WARNING_SKIP_HEADER_VALUE}` (both
 exported from `daytona.v2`) with its requests.
 `computer_use` needs a sandbox where desktop automation is available (an
 image with a desktop, where the platform offers it); elsewhere its calls raise
-`AddonUnavailableError` (503, `ADDON_UNAVAILABLE`).
+`AddonUnavailableError` (503, `ADDON_UNAVAILABLE`). The
+[computer-use example](https://github.com/daytona/clients/blob/main/examples/python/computer_use.py)
+starts a desktop, drives it and records it.
 `computer_use` stays lifecycle-flat (`status()`, `start()`, `stop()`, `restart()`) and
 splits actions into `service`, `mouse`, `keyboard`, `screen`, `display`,
 `a11y` and `recording`. An app that reaches the sandbox through its own
@@ -1341,6 +1360,28 @@ transport can decode a status response with
 returns a compressed image. `a11y.tree(scope="focused")` returns at most 256 levels below
 the root (`max_depth`, an integer from 0 to 256, default 256); a deeper UI
 comes back cut at that depth with `truncated` set.
+
+`recording.stop()`, `get()` and `list()` also return recordings that did not
+produce a usable file, so check before using one. A recording is final once
+`end_time` is set (`stop()` always returns a final one); until then it is live,
+whatever its `status` (`duration_limit_reached` and `size_limit_reached` are
+also reported while a limit-ended recording is being finalized). A final
+`completed`, `duration_limit_reached` or `size_limit_reached` recording has a
+file at `file_path`; `failed` (the capture ended on its own or produced no
+usable output) has none, and `interrupted` (the encoder had to be killed) may
+be partial. The vocabulary is open; treat any other value as not usable.
+`recording.start()` raises `DesktopNotReadyError` (409) while the desktop is
+not ready.
+
+```python
+rec = sandbox.computer_use.recording.start(label="demo")
+# ... drive the desktop ...
+rec = sandbox.computer_use.recording.stop(id=rec.id)
+if rec.status in ("completed", "duration_limit_reached", "size_limit_reached"):
+    sandbox.fs.download_file(rec.file_path, "demo.mp4")
+else:
+    print(f"recording {rec.id} ended {rec.status}")
+```
 
 ### Docker
 
@@ -1370,7 +1411,10 @@ Some environment variable names are reserved for the platform, among them
 every `DAYTONA_*` name other than `DAYTONA_API_URL`, `DAYTONA_OTEL_ENDPOINT`
 and `DAYTONA_DOCKER_START` (`DAYTONA_SANDBOX_TOKEN` included). A sandbox `env`
 that sets a reserved name fails the create with `BadRequestError` (400) naming
-the key. `update_env()` refuses reserved `DAYTONA_*` names in the keys it sets or
+the key. The SDK itself refuses, before any request, a name that is empty or
+contains `=`, NUL, CR, LF or a lone surrogate and a value that contains NUL or
+a lone surrogate, in
+`create*(env=...)` and `update_env()` alike. `update_env()` refuses reserved `DAYTONA_*` names in the keys it sets or
 unsets too (`DAYTONA_SANDBOX_ID`, for one), by the sandbox's own list, which
 differs from the create's: it accepts `DAYTONA_SANDBOX_TOKEN`, for one.
 
@@ -1411,12 +1455,21 @@ cause. A failed probe is retried on the probes' own schedule (after about
 completion: `stop()` returns at `stopped`, and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
 Client methods accept a sandbox or its id and the same options, for example
-`d.v2.stop(sandbox.id, timeout=120)`. Once the target state has been
-observed, a failed metadata refresh afterwards does not turn that success into
-an error; a refresh that shows another state decides instead (a state
-terminal for that wait raises, any other state keeps the wait going under the
-same budget), so a lifecycle wait that returns leaves the handle in a
-requested state. `start()` on a sandbox that is already `starting`, because
+`d.v2.stop(sandbox.id, timeout=120)`. **Waits and reads:** a wait decided by
+a target event from the sandbox events stream makes no further request. A
+terminal event (`error`, `destroying`) gets one confirming read before the
+wait raises, except after a `destroyed` report or once the budget is spent;
+when that read is skipped or fails, the handle carries the reported state and
+the wait raises it. A wait the stream leaves undecided reads the sandbox
+while it polls. The handle takes an event's state and error message (an
+event without one clears the handle's), and its other fields, `spot_evicted_at`, the `lifecycle_policy`
+deadlines and the activity clock included, are as of the last read
+(`refresh_data()` reloads them). `start()` / `resume()` of a macOS sandbox
+read it once more after the target event, while budget remains and never
+after `destroyed`, for the boot mode and the reservation: a failed read keeps
+the observed success, and a read that shows another state decides
+(`destroying`, `destroyed` or `error` raise at once; any other state, such
+as `stopped` or `paused`, keeps the wait polling under the same deadline). `start()` on a sandbox that is already `starting`, because
 another caller started or resumed it, joins that operation and raises
 `SandboxTerminalStateError` when the sandbox returns to `stopped` or `paused`,
 once the wait's long-poll reads confirm it (up to one 30-second slice). A `pause()` that fails is reported the same way,
