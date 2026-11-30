@@ -47,6 +47,7 @@ func newSandboxCommand() *cobra.Command {
 		newSandboxLogsCommand(),
 		newSandboxUsageCommand(),
 		newSandboxExecSubcommand(),
+		newSandboxSessionSubcommand(),
 		newSandboxSSHSubcommand(),
 		newSandboxCPSubcommand(),
 		newSandboxDockerSubcommand(),
