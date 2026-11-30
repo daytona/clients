@@ -2045,15 +2045,18 @@ describe('WaitHub: a rate-limited fallback poll', () => {
         .mockRejectedValueOnce(new RateLimitError('request rate limit exceeded', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 5_000 }))
         .mockResolvedValueOnce({ data: { id: SANDBOX_ID, status: 'running' }, headers: {} })
       const hub = makeHub(fc, { api, idleCloseMs: 0 })
+      let result: string | undefined
       const settled = hub.wait(SANDBOX_ID, startedPredicate(), { timeout }).then(
-        (outcome) => outcome.state,
-        (error: Error) => error.name,
+        (outcome) => (result = outcome.state),
+        (error: Error) => (result = error.name),
       )
       await drain()
       expect(get).toHaveBeenCalledTimes(1)
       jest.advanceTimersByTime(expectedMs - 1)
       await drain()
+      // Still waiting through the delay: neither a second read nor an early end.
       expect(get).toHaveBeenCalledTimes(1)
+      expect(result).toBeUndefined()
       jest.advanceTimersByTime(2)
       await drain()
       expect(await settled).toBe(timeout === undefined ? 'started' : 'RequestTimeoutError')
