@@ -467,6 +467,7 @@ func TestDestructiveRefusalPrecedesNetwork(t *testing.T) {
 		{"project", "service-account", "remove", "sa-1"},
 		{"key", "revoke", "k-1"},
 		{"profile", "delete", "p-1"},
+		{"sandbox", "session", "delete", "s-1", "sess-1"},
 	}
 	for _, c := range cases {
 		args := append(append([]string{}, c...), "--api-url", dead, "--api-key", bearerFor(c), "--org", "o-1", "--project", "p-1")
