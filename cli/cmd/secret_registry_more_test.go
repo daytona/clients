@@ -15,24 +15,42 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSecretSet_preservesExistingMetadataWhenValueOnly(t *testing.T) {
+func TestSecretSet_updatesInPlaceWithoutARead(t *testing.T) {
 	api := newFakeAPI(t)
-	api.on("GET", "/secrets/API_KEY", 200, map[string]any{
-		"name":            "API_KEY",
-		"allowed_domains": []string{"example.com", "*.corp.test"},
-		"description":     "existing",
-		"created_at":      "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
-	})
-	api.on("PUT", "/secrets/API_KEY", 200, map[string]any{
+	api.on("PATCH", "/secrets/API_KEY", 200, map[string]any{
 		"name": "API_KEY", "allowed_domains": []string{"example.com", "*.corp.test"}, "description": "existing", "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
 	})
 
-	_, stderr, code := runMgmt(t, api, cfgDir(t), "secret", "set", "API_KEY", "--value", "next")
+	stdout, stderr, code := runMgmt(t, api, cfgDir(t), "secret", "set", "API_KEY", "--value", "next")
 	require.Equal(t, 0, code, stderr)
-	require.Len(t, api.requests, 2)
-	require.Equal(t, []any{"example.com", "*.corp.test"}, api.requests[1].Body["allowed_domains"])
-	require.Equal(t, "existing", api.requests[1].Body["description"])
-	require.Equal(t, "next", api.requests[1].Body["value"])
+	// One PATCH with the value only: the server keeps the stored scope and
+	// description, so there is no read to race a concurrent update.
+	require.Len(t, api.requests, 1)
+	require.Equal(t, "PATCH", api.requests[0].Method)
+	require.Equal(t, map[string]any{"value": "next"}, api.requests[0].Body)
+	require.Equal(t, "existing", mustJSON(t, stdout)["description"])
+}
+
+func TestSecretSet_patchSendsOnlyTheGivenMetadata(t *testing.T) {
+	secret := map[string]any{"name": "API_KEY", "allowed_domains": []string{"a.example"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
+	for _, tc := range []struct {
+		name string
+		args []string
+		body map[string]any
+	}{
+		{"domains", []string{"--allowed-domain", "a.example,b.example"}, map[string]any{"value": "next", "allowed_domains": []any{"a.example", "b.example"}}},
+		{"description", []string{"--description", "R&D"}, map[string]any{"value": "next", "description": "R&D"}},
+		{"cleared description", []string{"--description", ""}, map[string]any{"value": "next", "description": nil}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := newFakeAPI(t)
+			api.on("PATCH", "/secrets/API_KEY", 200, secret)
+			_, stderr, code := runMgmt(t, api, cfgDir(t), append([]string{"secret", "set", "API_KEY", "--value", "next"}, tc.args...)...)
+			require.Equal(t, 0, code, stderr)
+			require.Len(t, api.requests, 1)
+			require.Equal(t, tc.body, api.requests[0].Body)
+		})
+	}
 }
 
 func TestRegistrySet_preservesExistingDescriptionWhenPasswordOnly(t *testing.T) {
@@ -68,37 +86,33 @@ func TestRegistrySet_preservesExistingDescriptionWhenPasswordOnly(t *testing.T) 
 
 func TestSecretSet_createWithoutAllowedDomainExitsBeforePut(t *testing.T) {
 	api := newFakeAPI(t)
-	// No GET registered — fakeAPI returns 404, so secretPutReq treats this as a create.
+	// No PATCH registered — fakeAPI returns 404, so the secret does not exist.
 	_, stderr, code := runMgmt(t, api, cfgDir(t), "secret", "set", "NEW_KEY", "--value", "v")
 	require.Equal(t, 2, code, "expected usage error exit code 2")
 	require.Contains(t, stderr, "--allowed-domain '*'")
-	require.Len(t, api.requests, 1, "only the GET should have been sent; no PUT")
-	require.Equal(t, "GET", api.requests[0].Method)
+	require.Len(t, api.requests, 1, "only the PATCH should have been sent; no PUT")
+	require.Equal(t, "PATCH", api.requests[0].Method)
 }
 
-func TestSecretSet_updateEmptyScopedWithoutFlagErrors(t *testing.T) {
+func TestSecretSet_patchErrorOtherThanNotFoundIsReported(t *testing.T) {
 	api := newFakeAPI(t)
-	api.on("GET", "/secrets/EXISTING", 200, map[string]any{
-		"name":            "EXISTING",
-		"allowed_domains": []any{},
-		"created_at":      "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
-	})
-
-	_, stderr, code := runMgmt(t, api, cfgDir(t), "secret", "set", "EXISTING", "--value", "v")
-	require.Equal(t, 2, code, "expected usage error exit code 2")
-	require.Contains(t, stderr, "--allowed-domain '*'")
-	require.Len(t, api.requests, 1, "only the GET should have been sent; no PUT")
+	api.on("PATCH", "/secrets/API_KEY", 400, map[string]any{"code": "BAD_REQUEST", "message": "bad scope", "source": "DAYTONA_API"})
+	_, stderr, code := runMgmt(t, api, cfgDir(t), "secret", "set", "API_KEY", "--value", "v", "--allowed-domain", "*")
+	require.NotEqual(t, 0, code)
+	require.Contains(t, stderr, "bad scope")
+	require.Len(t, api.requests, 1, "no create after a refused update")
 }
 
 func TestSecretSet_createWithAllowedDomainSucceeds(t *testing.T) {
 	api := newFakeAPI(t)
-	// No GET registered — fakeAPI returns 404 (create case).
+	// No PATCH registered — fakeAPI returns 404 (create case).
 	api.on("PUT", "/secrets/NEW_KEY", 201, map[string]any{"name": "NEW_KEY", "allowed_domains": []any{"*"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"})
 
-	_, stderr, code := runMgmt(t, api, cfgDir(t), "--project", "proj-1", "secret", "set", "NEW_KEY", "--value", "v", "--allowed-domain", "*")
+	_, stderr, code := runMgmt(t, api, cfgDir(t), "--project", "proj-1", "secret", "set", "NEW_KEY", "--value", "v", "--allowed-domain", "*", "--description", "d")
 	require.Equal(t, 0, code, stderr)
+	require.Equal(t, []string{"PATCH", "PUT"}, secretMethods(api))
 	put := findRequest(t, api, "PUT", "/secrets/NEW_KEY")
-	require.Equal(t, []any{"*"}, put.Body["allowed_domains"])
+	require.Equal(t, map[string]any{"value": "v", "allowed_domains": []any{"*"}, "description": "d"}, put.Body)
 }
 
 // kind ecr_role takes the role ARN as --username and needs no password: the
@@ -138,7 +152,7 @@ func TestSecretCommands_usePlatformTokenOnShortRoutes(t *testing.T) {
 	secret := map[string]any{"name": "API_KEY", "allowed_domains": []string{"example.com"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
 	api.on(http.MethodGet, "/secrets", http.StatusOK, map[string]any{"secrets": []any{secret}, "next_cursor": "next-secret"})
 	api.on(http.MethodGet, "/secrets/API_KEY", http.StatusOK, secret)
-	api.on(http.MethodPut, "/secrets/API_KEY", http.StatusCreated, secret)
+	api.on(http.MethodPatch, "/secrets/API_KEY", http.StatusOK, secret)
 	api.on(http.MethodDelete, "/secrets/API_KEY", http.StatusNoContent, "")
 	api.on(http.MethodDelete, "/secrets/missing", http.StatusNotFound, map[string]any{"code": "NOT_FOUND", "message": "secret not found", "source": "DAYTONA_API"})
 	api.on(http.MethodGet, "/registries", http.StatusOK, map[string]any{"registries": []any{}, "next_cursor": nil})
@@ -254,7 +268,8 @@ func TestSecretInputValue_stripsExactlyOneTrailingNewlineFromStdin(t *testing.T)
 }
 
 // A create is conditional (If-None-Match: *), so a secret another caller
-// created after the read is reported, not overwritten; an update is not.
+// created after the PATCH found none is reported, not overwritten; an update
+// is a PATCH, which carries no condition.
 func TestSecretSet_createIsConditionalAndUpdateIsNot(t *testing.T) {
 	api := newFakeAPI(t)
 	var createHeader string
@@ -270,13 +285,24 @@ func TestSecretSet_createIsConditionalAndUpdateIsNot(t *testing.T) {
 
 	api2 := newFakeAPI(t)
 	existing := map[string]any{"name": "EXISTING", "allowed_domains": []any{"example.com"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
-	api2.on("GET", "/secrets/EXISTING", 200, existing)
 	updateHeader := "unset"
-	api2.handle("PUT", "/secrets/EXISTING", func(w http.ResponseWriter, r *http.Request) {
+	api2.handle("PATCH", "/secrets/EXISTING", func(w http.ResponseWriter, r *http.Request) {
 		updateHeader = r.Header.Get("If-None-Match")
 		_ = json.NewEncoder(w).Encode(existing)
 	})
 	_, stderr, code = runMgmt(t, api2, cfgDir(t), "--project", "proj-1", "secret", "set", "EXISTING", "--value", "v")
 	require.Equal(t, 0, code, stderr)
 	require.Empty(t, updateHeader)
+	require.Equal(t, []string{"PATCH"}, secretMethods(api2))
+}
+
+// secretMethods lists the methods of the requests sent to /secrets routes.
+func secretMethods(api *fakeAPI) []string {
+	var methods []string
+	for _, r := range api.requests {
+		if strings.HasPrefix(r.Path, "/secrets/") {
+			methods = append(methods, r.Method)
+		}
+	}
+	return methods
 }

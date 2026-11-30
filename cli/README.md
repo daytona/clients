@@ -542,16 +542,17 @@ never prompts:
   refused: the stored value cannot be read back, so an unset variable or an
   empty file would otherwise erase it silently. `--allowed-domain` rejects
   empty entries, including in comma-separated lists. Omit it to preserve an
-  existing scope (creating a secret requires it, and so does an existing
-  secret with no scope); use `--allowed-domain '*'` to remove domain restrictions
-  (the value can then reach any verified HTTPS host). An empty scope is not
-  supported by the API; delete the secret to remove it entirely.
-  Creating a secret is conditional: if another caller created it after
-  `secret set` read it, the command fails with 412 `SECRET_ALREADY_EXISTS`
-  (or 409 `CONFLICT` while that create is in progress; run it again) instead
-  of overwriting it. Updating an existing secret is
-  not: the API has no conditional update, so of two concurrent updates the
-  last one wins, including the metadata it kept from its own read.
+  existing scope (creating a secret requires it); use `--allowed-domain '*'`
+  to remove domain restrictions (the value can then reach any verified HTTPS
+  host). An empty scope is not supported by the API; delete the secret to
+  remove it entirely. `--description ''` clears the description.
+  An existing secret is updated in place (`PATCH`): the value and only the
+  options you pass are sent, and the API keeps every other field, so there
+  is no read and two concurrent updates each change only what they send.
+  When the secret does not exist, it is created, conditionally: if another
+  caller creates it first, the command fails with 412
+  `SECRET_ALREADY_EXISTS` (or 409 `CONFLICT` while that create is in
+  progress) instead of overwriting it; run it again to update it.
 - `sandbox secrets set` and `sandbox network-policy set|reset` replace the
   whole set or policy of a running sandbox. They send `If-Match`: the
   `--if-match` you pass (the `etag` that `get` prints), and a change made
@@ -613,6 +614,10 @@ never prompts:
 - `sandbox port preview-url` and `sandbox port expose` refuse the sandbox
   daemon's ports 2280, 2281 and 22220, which are never preview ports, as a
   usage error (exit 2) before any request; `unexpose` still takes them.
+- `sandbox port preview-url` also prints `expires_at` when the token is a JWT
+  with an `exp` claim (read from the token, not sent by the API; advisory, in
+  whole milliseconds); it is omitted for an opaque token. `--signed` prints the
+  `expires_at` the API returns.
 - `sandbox port preview-url expire <id>` expires every signed preview URL of
   the sandbox, on every port; signed preview URLs created afterwards work.
 - Ports are private by default: a private preview URL needs the token from
@@ -747,9 +752,10 @@ than the configured duration. While a sandbox is stopped, commands that work ins
   stdout, except the device-login event described above. A successful login
   prints no additional result on stdout.
 - `secret set` and `registry set` print the secret or registry credential
-  the API stored, like `secret get` / `registry get`. They read the stored
-  resource first so omitted metadata keeps its values: they need read as well
-  as write access. On `registry set`, an omitted username keeps the existing
+  the API stored, like `secret get` / `registry get`. `registry set` reads
+  the stored registry first so omitted metadata keeps its values: it needs
+  read as well as write access (`secret set` updates in place and needs no
+  read). On `registry set`, an omitted username keeps the existing
   username; a new registry requires `--username`. Every set of a `basic`,
   `ghcr`, `gcr` or `ecr` registry needs `--password-stdin` or `--password`, even
   a description-only update, because the API cannot preserve an omitted

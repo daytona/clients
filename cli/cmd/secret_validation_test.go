@@ -15,7 +15,7 @@ func TestSecretSet_rejectsEmptyDomain_whenExplicitlyPassed(t *testing.T) {
 		t.Run(domains[0], func(t *testing.T) {
 			// Given a scoped secret and a list containing an empty domain.
 			api := newFakeAPI(t)
-			api.on("GET", "/secrets/SCOPED", 200, map[string]any{
+			api.on("PATCH", "/secrets/SCOPED", 200, map[string]any{
 				"name": "SCOPED", "allowed_domains": []string{"api.example.com"},
 				"created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
 			})
@@ -36,11 +36,7 @@ func TestSecretSet_rejectsEmptyDomain_whenExplicitlyPassed(t *testing.T) {
 func TestSecretSet_replacesDomains_whenWildcardPassed(t *testing.T) {
 	// Given a secret restricted to one domain.
 	api := newFakeAPI(t)
-	api.on("GET", "/secrets/SCOPED", 200, map[string]any{
-		"name": "SCOPED", "allowed_domains": []string{"api.example.com"},
-		"created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
-	})
-	api.on("PUT", "/secrets/SCOPED", 200, map[string]any{
+	api.on("PATCH", "/secrets/SCOPED", 200, map[string]any{
 		"name": "SCOPED", "allowed_domains": []string{"*"},
 		"created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
 	})
@@ -48,5 +44,5 @@ func TestSecretSet_replacesDomains_whenWildcardPassed(t *testing.T) {
 	_, stderr, code := runMgmt(t, api, cfgDir(t), "secret", "set", "SCOPED", "--value", "next", "--allowed-domain", "*")
 	// Then the stored scope is replaced, not preserved or emptied.
 	require.Equal(t, 0, code, stderr)
-	require.Equal(t, []any{"*"}, findRequest(t, api, "PUT", "/secrets/SCOPED").Body["allowed_domains"])
+	require.Equal(t, []any{"*"}, findRequest(t, api, "PATCH", "/secrets/SCOPED").Body["allowed_domains"])
 }

@@ -36,9 +36,9 @@ func newSecretSetCmd() *cobra.Command {
 	var useStdin bool
 	var allowedDomains []string
 	var description string
-	cmd := &cobra.Command{Use: "set <name>", Short: "Create or update a project secret", Long: "Create or update a project secret and print it (never its value). The value is always required (--value, --from-file or --stdin): the API replaces the whole secret and never returns the stored value.\n" +
-		"Creating a secret also requires --allowed-domain. On an existing secret the command reads it first, so the metadata options you do not pass (--allowed-domain, --description) keep their stored values (an existing secret with no allowed domains needs --allowed-domain too): it needs read as well as write access to secrets.\n" +
-		"Concurrent updates: a create fails with 412 SECRET_ALREADY_EXISTS if another caller created the secret since it was read, or with 409 CONFLICT while another caller is creating it; run the command again. An update of an existing secret is not conditional: of two concurrent updates the last one wins, including the metadata it kept from its read.", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "set <name>", Short: "Create or update a project secret", Long: "Create or update a project secret and print it (never its value). The value is always required (--value, --from-file or --stdin) and is never returned by the API.\n" +
+		"An existing secret is updated in place: the value is replaced, and the metadata options you do not pass (--allowed-domain, --description) keep their stored values. A secret that does not exist yet is created, which also requires --allowed-domain.\n" +
+		"Concurrent updates: two updates of an existing secret apply in turn, each changing only the fields it sends. A create fails with 412 SECRET_ALREADY_EXISTS if another caller created the secret first, or with 409 CONFLICT while another caller is creating it; run the command again to update it.", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if err := refuseResourceSearchName("secret", args[0]); err != nil {
 			return err
 		}
@@ -79,31 +79,29 @@ func newSecretSetCmd() *cobra.Command {
 			return err
 		}
 		path := "/secrets/" + url.PathEscape(args[0])
-		var existing gen.Secret
-		err = client.Do(ctx, http.MethodGet, path, nil, nil, &existing)
-		if err != nil && cerr.ExitCode(err) != cerr.ExitNotFound {
+		input := secretSetInput{
+			Value: secretValue, AllowedDomains: allowedDomains,
+			Description: description, DescriptionSet: cmd.Flags().Changed("description"),
+		}
+		// An existing secret is updated in place: PATCH changes the value
+		// and only the metadata options given, and the server keeps the
+		// rest, so no read races a concurrent update.
+		var stored api.Raw[gen.Secret]
+		err = client.Do(ctx, http.MethodPatch, path, nil, secretPatchReq(input), &stored)
+		if err == nil {
+			return printSecret(a, stored)
+		}
+		if cerr.ExitCode(err) != cerr.ExitNotFound {
 			return err
 		}
-		var current *gen.Secret
-		if err == nil {
-			current = &existing
-		}
-		putReq, err := secretPutReq(cmd, current, secretSetInput{
-			Value: secretValue, AllowedDomains: allowedDomains, Description: description,
-		})
+		putReq, err := secretCreateReq(input)
 		if err != nil {
 			return err
 		}
-		// A secret that did not exist when it was read is created only if it
-		// still does not exist: a concurrent `secret set` that created it in
-		// the meantime is reported (412 SECRET_ALREADY_EXISTS), not
-		// overwritten. The API has no conditional update of an existing
-		// secret, so two concurrent updates still end with the last one.
-		var headers http.Header
-		if current == nil {
-			headers = http.Header{"If-None-Match": {"*"}}
-		}
-		var stored api.Raw[gen.Secret]
+		// The secret did not exist at the PATCH, so it is created only if it
+		// still does not: a concurrent `secret set` that created it in the
+		// meantime is reported (412 SECRET_ALREADY_EXISTS), not overwritten.
+		headers := http.Header{"If-None-Match": {"*"}}
 		if err := client.DoWithHeaders(ctx, http.MethodPut, path, nil, headers, putReq, &stored); err != nil {
 			return err
 		}
@@ -112,7 +110,7 @@ func newSecretSetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&value, "value", "", "secret value on the command line — visible to other local users via the process list and shell history; prefer --stdin or --from-file")
 	cmd.Flags().StringVar(&fromFile, "from-file", "", "read the secret value from a file; strips exactly one trailing newline (or CRLF)")
 	cmd.Flags().BoolVar(&useStdin, "stdin", false, "read the secret value from stdin; strips exactly one trailing newline (or CRLF)")
-	cmd.Flags().Var((*secretDomainFlag)(&allowedDomains), "allowed-domain", "hosts where this secret's value may be sent (repeatable or comma-separated; no empty entries; required when creating or when the existing secret has none; omitted otherwise keeps the existing secret's allowed domains), or '*' to remove domain restrictions; '*' lets the value reach any HTTPS host including one a compromised sandbox controls")
+	cmd.Flags().Var((*secretDomainFlag)(&allowedDomains), "allowed-domain", "hosts where this secret's value may be sent (repeatable or comma-separated; no empty entries; required when creating; omitted keeps an existing secret's allowed domains), or '*' to remove domain restrictions; '*' lets the value reach any HTTPS host including one a compromised sandbox controls")
 	cmd.Flags().StringVar(&description, "description", "", "secret description (omitted keeps an existing secret's description; set to an empty string to clear it)")
 	return cmd
 }
@@ -196,30 +194,35 @@ type secretSetInput struct {
 	Value          string
 	AllowedDomains []string
 	Description    string
+	DescriptionSet bool
 }
 
-func secretPutReq(cmd *cobra.Command, existing *gen.Secret, input secretSetInput) (gen.SetSecretRequest, error) {
-	req := gen.SetSecretRequest{Value: input.Value}
-	isCreate := existing == nil
-
+// secretPatchReq is the partial update of an existing secret: the value and
+// the metadata options the caller gave; the server keeps every field the
+// body omits. An empty --description is sent as null, which clears it.
+func secretPatchReq(input secretSetInput) map[string]any {
+	req := map[string]any{"value": input.Value}
 	if len(input.AllowedDomains) > 0 {
-		req.AllowedDomains = &input.AllowedDomains
-	} else if isCreate {
+		req["allowed_domains"] = input.AllowedDomains
+	}
+	if input.DescriptionSet {
+		if input.Description == "" {
+			req["description"] = nil
+		} else {
+			req["description"] = input.Description
+		}
+	}
+	return req
+}
+
+// secretCreateReq is the body that creates a secret, which needs a scope.
+func secretCreateReq(input secretSetInput) (gen.SetSecretRequest, error) {
+	if len(input.AllowedDomains) == 0 {
 		return gen.SetSecretRequest{}, cerr.New(cerr.ExitUsage,
 			"--allowed-domain is required when creating a secret; use --allowed-domain '*' to allow any verified host")
-	} else if len(existing.AllowedDomains) == 0 {
-		return gen.SetSecretRequest{}, cerr.New(cerr.ExitUsage,
-			"--allowed-domain is required: this secret has no scope; use --allowed-domain '*' to allow any verified host")
-	} else {
-		domains := append([]string{}, existing.AllowedDomains...)
-		req.AllowedDomains = &domains
 	}
-
-	if !isCreate && !cmd.Flags().Changed("description") && existing.Description != nil {
-		desc := *existing.Description
-		req.Description = &desc
-	}
-	if cmd.Flags().Changed("description") {
+	req := gen.SetSecretRequest{Value: input.Value, AllowedDomains: &input.AllowedDomains}
+	if input.DescriptionSet {
 		desc := input.Description
 		req.Description = &desc
 	}
