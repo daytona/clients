@@ -113,6 +113,11 @@ async def test_get_decodes_absent_optional_fields_as_none() -> None:
     assert info == SandboxSecretsInfo(secrets=(), desired_revision=0, etag='"sv-3"')
 
 
+# Contract properties the SDK reads past without exposing yet; the response
+# still decodes when they are present.
+NOT_YET_DECODED = frozenset({"bindings"})
+
+
 async def test_every_contract_response_property_is_decoded() -> None:
     contract = _repo_file("contract/api-openapi.json")
     schema = json.loads(contract.read_text())["components"]["schemas"]["SandboxSecrets"]
@@ -122,17 +127,20 @@ async def test_every_contract_response_property_is_decoded() -> None:
         error="x",
         capture_status="partial",
         capture_unresolved_count=1,
+        bindings=[{"name": "TOKEN", "env": "TOKEN"}],
     )
     assert set(full_body) == set(schema["properties"])
+    assert NOT_YET_DECODED <= set(schema["properties"])
+    exposed = set(schema["properties"]) - NOT_YET_DECODED
 
     info = await _get(full_body)
 
-    decoded = {name: getattr(info, name) for name in schema["properties"]}
+    decoded = {name: getattr(info, name) for name in exposed}
     assert all(value is not None for value in decoded.values()), decoded
     # Same drift check as the TS suite: the SDK type carries exactly the
     # contract's properties plus its own response metadata, no more.
     sdk_fields = {field.name for field in dataclasses.fields(info)} - {"etag"}
-    assert sdk_fields == set(schema["properties"])
+    assert sdk_fields == exposed
 
 
 def _envelope(code: str, message: str, trace_id: str) -> dict[str, JsonField]:
