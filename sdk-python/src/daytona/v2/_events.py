@@ -36,7 +36,7 @@ from typing import (
     Union,
 )
 from urllib.parse import quote, urlsplit
-from weakref import WeakValueDictionary
+from weakref import WeakSet, WeakValueDictionary
 
 from . import _clock
 from ._auth import ProjectTokenAuth
@@ -273,6 +273,20 @@ class WaitOutcome:
     state: SandboxState
     raw_state: str
     reason: Optional[str] = None
+    # Resolved from the state the hub already held when the wait registered,
+    # not from a frame received since.
+    held: bool = False
+
+
+# Terminal errors a wait was rejected with from the state the hub already
+# held when it registered (see `held_rejection`).
+_HELD_REJECTIONS: WeakSet[SandboxTerminalStateError] = WeakSet()
+
+
+def held_rejection(error: SandboxTerminalStateError) -> bool:
+    """Whether the hub rejected a wait with ``error`` from the state it already
+    held when the wait registered, not from a frame received since."""
+    return error in _HELD_REJECTIONS
 
 
 @dataclass
@@ -796,17 +810,21 @@ class WaitHub:
             if verdict == "resolve":
                 self._cancel_waiter_probe(waiter)
                 _remove_waiter(self._waiters, waiter)
-                return WaitOutcome(held, sock.raw_states.get(sandbox_id, ""), sock.reasons.get(sandbox_id))
+                return WaitOutcome(
+                    held, sock.raw_states.get(sandbox_id, ""), sock.reasons.get(sandbox_id), held=True
+                )
             if verdict == "reject":
                 self._cancel_waiter_probe(waiter)
                 _remove_waiter(self._waiters, waiter)
                 # The wire status the hub holds with the state, as TypeScript.
-                raise SandboxTerminalStateError(
+                rejection = SandboxTerminalStateError(
                     sandbox_id,
                     held,
                     raw_state=sock.raw_states.get(sandbox_id) or None,
                     reason=sock.reasons.get(sandbox_id),
                 )
+                _HELD_REJECTIONS.add(rejection)
+                raise rejection
         waiter.registered_at = _clock.monotonic()
         # The newest waiter's start: a fresh wait (a start() next to an old
         # background wait, say) gets the young schedule, not the old wait's.

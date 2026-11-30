@@ -376,7 +376,7 @@ make asynchronous callback work cancellation-aware when needed.
 ### Surface overview
 
 - **`daytona.v2` client** — sandbox lifecycle (`create`, `get`, `list`, `iter`,
-  `start`, `stop`, `pause`, `resume`, `delete`) plus platform
+  `start`, `stop`, `pause`, `resume`, `restart`, `delete`) plus platform
   services: `images`, `snapshots`, `volumes`, `secrets`, `reservations`,
   `macModels`.
 - **Bucket volumes** — to mount an S3 bucket you own, create a bucket volume
@@ -1355,6 +1355,42 @@ await saved.resume()
 `createFromSnapshot()` inherits persistence from the snapshot; it does not
 accept a `persistent` option.
 
+### Restarting a sandbox
+
+`sandbox.restart({ timeoutSeconds })` (or
+`daytona.v2.restart(sandboxOrId, { timeoutSeconds })`) stops a running
+persistent Linux or Windows sandbox, keeping its disk (not its running
+processes or memory), starts it again and waits until it is `started`.
+`timeoutSeconds` is the wait budget, counted from the
+restart's acceptance: 60 by default, and `0` (or a value above about 24.8
+days) waits with no deadline; there is no option to return without waiting.
+How the wait ends:
+
+- It counts `started` only after it has seen the sandbox leave it
+  (`stopping`, `stopped` or a start state), so the `started` before the
+  restart never ends it.
+- A target state the events stream reports during the wait ends a step of it
+  with no read. A terminal state it reports gets one confirming read, which
+  decides, except `destroyed`; when that read fails, the reported state is
+  thrown.
+- A state the events stream already held when a step began (possibly from
+  before the restart), target or terminal, counts only once a read shows it,
+  except a held `destroyed`. When that read fails transiently, the wait's
+  long-poll reads decide; any other failed read is thrown as itself, and a
+  spent budget is the timeout.
+- Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so does a
+  return to `stopped` or `paused` once the wait has seen the start begin.
+- The wait runs out (`RequestTimeoutError`) when the start after the stop is
+  refused, or fails before the wait sees it begin, and the sandbox stays
+  `stopped` (the reason is in `error`), and when the sandbox stops and starts
+  again between two of the wait's observations (reads or events). Reads are
+  not always in order: a read that shows a start state before the stop can
+  let the `started` before the restart end the wait.
+- Refusals: a macOS sandbox throws `NotSupportedForClassError`, a sandbox
+  that is not persistent or not running `ConflictError`, a suspended
+  organization `OrgSuspendedError`, and a project at its monthly budget
+  `ProjectBudgetExceededError`.
+
 ### Waiting for lifecycle states
 
 Use `sandbox.wait({ until: 'started', timeoutSeconds: 120 })` to wait for a
@@ -1386,7 +1422,7 @@ probes of a sandbox wait keep waiting through any failure other than 401,
 as its cause. A failed probe is retried on the probes' own schedule (after
 about 10 s of socket silence), not on the read backoff.
 
-`start()`, `stop()`, `pause()`, `resume()` and `delete()` accept
+`start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` accept
 `{ timeoutSeconds }` with the same default and unbounded form. They wait for
 completion: `stop()` returns at `stopped`, and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).

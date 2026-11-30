@@ -470,6 +470,17 @@ export interface WaitOutcome {
   readonly rawState: string
   /** The sandbox's error message as of this observation; absent when it has none. */
   readonly reason?: string
+  /** Resolved from the state the hub already held when the wait registered, not a frame received since. */
+  readonly held?: boolean
+}
+
+// Terminal errors a wait was rejected with from the state the hub already held
+// when it registered (see `isHeldRejection`).
+const heldRejections = new WeakSet<SandboxTerminalStateError>()
+
+/** Whether the hub rejected a wait with `error` from the state it already held when the wait registered. */
+export function isHeldRejection(error: SandboxTerminalStateError): boolean {
+  return heldRejections.has(error)
 }
 
 function withReason(outcome: WaitOutcome, reason: string | undefined): WaitOutcome {
@@ -996,8 +1007,12 @@ export class WaitHub {
     const haveSnapshot = held !== undefined
     if (haveSnapshot) {
       const verdict = evaluate(predicate, held!)
-      if (verdict === 'resolve') return withReason({ state: held!, rawState: sock.rawStates.get(sandboxId) ?? '' }, sock.reasons.get(sandboxId))
-      if (verdict === 'reject') throw new SandboxTerminalStateError(sandboxId, held!, { rawState: sock.rawStates.get(sandboxId), reason: sock.reasons.get(sandboxId) })
+      if (verdict === 'resolve') return withReason({ state: held!, rawState: sock.rawStates.get(sandboxId) ?? '', held: true }, sock.reasons.get(sandboxId))
+      if (verdict === 'reject') {
+        const rejection = new SandboxTerminalStateError(sandboxId, held!, { rawState: sock.rawStates.get(sandboxId), reason: sock.reasons.get(sandboxId) })
+        heldRejections.add(rejection)
+        throw rejection
+      }
     }
 
     const waiter = this.registerWaiter(sandboxId, predicate, deadline, onObserved, sandboxPollFn)

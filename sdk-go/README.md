@@ -80,6 +80,35 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
 - `Stop` / `Start` preserve disk, not memory or running processes.
   `Stop` requires persistence, including on macOS, and is unavailable on GPU.
 - `Pause` / `Resume` preserve disk, memory and processes.
+- `Restart` stops a running persistent Linux or Windows sandbox, keeping its
+  disk (not its running processes or memory), starts it again and waits until
+  it is started. `LifecycleWaitOptions.Timeout` is the wait budget, counted
+  from the restart's acceptance: 60 seconds when zero, `NoWait` returns once
+  the restart is accepted, and `WaitForever` waits with no deadline (the
+  context still applies). How the wait ends:
+  - It counts started only after it has seen the sandbox leave it (stopping,
+    stopped or a start state), so the started before the restart never ends it.
+  - A target state the events stream reports during the wait ends a step of it
+    with no read. A terminal state it reports gets one confirming read, which
+    decides, except destroyed; when that read fails, the reported state is
+    returned.
+  - A state the events stream already held when a step began (possibly from
+    before the restart), target or terminal, counts only once a read shows it,
+    except a held destroyed. When that read fails transiently, the wait's poll
+    reads decide; any other failed read is returned as itself, and a spent
+    budget is the timeout.
+  - Reaching error, destroying or destroyed returns `*SandboxTerminalStateError`; so
+    does a return to stopped or paused once the wait has seen the start begin.
+  - The wait runs out (`ErrRequestTimeout`) when the start after the stop is
+    refused, or fails before the wait sees it begin, and the sandbox stays
+    stopped (the reason is in `Info().Error`), and when the sandbox stops and
+    starts again between two of the wait's observations (reads or events).
+    Reads are not always in order: a read that shows a start state before the
+    stop can let the started before the restart end the wait.
+  - Refusals: macOS returns `ErrNotSupportedForClass`, a sandbox that is not
+    persistent or not running `ErrConflict`, a suspended organization
+    `ErrOrgSuspended`, and a project at its monthly budget
+    `ErrProjectBudgetExceeded`.
 - Linux stop, start, pause, resume and fork require persistence; the
   API checks support.
 - Lifecycle policies allow `delete` everywhere, `stop` on persistent non-GPU

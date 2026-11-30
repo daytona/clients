@@ -21,6 +21,9 @@ type Update struct {
 	// NotFound means a previously known sandbox is gone without a final state.
 	// Status and Reason are empty; consumers must settle without an API read.
 	NotFound bool
+	// Held marks the state the hub already held when a listener registered,
+	// replayed to it, rather than a frame received since.
+	Held bool
 }
 
 // Connection includes the retry policy of a failed ticket mint or upgrade.
@@ -150,7 +153,9 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 	e.listeners[w] = struct{}{}
 	s.idleAt = time.Time{}
 	if e.cached != nil && !e.pending {
-		w.out <- h.config.Observe(*e.cached)
+		held := *e.cached
+		held.Held = true
+		w.out <- h.config.Observe(held)
 	}
 	release := func() {
 		h.mu.Lock()

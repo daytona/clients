@@ -94,6 +94,12 @@ func newSandboxResumeCommand() *cobra.Command {
 	})
 }
 
+func newSandboxRestartCommand() *cobra.Command {
+	return newSandboxActionCommand("restart", func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
+		return sandboxJobAction[gen.AsyncOperation](cmd, resolved, "restart")
+	})
+}
+
 func newSandboxDeleteCommand() *cobra.Command {
 	return newSandboxActionCommand("delete", func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
 		a := FromContext(cmd.Context())
@@ -211,6 +217,11 @@ func newSandboxUpdateCommand() *cobra.Command {
 
 func sandboxActionPersistenceNote(verb string) string {
 	switch verb {
+	case "restart":
+		return "\nThe sandbox stops, keeping its disk, then starts again; running processes and memory are not kept.\n" +
+			"Only a running persistent Linux or Windows sandbox can restart; on any other, the API answers 409 (exit code 6).\n" +
+			"The wait ends when the sandbox is running again after it was seen leaving running.\n" +
+			"Create a persistent sandbox with `sandbox create --persistent`."
 	case "stop", "start", "pause", "resume", "fork":
 		note := "\nOnly a persistent sandbox can stop, start again, pause, resume or fork (its class decides which of these it supports); on one that is not, the API answers 409 (exit code 6).\n"
 		if verb == "start" {
@@ -260,6 +271,9 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 			if verb == "start" {
 				waitOptions.AllowInitialStopped = true
 			}
+			if verb == "restart" {
+				waitOptions.Restart = true
+			}
 			if verb == "pause" && resolved.Detail.Class == workload.ClassMacOS {
 				waitOptions.RunningAgainFails = true
 			}
@@ -295,7 +309,7 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 func sandboxJobAction[T any](cmd *cobra.Command, resolved workload.ResolvedSandbox, verb string) (any, string, string, error) {
 	method := http.MethodPost
 	path := fmt.Sprintf("/sandboxes/%s/%s", url.PathEscape(resolved.Detail.Id), verb)
-	waitFor := map[string]string{"start": "running", "stop": "stopped", "pause": "paused", "resume": "running"}[verb]
+	waitFor := map[string]string{"start": "running", "stop": "stopped", "pause": "paused", "resume": "running", "restart": "running"}[verb]
 	if verb == "delete" {
 		method = http.MethodDelete
 		path = fmt.Sprintf("/sandboxes/%s", url.PathEscape(resolved.Detail.Id))

@@ -1049,7 +1049,30 @@ skipping exist only in the TypeScript tool).
   reads only when a read during the wait reported it macOS. A target the hub
   resolves from a state it already held is trusted like a fresh frame: a
   stale held target (another caller moved the sandbox and its frame has not
-  arrived) can end a wait early, an accepted residual risk. Once the target
+  arrived) can end a wait early, an accepted residual risk, except in
+  `restart()` (`POST /sandboxes/{id}/restart`; Python `timeout`, TypeScript
+  `timeoutSeconds`, default 60 s counted from acceptance, `0` = no deadline,
+  no no-wait form; Go `LifecycleWaitOptions`, `Timeout` 0 = the 60 s
+  default, `NoWait` returns once accepted, `WaitForever` removes the SDK
+  deadline; CLI `--timeout` / `--no-wait`). Its steps (left `started`, start
+  begun, `started`) run with Python `confirm_held`, TypeScript
+  `confirmHeld`, Go `sandboxWait.confirmHeld`: a target event received
+  during a step ends it with no read and a terminal one gets the usual
+  confirming read (none for `destroyed`; a failed read raises the reported
+  state), as for any wait, while a state the hub held when a step registered
+  (Python `WaitOutcome.held` / `held_rejection`, TypeScript `held` /
+  `isHeldRejection`, Go `stateObservation.Held`), target or terminal, gets
+  one read (none for a held `destroyed`), since a restart ends in the state
+  it began in; a transient failure of that read is left to the long polls,
+  any other is raised as itself, and a spent budget is the timeout.
+  `error` / `destroying` / `destroyed`, and `stopped` / `paused` once the
+  wait has seen the start begin, raise `SandboxTerminalStateError` (CLI exit
+  6); a start refused or failed before the wait sees it begin, which leaves
+  the sandbox `stopped`, runs the wait out, as does a stop and start between
+  two observations. Refusals: 409 is `NotSupportedForClassError` /
+  `ConflictError` (Go `ErrNotSupportedForClass` / `ErrConflict`), 402 is
+  `OrgSuspendedError` / `ProjectBudgetExceededError` (Go `ErrOrgSuspended` /
+  `ErrProjectBudgetExceeded`). Once the target
   was observed, a failed read there does not turn that success into an
   error; a read that succeeds decides: a target
   returns, a state terminal for that wait that no lag can show

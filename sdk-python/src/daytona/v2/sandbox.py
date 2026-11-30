@@ -72,7 +72,15 @@ from ._core import (
     sandbox_state,
     wait_budget_seconds,
 )
-from ._events import WaitHub, WaitOutcome, _TargetPredicate, endpoint_from_headers, region_of, wait_query_key
+from ._events import (
+    WaitHub,
+    WaitOutcome,
+    _TargetPredicate,
+    endpoint_from_headers,
+    held_rejection,
+    region_of,
+    wait_query_key,
+)
 from ._gen.api import (
     Sandbox as SandboxDto,
 )
@@ -161,6 +169,19 @@ WAIT_FINAL_READ_RESERVE_S = 5.0
 _PAUSE_TERMINAL_STATES: tuple[SandboxState, ...] = (*DEFAULT_SANDBOX_TERMINAL_STATES, "started")
 _RESUME_TERMINAL_STATES: tuple[SandboxState, ...] = (*DEFAULT_SANDBOX_TERMINAL_STATES, "stopped")
 _JOINED_START_TERMINAL_STATES: tuple[SandboxState, ...] = (*_RESUME_TERMINAL_STATES, "paused")
+# A restart ends in ``started``, the state it begins in, so a ``started`` seen
+# before the sandbox left it is the state before the restart: the wait first
+# sees the sandbox leave ``started``, then come back through its start.
+# ``creating`` (the start's ``assigned``) is no wait state of the public
+# surface; a wait of several targets reads without ``wait=``, so it may name it.
+_RESTART_LEFT_STARTED_STATES: tuple[SandboxState, ...] = (
+    "stopping",
+    "stopped",
+    "queued",
+    "creating",
+    "starting",
+)
+_RESTART_START_STATES: tuple[SandboxState, ...] = ("queued", "creating", "starting", "started")
 # The terminal states a read that lags behind an events report cannot show by
 # lagging. The operation-specific ones (``started`` for a pause, ``stopped`` /
 # ``paused`` for a start) are also the state before the operation, so only a
@@ -1017,12 +1038,13 @@ class AsyncSandbox:
 
     async def _wait_for_state(
         self,
-        states: Sequence[SandboxWaitState],
+        states: Sequence[SandboxState],
         terminal_states: Sequence[SandboxState] = DEFAULT_SANDBOX_TERMINAL_STATES,
         *,
         timeout: Optional[float] = None,
         missing_is_destroyed: bool = False,
         read_after_target: Callable[[], bool] = lambda: False,
+        confirm_held: bool = False,
     ) -> None:
         """Wait until the sandbox reaches one of ``states`` (the engine behind :meth:`wait`).
 
@@ -1055,6 +1077,14 @@ class AsyncSandbox:
         it has decided nothing by then, the reserve is a long-poll read of the
         server, so a state the stream never reported still ends the wait.
         ``missing_is_destroyed`` (delete) reads a 404 as ``destroyed``.
+        ``confirm_held`` (restart) takes a state the events hub resolves or
+        rejects the wait with from the state it already held when the wait
+        registered, a target or a terminal state, only once a read shows it:
+        that state may be from before the operation. A frame received after
+        the wait registered is taken as for any wait. For such a held state, a
+        transiently failing read leaves the decision to the long-poll reads, any
+        other failed read is raised as itself, and a spent budget is the
+        wait's timeout, with the last failed read as its cause.
         """
         if not states:
             raise create_error("wait requires at least one target state", 400, "BAD_REQUEST", "SDK")
@@ -1062,7 +1092,8 @@ class AsyncSandbox:
         deadline = _wait_deadline(timeout)
         target_states = frozenset(states)
         terminal_state_set = frozenset(terminal_states)
-        wait_target = states[0] if len(target_states) == 1 else None
+        # One target is held with `wait=`; `creating` has no single wire status to hold.
+        wait_target = _WAIT_STATES.get(states[0]) if len(target_states) == 1 else None
         effective_terminal = terminal_state_set - ({"destroying"} if "destroyed" in target_states else set())
         # What a plain read that confirms an events report may raise on its own.
         confirmed_terminal = effective_terminal & _IRREVERSIBLE_STATES
@@ -1212,6 +1243,16 @@ class AsyncSandbox:
                 # the budget is spent, when the state already came from a full
                 # read, or for `destroyed` (the GET would 404).
                 remaining = None if deadline is None else deadline - _clock.monotonic()
+                confirm = confirm_held and held_rejection(error)
+                if (
+                    confirm
+                    and not refreshed_by_poll
+                    and error.state != "destroyed"
+                    and remaining is not None
+                    and remaining <= 0
+                ):
+                    # Nothing read can confirm the reported state any more.
+                    raise _wait_timed_out() from retry.last_error
                 if (
                     refreshed_by_poll
                     or error.state == "destroyed"
@@ -1220,19 +1261,29 @@ class AsyncSandbox:
                     raise _terminal_error_with_reason(
                         self.id, error, seen if refreshed_by_poll else None
                     ) from None
+                read_failed = False
                 try:
                     await self._refresh_data_within(timeout=remaining, deadline=deadline)
                 except NotFoundError:
+                    if confirm and not missing_is_destroyed:
+                        raise
                     if not missing_is_destroyed:
                         raise error from None
                     # A sandbox the API no longer finds is gone.
                     self._observe_destroyed()
-                except DaytonaError:
-                    # The terminal outcome takes precedence over a failed read.
-                    raise error from None
-                if self.state in target_states:
+                except DaytonaError as read_error:
+                    # The terminal outcome takes precedence over a failed read,
+                    # unless the wait confirms a state the hub held: then a
+                    # transient failure leaves it to the long-poll reads (after
+                    # its back-off), and any other is raised as itself.
+                    if not confirm:
+                        raise error from None
+                    if not retry.note(read_error):
+                        raise
+                    read_failed = True
+                if self.state in target_states and not read_failed:
                     return
-                if self.state in confirmed_terminal:
+                if self.state in confirmed_terminal and not read_failed:
                     raise _sandbox_terminal_state_error(
                         self.id, self.state, raw_state=self.raw_state or None, reason=self.error
                     ) from None
@@ -1253,14 +1304,30 @@ class AsyncSandbox:
                 # destroyed sandbox has nothing to fill in (the GET would be a
                 # 404). The target was observed, so neither a spent budget nor
                 # a failed read turns that success into an error.
-                if refreshed_by_poll or resolved.state == "destroyed" or not read_after_target():
+                # A target the hub held when the wait registered may be from
+                # before the operation: with `confirm_held` a read decides it.
+                confirm = confirm_held and resolved.held
+                if refreshed_by_poll or resolved.state == "destroyed":
+                    return
+                if not (confirm or read_after_target()):
                     return
                 remaining = None if deadline is None else deadline - _clock.monotonic()
                 if remaining is not None and remaining <= 0:
+                    if confirm:
+                        raise _wait_timed_out() from retry.last_error
                     return
                 try:
                     await self._refresh_data_within(timeout=remaining, deadline=deadline)
-                except DaytonaError:
+                except DaytonaError as error:
+                    if not confirm:
+                        return
+                    # The reported target is unconfirmed: the long-poll reads
+                    # decide, after this failure's back-off.
+                    if not retry.note(error):
+                        raise
+                    await self._poll_for_state(
+                        target_states, effective_terminal, wait_target, deadline, exact, retry=retry
+                    )
                     return
                 # The read the handle now carries decides: a lifecycle wait
                 # never returns a handle outside its targets. A terminal state
@@ -1298,7 +1365,7 @@ class AsyncSandbox:
 
     async def _poll_for_state(
         self,
-        target_states: frozenset[SandboxWaitState],
+        target_states: frozenset[SandboxState],
         effective_terminal: frozenset[SandboxState],
         wait_target: SandboxWaitState | None,
         deadline: Optional[float],
@@ -1575,6 +1642,68 @@ class AsyncSandbox:
             # alone learns its class only from a read during the wait.
             read_after_target=self._is_macos,
         )
+
+    async def restart(self, *, timeout: float = 60) -> None:
+        """Restart a running persistent sandbox and wait until it is ``started`` again.
+
+        The sandbox stops, keeping its disk, then starts again; running processes and
+        memory are not kept. Linux and Windows sandboxes only. ``timeout`` is the wait
+        budget in seconds, counted from the restart's acceptance (default 60; ``0``, or
+        a value above about 24.8 days, = no deadline); there is no option to return
+        without waiting.
+
+        The wait counts ``started`` only after it has seen the sandbox leave it
+        (``stopping``, ``stopped`` or a start state), so the ``started`` before the
+        restart never ends it. A target state the events stream reports during the wait
+        ends a step of it with no read. A terminal state it reports gets one confirming
+        read, which decides, except ``destroyed``; when that read fails, the reported
+        state is raised. A state the events stream already held when a step began
+        (possibly from before the restart), target or terminal, counts only once a read
+        shows it, except a held ``destroyed``; when that read fails transiently, the
+        long-poll reads decide, any other failed read is raised as itself, and a spent
+        budget is the timeout.
+
+        Reaching ``error``, ``destroying`` or ``destroyed`` raises
+        :class:`SandboxTerminalStateError`; so does a return to ``stopped`` or
+        ``paused`` once the wait has seen the start begin. The wait runs out
+        (:class:`RequestTimeoutError`) when the start after the stop is refused, or
+        fails before the wait sees it begin, and the sandbox stays ``stopped`` (the
+        reason is in :attr:`error`), and when the sandbox stops and starts again between
+        two of the wait's observations (reads or events). Reads are not always in order:
+        a read that shows a start state before the stop can let the ``started`` before
+        the restart end the wait.
+
+        Whether the sandbox can restart is the API's decision; a refusal surfaces as its
+        typed error: a sandbox class that cannot restart (macOS) raises
+        :class:`NotSupportedForClassError` (``NOT_SUPPORTED_FOR_CLASS``), a sandbox that
+        is not persistent or not running :class:`ConflictError` (``CONFLICT``), a
+        suspended organization :class:`OrgSuspendedError`, and a project at its monthly
+        budget :class:`ProjectBudgetExceededError`.
+        """
+        timeout = _validate_timeout(timeout)
+        await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/restart"))
+        # The budget counts from acceptance, as for the other lifecycle verbs.
+        deadline = _wait_deadline(timeout)
+
+        def remaining() -> float:
+            if deadline is None:
+                return 0.0
+            left = deadline - _clock.monotonic()
+            if left <= 0:
+                raise _wait_timed_out()
+            return left
+
+        # The events hub may hold a state from before the restart (its
+        # `started` above all): a state it held when a step registered counts
+        # once a read shows it; a frame received since needs no read.
+        await self._wait_for_state(_RESTART_LEFT_STARTED_STATES, timeout=remaining(), confirm_held=True)
+        if self.state in ("stopping", "stopped"):
+            await self._wait_for_state(_RESTART_START_STATES, timeout=remaining(), confirm_held=True)
+        if self.state != "started":
+            # The start has begun: a return to stopped or paused is its failure.
+            await self._wait_for_state(
+                ["started"], _JOINED_START_TERMINAL_STATES, timeout=remaining(), confirm_held=True
+            )
 
     async def fork(
         self,

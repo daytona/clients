@@ -1339,6 +1339,10 @@ class AsyncDaytona:
         """Resume a sandbox by handle or id; see :meth:`AsyncSandbox.resume`."""
         await self._resolve_with_hub(sandbox).resume(timeout=timeout)
 
+    async def restart(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
+        """Restart a sandbox by handle or id; see :meth:`AsyncSandbox.restart`."""
+        await self._resolve_with_hub(sandbox).restart(timeout=timeout)
+
     async def delete(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
         """Delete a sandbox by handle or id and wait until it is destroyed; see :meth:`AsyncSandbox.delete`."""
         await self._resolve_with_hub(sandbox).delete(timeout=timeout)

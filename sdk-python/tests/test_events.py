@@ -412,8 +412,9 @@ class TestHubSnapshotThenLive:
                 }
             )
             assert await first == WaitOutcome("stopped", "stopped", "the guest stopped")
+            # Resolved from the state the hub held when the wait registered.
             assert await hub.wait("abc-region-a", stopped, timeout=5) == WaitOutcome(
-                "stopped", "stopped", "the guest stopped"
+                "stopped", "stopped", "the guest stopped", held=True
             )
             # A frame without an error message clears it.
             ws.inject(
@@ -421,7 +422,7 @@ class TestHubSnapshotThenLive:
             )
             await drain()
             assert await hub.wait("abc-region-a", _started_predicate(), timeout=5) == WaitOutcome(
-                "started", "running"
+                "started", "running", held=True
             )
             background.cancel()
             with contextlib.suppress(asyncio.CancelledError):

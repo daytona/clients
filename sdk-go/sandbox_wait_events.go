@@ -30,7 +30,7 @@ func (w *sandboxWait) withEvents(
 			return false, nil
 		}
 		if event != nil {
-			return w.confirmEvent(ctx, *event)
+			return w.confirmEvent(ctx, *event, retry)
 		}
 		if waitRemaining(share) == 0 {
 			return false, waitTimeout(nil)
@@ -40,7 +40,7 @@ func (w *sandboxWait) withEvents(
 		}
 		result := w.raceRead(ctx, watch.events, share)
 		if result.event != nil {
-			return w.confirmEvent(ctx, *result.event)
+			return w.confirmEvent(ctx, *result.event, retry)
 		}
 		if result.closed {
 			return false, nil
@@ -138,21 +138,37 @@ func (w *sandboxWait) raceRead(
 // state. A target event ends the wait with no read, unless needsReadAfterTarget
 // asks for one for a macOS sandbox; that read also decides: a target returns, a
 // terminal state no lag can show fails, and any other state polls on under the
-// same deadline; a failed read keeps the observed success.
+// same deadline; a failed read keeps the observed success. Under confirmHeld, a
+// state the source held when the wait registered (Held) always gets the read,
+// and a failure of that read or a spent budget is decided by heldUnread.
 // A terminal disappearance is final and must not be replaced by an API read.
-func (w *sandboxWait) confirmEvent(ctx context.Context, event stateObservation) (bool, error) {
+func (w *sandboxWait) confirmEvent(
+	ctx context.Context, event stateObservation, retry *waitReadRetry,
+) (bool, error) {
 	if event.NotFound {
 		return w.eventNotFound()
 	}
 	success := w.target(event.State)
 	reported := w.observeEvent(event, success)
-	if success && !w.needsReadAfterTarget() {
+	// A state the source held when the wait registered may be from before the
+	// operation: under confirmHeld a read decides it.
+	confirm := w.confirmHeld && event.Held
+	if success && !confirm && !w.needsReadAfterTarget() {
 		return true, nil
 	}
-	if event.State == SandboxStateDestroyed || waitRemaining(w.deadline) == 0 {
+	if event.State == SandboxStateDestroyed {
+		return w.readOutcome(reported)
+	}
+	if waitRemaining(w.deadline) == 0 {
+		if confirm {
+			return true, w.heldExpired(ctx, retry)
+		}
 		return w.readOutcome(reported)
 	}
 	fresh, err := w.read(ctx, waitReadOptions{deadline: w.deadline})
+	if err != nil && confirm && ctx.Err() == nil && !errors.Is(err, ErrClientClosed) {
+		return w.heldUnread(err, retry)
+	}
 	if err != nil {
 		return w.confirmingReadFailed(ctx, err, success, reported)
 	}
@@ -214,6 +230,28 @@ func (w *sandboxWait) decideConfirmingRead(fresh stateObservation) (bool, error)
 	if slices.Contains(w.terminal, fresh.State) && irreversibleState(fresh.State) {
 		return true, w.terminalError(fresh)
 	}
+	w.lastRead = time.Now()
+	return false, nil
+}
+
+// heldExpired is the outcome of a held state no read can confirm any more:
+// the caller's context deadline when it is the one that binds, else the
+// wait's timeout with the last failed read as its cause.
+func (w *sandboxWait) heldExpired(ctx context.Context, retry *waitReadRetry) error {
+	if w.contextDeadline {
+		return w.expiredAt(ctx, w.deadline)
+	}
+	return waitTimeout(retry.lastErr)
+}
+
+// heldUnread decides a held state whose confirming read failed: a transient
+// failure is the poll reads' to decide, after its back-off and kept as a
+// timeout's cause; any other is returned as itself, never as the held state.
+func (w *sandboxWait) heldUnread(err error, retry *waitReadRetry) (bool, error) {
+	if !readRetryable(err) {
+		return true, err
+	}
+	retry.missed(err)
 	w.lastRead = time.Now()
 	return false, nil
 }

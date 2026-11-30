@@ -445,7 +445,7 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
 
 - **`Daytona` client** (sync) and **`AsyncDaytona`** (async) — sandbox
   lifecycle through `d.v2`: `create`, `get`, `list`, `iter`, `start`,
-  `stop`, `pause`, `resume`, `delete`. Both expose the same
+  `stop`, `pause`, `resume`, `restart`, `delete`. Both expose the same
   methods; the examples above use the sync form.
 - **Sandbox search** — `d.v2.list(cursor=, limit=)` returns one page
   without filters, and `d.v2.iter(cursor=, limit=)` walks those pages. Where
@@ -806,6 +806,40 @@ across stop/start and memory and processes across pause/resume. Omitted or
 `None` leaves the server default (`False`); an explicit `False` is sent as such.
 Linux stop/start, pause/resume and fork require persistence; forks
 inherit it. Delete erases the writable state.
+
+`sandbox.restart(timeout=60)` (or `d.v2.restart(sandbox_or_id, timeout=60)`) stops a running
+persistent Linux or Windows sandbox, keeping its disk (not its running
+processes or memory), starts it again and waits until it is `started`.
+`timeout` is the wait budget in seconds, counted from the
+restart's acceptance: 60 by default, and `0` (or a value above about 24.8
+days) waits with no deadline; there is no option to return without waiting.
+How the wait ends:
+
+- It counts `started` only after it has seen the sandbox leave it
+  (`stopping`, `stopped` or a start state), so the `started` before the
+  restart never ends it.
+- A target state the events stream reports during the wait ends a step of it
+  with no read. A terminal state it reports gets one confirming read, which
+  decides, except `destroyed`; when that read fails, the reported state is
+  raised.
+- A state the events stream already held when a step began (possibly from
+  before the restart), target or terminal, counts only once a read shows it,
+  except a held `destroyed`. When that read fails transiently, the wait's
+  long-poll reads decide; any other failed read is raised as itself, and a
+  spent budget is the timeout.
+- Reaching `error`, `destroying` or `destroyed` raises `SandboxTerminalStateError`; so does a
+  return to `stopped` or `paused` once the wait has seen the start begin.
+- The wait runs out (`RequestTimeoutError`) when the start after the stop is
+  refused, or fails before the wait sees it begin, and the sandbox stays
+  `stopped` (the reason is in `error`), and when the sandbox stops and starts
+  again between two of the wait's observations (reads or events). Reads are
+  not always in order: a read that shows a start state before the stop can
+  let the `started` before the restart end the wait.
+- Refusals: a macOS sandbox raises `NotSupportedForClassError`, a sandbox
+  that is not persistent or not running `ConflictError`, a suspended
+  organization `OrgSuspendedError`, and a project at its monthly budget
+  `ProjectBudgetExceededError`.
+
 When neither a per-create policy nor a project lifecycle default overrides it,
 the platform lifetime timeout pauses persistent Linux sandboxes after 300 seconds;
 this is not an idle timeout. Sandboxes with volumes cannot pause or fork (409).
@@ -1450,7 +1484,7 @@ or a closed client, and the wait's timeout then carries that failure as its
 cause. A failed probe is retried on the probes' own schedule (after about
 10 s of socket silence), not on the read backoff.
 
-`start()`, `stop()`, `pause()`, `resume()` and `delete()` take `timeout=`
+`start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` take `timeout=`
 (seconds) with the same default and unbounded form. They wait for
 completion: `stop()` returns at `stopped`, and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).

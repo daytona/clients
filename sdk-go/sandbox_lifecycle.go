@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"net/http"
+	"slices"
 )
 
 // Stop stops the sandbox and waits for stopped. The default wait is 60 seconds;
@@ -52,6 +53,89 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 	return s.transition(ctx, lifecycleTransition{
 		action: "resume", target: SandboxStateStarted, failure: SandboxStateStopped,
 	}, opts)
+}
+
+// Restart restarts a running persistent sandbox and waits until it is started
+// again.
+//
+// The sandbox stops, keeping its disk, then starts again; running processes and
+// memory are not kept. Linux and Windows sandboxes only. The wait budget,
+// counted from the restart's acceptance, is 60 seconds when Timeout is zero; NoWait
+// returns once the restart is accepted, and WaitForever waits with no deadline
+// (the context still applies).
+//
+// The wait counts started only after it has seen the sandbox leave it
+// (stopping, stopped or a start state), so the started before the restart never
+// ends it. A target state the events stream reports during the wait ends a step
+// of it with no read. A terminal state it reports gets one confirming read,
+// which decides, except destroyed; when that read fails, the reported state is
+// returned. A state the events stream already held when a step began (possibly
+// from before the restart), target or terminal, counts only once a read shows
+// it, except a held destroyed; when that read fails transiently, the long-poll
+// reads decide, any other failed read is returned as itself, and a spent budget
+// is the timeout.
+//
+// Reaching error, destroying or destroyed returns *SandboxTerminalStateError; so does a
+// return to stopped or paused once the wait has seen the start begin. The wait
+// runs out (ErrRequestTimeout) when the start after the stop is refused, or
+// fails before the wait sees it begin, and the sandbox stays stopped (the
+// reason is in Info().Error), and when the sandbox stops and starts again
+// between two of the wait's observations (reads or events). Reads are not
+// always in order: a read that shows a start state before the stop can let the
+// started before the restart end the wait.
+//
+// Whether the sandbox can restart is the API's decision; a refusal surfaces as
+// its typed error: a sandbox class that cannot restart (macOS) returns
+// ErrNotSupportedForClass, a sandbox that is not persistent or not running
+// ErrConflict with CodeConflict, a suspended organization ErrOrgSuspended, and
+// a project at its monthly budget ErrProjectBudgetExceeded.
+func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error {
+	if err := s.client.ensureOpen(); err != nil {
+		return err
+	}
+	budget, err := lifecycleOptions(opts)
+	if err != nil {
+		return err
+	}
+	w, err := s.newWait([]SandboxState{SandboxStateStarted})
+	if err != nil {
+		return err
+	}
+	if err = s.client.api().do(ctx, apiRequest{Method: http.MethodPost, Path: w.path + "/restart"}); err != nil {
+		return err
+	}
+	if budget == NoWait {
+		return nil
+	}
+	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
+	w.confirmHeld = true
+	// A restart ends in started, the state it begins in, so a started seen
+	// before the sandbox left it is the state before the restart: the wait
+	// first sees the sandbox leave started, then come back through its start.
+	// The phases of several targets read without wait=, so they may name
+	// creating (the start's assigned).
+	leaving := *w
+	leaving.states = []SandboxState{
+		SandboxStateStopping, SandboxStateStopped, SandboxStateQueued, SandboxStateCreating, SandboxStateStarting,
+	}
+	if err = leaving.run(ctx); err != nil {
+		return err
+	}
+	if state := s.State(); state == SandboxStateStopping || state == SandboxStateStopped {
+		starting := *w
+		starting.states = []SandboxState{
+			SandboxStateQueued, SandboxStateCreating, SandboxStateStarting, SandboxStateStarted,
+		}
+		if err = starting.run(ctx); err != nil {
+			return err
+		}
+	}
+	if s.State() == SandboxStateStarted {
+		return nil
+	}
+	// The start has begun: a return to stopped or paused is its failure.
+	w.terminal = append(slices.Clone(w.terminal), SandboxStateStopped, SandboxStatePaused)
+	return w.run(ctx)
 }
 
 // Delete requests deletion and waits for destroyed or a subsequent 404.
@@ -136,6 +220,16 @@ func (c *Client) Resume(ctx context.Context, id string, opts *LifecycleWaitOptio
 		return err
 	}
 	return s.Resume(ctx, opts)
+}
+
+// Restart restarts the sandbox identified by id, waiting up to 60 seconds by
+// default. See Sandbox.Restart.
+func (c *Client) Restart(ctx context.Context, id string, opts *LifecycleWaitOptions) error {
+	s, err := c.lifecycleSandbox(id)
+	if err != nil {
+		return err
+	}
+	return s.Restart(ctx, opts)
 }
 
 // Delete deletes the sandbox identified by id. See Sandbox.Delete for completion semantics.

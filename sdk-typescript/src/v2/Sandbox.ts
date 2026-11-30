@@ -52,7 +52,8 @@ import { deepFrozen } from './frozen.js'
 import { assertSandboxResponse, isSandboxInfo, metadataFromInfo, metadataFromSandbox, parseLabels, sandboxHandleJSON } from './sandboxMetadata.js'
 import type { SandboxMetadata } from './sandboxMetadata.js'
 import { SandboxAuth, rfc3339EpochMs } from './sandboxAuth.js'
-import { DEFAULT_SANDBOX_TERMINAL_STATES, JOINED_START_TERMINAL_STATES, PAUSE_TERMINAL_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState } from './sandboxWait.js'
+import { DEFAULT_SANDBOX_TERMINAL_STATES, JOINED_START_TERMINAL_STATES, PAUSE_TERMINAL_STATES, RESTART_LEFT_STARTED_STATES, RESTART_START_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState } from './sandboxWait.js'
+import type { EngineWaitState } from './sandboxWait.js'
 import type { SandboxStateWaitOptions } from './sandboxWait.js'
 import type {
   CreateAccessTokenOptions,
@@ -643,7 +644,7 @@ export class Sandbox {
     return this.auth.createAccessToken(options)
   }
 
-  private async waitForState(states: readonly SandboxWaitState[], options: SandboxStateWaitOptions = {}): Promise<void> {
+  private async waitForState(states: readonly EngineWaitState[], options: SandboxStateWaitOptions = {}): Promise<void> {
     this.httpOptions?.ensureOpen?.()
     await waitForSandboxState({
       id: this.id,
@@ -799,6 +800,71 @@ export class Sandbox {
     // Asked when the events report arrives: a handle built from an id alone
     // learns its class only from a read during the wait.
     await this.waitForState(['started'], { timeoutSeconds, terminalStates: RESUME_TERMINAL_STATES, readAfterTarget: () => this.sandboxClass === 'macos' })
+  }
+
+  /**
+   * Restart a running persistent sandbox and wait until it is started again.
+   *
+   * The sandbox stops, keeping its disk, then starts again; running processes
+   * and memory are not kept. Linux and Windows sandboxes only. `timeoutSeconds`
+   * is the wait budget, counted from the restart's acceptance (default 60; `0`,
+   * or a value above about 24.8 days, = no deadline); there is no option to
+   * return without waiting.
+   *
+   * The wait counts `started` only after it has seen the sandbox leave it
+   * (`stopping`, `stopped` or a start state), so the `started` before the
+   * restart never ends it. A target state the events stream reports during the
+   * wait ends a step of it with no read. A terminal state it reports gets one
+   * confirming read, which decides, except `destroyed`; when that read fails,
+   * the reported state is thrown. A state the events stream already held when a
+   * step began (possibly from before the restart), target or terminal, counts
+   * only once a read shows it, except a held `destroyed`; when that read fails
+   * transiently, the long-poll reads decide, any other failed read is thrown as
+   * itself, and a spent budget is the timeout.
+   *
+   * Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so
+   * does a return to `stopped` or `paused` once the wait has seen the start
+   * begin. The wait runs out (`RequestTimeoutError`) when the start after the
+   * stop is refused, or fails before the wait sees it begin, and the sandbox
+   * stays `stopped` (the reason is in `error`), and when the sandbox stops and
+   * starts again between two of the wait's observations (reads or events).
+   * Reads are not always in order: a read that shows a start state before the
+   * stop can let the `started` before the restart end the wait.
+   *
+   * Whether the sandbox can restart is the API's decision; a refusal surfaces
+   * as its typed error: a sandbox class that cannot restart (macOS) throws
+   * `NotSupportedForClassError` (`NOT_SUPPORTED_FOR_CLASS`), a sandbox that is
+   * not persistent or not running `ConflictError` (`CONFLICT`), a suspended
+   * organization `OrgSuspendedError`, and a project at its monthly budget
+   * `ProjectBudgetExceededError`.
+   */
+  public async restart(options: LifecycleWaitOptions = {}): Promise<void> {
+    assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
+    const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
+    if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/restart`)
+    this.learnEventDestination(eventDestinationFromHeaders(r.headers))
+    // The budget counts from acceptance, as for the other lifecycle verbs.
+    const deadline = waitDeadline(timeoutSeconds)
+    const remainingSeconds = (): number => {
+      if (deadline === undefined) return 0
+      const left = (deadline - Date.now()) / 1000
+      if (left <= 0) {
+        throw new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
+      }
+      return left
+    }
+    // The events hub may hold a state from before the restart (its `started`
+    // above all): a state it held when a step registered counts once a read
+    // shows it; a frame received since needs no read.
+    await this.waitForState(RESTART_LEFT_STARTED_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true })
+    if (this.state === 'stopping' || this.state === 'stopped') {
+      await this.waitForState(RESTART_START_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true })
+    }
+    if (this.state !== 'started') {
+      // The start has begun: a return to stopped or paused is its failure.
+      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: JOINED_START_TERMINAL_STATES, confirmHeld: true })
+    }
   }
 
   /**
