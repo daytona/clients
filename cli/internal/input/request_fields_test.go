@@ -528,3 +528,17 @@ func TestDecode_secretAttachmentsKeepValidItems(t *testing.T) {
 		}
 	}
 }
+
+// A repeatable flag sets a []string, which is checked like a decoded list.
+func TestDecode_secretAttachmentsFromAFlagAreChecked(t *testing.T) {
+	if _, err := Decode[gen.CreateSandboxRequest](Body{"secrets": []string{"A", ""}}); err == nil || !strings.Contains(err.Error(), `"secrets.1" must not be empty`) {
+		t.Fatalf("Decode: %v", err)
+	}
+	req, err := Decode[gen.CreateSandboxRequest](Body{"secrets": []string{"A", "B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := json.Marshal(req.Secrets); err != nil || string(raw) != `["A","B"]` {
+		t.Fatalf("secrets %s, %v", raw, err)
+	}
+}

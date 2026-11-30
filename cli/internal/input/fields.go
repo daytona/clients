@@ -102,6 +102,13 @@ func checkKeys(f *Fields, v any, path *[]string) error {
 		}
 	case f.IsList:
 		items, ok := v.([]any)
+		if values, isStrings := v.([]string); isStrings {
+			// A repeatable flag's values (Body.Set from a []string flag).
+			items, ok = make([]any, len(values)), true
+			for i, value := range values {
+				items[i] = value
+			}
+		}
 		if !ok {
 			return nil
 		}

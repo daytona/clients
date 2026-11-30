@@ -62,6 +62,13 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	if err := stampNameLabel(body); err != nil {
 		return nil, err
 	}
+	if cmd.Flags().Changed("secret") {
+		for _, name := range flags.secrets {
+			if strings.TrimSpace(name) == "" {
+				return nil, cerr.Usage("--secret must not be blank").WithHint("pass a project secret name")
+			}
+		}
+	}
 	workload.SetSliceIfChanged(body, cmd.Flags(), "secret", "secrets", flags.secrets)
 	if cmd.Flags().Changed("port") {
 		ports, err := workload.ParsePorts(flags.ports)
