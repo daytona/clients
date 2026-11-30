@@ -107,6 +107,9 @@ function bareImports(root) {
     /\bexport\s+(?!type\b)[^'"]*?\s+from\s+['"]([^'"]+)['"]/g,
     /\brequire\(\s*['"]([^'"]+)['"]\s*\)/g,
     /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g,
+    // v0 (from 0.234.1) loads the OpenTelemetry SDK through requireUntraced('…'),
+    // which no import form above matches; its own post-build declares them too.
+    /\brequireUntraced\(\s*['"]([^'"]+)['"]\s*\)/g,
   ]
 
   for (const file of walkFiles(root)) {

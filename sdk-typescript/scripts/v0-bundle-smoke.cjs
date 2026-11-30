@@ -15,6 +15,7 @@
 //   - v2-only use never loads the v0 SDK (a fresh child process, CJS and ESM);
 //   - `Daytona().v0` is the bundled v0 `Daytona` itself, loaded synchronously on
 //     first access and the same instance after, from CJS and ESM consumers;
+//   - `otelEnabled` reaches v0 and the OpenTelemetry SDK v0 loads is installed;
 //   - `@daytona/sdk/v0` does not export the client: `require` gets an
 //     error naming the root form, and ESM sees no `Daytona` export;
 //   - the bundle is the pinned release (when a tag is given);
@@ -52,6 +53,22 @@ for (const [label, args] of [
   ['ESM', ['--input-type=module', '-e', "import { createRequire } from 'node:module'; import { Daytona } from '@daytona/sdk'; const V0 = createRequire(process.cwd() + '/')('@daytona/sdk/v0'); const d = new Daytona({ apiKey: 'k' }); const c = d.v0; console.log([c.constructor.name, c instanceof V0.RootOnlyClientV0, d.v0 === c, c.volume.constructor.name, d.v0.volume === c.volume].join(' '))"]],
 ]) {
   assert.equal(child(args), 'Daytona true true VolumeService true', `${label}: d.v0 is not the real, cached v0 client`)
+}
+// `otelEnabled` reaches v0, which loads the OpenTelemetry SDK at run time
+// (through `requireUntraced`, which no import scan sees): the install must
+// carry every package it loads, or building d.v0 throws naming the missing one.
+// The child reports whether the OpenTelemetry Node SDK was loaded, so a root
+// that stops forwarding `otelEnabled` fails too; without it nothing loads.
+const OTEL_LOADED = "Object.keys(require.cache).some((k) => k.includes('/node_modules/@opentelemetry/sdk-node/'))"
+for (const [otelEnabled, expected] of [
+  [true, 'VolumeService true'],
+  [false, 'VolumeService false'],
+]) {
+  assert.equal(
+    child(['-e', `const { Daytona } = require('@daytona/sdk'); const d = new Daytona({ apiKey: 'k', otelEnabled: ${otelEnabled} }); console.log(d.v0.volume.constructor.name, ${OTEL_LOADED}); d.close().then(() => process.exit(0))`]),
+    expected,
+    `d.v0 with otelEnabled: ${otelEnabled}: the OpenTelemetry SDK did not load as expected (not forwarded to v0, or not installed with @daytona/sdk)`,
+  )
 }
 
 const root = require('@daytona/sdk')

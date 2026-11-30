@@ -739,7 +739,7 @@ V2 has no LSP service: no 0.x LSP server call has a v2 equivalent; keep 0.x LSP 
 
 Python and TypeScript: retain the returned v2 process handle as handle; TypeScript attachment separately returns connection
 
-Python: is_connected is synchronous on both classes; only sync wait accepts on_data and timeout and only sync wait_for_connection accepts timeout
+Python: is_connected is synchronous on both classes; only sync wait accepts on_data; both waits accept timeout (async since 0.234.1); only sync wait_for_connection accepts timeout
 
 Python: v2 attach requires an external WebSocket adapter; TypeScript: exitCode and error are properties, not methods
 
@@ -752,7 +752,7 @@ Python: v2 attach requires an external WebSocket adapter; TypeScript: exitCode a
 | `pty_handle.kill(...)` | `handle.delete()` | differs; Deletes the PTY process and retained logs, stopping it first; For signal-only behavior use handle.kill(signal="KILL") |
 | `pty_handle.resize(...)` | `handle.resize(cols, rows)` | differs; Expand PtySize into separate cols and rows arguments; Returns None rather than PtySessionInfo |
 | `pty_handle.send_input(...)` | `handle.write_stdin(data)` | direct |
-| `pty_handle.wait(...)` | `handle.wait()` | differs; Returns WaitResult with reason rather than PtyResult with error; Output consumption is separate through handle.stream_logs(); For the v0 sync timeout argument use handle.wait(timeout=timeout) |
+| `pty_handle.wait(...)` | `handle.wait()` | differs; Returns WaitResult with reason rather than PtyResult with error; Output consumption is separate through handle.stream_logs(); v0 timeout maps to handle.wait(timeout=timeout), which returns reason timed_out (v0 async raised DaytonaTimeoutError, sync returned exit_code None) |
 | `pty_handle.wait_for_connection(...)` | None | none; No bundled Python WebSocket attachment handshake; Use HTTP handle.write_stdin(data) and handle.stream_logs(), or supply a custom adapter |
 
 ### TypeScript
