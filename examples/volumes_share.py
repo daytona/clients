@@ -11,7 +11,8 @@ not see the latest writes yet either. So every reader checks for the data it
 needs and pulls until it is there:
 
 1. Sandboxes A and B mount the volume. A writes a file; B pulls until it sees it.
-2. B appends a line, then A and B are deleted.
+2. B appends a line; A pulls until it sees it, so B's write is known to be
+   saved. Then A and B are deleted.
 3. Sandbox C mounts the volume and pulls until it sees both writers' data.
 
 EXAMPLE_SYNC_TIMEOUT_SECONDS sets how long a reader keeps pulling (default 120), and
@@ -104,9 +105,17 @@ def main() -> int:
             print(f"FAIL: B did not see A's data: {got!r}")
             ok = False
 
-        print("2. B appends a line; A and B are deleted")
+        print("2. B appends a line; A pulls until it sees it, then A and B are deleted")
         marker_b = f"hello-from-B-{RUN}"
         sh(b, f"echo {marker_b} >> /data/message.txt")
+        # Another sandbox seeing B's line is what shows it was saved to the
+        # volume; delete B only after that.
+        got = pull_until(a, volume.id, [marker, marker_b])
+        if marker_b in got:
+            print("PASS: A sees B's line")
+        else:
+            print(f"FAIL: A did not see B's data: {got!r}")
+            ok = False
         for box in (a, b):
             box.delete(timeout=DELETE_TIMEOUT_SECONDS)
             boxes.remove(box)

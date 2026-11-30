@@ -1139,8 +1139,12 @@ def test_volumes_share_round_trip_succeeds(monkeypatch: pytest.MonkeyPatch) -> N
     assert _patch_volumes_share(monkeypatch, world).main() == 0
     assert len(world.deleted_volumes) == 1
     assert world.mounts == [(Mount(world.created_volumes[0], "/data", None, False),)] * len(world.sandboxes)
-    # B pulls once, for A's write; C, created after both writes were saved, needs none.
-    assert [(box, volume) for box, volume, _ in world.volume_pulls] == [("sbx-1", world.created_volumes[0])]
+    # B pulls once, for A's write, and A once, for B's; C, created after both
+    # writes were saved, needs none.
+    assert [(box, volume) for box, volume, _ in world.volume_pulls] == [
+        ("sbx-1", world.created_volumes[0]),
+        ("sbx-0", world.created_volumes[0]),
+    ]
 
 
 def test_volumes_share_pulls_again_until_the_write_arrives(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1150,7 +1154,7 @@ def test_volumes_share_pulls_again_until_the_write_arrives(monkeypatch: pytest.M
     world.pull_lag = 2
     assert _patch_volumes_share(monkeypatch, world).main() == 0
     request_ids = [request_id for _, _, request_id in world.volume_pulls]
-    assert len(request_ids) == 3 and len(set(request_ids)) == 3
+    assert len(request_ids) == 4 and len(set(request_ids)) == 4
 
 
 def test_volumes_share_fails_when_the_write_never_arrives(

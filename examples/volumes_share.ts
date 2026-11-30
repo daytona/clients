@@ -11,7 +11,8 @@
  * needs and pulls until it is there:
  *
  * 1. Sandboxes A and B mount the volume. A writes a file; B pulls until it sees it.
- * 2. B appends a line, then A and B are deleted.
+ * 2. B appends a line; A pulls until it sees it, so B's write is known to be
+ *    saved. Then A and B are deleted.
  * 3. Sandbox C mounts the volume and pulls until it sees both writers' data.
  *
  * EXAMPLE_SYNC_TIMEOUT_SECONDS sets how long a reader keeps pulling (default 120), and
@@ -98,9 +99,18 @@ async function main(): Promise<number> {
       ok = false
     }
 
-    console.log('2. B appends a line; A and B are deleted')
+    console.log('2. B appends a line; A pulls until it sees it, then A and B are deleted')
     const markerB = `hello-from-B-${RUN}`
     await sh(b, `echo ${markerB} >> /data/message.txt`)
+    // Another sandbox seeing B's line is what shows it was saved to the
+    // volume; delete B only after that.
+    const seen = await pullUntil(a, volume.id, [marker, markerB])
+    if (seen.includes(markerB)) {
+      console.log("PASS: A sees B's line")
+    } else {
+      console.log(`FAIL: A did not see B's data: ${JSON.stringify(seen)}`)
+      ok = false
+    }
     for (const box of [a, b]) {
       await box.delete({ timeoutSeconds: DELETE_TIMEOUT_SECONDS })
       boxes.splice(boxes.indexOf(box), 1)

@@ -155,8 +155,12 @@ latest writes yet either, so the scripts check for the data they need and pull
 until it is there:
 
 1. Sandboxes A and B mount the volume. A writes a file; B pulls until it sees it.
-2. B appends a line, then A and B are deleted.
+2. B appends a line; A pulls until it sees it, so B's write is known to be
+   saved. Then A and B are deleted.
 3. Sandbox C mounts the volume and pulls until it sees both writers' data.
+
+A writer's data is confirmed by another sandbox seeing it; the scripts do not
+rely on deleting a sandbox to save its writes.
 
 `EXAMPLE_SYNC_TIMEOUT_SECONDS` sets how long a reader keeps pulling (default 120) and
 `EXAMPLE_POLL_SECONDS` sets the pause between pulls (default 3).

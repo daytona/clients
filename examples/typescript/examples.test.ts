@@ -376,8 +376,9 @@ test('volumes_share round-trips through the volume', () => {
   const { code, record, output } = runExample('volumes_share.ts', { volumeData: true })
   assert.equal(code, 0, output)
   assert.deepEqual(record.mounts.map(({ mounts }) => mounts), record.sandboxes.map(() => [{ volumeId: record.createdVolumes[0], mountPath: '/data' }]))
-  // B pulls once, for A's write; C, created after both writes were saved, needs none.
-  assert.deepEqual(record.volumePulls.map(({ sandboxId, volumeId }) => [sandboxId, volumeId]), [['sbx-1', record.createdVolumes[0]]])
+  // B pulls once, for A's write, and A once, for B's; C, created after both
+  // writes were saved, needs none.
+  assert.deepEqual(record.volumePulls.map(({ sandboxId, volumeId }) => [sandboxId, volumeId]), [['sbx-1', record.createdVolumes[0]], ['sbx-0', record.createdVolumes[0]]])
   assert.equal(record.deletedVolumes.length, 1)
   assert.deepEqual(record.deletedVolumes, record.createdVolumes)
   assertCleanedUp(record)
@@ -389,8 +390,8 @@ test('volumes_share pulls again until the write arrives', () => {
   const { code, record, output } = runExample('volumes_share.ts', { volumeData: true, pullLag: 2 })
   assert.equal(code, 0, output)
   const requestIds = record.volumePulls.map(({ requestId }) => requestId)
-  assert.equal(requestIds.length, 3)
-  assert.equal(new Set(requestIds).size, 3)
+  assert.equal(requestIds.length, 4)
+  assert.equal(new Set(requestIds).size, 4)
 })
 
 test('volumes_share fails when the write never arrives', () => {
