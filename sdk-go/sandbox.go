@@ -138,9 +138,8 @@ func (s *Sandbox) Refresh(ctx context.Context) error {
 	return nil
 }
 
-// replaceInfo requires s.mu. Persistence and the fork origin are immutable
-// after creation, so an observation that omits one retains the known value;
-// an explicit value wins.
+// replaceInfo requires s.mu. An observation that omits persistence or the fork
+// origin retains the known value; an explicit value wins.
 func (s *Sandbox) replaceInfo(info SandboxInfo) {
 	if info.Persistent == nil {
 		info.Persistent = clonePointer(s.info.Persistent)

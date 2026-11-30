@@ -1014,12 +1014,12 @@ class AsyncSandbox:
             hub_provider=self._hub_provider,
             toolbox_url_from_api=True,
         )
-        # Persistence and the fork origin never change: a read that omits
-        # one keeps the value the handle already knows.
+        # A read that omits persistence or the fork origin keeps the value the
+        # handle already knows; one that names a value replaces it.
         self._info = dataclasses.replace(
             fresh._info,
             persistent=fresh.persistent if fresh.persistent is not None else self.persistent,
-            forked_from=fresh.forked_from or self.forked_from or fresh.forked_from,
+            forked_from=fresh.forked_from or self.forked_from,
         )
         if (
             self._direct_toolbox_url is None
