@@ -142,7 +142,8 @@ seen leaving `running`; `--no-wait` returns once the restart is accepted.
 `paused` once a start state was seen, exit with code 6; a start refused or
 failed before a start state was seen, which leaves the sandbox `stopped`, runs
 out `--timeout`. A macOS sandbox, or one that is not persistent or not
-running, is refused with 409 (exit code 6).
+running, is refused with 409 (exit code 6). A suspended organization, or a
+project at its monthly budget, is refused with 402 (exit code 1).
 When neither a per-create policy nor a project lifecycle default overrides it,
 persistent Linux sandboxes pause after 300 seconds
 instead of being deleted. Persistent Linux creation accepts volumes, but
