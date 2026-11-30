@@ -1177,7 +1177,7 @@ def test_volumes_share_fails_when_the_write_never_arrives(
 
 
 @pytest.mark.parametrize("name", ["EXAMPLE_SYNC_TIMEOUT_SECONDS", "EXAMPLE_POLL_SECONDS"])
-@pytest.mark.parametrize("value", ["soon", "nan", "inf", "-1"])
+@pytest.mark.parametrize("value", ["soon", "nan", "inf", "-1", "86401", "1e300"])
 def test_volumes_share_refuses_a_wait_that_is_not_a_finite_duration_before_creating(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], name: str, value: str
 ) -> None:
@@ -1430,7 +1430,7 @@ def test_computer_use_gives_up_on_a_desktop_that_never_gets_ready(
     assert world.deleted_sandboxes == [s.id for s in world.sandboxes]
 
 
-@pytest.mark.parametrize("value", ["soon", "nan", "inf", "-1"])
+@pytest.mark.parametrize("value", ["soon", "nan", "inf", "-1", "86401"])
 def test_computer_use_refuses_a_wait_that_is_not_a_finite_duration_before_creating(
     run_example: Callable[..., tuple[int, FakeWorld]],
     desktop_world: FakeWorld,

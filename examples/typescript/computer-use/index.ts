@@ -11,7 +11,7 @@
  */
 
 import { AddonUnavailableError, type Sandbox } from '@daytona/sdk/v2'
-import { assertStarted, client, fail, info, RUN, section, sleep } from '../_common'
+import { assertStarted, client, fail, info, RUN, seconds, section, sleep } from '../_common'
 
 /**
  * Statuses of a final recording (`stop()` returns one) whose file is usable.
@@ -23,18 +23,6 @@ const USABLE_RECORDING: readonly string[] = ['completed', 'duration_limit_reache
 interface Timing {
   readonly waitSeconds: number
   readonly pollSeconds: number
-}
-
-/** A duration from the environment; exits on a value that is not a finite, non-negative number. */
-function seconds(name: string, fallback: number): number {
-  const raw = process.env[name] ?? ''
-  if (raw === '') return fallback
-  const value = Number(raw)
-  if (!Number.isFinite(value) || value < 0) {
-    console.error(`${name} must be a non-negative number of seconds, got ${JSON.stringify(raw)}`)
-    process.exit(2)
-  }
-  return value
 }
 
 /** Poll the desktop until it is ready; resolve to whether it got there. */

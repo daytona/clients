@@ -450,7 +450,7 @@ test('volumes cleans up the volume acquired with create enabled', () => {
 })
 
 for (const name of ['EXAMPLE_SYNC_TIMEOUT_SECONDS', 'EXAMPLE_POLL_SECONDS']) {
-  for (const value of ['soon', 'NaN', 'Infinity', '-1']) {
+  for (const value of ['soon', 'NaN', 'Infinity', '-1', '86401', '1e300']) {
     test(`volumes_share refuses ${name}=${value} before creating anything`, () => {
       const { code, record, output } = runExample('volumes_share.ts', { volumeData: true }, { [name]: value })
       assert.equal(code, 2, output)
@@ -555,7 +555,7 @@ test('computer-use gives up on a desktop that never gets ready and deletes the s
   assertCleanedUp(record)
 })
 
-for (const value of ['soon', 'NaN', 'Infinity', '-1']) {
+for (const value of ['soon', 'NaN', 'Infinity', '-1', '86401']) {
   test(`computer-use refuses EXAMPLE_DESKTOP_WAIT_SECONDS=${value} before creating a sandbox`, () => {
     const { code, record, output } = runExample(example('computer-use'), { images: DESKTOP_IMAGES }, { ...DESKTOP, EXAMPLE_DESKTOP_WAIT_SECONDS: value })
     assert.equal(code, 2)

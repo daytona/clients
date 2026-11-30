@@ -29,7 +29,7 @@ import { randomUUID } from 'node:crypto'
 import { Daytona, DaytonaError } from '@daytona/sdk'
 import { ConflictError, ImageBuilder } from '@daytona/sdk/v2'
 import type { Sandbox } from '@daytona/sdk/v2'
-import { assertStarted } from './typescript/_common'
+import { assertStarted, seconds, sleep } from './typescript/_common'
 
 const IMAGE = process.env.DAYTONA_IMAGE ?? 'python:3.12-slim'
 const KEEP = Boolean(process.env.DAYTONA_KEEP)
@@ -38,19 +38,6 @@ const RUN = randomUUID().replace(/-/g, '').slice(0, 8)
 const DELETE_TIMEOUT_SECONDS = 600
 const READ = 'if [ -e /data/message.txt ]; then cat /data/message.txt; fi'
 let pulls = 0
-const sleep = (seconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, seconds * 1000))
-
-// A duration from the environment; exits on a value that is not a finite, non-negative number.
-function seconds(name: string, fallback: number): number {
-  const raw = process.env[name] ?? ''
-  if (raw === '') return fallback
-  const value = Number(raw)
-  if (!Number.isFinite(value) || value < 0) {
-    console.error(`${name} must be a non-negative number of seconds, got ${JSON.stringify(raw)}`)
-    process.exit(2)
-  }
-  return value
-}
 
 /** How long a reader keeps pulling, and the pause between pulls, in seconds. */
 interface Timing { readonly timeoutSeconds: number; readonly pollSeconds: number }

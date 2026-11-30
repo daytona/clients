@@ -27,8 +27,12 @@ from daytona.v2 import AddonUnavailableError, Sandbox
 USABLE_RECORDING = ("completed", "duration_limit_reached", "size_limit_reached")
 
 
+# The longest wait a setting may ask for: one day, well inside the timer range.
+MAX_WAIT_SECONDS = 86_400
+
+
 def seconds(name: str, default: float) -> float:
-    """A duration from the environment; exits on a value that is not a finite, non-negative number."""
+    """A duration from the environment; exits on a value that is not a number from 0 to MAX_WAIT_SECONDS."""
     raw = os.environ.get(name, "")
     if raw == "":
         return default
@@ -36,8 +40,8 @@ def seconds(name: str, default: float) -> float:
         value = float(raw)
     except ValueError:
         value = math.nan
-    if not math.isfinite(value) or value < 0:
-        print(f"{name} must be a non-negative number of seconds, got {raw!r}", file=sys.stderr)
+    if not math.isfinite(value) or value < 0 or value > MAX_WAIT_SECONDS:
+        print(f"{name} must be a non-negative number of seconds, at most {MAX_WAIT_SECONDS}, got {raw!r}", file=sys.stderr)
         sys.exit(2)
     return value
 
