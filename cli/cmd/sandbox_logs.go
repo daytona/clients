@@ -151,7 +151,19 @@ func newSandboxPreviewURLCommand() *cobra.Command {
 			if err := resolved.Client.Do(cmd.Context(), http.MethodPost, path, nil, nil, &resp); err != nil {
 				return err
 			}
-			if err := a.Printer().Object(resp, [][2]string{{"url", resp.V.Url}, {"token", resp.V.Token}}); err != nil {
+			// The token's expiry is not a response field: it is read from the
+			// token itself when it is a JWT, and added next to the API's fields.
+			var out any = resp
+			rows := [][2]string{{"url", resp.V.Url}, {"token", resp.V.Token}}
+			if expiresAt, ok := previewTokenExpiry(resp.V.Token); ok {
+				withExpiry, err := withField(resp.JSON, "expires_at", expiresAt)
+				if err != nil {
+					return err
+				}
+				out = withExpiry
+				rows = append(rows, [2]string{"expires_at", expiresAt.Format(time.RFC3339)})
+			}
+			if err := a.Printer().Object(out, rows); err != nil {
 				return err
 			}
 			a.Info("note: unless the port is public, send the token in the X-Daytona-Preview-Token header; for a browser URL use --signed (short-lived), or `daytona sandbox port expose %s %d --public` (anyone can open it)", resolved.Detail.Id, port)
