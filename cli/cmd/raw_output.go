@@ -113,12 +113,25 @@ func withField(raw json.RawMessage, key string, value any) (json.RawMessage, err
 	if object == nil { // a JSON null
 		object = map[string]json.RawMessage{}
 	}
-	encoded, err := json.Marshal(value)
+	encoded, err := marshalLiteral(value)
 	if err != nil {
 		return nil, err
 	}
 	object[key] = encoded
-	return json.Marshal(object)
+	return marshalLiteral(object)
+}
+
+// marshalLiteral is json.Marshal without HTML escaping: `<`, `>` and `&`
+// stay as the API sent them, as in the printer's own output (json.Marshal
+// would escape them inside the json.RawMessage values it re-encodes too).
+func marshalLiteral(v any) (json.RawMessage, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
 // writeOnlyFields are the request fields that carry a credential: the CLI
@@ -148,7 +161,7 @@ func withoutWriteOnly[T any](r api.Raw[T], keys []string) api.Raw[T] {
 	if !dropped {
 		return r
 	}
-	clean, err := json.Marshal(object)
+	clean, err := marshalLiteral(object)
 	if err != nil {
 		return api.Raw[T]{V: r.V}
 	}
