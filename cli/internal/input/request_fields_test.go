@@ -115,9 +115,8 @@ func singleMember(t reflect.Type) (reflect.Type, bool) {
 // unionFields describes a generated oneOf type: each member (the As<Name>N
 // methods) by its own fields, selected by the member's discriminator value,
 // which the contract's schema of the same name declares. An untagged union of
-// scalars and a single object (a name, or an object that spells it out) is
-// described by that object's fields: a scalar value is not an object, so
-// CheckKeys passes it and decoding judges it.
+// scalars and a single object (a name, or an object that spells it out) is a
+// Choice (scalarOrObjectFields).
 func unionFields(t reflect.Type, depth int) *Fields {
 	schema := contractSchema(t.Name())
 	oneOf, _ := schema["oneOf"].([]any)
@@ -181,37 +180,69 @@ func unionMember(t reflect.Type, i int, raw any, depth int) (*Fields, bool) {
 }
 
 // scalarOrObjectFields describes an untagged oneOf whose members are scalars
-// and exactly one object, by the object's fields. ok is false for any other
-// oneOf.
+// and at most one object (a name, or an object that spells it out) as a
+// Choice: the scalar members' JSON types, and the object's exact keys, its
+// required keys and each key's JSON types, all read from the contract. The
+// generated Go type keeps such a value as raw JSON, so CheckKeys is what
+// judges it. ok is false for any other oneOf.
 func scalarOrObjectFields(t reflect.Type, oneOf []any, depth int) (*Fields, bool) {
-	var object *Fields
+	c := &Choice{}
 	for i, raw := range oneOf {
 		memberSchema := resolveSchema(raw)
-		switch memberSchema["type"] {
+		switch kind, _ := memberSchema["type"].(string); kind {
 		case "string", "integer", "number", "boolean":
-			continue
+			c.Scalars = append(c.Scalars, kind)
 		case "object":
-			if object != nil {
+			if c.Object != nil {
 				return nil, false
 			}
 			properties, _ := memberSchema["properties"].(map[string]any)
 			names := make([]string, 0, len(properties))
+			kinds := map[string][]string{}
 			for name, prop := range properties {
-				if p, _ := prop.(map[string]any); p["x-daytona-exact-enum"] == "discriminator" {
+				p, _ := prop.(map[string]any)
+				if p["x-daytona-exact-enum"] == "discriminator" {
 					return nil, false
 				}
 				names = append(names, name)
+				kinds[name] = schemaKinds(p)
 			}
 			fields, ok := unionMember(t, i, raw, depth)
 			if !ok || !sameFields(t, i, fields, names) {
 				return nil, true
 			}
-			object = fields
+			c.Object = fields.Object
+			c.Kinds = kinds
+			required, _ := memberSchema["required"].([]any)
+			for _, name := range required {
+				c.Required = append(c.Required, fmt.Sprint(name))
+			}
+			sort.Strings(c.Required)
 		default:
 			return nil, false
 		}
 	}
-	return object, object != nil
+	if len(c.Scalars) == 0 || c.Object == nil {
+		return nil, false
+	}
+	sort.Strings(c.Scalars)
+	return &Fields{Choice: c}, true
+}
+
+// schemaKinds is a property schema's JSON types (`type` as a string or a
+// list); nil when the schema names none.
+func schemaKinds(schema map[string]any) []string {
+	var kinds []string
+	switch typ := schema["type"].(type) {
+	case string:
+		kinds = []string{typ}
+	case []any:
+		for _, kind := range typ {
+			kinds = append(kinds, fmt.Sprint(kind))
+		}
+	}
+	sort.Strings(kinds)
+	return kinds
 }
 
 // sameFields reports whether a member's Go fields are the contract's
@@ -314,6 +345,23 @@ func fieldsLiteral(f *Fields) string {
 		return "&Fields{IsMap: true, Map: " + fieldsLiteral(f.Map) + "}"
 	case f.IsList:
 		return "&Fields{IsList: true, List: " + fieldsLiteral(f.List) + "}"
+	case f.Choice != nil:
+		names := make([]string, 0, len(f.Choice.Object))
+		for name := range f.Choice.Object {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		var b strings.Builder
+		fmt.Fprintf(&b, "&Fields{Choice: &Choice{Scalars: %#v, Object: map[string]*Fields{\n", f.Choice.Scalars)
+		for _, name := range names {
+			fmt.Fprintf(&b, "%q: %s,\n", name, fieldsLiteral(f.Choice.Object[name]))
+		}
+		fmt.Fprintf(&b, "}, Required: %#v, Kinds: map[string][]string{\n", f.Choice.Required)
+		for _, name := range names {
+			fmt.Fprintf(&b, "%q: %#v,\n", name, f.Choice.Kinds[name])
+		}
+		b.WriteString("}}}")
+		return b.String()
 	case f.Union != nil:
 		values := make([]string, 0, len(f.Union.Members))
 		for value := range f.Union.Members {
@@ -414,5 +462,69 @@ func TestDecode_secretAttachmentsTakeNamesAndObjects(t *testing.T) {
 	b = Body{"image": "base", "secrets": []any{map[string]any{"name": "tenant-key", "Env": "X"}}}
 	if _, err := Decode[gen.CreateSandboxRequest](b); err == nil || !strings.Contains(err.Error(), `unknown field "Env" (in "secrets.0")`) {
 		t.Fatalf("Decode: %v", err)
+	}
+}
+
+// A secret attachment is checked locally: the generated type keeps it as raw
+// JSON, so nothing else would refuse a wrong item before the API does.
+func TestDecode_secretAttachmentsRefuseWrongItems(t *testing.T) {
+	cases := []struct {
+		name string
+		item any
+		want string
+	}{
+		{"number", json.Number("1"), `"secrets.0" must be a string or an object, not an integer`},
+		{"float", 1.5, `"secrets.0" must be a string or an object, not a number`},
+		{"boolean", true, `"secrets.0" must be a string or an object, not a boolean`},
+		{"array", []any{"a"}, `"secrets.0" must be a string or an object, not an array`},
+		{"null", nil, `"secrets.0" must be a string or an object, not null`},
+		{"empty name", "", `"secrets.0" must not be empty`},
+		{"empty object", map[string]any{}, `field "name" is required (in "secrets.0")`},
+		{"env only", map[string]any{"env": "X"}, `field "name" is required (in "secrets.0")`},
+		{"numeric name", map[string]any{"name": json.Number("1")}, `field "name" (in "secrets.0") must be a string, not an integer`},
+		{"blank object name", map[string]any{"name": ""}, `field "name" (in "secrets.0") must not be empty`},
+		{"numeric env", map[string]any{"name": "a", "env": json.Number("5")}, `field "env" (in "secrets.0") must be null or a string, not an integer`},
+		{"unknown key", map[string]any{"name": "a", "extra": "x"}, `unknown field "extra" (in "secrets.0")`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sandbox := Body{"image": "base", "secrets": []any{"OK", tc.item}}
+			_, err := Decode[gen.CreateSandboxRequest](sandbox)
+			want := strings.Replace(tc.want, "secrets.0", "secrets.1", 1)
+			if err == nil || !strings.Contains(err.Error(), "invalid request body: "+want) {
+				t.Fatalf("CreateSandboxRequest: %v, want %q", err, want)
+			}
+			macos := Body{"image": "macos-15", "secrets": []any{tc.item}}
+			if _, err := Decode[gen.CreateMacosSandboxRequest](macos); err == nil || !strings.Contains(err.Error(), "invalid request body: "+tc.want) {
+				t.Fatalf("CreateMacosSandboxRequest: %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// Valid items decode and are sent as given: names, {name}, {name, env} and
+// an explicit null env.
+func TestDecode_secretAttachmentsKeepValidItems(t *testing.T) {
+	items := []any{"API_KEY", map[string]any{"name": "a"}, map[string]any{"name": "b", "env": "B"}, map[string]any{"name": "c", "env": nil}}
+	for _, decode := range []func(Body) (json.RawMessage, error){
+		func(b Body) (json.RawMessage, error) {
+			req, err := Decode[gen.CreateSandboxRequest](b)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(req.Secrets)
+		},
+		func(b Body) (json.RawMessage, error) {
+			req, err := Decode[gen.CreateMacosSandboxRequest](b)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(req.Secrets)
+		},
+	} {
+		raw, err := decode(Body{"image": "base", "secrets": items})
+		if err != nil || string(raw) != `["API_KEY",{"name":"a"},{"env":"B","name":"b"},{"env":null,"name":"c"}]` {
+			t.Fatalf("secrets %s, %v", raw, err)
+		}
 	}
 }

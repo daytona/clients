@@ -4,7 +4,10 @@
 package input
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -22,6 +25,23 @@ type Fields struct {
 	IsMap, IsList bool
 	// Union is a oneOf: an object whose discriminator picks its fields.
 	Union *Union
+	// Choice is an untagged oneOf of scalars and at most one object.
+	Choice *Choice
+}
+
+// Choice is an untagged oneOf of scalars and at most one object, such as a
+// sandbox secret: a name, or {name, env}. The generated Go type keeps such a
+// value as raw JSON, so nothing but this check judges it. A value must be a
+// scalar of one of the Scalars JSON kinds, or, when Object is set, an object
+// whose keys are exactly Object's, with every Required key present and each
+// key's value of one of its Kinds. null is refused unless a kind allows it.
+// A string the value must carry (a scalar member, a required key) must not
+// be empty: these strings name things, and the platform takes no empty name.
+type Choice struct {
+	Scalars  []string
+	Object   map[string]*Fields
+	Required []string
+	Kinds    map[string][]string
 }
 
 // Union is a oneOf object: the value of its Key field names the member,
@@ -65,6 +85,8 @@ func checkKeys(f *Fields, v any, path *[]string) error {
 		}
 	case f.Union != nil:
 		return checkUnion(f.Union, v, path)
+	case f.Choice != nil:
+		return checkChoice(f.Choice, v, path)
 	case f.IsMap:
 		object, ok := asObject(v)
 		if !ok {
@@ -129,6 +151,110 @@ func checkUnion(u *Union, v any, path *[]string) error {
 		return cerr.Usage("invalid request body: unknown %s %v%s", u.Key, raw, where).WithHint("one of %s", strings.Join(values, ", "))
 	}
 	return checkKeys(member, v, path)
+}
+
+// checkChoice checks a value of an untagged oneOf of scalars and at most one
+// object (Choice).
+func checkChoice(c *Choice, v any, path *[]string) error {
+	at := strings.Join(*path, ".")
+	kind := schemaKindOf(v)
+	object, isObject := asObject(v)
+	if !isObject || c.Object == nil {
+		if !slices.Contains(c.Scalars, kind) && !(kind == "integer" && slices.Contains(c.Scalars, "number")) {
+			return cerr.Usage("invalid request body: %q must be %s, not %s", at, kindsText(c.Scalars, c.Object != nil), kindArticle(kind))
+		}
+		if s, ok := v.(string); ok && s == "" {
+			return cerr.Usage("invalid request body: %q must not be empty", at)
+		}
+		return nil
+	}
+	for _, key := range sortedKeys(object) {
+		if _, known := c.Object[key]; !known {
+			return unknownKey(&Fields{Object: c.Object}, key, *path)
+		}
+	}
+	where := fmt.Sprintf(" (in %q)", at)
+	for _, key := range c.Required {
+		value, present := object[key]
+		if !present {
+			return cerr.Usage("invalid request body: field %q is required%s", key, where)
+		}
+		if s, ok := value.(string); ok && s == "" {
+			return cerr.Usage("invalid request body: field %q%s must not be empty", key, where)
+		}
+	}
+	for _, key := range sortedKeys(object) {
+		kinds := c.Kinds[key]
+		got := schemaKindOf(object[key])
+		if len(kinds) > 0 && !slices.Contains(kinds, got) && !(got == "integer" && slices.Contains(kinds, "number")) {
+			return cerr.Usage("invalid request body: field %q%s must be %s, not %s", key, where, kindsText(kinds, false), kindArticle(got))
+		}
+		*path = append(*path, key)
+		err := checkKeys(c.Object[key], object[key], path)
+		*path = (*path)[:len(*path)-1]
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// jsonKind names the JSON type of a decoded value: null, string, integer,
+// number, boolean, object or array.
+func schemaKindOf(v any) string {
+	switch n := v.(type) {
+	case nil:
+		return "null"
+	case string:
+		return "string"
+	case bool:
+		return "boolean"
+	case float64:
+		if n == math.Trunc(n) && !math.IsInf(n, 0) {
+			return "integer"
+		}
+		return "number"
+	case json.Number:
+		if _, err := n.Int64(); err == nil {
+			return "integer"
+		}
+		return "number"
+	case int, int32, int64, uint, uint32, uint64:
+		return "integer"
+	case float32:
+		return "number"
+	case []any:
+		return "array"
+	}
+	if _, ok := asObject(v); ok {
+		return "object"
+	}
+	return "unknown"
+}
+
+func kindArticle(kind string) string {
+	switch kind {
+	case "null":
+		return "null"
+	case "integer", "object", "array":
+		return "an " + kind
+	}
+	return "a " + kind
+}
+
+func kindsText(kinds []string, object bool) string {
+	parts := make([]string, 0, len(kinds)+1)
+	for _, kind := range kinds {
+		if kind == "null" {
+			parts = append(parts, "null")
+		} else {
+			parts = append(parts, kindArticle(kind))
+		}
+	}
+	if object {
+		parts = append(parts, "an object")
+	}
+	return strings.Join(parts, " or ")
 }
 
 func unknownKey(f *Fields, key string, path []string) error {
