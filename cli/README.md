@@ -551,8 +551,8 @@ never prompts:
   is no read and two concurrent updates each change only what they send.
   An existing secret with no scope (stored before scopes were required)
   keeps it, and its value reaches no host: the command then prints a
-  warning on stderr (the exit code is unchanged) until `--allowed-domain`
-  sets one.
+  warning on stderr, even with `--quiet` (the exit code is unchanged), until
+  `--allowed-domain` sets one.
   When the secret does not exist, it is created, conditionally: if another
   caller creates it first, the command fails with 412
   `SECRET_ALREADY_EXISTS` (or 409 `CONFLICT` while that create is in
@@ -619,8 +619,10 @@ never prompts:
   daemon's ports 2280, 2281 and 22220, which are never preview ports, as a
   usage error (exit 2) before any request; `unexpose` still takes them.
 - `sandbox port preview-url` also prints `expires_at` when the token is a JWT
-  with an `exp` claim (read from the token, not sent by the API; advisory, in
-  whole milliseconds); it is omitted for an opaque token. `--signed` prints the
+  whose `exp` claim is a positive number up to the year 9999 (read from the
+  token, advisory, in whole milliseconds); it is omitted for an opaque token
+  or any other `exp`, and an `expires_at` the API itself returns is printed
+  as sent. `--signed` prints the
   `expires_at` the API returns.
 - `sandbox port preview-url expire <id>` expires every signed preview URL of
   the sandbox, on every port; signed preview URLs created afterwards work.

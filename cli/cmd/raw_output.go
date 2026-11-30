@@ -134,6 +134,16 @@ func marshalLiteral(v any) (json.RawMessage, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
+// hasTopLevelField reports whether the JSON object raw has key.
+func hasTopLevelField(raw json.RawMessage, key string) bool {
+	var object map[string]json.RawMessage
+	if json.Unmarshal(raw, &object) != nil {
+		return false
+	}
+	_, ok := object[key]
+	return ok
+}
+
 // writeOnlyFields are the request fields that carry a credential: the CLI
 // never prints them, whatever a response holds (the one exception to
 // printing the API's JSON as it came). Matched case-insensitively.

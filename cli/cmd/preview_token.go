@@ -14,8 +14,11 @@ import (
 
 var jwtSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// maxPreviewExpiryMs is the last millisecond of year 9999, the latest expiry
-// the SDKs can represent; a later one stays unknown, as it does there.
+// maxPreviewExpiryMs is the last millisecond of year 9999, the latest time
+// time.Time's JSON encoding accepts; a later expiry stays unknown. The Python
+// SDK has the same limit (datetime); the TypeScript and Go SDKs accept the
+// JavaScript Date range, so they report expiries past 9999 that the CLI does
+// not.
 const maxPreviewExpiryMs = 253402300799999
 
 // previewTokenExpiry reads the standard JWT `exp` claim of a preview token

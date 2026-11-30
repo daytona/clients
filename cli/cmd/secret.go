@@ -6,6 +6,7 @@ package cmd
 import (
 	"context"
 	"encoding/csv"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -95,7 +96,9 @@ func newSecretSetCmd() *cobra.Command {
 			// The update keeps a stored empty scope (a secret from before
 			// scopes were required), and an empty scope admits no host.
 			if len(stored.V.AllowedDomains) == 0 {
-				a.Info("warning: secret %s has no scope, so its value reaches no host until you set one: use --allowed-domain, or --allowed-domain '*' to allow any verified host", args[0])
+				// Printed even with --quiet: the command succeeded, but the
+				// secret it leaves is unusable.
+				fmt.Fprintln(a.Stderr, output.SanitizeLine(fmt.Sprintf("warning: secret %s has no scope, so its value reaches no host until you set one: use --allowed-domain, or --allowed-domain '*' to allow any verified host", args[0])))
 			}
 			return nil
 		}
@@ -207,18 +210,17 @@ type secretSetInput struct {
 
 // secretPatchReq is the partial update of an existing secret: the value and
 // the metadata options the caller gave; the server keeps every field the
-// body omits. An empty --description is sent as null, which clears it.
-func secretPatchReq(input secretSetInput) map[string]any {
-	req := map[string]any{"value": input.Value}
+// body omits. An empty --description is sent as "", as on a create.
+func secretPatchReq(input secretSetInput) gen.UpdateSecretRequest {
+	value := input.Value
+	req := gen.UpdateSecretRequest{Value: &value}
 	if len(input.AllowedDomains) > 0 {
-		req["allowed_domains"] = input.AllowedDomains
+		domains := input.AllowedDomains
+		req.AllowedDomains = &domains
 	}
 	if input.DescriptionSet {
-		if input.Description == "" {
-			req["description"] = nil
-		} else {
-			req["description"] = input.Description
-		}
+		desc := input.Description
+		req.Description = &desc
 	}
 	return req
 }

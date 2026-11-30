@@ -45,6 +45,9 @@ func TestSecretSet_warnsWhenTheUpdatedSecretHasNoScope(t *testing.T) {
 	require.Contains(t, stderr, "warning: secret LEGACY has no scope, so its value reaches no host")
 	require.Contains(t, stderr, "--allowed-domain '*'")
 	require.Len(t, api.requests, 1)
+	_, stderr, code = runMgmt(t, api, cfgDir(t), "-q", "secret", "set", "LEGACY", "--value", "next")
+	require.Equal(t, 0, code, stderr)
+	require.Contains(t, stderr, "has no scope", "--quiet does not hide it")
 
 	scoped := newFakeAPI(t)
 	scoped.on("PATCH", "/secrets/SCOPED", 200, map[string]any{
@@ -64,7 +67,7 @@ func TestSecretSet_patchSendsOnlyTheGivenMetadata(t *testing.T) {
 	}{
 		{"domains", []string{"--allowed-domain", "a.example,b.example"}, map[string]any{"value": "next", "allowed_domains": []any{"a.example", "b.example"}}},
 		{"description", []string{"--description", "R&D"}, map[string]any{"value": "next", "description": "R&D"}},
-		{"cleared description", []string{"--description", ""}, map[string]any{"value": "next", "description": nil}},
+		{"cleared description", []string{"--description", ""}, map[string]any{"value": "next", "description": ""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := newFakeAPI(t)

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"testing"
 	"time"
 
@@ -47,13 +48,15 @@ func TestPreviewTokenExpiry(t *testing.T) {
 }
 
 func TestSandboxPreviewURL_printsTheTokenExpiry(t *testing.T) {
-	jwt := jwtWithClaims(`{"exp":1790000000}`)
 	for _, tc := range []struct {
 		name, token string
+		apiExpiry   string
 		want        string
 	}{
-		{"jwt", jwt, "2026-09-21T14:13:20Z"},
-		{"opaque", "opaque-token", ""},
+		{"jwt", jwtWithClaims(`{"exp":1790000000}`), "", "2026-09-21T14:13:20Z"},
+		{"fractional exp", jwtWithClaims(`{"exp":1790000000.25}`), "", "2026-09-21T14:13:20.25Z"},
+		{"opaque", "opaque-token", "", ""},
+		{"api expiry wins", jwtWithClaims(`{"exp":1790000000}`), "2030-01-01T00:00:00Z", "2030-01-01T00:00:00Z"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +65,11 @@ func TestSandboxPreviewURL_printsTheTokenExpiry(t *testing.T) {
 				case "/sandboxes/sbx":
 					_, _ = w.Write([]byte(`{"id":"sbx","class":"linux","name":"box","status":"running","region_id":"region-b","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"spot":false,"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"https://toolbox.example"}`))
 				case "/sandboxes/sbx/ports/8080/preview-url":
-					_, _ = w.Write([]byte(`{"url":"https://8080-sbx.example/?a=1&b=2","token":"` + tc.token + `","future":1}`))
+					extra := ""
+					if tc.apiExpiry != "" {
+						extra = `,"expires_at":"` + tc.apiExpiry + `"`
+					}
+					_, _ = w.Write([]byte(`{"url":"https://8080-sbx.example/?a=1&b=2","token":"` + tc.token + `","future":1` + extra + `}`))
 				default:
 					w.WriteHeader(http.StatusNotFound)
 				}
@@ -86,8 +93,9 @@ func TestSandboxPreviewURL_printsTheTokenExpiry(t *testing.T) {
 			require.Equal(t, 0, code, stderr)
 			if tc.want == "" {
 				require.NotContains(t, stdout, "expires_at")
-			} else {
-				require.Regexp(t, `expires_at\s+`+tc.want, stdout)
+			} else if tc.apiExpiry == "" {
+				// The table shows the same instant as JSON, milliseconds included.
+				require.Regexp(t, `expires_at\s+`+regexp.QuoteMeta(tc.want)+`\n`, stdout)
 			}
 		})
 	}
