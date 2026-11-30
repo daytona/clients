@@ -390,8 +390,8 @@ major version; Go uses its module path's `/v2` suffix instead:
   bundle (`dist/esm/v0`, built by `scripts/build-v0.mjs` with the 0.x SDK's
   `__esmRequire` shim over every `require(`, so bundlers do not try to pull
   v0's lazily required Node modules, with v0's statically importing Node
-  loaders (`utils/NodeLoaders`) replaced by the empty stub v0's own ESM build
-  gives non-node conditions, and with every relative import fully
+  loaders (`utils/NodeLoaders`) replaced by the empty stub that v0's own ESM
+  build serves to non-node conditions, and with every relative import fully
   specified, which webpack's strict ES module resolution needs) and
   package.json carries v0's own `browser` stub map (`bundle-v0.mjs` fails if
   it drifts from the pinned release's). `bundle-v0.mjs` also defers the one
