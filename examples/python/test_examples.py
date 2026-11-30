@@ -164,10 +164,12 @@ class FakeWorld:
         self.mounts: list[tuple[Mount, ...]] = []
         self.volume_files: dict[str, dict[str, bytes]] = {}
         self.volumes: dict[str, SimpleNamespace] = {}
-        # sandbox.volumes.pull() calls (sandbox id, volume id, request id); the
-        # first ``pull_lag`` of them answer "unchanged" without pulling, as
-        # while a write is still being saved.
+        # sandbox.volumes.pull() calls (sandbox id, volume id, request id). The
+        # first calls answer the statuses in ``pull_script`` in order, without
+        # pulling; the ``pull_lag`` after those answer "unchanged" without
+        # pulling, as while a write is still being saved.
         self.volume_pulls: list[tuple[str, str, str]] = []
+        self.pull_script: tuple[PullVolumeStatus, ...] = ()
         self.pull_lag = 0
         self.fail_builds_containing: Optional[str] = None
         self.empty_build_logs = False
@@ -502,8 +504,14 @@ class FakeWorld:
             if volume_id not in disk.views:
                 raise ConflictError(f"volume {volume_id} is not attached", status_code=409, code="CONFLICT", source="DAEMON")
             self.volume_pulls.append((sandbox.id, volume_id, request_id))
-            lagging = len(self.volume_pulls) <= self.pull_lag
-            status: PullVolumeStatus = "unchanged" if lagging or not disk.views[volume_id].pull() else "pulled"
+            call = len(self.volume_pulls)
+            status: PullVolumeStatus
+            if call <= len(self.pull_script):
+                status = self.pull_script[call - 1]
+            elif call - len(self.pull_script) <= self.pull_lag or not disk.views[volume_id].pull():
+                status = "unchanged"
+            else:
+                status = "pulled"
             return PullVolumeResult(request_id=request_id, status=status, raw_status=status, manifest_id="manifest")
 
         volumes = create_autospec(SandboxVolumesService, instance=True)
@@ -1158,6 +1166,23 @@ def test_volumes_share_pulls_again_until_the_write_arrives(monkeypatch: pytest.M
     assert len(request_ids) == 4 and len(set(request_ids)) == 4
 
 
+def test_volumes_share_keeps_the_request_id_only_while_a_pull_is_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A pending pull is asked again with the same request_id; any other
+    # result is followed by a new one (twin in examples.test.ts).
+    world = _volume_world()
+    world.pull_script = ("pending", "pending", "unchanged", "pending")
+    assert _patch_volumes_share(monkeypatch, world).main() == 0
+    ids = [request_id for _, _, request_id in world.volume_pulls]
+    # B: pending, pending, unchanged on one id; pending, then pulled on the next.
+    # A: pulled on a third.
+    assert len(ids) == 6
+    assert ids[0] == ids[1] == ids[2]
+    assert ids[3] == ids[4]
+    assert len({ids[0], ids[3], ids[5]}) == 3
+
+
 def test_volumes_share_fails_when_the_write_never_arrives(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1177,7 +1202,7 @@ def test_volumes_share_fails_when_the_write_never_arrives(
 
 
 @pytest.mark.parametrize("name", ["EXAMPLE_SYNC_TIMEOUT_SECONDS", "EXAMPLE_POLL_SECONDS"])
-@pytest.mark.parametrize("value", ["soon", "nan", "inf", "-1", "86401", "1e300"])
+@pytest.mark.parametrize("value", ["soon", "nan", "inf", "-1", "86401", "1e300", " ", "0x10", "1_0"])
 def test_volumes_share_refuses_a_wait_that_is_not_a_finite_duration_before_creating(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], name: str, value: str
 ) -> None:
@@ -1430,7 +1455,7 @@ def test_computer_use_gives_up_on_a_desktop_that_never_gets_ready(
     assert world.deleted_sandboxes == [s.id for s in world.sandboxes]
 
 
-@pytest.mark.parametrize("value", ["soon", "nan", "inf", "-1", "86401"])
+@pytest.mark.parametrize("value", ["soon", "nan", "inf", "-1", "86401", " ", "0x10", "1_0"])
 def test_computer_use_refuses_a_wait_that_is_not_a_finite_duration_before_creating(
     run_example: Callable[..., tuple[int, FakeWorld]],
     desktop_world: FakeWorld,

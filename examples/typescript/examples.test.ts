@@ -394,6 +394,20 @@ test('volumes_share pulls again until the write arrives', () => {
   assert.equal(new Set(requestIds).size, 4)
 })
 
+test('volumes_share keeps the requestId only while a pull is pending', () => {
+  // A pending pull is asked again with the same requestId; any other result
+  // is followed by a new one (twin in test_examples.py).
+  const { code, record, output } = runExample('volumes_share.ts', { volumeData: true, pullScript: ['pending', 'pending', 'unchanged', 'pending'] })
+  assert.equal(code, 0, output)
+  const ids = record.volumePulls.map(({ requestId }) => requestId)
+  // B: pending, pending, unchanged on one id; pending, then pulled on the next.
+  // A: pulled on a third.
+  assert.equal(ids.length, 6, output)
+  assert.ok(ids[0] === ids[1] && ids[1] === ids[2], ids.join(','))
+  assert.equal(ids[3], ids[4])
+  assert.equal(new Set([ids[0], ids[3], ids[5]]).size, 3)
+})
+
 test('volumes_share fails when the write never arrives', () => {
   // Every pull answers 'unchanged': each reader pulls, pausing between pulls,
   // until its short wait ends, and the run still cleans up.
@@ -450,7 +464,7 @@ test('volumes cleans up the volume acquired with create enabled', () => {
 })
 
 for (const name of ['EXAMPLE_SYNC_TIMEOUT_SECONDS', 'EXAMPLE_POLL_SECONDS']) {
-  for (const value of ['soon', 'NaN', 'Infinity', '-1', '86401', '1e300']) {
+  for (const value of ['soon', 'NaN', 'Infinity', '-1', '86401', '1e300', ' ', '0x10', '1_0']) {
     test(`volumes_share refuses ${name}=${value} before creating anything`, () => {
       const { code, record, output } = runExample('volumes_share.ts', { volumeData: true }, { [name]: value })
       assert.equal(code, 2, output)
@@ -555,7 +569,7 @@ test('computer-use gives up on a desktop that never gets ready and deletes the s
   assertCleanedUp(record)
 })
 
-for (const value of ['soon', 'NaN', 'Infinity', '-1', '86401']) {
+for (const value of ['soon', 'NaN', 'Infinity', '-1', '86401', ' ', '0x10', '1_0']) {
   test(`computer-use refuses EXAMPLE_DESKTOP_WAIT_SECONDS=${value} before creating a sandbox`, () => {
     const { code, record, output } = runExample(example('computer-use'), { images: DESKTOP_IMAGES }, { ...DESKTOP, EXAMPLE_DESKTOP_WAIT_SECONDS: value })
     assert.equal(code, 2)

@@ -30,6 +30,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
+import re
 import sys
 import time
 import uuid
@@ -48,6 +49,7 @@ READ = "if [ -e /data/message.txt ]; then cat /data/message.txt; fi"
 
 # The longest wait a setting may ask for: one day, well inside the timer range.
 MAX_WAIT_SECONDS = 86_400
+DECIMAL = re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
 def seconds(name: str, default: float) -> float:
@@ -55,11 +57,11 @@ def seconds(name: str, default: float) -> float:
     raw = os.environ.get(name, "")
     if raw == "":
         return default
-    try:
-        value = float(raw)
-    except ValueError:
-        value = math.nan
-    if not math.isfinite(value) or value < 0 or value > MAX_WAIT_SECONDS:
+    # Plain decimal notation only, as the TypeScript examples accept: no blank,
+    # sign, hex, underscores, "inf" or "nan".
+    text = raw.strip()
+    value = float(text) if DECIMAL.fullmatch(text) else math.nan
+    if not math.isfinite(value) or value > MAX_WAIT_SECONDS:
         print(f"{name} must be a non-negative number of seconds, at most {MAX_WAIT_SECONDS}, got {raw!r}", file=sys.stderr)
         sys.exit(2)
     return value

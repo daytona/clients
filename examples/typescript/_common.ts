@@ -45,6 +45,9 @@ export const sleep = (s: number): Promise<void> => new Promise((r) => setTimeout
 
 /** The longest wait an example setting may ask for: one day, well inside the timer range. */
 export const MAX_WAIT_SECONDS = 86_400
+// Plain decimal notation only, as the Python examples accept: no blank, sign,
+// hex, binary, underscores, "Infinity" or "NaN".
+const DECIMAL = /^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/
 
 /**
  * A duration in seconds from the environment variable `name` (`fallback` when
@@ -54,8 +57,9 @@ export const MAX_WAIT_SECONDS = 86_400
 export function seconds(name: string, fallback: number): number {
   const raw = process.env[name] ?? ''
   if (raw === '') return fallback
-  const value = Number(raw)
-  if (!Number.isFinite(value) || value < 0 || value > MAX_WAIT_SECONDS) {
+  const text = raw.trim()
+  const value = DECIMAL.test(text) ? Number(text) : Number.NaN
+  if (!Number.isFinite(value) || value > MAX_WAIT_SECONDS) {
     console.error(`${name} must be a non-negative number of seconds, at most ${MAX_WAIT_SECONDS}, got ${JSON.stringify(raw)}`)
     process.exit(2)
   }

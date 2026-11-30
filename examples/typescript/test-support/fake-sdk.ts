@@ -45,7 +45,9 @@ export interface Scenario {
   leakSecrets?: boolean
   /** Keep /data/message.txt writes and serve them back (volumes_share). */
   volumeData?: boolean
-  /** The first this-many sandbox.volumes.pull() calls answer 'unchanged' without pulling, as while a write is still being saved. */
+  /** The first sandbox.volumes.pull() calls answer these statuses in order, without pulling. */
+  readonly pullScript?: readonly ('pending' | 'unchanged')[]
+  /** The this-many pull() calls after pullScript answer 'unchanged' without pulling, as while a write is still being saved. */
   readonly pullLag?: number
   /** Project images that exist before the run: [name, status, statuses its waits return (default ['ready'])]. */
   images?: [string, string, string[]?][]
@@ -311,9 +313,12 @@ function sandbox(name: string, env: { [name: string]: string }, dockerfile: stri
         // As the sandbox: only a mounted volume can be pulled.
         if (view === undefined) throw new ConflictError(`volume ${volumeId} is not attached`, { statusCode: 409, code: 'CONFLICT', source: 'DAEMON' })
         record.volumePulls.push({ sandboxId: id, volumeId, requestId })
-        const lagging = record.volumePulls.length <= (scenario.pullLag ?? 0)
-        const status = lagging || !view.pull() ? 'unchanged' : 'pulled'
-        return { requestId, status, rawStatus: status, manifestId: 'manifest' } as const
+        const call = record.volumePulls.length
+        const script = scenario.pullScript ?? []
+        const status = call <= script.length
+          ? script[call - 1]
+          : call - script.length <= (scenario.pullLag ?? 0) || !view.pull() ? 'unchanged' : 'pulled'
+        return { requestId, status, rawStatus: status, manifestId: 'manifest' }
       },
     },
     computerUse: computerUse(),
