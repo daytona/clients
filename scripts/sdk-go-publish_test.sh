@@ -22,7 +22,8 @@ extract() {
   [ -s "$2" ] || fail "missing workflow step: $1"
 }
 extract 'Refuse a version the registry already has (unless force_republish)' "$tmp/registry"
-extract 'Release the Go SDK tag and wait for the module proxy' "$tmp/publish"
+extract 'Release the Go SDK tag and resolve it from source' "$tmp/publish"
+extract 'Wait for the module proxy' "$tmp/proxy"
 extract 'Every requested target was built' "$tmp/built"
 extract 'Require at least one target' "$tmp/targets"
 # The toolbox route drift test reads this sibling TypeScript fixture.
@@ -92,6 +93,21 @@ if [ "$out" != /dev/null ]; then printf '%s' "$PROXY_BODY" > "$out"; fi
 printf '%s' "$code"
 exit "${CURL_EXIT:-0}"
 SH
+cat > "$tmp/bin/go" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'go %s\n' "$*" >> "$CALLS"
+case "${GO_LIST:-ok}" in
+  ok) printf '{"Path":"%s","Version":"%s"}\n' "$GO_MODULE" "$GO_VERSION" ;;
+  retry)
+    if [ -f "$RUNNER_TEMP/go-retried" ]; then printf '{"Path":"%s","Version":"%s"}\n' "$GO_MODULE" "$GO_VERSION"
+    else touch "$RUNNER_TEMP/go-retried"; echo "go: unknown revision $GO_TAG" >&2; exit 1
+    fi ;;
+  wrong) printf '{"Path":"%s","Version":"v2.1.1"}\n' "$GO_MODULE" ;;
+  malformed) echo 'not JSON' ;;
+  fail) echo "go: unknown revision $GO_TAG" >&2; exit 1 ;;
+esac
+SH
 cat > "$tmp/bin/sleep" <<'SH'
 #!/usr/bin/env bash
 echo sleep >> "$CALLS"
@@ -109,7 +125,7 @@ valid_meta='<meta name="go-import" content="go.daytona.com/sdk git https://githu
 export VANITY_BODY="$valid_meta"
 
 run_case() { # expected-exit script
-  : > "$CALLS"; : > "$GITHUB_STEP_SUMMARY"; rm -f "$tmp/retried"
+  : > "$CALLS"; : > "$GITHUB_STEP_SUMMARY"; rm -f "$tmp/retried" "$tmp/go-retried"
   local rc=0
   bash "$2" > "$tmp/output" 2>&1 || rc=$?
   if [ "$1" = success ]; then
@@ -210,35 +226,60 @@ export TAG_STATE=absent PROXY_CODE=200 CURL_EXIT=18
 run_case failure "$tmp/registry"
 export CURL_EXIT=0
 
-# Publishing creates only an absent tag, or confirms a tag's peeled source SHA.
-export PROXY_BODY='{"Version":"v2.1.0"}'
+# Publishing creates only an absent tag, or confirms a tag's peeled source SHA,
+# then resolves the version from source; it never waits for the module proxy.
+export PROXY_BODY='{"Version":"v2.1.0"}' PROXY_CODE=404
 for RESUME in false true; do
   export RESUME
   for TAG_STATE in absent same annotated; do
     export TAG_STATE
-    for PROXY_CODE in 200 retry; do
-      export PROXY_CODE
+    for GO_LIST in ok retry; do
+      export GO_LIST
       run_case success "$tmp/publish"
       grep -q 'go get go.daytona.com/sdk/v2@v2.1.0' "$GITHUB_STEP_SUMMARY" || fail 'missing install command'
+      grep -q '^go list -m -json go.daytona.com/sdk/v2@v2.1.0$' "$CALLS" || fail 'version not resolved from source'
+      ! grep -q 'proxy.golang.org' "$CALLS" || fail 'publish step waited for the module proxy'
       if [ "$TAG_STATE" = absent ]; then
         grep -q '/git/refs -f ref=refs/tags/sdk-go/v2.1.0 -f sha=aaaaaaaa' "$CALLS" || fail 'missing source ref creation'
       else
         ! grep -q '/git/refs ' "$CALLS" || fail 'existing tag was written'
       fi
-      if [ "$PROXY_CODE" = retry ]; then grep -q '^sleep$' "$CALLS" || fail 'proxy was not retried'; fi
+      if [ "$GO_LIST" = retry ]; then grep -q '^sleep$' "$CALLS" || fail 'source resolve was not retried'; fi
     done
   done
 done
+export GO_LIST=ok
 for TAG_STATE in different error; do
   export TAG_STATE
   run_case failure "$tmp/publish"
   ! grep -q '/git/refs ' "$CALLS" || fail 'conflicting tag was written'
-  ! grep -q 'proxy.golang.org' "$CALLS" || fail 'proxy contacted for conflicting tag'
+  ! grep -q '^go ' "$CALLS" || fail 'conflicting tag was resolved'
 done
 export TAG_STATE=absent CREATE_FAIL=true
 run_case failure "$tmp/publish"
-! grep -q 'proxy.golang.org' "$CALLS" || fail 'proxy contacted after failed ref creation'
-export CREATE_FAIL=false PROXY_CODE=200
+! grep -q '^go ' "$CALLS" || fail 'resolved after failed ref creation'
+export CREATE_FAIL=false
+for GO_LIST in wrong malformed; do
+  export GO_LIST
+  run_case failure "$tmp/publish"
+done
+# Expire only the clock in the extracted shell, not the retry implementation.
+# shellcheck disable=SC2016 # Literal shell code, executed by the child bash.
+sed -E 's/deadline=\$\(\( SECONDS \+ [0-9]+ \)\)/deadline=$(( SECONDS - 1 ))/' "$tmp/publish" > "$tmp/publish-expired"
+grep -qF 'deadline=$(( SECONDS - 1 ))' "$tmp/publish-expired" || fail 'could not expire the publish deadline'
+export GO_LIST=fail
+run_case failure "$tmp/publish-expired"
+export GO_LIST=ok
+
+# The go-proxy job waits for the module proxy and checks the version it reports.
+export TAG_STATE=absent
+for PROXY_CODE in 200 retry; do
+  export PROXY_CODE PROXY_BODY='{"Version":"v2.1.0"}'
+  run_case success "$tmp/proxy"
+  grep -qF 'https://proxy.golang.org/go.daytona.com/sdk/v2/@v/v2.1.0.info' "$CALLS" || fail 'proxy not asked for the version'
+  if [ "$PROXY_CODE" = retry ]; then grep -q '^sleep$' "$CALLS" || fail 'proxy was not retried'; fi
+done
+export PROXY_CODE=200
 for body_kind in wrong malformed missing; do
   case "$body_kind" in
     wrong) PROXY_BODY='{"Version":"v2.1.1"}' ;;
@@ -246,12 +287,11 @@ for body_kind in wrong malformed missing; do
     missing) PROXY_BODY='{}' ;;
   esac
   export PROXY_BODY
-  run_case failure "$tmp/publish"
+  run_case failure "$tmp/proxy"
 done
-# Expire only the clock in the extracted shell, not the retry implementation.
 # shellcheck disable=SC2016 # Literal shell code, executed by the child bash.
-sed -E 's/deadline=\$\(\( SECONDS \+ [0-9]+ \)\)/deadline=$(( SECONDS - 1 ))/' "$tmp/publish" > "$tmp/expired"
-grep -qF 'deadline=$(( SECONDS - 1 ))' "$tmp/expired" || fail 'could not expire the publish deadline'
+sed -E 's/deadline=\$\(\( SECONDS \+ [0-9]+ \)\)/deadline=$(( SECONDS - 1 ))/' "$tmp/proxy" > "$tmp/expired"
+grep -qF 'deadline=$(( SECONDS - 1 ))' "$tmp/expired" || fail 'could not expire the proxy deadline'
 export PROXY_BODY='{"Version":"v2.1.0"}'
 for PROXY_CODE in 404 410 429 500 403; do
   export PROXY_CODE

@@ -2022,7 +2022,7 @@ jobs:
                 "${NPM_VERSION:+https://www.npmjs.com/package/@daytona/sdk/v/${NPM_VERSION}}"
             row "Go \`${GO_MODULE:-go.daytona.com/sdk/v2}\` (tag \`${GO_TAG:-—}\`)" "$GO_VERSION" "$(status "$GO_VERSION" "$GO_BUILD" "$GO_PUBLISH")" \
                 "${GO_VERSION:+\`go get ${GO_MODULE}@${GO_VERSION}\`}" \
-                "${GO_VERSION:+https://proxy.golang.org/${GO_MODULE}/@v/${GO_VERSION}.info (proxy: ${GO_PROXY})}"
+                "${GO_VERSION:+https://proxy.golang.org/${GO_MODULE}/@v/${GO_VERSION}.info (proxy: ${GO_PROXY:-skipped})}"
             row "CLI \`daytona\`" "$CLI_VERSION" "$(status "$CLI_VERSION" "$CLI_BUILD" "$cli_outcome")" \
                 "${CLI_VERSION:+\`brew install daytonaio/cli/${HOMEBREW_FORMULA}\` · \`install.sh --version ${CLI_VERSION}\`}" \
                 "${CLI_VERSION:+${SERVER}/${REPO}/releases/tag/v${CLI_VERSION}}"
@@ -2041,7 +2041,7 @@ jobs:
             echo
             echo "Nothing was committed; the versions above were stamped into the runner's checkout only. Registries refuse re-uploads — to finish a half-landed run, re-run the failed publish job, or re-dispatch the same version from the same commit with \`force_republish=true\` (already-published targets are skipped)."
           } >> "$GITHUB_STEP_SUMMARY"
-          for r in "$GATE_RESULT" "$REGISTRY_RESULT" "$PY_BUILD" "$NPM_BUILD" "$CLI_BUILD" "$UPGRADE_BUILD" "$GO_BUILD" "$PUBLISH_RESULT" "$TAG_RESULT" "$GO_PROXY"; do
+          for r in "$GATE_RESULT" "$REGISTRY_RESULT" "$PY_BUILD" "$NPM_BUILD" "$CLI_BUILD" "$UPGRADE_BUILD" "$GO_BUILD" "$PUBLISH_RESULT" "$TAG_RESULT" "${GO_PROXY:-}"; do
             case "$r" in failure|cancelled) exit 1;; esac
           done
           exit 0
