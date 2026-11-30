@@ -1042,17 +1042,16 @@ class TestHubReconnect:
         assert result.state == "started"
 
     @pytest.mark.parametrize(
-        ("hint_ms", "cap_s", "min_gap_s", "max_gap_s"),
-        [(300, 30.0, 0.29, 2.0), (60_000, 0.2, 0.19, 2.0)],
+        ("hint_ms", "cap_s", "pause_s"),
+        [(600, 30.0, 0.6), (60_000, 0.6, 0.6)],
         ids=["hint", "hint-capped-by-backoff-cap"],
     )
-    async def test_a_rate_limited_ticket_mint_waits_for_the_retry_hint(
+    async def test_a_rate_limited_ticket_mint_polls_waits_and_mints_after_the_hint(
         self,
         monkeypatch: pytest.MonkeyPatch,
         hint_ms: int,
         cap_s: float,
-        min_gap_s: float,
-        max_gap_s: float,
+        pause_s: float,
     ) -> None:
         import daytona.v2._events as events_module
 
@@ -1061,10 +1060,12 @@ class TestHubReconnect:
         fc = FakeConnector()
         hub = make_hub(fc)
         ws = fc.prepare()
+        loop = asyncio.get_running_loop()
         mint_times: List[float] = []
+        reads = 0
 
         def mint_response(request: httpx.Request) -> httpx.Response:
-            mint_times.append(asyncio.get_running_loop().time())
+            mint_times.append(loop.time())
             if len(mint_times) == 1:
                 return httpx.Response(
                     429,
@@ -1075,15 +1076,38 @@ class TestHubReconnect:
                 json={"ticket": "t0k3n", "expires_in_ms": 30000, "subprotocol": "daytona.events.v1"},
             )
 
+        def sandbox_detail(request: httpx.Request) -> httpx.Response:
+            nonlocal reads
+            reads += 1
+            return httpx.Response(
+                200, json=_sandbox_detail_payload("abc-region-a", "running", region="region-a")
+            )
+
         with respx.mock:
             respx.post(f"{_API_URL}/events/region-a/ticket").mock(side_effect=mint_response)
-            task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=10))
+            respx.get(url__regex=rf"{_API_URL}/sandboxes/abc-region-a.*").mock(side_effect=sandbox_detail)
+            # A wait registered when the mint is refused polls at once...
+            started = loop.time()
+            first = await asyncio.wait_for(
+                hub.wait("abc-region-a", _started_predicate(), timeout=30), timeout=5
+            )
+            assert first.state == "started"
+            assert loop.time() - started < pause_s / 2
+            # ...as does one that arrives during the pause, which mints nothing.
+            second = await asyncio.wait_for(
+                hub.wait("abc-region-a", _started_predicate(), timeout=30), timeout=5
+            )
+            assert second.state == "started"
+            assert (len(mint_times), reads) == (1, 2)
+            # The next mint waits for the hint.
+            await asyncio.sleep(pause_s - (loop.time() - mint_times[0]) + 0.05)
+            third = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=30))
             await asyncio.wait_for(_wait_for(lambda: len(mint_times) == 2), timeout=5)
             await drain()
             ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
-            assert (await asyncio.wait_for(task, timeout=5)).state == "started"
-        gap = mint_times[1] - mint_times[0]
-        assert min_gap_s <= gap < max_gap_s
+            assert (await asyncio.wait_for(third, timeout=5)).state == "started"
+        assert mint_times[1] - mint_times[0] >= pause_s
+        assert reads == 2
         await hub._close_hub()
 
     async def test_a_session_frame_resets_the_reconnect_backoff_to_the_first_attempt(

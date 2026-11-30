@@ -1375,11 +1375,21 @@ export class WaitHub {
           sock.consecutiveFailures = 0
           continue
         }
-        // The server's retry hint (a rate-limited ticket mint) lengthens the
-        // pause, up to the backoff cap.
-        const hintMs = err instanceof DaytonaError ? Math.min(retryAfterMs(err), BACKOFF_CAP_MS) : 0
-        await sleepUnref(Math.max(backoffMs(sock.reconnectAttempt), hintMs))
+        const pauseMs = backoffMs(sock.reconnectAttempt)
         sock.reconnectAttempt++
+        const hintMs = err instanceof DaytonaError ? retryAfterMs(err) : 0
+        if (hintMs > 0) {
+          // The server's retry hint (a rate-limited ticket mint) lengthens
+          // the pause, up to the backoff cap. Waits poll meanwhile: none is
+          // held on a socket that will not connect before the hint ends.
+          const hintedMs = Math.max(pauseMs, Math.min(hintMs, BACKOFF_CAP_MS))
+          sock.fallbackUntil = Date.now() + hintedMs
+          this.notifyFallbackActive(sock)
+          await sleepUnref(hintedMs)
+          sock.fallbackUntil = undefined
+          continue
+        }
+        await sleepUnref(pauseMs)
       }
     }
     sock.ws = undefined

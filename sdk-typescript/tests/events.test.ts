@@ -1986,13 +1986,14 @@ describe('WaitHub: a rate-limited ticket mint', () => {
   test.each([
     ['the retry hint', { retryAfterMs: 300 }, 300],
     ['the retry hint, capped by the backoff cap', { retryAfterSeconds: 3_600 }, 30_000],
-  ])('waits for %s before the next mint', async (_name, hint, expectedMs) => {
+  ])('polls the waits and mints again after %s', async (_name, hint, expectedMs) => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
     try {
       const fc = makeFakeConnector()
       const ws = fc.prepare()
       const api = mockAxios()
       const post = api.post as jest.Mock
+      const get = api.get as jest.Mock
       const original = post.getMockImplementation()
       let mints = 0
       post.mockImplementation(async (...args: unknown[]) => {
@@ -2003,17 +2004,23 @@ describe('WaitHub: a rate-limited ticket mint', () => {
         return original?.(...args)
       })
       const hub = makeHub(fc, { api, idleCloseMs: 0 })
-      const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })
-      await drain()
-      expect(mints).toBe(1)
+      // A wait registered when the mint is refused polls at once, with no
+      // time passing...
+      await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })).resolves.toMatchObject({ state: 'started' })
       jest.advanceTimersByTime(expectedMs - 1)
       await drain()
-      expect(mints).toBe(1)
+      // ...as does one that arrives during the pause, which mints nothing.
+      await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })).resolves.toMatchObject({ state: 'started' })
+      expect([mints, get.mock.calls.length]).toEqual([1, 2])
+      // The next mint waits for the hint.
       jest.advanceTimersByTime(2)
+      await drain()
+      const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })
       await drain()
       expect(mints).toBe(2)
       ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'running', version: 1 })
       await expect(prom).resolves.toMatchObject({ state: 'started' })
+      expect(get.mock.calls.length).toBe(2)
     } finally {
       jest.useRealTimers()
     }

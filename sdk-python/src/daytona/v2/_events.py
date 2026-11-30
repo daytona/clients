@@ -1164,10 +1164,19 @@ class WaitHub:
             sock.fallback_until = None
             sock.consecutive_failures = 0
             return
-        # The server's retry hint (a rate-limited ticket mint) lengthens the
-        # pause, up to the backoff cap.
-        await _sleep(max(_backoff(sock.reconnect_attempt), min(retry_after, _BACKOFF_CAP_S)))
+        pause = _backoff(sock.reconnect_attempt)
         sock.reconnect_attempt += 1
+        if retry_after > 0:
+            # The server's retry hint (a rate-limited ticket mint) lengthens
+            # the pause, up to the backoff cap. Waits poll meanwhile: none is
+            # held on a socket that will not connect before the hint ends.
+            pause = max(pause, min(retry_after, _BACKOFF_CAP_S))
+            sock.fallback_until = _clock.monotonic() + pause
+            self._notify_fallback_active(sock)
+            await _sleep(pause)
+            sock.fallback_until = None
+            return
+        await _sleep(pause)
 
     async def _connect_and_run(self, sock: _SocketState) -> None:
         """Mint a ticket, open WS, resubscribe, run frame loop."""
