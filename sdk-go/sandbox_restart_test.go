@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -366,4 +367,90 @@ func TestRestart_whenEventsReportEachStep_readsNothing(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, SandboxStateStarted, sandbox.State())
 	require.Empty(t, seen)
+}
+
+func TestRestart_onTheRealHub_confirmsTheStartedItHeldFromBeforeTheRestart(t *testing.T) {
+	// Given: the real events hub holds the running from before the restart,
+	// another watch keeps the subscription, and the stream answers every
+	// resubscribe with that running (a lagging stream). A read decides the
+	// first step (stopped).
+	finished := make(chan struct{})
+	var mu sync.Mutex
+	var seen []string
+	snapshot := []byte(`{"type":"snapshot","id":"sbx-region-a","status":"running","version":1,"error":null}`)
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /events/region-a/ticket": jsonHandler(t, map[string]string{"ticket": "test-ticket"}),
+		"GET /events/region-a": func(w http.ResponseWriter, r *http.Request) {
+			defer close(finished)
+			conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"daytona.events.v1"}})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer closeEventsTestSocket(t, conn)
+			for {
+				if _, _, readErr := conn.Read(r.Context()); readErr != nil {
+					return
+				}
+				if err = conn.Write(r.Context(), websocket.MessageText, snapshot); err != nil {
+					return
+				}
+			}
+		},
+		"POST /sandboxes/sbx-region-a/restart": jsonHandler(t, map[string]string{"id": "sbx-region-a", "status": "stopping"}),
+		"GET /sandboxes/sbx-region-a": func(w http.ResponseWriter, _ *http.Request) {
+			statuses := []string{"stopped", "stopped", "booting", "running"}
+			mu.Lock()
+			status := statuses[min(len(seen), len(statuses)-1)]
+			seen = append(seen, status)
+			mu.Unlock()
+			detail := sandboxFixture("sbx-region-a")
+			detail["status"] = status
+			writeJSON(t, w, detail)
+		},
+	})
+	client := newEventsTestClient(t, fake.Server)
+	t.Cleanup(func() {
+		require.NoError(t, client.Close())
+		<-finished
+	})
+	warm, release, _ := client.stateSource.watch(t.Context(), "sbx-region-a", "")
+	require.Equal(t, SandboxStateStarted, eventsReceive(t, warm).State)
+	defer release()
+	sandbox, err := client.lifecycleSandbox("sbx-region-a")
+	require.NoError(t, err)
+	// When: a short budget, so the hub's early probe (a read) soon decides
+	// the first step.
+	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 6 * time.Second})
+	// Then: the held running is confirmed by a read (stopped), and the long
+	// polls decide; the restart does not return on it.
+	require.NoError(t, err)
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []string{"stopped", "stopped", "booting", "running"}, seen)
+}
+
+func TestRestart_whenALiveTerminalEventsReadFails_returnsTheEventsState(t *testing.T) {
+	// Given: events received during each step (none held): stopping, booting,
+	// then stopped once the start began; the read confirming stopped fails.
+	var seen []string
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
+		"GET /sandboxes/sbx":          restartReads(t, &seen, "503", "running"),
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{
+		{{State: SandboxStateStopping, RawState: "stopping"}},
+		{{State: SandboxStateStarting, RawState: "booting"}},
+		{{State: SandboxStateStopped, RawState: "stopped"}},
+	}}
+	// When
+	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
+	// Then: as for any wait, a live terminal event whose confirming read
+	// fails is the outcome; the wait does not poll on.
+	var terminal *SandboxTerminalStateError
+	require.ErrorAs(t, err, &terminal)
+	require.Equal(t, SandboxStateStopped, terminal.State)
+	require.Equal(t, []string{"503"}, seen)
 }

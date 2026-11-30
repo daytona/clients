@@ -297,3 +297,48 @@ it('ends each step at an event received during it, with no read', async () => {
     await background
   }
 })
+
+it('throws a live terminal event whose confirming read fails, without polling on', async () => {
+  // Events received during each step (none held from before it): stopping,
+  // booting, then stopped once the start began. The read that confirms
+  // stopped fails (503): as for any wait, the event's state is the outcome.
+  const id = 'abc-regiona'
+  const answers = ['503', 'running']
+  const seen: string[] = []
+  const api = createHttpClient('http://api.invalid')
+  jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
+    if (url.endsWith('/ticket')) return { data: { ticket: 't0k3n', expires_in_ms: 30_000, subprotocol: 'daytona.events.v1' }, headers: {} }
+    return { data: { id, status: 'stopping' }, headers: {} }
+  })
+  jest.spyOn(api, 'get').mockImplementation(async () => {
+    const status = answers.length > 1 ? answers.shift()! : answers[0]!
+    seen.push(status)
+    const failure = FAILED_READS[status]
+    if (failure !== undefined) throw failure()
+    return { data: { ...detail(status), id } }
+  })
+  const socket = new FakeSocket()
+  const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, (() => socket) as never, api, { earlyProbeMs: 60_000, noFrameTimeoutMs: 60_000, clientPingAfterMs: 60_000 })
+  const background = hub
+    .wait(id, targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>()), { timeout: 0 })
+    .catch(() => undefined)
+  try {
+    await drain()
+    socket.inject({ type: 'snapshot', id, status: 'running', version: 1, error: null })
+    await drain()
+    const sandbox = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    const restart = sandbox.restart({ timeoutSeconds: 20 }).then(() => undefined, (failure: unknown) => failure)
+    for (const [index, status] of ['stopping', 'booting', 'stopped'].entries()) {
+      await drain()
+      socket.inject({ type: 'event', id, status, version: index + 2, error: null })
+    }
+    const error = await restart
+
+    expect(error).toBeInstanceOf(SandboxTerminalStateError)
+    expect((error as SandboxTerminalStateError).state).toBe('stopped')
+    expect(seen).toEqual(['503'])
+  } finally {
+    await hub.detach()
+    await background
+  }
+})
