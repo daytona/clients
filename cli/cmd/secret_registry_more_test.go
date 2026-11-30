@@ -31,6 +31,30 @@ func TestSecretSet_updatesInPlaceWithoutARead(t *testing.T) {
 	require.Equal(t, "existing", mustJSON(t, stdout)["description"])
 }
 
+// A value-only update keeps a stored empty scope (a secret from before scopes
+// were required), which admits no host: the command succeeds and says so on
+// stderr, from the PATCH response, with no extra request.
+func TestSecretSet_warnsWhenTheUpdatedSecretHasNoScope(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("PATCH", "/secrets/LEGACY", 200, map[string]any{
+		"name": "LEGACY", "allowed_domains": []any{}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
+	})
+	stdout, stderr, code := runMgmt(t, api, cfgDir(t), "secret", "set", "LEGACY", "--value", "next")
+	require.Equal(t, 0, code, stderr)
+	require.Equal(t, "LEGACY", mustJSON(t, stdout)["name"])
+	require.Contains(t, stderr, "warning: secret LEGACY has no scope, so its value reaches no host")
+	require.Contains(t, stderr, "--allowed-domain '*'")
+	require.Len(t, api.requests, 1)
+
+	scoped := newFakeAPI(t)
+	scoped.on("PATCH", "/secrets/SCOPED", 200, map[string]any{
+		"name": "SCOPED", "allowed_domains": []any{"a.example"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
+	})
+	_, stderr, code = runMgmt(t, scoped, cfgDir(t), "secret", "set", "SCOPED", "--value", "next")
+	require.Equal(t, 0, code, stderr)
+	require.NotContains(t, stderr, "no scope")
+}
+
 func TestSecretSet_patchSendsOnlyTheGivenMetadata(t *testing.T) {
 	secret := map[string]any{"name": "API_KEY", "allowed_domains": []string{"a.example"}, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z"}
 	for _, tc := range []struct {

@@ -37,7 +37,7 @@ func newSecretSetCmd() *cobra.Command {
 	var allowedDomains []string
 	var description string
 	cmd := &cobra.Command{Use: "set <name>", Short: "Create or update a project secret", Long: "Create or update a project secret and print it (never its value). The value is always required (--value, --from-file or --stdin) and is never returned by the API.\n" +
-		"An existing secret is updated in place: the value is replaced, and the metadata options you do not pass (--allowed-domain, --description) keep their stored values. A secret that does not exist yet is created, which also requires --allowed-domain.\n" +
+		"An existing secret is updated in place: the value is replaced, and the metadata options you do not pass (--allowed-domain, --description) keep their stored values. An existing secret with no allowed domains reaches no host, and the command warns until --allowed-domain sets them. A secret that does not exist yet is created, which also requires --allowed-domain.\n" +
 		"Concurrent updates: two updates of an existing secret apply in turn, each changing only the fields it sends. A create fails with 412 SECRET_ALREADY_EXISTS if another caller created the secret first, or with 409 CONFLICT while another caller is creating it; run the command again to update it.", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if err := refuseResourceSearchName("secret", args[0]); err != nil {
 			return err
@@ -89,7 +89,15 @@ func newSecretSetCmd() *cobra.Command {
 		var stored api.Raw[gen.Secret]
 		err = client.Do(ctx, http.MethodPatch, path, nil, secretPatchReq(input), &stored)
 		if err == nil {
-			return printSecret(a, stored)
+			if err := printSecret(a, stored); err != nil {
+				return err
+			}
+			// The update keeps a stored empty scope (a secret from before
+			// scopes were required), and an empty scope admits no host.
+			if len(stored.V.AllowedDomains) == 0 {
+				a.Info("warning: secret %s has no scope, so its value reaches no host until you set one: use --allowed-domain, or --allowed-domain '*' to allow any verified host", args[0])
+			}
+			return nil
 		}
 		if cerr.ExitCode(err) != cerr.ExitNotFound {
 			return err

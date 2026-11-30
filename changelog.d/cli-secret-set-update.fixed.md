@@ -2,5 +2,7 @@
 set` now sends one partial update (`PATCH`) with the value and only the
 metadata options given, instead of reading the secret and replacing it whole.
 Concurrent updates no longer overwrite each other's metadata with what an
-earlier read saw, and the command no longer needs read access to secrets. A
-secret that does not exist yet is still created conditionally.
+earlier read saw, and the command no longer needs read access to secrets. An
+existing secret with no allowed domains, whose value reaches no host, gets a
+warning on stderr. A secret that does not exist yet is still created
+conditionally.

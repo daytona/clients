@@ -549,6 +549,10 @@ never prompts:
   An existing secret is updated in place (`PATCH`): the value and only the
   options you pass are sent, and the API keeps every other field, so there
   is no read and two concurrent updates each change only what they send.
+  An existing secret with no scope (stored before scopes were required)
+  keeps it, and its value reaches no host: the command then prints a
+  warning on stderr (the exit code is unchanged) until `--allowed-domain`
+  sets one.
   When the secret does not exist, it is created, conditionally: if another
   caller creates it first, the command fails with 412
   `SECRET_ALREADY_EXISTS` (or 409 `CONFLICT` while that create is in
