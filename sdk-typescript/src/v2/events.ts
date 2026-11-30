@@ -1288,7 +1288,7 @@ export class WaitHub {
         // clear "not found" or "forbidden" into a wait that ends in a
         // timeout. (Python's fallback lets these propagate too.)
         if (isPermanentHttpError(err)) throw err
-        // A read that carries a retry hint (a 429) waits for it; the hint never
+        // A read that carries a retry hint (for example, a 429) waits for it; the hint never
         // lengthens the pause past the wait's deadline.
         const hintMs = err instanceof DaytonaError ? retryAfterMs(err) : 0
         const left = deadline === undefined ? hintMs : Math.max(0, deadline - Date.now())
