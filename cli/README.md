@@ -839,8 +839,9 @@ they need a `daytona login` session. Precedence: `--api-key` >
 An explicit credential is the only one used for that command — the CLI never
 falls back to your saved login, and an empty `--api-key` is a usage error.
 A static credential (`--api-key`, `DAYTONA_API_KEY`, `login --token`) is sent
-as-is on every request: the CLI never mints, caches or substitutes another key
-for it. A project API key always acts in its own project, so a `--project` /
+as-is on every API request: the CLI never mints, caches or substitutes another
+API key for it. It never reaches a sandbox's toolbox either: see "Toolbox
+requests" below. A project API key always acts in its own project, so a `--project` /
 `DAYTONA_PROJECT` that names another project is refused (exit 2) on every
 command that acts in a project (sandbox, image, snapshot, volume, secret,
 registry, reservation, region and catalog commands) and on `whoami`, instead
@@ -865,8 +866,8 @@ pass `--api-key` / `DAYTONA_API_KEY` for that API, or sign in to it with
 After a browser or device `daytona login`, sandbox, image, secret, and registry commands
 use automatically refreshed, project-scoped credentials. Platform tokens expire
 after five minutes; automatically minted project API keys expire after 24 hours.
-The CLI uses project API keys for `exec`, `cp`, `logs` and `port`, and as
-a fallback when platform tokens are unavailable. Automatically minted keys stay
+The CLI uses project API keys to pre-sign `sandbox cp` transfers, and as a
+fallback when platform tokens are unavailable. Automatically minted keys stay
 on Daytona V2. A replacement attempts to revoke its superseded key.
 
 Browser/device relogin clears cached login keys and platform tokens before
@@ -886,8 +887,8 @@ by logout. `daytona profile delete` performs the same revocation for the
 deleted profile.
 
 Cached platform tokens and minted keys are sent only to the API that issued
-them, and to the toolbox and build-log endpoints that API names for a sandbox
-or image, which can be on other (regional) hosts.
+them, and to the build-log endpoints that API names for an image, which can be
+on other (regional) hosts.
 
 `daytona whoami` reports `org_id` and `project_id` only when they are resolved
 IDs; a selection given by name appears in `org_ref` / `project_ref`, and
@@ -895,6 +896,37 @@ IDs; a selection given by name appears in `org_ref` / `project_ref`, and
 credential it asks the API about the key: a refused key fails with exit 3, and
 a project API key reports its own organization and project, with the API's
 description of the key (no secret) in `api_key`.
+
+### Toolbox requests
+
+The commands that talk to a sandbox's toolbox (`sandbox exec`, `sandbox
+process`, `sandbox port list`, `sandbox docker status`, and `sandbox cp` when
+it checks the remote path or copies a directory with `-r`) never send your API
+credential there, whether it is a login or a static key. Before the first
+toolbox request, the CLI uses that credential to mint a sandbox access token
+(`POST /sandboxes/{id}/access-token`) for that one sandbox, with a five-minute
+lifetime, no preview ports and only the operations the command needs:
+
+| Command | Operations |
+| --- | --- |
+| `sandbox exec`, `sandbox process ...` | `toolbox:exec` |
+| `sandbox cp` (remote path check) | `toolbox:fs` |
+| `sandbox cp -r` | `toolbox:exec` |
+| `sandbox port list` | none (port listing comes with any sandbox access token) |
+| `sandbox docker status` | `toolbox` |
+
+A command that keeps sending toolbox requests for longer than that (`process
+wait`, the stdin and resize requests of `exec`, the resize requests of `process
+attach`) mints a new token a minute before the current one's `expires_at`. An output stream or
+an attach connection is authorized once, when it opens, and keeps running after
+that token expires. When the toolbox refuses a token, the CLI mints a new one
+and sends the request (or opens the connection) once more. If the API refuses
+the mint, the command fails with the API's error; the CLI does not fall back to
+the API credential. Your credential therefore needs permission to mint sandbox
+access tokens (`write:sandboxes`) for these commands. The file contents of
+`sandbox cp` move over pre-signed URLs (`POST /sandboxes/{id}/files/sign`),
+which carry no token, and a copy that makes no other toolbox request mints no
+token.
 
 ## Environment
 

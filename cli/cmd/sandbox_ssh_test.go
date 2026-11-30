@@ -36,7 +36,7 @@ func TestToolboxSSH_buildsSSHInvocation(t *testing.T) {
 			assert.NoError(t, err)
 			assert.JSONEq(t, `{"operations":["ssh"],"ports":[],"ttl_seconds":300}`, string(body))
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"access_token":"`+token+`"}`)
+			_, _ = io.WriteString(w, `{"access_token":"`+token+`","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","operations":["ssh"]}`)
 		default:
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
 			http.NotFound(w, r)
@@ -86,7 +86,7 @@ func TestToolboxSSH_redactsTheCredentialFromSSHStderr(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/sandboxes/sbx/access-token" {
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"access_token":"`+token+`"}`)
+			_, _ = io.WriteString(w, `{"access_token":"`+token+`","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","operations":["ssh"]}`)
 			return
 		}
 		assert.Equal(t, "/sandboxes/sbx", r.URL.Path)

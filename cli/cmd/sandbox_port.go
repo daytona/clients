@@ -41,7 +41,8 @@ func newSandboxPortSubcommand() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			// Listing ports needs no operation: any token of the sandbox may.
+			toolClient, _, _, err := sandboxToolboxClientFor(cmd.Context(), a, args[0], []string{})
 			if err != nil {
 				return err
 			}
@@ -91,31 +92,45 @@ func newSandboxPortInUseCommand() *cobra.Command {
 }
 
 // sandboxToolboxClient resolves the sandbox with the API credential, then
-// uses the login's project key for toolbox requests.
+// returns a toolbox client whose sandbox access token grants execOperations:
+// the client of `sandbox exec` and the `sandbox process` commands.
 func sandboxToolboxClient(ctx context.Context, a *app.App, sandboxID string) (*toolboxclient.Client, *toolboxclient.Target, *api.Client, error) {
-	toolClient, target, apiClient, _, err := sandboxClients(ctx, a, sandboxID)
-	return toolClient, target, apiClient, err
+	return sandboxToolboxClientFor(ctx, a, sandboxID, execOperations)
 }
 
-// sandboxClients is sandboxToolboxClient plus the SIGNING client — the one
-// that mints pre-signed file URLs through the API under the same
-// credential rule as toolbox requests (app.SigningClient): `sandbox cp`
-// uses the same project key for signing and transfer requests.
-func sandboxClients(ctx context.Context, a *app.App, sandboxID string) (*toolboxclient.Client, *toolboxclient.Target, *api.Client, *api.Client, error) {
-	home, project, err := a.WorkloadClient(ctx, pickProject(a))
+// sandboxToolboxClientFor resolves the sandbox with the API credential and
+// returns a toolbox client that sends a sandbox access token granting only
+// operations (and no preview ports), minted with that credential on the
+// first toolbox request and again before it expires. The API credential is
+// never sent to the toolbox.
+func sandboxToolboxClientFor(ctx context.Context, a *app.App, sandboxID string, operations []string) (*toolboxclient.Client, *toolboxclient.Target, *api.Client, error) {
+	target, apiClient, _, err := resolveToolboxTarget(ctx, a, sandboxID)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, err
 	}
-	resolved, err := workload.ResolveSandbox(ctx, home, workload.NewCatalogCache(), sandboxID)
-	if err != nil {
-		return nil, nil, nil, nil, err
+	return scopedToolboxClient(apiClient, target, operations), target, apiClient, nil
+}
+
+// cpOperations are the operations of the sandbox access token `sandbox cp`
+// sends to the toolbox: a recursive copy runs tar in the sandbox, a file copy
+// only looks the remote path up. The file itself moves over a pre-signed URL,
+// which carries no token, and a copy that makes no toolbox request mints none.
+func cpOperations(recursive bool) []string {
+	if recursive {
+		return []string{toolboxclient.OperationExec}
 	}
-	apiClient := resolved.Client
-	target, err := toolboxclient.TargetFromDetail(resolved.Detail)
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
-	toolboxAPI, err := a.ToolboxClient(ctx, apiClient, target.ToolboxBaseURL, project)
+	return []string{toolboxclient.OperationFS}
+}
+
+// execOperations are the operations of the sandbox access token the process
+// commands (`sandbox exec`, `sandbox process ...`) send to the toolbox.
+var execOperations = []string{toolboxclient.OperationExec}
+
+// sandboxClients is sandboxToolboxClientFor plus the SIGNING client, the one
+// that mints pre-signed file URLs through the API (app.SigningClient) for
+// `sandbox cp`.
+func sandboxClients(ctx context.Context, a *app.App, sandboxID string, operations []string) (*toolboxclient.Client, *toolboxclient.Target, *api.Client, *api.Client, error) {
+	target, apiClient, project, err := resolveToolboxTarget(ctx, a, sandboxID)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -123,7 +138,28 @@ func sandboxClients(ctx context.Context, a *app.App, sandboxID string) (*toolbox
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	return toolboxclient.New(toolboxAPI), target, apiClient, signer, nil
+	return scopedToolboxClient(apiClient, target, operations), target, apiClient, signer, nil
+}
+
+func resolveToolboxTarget(ctx context.Context, a *app.App, sandboxID string) (*toolboxclient.Target, *api.Client, string, error) {
+	home, project, err := a.WorkloadClient(ctx, pickProject(a))
+	if err != nil {
+		return nil, nil, "", err
+	}
+	resolved, err := workload.ResolveSandbox(ctx, home, workload.NewCatalogCache(), sandboxID)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	target, err := toolboxclient.TargetFromDetail(resolved.Detail)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return target, resolved.Client, project, nil
+}
+
+func scopedToolboxClient(apiClient *api.Client, target *toolboxclient.Target, operations []string) *toolboxclient.Client {
+	credential := toolboxclient.NewSandboxCredential(apiClient, target.Detail.Id, operations)
+	return toolboxclient.NewWithSandboxCredential(apiClient.WithBaseURL(target.ToolboxBaseURL), credential)
 }
 
 func sandboxTimeout(a *app.App) (time.Duration, error) {

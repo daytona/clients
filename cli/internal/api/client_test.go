@@ -170,3 +170,37 @@ func TestDoRefusesACredentialAHeaderCannotCarry(t *testing.T) {
 		t.Fatalf("printable ASCII refused: %q", got)
 	}
 }
+
+func TestOnUnauthorizedIsToldTheRefusedCredential_afterEachRearm(t *testing.T) {
+	// Given an API that accepts only the latest credential.
+	var current atomic.Value
+	current.Store("cred-1")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+current.Load().(string) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "cred-1", "test")
+	var refused []string
+	exchanges := 1
+	c.OnUnauthorized = func(_ context.Context, rejected string) (string, error) {
+		refused = append(refused, rejected)
+		exchanges++
+		return "cred-" + string(rune('0'+exchanges)), nil
+	}
+	for _, next := range []string{"cred-2", "cred-3"} {
+		// When the current credential expires and the client is re-armed.
+		current.Store(next)
+		c.RearmUnauthorized()
+		// Then the exchange replaces the credential the request carried.
+		if err := c.Do(t.Context(), http.MethodGet, "/x", nil, nil, nil); err != nil {
+			t.Fatalf("%s: %v", next, err)
+		}
+	}
+	if strings.Join(refused, ",") != "cred-1,cred-2" {
+		t.Fatalf("refused %v, want the credential of each request", refused)
+	}
+}

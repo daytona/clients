@@ -200,8 +200,11 @@ func (a *App) WorkloadClient(ctx context.Context, pick func(ctx context.Context)
 		}
 		if ok {
 			c := a.newClient(base, tok)
-			c.OnUnauthorized = func(ctx context.Context) (string, error) {
-				fresh, _, err := a.PlatformTokenFn(ctx, project, tok)
+			// The refused token is the client's current one, which a
+			// long command (a copy that re-arms it) may have replaced
+			// since: drop that one, not the first.
+			c.OnUnauthorized = func(ctx context.Context, rejected string) (string, error) {
+				fresh, _, err := a.PlatformTokenFn(ctx, project, rejected)
 				return fresh, err
 			}
 			return c, project, nil
@@ -244,8 +247,9 @@ func (a *App) checkStaticKeyProject(ctx context.Context, selected string) error 
 }
 
 // workloadKeyClient returns a client that uses a project key for the
-// selected project; the CLI sends toolbox and sandbox requests with it when
-// it cannot use the login's platform token.
+// selected project; the CLI sends sandbox requests (and mints sandbox access
+// tokens for the toolbox) with it when it cannot use the login's platform
+// token, and signs `sandbox cp` transfers with it.
 func (a *App) workloadKeyClient(ctx context.Context, base, project string) (*api.Client, string, error) {
 	// Cache first (no GET /orgs or key-mint request): use an unexpired key
 	// the login minted earlier. Its
@@ -258,8 +262,8 @@ func (a *App) workloadKeyClient(ctx context.Context, base, project string) (*api
 		if cached := a.CachedWorkloadKeyFn(project); cached != "" {
 			c := a.newClient(base, cached)
 			c.RetryForbidden = true
-			c.OnUnauthorized = func(ctx context.Context) (string, error) {
-				return a.WorkloadCredentialFn(ctx, project, cached)
+			c.OnUnauthorized = func(ctx context.Context, rejected string) (string, error) {
+				return a.WorkloadCredentialFn(ctx, project, rejected)
 			}
 			return c, project, nil
 		}
@@ -274,32 +278,14 @@ func (a *App) workloadKeyClient(ctx context.Context, base, project string) (*api
 }
 
 // SigningClient returns the client that mints pre-signed toolbox file URLs
-// (`POST /sandboxes/{id}/files/sign`) for `sandbox cp`: the same
-// credential rule as ToolboxClient — the explicit or profile credential as
-// is, else a project key minted under the login — against the API base URL.
-// The CLI signs with the login's project key.
+// (`POST /sandboxes/{id}/files/sign`) for `sandbox cp`: the explicit or
+// profile credential as is, else a project key minted under the login,
+// against the API base URL.
 func (a *App) SigningClient(ctx context.Context, apiClient *api.Client, project string) (*api.Client, error) {
 	if a.HasExplicitCredential() || a.CredentialSource == "profile-token" || a.PlatformTokenFn == nil || project == "" {
 		return apiClient, nil
 	}
 	keyed, _, err := a.workloadKeyClient(ctx, apiClient.BaseURL, project)
-	if err != nil {
-		return nil, err
-	}
-	keyed.Debug = apiClient.Debug
-	return keyed, nil
-}
-
-// ToolboxClient returns the client for the sandbox's toolbox proxy given the
-// API client that resolved the sandbox: a static credential is reused
-// as-is; the CLI sends toolbox requests with the login's project KEY instead
-// of its platform token. The key is minted with the
-// JWT's expiry and cached for subsequent requests.
-func (a *App) ToolboxClient(ctx context.Context, apiClient *api.Client, toolboxBase, project string) (*api.Client, error) {
-	if a.HasExplicitCredential() || a.CredentialSource == "profile-token" || a.PlatformTokenFn == nil || project == "" {
-		return apiClient.WithBaseURL(toolboxBase), nil
-	}
-	keyed, _, err := a.workloadKeyClient(ctx, toolboxBase, project)
 	if err != nil {
 		return nil, err
 	}

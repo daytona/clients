@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -110,18 +111,42 @@ func (c *Client) ReadProcessLogs(ctx context.Context, id string, query url.Value
 }
 
 func (c *Client) AttachWebSocket(ctx context.Context, processID string, cursor string) (*WebSocketConn, error) {
+	token, err := c.bearer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := c.dialAttach(ctx, processID, cursor, token)
+	if c.credential == nil || !isUnauthorized(err) {
+		return ws, err
+	}
+	// A refused sandbox access token is dropped and the handshake is sent
+	// once more with a new one, as do() retries a request.
+	c.credential.Rejected(token)
+	if token, err = c.bearer(ctx); err != nil {
+		return nil, err
+	}
+	return c.dialAttach(ctx, processID, cursor, token)
+}
+
+func (c *Client) dialAttach(ctx context.Context, processID, cursor, token string) (*WebSocketConn, error) {
 	attachURL := c.BaseURL() + "/processes/" + url.PathEscape(processID) + "/attach"
 	values := url.Values{}
 	if cursor != "" {
 		values.Set("cursor", cursor)
 	}
-	if token := strings.TrimSpace(c.Credential()); token != "" {
+	if token = strings.TrimSpace(token); token != "" {
 		values.Set("daytona_token", token)
 	}
 	if encoded := values.Encode(); encoded != "" {
 		attachURL += "?" + encoded
 	}
 	return dialWebSocket(ctx, attachURL, c.inner.SetIdentityHeaders)
+}
+
+// isUnauthorized reports whether err is the toolbox's 401.
+func isUnauthorized(err error) bool {
+	var daemonErr *DaemonError
+	return errors.As(err, &daemonErr) && daemonErr.Status == http.StatusUnauthorized
 }
 
 func (c *Client) WriteStdin(ctx context.Context, id string, data []byte, eof bool) error {
