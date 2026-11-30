@@ -117,8 +117,13 @@ console.log(`build:v0: ESM v0 build for browsers, require() shimmed in ${shimmed
 // `#node-loaders` import whose non-node conditions get an empty stub; this
 // build is only reached through the "browser" condition, so it gets the stub
 // itself, and v0 falls back to its guarded loaders as in its own browser builds.
+// A release whose source has no NodeLoaders (an older tag) has nothing to stub.
 const nodeLoaders = join(esmDir, 'utils', 'NodeLoaders.js')
-if (existsSync(nodeLoaders)) {
+if (existsSync(fileURLToPath(new URL('../src/v0/utils/NodeLoaders.ts', import.meta.url)))) {
+  if (!existsSync(nodeLoaders)) {
+    console.error('build:v0: src/v0/utils/NodeLoaders.ts emitted no utils/NodeLoaders.js; the browser build would import Node-only loaders')
+    process.exit(1)
+  }
   writeFileSync(nodeLoaders, 'export const nodeLoaders = {};\nexport const nodeImporters = {};\n')
   console.log('build:v0: utils/NodeLoaders.js in the ESM v0 build replaced by its browser stub')
 }
