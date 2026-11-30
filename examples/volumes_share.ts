@@ -4,12 +4,11 @@
  *
  * Share a volume across sandboxes, and keep its data after they are deleted.
  *
- * Each sandbox works on its own copy of a volume. Its writes are saved to the
- * volume in the background, while it runs and after it is deleted, and nothing
- * reports when that is done. A sandbox sees the volume as it was when the
- * sandbox was created; it picks up later changes only when it calls
- * `sandbox.volumes.pull()`. So a reader checks for the data it needs and pulls
- * until it is there:
+ * Each sandbox works on its own copy of a volume, and its writes are saved to
+ * the volume in the background. A running sandbox picks up other sandboxes'
+ * changes only when it calls `sandbox.volumes.pull()`, and a new sandbox may
+ * not see the latest writes yet either. So every reader checks for the data it
+ * needs and pulls until it is there:
  *
  * 1. Sandboxes A and B mount the volume. A writes a file; B pulls until it sees it.
  * 2. B appends a line, then A and B are deleted.
@@ -64,7 +63,7 @@ async function pullUntil(box: Sandbox, volumeId: string, markers: string[]): Pro
     console.log(`   pull into ${box.name ?? box.id}: ${result.rawStatus}`)
     // Keep the requestId while a pull is pending; a new one asks for the latest data.
     if (result.status !== 'pending') requestId = `pull-${RUN}-${++pulls}`
-    if (result.status !== 'pulled') await sleep(POLL_SECONDS)
+    if (result.status !== 'pulled') await sleep(Math.min(POLL_SECONDS, Math.max((deadline - performance.now()) / 1000, 0)))
   }
 }
 

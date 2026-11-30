@@ -148,11 +148,11 @@ install the SDK's dev extras there:
 ## Shared-volume persistence
 
 `volumes_share.py` and `volumes_share.ts` share one volume between sandboxes.
-Each sandbox works on its own copy of a volume: its writes are saved to the
-volume in the background, while it runs and after it is deleted, and a sandbox
-sees the volume as it was when the sandbox was created. A running sandbox picks
-up later changes only when it calls `sandbox.volumes.pull()`, so the scripts
-check for the data they need and pull until it is there:
+Each sandbox works on its own copy of a volume, and its writes are saved to the
+volume in the background. A running sandbox picks up other sandboxes' changes
+only when it calls `sandbox.volumes.pull()`, and a new sandbox may not see the
+latest writes yet either, so the scripts check for the data they need and pull
+until it is there:
 
 1. Sandboxes A and B mount the volume. A writes a file; B pulls until it sees it.
 2. B appends a line, then A and B are deleted.

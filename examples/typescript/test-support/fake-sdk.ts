@@ -136,18 +136,20 @@ class VolumeView extends Map<string, Uint8Array> {
   constructor(saved: FileStore) {
     super()
     this.saved = saved
-    for (const [key, value] of saved) super.set(key, value)
+    for (const [key, value] of saved) super.set(key, value.slice())
   }
+  // Separate buffers: changing one copy's bytes never reaches another copy.
   override set(key: string, value: Uint8Array): this {
-    super.set(key, value)
-    this.saved.set(key, value)
+    super.set(key, value.slice())
+    this.saved.set(key, value.slice())
     return this
   }
   /** Take the volume's saved files; return whether that changed the copy. */
   pull(): boolean {
-    const changed = this.size !== this.saved.size || [...this.saved].some(([key, value]) => super.get(key) !== value)
+    const same = (a: Uint8Array | undefined, b: Uint8Array): boolean => a !== undefined && a.length === b.length && a.every((byte, i) => byte === b[i])
+    const changed = this.size !== this.saved.size || [...this.saved].some(([key, value]) => !same(super.get(key), value))
     super.clear()
-    for (const [key, value] of this.saved) super.set(key, value)
+    for (const [key, value] of this.saved) super.set(key, value.slice())
     return changed
   }
 }
@@ -282,7 +284,8 @@ function sandbox(name: string, env: { [name: string]: string }, dockerfile: stri
       glob: async () => ({ items: [], skipped: [] }),
       writeBytes: async (path: string, data: Uint8Array) => write(path, data),
       writeText: async (path: string, text: string) => write(path, encode(text)),
-      readBytes: async (path: string) => { const { store, key } = at(path); return store.get(key) ?? new Uint8Array() },
+      // A copy, as the SDK returns fresh bytes: changing them changes no file.
+      readBytes: async (path: string) => { const { store, key } = at(path); return store.get(key)?.slice() ?? new Uint8Array() },
       readText: async (path: string) => { const { store, key } = at(path); return decode(store.get(key)) },
       replace: async (paths: string[], pattern: string, value: string) => {
         for (const path of paths) {

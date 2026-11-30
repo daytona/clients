@@ -50,7 +50,8 @@ type GitCredentialOptions struct {
 	// Remote selects a named remote; empty preserves Git's default behavior.
 	Remote string
 	// Timeout replaces the total request deadline; zero defaults to 30 minutes,
-	// NoTimeout disables it. Context cancellation remains effective.
+	// NoTimeout disables it. Context cancellation remains effective. Expiry
+	// ends the SDK's wait, not the pull or push in the sandbox.
 	Timeout time.Duration
 }
 

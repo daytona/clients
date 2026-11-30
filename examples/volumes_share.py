@@ -4,12 +4,11 @@
 
 """Share a volume across sandboxes, and keep its data after they are deleted.
 
-Each sandbox works on its own copy of a volume. Its writes are saved to the
-volume in the background, while it runs and after it is deleted, and nothing
-reports when that is done. A sandbox sees the volume as it was when the
-sandbox was created; it picks up later changes only when it calls
-``sandbox.volumes.pull()``. So a reader checks for the data it needs and pulls
-until it is there:
+Each sandbox works on its own copy of a volume, and its writes are saved to
+the volume in the background. A running sandbox picks up other sandboxes'
+changes only when it calls ``sandbox.volumes.pull()``, and a new sandbox may
+not see the latest writes yet either. So every reader checks for the data it
+needs and pulls until it is there:
 
 1. Sandboxes A and B mount the volume. A writes a file; B pulls until it sees it.
 2. B appends a line, then A and B are deleted.
@@ -73,7 +72,7 @@ def pull_until(sandbox: Sandbox, volume_id: str, markers: list[str]) -> str:
         if result.status != "pending":
             request_id = f"pull-{RUN}-{next(PULLS)}"
         if result.status != "pulled":
-            time.sleep(POLL_SECONDS)
+            time.sleep(min(POLL_SECONDS, max(deadline - time.monotonic(), 0.0)))
 
 
 def main() -> int:
