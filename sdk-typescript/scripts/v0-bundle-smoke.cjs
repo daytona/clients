@@ -57,11 +57,19 @@ for (const [label, args] of [
 // `otelEnabled` reaches v0, which loads the OpenTelemetry SDK at run time
 // (through `requireUntraced`, which no import scan sees): the install must
 // carry every package it loads, or building d.v0 throws naming the missing one.
-assert.equal(
-  child(['-e', "const { Daytona } = require('@daytona/sdk'); const d = new Daytona({ apiKey: 'k', otelEnabled: true }); console.log(d.v0.volume.constructor.name); d.close().then(() => process.exit(0))"]),
-  'VolumeService',
-  'd.v0 with otelEnabled: the OpenTelemetry SDK is not installed with @daytona/sdk',
-)
+// The child reports whether the OpenTelemetry Node SDK was loaded, so a root
+// that stops forwarding `otelEnabled` fails too; without it nothing loads.
+const OTEL_LOADED = "Object.keys(require.cache).some((k) => k.includes('/node_modules/@opentelemetry/sdk-node/'))"
+for (const [otelEnabled, expected] of [
+  [true, 'VolumeService true'],
+  [false, 'VolumeService false'],
+]) {
+  assert.equal(
+    child(['-e', `const { Daytona } = require('@daytona/sdk'); const d = new Daytona({ apiKey: 'k', otelEnabled: ${otelEnabled} }); console.log(d.v0.volume.constructor.name, ${OTEL_LOADED}); d.close().then(() => process.exit(0))`]),
+    expected,
+    `d.v0 with otelEnabled: ${otelEnabled}: the OpenTelemetry SDK did not load as expected (not forwarded to v0, or not installed with @daytona/sdk)`,
+  )
+}
 
 const root = require('@daytona/sdk')
 const v0 = require('@daytona/sdk/v0')
