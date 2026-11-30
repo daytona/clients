@@ -1268,7 +1268,9 @@ class WaitHub:
                 )
             except asyncio.TimeoutError:
                 if not self._has_any_waiter_for(sock):
-                    return
+                    # A timer armed for a waiter that has since left: the loop
+                    # head applies `idle_close`, if any, from here.
+                    continue
                 if (
                     self._client_ping_after_s > 0
                     and sock.client_ping_sent_for_frame_at != sock.last_frame_at

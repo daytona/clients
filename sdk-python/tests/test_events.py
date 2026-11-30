@@ -3117,6 +3117,52 @@ class TestIdleClose:
             assert not ws.closed
         await hub._close_hub()
 
+    async def test_socket_stays_open_past_the_ping_timer_armed_for_a_waiter(self) -> None:
+        # The receive timeout armed for the client ping while a waiter was
+        # registered fires after the last waiter left: the idle socket must
+        # outlive it, so the next wait reuses it instead of minting a ticket.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        hub._client_ping_after_s = 0.15
+        ws = fc.prepare()
+        with respx.mock:
+            mint = ticket_mock("region-a")
+            task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=0.1))
+            await drain()
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
+            with pytest.raises(RequestTimeoutError):
+                await task
+            await asyncio.sleep(0.2)
+            assert not ws.closed
+            assert not any(f.get("type") == "ping" for f in ws.sent_frames())
+            second = asyncio.create_task(hub.wait("other-region-a", _started_predicate(), timeout=5))
+            await drain()
+            ws.inject(
+                {"type": "snapshot", "id": "other-region-a", "status": "running", "version": 1, "error": None}
+            )
+            await asyncio.wait_for(second, timeout=1)
+            assert mint.call_count == 1
+            assert fc.connection_count() == 1
+            assert not ws.closed
+        await hub._close_hub()
+
+    async def test_idle_close_counts_from_the_last_waiter_past_the_ping_timer(self) -> None:
+        fc = FakeConnector()
+        hub = make_hub(fc, idle_close=0.4)
+        hub._client_ping_after_s = 0.15
+        ws = fc.prepare()
+        with respx.mock:
+            ticket_mock("region-a")
+            task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=0.1))
+            await drain()
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
+            with pytest.raises(RequestTimeoutError):
+                await task
+            await asyncio.sleep(0.25)
+            assert not ws.closed
+            await asyncio.wait_for(_wait_for(lambda: ws.closed), timeout=1)
+        await hub._close_hub()
+
     async def test_idle_close_closes_after_the_last_waiter(self) -> None:
         fc = FakeConnector()
         hub = make_hub(fc, idle_close=0.02)

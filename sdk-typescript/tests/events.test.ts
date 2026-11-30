@@ -2558,6 +2558,27 @@ describe('WaitHub: idle close', () => {
     expect(calls).toEqual(['unref'])
   })
 
+  test('a socket stays open past the client ping armed for a waiter that timed out', async () => {
+    const fc = makeFakeConnector()
+    const api = mockAxios()
+    const hub = makeHub(fc, { api, idleCloseMs: 0, timings: { clientPingAfterMs: 150 } })
+    const ws = fc.prepare()
+    const first = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 100 })
+    await drain()
+    ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'booting', version: 1 })
+    await expect(first).rejects.toThrow()
+    await new Promise((r) => setTimeout(r, 200))
+    expect(ws.readyState).toBe(1)
+    expect(ws.sentFrames().some((f) => f['type'] === 'ping')).toBe(false)
+    const second = hub.wait('other-regiona', startedPredicate(), { timeout: 5000 })
+    await drain()
+    ws.inject({ type: 'snapshot', id: 'other-regiona', status: 'running', version: 1 })
+    await second
+    expect(fc.count).toBe(1)
+    expect((api.post as jest.Mock).mock.calls.length).toBe(1)
+    expect(ws.readyState).toBe(1)
+  })
+
   test('idleCloseMs closes the socket once the last waiter leaves', async () => {
     const fc = makeFakeConnector()
     const hub = makeHub(fc, { idleCloseMs: 20 })
