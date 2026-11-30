@@ -469,7 +469,11 @@ def _emit_class(module: str, cls: type) -> str:
         lines.append("        self._bridge = _bridge")
         lines.append("")
     lines.append("    def __repr__(self) -> str:")
-    lines.append(f"        return f'{_twin(name)}({{self._impl!r}})'")
+    if "__repr__" in vars(cls):
+        # The async class names itself in its repr; the twin shows the same identity under its own name.
+        lines.append(f"        return {_twin(name)!r} + repr(self._impl).removeprefix({name!r})")
+    else:
+        lines.append(f"        return f'{_twin(name)}({{self._impl!r}})'")
     lines.append("")
     lines.append("    def __eq__(self, other: object) -> bool:")
     lines.append(f"        return isinstance(other, {_twin(name)}) and other._impl == self._impl")

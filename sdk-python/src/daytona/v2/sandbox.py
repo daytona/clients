@@ -415,6 +415,10 @@ class AsyncSandbox:
         evicted = {key: value for key, value in self._info.wire_timestamps.items() if key == "spotEvictedAt"}
         self._update(lifecycle_policy=policy, wire_timestamps={**evicted, **_lifecycle_wire_timestamps(data)})
 
+    def __repr__(self) -> str:
+        info = self._info
+        return f"AsyncSandbox(id={info.id!r}, state={info.state!r})"
+
     @property
     def id(self) -> str:
         return self._info.id
