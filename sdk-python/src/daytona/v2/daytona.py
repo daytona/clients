@@ -1146,7 +1146,7 @@ class AsyncDaytona:
         return self._api.scoped(self._api_url, self._jwt_token) if self._jwt_token is not None else self._api
 
     def _project_policy_id(self, project_id: Optional[str]) -> str:
-        resolved = project_id if project_id is not None else self._project_id
+        resolved = self._project_id if project_id is None or project_id == "" else project_id
         if resolved is None:
             raise create_error("project_id is required", 400, "BAD_REQUEST", "SDK")
         return path_segment(resolved, "project_id")

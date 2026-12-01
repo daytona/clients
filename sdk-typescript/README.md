@@ -1385,7 +1385,8 @@ An omitted block stays unchanged; `null` clears it; an object **replaces the
 whole block**, so missing fields inside it are unset, never merged. Both blocks
 accept `timeoutSeconds` and `idleTimeoutSeconds` (integer seconds or `null`);
 the persistent block also accepts `onTimeout`, `onIdleTimeout` and
-`wakeOnRequest`. Results expose `defaults.ephemeral` / `defaults.persistent`
+`wakeOnRequest`, which applies to new persistent Linux sandboxes only (a macOS
+create uses the platform defaults). Results expose `defaults.ephemeral` / `defaults.persistent`
 and `effective.linux` / `effective.macos`, each with ephemeral and persistent
 policies. Nullable response fields become `undefined`. Effective policies
 include `timeoutSource`, `rawTimeoutSource` and `timeoutCapped`; unfamiliar

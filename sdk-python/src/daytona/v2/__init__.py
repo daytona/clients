@@ -372,6 +372,19 @@ from .types import (
     VolumeType,
     VolumeMount,
 )
+from .project_lifecycle import (
+    EffectiveLifecyclePolicies,
+    EffectiveLifecyclePolicy,
+    EffectiveLinuxLifecyclePolicies,
+    EffectiveMacosLifecyclePolicies,
+    EphemeralLifecycleDefaults,
+    PersistentLifecycleDefaults,
+    ProjectLifecycleDefaults,
+    ProjectLifecyclePolicy,
+    TimeoutSource,
+    UpdateEphemeralLifecycleDefaults,
+    UpdatePersistentLifecycleDefaults,
+)
 
 # Version-suffixed aliases for the names v0 shares (see _exports.SHARED_WITH_V0).
 AsyncSandboxV2 = AsyncSandbox
@@ -388,20 +401,6 @@ VolumeMountV2 = VolumeMount
 # star-expanded __all__, so under mypy --strict (no_implicit_reexport) no name
 # would count as exported. test_v2_all_matches_root_exports pins it to
 # _exports.ROOT_EXPORTS.
-from .project_lifecycle import (
-    EffectiveLifecyclePolicies,
-    EffectiveLifecyclePolicy,
-    EffectiveLinuxLifecyclePolicies,
-    EffectiveMacosLifecyclePolicies,
-    EphemeralLifecycleDefaults,
-    PersistentLifecycleDefaults,
-    ProjectLifecycleDefaults,
-    ProjectLifecyclePolicy,
-    TimeoutSource,
-    UpdateEphemeralLifecycleDefaults,
-    UpdatePersistentLifecycleDefaults,
-)
-
 __all__ = [
     "PullVolumeResult",
     "PullVolumeStatus",

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { withoutNullOptions } from './clientOptionKeys.js'
+import { LIFECYCLE_POLICY_KEYS, withoutNullOptions } from './clientOptionKeys.js'
 import { acknowledgedId, checkResponse } from './responseFields.js'
 import { pathSegment, usablePathId } from './pathSegment.js'
 import type { ResponseFields } from './responseFields.js'
@@ -122,7 +122,6 @@ const FORK_KEYS = optionKeys<ForkOptions>()({ name: true, memory: true, waitSeco
 const FORK_RESPONSE: ResponseFields = { id: 'string' }
 const CAPTURE_KEYS = optionKeys<CaptureImageOptions>()({ name: true, idleExpirySeconds: true })
 const UPDATE_ENV_KEYS = optionKeys<UpdateEnvOptions>()({ unset: true })
-const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ timeoutSeconds: true, onTimeout: true, idleExpirySeconds: true, onIdleTimeout: true, wakeOnRequest: true })
 
 /** @internal */
 interface SandboxInit {

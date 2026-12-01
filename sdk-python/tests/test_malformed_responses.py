@@ -371,13 +371,25 @@ async def test_an_empty_toolbox_body_is_a_contract_error(
     [
         ({}, "id"),
         ({"id": "src"}, "lifecycle_policy"),
+        ({"id": "src", "lifecycle_policy": {"timeout_seconds": 60}}, "wake_on_request"),
+        (
+            {"id": "src", "lifecycle_policy": {"timeout_seconds": 60, "wake_on_request": "false"}},
+            "wake_on_request",
+        ),
         (
             {"id": "src", "lifecycle_policy": {"timeout_seconds": "60", "wake_on_request": False}},
             "timeout_seconds",
         ),
         ([1], "is not a JSON object"),
     ],
-    ids=["empty", "no lifecycle_policy", "timeout_seconds a string", "not an object"],
+    ids=[
+        "empty",
+        "no lifecycle_policy",
+        "no wake_on_request",
+        "wake_on_request a string",
+        "timeout_seconds a string",
+        "not an object",
+    ],
 )
 @pytest.mark.parametrize("verb", ["update_lifecycle_policy", "reset_idle_timer"])
 async def test_a_malformed_lifecycle_echo_is_a_contract_error(verb: str, body: JsonValue, field: str) -> None:

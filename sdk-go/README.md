@@ -118,6 +118,17 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   reject pause and fork with `ErrConflict`.
 - Snapshot restores inherit the source's persistence; there is no override.
 
+Submissions retry only `SANDBOX_TRANSITION_IN_PROGRESS` for up to 30 seconds:
+`Fork` while the source is still starting, stopping or pausing;
+`CaptureImage` while it is still starting (Linux, Windows) or stopping (macOS);
+and `CreateSnapshot` (memory and disk) while it is still starting.
+Other conflicts are returned immediately.
+The window limits new retries; an admitted POST keeps its normal request timeout.
+
+`Search` / `SearchAll` accept `SearchSandboxesOptions.Persistent`: a pointer to
+`true` selects persistent sandboxes, a pointer to `false` selects ephemeral
+sandboxes, and `nil` omits the filter.
+
 ### Wake on request
 
 Set `LifecyclePolicyOptions.WakeOnRequest` to a pointer to `true` when creating
@@ -172,17 +183,6 @@ policy, err := client.UpdateProjectLifecyclePolicy(ctx, "", &daytona.ProjectLife
     Persistent: &daytona.PersistentLifecycleDefaultsUpdate{WakeOnRequest: &enabled},
 })
 ```
-
-Submissions retry only `SANDBOX_TRANSITION_IN_PROGRESS` for up to 30 seconds:
-`Fork` while the source is still starting, stopping or pausing;
-`CaptureImage` while it is still starting (Linux, Windows) or stopping (macOS);
-and `CreateSnapshot` (memory and disk) while it is still starting.
-Other conflicts are returned immediately.
-The window limits new retries; an admitted POST keeps its normal request timeout.
-
-`Search` / `SearchAll` accept `SearchSandboxesOptions.Persistent`: a pointer to
-`true` selects persistent sandboxes, a pointer to `false` selects ephemeral
-sandboxes, and `nil` omits the filter.
 
 ## Common tasks
 

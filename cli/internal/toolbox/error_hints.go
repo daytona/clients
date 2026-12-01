@@ -26,7 +26,7 @@ func hintFor(status int, env daemonErrorEnvelope) string {
 	case http.StatusConflict:
 		switch env.Code {
 		case api.CodeSandboxStartFailed:
-			return "the sandbox could not start — inspect `daytona sandbox get <id>` and retry `daytona sandbox start <id>`"
+			return api.HintSandboxStartFailed
 		case api.CodeSandboxNotRunning:
 			return "the sandbox is not running — start the sandbox and retry"
 		case api.CodeCursorExpired:
@@ -38,7 +38,7 @@ func hintFor(status int, env daemonErrorEnvelope) string {
 		return "the sandbox or process is not in a state that allows that operation"
 	case http.StatusServiceUnavailable:
 		if env.Code == api.CodeSandboxWaking {
-			return "the sandbox is waking — retry the same request shortly"
+			return api.HintSandboxWaking
 		}
 	}
 	return ""

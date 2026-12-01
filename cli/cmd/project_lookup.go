@@ -45,8 +45,8 @@ func resolveProjectID(cmd *cobra.Command, ref string) (*gen.Project, string, *mg
 type mgmtClient = api.Client
 
 func resolveProjectLookupID(cmd *cobra.Command, mc *mgmtClient, ref string) (string, error) {
-	if looksLikeProjectUUID(ref) {
-		return ref, nil
+	if id, err := uuid.Parse(ref); err == nil {
+		return id.String(), nil
 	}
 	a := FromContext(cmd.Context())
 	org, err := a.RequireOrg(cmd.Context(), pickOrg(a))
