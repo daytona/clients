@@ -25,7 +25,7 @@ function loadConfig() {
 // Every eval as {name, surface, task}; name is <surface>-<task>.
 function evalsOf(config) {
   return Object.keys(config.surfaces).flatMap((surface) =>
-    Object.keys(config.tasks).map((task) => ({ name: `${surface}-${task}`, surface, task })),
+    config.surfaces[surface].tasks.map((task) => ({ name: `${surface}-${task}`, surface, task })),
   )
 }
 
@@ -65,8 +65,7 @@ function titleOf(config, name) {
   return `${config.surfaces[e.surface].name}: ${config.tasks[e.task].name}`
 }
 
-async function run({ github, context, core }) {
-  const config = loadConfig()
+async function run({ github, context, core, config = loadConfig() }) {
   const repo = context.repo
   const isDispatch = context.eventName === 'workflow_dispatch'
   const prNumber = isDispatch ? Number(context.payload.inputs.pr) : context.payload.pull_request.number

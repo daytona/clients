@@ -1,0 +1,16 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+// Claude Code PreToolUse boundary: reject every tool outside this eval's server.
+let input = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  input += chunk
+  if (input.length > 1024 * 1024) process.exit(2)
+})
+process.stdin.on('end', () => {
+  const { tool_name: name } = JSON.parse(input)
+  if (typeof name === 'string' && /^mcp__daytona__[a-z][a-z0-9_]*$/.test(name)) return
+  process.stderr.write('This evaluation permits only tools from the Daytona MCP server.\n')
+  process.exitCode = 2
+})

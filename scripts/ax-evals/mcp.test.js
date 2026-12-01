@@ -1,0 +1,200 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+const assert = require('node:assert/strict')
+const { execFileSync, spawnSync } = require('node:child_process')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { test } = require('node:test')
+const plan = require('./plan.js')
+const config = require('./evals.json')
+const setup = path.join(__dirname, 'setup')
+const legacy = ['run-python', 'custom-image', 'file-roundtrip', 'git-commit', 'preview-url']
+const sandboxTasks = ['repository-tests', 'edit-bug', 'long-build', 'background-server']
+
+test('eval routing retains legacy tasks and isolates project and one-sandbox tasks', () => {
+  // Given the real per-surface configuration.
+  const expected = { python: legacy, typescript: legacy, cli: legacy, go: legacy, mcp: [
+    'repository-tests', 'registry-python', 'web-link', 'csv-chart', 'edit-bug',
+    'long-build', 'background-server', 'newest-image', 'cleanup', 'lifetime',
+  ], 'mcp-sandbox': sandboxTasks }
+  // When the planner enumerates runnable evals.
+  const evals = plan.evalsOf(config)
+  // Then only each surface's declared task list is runnable.
+  for (const [surface, tasks] of Object.entries(expected)) {
+    assert.deepEqual(evals.filter((entry) => entry.surface === surface).map((entry) => entry.task), tasks)
+  }
+  assert.equal(evals.length, 34)
+})
+
+test('task selection excludes unsupported surface-task combinations', () => {
+  // Given a task supported by the project MCP alone.
+  const selection = ['mcp-registry-python']
+  // When selecting it by task name.
+  const result = plan.selectByTokens(config, ['registry-python'])
+  // Then neither legacy nor one-sandbox evals leak into the matrix.
+  assert.deepEqual(result.names, selection)
+  assert.deepEqual(plan.selectByTokens(config, ['mcp-sandbox-registry-python']), { unknown: 'mcp-sandbox-registry-python' })
+})
+
+test('MCP source changes select both MCP modes', () => {
+  // Given changes to the shared MCP module, but no SDK or CLI code.
+  const files = ['mcp/sandboxtools/exec.go']
+  // When selecting evals from source paths.
+  const result = plan.selectByPaths(config, files)
+  // Then all fourteen MCP evals and no legacy evals run.
+  assert.deepEqual(result, plan.evalsOf(config).filter((entry) => entry.surface.startsWith('mcp')).map((entry) => entry.name))
+})
+
+test('CLI implementation changes select MCP modes alongside the legacy CLI surface', () => {
+  // Given a tool change in the CLI's MCP server package.
+  const files = ['cli/internal/mcp/server.go']
+  // When selecting evals from its path.
+  const result = plan.selectByPaths(config, files)
+  // Then both MCP modes run with the CLI's existing five tasks.
+  assert.deepEqual(result, plan.evalsOf(config)
+    .filter((entry) => ['cli', 'mcp', 'mcp-sandbox'].includes(entry.surface))
+    .map((entry) => entry.name))
+})
+
+test('planner refuses unprovisioned prompts instead of silently dropping them', async () => {
+  // Given a permitted manual run with no Firegoat ID for its selected eval.
+  const outputs = {}
+  const github = { rest: {
+    repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission: 'write' } }) },
+    pulls: { get: async () => ({ data: {
+      state: 'open', base: { ref: 'main' }, head: { sha: 'a'.repeat(40), ref: 'feature', repo: { full_name: 'daytona/clients' } },
+    } }) },
+  } }
+  const context = {
+    eventName: 'workflow_dispatch', repo: { owner: 'daytona', repo: 'clients' },
+    payload: { sender: { login: 'dev' }, inputs: { pr: '1', evals: 'mcp-cleanup' } },
+  }
+  const core = { setOutput: (key, value) => { outputs[key] = value }, setFailed: (value) => { outputs.failed = value } }
+  // When planning the selected eval.
+  await plan({ github, context, core, config: { ...config, promptIds: {} } })
+  // Then no run starts with a missing prompt.
+  assert.equal(outputs.matrix, '[]')
+  assert.match(outputs.failed, /mcp-cleanup/)
+})
+
+test('sync resolves hyphenated surfaces and composes task-specific setup', () => {
+  // Given one one-sandbox task with a timeout-specific setup.
+  const name = 'mcp-sandbox-long-build'
+  // When composing its stored Firegoat configuration.
+  const prompt = JSON.parse(execFileSync('python3', [path.join(__dirname, 'sync.py'), '--dry-run', '--only', name], {
+    env: { ...process.env, EVALS_API_KEY: '' }, encoding: 'utf8',
+  }))
+  // Then machine-consumed checks and the complete setup are present.
+  assert.equal(prompt.eval, name)
+  assert.equal(prompt.checks['sandbox-deleted'], null)
+  for (const key of ['client-timeout', 'running-recovery', 'finished-recovery', 'exactly-once', 'surface']) {
+    assert.equal(typeof prompt.checks[key], 'string')
+  }
+  execFileSync('bash', ['-n'], { input: prompt.setupCommand })
+  assert.ok(prompt.setupCommand.includes('node /opt/daytona-mcp/mcp-config.js --timeout 10000'))
+  assert.ok(prompt.setupCommand.includes('cat > /opt/daytona-mcp/mcp-only.js'))
+  assert.ok(!prompt.setupCommand.includes('source /opt/clients/scripts/ax-evals/'))
+})
+
+test('Python sync enumeration agrees with the planner for every surface', () => {
+  // Given the same configuration used by GitHub planning.
+  const script = `
+import importlib.util, json
+spec = importlib.util.spec_from_file_location("ax_sync", ${JSON.stringify(path.join(__dirname, 'sync.py'))})
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+config = json.loads(module.CONFIG.read_text())
+print(json.dumps(module.eval_names(config)))
+`
+  // When the sync entrypoint enumerates stored prompts.
+  const names = JSON.parse(execFileSync('python3', ['-c', script], { encoding: 'utf8' }))
+  // Then sync cannot create the old Cartesian product.
+  assert.deepEqual(names, plan.evalsOf(config).map((entry) => entry.name))
+})
+
+test('MCP-only hook accepts Daytona tools and rejects all alternative execution surfaces', () => {
+  // Given names from the allowed server, another server, and built-in tools.
+  const cases = [
+    ['mcp__daytona__sandbox_exec', 0], ['mcp__daytona__daytona_api_read', 0],
+    ['Bash', 2], ['Agent', 2], ['Read', 2], ['WebFetch', 2],
+    ['mcp__other__sandbox_exec', 2], ['mcp__daytona_evil__sandbox_exec', 2], ['UnknownFutureTool', 2],
+  ]
+  // When the actual PreToolUse program receives each call.
+  const statuses = cases.map(([name]) => spawnSync(process.execPath, [path.join(setup, 'mcp-only.js')], {
+    input: JSON.stringify({ tool_name: name }), encoding: 'utf8',
+  }).status)
+  // Then only the configured server can execute tools.
+  assert.deepEqual(statuses, cases.map(([, status]) => status))
+})
+
+test('configuration activates the restrictive hook and loads MCP tools without search', (t) => {
+  // Given an existing Claude configuration with unrelated harness settings.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-mcp-config-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ onboarding: true, mcpServers: { other: {} } }))
+  // When installing the MCP-only configuration for the long-build task.
+  execFileSync(process.execPath, [path.join(setup, 'mcp-config.js'), '--timeout', '10000'], { env: { ...process.env, HOME: home } })
+  // Then only Daytona is registered, built-ins are denied, and the hook is active.
+  const registered = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'))
+  const settings = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'))
+  assert.equal(registered.onboarding, true)
+  assert.deepEqual(registered.mcpServers, { daytona: { type: 'stdio', command: '/opt/daytona-mcp/launch.sh', args: [], timeout: 10000 } })
+  assert.deepEqual(settings.permissions.allow, ['mcp__daytona__*'])
+  for (const tool of ['Bash', 'Read', 'Write', 'Agent', 'WebFetch', 'ToolSearch']) assert.ok(settings.permissions.deny.includes(tool))
+  assert.equal(settings.hooks.PreToolUse[0].matcher, '.*')
+  assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, 'node /opt/daytona-mcp/mcp-only.js')
+  assert.deepEqual(settings.env, { ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '120000', MCP_TOOL_TIMEOUT: '10000' })
+})
+
+for (const [mode, serverStatus] of [['project', 0], ['sandbox', 0], ['csv', 0], ['sandbox', 7]]) {
+  test(`launcher preserves stdio and cleans ${mode} mode resources after server exit ${serverStatus}`, (t) => {
+    // Given a wire-level CLI stand-in in an isolated launcher directory.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-mcp-launch-'))
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+    const binary = path.join(dir, 'daytona')
+    fs.writeFileSync(path.join(dir, 'mode'), mode)
+    fs.writeFileSync(binary, `#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "$AX_CALLS"
+case "$1 \${2:-}" in
+  "sandbox create") touch "$AX_OWNED"; printf '{"id":"sb_eval"}\\n' ;;
+  "sandbox cp") cat > "$AX_UPLOAD"; echo "upload complete" ;;
+  "sandbox exec") echo "directory created" ;;
+  "sandbox delete")
+    [[ " $* " == *" --yes "* ]] || exit 2
+    rm "$AX_OWNED"
+    echo "deleted" ;;
+  mcp*) cat; exit "\${AX_SERVER_STATUS:-0}" ;;
+  *) exit 99 ;;
+esac
+`, { mode: 0o755 })
+    const protocol = '{"jsonrpc":"2.0","id":1,"method":"initialize"}\n'
+    // When connecting the MCP client and then disconnecting.
+    const result = spawnSync('bash', [path.join(setup, 'mcp-launch.sh')], {
+      env: { ...process.env, DAYTONA_AX_BINARY: binary, DAYTONA_AX_STATE: dir,
+        AX_CALLS: path.join(dir, 'calls'), AX_UPLOAD: path.join(dir, 'upload'),
+        AX_OWNED: path.join(dir, 'owned'), AX_SERVER_STATUS: String(serverStatus) },
+      input: protocol, encoding: 'utf8',
+    })
+    // Then stdout carries only the protocol and every launcher-owned sandbox is cleaned.
+    assert.equal(result.status, serverStatus, result.stderr)
+    assert.equal(result.stdout, protocol)
+    const calls = fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n')
+    if (mode === 'project') {
+      assert.deepEqual(calls, ['mcp'])
+    } else {
+      assert.match(calls[0], /^sandbox create --no-wait --output json /)
+      assert.equal(fs.existsSync(path.join(dir, 'owned')), false)
+      assert.ok(calls[0].includes('--lifecycle-timeout 30m --on-lifecycle-timeout delete'))
+      assert.ok(calls[0].includes(mode === 'csv' ? '--label ax_eval_input=true' : '--label ax_eval_fixture=sandbox'))
+      assert.ok(calls.includes(mode === 'sandbox' ? 'mcp --sandbox sb_eval' : 'mcp'))
+      assert.equal(calls.at(-1), 'sandbox delete sb_eval --no-wait --yes')
+      if (mode === 'csv') {
+        assert.ok(calls.includes('sandbox cp - sb_eval:/tmp/ax-eval/sales.csv'))
+        assert.equal(fs.readFileSync(path.join(dir, 'upload'), 'utf8').trim().split('\n').length, 5)
+      }
+    }
+  })
+}

@@ -25,7 +25,7 @@ import os
 import sys
 import urllib.request
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "evals.json"
@@ -35,6 +35,43 @@ DOCS = "Docs: https://www.daytona.com/docs"
 CREDENTIALS = "Credentials are in the environment variable DAYTONA_API_KEY."
 
 JsonObject = dict[str, Any]
+
+
+class Surface(TypedDict):
+    name: str
+    lead: str
+    environment: str
+    surfaceCheck: str
+    tasks: list[str]
+    checks: NotRequired[dict[str, str | None]]
+    setupFiles: NotRequired[list[str]]
+    setupScripts: NotRequired[list[str]]
+
+
+class Task(TypedDict):
+    name: str
+    text: str
+    endGoal: str
+    checks: dict[str, str | None]
+    setup: NotRequired[str]
+
+
+class Defaults(TypedDict):
+    checks: dict[str, str | None]
+    tags: list[str]
+    harnessModel: dict[str, str]
+
+
+class EvalConfig(TypedDict):
+    surfaces: dict[str, Surface]
+    tasks: dict[str, Task]
+    defaults: Defaults
+    promptIds: dict[str, str]
+
+
+class Arguments(argparse.Namespace):
+    only: str | None = None
+    dry_run: bool = False
 
 
 class McpError(RuntimeError):
@@ -83,33 +120,44 @@ def call_tool(api_key: str, tool: str, arguments: JsonObject) -> JsonObject:
         raise McpError(f"{tool}: unexpected response {text!r}") from exc
 
 
-def eval_names(config: JsonObject) -> list[str]:
-    return [f"{surface}-{task}" for surface in config["surfaces"] for task in config["tasks"]]
+def eval_names(config: EvalConfig) -> list[str]:
+    return [f"{surface}-{task}" for surface, settings in config["surfaces"].items() for task in settings["tasks"]]
 
 
-def split_name(config: JsonObject, name: str) -> tuple[str, str]:
+def split_name(config: EvalConfig, name: str) -> tuple[str, str]:
     for surface in config["surfaces"]:
-        if name.startswith(f"{surface}-") and name[len(surface) + 1 :] in config["tasks"]:
+        if name.startswith(f"{surface}-") and name[len(surface) + 1 :] in config["surfaces"][surface]["tasks"]:
             return surface, name[len(surface) + 1 :]
     raise KeyError(name)
 
 
-def prompt_fields(config: JsonObject, name: str) -> tuple[JsonObject, JsonObject]:
+def prompt_fields(config: EvalConfig, name: str) -> tuple[JsonObject, JsonObject]:
     """The prompt's text fields and its eval config, composed from evals.json."""
     surface_name, task_name = split_name(config, name)
-    surface = cast(JsonObject, config["surfaces"][surface_name])
-    task = cast(JsonObject, config["tasks"][task_name])
-    defaults = cast(JsonObject, config["defaults"])
+    surface = config["surfaces"][surface_name]
+    task = config["tasks"][task_name]
+    defaults = config["defaults"]
     fields: JsonObject = {
         "title": f"{TITLE_PREFIX} — {surface['name']}: {task['name']}",
         "text": f"{surface['lead']}, {task['text']}\n\n{surface['environment']} {DOCS}\n{CREDENTIALS}",
         "endGoal": task["endGoal"],
         "tags": defaults["tags"],
     }
-    setup = (ROOT / "setup" / "_common.sh").read_text() + "\n" + (ROOT / "setup" / f"{surface_name}.sh").read_text()
+    setup = (ROOT / "setup" / "_common.sh").read_text() + "\n"
+    setup_files = surface.get("setupFiles", [])
+    if setup_files:
+        setup += '$SUDO mkdir -p /opt/daytona-mcp\n$SUDO chown "$(id -u):$(id -g)" /opt/daytona-mcp\n'
+        for filename in setup_files:
+            content = (ROOT / "setup" / filename).read_text()
+            setup += f"\ncat > /opt/daytona-mcp/{filename} <<'AX_EVAL_SETUP_FILE'\n{content}\nAX_EVAL_SETUP_FILE\n"
+    for filename in surface.get("setupScripts", [f"{surface_name}.sh"]):
+        setup += "\n" + (ROOT / "setup" / filename).read_text()
+    task_setup = task.get("setup")
+    if task_setup:
+        setup += "\n" + (ROOT / "setup" / task_setup).read_text()
     prompt_config: JsonObject = {
         "setupCommand": setup,
-        "checks": {**task["checks"], "surface": surface["surfaceCheck"], **defaults["checks"]},
+        "checks": {**defaults["checks"], **surface.get("checks", {}), **task["checks"], "surface": surface["surfaceCheck"]},
         "harnessModel": defaults["harnessModel"],
         "scaffold": "blank",
         "frequency": "none",
@@ -122,9 +170,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     _ = parser.add_argument("--only", help="comma-separated eval names or surfaces (default: all)")
     _ = parser.add_argument("--dry-run", action="store_true", help="print what would be sent")
-    args = parser.parse_args()
+    args = parser.parse_args(namespace=Arguments())
 
-    config = cast(JsonObject, json.loads(CONFIG.read_text()))
+    config = cast(EvalConfig, json.loads(CONFIG.read_text()))
     names = eval_names(config)
     if args.only:
         tokens = [token.strip() for token in args.only.split(",") if token.strip()]
@@ -138,7 +186,7 @@ def main() -> int:
         parser.error("EVALS_API_KEY is not set")
     daytona_key = os.environ.get("DAYTONA_API_KEY")
     env = {"DAYTONA_API_KEY": daytona_key} if daytona_key else None
-    prompt_ids = cast(dict[str, str], config.setdefault("promptIds", {}))
+    prompt_ids = config.setdefault("promptIds", {})
 
     for name in names:
         fields, prompt_config = prompt_fields(config, name)
