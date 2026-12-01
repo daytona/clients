@@ -1367,11 +1367,16 @@ await sandbox.exec(
   no telemetry and there is nothing to opt into. macOS sandboxes never set it
   and export no telemetry.
 - Sandboxes used to get `OTEL_EXPORTER_OTLP_ENDPOINT` and
-  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process. A sandbox whose memory
-  state predates that change keeps setting them: one booted before it, one
-  resumed from a pause taken before it, or one created (`createFromSnapshot()`) or forked
-  from a memory snapshot captured before it. Stopping and starting it, or
-  `restart()`, clears them; for a snapshot, capture it again.
+  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process, and a sandbox whose
+  memory state predates that change can still set them: one booted before
+  it, one resumed from a pause taken before it, or one created (`createFromSnapshot()`)
+  or forked from a memory snapshot captured before it. Check with `env` in
+  the sandbox. A program you opt in sets both variables itself, as above, so
+  it is unaffected; to keep another program from exporting, unset them for
+  it (`env -u OTEL_EXPORTER_OTLP_ENDPOINT -u OTEL_EXPORTER_OTLP_PROTOCOL …`).
+  Booting the sandbox fresh, by stopping and starting it or with
+  `restart()`, or capturing the snapshot again, should leave them unset; check
+  with `env` afterwards.
 
 This is separate from `otelEnabled`, which traces the SDK's own requests in
 your application (for the `v2` client, through the tracer provider your application
