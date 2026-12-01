@@ -46,15 +46,43 @@ func TestLivenessReconnectsWhenOpenSocketSendsNothing(t *testing.T) {
 	p := receive(t, f.accepted)
 	nextFrame(t, p, "subscribe")
 
-	// When
-	f.clock.advance(liveness)
+	// When: no frame for the ping window, then none within the pong deadline.
+	f.clock.advance(pingAfter)
+	nextFrame(t, p, "ping")
+	f.clock.advance(pongDeadline)
 
-	// Then
+	// Then the socket is replaced; the watch stays and is resubscribed.
 	expectClosed(t, p.done)
 	awaitTimer(t, f.clock, f.clock.Now().Add(125*time.Millisecond))
 	f.clock.advance(125 * time.Millisecond)
 	reconnected := receive(t, f.accepted)
 	nextFrame(t, reconnected, "subscribe")
+}
+
+func TestLivenessKeepsASocketWhoseFrameAnswersThePing(t *testing.T) {
+	// Given
+	f := newFixture(t, 0)
+	_, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	f.clock.advance(pingAfter)
+	nextFrame(t, p, "ping")
+
+	// When a frame arrives within the pong deadline
+	send(t, p, `{"type":"pong"}`)
+	send(t, p, `{"type":"ping"}`)
+	nextFrame(t, p, "pong")
+	f.clock.advance(pongDeadline)
+
+	// Then the socket stays: the next ping follows a new silence window.
+	f.clock.advance(pingAfter)
+	nextFrame(t, p, "ping")
+	select {
+	case <-p.done:
+		t.Fatal("a live socket was closed")
+	default:
+	}
 }
 
 func TestCredentialRefusalFallsBackWhenThreeFreshTicketsFail(t *testing.T) {

@@ -15,7 +15,7 @@ import (
 )
 
 func TestWaitRetry_whenDecisiveRead_stops(t *testing.T) {
-	for _, live := range []bool{true, false} {
+	for _, live := range []bool{false} {
 		for _, test := range []struct {
 			name     string
 			status   int
@@ -88,7 +88,7 @@ func TestWaitRetry_whenDecisiveRead_stops(t *testing.T) {
 }
 
 func TestWaitRetry_whenReadTimeoutPrecedesWait_appliesPhasePolicy(t *testing.T) {
-	for _, live := range []bool{true, false} {
+	for _, live := range []bool{false} {
 		synctest.Test(t, func(t *testing.T) {
 			// Given: one long-poll request times out while the unbounded wait still has budget.
 			var reads []time.Time
@@ -109,18 +109,20 @@ func TestWaitRetry_whenReadTimeoutPrecedesWait_appliesPhasePolicy(t *testing.T) 
 			// When
 			err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever})
 
-			// Then: both an early probe and fallback polling retry a client read timeout.
+			// Then: the batched reads retry a client read timeout.
 			require.NoError(t, err)
 			require.Len(t, reads, 2)
-			require.GreaterOrEqual(t, reads[1].Sub(reads[0]), waitSlice+waitReadSlack+waitMinInterval)
+			// The next round is due a second after the stalled one began, so it
+			// follows the timeout at once.
+			require.Equal(t, waitSlice+waitReadSlack, reads[1].Sub(reads[0]))
 			require.Equal(t, SandboxStateStarted, sandbox.State())
 		})
 	}
 }
 
-func TestWaitRetry_whenLaterReadsStall_retainsProbeFailure(t *testing.T) {
+func TestWaitRetry_whenLaterReadsStall_retainsTheReadFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given: a connection reset followed by probes that use their whole remaining share.
+		// Given: a connection reset followed by held reads that use the whole remaining budget.
 		reads := 0
 		sandbox := virtualWaitSandbox(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 		base := sandbox.client.http.Transport
@@ -131,7 +133,9 @@ func TestWaitRetry_whenLaterReadsStall_retainsProbeFailure(t *testing.T) {
 			}
 			return base.RoundTrip(r)
 		})
-		sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation)}
+		source := &waitTestSource{events: make(chan stateObservation)}
+		close(source.events)
+		sandbox.client.stateSource = source
 		began := time.Now()
 
 		// When
@@ -141,6 +145,6 @@ func TestWaitRetry_whenLaterReadsStall_retainsProbeFailure(t *testing.T) {
 		require.ErrorIs(t, err, ErrRequestTimeout)
 		require.ErrorIs(t, errors.Unwrap(err), syscall.ECONNRESET)
 		require.Equal(t, 8*time.Second, time.Since(began))
-		require.Equal(t, 2, reads) // The next live probe is beyond the share; only the reserve reads again.
+		require.Equal(t, 2, reads) // The second read holds until the deadline.
 	})
 }

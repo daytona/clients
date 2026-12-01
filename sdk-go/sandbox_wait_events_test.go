@@ -13,50 +13,50 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWait_whenEventTerminal_isConfirmedByRead(t *testing.T) {
-	for _, status := range []string{"running", "booting", "failed", "lost", "deleting", "404", "500"} {
+func TestWait_whenEventTerminal_isConfirmedByASnapshot(t *testing.T) {
+	for _, status := range []string{"running", "booting", "failed", "lost", "deleting", "gone"} {
 		t.Run(status, func(t *testing.T) {
-			// Given: a stale failed frame and a fresh API observation.
+			// Given: a failed frame, and a fresh subscribe that answers status.
 			var reads atomic.Int32
 			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
-				detail := sandboxFixture("sbx")
-				if reads.Add(1) == 1 {
-					switch status {
-					case "404":
-						w.WriteHeader(http.StatusNotFound)
-						return
-					case "500":
-						w.WriteHeader(http.StatusInternalServerError)
-						return
-					default:
-						detail["status"], detail["error"] = status, "fresh reason"
-					}
-				}
-				writeJSON(t, w, detail)
+				reads.Add(1)
+				w.WriteHeader(http.StatusInternalServerError)
 			}})
 			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 			require.NoError(t, err)
-			source := &waitTestSource{events: make(chan stateObservation, 1)}
+			source := &waitTestSource{events: make(chan stateObservation, 4)}
 			source.events <- stateObservation{State: SandboxStateError, RawState: "failed"}
+			source.answer = func() []stateObservation {
+				switch status {
+				case "gone":
+					return []stateObservation{{NotFound: true}}
+				case "booting":
+					return []stateObservation{
+						{State: SandboxStateStarting, RawState: "booting"},
+						{State: SandboxStateStarted, RawState: "running"},
+					}
+				}
+				return []stateObservation{{State: sandboxState(status), RawState: status, Reason: "fresh reason"}}
+			}
 			sandbox.client.stateSource = source
 			// When
 			err = sandbox.Wait(t.Context(), nil)
-			// Then: confirmation is plain; a stale nonterminal report keeps polling.
-			require.Empty(t, fake.requests()[0].Query)
-			if status == "running" || status == "booting" {
+			// Then: the snapshot decides, with no read; a nonterminal one keeps
+			// the wait going.
+			switch status {
+			case "running", "booting":
 				require.NoError(t, err)
 				require.Equal(t, SandboxStateStarted, sandbox.State())
-			} else {
+			case "gone":
+				require.ErrorIs(t, err, ErrNotFound)
+			default:
 				var terminal *SandboxTerminalStateError
 				require.ErrorAs(t, err, &terminal)
-				if status == "404" || status == "500" {
-					require.Equal(t, "failed", terminal.RawState)
-					require.Empty(t, terminal.Reason)
-				} else {
-					require.Equal(t, status, terminal.RawState)
-					require.Equal(t, "fresh reason", terminal.Reason)
-				}
+				require.Equal(t, status, terminal.RawState)
+				require.Equal(t, "fresh reason", terminal.Reason)
 			}
+			require.Len(t, source.resubscribes(), 1)
+			require.Zero(t, reads.Load())
 			require.EqualValues(t, 1, source.released.Load())
 		})
 	}
@@ -186,75 +186,61 @@ func TestResume_whenMacOSTargetEventObserved_refreshIsBestEffort(t *testing.T) {
 	}
 }
 
-func TestWait_whenEventsSilent_readsWithinFinalReserve(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		// Given
-		began := time.Now()
-		var readAt time.Duration
-		var held string
-		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
-			readAt, held = time.Since(began), r.URL.Query().Get("timeout_ms")
-			writeJSON(t, w, sandboxFixture("sbx"))
-		})
-		sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation), lastFrame: time.Now}
-		// When
-		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Second})
-		// Then: the stream gets 3/4 of the budget, never the whole budget.
-		require.NoError(t, err)
-		require.Equal(t, 750*time.Millisecond, readAt)
-		require.Equal(t, "250", held)
-		require.Equal(t, SandboxStateStarted, sandbox.State())
-	})
-}
-
-func TestWait_whenFinalReadFails_preservesTimeoutCause(t *testing.T) {
-	for _, status := range []int{401, 403, 404, 408, 500, 503} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
+func TestWait_whenEventsSilent_reSubscribesOnceAtTheFinalCheck(t *testing.T) {
+	for _, test := range []struct {
+		budget, at time.Duration
+	}{
+		{time.Second, 750 * time.Millisecond},
+		{time.Minute, 45 * time.Second},
+	} {
+		t.Run(test.budget.String(), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				// Given
-				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
-				sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation), lastFrame: time.Now}
+				// Given: a socket that stays open and silent.
+				began := time.Now()
+				reads := 0
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					reads++
+					writeJSON(t, w, sandboxFixture("sbx"))
+				})
+				source := &waitTestSource{events: make(chan stateObservation), lastFrame: time.Now}
+				sandbox.client.stateSource = source
 				// When
-				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Second})
-				// Then
-				var sdkError *Error
-				require.ErrorAs(t, err, &sdkError)
-				if status == 401 || status == 403 || status == 404 {
-					require.Equal(t, status, sdkError.StatusCode)
-				} else {
-					require.Equal(t, CodeRequestTimeout, sdkError.Code)
-					require.Equal(t, "SDK", sdkError.Source)
-					var cause *Error
-					require.ErrorAs(t, sdkError.Err, &cause)
-					require.Equal(t, status, cause.StatusCode)
-				}
+				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: test.budget})
+				// Then: one re-subscribe when min(15 s, budget/4) is left, and no
+				// read: the socket decides while it is open.
+				require.ErrorIs(t, err, ErrRequestTimeout)
+				require.Equal(t, test.budget, time.Since(began))
+				resubscribes := source.resubscribes()
+				require.Len(t, resubscribes, 1)
+				require.Equal(t, test.at, resubscribes[0].Sub(began))
+				require.Zero(t, reads)
 			})
 		})
 	}
 }
 
-func TestWait_whenEventArrivesDuringProbe_cancelsAndJoinsRead(t *testing.T) {
+func TestWait_whenTheFinalCheckIsAnswered_decides(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given
-		source := &waitTestSource{events: make(chan stateObservation, 1)}
-		var cancelled atomic.Bool
-		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Query().Get("wait") != "" {
-				source.events <- stateObservation{State: SandboxStateStarted, RawState: "running"}
-				<-r.Context().Done()
-				cancelled.Store(true)
-				return
-			}
+		// Given: the socket missed the transition; the final check's snapshot
+		// carries it.
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
 			writeJSON(t, w, sandboxFixture("sbx"))
 		})
+		source := &waitTestSource{events: make(chan stateObservation, 1)}
+		source.answer = func() []stateObservation {
+			return []stateObservation{{State: SandboxStateStarted, RawState: "running"}}
+		}
 		sandbox.client.stateSource = source
+		began := time.Now()
 		// When
-		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever})
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 8 * time.Second})
 		// Then
 		require.NoError(t, err)
-		require.True(t, cancelled.Load())
+		require.Equal(t, 6*time.Second, time.Since(began))
 		require.Equal(t, SandboxStateStarted, sandbox.State())
-		require.EqualValues(t, 1, source.released.Load())
+		require.Zero(t, reads)
 	})
 }
 
@@ -274,4 +260,58 @@ func TestWait_whenEventSourceCloses_fallsBackImmediately(t *testing.T) {
 		require.NoError(t, err)
 		require.Zero(t, time.Since(began))
 	})
+}
+
+func TestWait_whenTheFirstSnapshotIsTerminal_confirmsItWithAnotherSubscribe(t *testing.T) {
+	// Given: the snapshot answering the wait's own subscribe shows failed, and
+	// the subscribe that confirms it shows the sandbox running.
+	sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	source := &waitTestSource{events: make(chan stateObservation, 4)}
+	// (Its subscribe went out after the wait registered.)
+	answered := time.Now().Add(time.Minute)
+	source.events <- stateObservation{State: SandboxStateError, RawState: "failed", Answered: answered}
+	source.answer = func() []stateObservation {
+		return []stateObservation{{State: SandboxStateStarted, RawState: "running"}}
+	}
+	sandbox.client.stateSource = source
+	// When
+	err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second})
+	// Then: as in Python and TypeScript, a terminal snapshot is confirmed once more.
+	require.NoError(t, err)
+	require.Equal(t, SandboxStateStarted, sandbox.State())
+	require.Len(t, source.resubscribes(), 1)
+}
+
+func TestWait_whenTheSocketStaysSilentAfterTheFinalCheck_readsOnceInsideTheBudget(t *testing.T) {
+	for _, test := range []struct {
+		budget, resubscribe, read time.Duration
+	}{
+		{time.Minute, 45 * time.Second, 52500 * time.Millisecond},
+		{10 * time.Second, 7500 * time.Millisecond, 8750 * time.Millisecond},
+	} {
+		t.Run(test.budget.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: an open socket that sends nothing after the wait registers.
+				began := time.Now()
+				var reads []time.Duration
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					reads = append(reads, time.Since(began))
+					writeJSON(t, w, sandboxFixture("sbx"))
+				})
+				source := &waitTestSource{events: make(chan stateObservation), lastFrame: func() time.Time { return began }}
+				sandbox.client.stateSource = source
+				// When
+				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: test.budget})
+				// Then: the final check re-subscribes, then reads once, both
+				// inside the budget, and the read decides.
+				require.NoError(t, err)
+				resubscribes := source.resubscribes()
+				require.Len(t, resubscribes, 1)
+				require.Equal(t, test.resubscribe, resubscribes[0].Sub(began))
+				require.Equal(t, []time.Duration{test.read}, reads)
+			})
+		})
+	}
 }

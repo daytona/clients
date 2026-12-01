@@ -67,13 +67,11 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // The wait counts started only after it has seen the sandbox leave it
 // (stopping, stopped or a start state), so the started before the restart never
 // ends it. A target state the events stream reports during the wait ends a step
-// of it with no read. A terminal state it reports gets one confirming read,
-// which decides, except destroyed; when that read fails, the reported state is
-// returned. A state the events stream already held when a step began (possibly
-// from before the restart), target or terminal, counts only once a read shows
-// it, except a held destroyed; when that read fails transiently, the long-poll
-// reads decide, any other failed read is returned as itself, and a spent budget
-// is the timeout.
+// of it with no read. A terminal state it reports is confirmed by a fresh
+// snapshot from the stream, which decides, except destroyed. A state the events
+// stream already held when a step began (possibly from before the restart),
+// target or terminal, counts only once a fresh snapshot shows it, except a held
+// destroyed; a spent budget is the timeout.
 //
 // Reaching error, destroying or destroyed returns *SandboxTerminalStateError; so does a
 // return to stopped or paused once the wait has seen the start begin. The wait

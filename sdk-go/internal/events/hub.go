@@ -24,14 +24,24 @@ type Update struct {
 	// Held marks the state the hub already held when a listener registered,
 	// replayed to it, rather than a frame received since.
 	Held bool
+	// Answered is when the subscribe a snapshot answers was sent; zero for an
+	// event or a held state. A snapshot answering a subscribe sent after some
+	// instant shows the state as of no earlier than that instant.
+	Answered time.Time
 }
 
 // Connection includes the retry policy of a failed ticket mint or upgrade.
-// Socket is non-nil on success. Permanent disables this regional endpoint.
+// Socket is non-nil on success. Permanent disables this regional endpoint:
+// its watches close without a terminal update, and new ones get no channel.
+// MintRefused is a
+// ticket mint the server refused for its rate or socket cap: no failed
+// connect, the mint is tried again after RetryAfter (with jitter), and the
+// watches are read in batches meanwhile.
 type Connection struct {
-	Socket     *websocket.Conn
-	Permanent  bool
-	RetryAfter time.Duration
+	Socket      *websocket.Conn
+	Permanent   bool
+	MintRefused bool
+	RetryAfter  time.Duration
 }
 
 // Config binds a hub to its owner's transport and observation type.
@@ -45,7 +55,9 @@ type Config[T any] struct {
 }
 
 // Hub multiplexes concurrent watches onto regional sockets. Construct with New.
-// A nil channel or closure without a terminal update signals polling fallback.
+// A nil channel, or a closure without a terminal update, means no socket can
+// decide the watch; while a watch's session reads (WatchLiveness.Reading),
+// its owner reads the sandbox in batches.
 type Hub[T any] struct {
 	mu           sync.Mutex
 	ctx          context.Context
@@ -78,6 +90,9 @@ type entry[T any] struct {
 	cached    *Update
 	heardAt   time.Time
 	refusedAt time.Time
+	// sentAt holds when each unanswered subscribe of the id went out, oldest
+	// first; the server answers each with one snapshot (or error), in order.
+	sentAt []time.Time
 }
 
 type session[T any] struct {
@@ -95,7 +110,16 @@ type session[T any] struct {
 	failures   int
 	refusals   int
 	attempt    int
+	mints      int
 	frame      FrameStamp
+	// reading is set while no socket can decide the session's watches (after
+	// three failed connects, a refused mint, or permanently); changed is
+	// closed and replaced whenever it flips.
+	reading bool
+	changes chan struct{}
+	// tokens is the subscribe budget left, as of tokensAt.
+	tokens   float64
+	tokensAt time.Time
 }
 
 // New creates a lazy hub; it opens no socket until the first Watch.
@@ -130,7 +154,8 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 		key = endpointKey{value: destination, learned: true}
 	}
 	s := h.session(key, region)
-	if s.permanent || h.clock.Now().Before(s.retryAt) {
+	if s.permanent {
+		// No socket for this endpoint: the owner reads in batches.
 		return nil, func() {}, WatchLiveness{}
 	}
 	e := s.entries[id]
@@ -148,6 +173,19 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			return w.session.frame
+		},
+		Resubscribe: func() {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if current := w.session.entries[id]; current != nil && len(current.listeners) > 0 {
+				current.fresh = true
+				w.session.changed()
+			}
+		},
+		Reading: func() (bool, <-chan struct{}) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return w.session.reading, w.session.changes
 		},
 	}
 	e.listeners[w] = struct{}{}
@@ -192,6 +230,17 @@ func (h *Hub[T]) Close() {
 	}
 	h.mu.Unlock()
 	h.workers.Wait()
+}
+
+// setReading flips the session's reading mode and wakes every watch that
+// follows it.
+func (s *session[T]) setReading(reading bool) {
+	if s.reading == reading {
+		return
+	}
+	s.reading = reading
+	close(s.changes)
+	s.changes = make(chan struct{})
 }
 
 func (s *session[T]) changed() {

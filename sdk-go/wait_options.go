@@ -30,12 +30,13 @@ type WaitOptions struct {
 }
 
 const (
-	waitSlice        = 30 * time.Second
-	waitReadSlack    = 5 * time.Second
-	waitMinInterval  = 200 * time.Millisecond
-	waitMaxInterval  = 2 * time.Second
-	waitFinalReserve = 5 * time.Second
-	waitEarlyProbe   = 10 * time.Second
+	waitSlice       = 30 * time.Second
+	waitReadSlack   = 5 * time.Second
+	waitMinInterval = 200 * time.Millisecond
+	waitMaxInterval = 2 * time.Second
+	// waitFinalCheck is the most of a wait's budget left when it subscribes
+	// again (contract client_rules.final_check).
+	waitFinalCheck = 15 * time.Second
 )
 
 // pollSpacing is the spacing of a wait's reads. A read that answers the same
@@ -143,7 +144,10 @@ func waitWireState(state SandboxState) (string, error) {
 }
 
 type sandboxWait struct {
-	sandbox  *Sandbox
+	sandbox *Sandbox
+	// region is the sandbox's region when the wait began: with its id, it
+	// names the socket endpoint its batched reads share.
+	region   string
 	path     string
 	states   []SandboxState
 	terminal []SandboxState
@@ -169,12 +173,10 @@ type sandboxWait struct {
 	// a transition (StartedAt, StoppedAt, UpdatedAt, SpotEvictedAt,
 	// lifecycle-policy deadlines, the activity clock) stay as of the last read.
 	readAfterMacOSTarget bool
-	// lastRead is when the read that handed over to polling (one that confirmed
-	// an event, or an early probe) began, or when a failed confirming read
-	// ended; the first poll read keeps the spacing after it.
+	// lastRead is when the read after a macOS target that handed over to
+	// polling began; the first poll read keeps the spacing after it.
 	lastRead time.Time
-	// spacing paces every read of this wait the server answers at once: the
-	// events fallback, the early probes and the final reserve.
+	// spacing paces the single reads that follow a macOS target read.
 	spacing pollSpacing
 }
 

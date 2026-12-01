@@ -27,7 +27,11 @@ func (c *Client) connectSandboxEvents(ctx context.Context, region string) (event
 		Method: http.MethodPost, Path: "/events/" + segment + "/ticket", Result: &ticket, Timeout: 30 * time.Second,
 	})
 	if err != nil {
-		return eventsFailure(err), err
+		policy := eventsFailure(err)
+		var detail *Error
+		// A mint refused for its rate or the socket cap is no failed connect.
+		policy.MintRefused = errors.As(err, &detail) && detail.StatusCode == http.StatusTooManyRequests
+		return policy, err
 	}
 	if ticket.Ticket == "" {
 		return events.Connection{}, badRequest("events ticket response is missing ticket")

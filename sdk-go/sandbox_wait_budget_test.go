@@ -48,8 +48,8 @@ func TestWait_whenReadStalls_capsSliceAndDeadline(t *testing.T) {
 		{50 * time.Millisecond, time.Minute, 50 * time.Millisecond, 0, "50", false},
 		{31 * time.Second, time.Minute, 31 * time.Second, 0, "30000", false},
 		// A stalled slice is retried; the wait deadline then wraps that client timeout.
-		{time.Minute, time.Minute, time.Minute, 0, "24800", true},
-		{WaitForever, time.Millisecond, 40 * time.Second, 40 * time.Second, "4800", true},
+		{time.Minute, time.Minute, time.Minute, 0, "25000", true},
+		{WaitForever, time.Millisecond, 40 * time.Second, 40 * time.Second, "5000", true},
 		{time.Nanosecond, time.Minute, time.Nanosecond, 0, "1", false},
 	} {
 		t.Run(test.budget.String(), func(t *testing.T) {
@@ -141,36 +141,6 @@ func TestWait_whenClientCloses_stopsEventWait(t *testing.T) {
 		// Then
 		require.ErrorIs(t, <-done, ErrClientClosed)
 		require.EqualValues(t, 1, source.released.Load())
-	})
-}
-
-func TestWait_whenProbeReachesReserve_joinsBeforeFinalRead(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		// Given
-		var reads int
-		var finished bool
-		var finalReadAt time.Duration
-		began := time.Now()
-		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
-			reads++
-			if reads == 1 {
-				<-r.Context().Done()
-				finished = true
-				return
-			}
-			if !finished {
-				t.Error("final read overlapped the probe")
-			}
-			finalReadAt = time.Since(began)
-			writeJSON(t, w, sandboxFixture("sbx"))
-		})
-		sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation)}
-		// When
-		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 8 * time.Second})
-		// Then: the probe starts at 3 s and must finish at the 6 s share boundary.
-		require.NoError(t, err)
-		require.Equal(t, 6*time.Second, finalReadAt)
-		require.Equal(t, 2, reads)
 	})
 }
 

@@ -85,7 +85,10 @@ async def test_waiting_create_preserves_known_persistence(
     detail = _detail("sbx", "running")
     if reported is not None:
         detail["persistent"] = reported
-    read = respx.get(f"{_BASE}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=detail))
+    # The wait reads the sandbox in a batch (events are off outside the events suites).
+    read = respx.get(f"{_BASE}/sandboxes/batch-wait").mock(
+        return_value=httpx.Response(200, json={"sandboxes": [detail]})
+    )
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         # When readiness reads replace the create handle's metadata.
         sandbox = await root.v2.create(persistent=True, wait_seconds=1)

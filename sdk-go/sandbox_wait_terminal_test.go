@@ -12,25 +12,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDelete_whenTerminalEventIsStale_acceptsAuthoritativeNotFound(t *testing.T) {
-	// Given
+func TestDelete_whenTerminalEventIsStale_aNotFoundSnapshotDestroys(t *testing.T) {
+	// Given: a failed frame, which the fresh subscribe answers as gone.
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"DELETE /sandboxes/sbx": jsonHandler(t, map[string]string{}),
 		"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusNotFound)
+			w.WriteHeader(http.StatusInternalServerError)
 		},
 	})
 	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 	require.NoError(t, err)
-	source := &waitTestSource{events: make(chan stateObservation, 1)}
+	source := &waitTestSource{events: make(chan stateObservation, 4)}
 	source.events <- stateObservation{State: SandboxStateError, RawState: "failed"}
+	source.answer = func() []stateObservation { return []stateObservation{{NotFound: true}} }
 	sandbox.client.stateSource = source
 	// When
 	err = sandbox.Delete(t.Context(), nil)
-	// Then
+	// Then: no read; the DELETE is the only request.
 	require.NoError(t, err)
 	require.Equal(t, SandboxStateDestroyed, sandbox.State())
-	require.Empty(t, fake.requests()[1].Query)
+	require.Len(t, fake.requests(), 1)
 }
 
 func TestWait_whenDestroyedEvent_skipsMetadataRead(t *testing.T) {

@@ -89,14 +89,11 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   - It counts started only after it has seen the sandbox leave it (stopping,
     stopped or a start state), so the started before the restart never ends it.
   - A target state the events stream reports during the wait ends a step of it
-    with no read. A terminal state it reports gets one confirming read, which
-    decides, except destroyed; when that read fails, the reported state is
-    returned.
+    with no read. A terminal state it reports is confirmed by a fresh snapshot
+    from the stream, which decides, except destroyed.
   - A state the events stream already held when a step began (possibly from
-    before the restart), target or terminal, counts only once a read shows it,
-    except a held destroyed. When that read fails transiently, the wait's poll
-    reads decide; any other failed read is returned as itself, and a spent
-    budget is the timeout.
+    before the restart), target or terminal, counts only once a fresh snapshot
+    shows it, except a held destroyed. A spent budget is the timeout.
   - Reaching error, destroying or destroyed returns `*SandboxTerminalStateError`; so
     does a return to stopped or paused once the wait has seen the start begin.
   - The wait runs out (`ErrRequestTimeout`) when the start after the stop is
@@ -345,16 +342,18 @@ Every duration is a `time.Duration`:
   60 seconds by default. `daytona.NoWait` skips waiting where supported;
   `daytona.WaitForever` removes the SDK's wait deadline. When `Sandbox.Wait`
   or a lifecycle operation returns nil, `State()` reports the target it
-  observed. Waits and reads: a wait decided by a target event from the
-  sandbox events stream makes no further request, except `Start` / `Resume`
-  of a macOS sandbox (below). A terminal event (error,
-  destroying) gets one confirming read before the wait fails, except after a
-  destroyed report or once the budget is spent; when that read is skipped or
-  fails, the handle carries the reported state and the wait returns it as
-  `*daytona.SandboxTerminalStateError`. A wait the stream leaves undecided
-  reads the sandbox while it polls, and spends the last part of a bounded
-  budget (up to five seconds) on reads of the server, long polls when the
-  wait has one target state. The handle takes an event's state and error
+  observed. Waits and reads: while the sandbox events stream works, a wait
+  reads nothing over HTTP, except `Start` / `Resume` of a macOS sandbox
+  (below). A target state the stream reports ends the wait; a terminal state
+  it reports (error, destroying) is confirmed by a fresh snapshot from the
+  stream before the wait returns `*daytona.SandboxTerminalStateError`. A
+  bounded wait asks the stream for a fresh snapshot once more when the last
+  15 seconds (at most a quarter) of its budget begin, and reads the sandbox
+  once, still within the budget, only if the stream then stays silent for 10
+  seconds (at most half the budget left). When no stream
+  can decide (events off, or the stream unavailable), the client's waits are
+  read together, at most 200 sandboxes per request, about once a second, each
+  request held for the waits' target state. The handle takes an event's state and error
   message verbatim (an event without one clears the handle's), and its other
   fields,
   `SpotEvictedAt`, the lifecycle-policy deadlines and the activity clock
@@ -368,9 +367,9 @@ Every duration is a `time.Duration`:
   stopped or paused, keeps the wait polling until the deadline). `Start` on a sandbox that
   is already starting (another caller started or resumed it) joins that
   operation and returns `*daytona.SandboxTerminalStateError` when the sandbox
-  returns to stopped or paused, once the wait's long-poll reads confirm it
-  (up to one 30-second slice). A failed `Pause` is reported the same
-  way, after up to one 30-second long-poll read. `Resume` of a paused macOS
+  returns to stopped or paused, once a fresh snapshot confirms it (up to one
+  30-second held read without the events stream). A failed `Pause` is
+  reported the same way. `Resume` of a paused macOS
   sandbox whose Mac reservation is ending returns
   `daytona.ErrNoActiveReservation`.
 - `Images.BuildAndWait` has no readiness deadline by default. Its `Timeout`
@@ -424,22 +423,21 @@ Every duration is a `time.Duration`:
   client read timeout, HTTP 429 other than `daytona.ErrLimitExceeded`, or a
   5xx other than 501) with backoff (200 ms doubling to 5 s, or the server's
   `RetryAfter` when longer) within the same budget, and never sooner than the
-  wait's own poll spacing (for sandbox waits 200 ms, growing to 2 s as
-  described next; 500 ms for Docker; 1 s for image and snapshot readiness). Successive polling reads of a sandbox
-  wait (with the events stream off or unavailable, and in the final reads of
-  its budget) start 200 ms apart; the spacing doubles, up to 2 s, while the
-  sandbox stays in the same state, and returns to 200 ms when it changes. A
-  polling read the server held longer than the spacing is followed at once.
+  wait's own poll spacing (for sandbox waits 1 s, growing to 2 s as
+  described next; 500 ms for Docker; 1 s for image and snapshot readiness). Successive batched reads of sandbox
+  waits (with the events stream off or unavailable) start at least 1 s apart;
+  the spacing grows to 2 s while none of the batch's sandboxes changes, and
+  returns to 1 s when one does. A read the server held longer than the
+  spacing is followed at once. A 429 or 503 with `RetryAfter` holds every
+  batch of the client back until it has passed.
   The timeout then wraps the last failed read. A wait without a deadline
   keeps retrying until the server answers,
   the context ends or the client is closed. `Images.Get` / `Snapshots.Get`
   with `Wait` but no `Timeout` make a single server-default hold and do not
-  retry. Any other failure returns at once, with one exception: while the
-  events stream is live, its early probes of a sandbox wait keep waiting
-  through any failure other than 401, 403, 404 or a closed client, and the
-  wait's timeout then wraps that failure. A failed probe is retried on the
-  probes' own schedule (after about 10 s of socket silence, or the server's
-  `RetryAfter` when longer), not on the read backoff.
+  retry. Any other failure returns at once, with one exception: the one read
+  of a sandbox wait's final check (the events stream silent near the end of
+  the budget) keeps the wait going through any failure other than 401, 403,
+  404 or a closed client, and the wait's timeout then wraps that failure.
 
 The caller's context always applies, including to unbounded waits.
 

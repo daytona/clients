@@ -49,8 +49,13 @@ func TestForkReturnsAcceptedHandleAfterReadFailure(t *testing.T) {
 					},
 				})
 				sandbox := newForkTestSource(t, fake)
-				// When: a short wait, so a retried 500 spends its budget.
-				fork, err := sandbox.Fork(t.Context(), &ForkOptions{Wait: time.Second})
+				// When: a short wait, so a retried 500 spends its budget (batched
+				// reads are a second apart).
+				budget := time.Second
+				if status == http.StatusInternalServerError && !failFirst {
+					budget = 1500 * time.Millisecond
+				}
+				fork, err := sandbox.Fork(t.Context(), &ForkOptions{Wait: budget})
 				// Then the accepted handle is returned however the wait ended.
 				require.NoError(t, err)
 				require.Equal(t, SandboxStateCreating, fork.State())
@@ -60,7 +65,7 @@ func TestForkReturnsAcceptedHandleAfterReadFailure(t *testing.T) {
 					count = 3
 				}
 				if status == http.StatusInternalServerError && !failFirst {
-					// A transient wait read is retried within the budget (0.2 s, 0.4 s, ...).
+					// A transient wait read is retried within the budget.
 					require.Greater(t, len(fake.requests()), count)
 				} else {
 					require.Len(t, fake.requests(), count)

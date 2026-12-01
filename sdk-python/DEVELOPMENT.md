@@ -174,27 +174,36 @@ Reads in `_wait_for_state`:
   404 during a delete, keeps a message held with `destroyed` through
   `_kept_error`; `spot_evicted_at`, the lifecycle-policy deadlines and the
   activity clock stay as of the last read).
-- A terminal event (`error`, and `destroying` unless the wait targets
-  `destroyed`, as a delete does) gets one confirming read before the wait
-  raises. It is skipped after a `destroyed` report, once the budget
-  is spent, and when the reported state already came from a full read (the
-  hub's probe). When it is skipped or fails, the handle carries the reported
-  state and the wait raises it; when it succeeds, it decides (a target
-  returns, `destroyed` / `error` raise, `destroying` raises unless the wait
-  targets `destroyed`, any other state polls on under the same deadline).
-- A wait the stream leaves undecided reads while it polls: the hub's probes,
-  the long-poll fallback, and the final reserve, which spends the last part
-  of a bounded budget (`WAIT_FINAL_READ_RESERVE_S`, at most a quarter of it)
-  on reads of the server, long polls when the wait has one target state.
+- While the socket works, nothing reads the sandbox (`WaitHub`, contract
+  `client_rules`). A terminal report (`error`, and `destroying` unless the
+  wait targets `destroyed`, as a delete does), and a state the hub held when
+  the waiter registered (a terminal one; with `confirm_held`, for restart, a
+  target too), is confirmed by re-subscribing the id: only a snapshot
+  answering a subscribe sent since `confirm_since` decides (`sent_at` keeps
+  each id's unanswered subscribe times). A target or `destroyed` decides at
+  once. The final check re-subscribes at min(15 s, budget / 4) left and
+  joins one batched read only when the socket then sends nothing within
+  min(the pong deadline, half the budget left) (`final_check_schedule`).
+- When no socket can decide (events off, a permanently refused mint, three
+  failed connects, a 429 mint), the hub reads its waiters in batches
+  (`_run_batch`, `GET /sandboxes/batch-wait`, slots keyed by reader
+  transport, socket endpoint and read query); a batched read decides at once,
+  and its detail is adopted into the handle (`_adopt_read`). An id omitted
+  under `X-Daytona-Cells-Failed` is read again next round; a failed batch
+  request is marked (`mark_batch_request_failure`) so a 404 there is never a
+  missing sandbox.
 - The macOS post-target read: only `start()` / `resume()` pass
   `read_after_target=self._is_macos`, checked when the report arrives, for
   the boot mode and the reservation. It happens while budget remains and
   never after `destroyed`. A failed read is suppressed and the observed
-  success stands; a successful one decides as the confirming read does.
+  success stands; a successful one decides (a target returns, `destroyed` /
+  `error` raise, `destroying` raises unless the wait targets `destroyed`, any
+  other state polls on under the same deadline).
 
 An operation's own failure state (`started` for a pause, `stopped` /
-`paused` for a joined start) is also the state before it, so a plain read that confirms an events report never
-raises on it; the long polls that follow decide. The server holds a loose
+`paused` for a joined start) is also the state before it, which a lagging
+report shows; the confirming snapshot decides it. With batched reads, the
+server holds a loose
 `wait=paused` on `started`, and `wait=running` on `paused`, for the whole
 slice, so such a failure is reported up to one 30-second slice later; a loose
 `wait=running` answers `stopped` at once, so a lagging `stopped` row can still

@@ -20,6 +20,9 @@ type stateObservation struct {
 	// Held is the state the source already held when the wait registered,
 	// replayed to it, rather than a frame received since.
 	Held bool
+	// Answered is when the subscribe a snapshot answers was sent (zero for an
+	// event or a held state).
+	Answered time.Time
 }
 
 // watch's release is idempotent. A nil channel means no event source is

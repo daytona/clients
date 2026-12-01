@@ -47,10 +47,11 @@ func newFakeServer(t *testing.T, routes map[string]http.HandlerFunc) *fakeServer
 	t.Helper()
 	fake := &fakeServer{}
 	mux := http.NewServeMux()
+	_, batched := routes[batchWaitRoute]
 	for route, handler := range routes {
 		mux.HandleFunc(route, handler)
 	}
-	fake.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var recording http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			t.Errorf("read fake request: %v", err)
@@ -67,9 +68,64 @@ func newFakeServer(t *testing.T, routes map[string]http.HandlerFunc) *fakeServer
 		fake.mu.Unlock()
 		r.Body = io.NopCloser(strings.NewReader(string(body)))
 		mux.ServeHTTP(w, r)
-	}))
+	})
+	if !batched {
+		recording = singleReads(recording)
+	}
+	fake.Server = httptest.NewServer(recording)
 	t.Cleanup(fake.Server.Close)
 	return fake
+}
+
+const batchWaitRoute = "GET /sandboxes/batch-wait"
+
+// singleReads answers a batched read (GET /sandboxes/batch-wait) from the
+// handler's single reads, one GET /sandboxes/{id} per id with the batch's
+// other query parameters, so fakes written for single reads keep working (and
+// record what they did). A 404 omits the id; any other failure answers the
+// whole batch.
+func singleReads(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/sandboxes/batch-wait" {
+			handler.ServeHTTP(w, r)
+			return
+		}
+		query := r.URL.Query()
+		ids := strings.Split(query.Get("ids"), ",")
+		query.Del("ids")
+		items := make([]json.RawMessage, 0, len(ids))
+		for _, id := range ids {
+			single := r.Clone(r.Context())
+			single.URL = &url.URL{
+				Path: "/sandboxes/" + id, RawPath: "/sandboxes/" + url.PathEscape(id), RawQuery: query.Encode(),
+			}
+			single.RequestURI = single.URL.RequestURI()
+			single.Body = http.NoBody
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, single)
+			if r.Context().Err() != nil {
+				return
+			}
+			switch {
+			case recorder.Code == http.StatusNotFound:
+				continue
+			case recorder.Code >= http.StatusMultipleChoices:
+				for key, values := range recorder.Header() {
+					w.Header()[key] = values
+				}
+				w.WriteHeader(recorder.Code)
+				if _, err := w.Write(recorder.Body.Bytes()); err != nil {
+					return
+				}
+				return
+			}
+			items = append(items, json.RawMessage(recorder.Body.Bytes()))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]any{"sandboxes": items}); err != nil {
+			return
+		}
+	})
 }
 
 func (f *fakeServer) requests() []recordedRequest {
@@ -122,6 +178,10 @@ func newTestClient(t *testing.T, server *httptest.Server, opts ...Option) *Clien
 	off := false
 	client, err := New(append([]Option{WithSandboxEvents(SandboxEventsConfig{Enabled: &off})}, opts...)...)
 	require.NoError(t, err)
+	// Batched reads go out at once, with no wait for others to join (a test
+	// that counts batches turns gathering back on), so virtual clocks advance.
+	reader := client.batches()
+	reader.gatherQuiet, reader.gatherMax = 0, 0
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	return client
 }

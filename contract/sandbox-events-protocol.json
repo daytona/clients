@@ -8,7 +8,7 @@
       "path": "/events/{region}/ticket",
       "auth": "Project API key or platform token; requires read:sandboxes",
       "response": { "ticket": "k7Qm...opaque...", "expires_in_ms": 30000, "subprotocol": "daytona.events.v1" },
-      "errors": { "401": "no/invalid credential", "403": "credential lacks read:sandboxes", "404": "malformed region tag", "429": "mint rate (10/min per credential) or socket cap (16 live sockets per credential) - Retry-After set", "501": "this base URL serves no sandboxes (WORKLOAD_PLANE_ELSEWHERE) - not retryable; mint through the base URL that does", "503": "sandbox events temporarily unavailable" }
+      "errors": { "401": "no/invalid credential", "403": "credential lacks read:sandboxes", "404": "malformed region tag", "429": "mint rate (a per-credential bucket of 1024 mints, refilled at 120/min) or socket cap (1024 live sockets per credential) - Retry-After set: the wait for the next mint, or the pong deadline for the socket cap", "501": "this base URL serves no sandboxes (WORKLOAD_PLANE_ELSEWHERE) - not retryable; mint through the base URL that does", "503": "sandbox events temporarily unavailable" }
     },
     "upgrade": {
       "method": "GET",
@@ -62,8 +62,9 @@
     "subscribe_burst_per_socket": 32000,
     "subscriptions_per_project": 200000,
     "subscribe_ids_per_second_per_project": 40000,
-    "sockets_per_credential": 16,
-    "ticket_mints_per_minute_per_credential": 10,
+    "sockets_per_credential": 1024,
+    "ticket_mints_per_minute_per_credential": 120,
+    "ticket_mint_burst_per_credential": 1024,
     "ticket_ttl_ms": 30000,
     "server_ping_interval_ms": 30000,
     "pong_deadline_ms": 10000,
@@ -81,7 +82,11 @@
     "reconnect_backoff": { "base_ms": 250, "cap_ms": 30000, "jitter": "full" },
     "resubscribe_on_reconnect": "every id with a live waiter, in frames of <= max_ids_per_frame, each with its own `known`",
     "reconcile": { "default_interval_s": 60, "jitter": "+-10%", "rule": "re-subscribe every id that still has a waiter; never skip recently-updated ids" },
-    "early_probe": { "delay_ms": 10000, "rule": "when a socket-path waiter has a poll fallback, arm the first probe at jittered(min(delay_ms, remaining_budget/2)); if the waiter's socket has then received no frame of any kind (snapshot/event/error/ping/pong) since that waiter registered and for at least delay_ms, run one poll. If the poll resolves or reaches a terminal state, settle the waiter exactly as an observed socket state would; otherwise discard the result when any socket frame arrived during the GET, re-arm a failed poll after a fresh jittered delay_ms, and re-arm a non-terminal successful poll using only the remaining quiet time (delay_ms - silent_ms, with silent_ms measured from max(waiter_registered_at, socket_last_frame_at))) while the waiter stays pending. While waiters exist, the client also sends one {\"type\":\"ping\"} after 5000 ms of socket silence and re-arms that client ping only when any frame is received" },
+    "liveness": { "client_ping_after_ms": 5000, "client_pong_deadline_ms": 10000, "rule": "while a socket has waiters, send one {\"type\":\"ping\"} after client_ping_after_ms of socket silence (no frame of any kind received) and re-arm it only when a frame is received. If no frame arrives within client_pong_deadline_ms of that ping, the socket is dead: close it and reconnect (reconnect_backoff, resubscribe_on_reconnect); its waiters stay registered. While a waiter's socket is open or reconnecting, nothing reads that waiter's sandbox over HTTP: the socket decides, because its frames are versioned and a read can lag" },
+    "final_check": { "rule": "a bounded wait still pending when min(15000 ms, budget/4) of its budget remains re-subscribes its id once, batched into the next subscribe frame, so a snapshot settles a transition the socket missed. If no frame of any kind arrives on that socket within min(client_pong_deadline_ms, half the budget left at the re-subscribe) of the re-subscribe, the waiter is read once through the fallback reads, so that read still runs inside the budget" },
+    "confirm": "a state a waiter must confirm (a terminal state the hub reports, or a state the hub already held when the waiter registered) is confirmed by re-subscribing the id: the snapshot decides, with no HTTP read",
+    "fallback": { "after_failed_connects": 3, "socket_retry_s": 60, "batch_max_ids": 200, "held_timeout_ms": 30000, "min_interval_ms": 1000, "max_interval_ms": 2000, "rule": "when the ticket mint answers 404, or after_failed_connects connects in a row fail, the socket's waiters are read in batches of at most batch_max_ids ids with GET /sandboxes/batch-wait, grouped by the socket they would ride (one request never holds sandboxes of two endpoints, so one endpoint's change does not wait out another's hold) and kept under the API's 12288-byte query-string limit. Waiters for one status share a request held for that status (wait or wait_exact; timeout_ms is held_timeout_ms, or the shortest remaining budget in the batch when less); waiters for several statuses share a request with no wait target, which the server answers at once. A batch is re-issued for the ids still waiting no sooner than min_interval_ms after the previous request began, growing to max_interval_ms while none of its sandboxes changed. A 429 or 503 holds every batch back until its Retry-After. An id the response omits is not found, unless the response carries the X-Daytona-Cells-Failed header (the router could not read some cells): then an omitted id is unknown and is read again in the next round. A response that is not 2xx is a failed read for every id in its batch, never a not-found. The socket is tried again after socket_retry_s" },
+    "mint_refused": "a 429 from the ticket mint (rate or socket cap) is not a failed connect: mint again no sooner than its Retry-After, with full jitter on top; until the socket opens, its waiters use the fallback reads",
     "waits": {
       "create": "wait for started; on a terminal state {destroying, destroyed, error} or a spent budget, return the sandbox as-is (its state shows the outcome) rather than reject; `unknown` keeps waiting. `wait(until=\"started\")` (Python) / `wait({ until: 'started' })` (TypeScript) raise `SandboxTerminalStateError` on a terminal state",
       "target": "resolve when decoded state == target; by default reject when state is in {destroying, destroyed, error} and is not the target, or on NOT_FOUND with was_known=true; `unknown` keeps waiting; stopped/paused are not terminal by default. An SDK-internal wait may replace the terminal set (delete waits treat NOT_FOUND as done)",

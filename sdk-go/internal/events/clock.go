@@ -10,11 +10,32 @@ const (
 	staleAfter    = 3 * time.Second
 	sweepInterval = time.Second
 	refusedDelay  = 2 * time.Second
-	pingAfter     = 5 * time.Second
-	liveness      = 70 * time.Second
+	// While a socket has waiters it sends one ping after pingAfter of silence;
+	// no frame within pongDeadline of the ping means the socket is dead.
+	pingAfter    = 5 * time.Second
+	pongDeadline = 10 * time.Second
+	// fallbackDelay is how long a socket's waiters are read in batches after
+	// three failed connects before the socket is tried again.
 	fallbackDelay = time.Minute
-	maxTimer      = 2147483647 * time.Millisecond
+	// The server's subscribe budget per socket: ids per second, and the burst.
+	subscribeRate  = 8000
+	subscribeBurst = 32000
+	maxTimer       = 2147483647 * time.Millisecond
 )
+
+// ClientRules are the protocol constants the hub follows, for drift tests
+// against the contract.
+var ClientRules = struct {
+	PingAfter, PongDeadline, FallbackDelay time.Duration
+	FailedConnects, MaxFrameIDs            int
+	SubscribeRate, SubscribeBurst          int
+	BackoffBase, BackoffCap                time.Duration
+}{
+	PingAfter: pingAfter, PongDeadline: pongDeadline, FallbackDelay: fallbackDelay,
+	FailedConnects: failedConnects, MaxFrameIDs: maxFrameIDs,
+	SubscribeRate: subscribeRate, SubscribeBurst: subscribeBurst,
+	BackoffBase: backoffBase, BackoffCap: backoffCap,
+}
 
 type clock interface {
 	Now() time.Time
@@ -41,7 +62,13 @@ func (h *Hub[T]) jitter(d time.Duration) time.Duration {
 	return time.Duration(float64(d) * (0.9 + 0.2*h.random()))
 }
 
+const (
+	backoffBase    = 250 * time.Millisecond
+	backoffCap     = 30 * time.Second
+	failedConnects = 3
+)
+
 func (h *Hub[T]) backoff(attempt int) time.Duration {
-	window := 250 * time.Millisecond * time.Duration(1<<min(attempt, 7))
-	return time.Duration(float64(min(window, 30*time.Second)) * h.random())
+	window := backoffBase * time.Duration(1<<min(attempt, 7))
+	return time.Duration(float64(min(window, backoffCap)) * h.random())
 }

@@ -23,6 +23,34 @@ type waitTestSource struct {
 	region    string
 	lastFrame func() time.Time
 	jitter    func(time.Duration) time.Duration
+	mu        sync.Mutex
+	// resubscribed records when each re-subscribe was asked for.
+	resubscribed []time.Time
+	// answer, when set, gives the frames a re-subscribe gets (events must be
+	// buffered): the first answers it, the rest follow.
+	answer func() []stateObservation
+	// reading is what the watch's Reading reports; changes is closed when
+	// setReading flips it.
+	reading bool
+	changes chan struct{}
+}
+
+// setReading flips the session mode the watch reports: reading in batches, or
+// deciding on the socket.
+func (s *waitTestSource) setReading(reading bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reading = reading
+	if s.changes != nil {
+		close(s.changes)
+	}
+	s.changes = make(chan struct{})
+}
+
+func (s *waitTestSource) resubscribes() []time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]time.Time(nil), s.resubscribed...)
 }
 
 func (s *waitTestSource) watch(
@@ -38,9 +66,31 @@ func (s *waitTestSource) watch(
 			}
 			return events.FrameStamp{LastFrameAt: s.lastFrame()}
 		},
+		Resubscribe: func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.resubscribed = append(s.resubscribed, time.Now())
+			if s.answer == nil {
+				return
+			}
+			for index, frame := range s.answer() {
+				if index == 0 {
+					frame.Answered = time.Now()
+				}
+				s.events <- frame
+			}
+		},
 	}
 	if s.jitter != nil {
 		activity.Jitter = s.jitter
+	}
+	activity.Reading = func() (bool, <-chan struct{}) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.changes == nil {
+			s.changes = make(chan struct{})
+		}
+		return s.reading, s.changes
 	}
 	return s.events, func() { once.Do(func() { s.released.Add(1) }) }, activity
 }
@@ -51,7 +101,7 @@ type waitTestTransport struct{ handler http.HandlerFunc }
 
 func (tr waitTestTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	response := httptest.NewRecorder()
-	tr.handler(response, request)
+	singleReads(tr.handler).ServeHTTP(response, request)
 	if request.Context().Err() != nil {
 		return nil, request.Context().Err()
 	}
@@ -62,6 +112,8 @@ func virtualWaitSandbox(t *testing.T, handler http.HandlerFunc) *Sandbox {
 	t.Helper()
 	server := &httptest.Server{URL: "http://wait.example"}
 	client := newTestClient(t, server, WithHTTPClient(&http.Client{Transport: waitTestTransport{handler: handler}}))
+	// No jitter on the batched reads, so their timing is exact.
+	client.batches().random = func() float64 { return 0 }
 	sandbox, err := client.lifecycleSandbox("sbx")
 	require.NoError(t, err)
 	return sandbox

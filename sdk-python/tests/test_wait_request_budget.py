@@ -108,8 +108,8 @@ async def test_a_stop_reads_stopping_once_then_holds_until_stopped(monkeypatch: 
 
     reads = [_query(request.path) for request in api.requests[1:]]
     assert reads == [
-        {"wait": ["stopped"], "timeout_ms": ["30000"]},
-        {"wait_exact": ["stopped"], "timeout_ms": ["30000"]},
+        {"ids": ["sbx"], "wait": ["stopped"], "timeout_ms": ["30000"]},
+        {"ids": ["sbx"], "wait_exact": ["stopped"], "timeout_ms": ["30000"]},
     ]
 
 
@@ -136,7 +136,7 @@ async def test_a_fork_of_a_source_read_while_it_starts_waits_for_started(
         "/sandboxes/src",
         "/sandboxes/src/fork",
         "/sandboxes/fork",
-        "/sandboxes/fork",
+        "/sandboxes/batch-wait",
     ]
     assert _query(api.requests[-1].path)["wait"] == ["running"]
 
@@ -145,16 +145,22 @@ async def test_a_fork_of_a_source_read_while_it_starts_waits_for_started(
 async def test_a_wait_for_several_states_spaces_out_reads_of_an_unchanged_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from daytona.v2 import sandbox as sandbox_module
+    import asyncio
 
+    import daytona.v2._events as events_module
+
+    now = [1000.0]
     pauses: list[float] = []
 
-    async def record_sleep(delay: float) -> None:
+    async def advancing_sleep(delay: float) -> None:
         pauses.append(delay)
+        now[0] += delay
+        await asyncio.sleep(0)
 
-    monkeypatch.setattr(sandbox_module.asyncio, "sleep", record_sleep)
-    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: 1000.0)
-    responses = [PlannedResponse(200, _detail("sbx", "pending")) for _ in range(6)]
+    monkeypatch.setattr(events_module, "_sleep", advancing_sleep)
+    monkeypatch.setattr(events_module.random, "uniform", lambda low, _high: low)
+    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: now[0])
+    responses = [PlannedResponse(200, _detail("sbx", "pending")) for _ in range(4)]
     responses.append(PlannedResponse(200, _detail("sbx", "stopped")))
     with FakeApi(responses) as api:
         monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
@@ -162,7 +168,7 @@ async def test_a_wait_for_several_states_spaces_out_reads_of_an_unchanged_state(
             sandbox = lazy_sandbox(root.v2, "sbx")
             await sandbox.wait(until=["stopped", "paused"], timeout=0)
 
-    # Plain reads (a wait for several states holds no long poll): 0.2 s after
-    # the first, doubling up to 2 s while the sandbox stays `pending`.
-    assert all(_query(request.path) == {} for request in api.requests)
-    assert pauses == pytest.approx([0.2, 0.4, 0.8, 1.6, 2.0, 2.0])
+    # Unheld batched reads (a wait for several states holds no long poll): 1 s
+    # after the first, doubling to 2 s while the sandbox stays `pending`.
+    assert all(_query(request.path) == {"ids": ["sbx"]} for request in api.requests)
+    assert pauses == pytest.approx([1.0, 2.0, 2.0, 2.0])

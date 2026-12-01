@@ -18,9 +18,10 @@ type received struct {
 }
 
 type socketLoop[T any] struct {
-	session   *session[T]
-	conn      *websocket.Conn
-	pingSent  bool
+	session *session[T]
+	conn    *websocket.Conn
+	// pingAt is when the liveness ping went out, while it is unanswered.
+	pingAt    time.Time
 	sweepAt   time.Time
 	reconcile time.Time
 }
@@ -51,6 +52,9 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 	h.mu.Lock()
 	s.frame = FrameStamp{LastFrameAt: now, connection: conn}
 	s.flushAt = now // Reconnect resubscribes every live ID immediately.
+	s.mints = 0
+	// The socket is open: it decides for its watches again.
+	s.setReading(false)
 	h.mu.Unlock()
 	for {
 		done, err := loop.tick(ctx)
@@ -70,7 +74,7 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 				return message.err
 			}
 			h.mu.Lock()
-			s.frame.LastFrameAt, loop.pingSent = h.clock.Now(), false
+			s.frame.LastFrameAt, loop.pingAt = h.clock.Now(), time.Time{}
 			s.failures, s.refusals, s.attempt = 0, 0, 0
 			if message.valid {
 				s.dispatch(message.frame)
@@ -110,8 +114,10 @@ func (l *socketLoop[T]) tick(ctx context.Context) (bool, error) {
 	h.mu.Lock()
 	idle := s.retired || (!s.active() && h.config.IdleClose > 0 &&
 		!s.idleAt.IsZero() && !now.Before(s.idleAt.Add(h.config.IdleClose)))
-	expired := !now.Before(s.frame.LastFrameAt.Add(liveness))
-	ping := s.active() && !l.pingSent && !now.Before(s.frame.LastFrameAt.Add(pingAfter))
+	// No frame of any kind within the pong deadline of the liveness ping: the
+	// socket is dead. Its watches stay, and the next socket resubscribes them.
+	expired := !l.pingAt.IsZero() && !now.Before(l.pingAt.Add(pongDeadline))
+	ping := s.active() && l.pingAt.IsZero() && !now.Before(s.frame.LastFrameAt.Add(pingAfter))
 	l.schedule(now)
 	batches := s.pending(now)
 	h.mu.Unlock()
@@ -122,24 +128,34 @@ func (l *socketLoop[T]) tick(ctx context.Context) (bool, error) {
 		// A silent peer counts as failure even after a successful upgrade.
 		return false, context.DeadlineExceeded
 	}
-	for _, batch := range batches {
-		data, err := subscriptionFrames(batch.kind, batch.ids)
-		if err != nil {
-			return false, err
-		}
-		for _, payload := range data {
-			if writeErr := writeFrame(ctx, l.conn, payload); writeErr != nil {
-				return false, writeErr
-			}
-		}
+	if err := l.send(ctx, batches); err != nil {
+		return false, err
 	}
 	if ping {
-		l.pingSent = true
+		h.mu.Lock()
+		l.pingAt = h.clock.Now()
+		h.mu.Unlock()
 		if err := writeFrame(ctx, l.conn, []byte(`{"type":"ping"}`)); err != nil {
 			return false, err
 		}
 	}
 	return false, nil
+}
+
+// send writes the subscription frames of batches.
+func (l *socketLoop[T]) send(ctx context.Context, batches []batch) error {
+	for _, frames := range batches {
+		data, err := subscriptionFrames(frames.kind, frames.ids)
+		if err != nil {
+			return err
+		}
+		for _, payload := range data {
+			if err = writeFrame(ctx, l.conn, payload); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func writeFrame(ctx context.Context, conn *websocket.Conn, payload []byte) error {
@@ -152,17 +168,20 @@ func (l *socketLoop[T]) nextDelay() time.Duration {
 	s, h := l.session, l.session.hub
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	next := s.frame.LastFrameAt.Add(liveness)
+	next := h.clock.Now().Add(maxTimer)
 	consider := func(at time.Time) {
 		if !at.IsZero() && at.Before(next) {
 			next = at
 		}
 	}
 	consider(s.flushAt)
+	if !l.pingAt.IsZero() {
+		consider(l.pingAt.Add(pongDeadline))
+	}
 	if s.active() {
 		consider(l.sweepAt)
 		consider(l.reconcile)
-		if !l.pingSent {
+		if l.pingAt.IsZero() {
 			consider(s.frame.LastFrameAt.Add(pingAfter))
 		}
 		for _, e := range s.entries {

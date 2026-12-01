@@ -69,17 +69,6 @@ export class ReadRetry {
     return true
   }
 
-  /**
-   * Record a failed events-hub probe. A transient failure schedules the next
-   * read as `note` does; any other failure the hub keeps waiting through (its
-   * probes stop only on 401, 403 and 404) is kept as the timeout's cause too.
-   * The wait's own timeout is not a read failure.
-   */
-  probeFailed(error: unknown): void {
-    if (this.note(error) || !(error instanceof DaytonaError)) return
-    if (!(error instanceof RequestTimeoutError && error.source === 'SDK')) this.lastError = error
-  }
-
   succeeded(): void {
     this.delayMs = 0
     this.nextReadAt = undefined
@@ -89,9 +78,8 @@ export class ReadRetry {
    * Sleep until the next read is due (and not before `notBefore`, a wait's
    * own poll spacing), never past `deadline`. Sleeps in timer-sized steps
    * until the clock reads that time: a timer may fire a little early, and a
-   * hint may be longer than one timer. `signal` (an events-hub probe whose
-   * wait has settled) and the client's closed signal end the pause early and
-   * clear its timer.
+   * hint may be longer than one timer. `signal` and the client's closed
+   * signal end the pause early and clear its timer.
    */
   async pause(deadline: number | undefined, notBefore?: number, signal?: AbortSignal): Promise<void> {
     if (this.nextReadAt === undefined) return

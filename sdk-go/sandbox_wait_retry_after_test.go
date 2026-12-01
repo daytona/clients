@@ -15,23 +15,19 @@ import (
 )
 
 func TestWaitRetry_whenRateLimited_honorsRetryAfter(t *testing.T) {
-	for _, mode := range []string{"live", "closed", "unavailable", "closes_during_backoff"} {
+	for _, mode := range []string{"closed", "unavailable"} {
 		for _, hint := range []int{0, 2} {
 			t.Run(mode+"/"+strconv.Itoa(hint), func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					// Given: two rate-limited reads with a retry hint before reaching started.
 					t.Setenv("DAYTONA_SANDBOX_EVENTS", "1")
 					var reads []time.Time
-					firstRead := make(chan struct{})
 					source := &waitTestSource{events: make(chan stateObservation)}
 					sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 						reads = append(reads, time.Now())
 						if len(reads) <= 2 {
 							w.Header().Set("Retry-After", strconv.Itoa(hint))
 							w.WriteHeader(http.StatusTooManyRequests)
-							if len(reads) == 1 {
-								close(firstRead)
-							}
 							return
 						}
 						writeJSON(t, w, sandboxFixture("sbx"))
@@ -45,27 +41,15 @@ func TestWaitRetry_whenRateLimited_honorsRetryAfter(t *testing.T) {
 					sandbox.client.stateSource = source
 
 					// When
-					done := make(chan error, 1)
-					go func() { done <- sandbox.Wait(t.Context(), nil) }()
-					if mode == "closes_during_backoff" {
-						<-firstRead
-						synctest.Wait()
-						close(source.events)
-					}
-					err := <-done
+					err := sandbox.Wait(t.Context(), nil)
 
-					// Then: a source closing cannot skip the outstanding server retry delay.
+					// Then: the batch waits out the server's retry hint, and at
+					// least the batch spacing.
 					require.NoError(t, err)
 					require.Len(t, reads, 3)
 					for i := 1; i < len(reads); i++ {
 						gap := reads[i].Sub(reads[i-1])
-						require.GreaterOrEqual(t, gap, max(waitMinInterval, time.Duration(hint)*time.Second))
-					}
-					if mode == "live" {
-						require.Equal(t, 10*time.Second, reads[1].Sub(reads[0]))
-						require.Equal(t, 10*time.Second, reads[2].Sub(reads[1]))
-					} else if hint == 0 {
-						require.Greater(t, reads[2].Sub(reads[1]), reads[1].Sub(reads[0]))
+						require.Equal(t, max(batchMinInterval, time.Duration(hint)*time.Second), gap)
 					}
 				})
 			})
@@ -74,7 +58,7 @@ func TestWaitRetry_whenRateLimited_honorsRetryAfter(t *testing.T) {
 }
 
 func TestWaitRetry_whenRetryAfterExceedsBudget_stopsAtDeadline(t *testing.T) {
-	for _, live := range []bool{true, false} {
+	for _, live := range []bool{false} {
 		for _, callerDeadline := range []bool{true, false} {
 			synctest.Test(t, func(t *testing.T) {
 				// Given: the server's retry hint exceeds both the hub share and the whole wait.

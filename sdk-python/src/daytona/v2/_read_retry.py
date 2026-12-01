@@ -27,7 +27,7 @@ from weakref import WeakKeyDictionary
 import anyio
 
 from . import _clock
-from .errors import ClientTimeoutError, ConnectionError, DaytonaError, RequestTimeoutError
+from .errors import ClientTimeoutError, ConnectionError, DaytonaError
 
 READ_RETRY_MIN_DELAY_S: Final = 0.2
 READ_RETRY_MAX_DELAY_S: Final = 5.0
@@ -115,16 +115,6 @@ class ReadRetry:
         self._delay = min(max(READ_RETRY_MIN_DELAY_S, self._delay * 2), READ_RETRY_MAX_DELAY_S)
         self._next_read = _clock.monotonic() + max(self._delay, retry_after_seconds(error))
         return True
-
-    def probe_failed(self, error: BaseException) -> None:
-        """Record a failed events-hub probe. A transient failure schedules the
-        next read as :meth:`note` does; any other failure the hub keeps waiting
-        through (its probes stop only on 401, 403 and 404) is kept as the
-        timeout's cause too. The wait's own timeout is not a read failure."""
-        if self.note(error) or not isinstance(error, DaytonaError):
-            return
-        if not (isinstance(error, RequestTimeoutError) and error.source == "SDK"):
-            self.last_error = error
 
     def succeeded(self) -> None:
         self._delay = 0.0

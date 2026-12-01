@@ -104,7 +104,7 @@ describe('client options boundaries', () => {
       await sandbox[Symbol.asyncDispose]()
       // Then
       expect(api.requests.slice(1).map(({ method, path }) => [method, path.split('?')[0]])).toEqual([
-        ['DELETE', '/sandboxes/sbx'], ['GET', '/sandboxes/sbx'],
+        ['DELETE', '/sandboxes/sbx'], ['GET', '/sandboxes/batch-wait'],
       ])
       expect(sandbox.state).toBe('destroyed')
     } finally {

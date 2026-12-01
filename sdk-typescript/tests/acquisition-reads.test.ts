@@ -21,8 +21,9 @@ it.each([new ClientTimeoutError(), new ConnectionError('unreachable')])('returns
   jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'created', class: 'linux', status: 'pending', name: 'created', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
   const get = jest.spyOn(api, 'get').mockRejectedValue(error)
   try {
-    // When waiting after successful submission (the failed read is retried until the budget ends).
-    const sandbox = await client.v2.create(undefined, { waitSeconds: 1 })
+    // When waiting after successful submission (the failed read is retried
+    // until the budget ends, a batched read at most once a second).
+    const sandbox = await client.v2.create(undefined, { waitSeconds: 3 })
     // Then the accepted sandbox remains inspectable.
     expect(sandbox).toMatchObject({ id: 'created', state: 'creating' })
     expect(get.mock.calls.length).toBeGreaterThan(1)

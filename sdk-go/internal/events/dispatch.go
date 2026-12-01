@@ -28,17 +28,40 @@ func (s *session[T]) dispatchState(f frame) {
 	if e == nil || len(e.listeners) == 0 {
 		return
 	}
+	var answered time.Time
+	if f.Type == "snapshot" {
+		answered = e.answered()
+	}
 	if f.Type == "event" && e.pending && f.Version <= e.version {
 		return
 	}
 	e.pending = false
 	if f.Version < e.version {
+		if !answered.IsZero() && e.cached != nil {
+			// An older snapshot still answers the subscribe: the newer state
+			// the hub holds is current as of it.
+			replay := *e.cached
+			replay.Answered = answered
+			s.publish(e, replay)
+		}
 		return
 	}
 	e.version, e.heardAt, e.refusedAt = f.Version, s.hub.clock.Now(), time.Time{}
 	update := Update{Status: f.Status, Reason: f.Reason, At: e.heardAt}
 	e.cached = &update
+	update.Answered = answered
 	s.publish(e, update)
+}
+
+// answered pops when the subscribe a snapshot or a per-id error answers went
+// out.
+func (e *entry[T]) answered() time.Time {
+	if len(e.sentAt) == 0 {
+		return time.Time{}
+	}
+	at := e.sentAt[0]
+	e.sentAt = e.sentAt[1:]
+	return at
 }
 
 func (s *session[T]) publish(e *entry[T], update Update) {
@@ -69,6 +92,7 @@ func (s *session[T]) dispatchError(f frame) {
 	if e == nil || len(e.listeners) == 0 {
 		return
 	}
+	e.answered()
 	switch f.Code {
 	case "LIMIT":
 		if e.refusedAt.IsZero() {

@@ -228,22 +228,19 @@ describe('sandbox wait budgets', () => {
     expect(result.state).toBe('started')
   })
 
-  it('treats a 404 from the event hub fallback as completed deletion', async () => {
-    // Given an event-backed wait whose fallback read finds a deleted sandbox.
+  it('treats a sandbox the batched read omits as completed deletion', async () => {
+    // Given an event-backed wait whose batched read no longer finds the sandbox.
     const api = createHttpClient('http://api.invalid')
-    jest.spyOn(WaitHub.prototype, 'enabled', 'get').mockReturnValue(true)
+    jest.spyOn(WaitHub.prototype, 'enabled', 'get').mockReturnValue(false)
     const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, async () => { throw new Error('unexpected websocket') }, api)
     jest.spyOn(api, 'delete').mockResolvedValue({ data: {} })
-    jest.spyOn(api, 'get').mockRejectedValue(new NotFoundError('gone'))
-    jest.spyOn(hub, 'wait').mockImplementation(async (_id, _predicate, options) => {
-      if (!options?.sandboxPollFn) throw new Error('missing sandbox fallback')
-      return options.sandboxPollFn()
-    })
+    const get = jest.spyOn(api, 'get').mockResolvedValue({ data: { sandboxes: [] } })
     const sandbox = createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
     // When deletion waits through the event-backed path.
     await sandbox.delete()
     // Then the same 404 completion rule updates the observed state.
     expect(sandbox.state).toBe('destroyed')
+    expect(get.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/batch-wait'])
   })
 
   it('reads nothing after an event-backed wait resolves', async () => {

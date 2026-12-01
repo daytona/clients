@@ -15,7 +15,6 @@ import os
 import re
 import sys
 import threading
-import time
 import typing
 import uuid
 from collections.abc import Awaitable, Callable
@@ -80,6 +79,7 @@ from daytona.v2._core import (
     parse_sse_lines,
     parse_timestamp,
     process_create_spec,
+    sandbox_state,
     search_params,
     search_timestamp,
     stdin_spec,
@@ -1046,8 +1046,10 @@ async def test_daytona_create_posts_to_the_configured_base_even_for_an_explicit_
     create_route = respx.post(f"{base_url}/sandboxes").mock(
         return_value=httpx.Response(200, json={"id": "sbx", "status": "pending"})
     )
-    get_route = respx.get(f"{base_url}/sandboxes/sbx").mock(
-        return_value=httpx.Response(200, json=_sandbox_detail_payload("sbx", "running", region="region-c"))
+    get_route = respx.get(f"{base_url}/sandboxes/batch-wait").mock(
+        return_value=httpx.Response(
+            200, json={"sandboxes": [_sandbox_detail_payload("sbx", "running", region="region-c")]}
+        )
     )
     client = AsyncDaytona(_config_at(base_url, api_key="key"))
 
@@ -2044,7 +2046,7 @@ async def test_a_fork_keeps_forked_from_across_reads_that_omit_it():
         ("GET", "/sandboxes/sbx"),
         ("POST", "/sandboxes/sbx/fork"),
         ("GET", "/sandboxes/f"),
-        ("GET", "/sandboxes/f"),
+        ("GET", "/sandboxes/batch-wait"),
     ]
     await fork.refresh_data()
     assert fork.forked_from == "sbx"
@@ -6567,7 +6569,7 @@ async def test_daytona_create_list_fork_and_delete_are_offline_transport_calls()
     assert [spec.path for spec in api.specs[3:8]] == [
         "/sandboxes/sbx/fork",
         "/sandboxes/sbx",
-        "/sandboxes/sbx",
+        "/sandboxes/batch-wait",
         "/sandboxes/sbx/snapshots",
         "/snapshots/snap",
     ]
@@ -6635,12 +6637,12 @@ async def test_daytona_create_wait_remainder_long_polls_and_returns_a_queued_san
     assert sandbox.state == "queued"
     assert [(spec.method, spec.path) for spec in api.specs] == [
         ("POST", "/sandboxes"),
-        ("GET", "/sandboxes/sbx"),
-        ("GET", "/sandboxes/sbx"),
+        ("GET", "/sandboxes/batch-wait"),
+        ("GET", "/sandboxes/batch-wait"),
     ]
     assert api.specs[0].json_body == {"image": "python:3.12", "wait_seconds": 60}
-    assert api.specs[1].params == {"wait": "running", "timeout_ms": 30000}
-    assert api.specs[2].params == {"wait": "running", "timeout_ms": 27000}
+    assert api.specs[1].params == {"ids": "sbx", "wait": "running", "timeout_ms": 30000}
+    assert api.specs[2].params == {"ids": "sbx", "wait": "running", "timeout_ms": 27000}
     assert api.specs[1].timeout == pytest.approx(30 + WAIT_READ_SLACK_SECONDS)
 
 
@@ -8028,9 +8030,9 @@ async def test_sandbox_wait_for_state_reaches_target_via_api_long_poll_slices():
     await sandbox._wait_for_state(["started"], timeout=60)
 
     assert api.specs[0].timeout == 35
-    assert api.specs[0].params == {"wait": "running", "timeout_ms": 30000}
+    assert api.specs[0].params == {"ids": "sbx", "wait": "running", "timeout_ms": 30000}
     assert api.specs[1].timeout == 35
-    assert api.specs[1].params == {"wait": "running", "timeout_ms": 30000}
+    assert api.specs[1].params == {"ids": "sbx", "wait": "running", "timeout_ms": 30000}
 
 
 @pytest.mark.anyio
@@ -8038,7 +8040,8 @@ async def test_sandbox_wait_reads_after_a_socket_decided_outcome_only_when_asked
     # A socket frame carries the state and the error message, and nothing else
     # the handle exposes changes on a transition: no GET follows it. A macOS
     # start or resume asks for one (`read_after_target`), within the wait's
-    # budget. A poll-decided wait already did its GET.
+    # budget. A batched read already brought every field; a terminal report
+    # was confirmed by the hub's snapshot, so no read follows either.
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     sandbox = lazy_sandbox(client, "abc-region-a")
     refreshes = 0
@@ -8052,15 +8055,14 @@ async def test_sandbox_wait_reads_after_a_socket_decided_outcome_only_when_asked
     sandbox._refresh_data_within = counting_refresh  # type: ignore[method-assign]
 
     class ScriptedHub:
-        enabled = True
+        _closed = False
         mode = "socket"
 
         async def wait(self, sandbox_id: str, predicate: object, **kwargs: object) -> WaitOutcome:
-            if self.mode == "poll":
-                poll = kwargs["sandbox_poll_fn"]
-                assert callable(poll)
-                await poll()
-                return WaitOutcome("started", "running")
+            if self.mode == "read":
+                return WaitOutcome(
+                    "started", "running", detail=_sandbox_detail_payload(sandbox_id, "running")
+                )
             if self.mode == "terminal":
                 raise SandboxTerminalStateError(sandbox_id, "error", raw_state="failed")
             if self.mode == "destroyed":
@@ -8083,58 +8085,16 @@ async def test_sandbox_wait_reads_after_a_socket_decided_outcome_only_when_asked
     await sandbox._wait_for_state(["destroyed"], timeout=60, read_after_target=lambda: True)
     assert refreshes == 0, "a destroyed sandbox has nothing to fill in (the GET would 404)"
 
-    hub.mode = "poll"
+    hub.mode = "read"
     refreshes = 0
-    await sandbox._wait_for_state(["started"], timeout=60)
-    assert refreshes == 1, "the poll's own GET is enough"
+    await sandbox._wait_for_state(["started"], timeout=60, read_after_target=lambda: True)
+    assert refreshes == 0, "the batched read brought every field"
 
     hub.mode = "terminal"
     refreshes = 0
     with pytest.raises(SandboxTerminalStateError):
         await sandbox._wait_for_state(["started"], timeout=60)
-    assert refreshes == 1, "a terminal outcome fills in the error reason too"
-
-
-@pytest.mark.anyio
-async def test_sandbox_wait_bounds_the_terminal_refresh_and_skips_it_for_destroyed() -> None:
-    client = AsyncDaytona(DaytonaConfig(api_key="key"))
-    sandbox = lazy_sandbox(client, "abc-region-a")
-    calls = 0
-
-    async def hanging_refresh(**kwargs: object) -> None:
-        # Hangs unless it carries a timeout, like a stalled API.
-        nonlocal calls
-        calls += 1
-        timeout = kwargs.get("timeout")
-        if not isinstance(timeout, float):
-            await asyncio.sleep(3600)
-            return
-        await asyncio.sleep(timeout)
-        raise create_error("timed out", 408, "REQUEST_TIMEOUT", "SDK")
-
-    sandbox._refresh_data_within = hanging_refresh  # type: ignore[method-assign]
-
-    class TerminalHub:
-        enabled = True
-        state: str = "error"
-
-        async def wait(self, sandbox_id: str, predicate: object, **kwargs: object) -> WaitOutcome:
-            raise SandboxTerminalStateError(sandbox_id, self.state)  # type: ignore[arg-type]
-
-    hub = TerminalHub()
-    sandbox._hub = hub  # type: ignore[assignment]
-
-    started = time.monotonic()
-    with pytest.raises(SandboxTerminalStateError):
-        await asyncio.wait_for(sandbox._wait_for_state(["started"], timeout=0.2), timeout=5)
-    assert time.monotonic() - started < 2
-    assert calls == 1
-
-    hub.state = "destroyed"
-    calls = 0
-    with pytest.raises(SandboxTerminalStateError):
-        await sandbox._wait_for_state(["started"], timeout=0.2)
-    assert calls == 0, "a destroyed sandbox has nothing to fill in (the GET would 404)"
+    assert refreshes == 0, "the hub confirmed the terminal state with a snapshot"
 
 
 @pytest.mark.anyio
@@ -8156,19 +8116,12 @@ async def test_sandbox_wait_for_state_normalizes_local_target_to_no_region_hint(
             *,
             timeout: float | None = None,
             region_hint: str | None = None,
-            sandbox_poll_fn: object = None,
-            on_observed: object = None,
-            read_retry: object = None,
+            **_: object,
         ):
             assert sandbox_id == "550e8400-e29b-41d4-a716-446655440000"
             self.region_hint = region_hint
 
-            class Outcome:
-                state = "started"
-                raw_state = "running"
-                reason = None
-
-            return Outcome()
+            return WaitOutcome("started", "running")
 
     hub = RecordingHub()
     sandbox._hub = hub  # type: ignore[assignment]
@@ -8239,7 +8192,7 @@ async def test_sandbox_wait_for_state_polls_plainly_when_several_targets_are_giv
     sandbox = lazy_sandbox(client, "sbx")
     await sandbox._wait_for_state(["started", "stopped"], timeout=10)
     assert sandbox.state == "stopped"
-    assert [spec.params for spec in api.specs] == [{}, {}]
+    assert [spec.params for spec in api.specs] == [{"ids": "sbx"}, {"ids": "sbx"}]
 
 
 @pytest.mark.anyio
@@ -8340,46 +8293,57 @@ async def test_sandbox_wait_keeps_other_targets_on_the_loose_long_poll() -> None
     assert "wait_exact" not in api.specs[0].params
 
 
+class _ReadThenRejectingHub:
+    """Delivers a batched read of ``read`` (if any), then rejects with
+    ``reported`` and no reason, as a socket frame without one does."""
+
+    _closed = False
+
+    def __init__(self, read: Optional[dict[str, object]], reported: str) -> None:
+        self.read = read
+        self.reported = reported
+
+    async def wait(self, sandbox_id: str, *args: object, **kwargs: object) -> object:
+        observe = kwargs["on_observed"]
+        assert callable(observe)
+        if self.read is not None:
+            raw = str(self.read["status"])
+            observe(WaitOutcome(sandbox_state(raw), raw, None, detail=self.read))
+        raise SandboxTerminalStateError(sandbox_id, sandbox_state(self.reported), raw_state=self.reported)
+
+
 @pytest.mark.anyio
-async def test_sandbox_wait_names_the_server_reason_after_a_hub_rejection() -> None:
+@pytest.mark.parametrize(
+    ("read_status", "read_reason", "reported", "expected_reason"),
+    [
+        # A full read of the same state names the server's explanation.
+        ("failed", "sandbox deletion did not finish", "failed", "sandbox deletion did not finish"),
+        # `failed` and `lost` both read as public `error`: one's explanation
+        # never labels the other.
+        ("lost", "the host stopped responding", "failed", None),
+        # No read: no reason the wait did not just learn.
+        (None, None, "failed", None),
+    ],
+)
+async def test_sandbox_wait_names_a_reason_only_from_a_read_of_the_reported_state(
+    read_status: Optional[str], read_reason: Optional[str], reported: str, expected_reason: Optional[str]
+) -> None:
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
-    failed = _sandbox_detail_payload("sbx", "failed")
-    failed["error"] = "sandbox deletion did not finish"
-    api = RecordingTransport([failed])
+    api = RecordingTransport([])
     bind_api(client, api)
     sandbox = lazy_sandbox(client, "sbx")
-    sandbox._hub = _RejectingHub()  # type: ignore[assignment]
+    read: Optional[dict[str, object]] = None
+    if read_status is not None:
+        read = _sandbox_detail_payload("sbx", read_status)
+        read["error"] = read_reason
+    sandbox._hub = _ReadThenRejectingHub(read, reported)  # type: ignore[assignment]
 
     with pytest.raises(SandboxTerminalStateError) as exc_info:
         await sandbox.wait(until="destroyed", timeout=10)
 
-    assert exc_info.value.state == "error"
-    assert exc_info.value.raw_state == "failed"
-    assert exc_info.value.reason == "sandbox deletion did not finish"
-    assert str(exc_info.value).endswith(": sandbox deletion did not finish")
-
-
-@pytest.mark.anyio
-async def test_sandbox_wait_raises_the_state_the_confirming_read_found_with_its_reason() -> None:
-    client = AsyncDaytona(DaytonaConfig(api_key="key"))
-    # A late finish turned the row deleted between the frame and the read: the
-    # read decides, so the error is the read's state with the read's reason.
-    moved_on = _sandbox_detail_payload("sbx", "deleted")
-    moved_on["error"] = "stale"
-    api = RecordingTransport([moved_on])
-    bind_api(client, api)
-    sandbox = lazy_sandbox(client, "sbx")
-    sandbox._hub = _RejectingHub()  # type: ignore[assignment]
-
-    with pytest.raises(SandboxTerminalStateError) as exc_info:
-        await sandbox.wait(until="started", timeout=10)
-
-    assert (exc_info.value.state, exc_info.value.raw_state, exc_info.value.reason) == (
-        "destroyed",
-        "deleted",
-        "stale",
-    )
-    assert str(exc_info.value) == "sandbox sbx reached terminal state destroyed: stale"
+    assert (exc_info.value.state, exc_info.value.raw_state) == ("error", reported)
+    assert exc_info.value.reason == expected_reason
+    assert api.specs == []
 
 
 @pytest.mark.anyio
@@ -8406,49 +8370,6 @@ async def test_sandbox_read_without_exact_keeps_the_loose_wait() -> None:
     await lazy_sandbox(client, "sbx")._refresh_data_within(wait="destroyed", wait_timeout_ms=1000)
     assert api.specs[0].params.get("wait") == "deleted"
     assert "wait_exact" not in api.specs[0].params
-
-
-@pytest.mark.anyio
-async def test_sandbox_wait_never_labels_a_failed_report_with_a_lost_reason() -> None:
-    client = AsyncDaytona(DaytonaConfig(api_key="key"))
-    # `failed` and `lost` both read as public `error`: the read decides, so the
-    # error is the read's `lost`, with lost's explanation, never `failed` with it.
-    lost = _sandbox_detail_payload("sbx", "lost")
-    lost["error"] = "the host stopped responding"
-    api = RecordingTransport([lost])
-    bind_api(client, api)
-    sandbox = lazy_sandbox(client, "sbx")
-    sandbox._hub = _RejectingHub()  # type: ignore[assignment]
-
-    with pytest.raises(SandboxTerminalStateError) as exc_info:
-        await sandbox.wait(until="destroyed", timeout=10)
-
-    assert (exc_info.value.state, exc_info.value.raw_state) == ("error", "lost")
-    assert exc_info.value.reason == "the host stopped responding"
-
-
-@pytest.mark.anyio
-async def test_sandbox_wait_never_attaches_a_reason_it_did_not_just_read() -> None:
-    client = AsyncDaytona(DaytonaConfig(api_key="key"))
-    # The follow-up read fails; the handle still holds an explanation from an
-    # earlier read, which says nothing about this outcome.
-    earlier = _sandbox_detail_payload("sbx", "failed")
-    earlier["error"] = "an earlier start failure"
-    api = RecordingTransport(
-        [earlier, create_error("unavailable", 503, "SERVICE_UNAVAILABLE", "DAYTONA_API")]
-    )
-    bind_api(client, api)
-    sandbox = lazy_sandbox(client, "sbx")
-    await sandbox.refresh_data()
-    assert sandbox.error == "an earlier start failure"
-    sandbox._hub = _RejectingHub()  # type: ignore[assignment]
-
-    with pytest.raises(SandboxTerminalStateError) as exc_info:
-        await sandbox.wait(until="destroyed", timeout=10)
-
-    assert len(api.specs) == 2
-    assert exc_info.value.reason is None
-    assert str(exc_info.value) == "sandbox sbx reached terminal state error"
 
 
 def test_sandbox_terminal_state_error_without_a_reason_keeps_its_message() -> None:
@@ -8529,7 +8450,7 @@ async def test_computer_use_drag_button_is_optional_and_omitted_when_unset() -> 
 
 @pytest.mark.anyio
 async def test_sandbox_wait_for_state_backs_off_when_the_server_answers_early(monkeypatch) -> None:
-    from daytona.v2 import sandbox as sandbox_module
+    import daytona.v2._events as events_module
 
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     api = RecordingTransport(
@@ -8542,21 +8463,30 @@ async def test_sandbox_wait_for_state_backs_off_when_the_server_answers_early(mo
     bind_api(client, api)
     sandbox = lazy_sandbox(client, "sbx")
     sandbox._update(state="starting")
+    now = [1000.0]
     pauses: list[float] = []
-    monkeypatch.setattr("daytona.v2.sandbox.asyncio.sleep", _record_sleep(pauses))
-    # A frozen SDK clock makes each instant answer take zero time, so the pause is
-    # exactly the floor; a wall clock let a slow CI machine shrink it past the tolerance.
-    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: 1000.0)
+
+    async def advancing_sleep(delay: float) -> None:
+        pauses.append(delay)
+        now[0] += delay
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(events_module, "_sleep", advancing_sleep)
+    # Each instant answer takes no time on the SDK clock, so each pause is the
+    # whole interval.
+    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: now[0])
 
     await sandbox._wait_for_state(["started"], timeout=10)
 
-    # Every refresh still asks the API to long-poll for the target...
+    # Every read still asks the API to hold for the target...
     assert all(spec.params.get("wait") == "running" for spec in api.specs)
-    # ...but instant answers are spaced rather than issued back-to-back: the
-    # floor after the first, doubled after a second one with the same state.
+    # ...but instant answers are spaced: the batch interval after the first,
+    # doubled after a second one with the same state, each with up to 10 %
+    # jitter on top.
     assert len(api.specs) == 3
-    floor = sandbox_module.WAIT_FOR_STATE_MIN_INTERVAL_S
-    assert pauses == pytest.approx([floor, 2 * floor], abs=0.05)
+    assert len(pauses) == 2
+    assert 1.0 <= pauses[0] <= 1.1
+    assert 2.0 <= pauses[1] <= 2.2
 
 
 @pytest.mark.anyio
@@ -8577,23 +8507,24 @@ async def test_sandbox_wait_for_state_times_out_with_sdk_origin() -> None:
 
 @pytest.mark.anyio
 async def test_sandbox_wait_for_state_updates_the_cached_state_before_rethrowing_timeout() -> None:
+    cause = create_error("unavailable", 503, "SERVICE_UNAVAILABLE", "DAYTONA_API")
+
     class _TimingOutHub:
-        enabled = True
+        _closed = False
 
         async def wait(self, *args: object, **kwargs: object) -> object:
             observe = kwargs.get("on_observed")
             assert callable(observe)
             observe(WaitOutcome("stopped", "stopped"))
             raise RequestTimeoutError(
-                "sandbox failed to reach the requested state before timeout",
+                "sandbox sbx did not reach the requested state before timeout",
                 status_code=408,
                 code="REQUEST_TIMEOUT",
                 source="SDK",
-            )
+            ) from cause
 
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
-    # The final read in the wait's reserve fails for good: the wait's own timeout stands.
-    api = RecordingTransport([create_error("refused", 400, "BAD_REQUEST", "DAYTONA_API")])
+    api = RecordingTransport([])
     bind_api(client, api)
     sandbox = lazy_sandbox(client, "sbx")
     sandbox._update(state="started")
@@ -8604,8 +8535,9 @@ async def test_sandbox_wait_for_state_updates_the_cached_state_before_rethrowing
         await sandbox._wait_for_state(["paused"], timeout=10)
 
     assert raised.value.source == "SDK"
-    assert isinstance(raised.value.__cause__, BadRequestError)
-    assert [spec.method for spec in api.specs] == ["GET"]
+    # The last failed read stays the cause; no read follows the hub's timeout.
+    assert raised.value.__cause__ is cause
+    assert api.specs == []
     assert sandbox.state == "stopped"
     assert sandbox.raw_state == "stopped"
 
@@ -8645,7 +8577,7 @@ async def test_sandbox_delete_sets_destroyed_only_after_follow_up_404():
     await sandbox.delete()
 
     assert sandbox.state == "destroyed"
-    assert [spec.path for spec in api.specs] == ["/sandboxes/sbx", "/sandboxes/sbx"]
+    assert [spec.path for spec in api.specs] == ["/sandboxes/sbx", "/sandboxes/batch-wait"]
 
 
 @pytest.mark.anyio
@@ -9625,9 +9557,13 @@ async def test_delete_by_id_waits_until_destroyed_and_counts_a_404_as_done():
     )
     bind_api(client, api)
     await client.delete("sb-123", timeout=10)
-    assert [spec.method for spec in api.specs] == ["DELETE", "GET", "GET"]
-    assert all(spec.path == "/sandboxes/sb-123" for spec in api.specs)
-    # The wait holds its long poll for the destroyed state exactly.
+    assert [(spec.method, spec.path) for spec in api.specs] == [
+        ("DELETE", "/sandboxes/sb-123"),
+        ("GET", "/sandboxes/batch-wait"),
+        ("GET", "/sandboxes/batch-wait"),
+    ]
+    # The wait holds its long poll for the destroyed state exactly; the
+    # sandbox the batch no longer finds is destroyed.
     assert api.specs[1].params["wait_exact"] == "deleted"
     assert "wait" not in api.specs[1].params
 
@@ -9677,10 +9613,12 @@ async def test_stop_by_id_posts_then_waits_until_stopped():
 
     assert [(spec.method, spec.path) for spec in api.specs] == [
         ("POST", "/sandboxes/sb-123/stop"),
-        ("GET", "/sandboxes/sb-123"),
-        ("GET", "/sandboxes/sb-123"),
+        ("GET", "/sandboxes/batch-wait"),
+        ("GET", "/sandboxes/batch-wait"),
     ]
     assert api.specs[1].params["wait"] == "stopped"
+    # Once it was seen stopping, the next read holds for stopped exactly.
+    assert api.specs[2].params["wait_exact"] == "stopped"
 
 
 @pytest.mark.anyio
@@ -9950,6 +9888,23 @@ def test_request_model_round_trip_keeps_absent_nested_and_container_fields_absen
         assert field not in image.model_fields_set
 
 
+def _is_single_read(path: str) -> bool:
+    return re.fullmatch(r"/sandboxes/[^/]+", path) is not None and path != "/sandboxes/batch-wait"
+
+
+def batch_answer(response: object) -> object:
+    """A scripted answer to a sandbox read, as ``GET /sandboxes/batch-wait``
+    answers it: the sandbox in ``sandboxes``, none for a 404 (the batch omits
+    an id it cannot find), any other error raised as is."""
+    if isinstance(response, NotFoundError):
+        return {"sandboxes": []}
+    if isinstance(response, Exception):
+        raise response
+    if isinstance(response, dict) and "sandboxes" not in response:
+        return {"sandboxes": [response]}
+    return response
+
+
 class RecordingTransport:
     request_timeout_seconds = 30.0
 
@@ -9960,9 +9915,19 @@ class RecordingTransport:
     async def send(self, spec: RequestSpec):
         self.specs.append(spec)
         response = self.responses.pop(0)
+        if spec.path == "/sandboxes/batch-wait":
+            return batch_answer(response)
         if isinstance(response, Exception):
             raise response
         return response
+
+    def sandbox_reads(self) -> list[RequestSpec]:
+        """The reads of a sandbox's state: single reads and batched ones."""
+        return [
+            spec
+            for spec in self.specs
+            if spec.method == "GET" and (spec.path == "/sandboxes/batch-wait" or _is_single_read(spec.path))
+        ]
 
     async def raw(self, spec: RequestSpec) -> bytes:
         value = await self.send(spec)

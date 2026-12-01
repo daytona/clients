@@ -594,6 +594,19 @@ class _StreamOwners:
         for pause in tuple(self._retry_pauses):
             pause.set()
 
+    async def until_closed(self) -> None:
+        """Wait until the owning client starts closing, then raise
+        :class:`ClientClosedError` (a wait the events hub decides ends there)."""
+        if self._closing:
+            raise ClientClosedError()
+        woken = anyio.Event()
+        self._retry_pauses.add(woken)
+        try:
+            await woken.wait()
+        finally:
+            self._retry_pauses.discard(woken)
+        raise ClientClosedError()
+
     async def retry_sleep(self, seconds: float) -> None:
         """Sleep before a wait retries a failed read; the client closing ends
         it at once with :class:`ClientClosedError`."""
@@ -1051,6 +1064,10 @@ class AsyncTransport:
     async def retry_sleep(self, seconds: float) -> None:
         """A wait's pause before it retries a failed read (:mod:`._read_retry`)."""
         await self._stream_owners.retry_sleep(seconds)
+
+    async def until_closed(self) -> None:
+        """Wait until the client starts closing; then :class:`ClientClosedError`."""
+        await self._stream_owners.until_closed()
 
     async def close(self) -> None:
         try:

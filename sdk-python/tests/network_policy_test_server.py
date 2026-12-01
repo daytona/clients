@@ -72,7 +72,7 @@ class FakeApi:
                     )
                     if not outer._responses:
                         raise AssertionError(f"unexpected request: {self.command} {self.path}")
-                    response = outer._responses.popleft()
+                    response = _as_batch_answer(self.path, outer._responses.popleft())
                 encoded = _encode_response_body(response.body)
                 self.send_response(response.status)
                 for key, value in response.headers.items():
@@ -95,6 +95,20 @@ class FakeApi:
         self._server.shutdown()
         self._thread.join(timeout=5)
         self._server.server_close()
+
+
+def _as_batch_answer(path: str, response: PlannedResponse) -> PlannedResponse:
+    """A planned answer to a sandbox read, as ``GET /sandboxes/batch-wait``
+    gives it: the sandbox in ``sandboxes``, none for a 404 (the batch omits an
+    id it cannot find). Other answers (errors, a planned batch) stay as they are."""
+    if not path.startswith("/sandboxes/batch-wait"):
+        return response
+    if response.status == 404:
+        return PlannedResponse(200, {"sandboxes": []}, response.headers)
+    body = response.body
+    if response.status == 200 and isinstance(body, dict) and "sandboxes" not in body:
+        return PlannedResponse(200, {"sandboxes": [body]}, response.headers)
+    return response
 
 
 def encode_response_body(body: ResponseBody) -> bytes:

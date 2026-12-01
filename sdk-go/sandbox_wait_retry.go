@@ -9,11 +9,11 @@ import (
 	"time"
 )
 
-// waitReadRetry keeps the retry schedule and last read error across the events
-// phase, a lost subscription, and the final reserve. A successful nonterminal
-// read resets the backoff but does not erase the last failure's timeout cause.
+// waitReadRetry keeps the retry schedule and last read error of a wait's reads
+// (batched, or the single reads after a macOS target). A successful
+// nonterminal read resets the backoff but does not erase the last failure's
+// timeout cause.
 type waitReadRetry struct {
-	fallback bool
 	lastErr  error
 	delay    time.Duration
 	nextRead time.Time
@@ -25,9 +25,8 @@ func (r *waitReadRetry) missed(err error) bool {
 	if waitReadDecisive(err) && !errors.Is(err, ErrClientTimeout) {
 		return false
 	}
-	// Polling retries only transient failures (readRetryable). Early probes
-	// keep listening through other failures, including 400 and 408.
-	if r.fallback && !readRetryable(err) {
+	// Only transient failures are retried (readRetryable).
+	if !readRetryable(err) {
 		return false
 	}
 	r.lastErr = err

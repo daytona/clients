@@ -180,15 +180,16 @@ func TestWaitForSeveralStatesSpacesOutReadsOfAnUnchangedState(t *testing.T) {
 		})
 		// When it waits for either of two states (plain reads, no long poll).
 		require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{SandboxStateStopped, SandboxStatePaused}}))
-		// Then the reads are 200 ms apart after the first, doubling each time.
-		require.Equal(t, []time.Duration{0, 200 * time.Millisecond, 600 * time.Millisecond, 1400 * time.Millisecond}, reads)
+		// Then the batched reads are a second apart after the first, growing
+		// to two seconds while the state stays.
+		require.Equal(t, []time.Duration{0, time.Second, 3 * time.Second, 5 * time.Second}, reads)
 		require.Equal(t, []string{"", "", "", ""}, queries)
 	})
 }
 
 func TestWaitRetriesAFailedReadNoSoonerThanItsSpacing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given two unchanged answers (spacing 400 ms), a transient failure, then the target.
+		// Given two unchanged answers (spacing 2 s), a transient failure, then the target.
 		pending, stopped := sandboxFixture("sbx"), sandboxFixture("sbx")
 		pending["status"], stopped["status"] = "pending", "stopped"
 		began := time.Now()
@@ -206,9 +207,9 @@ func TestWaitRetriesAFailedReadNoSoonerThanItsSpacing(t *testing.T) {
 		})
 		// When it waits for either of two states.
 		require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{SandboxStateStopped, SandboxStatePaused}}))
-		// Then the failed read is retried after the grown spacing (400 ms), not
+		// Then the failed read is retried after the grown spacing (2 s), not
 		// the 200 ms backoff.
-		require.Equal(t, []time.Duration{0, 200 * time.Millisecond, 600 * time.Millisecond, 1000 * time.Millisecond}, reads)
+		require.Equal(t, []time.Duration{0, time.Second, 3 * time.Second, 5 * time.Second}, reads)
 	})
 }
 

@@ -223,21 +223,32 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   Liveness includes registration time and a lock-protected snapshot of the
   current socket's last incoming frame, following routing changes. Ping/pong,
   errors and frames for other IDs count even without a state transition.
-  Early probes follow `client_rules.early_probe` in the events contract:
-  first at `jittered(min(10s, hub budget / 2))`, then only after 10s of silence
-  measured from the later of registration and the last frame. The first probe
-  for a short budget instead requires no frame since registration. Jitter is
-  +/-10%, using the hub's injectable random source. A frame or socket change
-  during a successful GET discards that result, whatever state it shows,
-  without adopting its metadata: a live socket decides, because its frames are
-  versioned and a read can lag. This follows the TypeScript and Python hubs;
-  the contract's rule text is being reworded to match (it still lets a
-  resolving read settle). Otherwise a target or terminal read settles
-  directly. A nonterminal read rearms for the remaining quiet
-  time (at least the wait's poll spacing: 200ms, doubling up to 2s while the
-  state stays the same), a failed probe for a fresh jittered 10s. Reads that
-  fail with 401/403/404 stop the wait. The final reserve and events-disabled
-  polling do not depend on liveness.
+  `WatchLiveness` also carries `Resubscribe` (subscribe the id again, batched
+  into the next subscribe frame) and `Reading` (whether the watch's session
+  can decide, with a channel closed when that flips). The wait engine
+  (`sandbox_wait_events.go`, `waitObserver`) follows the events contract's
+  `client_rules`: while the socket decides, nothing reads the sandbox; a
+  terminal report or a held state that needs confirming re-subscribes, and
+  only a snapshot whose `Update.Answered` (the send time of the subscribe it
+  answers, `entry.sentAt` in the hub) is no earlier than the confirmation
+  decides. The final check re-subscribes at min(15s, budget / 4) left and joins
+  one batched read only if no frame arrives within min(the 10s pong
+  deadline, half the budget left) (`finalCheckSchedule`).
+  While a session reads (three failed connects, a refused mint, events off or
+  a permanently unavailable endpoint, where `watch` returns a nil channel),
+  the wait joins the client's batched reads (`batch_reads.go`,
+  `batchReader`): `GET /sandboxes/batch-wait`, at most 200 ids and 11,000
+  encoded id bytes per request, one batch family per (socket endpoint,
+  `wait` / `wait_exact`, status) query (`batchQuery`; the endpoint is the
+  learned `X-Daytona-Cell` value, else the region tag), an id omitted under
+  `X-Daytona-Cells-Failed` read again next round, a failed request never a
+  not-found (`batchFailureDecisive`), rounds at least 1s apart growing to 2s while nothing
+  changed (+0-10% jitter), a shared pause on a 429/503 retry hint, and the
+  read back-off on transient failures. A batch on the wire is never joined; a
+  new batch waits up to 50ms for waits registering together (`newTestClient`
+  turns that off so virtual clocks advance). Test fakes written for single
+  reads keep working: `helpers_test.go` `singleReads` answers a batch from
+  the fake's `GET /sandboxes/{id}` handlers.
 - Tests share `newFakeServer`, `writeJSON`, `jsonHandler`, `sandboxFixture` and
   `newTestClient`; see the usage comment at the top of `helpers_test.go`.
   The client helper uses `t.Setenv`, so its tests must not call `t.Parallel`.

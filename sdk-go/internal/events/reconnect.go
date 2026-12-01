@@ -14,7 +14,7 @@ func (s *session[T]) run() {
 	h := s.hub
 	for {
 		h.mu.Lock()
-		if h.ctx.Err() != nil || s.permanent || s.retired || !s.active() {
+		if h.ctx.Err() != nil || s.retired || !s.active() {
 			s.releaseAll()
 			clear(s.entries)
 			s.running = false
@@ -65,7 +65,7 @@ func (s *session[T]) connect() (Connection, error) {
 func (s *session[T]) failed(connection Connection, err error) {
 	h := s.hub
 	for id, e := range s.entries {
-		e.sent, e.cached, e.fresh = false, nil, true
+		e.sent, e.cached, e.fresh, e.sentAt = false, nil, true, nil
 		if len(e.listeners) == 0 {
 			delete(s.entries, id)
 		}
@@ -74,12 +74,22 @@ func (s *session[T]) failed(connection Connection, err error) {
 		return
 	}
 	if connection.Permanent {
+		// No socket for this endpoint: its watches close, and their owners
+		// read in batches.
 		s.permanent = true
 		s.releaseAll()
 		return
 	}
 	if err == nil || !s.active() {
 		s.attempt, s.refusals = 0, 0
+		return
+	}
+	if connection.MintRefused {
+		// Not a failed connect: mint again no sooner than the hint, with
+		// full jitter on top; the watches are read in batches meanwhile.
+		s.setReading(true)
+		s.retryAt = h.clock.Now().Add(connection.RetryAfter + h.backoff(s.mints))
+		s.mints++
 		return
 	}
 	if websocket.CloseStatus(err) == 4401 {
@@ -94,12 +104,14 @@ func (s *session[T]) failed(connection Connection, err error) {
 		s.refusals = 0
 		s.failures++
 	}
-	delay := max(h.backoff(s.attempt), connection.RetryAfter)
+	delay := max(h.backoff(s.attempt), min(connection.RetryAfter, backoffCap))
 	s.attempt++
-	if s.failures >= 3 {
-		delay = max(delay, fallbackDelay)
+	if s.failures >= failedConnects {
+		// The watches are read in batches until a socket opens again, tried
+		// after the fallback window (jittered, never sooner).
+		delay = max(delay, fallbackDelay+time.Duration(float64(fallbackDelay)*0.1*h.random()))
 		s.failures = 0
-		s.releaseAll()
+		s.setReading(true)
 	}
 	s.retryAt = h.clock.Now().Add(delay)
 }

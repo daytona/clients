@@ -17,6 +17,7 @@ func (h *Hub[T]) session(key endpointKey, region string) *session[T] {
 		s = &session[T]{
 			hub: h, region: region, wake: make(chan struct{}, 1),
 			entries: make(map[string]*entry[T]), dialCancel: func() {},
+			changes: make(chan struct{}), tokens: subscribeBurst, tokensAt: h.clock.Now(),
 		}
 		h.regions[key] = s
 	}
@@ -28,6 +29,13 @@ func (s *session[T]) start() {
 		s.running = true
 		s.hub.workers.Go(s.run)
 	}
+}
+
+// Destination is the endpoint learned for region, or "" when none is.
+func (h *Hub[T]) Destination(region string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.destinations[region]
 }
 
 // Learn remembers an opaque destination from a successful sandbox mutation.
@@ -90,7 +98,7 @@ func (s *session[T]) move(id string, target *session[T]) {
 		}
 		held.fresh, held.cached = true, nil
 	} else {
-		e.sent, e.fresh, e.cached, e.refusedAt = false, true, nil, time.Time{}
+		e.sent, e.fresh, e.cached, e.refusedAt, e.sentAt = false, true, nil, time.Time{}, nil
 		target.entries[id] = e
 		for w := range e.listeners {
 			w.session = target

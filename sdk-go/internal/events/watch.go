@@ -22,10 +22,17 @@ type FrameStamp struct {
 // applies the hub's +/-10% scheduling jitter. Both functions are non-nil for
 // an available watch; a watch without an observation channel has zero liveness.
 // Timestamps use the hub clock, which is the wall clock in production.
+// Resubscribe asks the server for a fresh snapshot of the watched id, batched
+// into the session's next subscribe frame; the snapshot that answers carries
+// Update.Answered. Reading reports whether the watch's session reads its
+// sandboxes in batches (no socket can decide them) and a channel closed when
+// that changes.
 type WatchLiveness struct {
 	RegisteredAt time.Time
 	Frame        func() FrameStamp
 	Jitter       func(time.Duration) time.Duration
+	Resubscribe  func()
+	Reading      func() (bool, <-chan struct{})
 }
 
 // Watch subscribes until ctx ends or release is called. Release is idempotent.

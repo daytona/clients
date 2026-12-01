@@ -64,8 +64,12 @@ func (s *session[T]) pending(now time.Time) []batch {
 		return nil
 	}
 	s.flushAt = time.Time{}
+	// The server's subscribe budget: ids beyond it wait for the next flush.
+	s.tokens = min(subscribeBurst, s.tokens+now.Sub(s.tokensAt).Seconds()*subscribeRate)
+	s.tokensAt = now
 	subscribe := batch{kind: "subscribe"}
 	unsubscribe := batch{kind: "unsubscribe"}
+	deferred := false
 	for id, e := range s.entries {
 		if len(e.listeners) == 0 {
 			if e.sent {
@@ -75,10 +79,19 @@ func (s *session[T]) pending(now time.Time) []batch {
 			continue
 		}
 		if e.fresh && e.refusedAt.IsZero() {
+			if s.tokens < 1 {
+				deferred = true
+				continue
+			}
+			s.tokens--
 			_, known := s.hub.known[id]
 			subscribe.ids = append(subscribe.ids, subscription{ID: id, Known: known})
 			e.pending, e.sent, e.fresh, e.heardAt = true, true, false, now
+			e.sentAt = append(e.sentAt, now)
 		}
+	}
+	if deferred {
+		s.flushAt = now.Add(time.Duration(float64(time.Second) / subscribeRate * (1 - s.tokens)))
 	}
 	// Free capacity before accepting fresh subscriptions.
 	return []batch{unsubscribe, subscribe}

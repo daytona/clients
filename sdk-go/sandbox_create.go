@@ -34,11 +34,10 @@ import (
 // sandbox. A create returns with no wait and no read when the response already
 // reports the sandbox started, with NoWait, or when the server's hold
 // (wait_cap_seconds) used up a finite wait. Otherwise its wait reads as every
-// wait does: a wait decided by a target event from the sandbox events stream
-// makes no further request; a terminal event (error, destroying) gets one
-// confirming read, except after a destroyed report or once the budget is
-// spent, and when that read is skipped or fails the handle carries the reported
-// state; a wait the stream leaves undecided reads the sandbox while it polls.
+// wait does (see Sandbox.Wait): while the sandbox events stream works it reads
+// nothing; a terminal event (error, destroying) is confirmed by a fresh
+// snapshot from the stream; without a stream the client's waits are read
+// together in batches.
 // Call Refresh before reading Info().Resources, Info().Labels or other detail
 // fields. Inside the sandbox, nproc reports the CPU limit
 // (Resources.CPUMax * 2 vCPUs), while memory can start near

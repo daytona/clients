@@ -47,7 +47,8 @@ func TestWaitRetry_whenReadFailsOnce_reachesTarget(t *testing.T) {
 		}},
 	}
 	for _, operation := range operations {
-		for _, mode := range []string{"live", "closed", "unavailable"} {
+		// A live socket decides with no read; these modes read in batches.
+		for _, mode := range []string{"closed", "unavailable"} {
 			for _, status := range []int{502, 503, 504, 0, 429} {
 				t.Run(operation.name+"/"+mode+"/"+strconv.Itoa(status), func(t *testing.T) {
 					synctest.Test(t, func(t *testing.T) {
@@ -94,7 +95,7 @@ func TestWaitRetry_whenReadFailsOnce_reachesTarget(t *testing.T) {
 						require.NoError(t, err)
 						require.Equal(t, sandboxState(operation.status), result.State())
 						require.Len(t, reads, 2)
-						require.GreaterOrEqual(t, reads[1].Sub(reads[0]), waitMinInterval)
+						require.GreaterOrEqual(t, reads[1].Sub(reads[0]), batchMinInterval)
 						require.EqualValues(t, 1, source.released.Load())
 					})
 				})
@@ -135,7 +136,7 @@ func TestWaitRetry_whenEventsDisabled_retriesTransientReadError(t *testing.T) {
 					require.NoError(t, err)
 					require.Equal(t, SandboxStateStarted, sandbox.State())
 					require.Len(t, reads, 2)
-					require.Equal(t, waitMinInterval, reads[1].Sub(reads[0]))
+					require.Equal(t, batchMinInterval, reads[1].Sub(reads[0]))
 				})
 			})
 		}

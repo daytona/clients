@@ -2,12 +2,9 @@
 reports the state a wait is waiting for, `wait()`, `start()`, `stop()`,
 `pause()`, `resume()` and the create and fork waits now return without
 reading the sandbox again, as `delete()` already did (Python, TypeScript and
-Go). A terminal event (`error`, `destroying`) still gets one confirming read
-before the wait raises, except after a `destroyed` report or once the budget
-is spent; when that read is skipped or fails, the handle carries the reported
-state. A wait the stream leaves undecided still reads the sandbox while it
-polls. The handle takes an event's state and error message (an event without
-one clears the handle's), and keeps
+Go). A terminal event (`error`, `destroying`) is confirmed before the wait
+raises (see the socket-only waits entry). The handle takes an event's state
+and error message (an event without one clears the handle's), and keeps
 its other fields, `spot_evicted_at` / `spotEvictedAt` / `SpotEvictedAt`, the
 lifecycle-policy deadlines and the activity clock included, as of the last
 read: call `refresh_data()` / `refreshData()` / `Refresh` to reload them.

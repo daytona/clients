@@ -17,11 +17,12 @@ import math
 import os
 import random
 import re
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import (
     Awaitable,
     Callable,
+    Deque,
     Dict,
     Final,
     FrozenSet,
@@ -36,15 +37,19 @@ from typing import (
     Union,
 )
 from urllib.parse import quote, urlsplit
-from weakref import WeakSet, WeakValueDictionary
+from weakref import WeakValueDictionary
 
 from . import _clock
 from ._auth import ProjectTokenAuth
 from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES
-from ._core import RequestSpec, ambient_text, expect_object, loads_json, sandbox_state
-from ._read_retry import ReadRetry, retry_after_seconds, retryable_read_error
+from ._core import JsonObject, RequestSpec, ambient_text, expect_object, loads_json, sandbox_state
+from ._read_retry import (
+    READ_RETRY_MAX_DELAY_S,
+    READ_RETRY_MIN_DELAY_S,
+    retry_after_seconds,
+    retryable_read_error,
+)
 from ._transport import AsyncTransport, _request_deadline
-from ._wait import WAIT_FOR_STATE_MAX_INTERVAL_S, WAIT_FOR_STATE_MIN_INTERVAL_S, PollSpacing
 from .errors import (
     AuthenticationError,
     ClientClosedError,
@@ -55,7 +60,7 @@ from .errors import (
     SandboxTerminalStateError,
     create_error,
 )
-from .types import SandboxEventsConfig, SandboxState
+from .types import JsonValue, SandboxEventsConfig, SandboxState
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -82,18 +87,47 @@ _MAX_SERVER_FRAME_BYTES: Final = 1 << 20
 #: How long to wait before re-subscribing an id a budget refused.
 _REFUSED_RETRY_S: Final = 2.0
 _RECONCILE_JITTER: Final = 0.10  # ±10 %
-_FALLBACK_SLICE_MS: Final = 30_000
-_FALLBACK_MIN_INTERVAL_S: Final = 0.2
 _KNOWN_IDS_CAP: Final = 10_000
-_EARLY_PROBE_S: Final = 10.0
+#: Liveness (contract ``client_rules.liveness``): while a socket has waiters,
+#: one ping after this much silence (no frame of any kind) ...
 _CLIENT_PING_AFTER_S: Final = 5.0
-_NO_FRAME_TIMEOUT_S: Final = 70.0
+#: ... and no frame within this long of it: the socket is dead, so it is
+#: closed and replaced, its waiters still registered. The final check waits
+#: as long for a frame after its re-subscribe.
+_PONG_DEADLINE_S: Final = 10.0
+#: The final check (``client_rules.final_check``): a bounded wait still pending
+#: with min(this, budget / 4) of its budget left re-subscribes its id, and is
+#: read once if no frame arrives within min(the pong deadline, half the budget
+#: then left).
+_FINAL_CHECK_RESERVE_S: Final = 15.0
+#: Batched reads (``client_rules.fallback``): at most this many ids per
+#: ``GET /sandboxes/batch-wait`` ...
+_BATCH_MAX_IDS: Final = 200
+#: ... held for at most this long when every id waits for one status ...
+_BATCH_HOLD_MS: Final = 30_000
+#: ... re-issued no sooner than this after the previous request of the batch
+#: began, growing to the maximum while none of its sandboxes changed.
+_BATCH_MIN_INTERVAL_S: Final = 1.0
+_BATCH_MAX_INTERVAL_S: Final = 2.0
+#: The API refuses a query string longer than this many bytes ...
+_BATCH_MAX_QUERY_BYTES: Final = 12_288
+#: ... so the ids of one request stay under this many encoded bytes, leaving
+#: room for the other parameters.
+_BATCH_MAX_ID_BYTES: Final = 11_000
+#: A batch-wait response with this header left out the sandboxes of some
+#: endpoints it could not read: an id it omits is unknown, not missing.
+_CELLS_FAILED_HEADER: Final = "x-daytona-cells-failed"
+#: A batched read's own slack past its hold.
+_BATCH_READ_SLACK_S: Final = 5.0
+#: The server's subscribe budget per socket (``limits``): ids per second and
+#: the burst it allows. Subscribe frames wait for it.
+_SUBSCRIBE_IDS_PER_S: Final = 8_000
+_SUBSCRIBE_BURST: Final = 32_000
 _SUBSCRIBE_FLUSH_S: Final = 0.05
 #: An id a waiter holds that has heard no state frame (and sent no subscribe)
 #: for its stale threshold is re-subscribed at the next sweep tick; the server
 #: answers with a fresh snapshot. This bounds the delay a missed event adds to
-#: a wait, which neither the early probe (held off while the socket is live,
-#: keepalives included) nor the reconcile timer does. The threshold is half the
+#: a wait, which the reconcile timer alone does not. The threshold is half the
 #: wait's age, at least ``_STALE_AFTER_MIN_S`` and at most ``_STALE_AFTER_S``:
 #: a young wait (a create just past the server's hold, most of which start
 #: within a few seconds) is re-subscribed about 1, 2, 4 and 8 s in, then every
@@ -106,10 +140,10 @@ _STALE_AFTER_SLOW_S: Final = 15.0
 _STALE_SLOW_AFTER_S: Final = 60.0
 _STALE_SWEEP_TICK_S: Final = 1.0
 #: Ids the sweep re-subscribes per 1 s tick at most, about 1,500 per second per
-#: socket (one client and region): under the server's per-socket subscribe
-#: rate (2,000 ids/s) even with the tick's jitter, leaving room for fresh
-#: subscribes and refused retries. Past it the oldest go first and the rest
-#: wait a tick.
+#: socket (one client and region): well under the server's per-socket
+#: subscribe rate even with the tick's jitter, leaving room for fresh
+#: subscribes, final checks and refused retries. Past it the oldest go first
+#: and the rest wait a tick.
 _STALE_SWEEP_IDS_PER_S: Final = 1_500
 
 # ---------------------------------------------------------------------------
@@ -285,28 +319,69 @@ class WaitOutcome:
     # Resolved from the state the hub already held when the wait registered,
     # not from a frame received since.
     held: bool = False
+    # The sandbox as a batched read returned it (a full read, unlike a frame,
+    # which carries only the state and the error message).
+    detail: Optional[Dict[str, JsonValue]] = None
 
 
-# Terminal errors a wait was rejected with from the state the hub already
-# held when it registered (see `held_rejection`).
-_HELD_REJECTIONS: WeakSet[SandboxTerminalStateError] = WeakSet()
+#: What a wait's batched read holds for: the query key (``wait`` or
+#: ``wait_exact``) and the wire status, or ``None`` for an unheld read.
+ReadQuery = Optional[Tuple[str, str]]
 
 
-def held_rejection(error: SandboxTerminalStateError) -> bool:
-    """Whether the hub rejected a wait with ``error`` from the state it already
-    held when the wait registered, not from a frame received since."""
-    return error in _HELD_REJECTIONS
+class _Reader(Protocol):
+    async def send(self, spec: RequestSpec) -> object: ...
 
 
-@dataclass
+#: Waiters share a batch when they read through one transport, ride one socket
+#: endpoint (the learned ``X-Daytona-Cell`` value, else the region tag) and
+#: hold for one query: a request never holds sandboxes of two endpoints.
+_SlotKey = Tuple[int, str, ReadQuery]
+
+
+@dataclass(eq=False)
 class _Waiter:
     sandbox_id: str
     predicate: _Predicate
     future: asyncio.Future[WaitOutcome]
     observe: Optional[Callable[[WaitOutcome], None]] = None
-    early_probe_task: Optional[asyncio.Task[None]] = None
     deadline_at: Optional[float] = None
     registered_at: float = 0.0
+    read_query: Callable[[], ReadQuery] = lambda: None
+    # The transport the waiter's batched reads go through (its client's).
+    reader: Optional[_Reader] = None
+    # A held target needs confirming too (restart, whose steps end where the
+    # sandbox began).
+    confirm_held: bool = False
+    # Since when the waiter waits for a snapshot to confirm a state.
+    confirm_since: Optional[float] = None
+    final_check_task: Optional[asyncio.Task[None]] = None
+    # The batch the waiter is read in, when it is.
+    read_slot: Optional[_BatchSlot] = None
+    read_once: bool = False
+    # The last failed batched read: the cause of the wait's timeout.
+    last_error: Optional[DaytonaError] = None
+    # When the waiter's latest batched read began.
+    last_read_at: Optional[float] = None
+    last_raw: Optional[str] = None
+    region_hint: Optional[str] = None
+
+
+@dataclass(eq=False)
+class _BatchSlot:
+    """One batch of at most ``_BATCH_MAX_IDS`` waiters read together, held for
+    one status (``query``) or unheld (``None``)."""
+
+    key: _SlotKey
+    reader: _Reader
+    waiters: List[_Waiter] = field(default_factory=list)
+    id_bytes: int = 0
+    task: Optional[asyncio.Task[None]] = None
+    # A read of the batch is on the wire: new waiters go to another batch,
+    # which reads them at once.
+    in_flight: bool = False
+    interval: float = _BATCH_MIN_INTERVAL_S
+    statuses: Dict[str, str] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -331,12 +406,13 @@ class _ReconnectError(Exception):
         self.retry_after = retry_after
 
 
-class _HubFallback(Exception):
-    """Raised from a waiter future when the hub enters fallback mode.
+class _MintRefused(Exception):
+    """The ticket mint answered 429 (its rate or the socket cap): not a failed
+    connect; mint again after ``retry_after``."""
 
-    The catching hub.wait() should delegate to sandbox_poll_fn (if provided)
-    or to _fallback_wait() using the hub's own HTTP client.
-    """
+    def __init__(self, retry_after: float) -> None:
+        super().__init__("ticket mint rate limited")
+        self.retry_after = retry_after
 
 
 class _WsConn(Protocol):
@@ -362,8 +438,12 @@ class _SocketState:
     consecutive_failures: int = 0
     credential_refusals: int = 0
     reconnect_attempt: int = 0
+    mint_refusals: int = 0
     fallback_until: Optional[float] = None
     permanent_fallback: bool = False
+    # The socket's waiters are read with batched reads (fallback, or a mint
+    # refused) until the socket opens.
+    reading: bool = False
     task: Optional[asyncio.Task[None]] = None
     reconcile_task: Optional[asyncio.Task[None]] = None
     stale_task: Optional[asyncio.Task[None]] = None
@@ -400,12 +480,44 @@ class _SocketState:
     flush_send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     subscribe_flush_task: Optional[asyncio.Task[None]] = None
     last_frame_at: float = field(default_factory=_clock.monotonic)
-    client_ping_sent_for_frame_at: Optional[float] = None
+    # When the liveness ping went out, if one is unanswered.
+    ping_sent_at: Optional[float] = None
+    # When each id's unanswered subscribes went out, oldest first: the
+    # server answers each with one snapshot (or error), in order. A snapshot
+    # confirms a state only when it answers a subscribe sent since the wait
+    # registered, or since its confirmation began.
+    sent_at: Dict[str, Deque[float]] = field(default_factory=dict)
+    # The subscribe budget (``_SUBSCRIBE_IDS_PER_S``, ``_SUBSCRIBE_BURST``).
+    subscribe_tokens: float = float(_SUBSCRIBE_BURST)
+    subscribe_tokens_at: float = field(default_factory=_clock.monotonic)
 
 
 # ---------------------------------------------------------------------------
 # Default connector
 # ---------------------------------------------------------------------------
+
+
+def final_check_schedule(budget: float, reserve: float, pong_deadline: float) -> Tuple[float, float]:
+    """When a wait of ``budget`` seconds re-subscribes its id (seconds after
+    it began: when min(``reserve``, budget / 4) is left), and how long the
+    socket may then stay silent before the one read: min(``pong_deadline``,
+    half the budget left), so the read runs inside the budget."""
+    left = min(reserve, budget / 4)
+    return budget - left, min(pong_deadline, left / 2)
+
+
+_BATCH_REQUEST_FAILURE = "_daytona_batch_request_failure"
+
+
+def mark_batch_request_failure(error: BaseException) -> None:
+    """Mark ``error`` as the failure of a batch-wait request: a failed read of
+    every sandbox in the batch, which says nothing about any one of them (a
+    404 there is not a missing sandbox)."""
+    setattr(error, _BATCH_REQUEST_FAILURE, True)
+
+
+def is_batch_request_failure(error: BaseException) -> bool:
+    return getattr(error, _BATCH_REQUEST_FAILURE, False) is True
 
 
 def endpoint_from_headers(headers: Mapping[str, str]) -> Optional[str]:
@@ -475,8 +587,15 @@ class WaitHub:
         self._ref_count: int = 0
         self._closed: bool = False
         self._loop: asyncio.AbstractEventLoop | None = loop
-        self._early_probe_s: float = _EARLY_PROBE_S
         self._client_ping_after_s: float = _CLIENT_PING_AFTER_S
+        self._pong_deadline_s: float = _PONG_DEADLINE_S
+        self._final_check_reserve_s: float = _FINAL_CHECK_RESERVE_S
+        self._batch_min_interval_s: float = _BATCH_MIN_INTERVAL_S
+        self._batch_max_interval_s: float = _BATCH_MAX_INTERVAL_S
+        # The batches of waiters read together, per read query.
+        self._slots: Dict[_SlotKey, List[_BatchSlot]] = {}
+        # A 429 or 503 holds every batch back until then.
+        self._batch_paused_until: float = 0.0
         self._subscribe_flush_s: float = _SUBSCRIBE_FLUSH_S
         self._stale_after_min_s: float = _STALE_AFTER_MIN_S
         self._stale_after_s: float = _STALE_AFTER_S
@@ -539,14 +658,25 @@ class WaitHub:
             sock.pending_unsubscribe_ids.clear()
             sock.unsubscribe_replaced_ids.clear()
             sock.refused_retry_ids.clear()
-        err = create_error("hub closed", 503, "SERVICE_UNAVAILABLE", "SDK")
+        # The hub closes when its last client does.
+        err = ClientClosedError()
         for waiters in self._waiters.values():
             for w in waiters:
-                self._cancel_waiter_probe(w)
+                self._cancel_waiter_timers(w)
                 if not w.future.done():
                     w.future.set_exception(err)
         self._waiters.clear()
+        self._cancel_batches()
         await self._api.close()
+
+    def _cancel_batches(self) -> None:
+        for slots in self._slots.values():
+            for slot in slots:
+                if slot.task is not None and not slot.task.done():
+                    slot.task.cancel()
+                for waiter in slot.waiters:
+                    waiter.read_slot = None
+        self._slots.clear()
 
     def _discard_closed_loop_resources(self) -> None:
         self._closed = True
@@ -577,29 +707,23 @@ class WaitHub:
         self._sockets.clear()
         for waiters in self._waiters.values():
             for waiter in waiters:
-                self._cancel_waiter_probe(waiter)
+                self._cancel_waiter_timers(waiter)
                 if not waiter.future.done():
                     waiter.future.cancel()
         self._waiters.clear()
+        self._cancel_batches()
         self._loop = None
 
-    def _cancel_waiter_probe(self, waiter: _Waiter) -> None:
-        task = waiter.early_probe_task
-        if task is not None and not task.done():
+    def _cancel_waiter_timers(self, waiter: _Waiter) -> None:
+        """Stop the waiter's final check and its batched reads."""
+        task = waiter.final_check_task
+        if task is not None and not task.done() and task is not asyncio.current_task():
             task.cancel()
-        waiter.early_probe_task = None
+        waiter.final_check_task = None
+        self._stop_reading(waiter)
 
     def _waiter_still_pending(self, waiter: _Waiter) -> bool:
         return waiter in self._waiters.get(waiter.sandbox_id, []) and not waiter.future.done()
-
-    def _initial_probe_delay_s(self, waiter: _Waiter) -> float:
-        delay_s = self._early_probe_s
-        if waiter.deadline_at is None:
-            return delay_s
-        remaining_s = waiter.deadline_at - _clock.monotonic()
-        if remaining_s <= 0:
-            return 0.0
-        return min(delay_s, remaining_s / 2)
 
     # ------------------------------------------------------------------
     # Endpoint discovery (called by Sandbox / Daytona on mutation responses)
@@ -694,6 +818,7 @@ class WaitHub:
         source.raw_states.clear()
         source.reasons.clear()
         source.snapshot_pending.clear()
+        source.sent_at.clear()
         self._clear_pending_subscribe_ids(source)
         source.refused_retry_ids.clear()
         if source.refused_retry_task is not None and not source.refused_retry_task.done():
@@ -705,8 +830,16 @@ class WaitHub:
         if source.stale_task is not None and not source.stale_task.done():
             source.stale_task.cancel()
         del self._sockets[source_key]
+        # Batched reads follow the waiters to their new socket's mode.
+        for sandbox_id in moved_ids:
+            for waiter in self._waiters.get(sandbox_id, []):
+                if destination.reading:
+                    self._read_waiter(waiter)
+                elif not waiter.read_once:
+                    self._stop_reading(waiter)
         destination.wake.set()
-        self._ensure_socket_task(destination)
+        if not destination.permanent_fallback:
+            self._ensure_socket_task(destination)
         if destination.ws is not None and moved_ids:
             asyncio.get_running_loop().create_task(self._send_subscribe_ids(destination, moved_ids))
         if destination.ws is not None and self._has_any_waiter_for(destination):
@@ -762,45 +895,38 @@ class WaitHub:
         *,
         timeout: Optional[float] = None,
         region_hint: Optional[str] = None,
-        sandbox_poll_fn: Optional[Callable[[], Awaitable[WaitOutcome]]] = None,
         on_observed: Optional[Callable[[WaitOutcome], None]] = None,
-        read_retry: Optional[ReadRetry] = None,
+        confirm_held: bool = False,
+        read_query: Optional[Callable[[], ReadQuery]] = None,
+        reader: Optional[_Reader] = None,
     ) -> WaitOutcome:
         """Wait for a predicate on sandbox_id.
 
-        Returns the resolving :class:`WaitOutcome` (decoded state + wire status).
-        ``sandbox_poll_fn`` — if provided — is used as the fallback poller
-        instead of the hub's own HTTP client, so callers can supply the
-        sandbox's own transport-aware ``refresh_data`` as the poll source.
-        ``read_retry`` lets the fallback poll loop retry ``sandbox_poll_fn``'s
-        transient failures (:mod:`._read_retry`); the hub's own fallback
-        (without ``sandbox_poll_fn``) does not use it.
+        Returns the resolving :class:`WaitOutcome`. While the waiter's socket
+        is open or reconnecting, only the socket decides: a terminal state it
+        reports (or a state it already held when the wait registered: a
+        terminal one, and with ``confirm_held`` a target too) is confirmed by
+        re-subscribing the id, whose snapshot decides. A bounded wait still
+        pending when min(15 s, budget / 4) is left re-subscribes its id once
+        (the final check), and is read once through the batched reads if its
+        socket then stays silent for min(the pong deadline, half the budget
+        then left). When the socket cannot open
+        (fallback, a refused mint) or events are off, the waiter is read with
+        ``GET /sandboxes/batch-wait`` together with the other waiters, held for
+        ``read_query()``; a read decides like a frame, with no confirmation,
+        and an id the read omits is :class:`NotFoundError`, unless the
+        response says some endpoints could not be read (then it is read again
+        next round). A failed batch request is a failed read of every id in
+        it, never a not-found. The reads go
+        through ``reader``, the waiting client's transport (the hub's own when
+        none is given).
         """
-        deadline = None if (timeout is None or timeout == 0) else _clock.monotonic() + timeout
-
-        def _remaining() -> Optional[float]:
-            return None if deadline is None else deadline - _clock.monotonic()
-
-        async def _use_fallback() -> WaitOutcome:
-            rem = _remaining()
-            if sandbox_poll_fn is not None:
-                return await _run_poll_loop(
-                    sandbox_id, predicate, deadline=deadline, fn=sandbox_poll_fn, retry=read_retry
-                )
-            return await self._fallback_wait(sandbox_id, predicate, timeout=rem)
-
-        # A closed hub runs no socket loop, so a waiter registered on it would
-        # never be decided. A handle made before close() still works: it polls.
-        if not self.enabled or self._closed:
-            return await _use_fallback()
-
-        key, region = self._socket_key_for(sandbox_id, region_hint)
-        sock = self._ensure_socket(key, region)
-
-        if sock.permanent_fallback or (
-            sock.fallback_until is not None and _clock.monotonic() < sock.fallback_until
-        ):
-            return await _use_fallback()
+        if self._closed:
+            raise ClientClosedError()
+        start = _clock.monotonic()
+        deadline = None if (timeout is None or timeout == 0) else start + timeout
+        if deadline is not None and timeout is not None and timeout <= 0:
+            raise _timeout_error(sandbox_id)
 
         loop = asyncio.get_running_loop()
         future: asyncio.Future[WaitOutcome] = loop.create_future()
@@ -810,163 +936,99 @@ class WaitHub:
             future=future,
             observe=on_observed,
             deadline_at=deadline,
+            registered_at=start,
+            reader=reader,
+            confirm_held=confirm_held,
+            region_hint=region_hint,
         )
+        waiter.read_query = read_query if read_query is not None else lambda: _default_read_query(waiter)
+        self._waiters.setdefault(sandbox_id, []).append(waiter)
 
-        if sandbox_id not in self._waiters:
-            self._waiters[sandbox_id] = []
-        self._waiters[sandbox_id].append(waiter)
-        sock.idle_since = None
-
-        held = (
-            sock.states.get(sandbox_id)
-            if sandbox_id in sock.subscriptions and sandbox_id not in sock.snapshot_pending
-            else None
-        )
-        if held is not None:
-            verdict = _evaluate(predicate, held, sandbox_id)
-            if verdict == "resolve":
-                self._cancel_waiter_probe(waiter)
-                _remove_waiter(self._waiters, waiter)
-                return WaitOutcome(
+        if not self.enabled:
+            self._read_waiter(waiter)
+        else:
+            key, region = self._socket_key_for(sandbox_id, region_hint)
+            sock = self._ensure_socket(key, region)
+            sock.idle_since = None
+            held = (
+                sock.states.get(sandbox_id)
+                if sandbox_id in sock.subscriptions and sandbox_id not in sock.snapshot_pending
+                else None
+            )
+            if held is not None:
+                verdict = _evaluate(predicate, held, sandbox_id)
+                outcome = WaitOutcome(
                     held, sock.raw_states.get(sandbox_id, ""), sock.reasons.get(sandbox_id), held=True
                 )
-            if verdict == "reject":
-                self._cancel_waiter_probe(waiter)
-                _remove_waiter(self._waiters, waiter)
-                # The wire status the hub holds with the state, as TypeScript.
-                rejection = SandboxTerminalStateError(
-                    sandbox_id,
-                    held,
-                    raw_state=sock.raw_states.get(sandbox_id) or None,
-                    reason=sock.reasons.get(sandbox_id),
+                if verdict == "resolve" and not confirm_held:
+                    _remove_waiter(self._waiters, waiter)
+                    return outcome
+                if verdict == "reject" and held == "destroyed":
+                    _remove_waiter(self._waiters, waiter)
+                    # Nothing to confirm: a destroyed sandbox does not come back.
+                    raise SandboxTerminalStateError(
+                        sandbox_id, held, raw_state=outcome.raw_state or None, reason=outcome.reason
+                    )
+                if verdict != "keep":
+                    # The held state may be from before the operation: the
+                    # snapshot of a fresh subscribe decides.
+                    waiter.confirm_since = start
+                    self._enqueue_subscribe_ids(sock, [sandbox_id])
+            # The newest waiter's start: a fresh wait (a start() next to an old
+            # background wait, say) gets the young schedule, not the old wait's.
+            sock.waited_since[sandbox_id] = start
+            if sandbox_id not in sock.subscriptions:
+                sock.subscriptions.add(sandbox_id)
+                self._enqueue_subscribe_ids(sock, [sandbox_id])
+            if sock.reading:
+                self._read_waiter(waiter)
+            if not sock.permanent_fallback:
+                self._ensure_socket_task(sock)
+                sock.wake.set()
+                if sock.ws is not None:
+                    self._ensure_stale_sweep(sock)
+            if deadline is not None:
+                resubscribe_after, silence = final_check_schedule(
+                    deadline - start, self._final_check_reserve_s, self._pong_deadline_s
                 )
-                _HELD_REJECTIONS.add(rejection)
-                raise rejection
-        waiter.registered_at = _clock.monotonic()
-        # The newest waiter's start: a fresh wait (a start() next to an old
-        # background wait, say) gets the young schedule, not the old wait's.
-        sock.waited_since[sandbox_id] = waiter.registered_at
-
-        if sandbox_id not in sock.subscriptions:
-            sock.subscriptions.add(sandbox_id)
-            self._enqueue_subscribe_ids(sock, [sandbox_id])
-
-        if sandbox_poll_fn is not None and self._early_probe_s > 0:
-            initial_probe_delay_s = self._initial_probe_delay_s(waiter)
-            self._schedule_early_probe(
-                waiter,
-                sandbox_poll_fn,
-                initial_probe_delay_s,
-                enforce_probe=initial_probe_delay_s < self._early_probe_s,
-            )
-
-        self._ensure_socket_task(sock)
-        sock.wake.set()
-        if sock.ws is not None:
-            self._ensure_stale_sweep(sock)
+                waiter.final_check_task = loop.create_task(
+                    self._final_check(waiter, start + resubscribe_after, silence)
+                )
 
         try:
-            rem = _remaining()
-            if rem is not None:
-                if rem <= 0:
-                    self._cancel_waiter_probe(waiter)
-                    _remove_waiter(self._waiters, waiter)
-                    self._maybe_unsubscribe_for_id(sandbox_id)
-                    raise RequestTimeoutError(
-                        f"sandbox {sandbox_id} did not reach the requested state before timeout",
-                        status_code=408,
-                        code="REQUEST_TIMEOUT",
-                        source="SDK",
-                    )
-                return await asyncio.wait_for(future, timeout=rem)
+            if deadline is not None:
+                return await asyncio.wait_for(future, timeout=max(0.0, deadline - _clock.monotonic()))
             return await future
         except asyncio.TimeoutError:
-            self._cancel_waiter_probe(waiter)
-            _remove_waiter(self._waiters, waiter)
-            # The socket that holds the id now: a learned endpoint may have
-            # moved it since this wait registered.
-            self._maybe_unsubscribe_for_id(sandbox_id)
-            raise RequestTimeoutError(
-                f"sandbox {sandbox_id} did not reach the requested state before timeout",
-                status_code=408,
-                code="REQUEST_TIMEOUT",
-                source="SDK",
-            )
-        except _HubFallback:
-            self._cancel_waiter_probe(waiter)
-            _remove_waiter(self._waiters, waiter)
-            return await _use_fallback()
+            self._finish_waiter(waiter)
+            raise _timeout_error(sandbox_id) from waiter.last_error
         except asyncio.CancelledError:
-            self._cancel_waiter_probe(waiter)
-            _remove_waiter(self._waiters, waiter)
-            self._maybe_unsubscribe_for_id(sandbox_id)
+            self._finish_waiter(waiter)
             raise
 
-    # ------------------------------------------------------------------
-    # Fallback long-poll
-    # ------------------------------------------------------------------
+    def _finish_waiter(self, waiter: _Waiter) -> None:
+        """Take a decided (or abandoned) waiter out of the hub."""
+        self._cancel_waiter_timers(waiter)
+        _remove_waiter(self._waiters, waiter)
+        # The socket that holds the id now: a learned endpoint may have moved
+        # it since this wait registered.
+        self._maybe_unsubscribe_for_id(waiter.sandbox_id)
 
-    async def _fallback_wait(
-        self,
-        sandbox_id: str,
-        predicate: _Predicate,
-        *,
-        timeout: Optional[float],
-    ) -> WaitOutcome:
-        """Long-poll fallback on the hub's own transport: ``GET /sandboxes/{id}``
-        with ``wait=`` when the predicate names one target."""
-        deadline = None if (timeout is None or timeout == 0) else _clock.monotonic() + timeout
-        wait_wire = _predicate_fallback_wait_state(predicate)
-        path = f"/sandboxes/{quote(sandbox_id, safe='')}"
-        spacing = PollSpacing(_FALLBACK_MIN_INTERVAL_S, WAIT_FOR_STATE_MAX_INTERVAL_S)
-        observed: Optional[str] = None
-
-        while True:
-            remaining = None if deadline is None else deadline - _clock.monotonic()
-            if remaining is not None and remaining <= 0:
-                raise RequestTimeoutError(
-                    f"sandbox {sandbox_id} did not reach the requested state before timeout",
-                    status_code=408,
-                    code="REQUEST_TIMEOUT",
-                    source="SDK",
-                )
-            slice_ms = (
-                _FALLBACK_SLICE_MS
-                if remaining is None
-                else min(_FALLBACK_SLICE_MS, max(1, math.ceil(remaining * 1000)))
-            )
-            params: Dict[str, Union[str, int]] = {}
-            if wait_wire is not None:
-                params[wait_query_key(wait_wire, predicate.terminal_states, observed)] = wait_wire
-                params["timeout_ms"] = slice_ms
-            poll_start = _clock.monotonic()
-            data = expect_object(
-                await self._api.send(
-                    RequestSpec(
-                        "GET",
-                        path,
-                        params=dict(params),
-                        timeout=None if remaining is None else slice_ms / 1000 + 5,
-                        unbounded_read=remaining is None,
-                    )
+    def _settle(self, waiter: _Waiter, outcome: WaitOutcome, verdict: _EvalResult) -> None:
+        if verdict == "keep" or waiter.future.done():
+            return
+        self._finish_waiter(waiter)
+        if verdict == "resolve":
+            waiter.future.set_result(outcome)
+        else:
+            waiter.future.set_exception(
+                SandboxTerminalStateError(
+                    waiter.sandbox_id,
+                    outcome.state,
+                    raw_state=outcome.raw_state or None,
+                    reason=outcome.reason,
                 )
             )
-            raw = str(data.get("status") or "")
-            state = sandbox_state(raw)
-            result = _evaluate(predicate, state, sandbox_id)
-            reason = data.get("error")
-            if result == "resolve":
-                return WaitOutcome(state, raw, reason if isinstance(reason, str) and reason else None)
-            if result == "reject":
-                raise SandboxTerminalStateError(
-                    sandbox_id, state, raw_state=raw, reason=reason if isinstance(reason, str) else None
-                )
-            observed = raw
-            pause = spacing.observe(raw, _clock.monotonic() - poll_start)
-            if deadline is not None:
-                pause = min(pause, max(0.0, deadline - _clock.monotonic()))
-            if pause > 0:
-                await _sleep(pause)
 
     def _find_socket_for_sandbox(self, sandbox_id: str) -> Optional[_SocketState]:
         for sock in self._sockets.values():
@@ -974,136 +1036,307 @@ class WaitHub:
                 return sock
         return None
 
-    def _schedule_early_probe(
-        self,
-        waiter: _Waiter,
-        sandbox_poll_fn: Callable[[], Awaitable[WaitOutcome]],
-        delay_s: float,
-        *,
-        enforce_probe: bool = False,
-    ) -> None:
-        waiter.early_probe_task = asyncio.get_running_loop().create_task(
-            self._run_early_probe_after_delay(waiter, sandbox_poll_fn, delay_s, enforce_probe)
-        )
+    # ------------------------------------------------------------------
+    # Final check (client_rules.final_check)
+    # ------------------------------------------------------------------
 
-    def _reschedule_after_not_ready_poll(
-        self,
-        waiter: _Waiter,
-        sandbox_poll_fn: Callable[[], Awaitable[WaitOutcome]],
-    ) -> None:
-        sock = self._find_socket_for_sandbox(waiter.sandbox_id)
-        if sock is None:
-            return
-        silent_s = _clock.monotonic() - max(sock.last_frame_at, waiter.registered_at)
-        self._schedule_early_probe(
-            waiter,
-            sandbox_poll_fn,
-            max(max(0.0, self._early_probe_s - silent_s), WAIT_FOR_STATE_MIN_INTERVAL_S),
-        )
-
-    async def _run_early_probe_after_delay(
-        self,
-        waiter: _Waiter,
-        sandbox_poll_fn: Callable[[], Awaitable[WaitOutcome]],
-        delay_s: float,
-        enforce_probe: bool,
-    ) -> None:
-        current = asyncio.current_task()
-        try:
-            await _sleep(_jittered(max(0.0, delay_s)))
-            if self._waiter_still_pending(waiter):
-                await self._run_early_probe(waiter, sandbox_poll_fn, enforce_probe=enforce_probe)
-        finally:
-            if waiter.early_probe_task is current:
-                waiter.early_probe_task = None
-
-    async def _run_early_probe(
-        self,
-        waiter: _Waiter,
-        sandbox_poll_fn: Callable[[], Awaitable[WaitOutcome]],
-        *,
-        enforce_probe: bool = False,
-    ) -> None:
-        if not self._waiter_still_pending(waiter):
+    async def _final_check(self, waiter: _Waiter, at: float, silence: float) -> None:
+        await _sleep(max(0.0, at - _clock.monotonic()))
+        if not self._waiter_still_pending(waiter) or waiter.read_slot is not None:
             return
         sock = self._find_socket_for_sandbox(waiter.sandbox_id)
-        if sock is None:
-            self._schedule_early_probe(waiter, sandbox_poll_fn, self._early_probe_s)
+        if sock is None or sock.reading:
             return
-        last_relevant_at = max(sock.last_frame_at, waiter.registered_at)
-        silent_s = _clock.monotonic() - last_relevant_at
-        quiet_enough = (
-            sock.last_frame_at <= waiter.registered_at if enforce_probe else silent_s >= self._early_probe_s
-        )
-        if not quiet_enough:
-            self._schedule_early_probe(waiter, sandbox_poll_fn, max(0.0, self._early_probe_s - silent_s))
+        # Batched into the next subscribe frame with every other waiter's.
+        self._enqueue_subscribe_ids(sock, [waiter.sandbox_id])
+        resubscribed_at = _clock.monotonic()
+        await _sleep(silence)
+        if not self._waiter_still_pending(waiter) or waiter.read_slot is not None:
             return
-        before_poll = sock.last_frame_at
-        try:
-            outcome = await sandbox_poll_fn()
-        except Exception as exc:
-            if not self._waiter_still_pending(waiter):
-                return
-            # A closed client ends its waits, as a refused credential does.
-            if isinstance(exc, (NotFoundError, AuthenticationError, ForbiddenError, ClientClosedError)):
-                self._cancel_waiter_probe(waiter)
-                _remove_waiter(self._waiters, waiter)
-                self._maybe_unsubscribe_for_id(waiter.sandbox_id)
-                if not waiter.future.done():
-                    waiter.future.set_exception(exc)
-                return
-            self._schedule_early_probe(waiter, sandbox_poll_fn, self._early_probe_s)
+        if sock.last_frame_at <= resubscribed_at:
+            self._read_waiter(waiter, once=True)
+
+    # ------------------------------------------------------------------
+    # Batched reads (client_rules.fallback)
+    # ------------------------------------------------------------------
+
+    def _read_waiter(self, waiter: _Waiter, *, once: bool = False) -> None:
+        """Read ``waiter`` with the batched reads, until it is decided (or for
+        one read with ``once``). A waiter already read keeps its batch."""
+        if waiter.read_slot is not None or waiter.future.done() or self._closed:
+            if waiter.read_slot is not None and not once:
+                waiter.read_once = False
             return
-        if not self._waiter_still_pending(waiter):
-            return
-        sock = self._find_socket_for_sandbox(waiter.sandbox_id)
-        if sock is None:
-            self._schedule_early_probe(waiter, sandbox_poll_fn, self._early_probe_s)
-            return
-        if sock.last_frame_at != before_poll:
-            silent_s = _clock.monotonic() - max(sock.last_frame_at, waiter.registered_at)
-            self._schedule_early_probe(waiter, sandbox_poll_fn, max(0.0, self._early_probe_s - silent_s))
-            return
-        result = _evaluate(waiter.predicate, outcome.state, waiter.sandbox_id)
-        if result == "keep":
-            self._reschedule_after_not_ready_poll(waiter, sandbox_poll_fn)
-            return
-        self._cancel_waiter_probe(waiter)
-        _remove_waiter(self._waiters, waiter)
-        if result == "resolve":
-            if not waiter.future.done():
-                waiter.future.set_result(outcome)
+        waiter.read_once = once
+        self._place(waiter, waiter.read_query())
+
+    def _place(self, waiter: _Waiter, query: ReadQuery) -> None:
+        cost = len(quote(waiter.sandbox_id, safe="")) + 3
+        reader: _Reader = waiter.reader if waiter.reader is not None else self._api
+        endpoint, _ = self._socket_key_for(waiter.sandbox_id, waiter.region_hint)
+        key: _SlotKey = (id(reader), endpoint, query)
+        slots = self._slots.setdefault(key, [])
+        for slot in slots:
+            if (
+                not slot.in_flight
+                and len(slot.waiters) < _BATCH_MAX_IDS
+                and slot.id_bytes + cost <= _BATCH_MAX_ID_BYTES
+            ):
+                break
         else:
-            if not waiter.future.done():
-                waiter.future.set_exception(
-                    SandboxTerminalStateError(
-                        waiter.sandbox_id, outcome.state, raw_state=outcome.raw_state, reason=outcome.reason
-                    )
-                )
-        self._maybe_unsubscribe_for_id(waiter.sandbox_id)
+            slot = _BatchSlot(key=key, reader=reader, interval=self._batch_min_interval_s)
+            slots.append(slot)
+        slot.waiters.append(waiter)
+        slot.id_bytes += cost
+        waiter.read_slot = slot
+        if slot.task is None or slot.task.done():
+            slot.task = asyncio.get_running_loop().create_task(self._run_batch(slot))
 
-    def _settle_waiter_from_observed_outcome(self, waiter: _Waiter, outcome: WaitOutcome) -> None:
+    def _stop_reading(self, waiter: _Waiter) -> None:
+        slot = waiter.read_slot
+        waiter.read_slot = None
+        waiter.read_once = False
+        if slot is None:
+            return
+        with contextlib.suppress(ValueError):
+            slot.waiters.remove(waiter)
+            slot.id_bytes -= len(quote(waiter.sandbox_id, safe="")) + 3
+        if not slot.waiters:
+            slots = self._slots.get(slot.key)
+            if slots is not None and slot in slots:
+                slots.remove(slot)
+                if not slots:
+                    del self._slots[slot.key]
+            if slot.task is not None and not slot.task.done() and slot.task is not asyncio.current_task():
+                slot.task.cancel()
+
+    async def _run_batch(self, slot: _BatchSlot) -> None:
+        """One batch's rounds: a read of its ids, then the next no sooner than
+        its interval after this one began (1 s, growing to 2 s while none of
+        its sandboxes changed), never before a shared 429/503 pause ends."""
+        started: Optional[float] = None
+        # The read back-off (doubling from READ_RETRY_MIN_DELAY_S) and the
+        # pause it asks for: at least the server's retry hint.
+        backoff = 0.0
+        retry_pause = 0.0
+        # Jitter on the interval, drawn once per round so many clients do not
+        # re-issue their batches in step.
+        spread = 1.0
+        while slot.waiters and not self._closed:
+            due = self._batch_paused_until
+            if started is not None:
+                due = max(due, started + slot.interval * spread, started + retry_pause)
+            pause = due - _clock.monotonic()
+            if pause > 0:
+                await _sleep(pause)
+                continue
+            now = _clock.monotonic()
+            for waiter in [w for w in slot.waiters if not w.future.done()]:
+                if waiter.deadline_at is not None and waiter.deadline_at <= now:
+                    # Spent: no read is sent for it.
+                    error = _timeout_error(waiter.sandbox_id)
+                    error.__cause__ = waiter.last_error
+                    self._fail_waiter(waiter, error)
+            self._absorb_siblings(slot)
+            waiters = [w for w in slot.waiters if not w.future.done()]
+            if not waiters:
+                break
+            started = _clock.monotonic()
+            spread = 1 + random.uniform(0, _RECONCILE_JITTER)
+            for waiter in waiters:
+                waiter.last_read_at = started
+            slot.in_flight = True
+            try:
+                try:
+                    found, partial = await self._batch_read(slot, waiters)
+                finally:
+                    slot.in_flight = False
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                # Only the waiters still read by this batch take its outcome:
+                # one the socket took back meanwhile waits on.
+                members = [w for w in waiters if w.read_slot is slot and not w.future.done()]
+                if not isinstance(error, DaytonaError):
+                    # Not an SDK error (a bug, or a test double): every waiter
+                    # of the batch gets it rather than waiting out its budget.
+                    for waiter in members:
+                        self._fail_waiter(waiter, error)
+                    continue
+                status = error.status_code
+                if retryable_read_error(error):
+                    for waiter in members:
+                        waiter.last_error = error
+                        if waiter.read_once:
+                            # The final check's one read is not retried.
+                            self._stop_reading(waiter)
+                    hint = retry_after_seconds(error)
+                    if status in (429, 503) and hint > 0:
+                        # One pause for every batch, with jitter on top.
+                        hold = hint * (1 + random.uniform(0, _RECONCILE_JITTER))
+                        self._batch_paused_until = max(self._batch_paused_until, _clock.monotonic() + hold)
+                    backoff = min(max(READ_RETRY_MIN_DELAY_S, backoff * 2), READ_RETRY_MAX_DELAY_S)
+                    retry_pause = max(hint, backoff)
+                    continue
+                # The batch request failed: a failed read of every id in it,
+                # never a not-found (a delete must not report ``destroyed``).
+                mark_batch_request_failure(error)
+                decisive = isinstance(error, (AuthenticationError, ForbiddenError, ClientClosedError))
+                for waiter in members:
+                    if waiter.read_once and not decisive:
+                        # The final check's one read: a failure that decides
+                        # nothing leaves the wait to run out, with it as the
+                        # cause.
+                        waiter.last_error = error
+                        self._stop_reading(waiter)
+                    else:
+                        self._fail_waiter(waiter, error)
+                continue
+            backoff = retry_pause = 0.0
+            changed = False
+            for waiter in waiters:
+                if waiter.read_slot is not slot or waiter.future.done():
+                    continue
+                detail = found.get(waiter.sandbox_id)
+                if detail is None and partial:
+                    # Some endpoints went unread: the id is unknown, read
+                    # again next round.
+                    continue
+                if detail is None:
+                    self._fail_waiter(
+                        waiter,
+                        NotFoundError(
+                            f"sandbox {waiter.sandbox_id} was not found",
+                            status_code=404,
+                            code="NOT_FOUND",
+                            source="SDK",
+                        ),
+                    )
+                    changed = True
+                    continue
+                raw = str(detail.get("status") or "")
+                if slot.statuses.get(waiter.sandbox_id) != raw:
+                    changed = True
+                slot.statuses[waiter.sandbox_id] = raw
+                self._observe_read(waiter, detail)
+            slot.interval = (
+                self._batch_min_interval_s if changed else min(slot.interval * 2, self._batch_max_interval_s)
+            )
+            live = {w.sandbox_id for w in slot.waiters}
+            slot.statuses = {k: v for k, v in slot.statuses.items() if k in live}
+
+    def _absorb_siblings(self, slot: _BatchSlot) -> None:
+        """Fold the waiters of idle batches of the same transport and query
+        into ``slot`` before it reads, up to its size, so batches that formed
+        while others were on the wire merge again. A waiter read less than the
+        minimum interval ago stays where it is."""
+        now = _clock.monotonic()
+        for sibling in list(self._slots.get(slot.key, [])):
+            if sibling is slot or sibling.in_flight:
+                continue
+            for waiter in list(sibling.waiters):
+                cost = len(quote(waiter.sandbox_id, safe="")) + 3
+                if len(slot.waiters) >= _BATCH_MAX_IDS or slot.id_bytes + cost > _BATCH_MAX_ID_BYTES:
+                    return
+                if waiter.last_read_at is not None and now - waiter.last_read_at < self._batch_min_interval_s:
+                    continue
+                read_once = waiter.read_once
+                self._stop_reading(waiter)
+                slot.waiters.append(waiter)
+                slot.id_bytes += cost
+                waiter.read_slot = slot
+                waiter.read_once = read_once
+
+    async def _batch_read(self, slot: _BatchSlot, waiters: List[_Waiter]) -> Tuple[Dict[str, JsonObject], bool]:
+        """The sandboxes a batch-wait answers, by id, and whether the response
+        left some endpoints unread (``X-Daytona-Cells-Failed``)."""
+        query = slot.key[2]
+        ids = list(dict.fromkeys(w.sandbox_id for w in waiters))
+        params: Dict[str, Union[str, int]] = {"ids": ",".join(ids)}
+        hold_ms: Optional[int] = None
+        if query is not None:
+            key, wire = query
+            params[key] = wire
+            remaining = [w.deadline_at - _clock.monotonic() for w in waiters if w.deadline_at is not None]
+            hold_ms = _BATCH_HOLD_MS
+            if remaining:
+                hold_ms = min(hold_ms, max(1, math.ceil(min(remaining) * 1000)))
+            params["timeout_ms"] = hold_ms
+        partial = False
+
+        def on_headers(headers: Mapping[str, str]) -> None:
+            nonlocal partial
+            partial = bool(headers.get(_CELLS_FAILED_HEADER))
+
+        payload = expect_object(
+            await slot.reader.send(
+                RequestSpec(
+                    "GET",
+                    "/sandboxes/batch-wait",
+                    params=params,
+                    timeout=None if hold_ms is None else hold_ms / 1000 + _BATCH_READ_SLACK_S,
+                    on_headers=on_headers,
+                )
+            )
+        )
+        items = payload.get("sandboxes")
+        if not isinstance(items, list):
+            raise create_error("malformed response: sandboxes must be a list", 400, "BAD_REQUEST", "SDK")
+        from ._api_core import sandbox_detail_wire  # a cycle at import time
+
+        found: Dict[str, JsonObject] = {}
+        for item in items:
+            detail = sandbox_detail_wire(item)
+            sandbox_id = detail.get("id")
+            if isinstance(sandbox_id, str):
+                found[sandbox_id] = detail
+        return found, partial
+
+    def _observe_read(self, waiter: _Waiter, detail: JsonObject) -> None:
+        raw = str(detail.get("status") or "")
+        error = detail.get("error")
+        outcome = WaitOutcome(
+            sandbox_state(raw), raw, error if isinstance(error, str) and error else None, detail=detail
+        )
+        waiter.last_raw = raw
         if waiter.observe is not None:
             waiter.observe(outcome)
-        result = _evaluate(waiter.predicate, outcome.state, waiter.sandbox_id)
-        if result == "keep":
+        verdict = _evaluate(waiter.predicate, outcome.state, waiter.sandbox_id)
+        if verdict != "keep":
+            self._settle(waiter, outcome, verdict)
             return
-        self._cancel_waiter_probe(waiter)
-        _remove_waiter(self._waiters, waiter)
-        if result == "resolve":
-            if not waiter.future.done():
-                waiter.future.set_result(outcome)
-        else:
-            if not waiter.future.done():
-                waiter.future.set_exception(
-                    SandboxTerminalStateError(
-                        waiter.sandbox_id,
-                        outcome.state,
-                        raw_state=outcome.raw_state,
-                        reason=outcome.reason,
-                    )
-                )
-        self._maybe_unsubscribe_for_id(waiter.sandbox_id)
+        waiter.confirm_since = None
+        if waiter.read_once:
+            self._stop_reading(waiter)
+            return
+        query = waiter.read_query()
+        slot = waiter.read_slot
+        if slot is not None and slot.key[2] != query:
+            # A held read follows what the waiter last saw (``wait_exact``
+            # once a stop was seen ``stopping``).
+            self._stop_reading(waiter)
+            self._place(waiter, query)
+
+    def _fail_waiter(self, waiter: _Waiter, error: BaseException) -> None:
+        if waiter.future.done():
+            return
+        self._finish_waiter(waiter)
+        waiter.future.set_exception(error)
+
+    def _start_socket_reads(self, sock: _SocketState) -> None:
+        sock.reading = True
+        for sandbox_id in list(sock.subscriptions):
+            for waiter in list(self._waiters.get(sandbox_id, [])):
+                self._read_waiter(waiter)
+
+    def _stop_socket_reads(self, sock: _SocketState) -> None:
+        if not sock.reading or sock.permanent_fallback:
+            return
+        sock.reading = False
+        for sandbox_id in list(sock.subscriptions):
+            for waiter in self._waiters.get(sandbox_id, []):
+                if not waiter.read_once:
+                    self._stop_reading(waiter)
 
     # ------------------------------------------------------------------
     # Socket loop (one asyncio Task per socket key)
@@ -1130,9 +1363,19 @@ class WaitHub:
                 self._fail_socket_waiters(sock, exc.error)
                 break
             except _PermanentFallbackError:
+                # This base URL serves no socket: its waiters are read in
+                # batches for as long as they wait.
                 sock.permanent_fallback = True
-                await self._activate_permanent_fallback(sock)
+                self._start_socket_reads(sock)
                 break
+            except _MintRefused as exc:
+                # Not a failed connect: the waiters are read in batches until
+                # the socket opens, and the mint waits for its retry hint with
+                # full jitter on top.
+                self._start_socket_reads(sock)
+                pause = exc.retry_after + _backoff(sock.mint_refusals)
+                sock.mint_refusals += 1
+                await _sleep(pause)
             except _ReconnectError as exc:
                 if not exc.credential_refused:
                     # Any failure that is not a credential refusal breaks the
@@ -1168,26 +1411,22 @@ class WaitHub:
     async def _after_failure(self, sock: _SocketState, retry_after: float = 0.0) -> None:
         sock.consecutive_failures += 1
         if sock.consecutive_failures >= _TRANSIENT_FAILURE_THRESHOLD:
-            sock.fallback_until = _clock.monotonic() + _FALLBACK_RETRY_S
-            self._notify_fallback_active(sock)
-            await _sleep(_FALLBACK_RETRY_S)
+            # The waiters are read in batches until the socket opens again,
+            # tried after the fallback window (jittered, never sooner).
+            pause = _FALLBACK_RETRY_S * (1 + random.uniform(0, _RECONCILE_JITTER))
+            sock.fallback_until = _clock.monotonic() + pause
+            self._start_socket_reads(sock)
+            await _sleep(pause)
             sock.fallback_until = None
             sock.consecutive_failures = 0
             return
         pause = _backoff(sock.reconnect_attempt)
         sock.reconnect_attempt += 1
         if retry_after > 0:
-            # The server's retry hint (a rate-limited ticket mint) lengthens
-            # the pause, up to the backoff cap. The socket is in fallback for
-            # that pause: pending waits and those that start during it read
-            # the API until they end. A third failure in a row still takes the
-            # longer fallback above.
+            # The server's retry hint lengthens the pause, up to the backoff
+            # cap. The socket is reconnecting meanwhile: nothing reads its
+            # waiters.
             pause = max(pause, min(retry_after, _BACKOFF_CAP_S))
-            sock.fallback_until = _clock.monotonic() + pause
-            self._notify_fallback_active(sock)
-            await _sleep(pause)
-            sock.fallback_until = None
-            return
         await _sleep(pause)
 
     async def _connect_and_run(self, sock: _SocketState) -> None:
@@ -1198,9 +1437,12 @@ class WaitHub:
 
         ws = await self._connector(uri, subprotocols)
         sock.ws = ws
+        sock.mint_refusals = 0
         self._clear_pending_subscribe_ids(sock)
         sock.last_frame_at = _clock.monotonic()
-        sock.client_ping_sent_for_frame_at = None
+        sock.ping_sent_at = None
+        # The socket is open: it decides for its waiters again.
+        self._stop_socket_reads(sock)
         # The failure count resets on the first frame (`_run_ws`), not here:
         # a server that answers 101 and then says nothing must still reach
         # the fallback threshold.
@@ -1227,15 +1469,17 @@ class WaitHub:
                 await ws.close()
 
     def _invalidate_socket_cache(self, sock: _SocketState) -> None:
+        # A closed socket answers none of its subscribes.
+        sock.sent_at.clear()
         for sandbox_id in list(sock.subscriptions):
             sock.states.pop(sandbox_id, None)
             sock.raw_states.pop(sandbox_id, None)
             sock.reasons.pop(sandbox_id, None)
 
     async def _mint_ticket(self, sock: _SocketState) -> Tuple[str, str]:
-        """``POST /events/{region}/ticket``. A 404 selects long-poll fallback;
-        401/403 are the caller's auth error;
-        anything else is a reconnect."""
+        """``POST /events/{region}/ticket``. A 404 selects the batched reads;
+        401/403 are the caller's auth error; a 429 is a refused mint, retried
+        after its hint; anything else is a reconnect."""
         path = f"/events/{quote(sock.region, safe='')}/ticket"
         try:
             # One 30 s budget for the whole mint, a token exchange included.
@@ -1248,6 +1492,8 @@ class WaitHub:
         except (AuthenticationError, ForbiddenError) as exc:
             raise _AuthError(exc) from exc
         except DaytonaError as exc:
+            if exc.status_code == 429:
+                raise _MintRefused(retry_after_seconds(exc)) from exc
             raise _ReconnectError(
                 f"ticket request failed: {exc}", retry_after=retry_after_seconds(exc)
             ) from exc
@@ -1255,6 +1501,16 @@ class WaitHub:
         if not ticket:
             raise _ReconnectError("ticket response missing ticket field")
         return ticket, str(data.get("subprotocol") or _SUBPROTOCOL)
+
+    def _liveness_remaining(self, sock: _SocketState) -> Optional[float]:
+        """Seconds until the liveness timer of a socket with waiters fires:
+        the ping after the silence window, then the pong deadline after it."""
+        now = _clock.monotonic()
+        if sock.ping_sent_at is not None:
+            return sock.ping_sent_at + self._pong_deadline_s - now
+        if self._client_ping_after_s <= 0:
+            return None
+        return sock.last_frame_at + self._client_ping_after_s - now
 
     async def _run_ws(self, sock: _SocketState, ws: _WsConn) -> None:
         """Read and dispatch frames until the socket closes. The socket stays
@@ -1274,45 +1530,35 @@ class WaitHub:
                 if wait_for == 0.0:
                     return
             if has_waiters:
-                ping_after_s = self._client_ping_after_s
-                if ping_after_s > 0 and sock.client_ping_sent_for_frame_at != sock.last_frame_at:
-                    client_ping_remaining = sock.last_frame_at + ping_after_s - _clock.monotonic()
-                    wait_for = (
-                        min(wait_for, client_ping_remaining)
-                        if wait_for is not None
-                        else client_ping_remaining
-                    )
-                no_frame_remaining = sock.last_frame_at + _NO_FRAME_TIMEOUT_S - _clock.monotonic()
-                if no_frame_remaining <= 0:
-                    raise _ReconnectError("WebSocket liveness timeout")
-                wait_for = min(wait_for, no_frame_remaining) if wait_for is not None else no_frame_remaining
+                remaining = self._liveness_remaining(sock)
+                if remaining is not None:
+                    if remaining <= 0 and sock.ping_sent_at is not None:
+                        raise _ReconnectError("WebSocket liveness timeout")
+                    wait_for = remaining if wait_for is None else min(wait_for, remaining)
             try:
                 msg = (
                     await ws.recv()
                     if wait_for is None
-                    else await asyncio.wait_for(ws.recv(), timeout=wait_for)
+                    else await asyncio.wait_for(ws.recv(), timeout=max(0.0, wait_for))
                 )
             except asyncio.TimeoutError:
                 if not self._has_any_waiter_for(sock):
                     # A timer armed for a waiter that has since left: the loop
                     # head applies `idle_close`, if any, from here.
                     continue
-                if (
-                    self._client_ping_after_s > 0
-                    and sock.client_ping_sent_for_frame_at != sock.last_frame_at
-                    and sock.last_frame_at + self._client_ping_after_s <= _clock.monotonic()
-                ):
-                    try:
-                        await ws.send(json.dumps({"type": "ping"}))
-                    except Exception as exc:
-                        raise _ReconnectError(f"WS send error: {exc}") from exc
-                    sock.client_ping_sent_for_frame_at = sock.last_frame_at
+                remaining = self._liveness_remaining(sock)
+                if remaining is None or remaining > 0:
                     continue
-                if (
-                    self._has_any_waiter_for(sock)
-                    and sock.last_frame_at + _NO_FRAME_TIMEOUT_S <= _clock.monotonic()
-                ):
+                if sock.ping_sent_at is not None:
+                    # No frame of any kind within the pong deadline: the
+                    # socket is dead. Its waiters stay registered and the
+                    # next socket resubscribes them.
                     raise _ReconnectError("WebSocket liveness timeout")
+                try:
+                    await ws.send(json.dumps({"type": "ping"}))
+                except Exception as exc:
+                    raise _ReconnectError(f"WS send error: {exc}") from exc
+                sock.ping_sent_at = _clock.monotonic()
                 continue
             except asyncio.CancelledError:
                 raise
@@ -1326,7 +1572,7 @@ class WaitHub:
             sock.credential_refusals = 0
             sock.reconnect_attempt = 0
             sock.last_frame_at = _clock.monotonic()
-            sock.client_ping_sent_for_frame_at = None
+            sock.ping_sent_at = None
             try:
                 # A frame nested too deeply to decode is skipped like any
                 # undecodable one, never a RecursionError out of the hub.
@@ -1350,12 +1596,25 @@ class WaitHub:
                 if not isinstance(sid, str) or not isinstance(version, int):
                     continue
                 self._remember_known(sid)
+                answered = self._answered_subscribe(sock, sid) if ftype == "snapshot" else None
                 pending_version = sock.snapshot_pending.get(sid)
                 if ftype == "event" and pending_version is not None and version <= pending_version:
                     continue
                 if ftype == "snapshot" or pending_version is not None:
                     sock.snapshot_pending.pop(sid, None)
                 if version < sock.versions.get(sid, -1):
+                    if answered is not None and sid in sock.subscriptions and sid in sock.states:
+                        # An older snapshot still answers the subscribe: the
+                        # newer state the socket holds is current.
+                        self._dispatch_state(
+                            sock,
+                            sid,
+                            WaitOutcome(
+                                sock.states[sid], sock.raw_states.get(sid, ""), sock.reasons.get(sid)
+                            ),
+                            answered=answered,
+                            replay=True,
+                        )
                     continue
                 if sid not in sock.subscriptions:
                     continue
@@ -1371,10 +1630,12 @@ class WaitHub:
                     sock.reasons.pop(sid, None)
                 else:
                     sock.reasons[sid] = reason
-                self._dispatch_state(sock, sid, WaitOutcome(decoded, raw, reason))
+                self._dispatch_state(sock, sid, WaitOutcome(decoded, raw, reason), answered=answered)
             elif ftype == "error":
                 sid = frame.get("id")
                 code = frame.get("code")
+                if isinstance(sid, str):
+                    self._answered_subscribe(sock, sid)
                 if code == "LIMIT" and sid is None:
                     self._retry_socket_level_limit(sock)
                     continue
@@ -1409,43 +1670,70 @@ class WaitHub:
     # Frame dispatch helpers
     # ------------------------------------------------------------------
 
-    def _dispatch_state(self, sock: _SocketState, sandbox_id: str, outcome: WaitOutcome) -> None:
-        """Resolve or reject waiters based on the new state."""
-        state = outcome.state
+    def _answered_subscribe(self, sock: _SocketState, sandbox_id: str) -> Optional[float]:
+        """When the subscribe a snapshot (or a per-id error) answers went out."""
+        sent = sock.sent_at.get(sandbox_id)
+        if not sent:
+            return None
+        answered = sent.popleft()
+        if not sent:
+            del sock.sent_at[sandbox_id]
+        return answered
+
+    def _dispatch_state(
+        self,
+        sock: _SocketState,
+        sandbox_id: str,
+        outcome: WaitOutcome,
+        *,
+        answered: Optional[float],
+        replay: bool = False,
+    ) -> None:
+        """Resolve or reject waiters on a frame.
+
+        A target state decides, and so does ``destroyed``. Any other terminal
+        state is confirmed first: the id is re-subscribed and the snapshot
+        that answers that subscribe decides, with no HTTP read (a terminal
+        frame meanwhile decides nothing). A state the hub held when a waiter
+        registered is confirmed the same way. ``answered`` is when the
+        subscribe a snapshot answers went out (``None`` for an event);
+        ``replay`` re-evaluates the state the socket holds for an older
+        snapshot that answered a subscribe."""
         waiters = self._waiters.get(sandbox_id)
         if not waiters:
             return
-
-        to_resolve: List[_Waiter] = []
-        to_reject: List[Tuple[_Waiter, Exception]] = []
-
+        confirm = False
         for w in list(waiters):
-            if w.observe is not None:
-                w.observe(outcome)
-            result = _evaluate(w.predicate, state, sandbox_id)
-            if result == "resolve":
-                to_resolve.append(w)
-            elif result == "reject":
-                err = SandboxTerminalStateError(
-                    sandbox_id, state, raw_state=outcome.raw_state, reason=outcome.reason
-                )
-                to_reject.append((w, err))
-
-        for w in to_resolve:
-            self._cancel_waiter_probe(w)
-            if not w.future.done():
-                w.future.set_result(outcome)
-            _remove_waiter(self._waiters, w)
-
-        for w, err in to_reject:
-            self._cancel_waiter_probe(w)
-            if not w.future.done():
-                w.future.set_exception(err)
-            _remove_waiter(self._waiters, w)
-
-        # Unsubscribe if no more waiters
-        if not self._waiters.get(sandbox_id):
-            self._maybe_unsubscribe(sock, sandbox_id)
+            if not replay:
+                w.last_raw = outcome.raw_state or w.last_raw
+                if w.observe is not None:
+                    w.observe(outcome)
+            verdict = _evaluate(w.predicate, outcome.state, sandbox_id)
+            if w.confirm_since is not None and answered is not None and answered >= w.confirm_since:
+                # The snapshot of a subscribe sent since the confirmation began.
+                w.confirm_since = None
+                if replay and verdict != "keep" and w.observe is not None:
+                    w.observe(outcome)
+                self._settle(w, outcome, verdict)
+            elif replay:
+                continue
+            elif (
+                w.confirm_held
+                and w.confirm_since is not None
+                and answered is not None
+                and answered < w.confirm_since
+            ):
+                # A snapshot as of before this wait: it confirms nothing.
+                continue
+            elif verdict == "resolve" or (verdict == "reject" and outcome.state == "destroyed"):
+                # A target, or a sandbox gone for good, decides at once, also
+                # while another report is being confirmed.
+                self._settle(w, outcome, verdict)
+            elif verdict == "reject" and w.confirm_since is None:
+                w.confirm_since = _clock.monotonic()
+                confirm = True
+        if confirm:
+            self._enqueue_subscribe_ids(sock, [sandbox_id])
 
     def _dispatch_not_found(self, sock: _SocketState, sandbox_id: str, *, was_known: bool) -> None:
         """Handle NOT_FOUND error frame."""
@@ -1477,7 +1765,9 @@ class WaitHub:
             self._release_subscription(sock, sandbox_id)
             return
 
-        self._fail_waiters(sandbox_id, _HubFallback())
+        # Not yet visible to the socket: the batched reads decide.
+        for waiter in list(self._waiters.get(sandbox_id, [])):
+            self._read_waiter(waiter)
         self._release_subscription(sock, sandbox_id)
 
     def _retry_refused(self, sock: _SocketState, sandbox_id: str) -> None:
@@ -1611,7 +1901,7 @@ class WaitHub:
 
     def _fail_waiters(self, sandbox_id: str, error: Exception) -> None:
         for w in list(self._waiters.pop(sandbox_id, [])):
-            self._cancel_waiter_probe(w)
+            self._cancel_waiter_timers(w)
             if not w.future.done():
                 w.future.set_exception(error)
 
@@ -1638,12 +1928,32 @@ class WaitHub:
             sock.snapshot_pending[sandbox_id] = sock.versions.get(sandbox_id, -1)
             sock.heard_at[sandbox_id] = now
         for chunk in _chunks(ids, _MAX_IDS_PER_FRAME):
+            await self._take_subscribe_budget(sock, len(chunk))
+            ws = sock.ws
+            if ws is None:
+                return
+            sent = _clock.monotonic()
+            for sandbox_id in chunk:
+                sock.sent_at.setdefault(sandbox_id, deque()).append(sent)
             frame = {
                 "type": "subscribe",
                 "ids": [{"id": sid, "known": sid in self._known} for sid in chunk],
             }
             with contextlib.suppress(Exception):
-                await sock.ws.send(json.dumps(frame))
+                await ws.send(json.dumps(frame))
+
+    async def _take_subscribe_budget(self, sock: _SocketState, count: int) -> None:
+        """Wait until the socket's subscribe budget (the server's ids per
+        second, with its burst) covers ``count`` ids, then spend it."""
+        now = _clock.monotonic()
+        sock.subscribe_tokens = min(
+            float(_SUBSCRIBE_BURST),
+            sock.subscribe_tokens + (now - sock.subscribe_tokens_at) * _SUBSCRIBE_IDS_PER_S,
+        )
+        sock.subscribe_tokens_at = now
+        sock.subscribe_tokens -= count
+        if sock.subscribe_tokens < 0:
+            await _sleep(-sock.subscribe_tokens / _SUBSCRIBE_IDS_PER_S)
 
     async def _send_unsubscribe_ids(self, sock: _SocketState, ids: List[str]) -> None:
         if sock.ws is None:
@@ -1680,6 +1990,7 @@ class WaitHub:
         sock.reasons.pop(sandbox_id, None)
         sock.versions.pop(sandbox_id, None)
         sock.snapshot_pending.pop(sandbox_id, None)
+        sock.sent_at.pop(sandbox_id, None)
         sock.refused_retry_ids.discard(sandbox_id)
         self._enqueue_unsubscribe_ids(sock, [sandbox_id])
         if not self._has_any_waiter_for(sock):
@@ -1773,48 +2084,6 @@ class WaitHub:
                     await self._send_subscribe_ids(sock, stale)
 
     # ------------------------------------------------------------------
-    # Fallback helpers
-    # ------------------------------------------------------------------
-
-    async def _activate_permanent_fallback(self, sock: _SocketState) -> None:
-        """Signal pending waiters that the socket is permanently unavailable."""
-        err = _HubFallback()
-        for sid in list(sock.subscriptions):
-            for w in list(self._waiters.pop(sid, [])):
-                self._cancel_waiter_probe(w)
-                if not w.future.done():
-                    w.future.set_exception(err)
-        sock.subscriptions.clear()
-        sock.heard_at.clear()
-        sock.waited_since.clear()
-        sock.states.clear()
-        sock.raw_states.clear()
-        sock.reasons.clear()
-        sock.versions.clear()
-        sock.snapshot_pending.clear()
-        self._clear_pending_subscribe_ids(sock)
-        sock.refused_retry_ids.clear()
-
-    def _notify_fallback_active(self, sock: _SocketState) -> None:
-        """Signal pending waiters that the socket has entered transient fallback."""
-        err = _HubFallback()
-        for sid in list(sock.subscriptions):
-            for w in list(self._waiters.pop(sid, [])):
-                self._cancel_waiter_probe(w)
-                if not w.future.done():
-                    w.future.set_exception(err)
-        sock.subscriptions.clear()
-        sock.heard_at.clear()
-        sock.waited_since.clear()
-        sock.states.clear()
-        sock.raw_states.clear()
-        sock.reasons.clear()
-        sock.versions.clear()
-        sock.snapshot_pending.clear()
-        self._clear_pending_subscribe_ids(sock)
-        sock.refused_retry_ids.clear()
-
-    # ------------------------------------------------------------------
     # Auth-error helpers
     # ------------------------------------------------------------------
 
@@ -1822,7 +2091,7 @@ class WaitHub:
         """Fail all waiters that belong to this socket."""
         for sid in list(sock.subscriptions):
             for w in list(self._waiters.pop(sid, [])):
-                self._cancel_waiter_probe(w)
+                self._cancel_waiter_timers(w)
                 if not w.future.done():
                     w.future.set_exception(error)
         sock.subscriptions.clear()
@@ -1833,6 +2102,7 @@ class WaitHub:
         sock.reasons.clear()
         sock.versions.clear()
         sock.snapshot_pending.clear()
+        sock.sent_at.clear()
         self._clear_pending_subscribe_ids(sock)
         sock.refused_retry_ids.clear()
 
@@ -1844,43 +2114,27 @@ class WaitHub:
         return any(bool(self._waiters.get(sid)) for sid in sock.subscriptions)
 
 
-async def _run_poll_loop(
-    sandbox_id: str,
-    predicate: _Predicate,
-    *,
-    deadline: Optional[float],
-    fn: Callable[[], Awaitable[WaitOutcome]],
-    retry: Optional[ReadRetry] = None,
-) -> WaitOutcome:
-    while True:
-        remaining = None if deadline is None else deadline - _clock.monotonic()
-        if remaining is not None and remaining <= 0:
-            raise RequestTimeoutError(
-                f"sandbox {sandbox_id} did not reach the requested state before timeout",
-                status_code=408,
-                code="REQUEST_TIMEOUT",
-                source="SDK",
-            ) from (None if retry is None else retry.last_error)
-        try:
-            outcome = await fn()
-        except DaytonaError as error:
-            # ``fn`` records its failure in ``retry`` and waits out the
-            # back-off before its next read.
-            if retry is None or not retryable_read_error(error):
-                raise
-            continue
-        result = _evaluate(predicate, outcome.state, sandbox_id)
-        if result == "resolve":
-            return outcome
-        if result == "reject":
-            raise SandboxTerminalStateError(
-                sandbox_id, outcome.state, raw_state=outcome.raw_state or None, reason=outcome.reason
-            )
-
-
 # ---------------------------------------------------------------------------
 # Waiter utilities
 # ---------------------------------------------------------------------------
+
+
+def _timeout_error(sandbox_id: str) -> RequestTimeoutError:
+    return RequestTimeoutError(
+        f"sandbox {sandbox_id} did not reach the requested state before timeout",
+        status_code=408,
+        code="REQUEST_TIMEOUT",
+        source="SDK",
+    )
+
+
+def _default_read_query(waiter: _Waiter) -> ReadQuery:
+    """What a batched read holds for when the caller names nothing: the
+    predicate's one target, given the wire status the waiter last saw."""
+    wire = _predicate_fallback_wait_state(waiter.predicate)
+    if wire is None:
+        return None
+    return wait_query_key(wire, waiter.predicate.terminal_states, waiter.last_raw), wire
 
 
 def _remove_waiter(waiters: Dict[str, List[_Waiter]], w: _Waiter) -> None:

@@ -8,172 +8,367 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"go.daytona.com/sdk/v2/internal/events"
 )
 
-// withEvents gives the source all but the final-read reserve. Probes are gated
-// by socket silence; a closed source falls back immediately. Every probe is
-// joined before using the reserve.
-func (w *sandboxWait) withEvents(
-	ctx context.Context, watch sandboxWatch, retry *waitReadRetry,
-) (bool, error) {
-	share := w.deadline
-	if remaining := waitRemaining(share); remaining >= 0 {
-		share = share.Add(-min(waitFinalReserve, remaining/4))
+// waitPongDeadline is the longest the final check waits for any frame after
+// its re-subscribe before it reads the sandbox once (contract
+// client_rules.final_check, the liveness pong deadline): min(this, half the
+// budget left at the re-subscribe).
+const waitPongDeadline = 10 * time.Second
+
+// finalCheckSchedule is when a wait of budget re-subscribes its id (after it
+// began: when min(waitFinalCheck, budget/4) is left), and how long the socket
+// may then stay silent before the one read: min(waitPongDeadline, half the
+// budget left), so the read runs inside the budget.
+func finalCheckSchedule(budget time.Duration) (resubscribeAfter, silence time.Duration) {
+	left := min(waitFinalCheck, budget/4)
+	return budget - left, min(waitPongDeadline, left/2)
+}
+
+type sandboxWatch struct {
+	events   <-chan stateObservation
+	activity events.WatchLiveness
+}
+
+// waitObserver is one wait's view of its sources: the events socket while it
+// decides, the batched reads while it cannot.
+type waitObserver struct {
+	w     *sandboxWait
+	watch sandboxWatch
+	retry *waitReadRetry
+	// member reads the sandbox in batches while set; once ends it after one
+	// answer (the final check's read).
+	member *batchMember
+	once   bool
+	// changes is closed when the watch's session starts or stops reading.
+	changes <-chan struct{}
+	// confirmSince is when a reported state began to be confirmed: only a
+	// snapshot answering a subscribe sent since then decides it.
+	confirmSince time.Time
+	// finalAt is when the final check re-subscribes; resubscribedAt when it
+	// did, while its pong deadline runs.
+	finalAt        time.Time
+	resubscribedAt time.Time
+	// silence is how long the socket may stay quiet after the final check's
+	// re-subscribe before the one read.
+	silence time.Duration
+}
+
+// observe decides the wait from the events socket, with no read of the
+// sandbox while the socket works. A terminal state the socket reports (other
+// than destroyed), or a state it already held when the wait registered (a
+// terminal one, and under confirmHeld a target too), is confirmed by
+// re-subscribing the id: the snapshot that answers decides. A bounded wait
+// re-subscribes once more when min(15 s, budget/4) is left, and is read once in
+// a batch when the socket then stays silent for min(the pong deadline, half
+// the budget left), inside the budget. When no
+// socket can decide (events off, the socket refused, failed or not yet open
+// after a refused mint), the sandbox is read in batches; a read decides at
+// once.
+func (w *sandboxWait) observe(ctx context.Context, watch sandboxWatch, retry *waitReadRetry) error {
+	o := &waitObserver{w: w, watch: watch, retry: retry}
+	defer o.stopReading()
+	if remaining := waitRemaining(w.deadline); remaining > 0 && watch.events != nil {
+		resubscribeAfter, silence := finalCheckSchedule(remaining)
+		o.finalAt, o.silence = time.Now().Add(resubscribeAfter), silence
 	}
-	probe := newWaitProbe(watch, share, retry)
+	if watch.events == nil {
+		o.startReading(ctx, false)
+	} else {
+		o.followReading(ctx)
+	}
 	for {
-		event, open, err := w.awaitEvents(ctx, watch.events, waitEventWindow{deadline: share, duration: probe.delay})
-		if err != nil {
-			return true, err
+		decided, err := o.step(ctx)
+		if decided {
+			return err
 		}
-		if !open {
+	}
+}
+
+func (o *waitObserver) followReading(ctx context.Context) {
+	if o.watch.activity.Reading == nil {
+		return
+	}
+	reading, changes := o.watch.activity.Reading()
+	o.changes = changes
+	switch {
+	case reading:
+		o.startReading(ctx, false)
+	case o.member != nil && !o.once:
+		o.stopReading()
+	}
+}
+
+func (o *waitObserver) startReading(ctx context.Context, once bool) {
+	if o.member != nil {
+		if !once {
+			o.once = false
+		}
+		return
+	}
+	o.once = once
+	o.member = o.w.sandbox.client.batches().join(ctx, o.w.sandbox.id, o.w.batchQuery, o.w.deadline)
+}
+
+func (o *waitObserver) stopReading() {
+	if o.member != nil {
+		o.w.sandbox.client.batches().leave(o.member)
+		o.member, o.once = nil, false
+	}
+}
+
+func (o *waitObserver) nextTimer() time.Duration {
+	next := time.Duration(-1)
+	consider := func(at time.Time) {
+		if at.IsZero() {
+			return
+		}
+		delay := max(0, time.Until(at))
+		if next < 0 || delay < next {
+			next = delay
+		}
+	}
+	consider(o.w.deadline)
+	if o.member == nil {
+		if o.resubscribedAt.IsZero() {
+			consider(o.finalAt)
+		} else {
+			consider(o.resubscribedAt.Add(o.silence))
+		}
+	}
+	return next
+}
+
+func (o *waitObserver) step(ctx context.Context) (bool, error) {
+	w := o.w
+	var timer <-chan time.Time
+	if delay := o.nextTimer(); delay >= 0 {
+		t := time.NewTimer(delay)
+		defer t.Stop()
+		timer = t.C
+	}
+	var results <-chan batchResult
+	if o.member != nil {
+		results = o.member.results
+	}
+	select {
+	case <-ctx.Done():
+		return true, transportError(ctx, ctx.Err())
+	case <-w.sandbox.client.ctx.Done():
+		return true, closedError()
+	case <-o.changes:
+		o.followReading(ctx)
+		return false, nil
+	case <-timer:
+		return o.onTimer(ctx)
+	case result := <-results:
+		return o.onRead(ctx, result)
+	case event, ok := <-o.watch.events:
+		if !ok {
+			// No socket decides any more: read in batches.
+			o.watch.events, o.changes = nil, nil
+			o.startReading(ctx, false)
 			return false, nil
 		}
-		if event != nil {
-			return w.confirmEvent(ctx, *event, retry)
+		return o.onEvent(ctx, event)
+	}
+}
+
+func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
+	w := o.w
+	if waitRemaining(w.deadline) == 0 {
+		return true, w.expiredAt(ctx, w.deadline)
+	}
+	if o.member != nil {
+		return false, nil
+	}
+	if o.resubscribedAt.IsZero() {
+		if !o.finalAt.IsZero() && !time.Now().Before(o.finalAt) {
+			// Batched into the session's next subscribe frame.
+			if o.watch.activity.Resubscribe != nil {
+				o.watch.activity.Resubscribe()
+			}
+			o.resubscribedAt = time.Now()
 		}
-		if waitRemaining(share) == 0 {
-			return false, waitTimeout(nil)
-		}
-		if !probe.ready() {
-			continue
-		}
-		result := w.raceRead(ctx, watch.events, share)
-		if result.event != nil {
-			return w.confirmEvent(ctx, *result.event, retry)
-		}
-		if result.closed {
+		return false, nil
+	}
+	if time.Now().Before(o.resubscribedAt.Add(o.silence)) {
+		return false, nil
+	}
+	if frame := o.watch.activity.Frame; frame != nil && frame().LastFrameAt.After(o.resubscribedAt) {
+		// The socket spoke since: it decides.
+		o.finalAt, o.resubscribedAt = time.Time{}, time.Time{}
+		return false, nil
+	}
+	o.finalAt, o.resubscribedAt = time.Time{}, time.Time{}
+	o.startReading(ctx, true)
+	return false, nil
+}
+
+func (o *waitObserver) onRead(ctx context.Context, result batchResult) (bool, error) {
+	w := o.w
+	if result.err != nil {
+		if o.once && !batchFailureDecisive(result.err) {
+			// The final check's one read: a failure that decides nothing
+			// leaves the wait to run out, with it as the cause. A failed
+			// batch request is never a not-found.
+			o.retry.lastErr = result.err
+			o.stopReading()
 			return false, nil
 		}
-		if waitRemaining(share) == 0 && waitSDKTimeout(result.read.err) {
-			return false, waitTimeout(nil)
+		if stopped := w.retryReadError(ctx, result.err, o.retry); stopped != nil {
+			return true, stopped
 		}
-		if decided, probeErr := probe.accept(ctx, w, result.read); decided {
-			return true, probeErr
-		}
+		return false, nil
 	}
-}
-
-func (w *sandboxWait) decisive(state SandboxState) bool {
-	return w.target(state) || slices.Contains(w.terminal, state)
-}
-
-type waitEventWindow struct {
-	deadline time.Time
-	duration time.Duration
-}
-
-func (w *sandboxWait) awaitEvents(
-	ctx context.Context, events <-chan stateObservation, window waitEventWindow,
-) (*stateObservation, bool, error) {
-	delay := window.duration
-	if remaining := waitRemaining(window.deadline); remaining >= 0 {
-		delay = min(delay, remaining)
+	read := waitReadResult{detail: result.detail, elapsed: result.elapsed}
+	if !result.found {
+		read = waitReadResult{err: newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")}
 	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, true, transportError(ctx, ctx.Err())
-		case <-w.sandbox.client.ctx.Done():
-			return nil, true, closedError()
-		case <-timer.C:
-			return nil, true, nil
-		case event, ok := <-events:
-			if !ok {
-				return nil, false, nil
-			}
-			if event.NotFound || w.decisive(event.State) {
-				return &event, true, nil
-			}
-			w.sandbox.observeWait(event)
-		}
+	outcome, err := w.accept(read)
+	if err != nil {
+		return true, err
 	}
-}
-
-type waitRaceResult struct {
-	read   waitReadResult
-	event  *stateObservation
-	closed bool
-}
-
-func (w *sandboxWait) raceRead(
-	ctx context.Context, events <-chan stateObservation, deadline time.Time,
-) waitRaceResult {
-	readCtx, cancel := context.WithCancel(ctx)
-	done := make(chan waitReadResult, 1)
-	go func() { done <- w.fetch(readCtx, waitReadOptions{deadline: deadline, longPoll: true}) }()
-	joined := false
-	defer func() {
-		cancel()
-		if !joined {
-			<-done
-		}
-	}()
-	for {
-		select {
-		case result := <-done:
-			joined = true
-			return waitRaceResult{read: result}
-		case <-ctx.Done():
-			return waitRaceResult{read: waitReadResult{err: transportError(ctx, ctx.Err())}}
-		case <-w.sandbox.client.ctx.Done():
-			return waitRaceResult{read: waitReadResult{err: closedError()}}
-		case event, ok := <-events:
-			if !ok {
-				return waitRaceResult{closed: true}
-			}
-			if event.NotFound || w.decisive(event.State) {
-				return waitRaceResult{event: &event}
-			}
-			w.sandbox.observeWait(event)
-		}
+	o.retry.succeeded()
+	if decided, outcomeErr := w.readOutcome(outcome); decided {
+		return true, outcomeErr
 	}
+	o.confirmSince = time.Time{}
+	if o.once {
+		o.stopReading()
+	}
+	return false, nil
 }
 
-// A terminal event can predate this operation. Only a full read decides that
-// failure: a terminal event gets one confirming read, except after destroyed or
-// once the budget is spent, and a failed confirming read keeps the reported
-// state. A target event ends the wait with no read, unless needsReadAfterTarget
-// asks for one for a macOS sandbox; that read also decides: a target returns, a
-// terminal state no lag can show fails, and any other state polls on under the
-// same deadline; a failed read keeps the observed success. Under confirmHeld, a
-// state the source held when the wait registered (Held) always gets the read,
-// and a failure of that read or a spent budget is decided by heldUnread.
-// A terminal disappearance is final and must not be replaced by an API read.
-func (w *sandboxWait) confirmEvent(
-	ctx context.Context, event stateObservation, retry *waitReadRetry,
-) (bool, error) {
+func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (bool, error) {
+	w := o.w
 	if event.NotFound {
 		return w.eventNotFound()
 	}
-	success := w.target(event.State)
-	reported := w.observeEvent(event, success)
-	// A state the source held when the wait registered may be from before the
-	// operation: under confirmHeld a read decides it.
-	confirm := w.confirmHeld && event.Held
-	if success && !confirm && !w.needsReadAfterTarget() {
+	target := w.target(event.State)
+	terminal := slices.Contains(w.terminal, event.State)
+	switch {
+	case o.answers(event):
+		// A snapshot of a subscribe sent since then: it decides.
+		o.confirmSince = time.Time{}
+		return o.decide(ctx, event, target, terminal)
+	case event.Held:
+		if o.heldNeedsConfirming(event, target, terminal) {
+			// May be from before the operation: a fresh snapshot decides.
+			o.confirm()
+			return false, nil
+		}
+		return o.decide(ctx, event, target, terminal)
+	case w.confirmHeld && !o.confirmSince.IsZero() && !event.Answered.IsZero():
+		// A snapshot as of before this wait: it confirms nothing.
+		return false, nil
+	case target || event.State == SandboxStateDestroyed && terminal:
+		return o.decide(ctx, event, target, terminal)
+	case terminal:
+		// The handle takes it once a snapshot confirms it.
+		if o.confirmSince.IsZero() {
+			o.confirm()
+		}
+		return false, nil
+	default:
+		w.sandbox.observeWait(event)
+		return false, nil
+	}
+}
+
+// answers reports whether event is a snapshot answering a subscribe sent
+// since the wait's confirmation began.
+func (o *waitObserver) answers(event stateObservation) bool {
+	return !o.confirmSince.IsZero() && !event.Answered.IsZero() && !event.Answered.Before(o.confirmSince)
+}
+
+// heldNeedsConfirming reports whether a state the source held when the wait
+// registered needs a fresh snapshot: a terminal one other than destroyed, and
+// under confirmHeld (restart) a target too.
+func (o *waitObserver) heldNeedsConfirming(event stateObservation, target, terminal bool) bool {
+	return terminal && event.State != SandboxStateDestroyed || target && o.w.confirmHeld
+}
+
+func (o *waitObserver) confirm() {
+	o.confirmSince = time.Now()
+	if o.watch.activity.Resubscribe != nil {
+		o.watch.activity.Resubscribe()
+	}
+}
+
+// decide ends the wait on a state the socket reported (or confirmed): a target
+// returns (a macOS start or resume reads once more first), a terminal state
+// fails, and any other state keeps waiting.
+func (o *waitObserver) decide(ctx context.Context, event stateObservation, target, terminal bool) (bool, error) {
+	w := o.w
+	if !target && !terminal {
+		w.sandbox.observeWait(event)
+		return false, nil
+	}
+	reported := w.observeEvent(event, target)
+	if !target {
+		return true, w.terminalError(reported)
+	}
+	if !w.needsReadAfterTarget() || event.State == SandboxStateDestroyed {
 		return true, nil
 	}
-	if event.State == SandboxStateDestroyed {
-		return w.readOutcome(reported)
-	}
+	return o.readAfterTarget(ctx)
+}
+
+// readAfterTarget fills in what a macOS start or resume changes and no frame
+// carries (the boot mode, the reservation) with one read within the budget. A
+// failed read keeps the observed success; a read outside the targets polls on.
+func (o *waitObserver) readAfterTarget(ctx context.Context) (bool, error) {
+	w := o.w
 	if waitRemaining(w.deadline) == 0 {
-		if confirm {
-			return true, w.heldExpired(ctx, retry)
-		}
-		return w.readOutcome(reported)
+		return true, nil
 	}
 	started := time.Now()
 	fresh, err := w.read(ctx, waitReadOptions{deadline: w.deadline})
-	if err != nil && confirm && ctx.Err() == nil && !errors.Is(err, ErrClientClosed) {
-		return w.heldUnread(err, retry)
-	}
 	if err != nil {
-		return w.confirmingReadFailed(ctx, err, success, reported)
+		if ctx.Err() != nil || errors.Is(err, ErrClientClosed) {
+			return true, err
+		}
+		return true, nil
 	}
-	return w.decideConfirmingRead(fresh, started)
+	if w.target(fresh.State) {
+		return true, nil
+	}
+	// Only a state no lag can show decides here. Anything else (a read behind
+	// the event, or a later transition) polls for the rest of the budget.
+	if slices.Contains(w.terminal, fresh.State) && irreversibleState(fresh.State) {
+		return true, w.terminalError(fresh)
+	}
+	w.spacing.observe(observedState(fresh), time.Since(started))
+	w.lastRead = started
+	return true, w.poll(ctx, o.retry)
+}
+
+// batchQuery is what this wait's batched reads hold for: its one target's wire
+// status, or nothing for several targets.
+func (w *sandboxWait) batchQuery() batchQuery {
+	query := batchQuery{endpoint: w.sandbox.client.sandboxEndpoint(w.sandbox.id, w.region)}
+	targets := slices.Compact(slices.Sorted(slices.Values(w.states)))
+	if len(targets) != 1 {
+		return query
+	}
+	status, err := waitWireState(targets[0])
+	if err != nil {
+		return query
+	}
+	query.key, query.status = w.waitQueryKey(targets[0]), status
+	return query
+}
+
+// batchFailureDecisive reports whether a failed batch request ends a wait
+// whatever its sandbox's state: refused credentials, a closed client or the
+// caller's own end. Its 404 says nothing about any one sandbox.
+func batchFailureDecisive(err error) bool {
+	return errors.Is(err, ErrAuthentication) || errors.Is(err, ErrForbidden) ||
+		errors.Is(err, ErrClientClosed) || errors.Is(err, context.Canceled) ||
+		errors.Is(err, context.DeadlineExceeded)
 }
 
 func (w *sandboxWait) eventNotFound() (bool, error) {
@@ -204,59 +399,6 @@ func (w *sandboxWait) observeEvent(event stateObservation, success bool) stateOb
 // event arrives.
 func (w *sandboxWait) needsReadAfterTarget() bool {
 	return w.readAfterMacOSTarget && w.sandbox.Info().Class == SandboxClassMacOS
-}
-
-func (w *sandboxWait) confirmingReadFailed(
-	ctx context.Context, err error, success bool, reported stateObservation,
-) (bool, error) {
-	if ctx.Err() != nil || errors.Is(err, ErrClientClosed) {
-		return true, err
-	}
-	if success {
-		// All read failures are SDK errors at this boundary. Success survives.
-		return true, nil
-	}
-	return true, w.terminalError(reported)
-}
-
-func (w *sandboxWait) decideConfirmingRead(fresh stateObservation, started time.Time) (bool, error) {
-	if w.target(fresh.State) {
-		return true, nil
-	}
-	// Only a state no lag can show decides here. Anything else (a read behind
-	// the event, a stale terminal event, the state before the operation, which
-	// is also its failure state, or a later transition) polls for the rest of
-	// the budget, and the long-poll reads decide. They are no proof against a
-	// lagging row: a loose wait=running still answers stopped at once.
-	if slices.Contains(w.terminal, fresh.State) && irreversibleState(fresh.State) {
-		return true, w.terminalError(fresh)
-	}
-	// The read sets the polls' spacing.
-	w.spacing.observe(observedState(fresh), time.Since(started))
-	w.lastRead = started
-	return false, nil
-}
-
-// heldExpired is the outcome of a held state no read can confirm any more:
-// the caller's context deadline when it is the one that binds, else the
-// wait's timeout with the last failed read as its cause.
-func (w *sandboxWait) heldExpired(ctx context.Context, retry *waitReadRetry) error {
-	if w.contextDeadline {
-		return w.expiredAt(ctx, w.deadline)
-	}
-	return waitTimeout(retry.lastErr)
-}
-
-// heldUnread decides a held state whose confirming read failed: a transient
-// failure is the poll reads' to decide, after its back-off and kept as a
-// timeout's cause; any other is returned as itself, never as the held state.
-func (w *sandboxWait) heldUnread(err error, retry *waitReadRetry) (bool, error) {
-	if !readRetryable(err) {
-		return true, err
-	}
-	retry.missed(err)
-	w.lastRead = time.Now()
-	return false, nil
 }
 
 // irreversibleState reports the terminal states a lagging read cannot show by
