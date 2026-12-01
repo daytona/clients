@@ -40,17 +40,26 @@ var (
 		install: "install uv (https://docs.astral.sh/uv/), then retry"}
 )
 
-// upgradeSkippedDirectories are never searched for project files: installed
-// dependencies, virtual environments, caches and build output.
+// upgradeSkippedDirectories are never searched for project files: the
+// directories both migration tools skip (installed dependencies, virtual
+// environments, caches, build output and .git).
 var upgradeSkippedDirectories = map[string]bool{
-	"node_modules": true, "venv": true, "__pycache__": true, "site-packages": true,
-	"build": true, "dist": true, "out": true, "coverage": true, "storybook-static": true,
+	"node_modules": true, ".git": true, ".venv": true, "venv": true, ".tox": true, "__pycache__": true, "site-packages": true,
+	"build": true, "dist": true, "out": true, "coverage": true, ".next": true, ".output": true, "storybook-static": true,
 }
 
 var (
 	upgradePythonManifest = regexp.MustCompile(`^(?:pyproject\.toml|setup\.py|setup\.cfg|Pipfile|requirements.*\.txt|(?:requirements|constraints).*\.in)$`)
-	upgradePythonPackage  = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_.-])daytona(?:[-_]sdk)?(?:[^a-z0-9_-]|$)`)
-	upgradePythonImport   = regexp.MustCompile(`(?m)^\s*(?:from|import)\s+daytona(?:_sdk)?\b`)
+	// A Daytona requirement: a line that starts with one (requirements files,
+	// setup.cfg), a quoted one (pyproject.toml, setup.py, Pipfile lists), or a
+	// table key (Poetry, Pipfile). Free text naming Daytona is not one.
+	upgradePythonRequirementLine = regexp.MustCompile(`(?im)^[ \t]*daytona(?:[-_]sdk)?[ \t]*(?:\[[^\]\n]*\])?[ \t]*(?:[<>=!~;@#]|$)`)
+	upgradePythonRequirementText = regexp.MustCompile(`(?i)["']daytona(?:[-_]sdk)?[ \t]*(?:\[[^\]\n]*\])?[ \t]*(?:[<>=!~;@]|["'])`)
+	upgradePythonRequirementKey  = regexp.MustCompile(`(?im)^[ \t]*["']?daytona(?:[-_]sdk)?["']?[ \t]*=`)
+	upgradePythonImport          = regexp.MustCompile(`(?m)^\s*(?:from|import)\s+daytona(?:_sdk)?\b`)
+	// In a notebook each source line is a JSON string ("from daytona import X\n",)
+	// or follows an escaped line break inside one.
+	upgradeNotebookImport = regexp.MustCompile(`(?:"|\\n)[ \t]*(?:from|import)[ \t]+daytona(?:_sdk)?\b`)
 	upgradeNodePackage    = regexp.MustCompile(`["']@daytona(?:io)?/sdk(?:/[^"']*)?["']`)
 	upgradeNodeSources    = map[string]bool{".ts": true, ".tsx": true, ".mts": true, ".cts": true, ".js": true, ".jsx": true,
 		".mjs": true, ".cjs": true, ".vue": true, ".svelte": true, ".astro": true}
@@ -59,6 +68,10 @@ var (
 
 // upgradeReadLimit bounds how much of one file detection reads.
 const upgradeReadLimit = 1 << 20
+
+// upgradeWalkLimit bounds how many directory entries detection visits; past
+// it, detection decides from what it has seen.
+var upgradeWalkLimit = 100_000
 
 // lookUpgradeRunner, runUpgradeTool and upgradeGOOS are replaced in tests.
 var (
@@ -87,21 +100,25 @@ func newUpgradeCommand() *cobra.Command {
 		Use:   "upgrade [path] [options...]",
 		Short: "Migrate a project from SDK 0.x to SDK 2.x with the Daytona migration tool",
 		Long: `Runs the Daytona migration tool that matches the project: ` + "`npx @daytona/upgrade`" + ` for
-TypeScript and JavaScript, ` + "`uvx daytona-upgrade`" + ` for Python: the newest tool release
-of the CLI's major at or below the CLI's version (a CLI-only release publishes
-no tool of its own version), or the latest release from a development build.
-Every argument after ` + "`upgrade`" + ` is passed to the tool unchanged, and its exit
-status is the command's.
+TypeScript and JavaScript, ` + "`uvx daytona-upgrade`" + ` for Python. A release CLI runs the
+newest tool release of its major at or below its own version (a CLI-only
+release publishes no tool of its own version); a pre-release CLI
+(X.Y.Z-alpha.N) runs the newest pre-release of X.Y.Z at or below its version;
+a development build runs the latest release. Every argument after ` + "`upgrade`" + ` is
+passed to the tool unchanged (-h / --help print this help instead), and its
+exit status is the command's.
 
 The project is the path argument (default: the current directory). A
 package.json or Python manifest (pyproject.toml, setup.py, setup.cfg, Pipfile,
-requirements*.txt) that names the Daytona SDK, or a source file that imports
-it, selects its language; without one, any package.json or JavaScript /
-TypeScript source selects TypeScript and any Python manifest or source selects
-Python. node_modules, virtual environments, build output and hidden
-directories are not searched. A project with both runs the TypeScript tool,
-then the Python tool, with --force added to the second run since the first
-already checked the Git tree; a refusal (exit 2) of the first stops there.
+requirements*.txt) that requires the Daytona SDK, or a source file or notebook
+that imports it, selects its language; without one, any package.json or
+JavaScript / TypeScript source selects TypeScript and any Python manifest or
+source selects Python. node_modules, .git, virtual environments, caches and
+build output are not searched. A project with both runs the TypeScript tool,
+then the Python tool. When the SDK selected both, --force is added to the
+second run (the first already checked the Git tree) and a refusal (exit 2) of
+the first stops there; otherwise each tool checks the tree itself and both
+run. With --yes, npx is also told not to ask before installing the tool.
 With --json each tool prints its own report.
 
 The tool's options (see the migration guide, upgrade/MIGRATION.md):
@@ -150,13 +167,16 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 	if strings.TrimSpace(target) == "" {
 		return cerr.Usage("argument <path> is empty").WithHint("run `%s --help` for usage", cmd.CommandPath())
 	}
-	tools, err := detectUpgradeTools(target)
+	tools, confirmed, err := detectUpgradeTools(target)
 	if err != nil {
 		return err
 	}
 	commands := make([][]string, len(tools))
 	for i, tool := range tools {
-		commands[i] = upgradeToolArgs(tool, args, i > 0)
+		// When the SDK decided both tools, the first checked the Git tree and
+		// may have changed it, so the second runs with --force. Otherwise each
+		// tool checks the tree itself, since the first may find no Daytona code.
+		commands[i] = upgradeToolArgs(tool, args, confirmed && i > 0)
 		if slices.Contains(upgradeOptions(args), "--dry") {
 			fmt.Fprintf(cmd.ErrOrStderr(), "Command: %s\n", shellJoin(append([]string{tool.runner}, commands[i]...)))
 		}
@@ -180,7 +200,9 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 		if err != nil && cerr.ExitCode(err) >= code {
 			code, last = cerr.ExitCode(err), err
 		}
-		if errors.Is(err, context.Canceled) || cerr.ExitCode(err) == cerr.ExitUsage || cerr.ExitCode(err) >= cerr.ExitInterrupted {
+		// A refusal (exit 2) stops a run the SDK decided; without that
+		// evidence it may only mean "no Daytona code in this language".
+		if errors.Is(err, context.Canceled) || confirmed && cerr.ExitCode(err) == cerr.ExitUsage || cerr.ExitCode(err) >= cerr.ExitInterrupted {
 			break
 		}
 	}
@@ -188,7 +210,8 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 }
 
 // upgradeGlobalFlag returns the name of the first CLI global flag in args
-// (never its value), other than --yes, which the tool shares.
+// (never its value), other than --yes, which the tool shares. A tool option
+// added later with the name of a CLI global flag would be refused here too.
 func upgradeGlobalFlag(root *cobra.Command, args []string) string {
 	flags := root.PersistentFlags()
 	for _, arg := range upgradeOptions(args) {
@@ -244,33 +267,58 @@ func upgradeTarget(args []string) string {
 	return "."
 }
 
-// upgradeToolArgs is the runner's argument list: the tool, then the caller's
-// arguments unchanged. A release CLI runs the newest tool release of its
-// major at or below its own version: the tool is published with the SDKs, so
-// a CLI-only release has no tool of its version. A development build runs the
-// latest release.
-func upgradeToolArgs(tool upgradeTool, args []string, afterFirst bool) []string {
+// upgradeToolArgs is the runner's argument list: the runner's own options,
+// the tool, then the caller's arguments unchanged (with --force added when
+// force is set and the caller did not pass it).
+//
+// A stable release CLI (X.Y.Z) runs the newest tool release of its major at
+// or below its own version: the tool is published with the SDKs, so a
+// CLI-only release has no tool of its version. A pre-release CLI
+// (X.Y.Z-alpha.N) runs the newest pre-release of X.Y.Z at or below its own
+// version: npm and uv prefer a stable release over a pre-release a wider range
+// allows, so the range starts at X.Y.Z's first pre-release. A development
+// build runs the latest release.
+func upgradeToolArgs(tool upgradeTool, args []string, force bool) []string {
 	tail := args
-	if afterFirst && !slices.Contains(upgradeOptions(args), "--force") {
-		// The first tool checked the Git tree and may have changed it.
+	if force && !slices.Contains(upgradeOptions(args), "--force") {
 		tail = append([]string{"--force"}, args...)
 	}
-	v := strings.TrimPrefix(strings.TrimSpace(app.Version), "v")
-	major, minor, ok := parseMajorMinor(v)
-	if isUnknownVersion(v) || !ok || major == 0 {
-		return append([]string{tool.pkg}, tail...)
+	var runner []string
+	if tool.runner == "npx" && upgradeYes(args) {
+		// The caller's --yes also answers npx's own install prompt.
+		runner = []string{"--yes"}
 	}
+	v := strings.TrimPrefix(strings.TrimSpace(app.Version), "v")
+	major, _, ok := parseMajorMinor(v)
+	if isUnknownVersion(v) || !ok || major == 0 {
+		return slices.Concat(runner, []string{tool.pkg}, tail)
+	}
+	core, _, _ := strings.Cut(v, "+")
+	core, _, _ = strings.Cut(core, "-")
 	if tool.runner == "uvx" {
-		// uv reads a pre-release such as 2.3.0-alpha.4 as 2.3.0a4; a bound of
-		// X.0.0 would exclude the pre-releases of X.0.0 itself.
+		// uv reads a pre-release such as 2.3.0-alpha.4 as 2.3.0a4.
 		floor := fmt.Sprintf("%d.0.0", major)
-		if isPreRelease(v) && minor == 0 && strings.HasPrefix(v, floor+"-") {
-			floor += "a0"
+		if isPreRelease(v) {
+			floor = core + "a0"
 		}
-		return append([]string{"--from", fmt.Sprintf("%s>=%s,<=%s", tool.pkg, floor, v), tool.pkg}, tail...)
+		return slices.Concat(runner, []string{"--from", fmt.Sprintf("%s>=%s,<=%s", tool.pkg, floor, v), tool.pkg}, tail)
 	}
 	// A hyphen range (>=floor <=v) has no character cmd.exe interprets, for npx.cmd.
-	return append([]string{fmt.Sprintf("%s@%d.0.0-0 - %s", tool.pkg, major, v)}, tail...)
+	floor := fmt.Sprintf("%d.0.0-0", major)
+	if isPreRelease(v) {
+		floor = core + "-0"
+	}
+	return slices.Concat(runner, []string{fmt.Sprintf("%s@%s - %s", tool.pkg, floor, v)}, tail)
+}
+
+// upgradeYes reports whether the caller passed the tool's -y / --yes.
+func upgradeYes(args []string) bool {
+	for _, arg := range upgradeOptions(args) {
+		if arg == "--yes" || strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.Contains(arg[1:], "y") {
+			return true
+		}
+	}
+	return false
 }
 
 // checkUpgradeArgs refuses arguments a Windows batch-file runner (npx.cmd)
@@ -291,29 +339,40 @@ func checkUpgradeArgs(runner string, args []string) error {
 	return nil
 }
 
-// detectUpgradeTools picks the migration tools for the project at path.
-func detectUpgradeTools(path string) ([]upgradeTool, error) {
+// detectUpgradeTools picks the migration tools for the project at path, and
+// reports whether a reference to the Daytona SDK decided them (else any
+// project file did).
+func detectUpgradeTools(path string) ([]upgradeTool, bool, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, cerr.Usage("path does not exist: %s", path)
+			return nil, false, cerr.Usage("path does not exist: %s", path)
 		}
-		return nil, cerr.Usage("cannot read %s: %v", path, err)
+		return nil, false, cerr.Usage("cannot read %s: %v", path, err)
 	}
 	if !info.IsDir() {
 		switch ext := strings.ToLower(filepath.Ext(path)); {
 		case upgradePythonSources[ext]:
-			return []upgradeTool{upgradePython}, nil
+			return []upgradeTool{upgradePython}, true, nil
 		case upgradeNodeSources[ext]:
-			return []upgradeTool{upgradeTypeScript}, nil
+			return []upgradeTool{upgradeTypeScript}, true, nil
 		default:
-			return nil, cerr.Usage("%s is not a Python or TypeScript/JavaScript source file", path)
+			return nil, false, cerr.Usage("%s is not a Python or TypeScript/JavaScript source file", path)
 		}
 	}
+	// A symlinked project directory is walked at its target.
+	root := path
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		root = resolved
+	}
 	var node, python, nodeSDK, pythonSDK bool
-	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+	visited := 0
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if visited++; visited > upgradeWalkLimit {
+			return fs.SkipAll
+		}
 		if err != nil {
-			if p == path {
+			if p == root {
 				return err
 			}
 			if d != nil && d.IsDir() {
@@ -323,7 +382,7 @@ func detectUpgradeTools(path string) ([]upgradeTool, error) {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if p != path && (upgradeSkippedDirectories[name] || strings.HasPrefix(name, ".")) {
+			if p != root && upgradeSkippedDirectories[name] {
 				return fs.SkipDir
 			}
 			return nil
@@ -341,7 +400,14 @@ func detectUpgradeTools(path string) ([]upgradeTool, error) {
 			nodeSDK = nodeSDK || upgradeFileMatches(p, upgradeNodePackage)
 		case upgradePythonManifest.MatchString(name):
 			python = true
-			pythonSDK = pythonSDK || upgradeFileMatches(p, upgradePythonPackage)
+			if strings.HasPrefix(name, "requirements") || strings.HasPrefix(name, "constraints") {
+				pythonSDK = pythonSDK || upgradeFileMatches(p, upgradePythonRequirementLine)
+			} else {
+				pythonSDK = pythonSDK || upgradeFileMatches(p, upgradePythonRequirementText, upgradePythonRequirementKey, upgradePythonRequirementLine)
+			}
+		case ext == ".ipynb":
+			python = true
+			pythonSDK = pythonSDK || upgradeFileMatches(p, upgradeNotebookImport)
 		case upgradePythonSources[ext]:
 			python = true
 			pythonSDK = pythonSDK || upgradeFileMatches(p, upgradePythonImport)
@@ -352,9 +418,10 @@ func detectUpgradeTools(path string) ([]upgradeTool, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, cerr.Usage("cannot read %s: %v", path, err)
+		return nil, false, cerr.Usage("cannot read %s: %v", path, err)
 	}
-	if nodeSDK || pythonSDK {
+	confirmed := nodeSDK || pythonSDK
+	if confirmed {
 		node, python = nodeSDK, pythonSDK
 	}
 	var tools []upgradeTool
@@ -365,20 +432,20 @@ func detectUpgradeTools(path string) ([]upgradeTool, error) {
 		tools = append(tools, upgradePython)
 	}
 	if len(tools) == 0 {
-		return nil, cerr.Usage("found no Python or TypeScript/JavaScript project in %s", path).
+		return nil, false, cerr.Usage("found no Python or TypeScript/JavaScript project in %s", path).
 			WithHint("pass the project directory: daytona upgrade <path>")
 	}
-	return tools, nil
+	return tools, confirmed, nil
 }
 
-func upgradeFileMatches(path string, pattern *regexp.Regexp) bool {
+func upgradeFileMatches(path string, patterns ...*regexp.Regexp) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, upgradeReadLimit))
-	return err == nil && pattern.Match(data)
+	return err == nil && slices.ContainsFunc(patterns, func(pattern *regexp.Regexp) bool { return pattern.Match(data) })
 }
 
 func upgradeExitError(ctx context.Context, tool upgradeTool, err error) error {
@@ -400,7 +467,11 @@ func upgradeExitError(ctx context.Context, tool upgradeTool, err error) error {
 		}
 		return cerr.New(code, "the %s migration tool was terminated by a signal", tool.language).WithSource(cerr.SourceUpgrade)
 	}
-	return cerr.New(code, "the %s migration tool exited with code %d", tool.language, code).WithSource(cerr.SourceUpgrade)
+	e := cerr.New(code, "the %s migration tool exited with code %d", tool.language, code).WithSource(cerr.SourceUpgrade)
+	if v := strings.TrimPrefix(strings.TrimSpace(app.Version), "v"); isPreRelease(v) && !isUnknownVersion(v) {
+		e = e.WithHint("this pre-release CLI runs a pre-release of the tool of its own version; if %s found none, run `%s %s` for the latest release", tool.runner, tool.runner, tool.pkg)
+	}
+	return e
 }
 
 // shellJoin renders args as one POSIX shell command line.

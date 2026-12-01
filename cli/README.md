@@ -451,7 +451,8 @@ intermediate `stopped` state. A fork of a paused or stopped source waits for
 | `version`, `docs`, `completion` | the CLI's and the API's versions, the reference, shell completion scripts |
 
 Flags every command takes: `--api-url`, `--api-key`, `--profile`, `--org`,
-`--project`, `-o/--output`, `-y/--yes`, `-q/--quiet`, `--debug`.
+`--project`, `-o/--output`, `-y/--yes`, `-q/--quiet`, `--debug`
+(`upgrade` refuses all but `-y/--yes`; see below).
 `--file/-f`, `--no-wait`, `--timeout` and `--region` exist only on the
 commands that use them; any other command rejects them as unknown flags
 (exit 2). `--region` is on `sandbox create*`, `sandbox list`, `sandbox
@@ -461,16 +462,25 @@ refused with a hint that names the new one.
 
 `daytona upgrade [path] [options...]` runs the SDK migration tool for the
 project at `path` (default: the current directory): `npx @daytona/upgrade` for
-TypeScript and JavaScript, `uvx daytona-upgrade` for Python: the newest tool
-release of the CLI's major at or below the CLI's version (a CLI-only release
-publishes no tool of its own version), or the latest release from a
-development build. The language comes from a `package.json` or Python manifest that names
-the Daytona SDK, or from a source file that imports it (else from any Node or
-Python project file); a project with both runs the TypeScript tool and then the
-Python tool. Every argument is passed to the tool unchanged (`--dry`,
-`--suggest-v2`, `--json`, …; see
-[`upgrade/MIGRATION.md`](../upgrade/MIGRATION.md)), and `--dry` also prints the
-command on stderr. It needs `npx` or `uvx` on `PATH` (exit 2 when missing),
+TypeScript and JavaScript, `uvx daytona-upgrade` for Python. A release CLI
+runs the newest tool release of its major at or below its version (a CLI-only
+release publishes no tool of its own version); a pre-release CLI
+(`X.Y.Z-alpha.N`) runs the newest pre-release of `X.Y.Z` at or below its
+version, and when none is published the runner fails and the error names
+`npx @daytona/upgrade` / `uvx daytona-upgrade` for the latest release; a
+development build runs the latest release. The language comes from a
+`package.json` or Python manifest that requires the Daytona SDK, or from a
+source file or notebook that imports it (else from any Node or Python project
+file); `node_modules`, `.git`, virtual environments, caches and build output
+are not searched. A project with both runs the TypeScript tool and then the
+Python tool: when the SDK selected both, the second run gets `--force` and a
+refusal (exit 2) of the first stops there; otherwise each tool checks the Git
+tree itself and both run. Every argument is passed to the tool unchanged
+(`--dry`, `--suggest-v2`, `--json`, …; see
+[`upgrade/MIGRATION.md`](../upgrade/MIGRATION.md)); `-h` / `--help` print the
+command's help, `--yes` also tells `npx` not to ask before installing the
+tool, and `--dry` also prints each command on stderr. It needs `npx` or `uvx`
+on `PATH` (exit 2 when missing),
 reads no CLI configuration or credential and sends no request to the Daytona
 API. The CLI's global flags are refused (exit 2, naming the flag, never its
 value), except `-y` / `--yes`, which is also the tool's option.
