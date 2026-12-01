@@ -165,6 +165,11 @@ export interface SandboxHandleJSON {
   readonly forkedFrom?: string
   readonly reservationId?: string
   readonly user?: string
+  /** RFC 3339 timestamps, the server's strings verbatim, as of the handle's last read. */
+  readonly createdAt?: string
+  readonly updatedAt?: string
+  readonly startedAt?: string
+  readonly stoppedAt?: string
 }
 
 /** @internal */

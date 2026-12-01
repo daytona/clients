@@ -567,9 +567,12 @@ class _SandboxInfo:
     user: Optional[str] = None
     error: Optional[str] = None
     #: The server's timestamp strings, verbatim, keyed by their
-    #: ``SandboxHandleJSON`` name (``spotEvictedAt``, ``timeoutAt``,
-    #: ``idleTimeoutAt``, ``lastActivityAt``): ``to_json()`` writes them back
-    #: unchanged, so both SDKs serialize the same instant to the same string.
+    #: ``SandboxHandleJSON`` name (``createdAt``, ``updatedAt``, ``startedAt``,
+    #: ``stoppedAt``, ``spotEvictedAt``, ``timeoutAt``, ``idleTimeoutAt``,
+    #: ``lastActivityAt``): ``to_json()`` writes them back unchanged, so both
+    #: SDKs serialize the same instant to the same string. The handle parses
+    #: ``createdAt`` / ``updatedAt`` / ``startedAt`` / ``stoppedAt`` only when
+    #: they are read.
     wire_timestamps: Mapping[str, str] = field(default_factory=dict)
 
 
@@ -629,6 +632,10 @@ class SandboxHandleJSON(TypedDict, total=False):
     user: str
     error: str
     imageBuildId: str
+    createdAt: str
+    updatedAt: str
+    startedAt: str
+    stoppedAt: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

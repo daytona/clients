@@ -470,6 +470,9 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   not by relevance. Search, and `find_by_name()` with it, can lag a create,
   delete or label change by a few seconds: a sandbox just deleted can still
   appear, and one just labelled can still miss a label filter.
+  `d.v2.search_iter(...)` takes the same filters and walks every page of the
+  result (`limit` is the page size), with `iter()`'s page retry and
+  `page_cursor` resume.
 - **`Sandbox`** (sync) / **`AsyncSandbox`** (async) — a handle with
   `fork()`, `wait()` and the `process`, `fs`, `git`, `interpreter`,
   `pty`, `ports`, `volumes`, `docker` and `computer_use` namespaces.
@@ -542,7 +545,8 @@ Every fetched sandbox exposes its metadata, read-only:
 `labels`, `cpu` / `cpu_max` (cores; 1 core = 2 vCPUs; a macOS core is one Mac CPU), `memory` / `memory_max`,
 `disk` / `disk_max` (GiB, exactly the API's MiB / 1024), `sandbox_class` / `raw_sandbox_class`, `region`,
 `persistent`, `spot`, `spot_evicted_at`,
-`lifecycle_policy`, `forked_from`, `user`, and `error` (network policy is read through `get_network_policy()`).
+`lifecycle_policy`, `forked_from`, `user`, `error`, and the `created_at` / `updated_at` /
+`started_at` / `stopped_at` timestamps (aware `datetime`s; network policy is read through `get_network_policy()`).
 Update it with methods such as `set_labels()` and reload it with
 `refresh_data()`. A handle from `create*()` holds only what the create response
 carries (id, name, state, image, reservation and, when reported, the lifecycle
@@ -1501,7 +1505,8 @@ wait raises, except after a `destroyed` report or once the budget is spent;
 when that read is skipped or fails, the handle carries the reported state and
 the wait raises it. A wait the stream leaves undecided reads the sandbox
 while it polls. The handle takes an event's state and error message (an
-event without one clears the handle's), and its other fields, `spot_evicted_at`, the `lifecycle_policy`
+event without one clears the handle's), and its other fields, `started_at`, `stopped_at`,
+`updated_at`, `spot_evicted_at`, the `lifecycle_policy`
 deadlines and the activity clock included, are as of the last read
 (`refresh_data()` reloads them). `start()` / `resume()` of a macOS sandbox
 read it once more after the target event, while budget remains and never

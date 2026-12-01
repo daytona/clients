@@ -115,6 +115,10 @@ export function metadataFromSandbox(sandbox: SandboxDto): SandboxMetadata {
     lifecyclePolicy: sandbox.lifecycle_policy ? Object.freeze(parseSandboxLifecycle(sandbox.lifecycle_policy)) : undefined,
     forkedFrom: sandbox.forked_from ?? undefined,
     reservationId: sandbox.reservation_id ?? undefined,
+    createdAt: sandbox.created_at ?? undefined,
+    updatedAt: sandbox.updated_at ?? undefined,
+    startedAt: sandbox.started_at ?? undefined,
+    stoppedAt: sandbox.stopped_at ?? undefined,
   }
 }
 
@@ -146,6 +150,10 @@ export function metadataFromInfo(info: SandboxInfo): SandboxMetadata {
     lifecyclePolicy: info.lifecyclePolicy ? Object.freeze({ ...info.lifecyclePolicy }) : undefined,
     forkedFrom: info.forkedFrom,
     reservationId: info.reservationId,
+    createdAt: info.createdAt,
+    updatedAt: info.updatedAt,
+    startedAt: info.startedAt,
+    stoppedAt: info.stoppedAt,
   }
 }
 
@@ -206,5 +214,9 @@ export function sandboxHandleJSON(id: string, data: SandboxMetadata): SandboxHan
     user: data.user,
     error: data.error,
     imageBuildId: data.imageBuildId,
+    createdAt: data.createdAt,
+    updatedAt: data.updatedAt,
+    startedAt: data.startedAt,
+    stoppedAt: data.stoppedAt,
   })
 }

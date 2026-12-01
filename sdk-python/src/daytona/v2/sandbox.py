@@ -260,6 +260,10 @@ class AsyncSandbox:
             "reservation_id",
             "user",
             "error",
+            "created_at",
+            "updated_at",
+            "started_at",
+            "stopped_at",
             "access_token",
             "access_token_expires_at",
         }
@@ -377,9 +381,7 @@ class AsyncSandbox:
             info = dataclasses.replace(info, lifecycle_policy=lifecycle_policy)
             if isinstance(wire_timestamps, _Unset):
                 # A policy read without its wire strings must not keep the old ones.
-                wire_timestamps = {
-                    key: value for key, value in info.wire_timestamps.items() if key == "spotEvictedAt"
-                }
+                wire_timestamps = _without_lifecycle_timestamps(info.wire_timestamps)
         if not isinstance(wire_timestamps, _Unset):
             info = dataclasses.replace(info, wire_timestamps=wire_timestamps)
         if not isinstance(state, _Unset):
@@ -418,8 +420,8 @@ class AsyncSandbox:
 
     def _update_lifecycle(self, policy: SandboxLifecycle, data: Mapping[str, JsonValue]) -> None:
         """Replace the lifecycle policy with one read from ``data``, keeping its wire timestamps."""
-        evicted = {key: value for key, value in self._info.wire_timestamps.items() if key == "spotEvictedAt"}
-        self._update(lifecycle_policy=policy, wire_timestamps={**evicted, **_lifecycle_wire_timestamps(data)})
+        kept = _without_lifecycle_timestamps(self._info.wire_timestamps)
+        self._update(lifecycle_policy=policy, wire_timestamps={**kept, **_lifecycle_wire_timestamps(data)})
 
     def __repr__(self) -> str:
         info = self._info
@@ -544,6 +546,34 @@ class AsyncSandbox:
     @property
     def forked_from(self) -> Optional[str]:
         return self._info.forked_from
+
+    @property
+    def created_at(self) -> Optional[datetime]:
+        """When the sandbox was created; ``None`` until a read reports it (a
+        ``create*()`` or ``fork()`` handle whose wait read nothing)."""
+        return parse_timestamp(self._info.wire_timestamps.get("createdAt"))
+
+    @property
+    def updated_at(self) -> Optional[datetime]:
+        """When the sandbox was last updated, as of the handle's last read
+        (:meth:`refresh_data`, :meth:`Daytona.get`, a list or search page)."""
+        return parse_timestamp(self._info.wire_timestamps.get("updatedAt"))
+
+    @property
+    def started_at(self) -> Optional[datetime]:
+        """When the sandbox most recently started, as of the handle's last read.
+
+        A lifecycle wait decided by a sandbox-state event updates only the
+        state and the error, so after ``start()`` this can still be the value
+        read before it: call :meth:`refresh_data` for the new one.
+        """
+        return parse_timestamp(self._info.wire_timestamps.get("startedAt"))
+
+    @property
+    def stopped_at(self) -> Optional[datetime]:
+        """When the sandbox most recently stopped, as of the handle's last read
+        (like :attr:`started_at`, not refreshed by a wait an event decided)."""
+        return parse_timestamp(self._info.wire_timestamps.get("stoppedAt"))
 
     @property
     def reservation_id(self) -> Optional[str]:
@@ -876,6 +906,15 @@ class AsyncSandbox:
             payload["error"] = info.error
         if info.image_build_id is not None:
             payload["imageBuildId"] = info.image_build_id
+        stamps = info.wire_timestamps
+        if (created := stamps.get("createdAt")) is not None:
+            payload["createdAt"] = created
+        if (updated := stamps.get("updatedAt")) is not None:
+            payload["updatedAt"] = updated
+        if (started := stamps.get("startedAt")) is not None:
+            payload["startedAt"] = started
+        if (stopped := stamps.get("stoppedAt")) is not None:
+            payload["stoppedAt"] = stopped
         return payload
 
     async def set_labels(self, labels: Mapping[str, str], /) -> Mapping[str, str]:
@@ -1080,8 +1119,9 @@ class AsyncSandbox:
         when it fails, the reported state raises. A target state the events
         hub reports ends the wait with no read: the handle takes the frame's
         state and error message, and other fields that move on a transition
-        (``spot_evicted_at``, ``lifecycle_policy`` deadlines and the activity
-        clock) stay as of the last read. ``read_after_target`` (a macOS start
+        (``started_at``, ``stopped_at``, ``updated_at``, ``spot_evicted_at``,
+        ``lifecycle_policy`` deadlines and the activity clock) stay as of the
+        last read. ``read_after_target`` (a macOS start
         or resume, whose boot mode and reservation change; asked when the
         report arrives, since a read during the wait may have learned the
         class) follows it with one read while the budget lasts (none after
@@ -1541,7 +1581,8 @@ class AsyncSandbox:
         spent, or when that state already came from a full read; when that
         read is skipped or fails, the handle carries the reported state and the
         wait raises it. The handle takes an event's state and error message (an
-        event without one clears the handle's), and keeps its other fields, ``spot_evicted_at``, the
+        event without one clears the handle's), and keeps its other fields, ``started_at``,
+        ``stopped_at``, ``updated_at``, ``spot_evicted_at``, the
         ``lifecycle_policy`` deadlines and the activity clock included, as of
         the last read (:meth:`refresh_data` reloads them). Only :meth:`start`
         and :meth:`resume` of a macOS sandbox read once more after the target
@@ -1582,8 +1623,8 @@ class AsyncSandbox:
         organization (the handle reads the sandbox once more after the events
         stream reports ``started``, while budget remains, for its boot mode and
         reservation; a failed read keeps the observed success). Other fields,
-        ``spot_evicted_at`` and the ``lifecycle_policy`` deadlines included,
-        are as of the last read. After a start on a different Mac, iCloud asks the user to sign in again. It raises :class:`ConflictError` with
+        ``started_at``, ``spot_evicted_at`` and the ``lifecycle_policy``
+        deadlines included, are as of the last read. After a start on a different Mac, iCloud asks the user to sign in again. It raises :class:`ConflictError` with
         ``DISK_NOT_READY`` while its disk is not ready yet (retry later),
         ``NO_FREE_SLOT`` when no Mac of the organization has space for its
         size, ``MAC_DISK_FULL`` when the Mac with space is low on free disk
@@ -1670,8 +1711,8 @@ class AsyncSandbox:
         raises :class:`SandboxTerminalStateError`. A macOS sandbox is read once
         more after the events stream reports ``started``, while budget
         remains, for its boot mode and reservation; a failed read keeps the
-        observed success. Other fields, ``spot_evicted_at`` and the
-        ``lifecycle_policy`` deadlines included, are as of the last read.
+        observed success. Other fields, ``started_at``, ``spot_evicted_at`` and
+        the ``lifecycle_policy`` deadlines included, are as of the last read.
 
         Whether the sandbox can resume is the API's decision; a refusal
         surfaces as its typed error. A sandbox that is not paused, or whose
@@ -2614,17 +2655,33 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         user=_wire_text(data.get("user")),
         error=_wire_text(data.get("error")),
         wire_timestamps={
-            **({"spotEvictedAt": evicted} if isinstance(evicted := data.get("spot_evicted_at"), str) else {}),
+            **{key: value for key, wire in _HANDLE_TIMESTAMPS if isinstance(value := data.get(wire), str)},
             **(_lifecycle_wire_timestamps(lifecycle) if isinstance(lifecycle, dict) else {}),
         },
     )
 
+
+# The handle's own timestamps (outside the lifecycle policy), as
+# (SandboxHandleJSON key, wire field).
+_HANDLE_TIMESTAMPS = (
+    ("createdAt", "created_at"),
+    ("updatedAt", "updated_at"),
+    ("startedAt", "started_at"),
+    ("stoppedAt", "stopped_at"),
+    ("spotEvictedAt", "spot_evicted_at"),
+)
 
 _LIFECYCLE_TIMESTAMPS = (
     ("timeoutAt", "timeout_at"),
     ("idleTimeoutAt", "idle_timeout_at"),
     ("lastActivityAt", "last_activity_at"),
 )
+_LIFECYCLE_TIMESTAMP_KEYS = frozenset(key for key, _ in _LIFECYCLE_TIMESTAMPS)
+
+
+def _without_lifecycle_timestamps(wire_timestamps: Mapping[str, str]) -> Dict[str, str]:
+    """The wire timestamps of the handle itself, without the lifecycle policy's."""
+    return {key: value for key, value in wire_timestamps.items() if key not in _LIFECYCLE_TIMESTAMP_KEYS}
 
 
 def _lifecycle_wire_timestamps(data: Mapping[str, JsonValue]) -> Dict[str, str]:

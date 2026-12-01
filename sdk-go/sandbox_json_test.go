@@ -106,3 +106,31 @@ func canonicalSandboxJSON(t *testing.T, data []byte) string {
 	require.NoError(t, err)
 	return string(encoded)
 }
+
+func TestSandboxToJSON_writesReadTimestampsVerbatimAndOmitsAbsentOnes(t *testing.T) {
+	// Given: a detail with a nanosecond creation time, an offset update time,
+	// no start time and a null stop time.
+	detail := map[string]any{
+		"id": "sbx", "class": "linux", "status": "running", "name": "sbx", "cpu": 1, "cores_max": 1,
+		"memory_mib": 1024, "disk_mib": 1024, "port_map": []any{}, "region_id": "r1",
+		"created_at": "2026-01-02T03:04:05.123456789Z", "updated_at": "2026-01-02T04:00:00+01:00",
+		"stopped_at": nil,
+	}
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": jsonHandler(t, detail)})
+	client := newTestClient(t, fake.Server)
+	sandbox, err := client.Get(t.Context(), "sbx", nil)
+	require.NoError(t, err)
+	// When
+	snapshot := sandbox.ToJSON()
+	encoded, err := json.Marshal(snapshot)
+	require.NoError(t, err)
+	// Then
+	require.Equal(t, "2026-01-02T03:04:05.123456789Z", snapshot.CreatedAt)
+	require.Equal(t, "2026-01-02T04:00:00+01:00", snapshot.UpdatedAt)
+	var keys map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(encoded, &keys))
+	require.NotContains(t, keys, "startedAt")
+	require.NotContains(t, keys, "stoppedAt")
+	require.Equal(t, 2026, sandbox.Info().CreatedAt.Year())
+	require.Len(t, fake.requests(), 1)
+}

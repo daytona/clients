@@ -4003,13 +4003,13 @@
           "Returns one page with items and next_cursor, not an iterator",
           "list(cursor=, limit=) takes no filters; filtered queries (labels, states, region, ...) use search(), which is eventually consistent",
           "Translate ListSandboxesQuery filters to search() keywords (states take SDK states such as \"started\"); async calls now await a page instead of yielding sandboxes",
-          "Use iter() for automatic unfiltered pagination"
+          "Use iter() for automatic unfiltered pagination, and search_iter() with the same keywords as search() for filtered pagination"
         ],
         "ts": [
           "Returns a Promise of one page with items and nextCursor, not an async iterator",
           "list({ cursor, limit }) takes no filters; filtered queries (labels, states, region, ...) use search(), which is eventually consistent",
           "Translate ListSandboxesQuery filters to search() options (states take SDK states such as 'started')",
-          "Use iter() for automatic unfiltered pagination"
+          "Use iter() for automatic unfiltered pagination, and searchIter() with the same options as search() for filtered pagination"
         ]
       },
       "anchor": "client",

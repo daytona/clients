@@ -51,14 +51,21 @@ type SandboxInfo struct {
 	ReservationID string
 	// ImageBuildID identifies the associated image build.
 	ImageBuildID string
-	// CreatedAt is the creation timestamp, or zero when absent.
-	CreatedAt time.Time
-	// UpdatedAt is the update timestamp, or zero when absent.
-	UpdatedAt time.Time
-	// StartedAt is the last start timestamp, or zero when absent.
-	StartedAt time.Time
-	// StoppedAt is the last stop timestamp, or zero when absent.
-	StoppedAt time.Time
+	// CreatedAt is the creation timestamp, or zero when absent (a create or
+	// fork handle no read has filled).
+	CreatedAt     time.Time
+	createdAtWire string
+	// UpdatedAt is the update timestamp as of the last read, or zero when absent.
+	UpdatedAt     time.Time
+	updatedAtWire string
+	// StartedAt is the last start timestamp as of the last read, or zero when
+	// absent. A wait an events frame decides does not refresh it.
+	StartedAt     time.Time
+	startedAtWire string
+	// StoppedAt is the last stop timestamp as of the last read, or zero when
+	// absent. A wait an events frame decides does not refresh it.
+	StoppedAt     time.Time
+	stoppedAtWire string
 	// LastActivityAt is the last activity timestamp, or zero when absent.
 	LastActivityAt time.Time
 	// CreateTimeoutAt is the create deadline, or zero when absent.

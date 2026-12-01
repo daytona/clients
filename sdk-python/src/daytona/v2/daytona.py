@@ -1013,7 +1013,8 @@ class AsyncDaytona:
         callers still yields one sandbox. A new sandbox becomes searchable
         shortly after its create. Sandboxes that are ``destroyed`` or
         ``destroying`` are left out. A deployment without search raises
-        :class:`SearchNotConfiguredError` (501).
+        :class:`SearchNotConfiguredError` (501). Each page read is retried
+        after a transient failure as :meth:`iter` retries it.
 
         ``region`` selects a region the way it selects one for a create: a
         named region returns only sandboxes in that region (sent as the
@@ -1028,22 +1029,20 @@ class AsyncDaytona:
         # The same selector create*() sends: blank or "local" is the default region.
         selector = region_selector(region if region is not None else self._target)
         headers: Dict[str, str] = {"x-daytona-region": selector} if selector is not None else {}
-        found: list[AsyncSandbox] = []
         params: Dict[str, JsonValue] = {"labels": json.dumps({_NAME_LABEL: name}), "limit": 100}
         if selector is not None:
             params["region_ids"] = region_filter(selector)
-        seen_cursors: set[str] = set()
-        while True:
+
+        async def fetch_page(cursor: Optional[str]) -> ListResult[AsyncSandbox]:
+            page_params = dict(params) if cursor is None else {**params, "cursor": cursor}
             payload = await self._api.send(
-                RequestSpec("GET", "/sandboxes/search", params=dict(params), headers=headers)
+                RequestSpec("GET", "/sandboxes/search", params=page_params, headers=headers)
             )
             items, next_cursor, _, _, _ = parse_search_page(payload, expect_sandbox_detail)
             live = [item for item in items if item.get("status") not in ("deleted", "deleting")]
-            found.extend(await self._sandboxes_from_sandboxes(live))
-            if not next_cursor or next_cursor in seen_cursors:
-                return tuple(found)
-            seen_cursors.add(next_cursor)
-            params["cursor"] = next_cursor
+            return ListResult(items=await self._sandboxes_from_sandboxes(live), next_cursor=next_cursor)
+
+        return tuple([sandbox async for sandbox in iter_pages(fetch_page)])
 
     async def list_audit_actions(self) -> AuditActionList:
         """Return the actions the audit log can record for each target type."""
@@ -1255,7 +1254,10 @@ class AsyncDaytona:
             limit=limit,
             cursor=cursor,
         )
-        payload = await self._api.send(RequestSpec("GET", "/sandboxes/search", params=search_params(query)))
+        return await self._search_page(search_params(query))
+
+    async def _search_page(self, params: Dict[str, JsonValue]) -> SearchResult[AsyncSandbox]:
+        payload = await self._api.send(RequestSpec("GET", "/sandboxes/search", params=params))
         items, next_cursor, total, total_relation, raw_total_relation = parse_search_page(
             payload, expect_sandbox_detail
         )
@@ -1321,6 +1323,91 @@ class AsyncDaytona:
         items already yielded (``None``: the walk's first page).
         """
         async for item in iter_pages(lambda page_cursor: self.list(cursor=page_cursor, limit=limit), cursor):
+            yield item
+
+    async def search_iter(
+        self,
+        *,
+        q: Optional[str] = None,
+        name_prefix: Optional[str] = None,
+        id_prefix: Optional[str] = None,
+        states: Optional[Union[SearchSandboxState, Sequence[SearchSandboxState]]] = None,
+        sandbox_class: Optional[Union[SandboxClass, Sequence[SandboxClass]]] = None,
+        region: Optional[Union[str, Sequence[str]]] = None,
+        image_ref: Optional[str] = None,
+        image_ref_prefix: Optional[str] = None,
+        labels: Optional[Mapping[str, str]] = None,
+        persistent: Optional[bool] = None,
+        spot: Optional[bool] = None,
+        forked_from: Optional[str] = None,
+        min_cores: Optional[float] = None,
+        max_cores: Optional[float] = None,
+        min_memory_mib: Optional[int] = None,
+        max_memory_mib: Optional[int] = None,
+        min_disk_mib: Optional[int] = None,
+        max_disk_mib: Optional[int] = None,
+        created_start_at: Optional[SearchTimestamp] = None,
+        created_end_at: Optional[SearchTimestamp] = None,
+        updated_start_at: Optional[SearchTimestamp] = None,
+        updated_end_at: Optional[SearchTimestamp] = None,
+        last_activity_start_at: Optional[SearchTimestamp] = None,
+        last_activity_end_at: Optional[SearchTimestamp] = None,
+        sort: Optional[SearchSort] = None,
+        order: Optional[SearchOrder] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> AsyncIterator[AsyncSandbox]:
+        """Every sandbox :meth:`search` matches, walking its pages one by one.
+
+        Takes :meth:`search`'s filters, sort and order (``limit`` is the page
+        size; ``cursor`` starts the walk at that page) and reads one page per
+        step, only as far as the caller iterates. Pages are retried and
+        resumed as :meth:`iter`'s are: a transient failure is read again, up
+        to three reads, and the error that ends the walk carries
+        ``page_cursor``; ``search_iter(..., cursor=error.page_cursor)`` with
+        the same filters resumes with that page. A next cursor already seen
+        ends the walk. Search is eventually consistent (see :meth:`search`).
+        """
+        query = SearchSandboxesOptions(
+            q=q,
+            name_prefix=name_prefix,
+            id_prefix=id_prefix,
+            states=states,
+            sandbox_class=sandbox_class,
+            region=region,
+            image_ref=image_ref,
+            image_ref_prefix=image_ref_prefix,
+            labels=labels,
+            persistent=persistent,
+            spot=spot,
+            forked_from=forked_from,
+            min_cores=min_cores,
+            max_cores=max_cores,
+            min_memory_mib=min_memory_mib,
+            max_memory_mib=max_memory_mib,
+            min_disk_mib=min_disk_mib,
+            max_disk_mib=max_disk_mib,
+            created_start_at=created_start_at,
+            created_end_at=created_end_at,
+            updated_start_at=updated_start_at,
+            updated_end_at=updated_end_at,
+            last_activity_start_at=last_activity_start_at,
+            last_activity_end_at=last_activity_end_at,
+            sort=sort,
+            order=order,
+            limit=limit,
+        )
+        # Checked and encoded once, before the first request: later changes to
+        # the caller's arguments (a labels dict) do not change the walk.
+        base = search_params(query)
+        page_params(cursor, None)
+
+        async def fetch_page(page_cursor: Optional[str]) -> ListResult[AsyncSandbox]:
+            params = dict(base) if page_cursor is None else {**base, "cursor": page_cursor}
+            page = await self._search_page(params)
+            return ListResult(items=page.items, next_cursor=page.next_cursor)
+
+        async for item in iter_pages(fetch_page, cursor):
             yield item
 
     async def start(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
