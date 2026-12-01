@@ -22,6 +22,10 @@ func (s *Sandbox) ToJSON() SandboxHandleJSON {
 		User:            knownJSONText(info.User, info.jsonKnown.user),
 		Error:           knownJSONText(info.Error, info.jsonKnown.error),
 		ImageBuildID:    knownJSONText(info.ImageBuildID, info.jsonKnown.imageBuildID),
+		CreatedAt:       snapshotTimestamp(info.CreatedAt, info.createdAtWire),
+		UpdatedAt:       snapshotTimestamp(info.UpdatedAt, info.updatedAtWire),
+		StartedAt:       snapshotTimestamp(info.StartedAt, info.startedAtWire),
+		StoppedAt:       snapshotTimestamp(info.StoppedAt, info.stoppedAtWire),
 	}
 	if info.State == SandboxStateUnknown && info.RawState == "" {
 		result.State = ""

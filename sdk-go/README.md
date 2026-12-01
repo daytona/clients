@@ -327,6 +327,10 @@ already yielded. A context cancelled between pages carries the next page's
 cursor; one cancelled while a page's items are being yielded carries none,
 since that page was partly consumed.
 
+`FindByName` reads each of its pages with the same retry. It has no `Cursor`
+option and returns every match or an error, so retry a failed lookup by
+calling it again.
+
 `Fork`, `CaptureImage` and `CreateSnapshot` retry only
 `ErrSandboxTransitionInProgress` for up to 30 seconds from the first attempt.
 The API's retry delay is clamped to 1–5 seconds; other conflicts are returned

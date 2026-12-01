@@ -431,8 +431,8 @@ class Sandbox:
         raises :class:`SandboxTerminalStateError`. A macOS sandbox is read once
         more after the events stream reports ``started``, while budget
         remains, for its boot mode and reservation; a failed read keeps the
-        observed success. Other fields, ``spot_evicted_at`` and the
-        ``lifecycle_policy`` deadlines included, are as of the last read.
+        observed success. Other fields, ``started_at``, ``spot_evicted_at`` and
+        the ``lifecycle_policy`` deadlines included, are as of the last read.
 
         Whether the sandbox can resume is the API's decision; a refusal
         surfaces as its typed error. A sandbox that is not paused, or whose
@@ -526,8 +526,8 @@ class Sandbox:
         organization (the handle reads the sandbox once more after the events
         stream reports ``started``, while budget remains, for its boot mode and
         reservation; a failed read keeps the observed success). Other fields,
-        ``spot_evicted_at`` and the ``lifecycle_policy`` deadlines included,
-        are as of the last read. After a start on a different Mac, iCloud asks the user to sign in again. It raises :class:`ConflictError` with
+        ``started_at``, ``spot_evicted_at`` and the ``lifecycle_policy``
+        deadlines included, are as of the last read. After a start on a different Mac, iCloud asks the user to sign in again. It raises :class:`ConflictError` with
         ``DISK_NOT_READY`` while its disk is not ready yet (retry later),
         ``NO_FREE_SLOT`` when no Mac of the organization has space for its
         size, ``MAC_DISK_FULL`` when the Mac with space is low on free disk
@@ -629,7 +629,8 @@ class Sandbox:
         spent, or when that state already came from a full read; when that
         read is skipped or fails, the handle carries the reported state and the
         wait raises it. The handle takes an event's state and error message (an
-        event without one clears the handle's), and keeps its other fields, ``spot_evicted_at``, the
+        event without one clears the handle's), and keeps its other fields, ``started_at``,
+        ``stopped_at``, ``updated_at``, ``spot_evicted_at``, the
         ``lifecycle_policy`` deadlines and the activity clock included, as of
         the last read (:meth:`refresh_data` reloads them). Only :meth:`start`
         and :meth:`resume` of a macOS sandbox read once more after the target
@@ -680,6 +681,13 @@ class Sandbox:
     def cpu_max(self) -> Optional[float]:
         """CPU limit (the boot shape), in cores; ``None`` when the API did not report it."""
         return self._impl.cpu_max
+
+    @property
+    def created_at(self) -> Optional[datetime]:
+        """When the sandbox was created; ``None`` until a read reports it (a
+        ``create*()`` or ``fork()`` handle whose wait read nothing).
+        """
+        return self._impl.created_at
 
     @property
     def disk(self) -> Optional[float]:
@@ -846,9 +854,33 @@ class Sandbox:
         return self._impl.spot_evicted_at
 
     @property
+    def started_at(self) -> Optional[datetime]:
+        """When the sandbox most recently started, as of the handle's last read.
+
+        A lifecycle wait decided by a sandbox-state event updates only the
+        state and the error, so after ``start()`` this can still be the value
+        read before it: call :meth:`refresh_data` for the new one.
+        """
+        return self._impl.started_at
+
+    @property
     def state(self) -> SandboxState:
         """The last observed state; ``"unknown"`` before any read and for a state this SDK does not know."""
         return self._impl.state
+
+    @property
+    def stopped_at(self) -> Optional[datetime]:
+        """When the sandbox most recently stopped, as of the handle's last read
+        (like :attr:`started_at`, not refreshed by a wait an event decided).
+        """
+        return self._impl.stopped_at
+
+    @property
+    def updated_at(self) -> Optional[datetime]:
+        """When the sandbox was last updated, as of the handle's last read
+        (:meth:`refresh_data`, :meth:`Daytona.get`, a list or search page).
+        """
+        return self._impl.updated_at
 
     @property
     def user(self) -> Optional[str]:

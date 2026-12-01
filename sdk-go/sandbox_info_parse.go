@@ -134,10 +134,10 @@ func sandboxTimestamps(object jsonObject, info *SandboxInfo) error {
 		target *time.Time
 		wire   *string
 	}{
-		{"created_at", &info.CreatedAt, nil},
-		{"updated_at", &info.UpdatedAt, nil},
-		{"started_at", &info.StartedAt, nil},
-		{"stopped_at", &info.StoppedAt, nil},
+		{"created_at", &info.CreatedAt, &info.createdAtWire},
+		{"updated_at", &info.UpdatedAt, &info.updatedAtWire},
+		{"started_at", &info.StartedAt, &info.startedAtWire},
+		{"stopped_at", &info.StoppedAt, &info.stoppedAtWire},
 		{"last_activity_at", &info.LastActivityAt, nil},
 		{"create_timeout_at", &info.CreateTimeoutAt, nil},
 		{"spot_evicted_at", &info.SpotEvictedAt, &info.spotEvictedAtWire},

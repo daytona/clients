@@ -356,6 +356,29 @@ export class Sandbox {
   public get lifecyclePolicy(): SandboxLifecycle | undefined { return this.observed.lifecyclePolicy }
   public get forkedFrom(): string | undefined { return this.observed.forkedFrom }
   /**
+   * When the sandbox was created (RFC 3339, the server's string verbatim);
+   * undefined until a read reports it (a `create*()` or `fork()` handle whose
+   * wait read nothing).
+   */
+  public get createdAt(): string | undefined { return this.observed.createdAt }
+  /**
+   * When the sandbox was last updated, as of the handle's last read
+   * (`refreshData()`, `get()`, a list or search page).
+   */
+  public get updatedAt(): string | undefined { return this.observed.updatedAt }
+  /**
+   * When the sandbox most recently started, as of the handle's last read. A
+   * lifecycle wait decided by a sandbox-state event updates only the state and
+   * the error, so after `start()` this can still be the value read before it:
+   * call `refreshData()` for the new one.
+   */
+  public get startedAt(): string | undefined { return this.observed.startedAt }
+  /**
+   * When the sandbox most recently stopped, as of the handle's last read (like
+   * `startedAt`, not refreshed by a wait an event decided).
+   */
+  public get stoppedAt(): string | undefined { return this.observed.stoppedAt }
+  /**
    * macOS only: the ID of the reservation selected for this sandbox.
    * Unset before a reservation is selected, and on search results
    * (`search()`), which omit it; `refreshData()` reads it.
@@ -720,8 +743,8 @@ export class Sandbox {
    * organization (the handle reads the sandbox once more after the events
    * stream reports `started`, while budget remains, for its boot mode and
    * reservation; a failed read keeps the observed success). Other fields,
-   * `spotEvictedAt` and the lifecycle-policy deadlines included, are as of
-   * the last read. After a start on a different Mac, iCloud asks the user to sign in again. It throws `ConflictError` with `DISK_NOT_READY` while its
+   * `startedAt`, `spotEvictedAt` and the lifecycle-policy deadlines included,
+   * are as of the last read. After a start on a different Mac, iCloud asks the user to sign in again. It throws `ConflictError` with `DISK_NOT_READY` while its
    * disk is not ready yet (retry later), `NO_FREE_SLOT` when no Mac of the
    * organization has space for its size, `MAC_DISK_FULL` when the Mac with
    * space is low on free disk space, and `NO_ACTIVE_RESERVATION` when the
@@ -815,8 +838,8 @@ export class Sandbox {
    * `SandboxTerminalStateError`. A macOS sandbox is read once more after the
    * events stream reports `started`, while budget remains, for its boot mode
    * and reservation; a failed read keeps the observed success. Other fields,
-   * `spotEvictedAt` and the lifecycle-policy deadlines included, are as of
-   * the last read.
+   * `startedAt`, `spotEvictedAt` and the lifecycle-policy deadlines included,
+   * are as of the last read.
    *
    * Whether the sandbox can resume is the API's decision; a refusal surfaces
    * as its typed error. A sandbox that is not paused, or whose saved state is
@@ -1251,7 +1274,7 @@ export class Sandbox {
    * when that state already came from a full read; when that read is skipped or fails,
    * the handle carries the reported state and the wait throws it. The handle takes an
    * event's state and error message (an event without one clears the handle's), and keeps
-   * its other fields, `spotEvictedAt`, the
+   * its other fields, `startedAt`, `stoppedAt`, `updatedAt`, `spotEvictedAt`, the
    * lifecycle-policy deadlines and the activity clock included, as of the last read
    * (`refreshData()` reloads them). Only `start()` and `resume()` of a macOS sandbox read
    * once more after the target event, while budget remains and never after `destroyed`,

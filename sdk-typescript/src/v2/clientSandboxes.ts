@@ -20,6 +20,8 @@ import { CONNECT_KEYS, FIND_KEYS, LIST_KEYS, SEARCH_KEYS } from './clientOptionK
 import { createRegion, hasText, rejectV0Target } from './clientCreateOptions.js'
 import { labelsWithName } from './clientCreateNames.js'
 import { regionFilter, SEARCH_PATH, searchPageSandboxes, searchQueryParams } from './clientSearch.js'
+import type { SearchQueryParams } from './clientSearch.js'
+import { iterPages } from './pages.js'
 import { DaytonaError } from './errors/DaytonaError.js'
 import { assertSandboxResponse } from './sandboxMetadata.js'
 import type { SearchPageDto } from './clientSearch.js'
@@ -119,7 +121,25 @@ export async function listSandboxes(context: SandboxClientContext, options: List
 /** @internal */
 export async function searchSandboxes(context: SandboxClientContext, options: SearchSandboxesOptions): Promise<SearchResult<Sandbox>> {
   options = snapshotOptions('SearchSandboxesOptions', options, SEARCH_KEYS) ?? {}
-  const data = await context.api.get<SearchPageDto>(SEARCH_PATH, { params: searchQueryParams(options) }).then((response) => response.data)
+  return searchPage(context, searchQueryParams(options))
+}
+
+/**
+ * Every sandbox a search matches, page by page through `iterPages` (retries,
+ * the failed page's cursor, the cycle guard). The options are checked and
+ * encoded once, before the first request.
+ * @internal
+ */
+export async function* searchSandboxesIter(context: SandboxClientContext, options: SearchSandboxesOptions): AsyncIterable<Sandbox> {
+  options = snapshotOptions('SearchSandboxesOptions', options, SEARCH_KEYS) ?? {}
+  const { cursor, ...filters } = options
+  const base = searchQueryParams(filters)
+  pageParams(cursor, undefined)
+  yield* iterPages((pageCursor) => searchPage(context, pageCursor === undefined ? base : { ...base, cursor: pageCursor }), cursor ?? undefined)
+}
+
+async function searchPage(context: SandboxClientContext, params: SearchQueryParams): Promise<SearchResult<Sandbox>> {
+  const data = await context.api.get<SearchPageDto>(SEARCH_PATH, { params }).then((response) => response.data)
   // The checked page: its total, relation and cursor are read from it, never defaulted.
   const page = searchPageSandboxes(data)
   const sandboxes = await sandboxesFromDtos(context, page.sandboxes)
@@ -141,22 +161,19 @@ export async function findSandboxesByName(context: SandboxClientContext, name: s
   const region = createRegion(options)
   // A named region filters the search; the default region searches every region.
   const regionIds = region === undefined ? {} : { region_ids: regionFilter(region) }
-  const found: Sandbox[] = []
-  const seen = new Set<string>()
-  let cursor: string | undefined
-  for (;;) {
+  const labels = JSON.stringify(labelsWithName(name, undefined))
+  const fetchPage = async (cursor: string | undefined): Promise<ListResult<Sandbox>> => {
     const page = await context.api.get<SearchPageDto>(SEARCH_PATH, {
-      params: { labels: JSON.stringify(labelsWithName(name, undefined)), limit: 100, ...regionIds, ...(cursor ? { cursor } : {}) },
+      params: { labels, limit: 100, ...regionIds, ...(cursor ? { cursor } : {}) },
       ...(region ? { headers: { 'x-daytona-region': region } } : {}),
     }).then((response) => response.data)
     // Every page is checked as search() checks it, total and relation included.
     const checked = searchPageSandboxes(page)
     const live = checked.sandboxes.filter((sandbox) => sandbox.status !== 'deleted' && sandbox.status !== 'deleting')
-    const sandboxes = await sandboxesFromDtos(context, live)
-    found.push(...sandboxes)
-    const nextCursor = checked.nextCursor
-    if (!nextCursor || seen.has(nextCursor)) return Object.freeze(found)
-    seen.add(nextCursor)
-    cursor = nextCursor
+    return { items: await sandboxesFromDtos(context, live), nextCursor: checked.nextCursor }
   }
+  // Each page read gets iter()'s retry of a transient failure.
+  const found: Sandbox[] = []
+  for await (const sandbox of iterPages(fetchPage, undefined)) found.push(sandbox)
+  return Object.freeze(found)
 }

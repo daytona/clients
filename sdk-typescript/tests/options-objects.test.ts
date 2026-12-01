@@ -27,6 +27,7 @@ describe('options parameters refuse non-object values', () => {
       'list': (value) => v2.list(value),
       'iter': (value) => v2.iter(value),
       'search': (value) => v2.search(value),
+      'searchIter': (value) => v2.searchIter(value),
       'start': (value) => v2.start('sbx', value),
       'stop': (value) => v2.stop('sbx', value),
       'pause': (value) => v2.pause('sbx', value),
@@ -82,7 +83,7 @@ describe('options parameters refuse non-object values', () => {
     }
   }
 
-  it.each(['create', 'createFromSnapshot', 'createMacos', 'createFromBuild', 'get', 'findByName', 'list', 'iter', 'search',
+  it.each(['create', 'createFromSnapshot', 'createMacos', 'createFromBuild', 'get', 'findByName', 'list', 'iter', 'search', 'searchIter',
     'start', 'stop', 'pause', 'resume', 'delete', 'sandbox.wait', 'sandbox.fork', 'sandbox.captureImage',
     'sandbox.updateNetworkPolicy', 'sandbox.resetNetworkPolicy', 'sandbox.replaceSecrets', 'sandbox.createAccessToken',
     'images.build', 'images.pull', 'images.get', 'images.list', 'snapshots.get', 'snapshots.list',

@@ -408,6 +408,9 @@ make asynchronous callback work cancellation-aware when needed.
   not by relevance. Search, and `findByName()` with it, can lag a create,
   delete or label change by a few seconds: a sandbox just deleted can still
   appear, and one just labelled can still miss a label filter.
+  `searchIter(options)` takes the same options and walks every page of the
+  result (`limit` is the page size), with `iter()`'s page retry and
+  `pageCursor` resume.
 - **Network policy** (Linux and macOS sandboxes; the API rejects unsupported
   sandbox configurations) — create-time `networkPolicy` on
   `create`, `createFromBuild` and `createMacos` (a full-snapshot restore and `sandbox.fork()` inherit the
@@ -466,7 +469,8 @@ make asynchronous callback work cancellation-aware when needed.
   2 vCPUs; a macOS core is one Mac CPU), `memory`,
   `memoryMax`, `disk`, `diskMax`, `sandboxClass`, `region`,
   `persistent`, `spot`, `spotEvictedAt`,
-  `lifecyclePolicy`, `forkedFrom`, `user`, and `error` (network policy is read through `getNetworkPolicy()`).
+  `lifecyclePolicy`, `forkedFrom`, `user`, `error`, and the `createdAt` / `updatedAt` /
+  `startedAt` / `stoppedAt` timestamps (RFC 3339 strings; network policy is read through `getNetworkPolicy()`).
   A handle from `create*()` holds only what the create response carries (id,
   name, state, image, reservation and, when reported, the lifecycle policy)
   plus what the request fixed (`sandboxClass`, `region`, an `img_` / `snap_`
@@ -1455,7 +1459,7 @@ once the budget is spent; when that read is skipped or fails, the handle
 carries the reported state and the wait throws it. A wait the stream leaves
 undecided reads the sandbox while it polls. The handle takes an event's
 state and error message (an event without one clears the handle's), and its
-other fields, `spotEvictedAt`, the
+other fields, `startedAt`, `stoppedAt`, `updatedAt`, `spotEvictedAt`, the
 `lifecyclePolicy` deadlines and the activity clock included, are as of the
 last read (`refreshData()` reloads them). `start()` / `resume()` of a macOS
 sandbox read it once more after the target event, while budget remains and
