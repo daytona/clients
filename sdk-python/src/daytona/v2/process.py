@@ -50,8 +50,6 @@ from ._core import (
 )
 from ._transport import AsyncTransport, WebSocketConnection
 from .errors import ClientTimeoutError, ConnectionError, DaytonaError, UnsupportedOperationError, create_error
-from .session import AsyncSession
-from .session import _require_id as _require_session_id
 from .types import (
     JsonValue,
     KeepLogs,
@@ -1333,3 +1331,9 @@ class AsyncPtyService:
             if exc.code != "PROCESS_TERMINAL":
                 raise
         await handle.delete()
+
+
+# At the end of the module because .session imports AsyncProcessHandle and
+# AsyncProcessService from here, also at the end of its module.
+from .session import AsyncSession
+from .session import _require_id as _require_session_id

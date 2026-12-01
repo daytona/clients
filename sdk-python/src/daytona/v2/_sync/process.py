@@ -11,16 +11,13 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Iterator, Optional
+from typing import Iterator, Optional
 
 from typing_extensions import Self
 
 from .. import process as _async
 from .._bridge import SyncBridge
 from ..process import *
-
-if TYPE_CHECKING:
-    from .session import Session
 
 
 class ProcessHandle:
@@ -277,8 +274,6 @@ class ProcessService:
 
     def connect_session(self, session: str | SessionJSON, /) -> Session:
         """Reconnect a shell session by id or by ``session.to_json()``, without a request."""
-        from .session import Session
-
         return Session(self._bridge.call_sync(lambda: self._impl.connect_session(session)), self._bridge)
 
     def create_session(
@@ -296,8 +291,6 @@ class ProcessService:
         ``shell`` must be a POSIX shell (bash, sh, dash, zsh, ksh) on Linux
         and macOS; another shell is refused when the session is created.
         """
-        from .session import Session
-
         return Session(
             self._bridge.call(
                 lambda: self._impl.create_session(
@@ -622,3 +615,6 @@ class PtyService:
             ),
             self._bridge,
         )
+
+
+from .session import Session

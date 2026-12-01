@@ -181,9 +181,9 @@ BuildLogEvent = (
 
 # Callbacks may return an awaitable, which is awaited before the next event —
 # the same convention as the filesystem watch callbacks.
-BuildLogsCallback = Callable[[str], "None | Awaitable[None]"]
+BuildLogsCallback = Callable[[str], Optional[Awaitable[None]]]
 """Receives decoded build output; may return an awaitable, awaited before the next event."""
-BuildLogEventCallback = Callable[[BuildLogEvent], "None | Awaitable[None]"]
+BuildLogEventCallback = Callable[[BuildLogEvent], Optional[Awaitable[None]]]
 """Receives each typed :data:`BuildLogEvent`; may return an awaitable, awaited before the next event."""
 
 

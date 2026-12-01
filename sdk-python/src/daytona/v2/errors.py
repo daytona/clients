@@ -4,15 +4,12 @@
 from __future__ import annotations
 
 import copyreg
-from typing import TYPE_CHECKING, Dict, Optional, Type
+from typing import Dict, Optional, Type
 
 from typing_extensions import TypedDict, Unpack
 
 from .. import _errors as _shared
 from . import _codes as codes
-
-if TYPE_CHECKING:
-    from .types import DockerStatus, SandboxState
 
 
 def _docker_status_label(status: DockerStatus) -> str:
@@ -1121,3 +1118,11 @@ def _attach_interrupt_error(cancelled: BaseException, error: DaytonaError) -> No
 def _interrupt_error_of(exc: BaseException) -> Optional[DaytonaError]:
     error = getattr(exc, _INTERRUPT_ERROR_ATTR, None)
     return error if isinstance(error, DaytonaError) else None
+
+
+# Annotation names, imported at runtime so typing.get_type_hints() resolves
+# them. At the end of the module because .types imports create_error from here.
+# This relies on .errors being imported before .types, which the package does
+# through ._core: importing .types first would run this line against a
+# partially initialised .types, before it defines SandboxState.
+from .types import DockerStatus, SandboxState
