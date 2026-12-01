@@ -11,7 +11,7 @@ import { sleep } from './http.js'
 import { MAX_TIMER_DELAY_MS, optionalSeconds, waitDeadline } from './options.js'
 import { ReadRetry } from './readRetry.js'
 import type { SandboxState, SandboxWaitState } from './types.js'
-import { WAIT_FOR_STATE_MIN_INTERVAL_MS } from './waitConstants.js'
+import { PollSpacing, WAIT_FOR_STATE_MAX_INTERVAL_MS, WAIT_FOR_STATE_MIN_INTERVAL_MS } from './waitConstants.js'
 
 export const DEFAULT_SANDBOX_TERMINAL_STATES = ['destroying', 'destroyed', 'error'] as const satisfies readonly SandboxState[]
 export const PAUSE_TERMINAL_STATES = [...DEFAULT_SANDBOX_TERMINAL_STATES, 'started'] as const
@@ -149,13 +149,15 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
   // One target is held with `wait=`; `creating` has no single wire status to hold.
   const single = new Set(states).size === 1 ? states[0] : undefined
   const waitTarget = single === 'creating' ? undefined : single
-  // A wait for `destroyed` alone holds its long polls with `wait_exact=deleted`.
+  // A wait for `destroyed` alone holds its long polls with `wait_exact=deleted`,
+  // and a wait for `stopped` alone with `wait_exact=stopped` once the sandbox
+  // was seen `stopping` (waitQueryKey).
   const waitValue = waitQueryState(waitTarget)
-  const exact = waitValue !== undefined && waitQueryKey(waitValue, effectiveTerminal) === 'wait_exact'
+  const exact = (): boolean => waitValue !== undefined && waitQueryKey(waitValue, effectiveTerminal, context.current().rawState) === 'wait_exact'
   const remaining = (): number | undefined => deadline === undefined ? undefined : Math.max(0, deadline - Date.now())
   const read = async (timeoutMs?: number, wait?: SandboxWaitState, readDeadline = deadline): Promise<SandboxReadOutcome> => {
     try {
-      return await context.read(timeoutMs, wait, readDeadline, wait !== undefined && exact)
+      return await context.read(timeoutMs, wait, readDeadline, wait !== undefined && exact())
     } catch (error) {
       if (options.missingIsDestroyed && error instanceof NotFoundError) {
         const destroyed = destroyedOutcome(context)
@@ -182,23 +184,29 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
   // One back-off and last failure for every read of this wait: the events
   // fallback, the hub's probes and the final reserve (readRetry.ts).
   const retry = new ReadRetry(context.closed)
+  // One spacing for every read of this wait the server answers at once: 200 ms,
+  // doubling up to 2 s while the state stays the same.
+  const spacing = new PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_MS, WAIT_FOR_STATE_MAX_INTERVAL_MS)
 
-  // Long-poll reads until a target or terminal state. `lastReadEnd` is when
-  // the wait's previous read ended; the first read keeps the minimum spacing.
+  // Long-poll reads until a target or terminal state. `lastReadStart` is when
+  // the wait's previous read began; the first read keeps the wait's spacing
+  // after it.
   // A read that fails transiently is retried with back-off under the same
   // deadline; a spent deadline throws the wait's timeout with the last failed
   // read as its cause.
-  const pollForState = async (lastReadEnd?: number): Promise<void> => {
-    if (lastReadEnd !== undefined) {
-      const pause = WAIT_FOR_STATE_MIN_INTERVAL_MS - (Date.now() - lastReadEnd)
+  const pollForState = async (lastReadStart?: number): Promise<void> => {
+    if (lastReadStart !== undefined) {
+      const pause = spacing.intervalMs - (Date.now() - lastReadStart)
       // The spacing never spends what is left: with less than it, the one
       // read happens at once.
       if (pause > 0 && (remaining() ?? Infinity) > pause) await sleep(pause)
     }
+    // A failed read is retried no sooner than the spacing after it began.
+    let notBefore: number | undefined
     for (;;) {
       // After a failed read (this loop's or an earlier probe's), the back-off
       // or the server's retry hint, within the deadline.
-      await retry.pause(deadline)
+      await retry.pause(deadline, notBefore)
       const budget = remaining()
       if (budget !== undefined && budget <= 0) throw timeoutError(retry.lastError)
       const pollStarted = Date.now()
@@ -206,20 +214,26 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       try {
         outcome = await read(Math.min(WAIT_FOR_STATE_SLICE_MS, Math.ceil(budget ?? WAIT_FOR_STATE_SLICE_MS)), waitTarget)
       } catch (error) {
-        if (retry.note(error)) continue
+        if (retry.note(error)) {
+          notBefore = pollStarted + spacing.intervalMs
+          continue
+        }
         if (retry.lastError !== undefined && error instanceof RequestTimeoutError && error.source === 'SDK') throw timeoutError(retry.lastError)
         throw error
       }
       retry.succeeded()
       if (states.some((target) => target === outcome.state)) return
       if (effectiveTerminal.includes(outcome.state)) throw terminalError(outcome)
-      const pause = Math.min(WAIT_FOR_STATE_MIN_INTERVAL_MS - (Date.now() - pollStarted), remaining() ?? Infinity)
+      const pause = Math.min(spacing.observe(outcome.rawState || outcome.state, Date.now() - pollStarted), remaining() ?? Infinity)
       if (pause > 0) await sleep(pause)
     }
   }
 
   if (context.hub?.enabled) {
-    let lastPollEnd: number | undefined
+    // When the latest successful and the latest failed poll began: the next
+    // poll keeps the spacing after either.
+    let lastPollStart: number | undefined
+    let failedPollStart: number | undefined
     let refreshedByPoll = false
     const hubBudget = hubWaitBudget(deadline)
     // Where the hub's share ends: its probes hold no long poll past it, so
@@ -229,13 +243,13 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     // retry hint then stops without reading for a wait that is over.
     const hubSettled = new AbortController()
     const sandboxPollFn = async (): Promise<WaitOutcome> => {
-      if (lastPollEnd !== undefined) {
-        const pause = Math.min(WAIT_FOR_STATE_MIN_INTERVAL_MS - (Date.now() - lastPollEnd), remaining() ?? Infinity)
+      if (lastPollStart !== undefined) {
+        const pause = Math.min(spacing.intervalMs - (Date.now() - lastPollStart), remaining() ?? Infinity)
         if (pause > 0) await sleep(pause)
       }
       // A failed read (a probe's or the fallback's) holds the next one back by
-      // its back-off or the server's retry hint.
-      await retry.pause(hubDeadline ?? deadline, undefined, hubSettled.signal)
+      // its back-off or the server's retry hint, and by the spacing.
+      await retry.pause(hubDeadline ?? deadline, failedPollStart === undefined ? undefined : failedPollStart + spacing.intervalMs, hubSettled.signal)
       // The hub ignores a probe whose waiter has settled.
       if (hubSettled.signal.aborted) throw timeoutError(retry.lastError)
       const budget = remaining()
@@ -243,16 +257,21 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       const held = budget === undefined || hubDeadline === undefined ? budget : Math.max(1, Math.min(budget, hubDeadline - Date.now()))
       // The read itself (its slack included) ends with the hub's share.
       let result: SandboxReadOutcome
+      const pollStarted = Date.now()
       try {
         result = await read(Math.min(WAIT_FOR_STATE_SLICE_MS, Math.ceil(held ?? WAIT_FOR_STATE_SLICE_MS)), waitTarget, hubDeadline ?? deadline)
       } catch (error) {
         // A failed read schedules the next one and is the wait's timeout cause
         // if nothing later fails; a probe that outlived its wait records nothing.
-        if (!hubSettled.signal.aborted) retry.probeFailed(error)
+        if (!hubSettled.signal.aborted) {
+          retry.probeFailed(error)
+          failedPollStart = pollStarted
+        }
         throw error
       }
       retry.succeeded()
-      lastPollEnd = Date.now()
+      lastPollStart = pollStarted
+      spacing.observe(result.rawState || result.state, Date.now() - pollStarted)
       refreshedByPoll = true
       return result
     }
@@ -277,7 +296,8 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
         // wait never runs out on the stream alone. A server's 408 is not this
         // wait running out.
         try {
-          await pollForState(lastPollEnd)
+          // The spacing after the latest poll, failed or not.
+          await pollForState(failedPollStart === undefined || (lastPollStart !== undefined && lastPollStart > failedPollStart) ? lastPollStart : failedPollStart)
         } catch (readError) {
           // What the read decided (a 404 outside a delete: the sandbox is
           // gone), the wait's own deadline, or a credential the API refuses
@@ -311,17 +331,18 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       if (confirm && !refreshedByPoll && error.state !== 'destroyed' && budget !== undefined && budget <= 0) throw timeoutError(retry.lastError)
       if (refreshedByPoll || error.state === 'destroyed' || (budget !== undefined && budget <= 0)) throw refreshedByPoll ? withReason(error, seen) : error
       let outcome: SandboxReadOutcome
+      const confirmReadStart = Date.now()
       try {
         outcome = await read(budget === undefined ? undefined : Math.min(Math.ceil(budget), MAX_TIMER_DELAY_MS))
       } catch (refreshError) {
         // The terminal outcome takes precedence over a failed metadata read,
         // unless the wait confirms what the hub reports: then a transient
-        // failure leaves it to the long-poll reads (after its back-off), and
-        // any other is thrown as itself.
+        // failure leaves it to the long-poll reads (after its back-off and the
+        // spacing), and any other is thrown as itself.
         if (!(refreshError instanceof DaytonaError)) throw refreshError
         if (!confirm) throw error
         if (!retry.note(refreshError)) throw refreshError
-        await pollForState()
+        await pollForState(confirmReadStart)
         return
       }
       if (states.some((target) => target === outcome.state)) return
@@ -330,8 +351,10 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       // hold it from an earlier wait, and the read may lag as well): the
       // long-poll reads that follow decide, under the same deadline. They are
       // no proof against a lagging row: a loose `wait=running` still answers
-      // `stopped` at once. The first long poll keeps the minimum spacing.
-      await pollForState(Date.now())
+      // `stopped` at once. The read sets their spacing, which the first long
+      // poll keeps.
+      spacing.observe(outcome.rawState || outcome.state, Date.now() - confirmReadStart)
+      await pollForState(confirmReadStart)
       return
     }
     if (resolved !== undefined) {
@@ -355,15 +378,16 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
         return
       }
       let outcome: SandboxReadOutcome
+      const readStart = Date.now()
       try {
         outcome = await read(budget === undefined ? undefined : Math.min(Math.ceil(budget), MAX_TIMER_DELAY_MS))
       } catch (error) {
         if (!(error instanceof DaytonaError)) throw error
         if (!confirm) return
         // The reported target is unconfirmed: the long-poll reads decide,
-        // after this failure's back-off.
+        // after this failure's back-off and the spacing.
         if (!retry.note(error)) throw error
-        await pollForState()
+        await pollForState(readStart)
         return
       }
       // The read the handle now carries decides: a lifecycle wait never
@@ -374,7 +398,8 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       // `stopped` at once, so they are no proof against a lagging row).
       if (states.some((target) => target === outcome.state)) return
       if (confirmedTerminal.includes(outcome.state)) throw terminalError(outcome)
-      await pollForState(Date.now())
+      spacing.observe(outcome.rawState || outcome.state, Date.now() - readStart)
+      await pollForState(readStart)
       return
     }
   }

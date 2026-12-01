@@ -20,6 +20,8 @@ type waitReadOptions struct {
 type waitReadResult struct {
 	detail sandboxObservation
 	err    error
+	// elapsed is how long the request took, for the wait's poll spacing.
+	elapsed time.Duration
 }
 
 func (w *sandboxWait) readRequest(ctx context.Context, options waitReadOptions) (apiRequest, error) {
@@ -42,11 +44,9 @@ func (w *sandboxWait) readRequest(ctx context.Context, options waitReadOptions) 
 		if remaining > 0 {
 			hold = min(hold, remaining)
 		}
-		key := "wait"
-		if targets[0] == SandboxStateDestroyed {
-			key = "wait_exact"
+		spec.Query = url.Values{
+			w.waitQueryKey(targets[0]): {target}, "timeout_ms": {strconv.FormatInt(wireMilliseconds(hold), 10)},
 		}
-		spec.Query = url.Values{key: {target}, "timeout_ms": {strconv.FormatInt(wireMilliseconds(hold), 10)}}
 		budget = hold + waitReadSlack
 	}
 	if remaining > 0 && (budget <= 0 || remaining < budget) {
@@ -59,6 +59,24 @@ func (w *sandboxWait) readRequest(ctx context.Context, options waitReadOptions) 
 	return spec, nil
 }
 
+// waitQueryKey is the query parameter that holds a long poll for target.
+// destroyed uses wait_exact: the loose wait=deleted is met by deleting already.
+// stopped uses it once the sandbox was seen stopping: the loose wait=stopped is
+// met by stopping too, so it would answer every poll of a stop at once. Before
+// that read the loose form stays, so a deletion that started earlier is seen at
+// once; one that starts during the stop is seen when the hold ends (deleting
+// satisfies only the loose form).
+func (w *sandboxWait) waitQueryKey(target SandboxState) string {
+	switch {
+	case target == SandboxStateDestroyed:
+		return "wait_exact"
+	case target == SandboxStateStopped && w.sandbox.rawState() == "stopping":
+		return "wait_exact"
+	default:
+		return "wait"
+	}
+}
+
 func (w *sandboxWait) fetch(ctx context.Context, options waitReadOptions) waitReadResult {
 	spec, err := w.readRequest(ctx, options)
 	if err != nil {
@@ -66,6 +84,7 @@ func (w *sandboxWait) fetch(ctx context.Context, options waitReadOptions) waitRe
 	}
 	var raw JSONValue
 	spec.Result = &raw
+	started := time.Now()
 	if err = w.sandbox.client.api().do(ctx, spec); err != nil {
 		if ctx.Err() == nil && errors.Is(err, ErrClientTimeout) && waitRemaining(options.deadline) == 0 {
 			return waitReadResult{err: w.expiredAt(ctx, options.deadline)}
@@ -73,7 +92,7 @@ func (w *sandboxWait) fetch(ctx context.Context, options waitReadOptions) waitRe
 		return waitReadResult{err: err}
 	}
 	detail, err := parseSandbox(raw)
-	return waitReadResult{detail: detail, err: err}
+	return waitReadResult{detail: detail, err: err, elapsed: time.Since(started)}
 }
 
 func (w *sandboxWait) accept(result waitReadResult) (stateObservation, error) {
@@ -111,6 +130,22 @@ func (w *sandboxWait) readOutcome(outcome stateObservation) (bool, error) {
 		return true, w.terminalError(outcome)
 	}
 	return false, nil
+}
+
+// observedState names a read's state for the poll spacing: its wire status
+// when the server sent one.
+func observedState(outcome stateObservation) string {
+	if outcome.RawState != "" {
+		return outcome.RawState
+	}
+	return string(outcome.State)
+}
+
+// rawState is the wire status the handle last observed.
+func (s *Sandbox) rawState() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.info.RawState
 }
 
 // observeWait records a wait observation. Its error message is taken

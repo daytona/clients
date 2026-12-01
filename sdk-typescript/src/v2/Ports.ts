@@ -14,7 +14,7 @@ import { assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
 import type * as toolbox from './gen/toolbox-types.js'
 import type * as api from './gen/api-types.js'
-import { BadRequestError, DaytonaError, createDaytonaError } from './errors/DaytonaError.js'
+import { BadRequestError, ClientClosedError, DaytonaError, createDaytonaError } from './errors/DaytonaError.js'
 import { strictUriEncode } from './http.js'
 import { HttpTransport } from './http.js'
 import type { ListResult, PreviewEndpoint, PreviewLink, SandboxAccessToken, SignedPreviewLink } from './types.js'
@@ -228,8 +228,9 @@ export class PortsService {
    * endpoints need no token (`token === ''`). The returned link exposes
    * `expiresAt` when the token expiry is knowable. A client that can
    * mint (a project key, no caller-supplied token) gets a short-lived sandbox
-   * access token scoped to exactly this port for private endpoints. Otherwise,
-   * or if minting fails, the route token is passed through unchanged.
+   * access token scoped to exactly this port for private endpoints, minted in
+   * place of the preview-url route's token. Otherwise, or if minting fails,
+   * the preview-url route's token is passed through unchanged.
    *
    * A port that is not exposed yet is exposed first (privately, as
    * {@link expose} does): this call registers a preview endpoint. The sandbox
@@ -249,26 +250,26 @@ export class PortsService {
     if (endpoint.public) {
       return previewLinkValue(endpoint.url, '', undefined)
     }
-    const response = await this.requireApi().post<api.DaytonaPreviewUrl>(`${this.portPath(port)}/preview-url`)
-      .then((result) => checkResponse<api.DaytonaPreviewUrl>(result.data, { url: 'string', token: 'string' }, 'preview url'))
-    let token = response.token
-    let expiresAt = previewTokenExpiry(token)
-    // Only a token minted through this callback has known port-scoped provenance.
-    // The preview-url contract declares no claim for recognizing such tokens.
+    // Only a token minted through this callback has known port-scoped
+    // provenance; the preview-url contract declares no claim for recognizing
+    // such tokens. When it mints and the endpoint read above gave the URL, the
+    // preview-url route (which mints a token of its own) is not called.
+    let minted: SandboxAccessToken | undefined
     if (this.mintPreviewToken) {
       try {
-        const minted = await this.mintPreviewToken(port)
-        if (minted) {
-          token = minted.accessToken
-          expiresAt = minted.expiresAt
-        }
-      } catch {
-        // The preview-url route above already returned a usable token; a
-        // failed port-scoped mint (a transient 5xx, a just-stopped sandbox)
-        // must not discard it.
+        minted = await this.mintPreviewToken(port)
+      } catch (error) {
+        if (error instanceof ClientClosedError) throw error
+        // A failed port-scoped mint (a transient 5xx, a just-stopped sandbox)
+        // falls back to the preview-url route's token below.
       }
+      if (minted && endpoint.url !== '') return previewLinkValue(endpoint.url, minted.accessToken, minted.expiresAt)
     }
-    return previewLinkValue(response.url || endpoint.url, token, expiresAt)
+    const response = await this.requireApi().post<api.DaytonaPreviewUrl>(`${this.portPath(port)}/preview-url`)
+      .then((result) => checkResponse<api.DaytonaPreviewUrl>(result.data, { url: 'string', token: 'string' }, 'preview url'))
+    const url = response.url || endpoint.url
+    if (minted) return previewLinkValue(url, minted.accessToken, minted.expiresAt)
+    return previewLinkValue(url, response.token, previewTokenExpiry(response.token))
   }
 
   /**

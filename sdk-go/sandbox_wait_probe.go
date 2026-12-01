@@ -61,14 +61,19 @@ func (p *waitProbe) accept(ctx context.Context, w *sandboxWait, result waitReadR
 		if stopped := w.retryReadError(ctx, err, p.retry); stopped != nil {
 			return true, stopped
 		}
-		p.delay = p.watch.activity.Jitter(waitEarlyProbe)
+		// A failed probe re-arms on the probes' own schedule, and no sooner
+		// than the server's retry hint when that is longer.
+		p.delay = max(p.watch.activity.Jitter(waitEarlyProbe), p.retry.remaining())
 		return false, nil
 	}
 	p.retry.succeeded()
 	if decided, outcomeErr := w.readOutcome(outcome); decided {
 		return true, outcomeErr
 	}
-	p.delay = p.watch.quietDelay(waitMinInterval)
+	w.spacing.observe(observedState(outcome), result.elapsed)
+	// A poll that takes over when the stream closes keeps the spacing too.
+	w.lastRead = time.Now().Add(-result.elapsed)
+	p.delay = max(p.watch.quietDelay(w.spacing.current()), w.spacing.current())
 	return false, nil
 }
 
@@ -81,7 +86,7 @@ func (s sandboxWatch) silentFor(frame events.FrameStamp) time.Duration {
 }
 
 // quietDelay measures silence from this wait's registration, never from an
-// older wait on the shared socket. A nonterminal poll also gets minimum spacing.
+// older wait on the shared socket. A nonterminal poll also gets the wait's spacing.
 func (s sandboxWatch) quietDelay(minimum time.Duration) time.Duration {
 	delay := max(minimum, waitEarlyProbe-s.silentFor(s.activity.Frame()))
 	if delay <= 0 {

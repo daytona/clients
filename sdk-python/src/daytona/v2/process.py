@@ -10,6 +10,7 @@ from typing import AsyncIterator, List, Optional, Sequence, Union
 from . import _clock
 from . import _codes as codes
 from ._core import (
+    PROCESS_WAIT_ROUND_SECONDS,
     RequestSpec,
     delete_process_spec,
     enum_str,
@@ -260,6 +261,11 @@ class AsyncProcessHandle:
         self.id: str = _process_id
         self.kind: Optional[ProcessKind] = _kind
         self._transport = _transport
+        # Whether a record of this process showed no execution timeout (its
+        # create response, a `get()`, or a record a wait read): then a
+        # `timed_out` wait round is an expired long poll, never the process's
+        # own deadline. The timeout is fixed at create.
+        self._no_execution_timeout = False
 
     def __repr__(self) -> str:
         return f"AsyncProcessHandle(sandbox_id={self.sandbox_id!r}, id={self.id!r}, kind={self.kind!r})"
@@ -273,11 +279,13 @@ class AsyncProcessHandle:
 
     async def get(self) -> ProcessInfo:
         """Fetch current process metadata."""
-        return parse_process(
+        info = parse_process(
             expect_process_dto(
                 await self._send(RequestSpec("GET", f"/processes/{path_segment(self.id, 'process id')}"))
             )
         )
+        self._no_execution_timeout = not info.execution_timeout
+        return info
 
     async def wait(self, *, timeout: Optional[float] = None) -> WaitResult:
         """Wait for terminal state using the process long-poll contract.
@@ -286,7 +294,11 @@ class AsyncProcessHandle:
         waits until the process ends. The wait is a series of requests the
         sandbox holds for at most 30 seconds each (each read is bounded at 35
         seconds), so no single request stays open for the whole budget; a
-        dropped or stalled round is retried within the budget. A timed-out
+        dropped or stalled round is retried within the budget. A round that
+        ends ``timed_out`` is followed by a read of the process record, which
+        tells an expired round from the process's own execution timeout,
+        unless a record already showed that the process has none and the round
+        answered a bare ``timed_out`` (no exit code, no signal). A timed-out
         wait may return a few seconds past the budget: the process record is
         read once after the last round, so a process that ended with it is
         reported.
@@ -310,10 +322,26 @@ class AsyncProcessHandle:
                 if result.reason != "timed_out":
                     return result
                 # `timed_out` is either an expired long-poll or a command its
-                # own deadline stopped, and the record says which. It is read
-                # after the round that spends the budget too, so a process that
-                # ended with that round is reported, not `timed_out`. The read
-                # is bounded like a round, never by the whole budget.
+                # own deadline stopped, and the record says which. A process
+                # with no execution timeout has no deadline of its own, so a
+                # bare `timed_out` (no exit code, no signal: the expired hold's
+                # answer) needs no record. The record is read after the round
+                # that spends the budget too (the round whose hold is the rest
+                # of the budget, or one answered after the budget ran out), so
+                # a process that ended with that round is reported, not
+                # `timed_out`. The read is bounded like a round, never by the
+                # whole budget.
+                if (
+                    self._no_execution_timeout
+                    and result.exit_code is None
+                    and result.signal is None
+                    and not (
+                        remaining_timeout is not None and remaining_timeout <= PROCESS_WAIT_ROUND_SECONDS
+                    )
+                    and (deadline is None or _clock.monotonic() < deadline)
+                ):
+                    consecutive_transport_failures = 0
+                    continue
                 record = expect_process_dto(
                     await self._send(
                         RequestSpec(
@@ -335,7 +363,7 @@ class AsyncProcessHandle:
             consecutive_transport_failures = 0
             # The re-read record is checked in full (id, timestamps), as
             # every other process record is.
-            parse_process(record)
+            self._no_execution_timeout = not parse_process(record).execution_timeout
             if enum_str(record.state) == "terminal":
                 return parse_wait(record)
             if deadline is not None and _clock.monotonic() >= deadline:
@@ -687,9 +715,11 @@ class AsyncProcessService:
             tag=tag,
         )
         info = parse_process(expect_process_dto(await self._transport.send(spec)))
-        return AsyncProcessHandle(
+        handle = AsyncProcessHandle(
             self._sandbox_id, info.id, self._transport, _started_process_kind(info.kind, requested_kind)
         )
+        handle._no_execution_timeout = not info.execution_timeout
+        return handle
 
     async def run(
         self,
@@ -788,6 +818,7 @@ class AsyncProcessService:
         handle = AsyncProcessHandle(
             self._sandbox_id, info.id, self._transport, _started_process_kind(info.kind, "exec")
         )
+        handle._no_execution_timeout = not info.execution_timeout
         inline = payload.logs
         settled = payload.state.value == "terminal"
         remaining_timeout = _remaining_timeout(timeout, started)

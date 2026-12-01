@@ -12,8 +12,9 @@ import (
 
 // PreviewLink returns a preview URL and token, privately exposing port first
 // if needed. Public endpoints return an empty token. Private endpoints prefer
-// a newly minted token scoped to this port alone; caller-supplied sandbox
-// credentials and mint failures retain a usable preview route's token.
+// a newly minted token scoped to this port alone, minted in place of the
+// preview route's token (the route is then not called); caller-supplied
+// sandbox credentials and mint failures use the preview route's token.
 // A mint failure is returned when the route has no URL or private token.
 // Invalid or reserved preview ports return ErrBadRequest locally.
 // Deleted or deleting sandboxes return ErrConflict.
@@ -40,10 +41,36 @@ func (p *Ports) PreviewLink(ctx context.Context, port int) (*PreviewLink, error)
 	if endpoint.Public {
 		return &PreviewLink{URL: endpoint.URL}, nil
 	}
-	if requestErr := p.sandbox.client.api().do(ctx, apiRequest{
+	// Only a token minted here has known port-scoped provenance; the preview
+	// route declares no claim for recognizing such tokens. When the mint
+	// succeeds and the endpoint read above gave the URL, the preview route
+	// (which mints a token of its own) is not called.
+	minted, mintErr := p.sandbox.auth.previewToken(ctx, port)
+	if ctx.Err() != nil {
+		return nil, transportError(ctx, ctx.Err())
+	}
+	if errors.Is(mintErr, ErrClientClosed) {
+		return nil, mintErr
+	}
+	// The scoped token never enters the toolbox auth cache.
+	if minted.token != "" && endpoint.URL != "" {
+		return &PreviewLink{URL: endpoint.URL, Token: minted.token, ExpiresAt: minted.expiresAt}, nil
+	}
+	return p.routePreviewLink(ctx, path, endpoint.URL, minted, mintErr)
+}
+
+// routePreviewLink returns the preview route's link for path: its URL (else
+// endpointURL) with the scoped token minted, when there is one, else the
+// route's own token. A best-effort scoped mint that failed does not discard a
+// usable route link; it is returned when the route has no URL or token.
+func (p *Ports) routePreviewLink(
+	ctx context.Context, path, endpointURL string, minted cachedToken, mintErr error,
+) (*PreviewLink, error) {
+	var raw JSONValue
+	if err := p.sandbox.client.api().do(ctx, apiRequest{
 		Method: http.MethodPost, Path: path + "/preview-url", Result: &raw,
-	}); requestErr != nil {
-		return nil, requestErr
+	}); err != nil {
+		return nil, err
 	}
 	object, err := parseObject(raw, "preview url")
 	if err != nil {
@@ -58,29 +85,15 @@ func (p *Ports) PreviewLink(ctx context.Context, port int) (*PreviewLink, error)
 		return nil, err
 	}
 	if address == "" {
-		address = endpoint.URL
+		address = endpointURL
 	}
-	link := &PreviewLink{URL: address, Token: token, ExpiresAt: previewTokenExpiry(token)}
-	return p.scopePreviewLink(ctx, port, link)
-}
-
-func (p *Ports) scopePreviewLink(ctx context.Context, port int, link *PreviewLink) (*PreviewLink, error) {
-	minted, mintErr := p.sandbox.auth.previewToken(ctx, port)
-	if ctx.Err() != nil {
-		return nil, transportError(ctx, ctx.Err())
-	}
-	if errors.Is(mintErr, ErrClientClosed) {
-		return nil, mintErr
-	}
-	if mintErr != nil && (link.URL == "" || link.Token == "") {
-		return nil, mintErr
-	}
-	// Best-effort scoped mint failures do not discard a usable route link;
-	// the scoped token never enters the toolbox auth cache.
 	if minted.token != "" {
-		link.Token, link.ExpiresAt = minted.token, minted.expiresAt
+		return &PreviewLink{URL: address, Token: minted.token, ExpiresAt: minted.expiresAt}, nil
 	}
-	return link, nil
+	if mintErr != nil && (address == "" || token == "") {
+		return nil, mintErr
+	}
+	return &PreviewLink{URL: address, Token: token, ExpiresAt: previewTokenExpiry(token)}, nil
 }
 
 // SignedPreviewLink returns a self-contained URL needing no headers or other

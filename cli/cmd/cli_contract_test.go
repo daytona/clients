@@ -953,14 +953,14 @@ func TestIgnoredFlagCombinationsAreRefused(t *testing.T) {
 // when a response carries one: every other field passes through.
 func TestSecretAndRegistryOutputNeverHoldsTheCredential(t *testing.T) {
 	t.Setenv("DAYTONA_TEST_SKIP_CONTRACT", "1")
-	secret := `{"name":"API_KEY","allowed_domains":["a.example"],"created_at":"2026-11-08T00:00:00Z","updated_at":"2026-11-08T00:00:00Z","value":"s3cr3t-v4lue","Value":"s3cr3t-v4lue","future":1}`
-	registry := `{"host":"ghcr.io","kind":"basic","username":"me","created_at":"2026-11-08T00:00:00Z","updated_at":"2026-11-08T00:00:00Z","password":"s3cr3t-v4lue","future":1}`
+	secret := `{"name":"API_KEY","allowed_domains":["a.example"],"description":"R&D <ops>","created_at":"2026-11-08T00:00:00Z","updated_at":"2026-11-08T00:00:00Z","value":"s3cr3t-v4lue","Value":"s3cr3t-v4lue","future":1}`
+	registry := `{"host":"ghcr.io","kind":"basic","username":"me","description":"R&D <ops>","created_at":"2026-11-08T00:00:00Z","updated_at":"2026-11-08T00:00:00Z","password":"s3cr3t-v4lue","future":1}`
 	f := newFakeAPI(t)
 	reply := func(body string) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }
 	}
 	f.handle(http.MethodGet, "/secrets/API_KEY", reply(secret))
-	f.handle(http.MethodPut, "/secrets/API_KEY", reply(secret))
+	f.handle(http.MethodPatch, "/secrets/API_KEY", reply(secret))
 	f.handle(http.MethodGet, "/secrets", reply(`{"secrets":[`+secret+`]}`))
 	f.handle(http.MethodGet, "/registries/ghcr.io", reply(registry))
 	f.handle(http.MethodPut, "/registries/ghcr.io", reply(registry))
@@ -979,6 +979,11 @@ func TestSecretAndRegistryOutputNeverHoldsTheCredential(t *testing.T) {
 			require.NotContains(t, stdout, "s3cr3t", "%v %s", args, format)
 			if format != "table" {
 				require.Contains(t, stdout, "future", "%v %s: other fields pass through", args, format)
+			}
+			if format == "json" {
+				// Dropping the credential re-encodes the object: `<`, `>`
+				// and `&` stay literal, as everywhere else in JSON output.
+				require.Contains(t, stdout, `"R&D <ops>"`, "%v", args)
 			}
 		}
 	}

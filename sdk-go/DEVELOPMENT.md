@@ -234,7 +234,8 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   the contract's rule text is being reworded to match (it still lets a
   resolving read settle). Otherwise a target or terminal read settles
   directly. A nonterminal read rearms for the remaining quiet
-  time (at least 200ms), a failed probe for a fresh jittered 10s. Reads that
+  time (at least the wait's poll spacing: 200ms, doubling up to 2s while the
+  state stays the same), a failed probe for a fresh jittered 10s. Reads that
   fail with 401/403/404 stop the wait. The final reserve and events-disabled
   polling do not depend on liveness.
 - Tests share `newFakeServer`, `writeJSON`, `jsonHandler`, `sandboxFixture` and

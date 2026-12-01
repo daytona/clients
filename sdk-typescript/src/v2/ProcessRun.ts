@@ -47,7 +47,10 @@ export async function startProcess(
 ): Promise<ProcessHandle> {
   const body = bodyFor(spec)
   const data = await transport.post<toolbox.ProcessDto>('/processes', body, config)
-  return new ProcessHandle(INTERNAL, transport, sandboxId, processFromWire(data).id, startedProcessKind(data, body))
+  const info = processFromWire(data)
+  const handle = new ProcessHandle(INTERNAL, transport, sandboxId, info.id, startedProcessKind(data, body))
+  handle.observeExecutionTimeout(info.executionTimeoutSeconds)
+  return handle
 }
 
 /** `process.run()` / `session.run()`: start, wait within `timeoutSeconds`, collect the output. */
@@ -75,6 +78,7 @@ export async function runProcess(
   const handle = new ProcessHandle(
     INTERNAL, binding.transport, binding.sandboxId, startedInfo.id, startedProcessKind(started, body),
   )
+  handle.observeExecutionTimeout(startedInfo.executionTimeoutSeconds)
   const settled = startedInfo.state === 'terminal'
   const remainingTimeout = requestedTimeout === undefined || requestedTimeout === 0
     ? undefined

@@ -27,7 +27,7 @@ import {
 } from './errors/DaytonaError.js'
 import type { SandboxEventsConfig, SandboxState } from './types.js'
 import { MAX_TIMER_DELAY_MS, badRequest, optionalSeconds } from './options.js'
-import { WAIT_FOR_STATE_MIN_INTERVAL_MS } from './waitConstants.js'
+import { PollSpacing, WAIT_FOR_STATE_MAX_INTERVAL_MS, WAIT_FOR_STATE_MIN_INTERVAL_MS } from './waitConstants.js'
 import { isRetryableReadError, retryAfterMs } from './readRetry.js'
 import type { ReadRetry } from './readRetry.js'
 
@@ -447,14 +447,22 @@ const EXACT_DELETED_ANSWERS: ReadonlySet<SandboxState> = new Set<SandboxState>([
 
 /**
  * The query parameter that long-polls for `wireState` in a wait that rejects
- * on `terminalStates`. `deleted` uses the exact form: the loose
- * `wait=deleted` is already met by `deleting`, so a deletion that takes a
- * while to finish would answer every poll at once instead of holding it. The
- * exact form answers on `failed` and `lost` too, but on no other state, so a
- * wait that also rejects on another state keeps the loose form and sees it at
- * once.
+ * on `terminalStates`, given the wire status last `observed`. `deleted` uses
+ * the exact form: the loose `wait=deleted` is already met by `deleting`, so a
+ * deletion that takes a while to finish would answer every poll at once
+ * instead of holding it. The exact form answers on `failed` and `lost` too,
+ * but on no other state, so a wait that also rejects on another state keeps
+ * the loose form and sees it at once.
+ *
+ * `stopped` switches to the exact form once the sandbox was seen `stopping`:
+ * the loose `wait=stopped` is met by `stopping` too, so it would answer every
+ * poll of the stop at once. Before that read the loose form stays, so a
+ * deletion of a sandbox that has not started stopping is still seen at once;
+ * one that starts during the stop is seen when the held poll ends (a
+ * `deleting` sandbox satisfies only the loose form).
  */
-export function waitQueryKey(wireState: string, terminalStates: Iterable<SandboxState>): 'wait' | 'wait_exact' {
+export function waitQueryKey(wireState: string, terminalStates: Iterable<SandboxState>, observed?: string): 'wait' | 'wait_exact' {
+  if (wireState === 'stopped') return observed === 'stopping' ? 'wait_exact' : 'wait'
   if (wireState !== 'deleted') return 'wait'
   for (const state of terminalStates) if (!EXACT_DELETED_ANSWERS.has(state)) return 'wait'
   return 'wait_exact'
@@ -1252,6 +1260,8 @@ export class WaitHub {
     const deadline =
       timeout === undefined || timeout === 0 ? undefined : Date.now() + timeout
     const waitWire = predicateFallbackWaitState(predicate)
+    const spacing = new PollSpacing(FALLBACK_MIN_INTERVAL_MS, WAIT_FOR_STATE_MAX_INTERVAL_MS)
+    let observed: string | undefined
 
     for (;;) {
       const remaining = deadline === undefined ? undefined : deadline - Date.now()
@@ -1269,7 +1279,7 @@ export class WaitHub {
 
       const params: Record<string, string | number> = {}
       if (waitWire !== undefined) {
-        params[waitQueryKey(waitWire, predicate.terminalStates)] = waitWire
+        params[waitQueryKey(waitWire, predicate.terminalStates, observed)] = waitWire
         params['timeout_ms'] = sliceMs
       }
 
@@ -1288,16 +1298,19 @@ export class WaitHub {
         // clear "not found" or "forbidden" into a wait that ends in a
         // timeout. (Python's fallback lets these propagate too.)
         if (isPermanentHttpError(err)) throw err
-        // A read that carries a retry hint (for example, a 429) waits for it; the hint never
-        // lengthens the pause past the wait's deadline.
-        const hintMs = err instanceof DaytonaError ? retryAfterMs(err) : 0
-        const left = deadline === undefined ? hintMs : Math.max(0, deadline - Date.now())
-        await sleepUnref(Math.max(FALLBACK_MIN_INTERVAL_MS, Math.min(hintMs, left, MAX_TIMER_DELAY_MS)))
+        // Never sooner than the spacing, nor than the server's retry hint; the
+        // hint never lengthens the pause past the wait's deadline or the
+        // longest timer.
+        const delay = Math.min(
+          Math.max(spacing.intervalMs, err instanceof DaytonaError ? retryAfterMs(err) : 0),
+          MAX_TIMER_DELAY_MS,
+        )
+        await sleepUnref(deadline === undefined ? delay : Math.min(delay, Math.max(0, deadline - Date.now())))
         continue
       }
 
       if (data === null || typeof data !== 'object') {
-        await sleepUnref(FALLBACK_MIN_INTERVAL_MS)
+        await sleepUnref(spacing.intervalMs)
         continue
       }
 
@@ -1312,16 +1325,10 @@ export class WaitHub {
         throw new SandboxTerminalStateError(sandboxId, state, { rawState: status, reason })
       }
 
-      const elapsed = Date.now() - pollStart
-      if (elapsed < FALLBACK_MIN_INTERVAL_MS) {
-        const pause = Math.min(
-          FALLBACK_MIN_INTERVAL_MS - elapsed,
-          deadline !== undefined
-            ? Math.max(0, deadline - Date.now())
-            : FALLBACK_MIN_INTERVAL_MS,
-        )
-        if (pause > 0) await sleepUnref(pause)
-      }
+      observed = status
+      const due = spacing.observe(status, Date.now() - pollStart)
+      const pause = deadline !== undefined ? Math.min(due, Math.max(0, deadline - Date.now())) : due
+      if (pause > 0) await sleepUnref(pause)
     }
   }
 

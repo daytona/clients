@@ -297,7 +297,13 @@ class Sandbox:
         temporarily ``stopped`` while its source releases the disk. A fork of
         a paused or stopped macOS source waits for ``stopped``. Forks of a
         persistent Linux source otherwise rest ``paused`` for a memory fork of a paused source, else
-        ``stopped`` (call ``start()``). Like ``create()``, ``fork()`` never raises
+        ``stopped`` (call ``start()``). A fork that waits reads its source just
+        before the request; a source read while it moves (``queued``,
+        ``creating`` or ``starting`` toward ``started``, ``pausing`` toward
+        ``paused``, ``stopping`` toward ``stopped``) counts as the state it
+        moves to, since the API forks it from there, and a source read as
+        ``unknown``, ``error``, ``destroying`` or ``destroyed`` waits for the
+        first of ``started``, ``paused`` and ``stopped``. Like ``create()``, ``fork()`` never raises
         because of how the wait ended: the default 60-second budget may return
         a not-yet-started handle. When the budget runs out or the fork fails,
         it returns the handle — check ``fork.state``.

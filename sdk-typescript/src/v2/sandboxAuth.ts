@@ -10,6 +10,7 @@ import { strictUriEncode } from './http.js'
 import type { HttpClientOptions, TransportAuth } from './http.js'
 import { assertKnownOptions, badRequest, optionKeys } from './options.js'
 import { assertPreviewPort } from './Ports.js'
+import { retryAfterMs } from './readRetry.js'
 import { arrayOf, checkResponse } from './responseFields.js'
 import { deepFrozen } from './frozen.js'
 import { isRfc3339 } from './rfc3339.js'
@@ -18,6 +19,12 @@ import type { CreateAccessTokenOptions, SandboxAccessToken } from './types.js'
 
 const ACCESS_TOKEN_KEYS = optionKeys<CreateAccessTokenOptions>()({ operations: true, ports: true, ttlSeconds: true })
 const REFRESH_LEAD_MS = 60_000
+/**
+ * After a failed proactive refresh of a still-valid token, how long requests
+ * keep using that token before the refresh is tried again (longer when the
+ * API's retry hint says so).
+ */
+export const REFRESH_RETRY_MS = 5_000
 
 interface SandboxAuthInit {
   readonly id: string
@@ -85,6 +92,8 @@ export class SandboxAuth {
   private readonly mintable: boolean
   private mintUnsupported = false
   private mint?: Promise<string>
+  /** When a failed proactive refresh may be tried again (epoch ms). */
+  private refreshAfter?: number
 
   constructor(private readonly init: SandboxAuthInit) {
     const { options, api, apiKey, httpOptions } = init
@@ -140,6 +149,7 @@ export class SandboxAuth {
   private async bearer(): Promise<string | undefined> {
     if (this.fresh()) return this.token
     if (this.mintUnsupported) return this.compatBearer()
+    if (this.refreshAfter !== undefined && Date.now() < this.refreshAfter && this.stillValid()) return this.token
     try {
       return await this.refresh(undefined)
     } catch (error) {
@@ -148,11 +158,22 @@ export class SandboxAuth {
         return this.compatBearer()
       }
       if (error instanceof DaytonaError && error.statusCode === 404) return this.apiCredential()
-      // A proactive mint failure must not discard a still-valid held token.
-      const expiresAtMs = rfc3339EpochMs(this.expiry)
-      if (this.token && expiresAtMs !== undefined && expiresAtMs > Date.now()) return this.token
+      // A proactive mint failure must not discard a still-valid held token,
+      // and the mint is tried again only after a pause (the API's retry hint
+      // when longer), so every call in the meantime does not send one.
+      if (this.stillValid()) {
+        const hintMs = error instanceof DaytonaError ? retryAfterMs(error) : 0
+        this.refreshAfter = Date.now() + Math.max(REFRESH_RETRY_MS, hintMs)
+        return this.token
+      }
       throw error
     }
+  }
+
+  /** Whether the held token has a known expiry that has not passed. */
+  private stillValid(): boolean {
+    const expiresAtMs = rfc3339EpochMs(this.expiry)
+    return this.token !== undefined && this.token !== '' && expiresAtMs !== undefined && expiresAtMs > Date.now()
   }
 
   private async apiCredential(): Promise<string | undefined> {
@@ -217,6 +238,7 @@ export class SandboxAuth {
     const minted = checkedToken(await this.postAccessToken({}))
     this.token = minted.access_token
     this.expiry = isRfc3339(minted.expires_at) ? minted.expires_at : undefined
+    this.refreshAfter = undefined
     return minted.access_token
   }
 

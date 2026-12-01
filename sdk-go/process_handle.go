@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"sync/atomic"
+	"time"
 )
 
 // ProcessHandle controls one process and is safe for concurrent use. Code handles
@@ -17,6 +19,18 @@ type ProcessHandle struct {
 	sandbox *Sandbox
 	id      string
 	kind    ProcessKind
+	// noExecutionTimeout records that a record of this process (its create
+	// response, a Get, or a record a wait read) showed no execution timeout:
+	// then a timed_out wait round is an expired long poll, never the process's
+	// own deadline. The timeout is fixed at create. A record that failed to
+	// parse says nothing about it.
+	noExecutionTimeout atomic.Bool
+}
+
+// observeExecutionTimeout records the execution timeout a record of this
+// process reported (nil: none).
+func (h *ProcessHandle) observeExecutionTimeout(timeout *time.Duration) {
+	h.noExecutionTimeout.Store(timeout == nil || *timeout == 0)
 }
 
 // ProcessHandleJSON is the credential-free, cross-SDK process identity.
@@ -81,7 +95,12 @@ func (h *ProcessHandle) Get(ctx context.Context) (*ProcessInfo, error) {
 	if err = h.sandbox.toolbox().do(ctx, toolboxRequest{Path: "/processes/" + segment, Result: &raw}); err != nil {
 		return nil, err
 	}
-	return parseProcess(raw)
+	info, err := parseProcess(raw)
+	if err != nil {
+		return nil, err
+	}
+	h.observeExecutionTimeout(info.ExecutionTimeout)
+	return info, nil
 }
 
 // Delete removes the process and its logs, stopping it if needed. It does not
