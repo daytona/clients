@@ -53,7 +53,7 @@ function within(promise, ms, what) {
 }
 
 export async function runChecks(sdk, options) {
-  const result = { listOk: false, notFoundOk: false, toolboxListOk: false, toolboxWatchOk: false, capOk: false, v0: 'unchecked' }
+  const result = { listOk: false, notFoundOk: false, toolboxListOk: false, toolboxWatchOk: false, bulkReadOk: false, capOk: false, v0: 'unchecked' }
   const daytona = new sdk.Daytona({ apiKey: options.apiKey })
   try {
     const client = daytona.v2
@@ -98,6 +98,29 @@ export async function runChecks(sdk, options) {
       } catch (error) {
         result.toolboxWatchError = describe(error)
       }
+    }
+
+    // Two bulk reads (a file transfer that sends a JSON body), then a plain
+    // request on the same client: each must settle, so no transfer leaves its
+    // connection unusable for the next request (requestTimeoutSeconds bounds
+    // every call, under `within`'s deadline).
+    const quick = new sdk.Daytona({ apiKey: options.apiKey, requestTimeoutSeconds: 3 })
+    try {
+      const quickBox = await within(quick.v2.get(SANDBOX_ID), 5_000, 'get()')
+      const steps = []
+      for (const step of ['readMany', 'readMany', 'stat']) {
+        const outcome = await within(step === 'stat' ? quickBox.fs.stat('/hello.txt') : quickBox.fs.readMany(['/hello.txt']), 5_000, `${step}()`).then(
+          (value) => step === 'stat' ? value.size === 12 : new TextDecoder().decode(value.files['/hello.txt']) === 'hello world\n',
+          (error) => describe(error),
+        )
+        steps.push(outcome)
+      }
+      result.bulkReadOk = steps.every((outcome) => outcome === true)
+      if (!result.bulkReadOk) result.bulkReadError = JSON.stringify(steps)
+    } catch (error) {
+      result.bulkReadError = describe(error)
+    } finally {
+      await quick.close()
     }
 
     // The buffered-body cap, in this runtime's transport: an API JSON body

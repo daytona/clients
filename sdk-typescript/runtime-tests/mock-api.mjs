@@ -20,6 +20,10 @@
 //                                              held open until the client aborts
 //                                              (fetch transport + ReadableStream
 //                                              + AbortController)
+//   GET  /files/info?path=/hello.txt        -> FileInfo (axios transport)
+//   POST /files/bulk-download               -> multipart/form-data with one `file`
+//                                              part per requested path (axios,
+//                                              a file transfer with a JSON body)
 //
 // Every API request must carry `Authorization: Bearer <MOCK_API_KEY>`; every
 // toolbox request the sandbox access token minted above. Every request must
@@ -29,10 +33,14 @@
 // wrong code. CORS is open for the browser runtime.
 //
 // Prints `LISTENING <port>` on stdout once bound (MOCK_API_PORT, default 0 =
-// a free port).
+// a free port). With MOCK_TLS_CERT and MOCK_TLS_KEY (PEM files) it also serves
+// the same routes over HTTPS on a second free port and prints
+// `LISTENING_TLS <port>` (some runtimes reuse connections only over TLS).
 
 import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createServer as createTlsServer } from 'node:https'
 
 const API_KEY = process.env.MOCK_API_KEY
 const SDK_VERSION = process.env.MOCK_SDK_VERSION
@@ -78,6 +86,31 @@ const FILE_INFO = {
   permissions: '0644',
 }
 
+// The content of /hello.txt (FILE_INFO.size bytes).
+const HELLO = 'hello world\n'
+const BULK_BOUNDARY = 'DAYTONA-FILE-BOUNDARY'
+
+function sendBulkDownload(req, res) {
+  const chunks = []
+  req.on('data', (chunk) => chunks.push(chunk))
+  req.on('end', () => {
+    let paths
+    try {
+      paths = JSON.parse(Buffer.concat(chunks).toString('utf8')).paths
+    } catch {
+      paths = undefined
+    }
+    if (!Array.isArray(paths) || paths.length === 0 || !paths.every((path) => path === '/hello.txt')) {
+      sendError(res, 400, 'BAD_REQUEST', 'the mock serves a bulk read of /hello.txt only', 'DAYTONA_DAEMON')
+      return
+    }
+    const parts = paths.map((path) => `--${BULK_BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="${path}"\r\nContent-Type: application/octet-stream\r\n\r\n${HELLO}\r\n`)
+    const body = Buffer.from(`${parts.join('')}--${BULK_BOUNDARY}--\r\n`)
+    res.writeHead(200, { ...CORS, 'content-type': `multipart/form-data; boundary=${BULK_BOUNDARY}`, 'content-length': String(body.length) })
+    res.end(body)
+  })
+}
+
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
@@ -114,7 +147,7 @@ function sendOversizedDownload(req, res) {
   req.on('close', () => clearTimeout(hangUp))
 }
 
-const server = createServer((req, res) => {
+function handle(req, res) {
   const url = new URL(req.url || '/', 'http://mock.invalid')
   const path = url.pathname
   if (req.method === 'OPTIONS') {
@@ -142,6 +175,8 @@ const server = createServer((req, res) => {
     if (req.method === 'GET' && route === '/files' && url.searchParams.get('path') === '/') return send(res, 200, [FILE_INFO])
     if (req.method === 'GET' && route === '/files/watch' && url.searchParams.get('path') === '/') return sendWatchStream(req, res)
     if (req.method === 'GET' && route === '/files/download' && url.searchParams.get('path') === '/big.bin') return sendOversizedDownload(req, res)
+    if (req.method === 'GET' && route === '/files/info' && url.searchParams.get('path') === '/hello.txt') return send(res, 200, FILE_INFO)
+    if (req.method === 'POST' && route === '/files/bulk-download') return sendBulkDownload(req, res)
     sendError(res, 404, 'NOT_FOUND', `the mock does not serve ${req.method} ${route}${url.search}`, 'DAYTONA_DAEMON')
     return
   }
@@ -150,7 +185,7 @@ const server = createServer((req, res) => {
     sendError(res, 401, 'UNAUTHORIZED', 'missing or invalid API key')
     return
   }
-  const origin = `http://${req.headers.host}`
+  const origin = `${req.socket.encrypted ? 'https' : 'http'}://${req.headers.host}`
   if (req.method === 'GET' && path === '/sandboxes/search') {
     return send(res, 200, { sandboxes: [{ ...sandbox(origin), cursor: 'c1' }], next_cursor: null, total: 1, total_relation: 'eq' })
   }
@@ -174,8 +209,16 @@ const server = createServer((req, res) => {
     }
   }
   sendError(res, 404, 'NOT_FOUND', `the mock does not serve ${req.method} ${path}`)
-})
+}
 
+const server = createServer(handle)
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`LISTENING ${server.address().port}`)
 })
+
+if (process.env.MOCK_TLS_CERT && process.env.MOCK_TLS_KEY) {
+  const tlsServer = createTlsServer({ cert: readFileSync(process.env.MOCK_TLS_CERT), key: readFileSync(process.env.MOCK_TLS_KEY) }, handle)
+  tlsServer.listen(0, '127.0.0.1', () => {
+    console.log(`LISTENING_TLS ${tlsServer.address().port}`)
+  })
+}

@@ -8,6 +8,7 @@ export type RuntimeCheckResult = {
   notFoundOk: boolean
   toolboxListOk: boolean
   toolboxWatchOk: boolean
+  bulkReadOk: boolean
   capOk: boolean
   /** `bundled`, `unbundled`, or what went wrong. */
   v0: string
