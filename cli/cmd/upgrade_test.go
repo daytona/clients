@@ -113,6 +113,20 @@ func TestUpgradeDetectsTheProjectLanguage(t *testing.T) {
 		{"Poetry table key", map[string]string{"pyproject.toml": "[tool.poetry.dependencies]\ndaytona_sdk = \"^0.20\"\n"}, []string{"uvx"}},
 		{"setup.cfg install_requires", map[string]string{"setup.cfg": "[options]\ninstall_requires =\n    daytona-sdk>=0.20\n", "package.json": `{"name":"x"}`}, []string{"uvx"}},
 		{"setup.py list", map[string]string{"setup.py": "setup(install_requires=['Daytona >=0.20'])\n", "package.json": `{"name":"x"}`}, []string{"uvx"}},
+		{"CRLF requirement lines", map[string]string{
+			"requirements.txt": "requests\r\ndaytona\r\n", "package.json": `{"name":"x"}`,
+		}, []string{"uvx"}},
+		{"CRLF setup.cfg install_requires", map[string]string{
+			"setup.cfg": "[options]\r\ninstall_requires =\r\n    daytona\r\n", "package.json": `{"name":"x"}`,
+		}, []string{"uvx"}},
+		{"a byte order mark before the first requirement", map[string]string{
+			"requirements.txt": "\ufeffdaytona\n", "package.json": `{"name":"x"}`,
+		}, []string{"uvx"}},
+		{"a parenthesised version line", map[string]string{"requirements.txt": "daytona (>=0.20)\n", "package.json": `{"name":"x"}`}, []string{"uvx"}},
+		{"a quoted parenthesised version", map[string]string{"setup.py": "setup(install_requires=['daytona (>=0.20)'])\n", "package.json": `{"name":"x"}`}, []string{"uvx"}},
+		{"a tab-indented notebook import", map[string]string{
+			"explore.ipynb": `{"cells":[{"cell_type":"code","source":["if True:\n","\tfrom daytona import Daytona\n"]}]}`, "package.json": `{"name":"app"}`,
+		}, []string{"uvx"}},
 		{"an unrelated package name does not match", map[string]string{
 			"requirements.txt": "daytona-upgrade\n", "package.json": `{"dependencies":{"@daytona/sdk":"^2"}}`,
 		}, []string{"npx"}},
@@ -191,10 +205,11 @@ func TestUpgradeDryPrintsEachCommandBeforeRunning(t *testing.T) {
 
 	require.Equal(t, 0, code, stderr)
 	require.Equal(t, "Command: npx '@daytona/upgrade@2.0.0-0 - 2.3.0' "+shellJoin([]string{root})+" --dry\n"+
-		"Command: uvx --from 'daytona-upgrade>=2.0.0,<=2.3.0' daytona-upgrade --force "+shellJoin([]string{root})+" --dry\n", stderr)
+		"Command: uvx --from 'daytona-upgrade>=2.0.0,<=2.3.0' daytona-upgrade "+shellJoin([]string{root})+" --dry\n", stderr)
+	// --dry skips the Git check, so the second run needs no --force.
 	require.Equal(t, []upgradeCall{
 		{binary: "/fake/bin/npx", args: []string{"@daytona/upgrade@2.0.0-0 - 2.3.0", root, "--dry"}},
-		{binary: "/fake/bin/uvx", args: []string{"--from", "daytona-upgrade>=2.0.0,<=2.3.0", "daytona-upgrade", "--force", root, "--dry"}},
+		{binary: "/fake/bin/uvx", args: []string{"--from", "daytona-upgrade>=2.0.0,<=2.3.0", "daytona-upgrade", root, "--dry"}},
 	}, *calls)
 }
 
@@ -315,7 +330,12 @@ func TestUpgradeRunsTheNewestToolAtOrBelowTheCLIVersion(t *testing.T) {
 		require.Equal(t, []string{tc.npm, "."}, upgradeToolArgs(upgradeTypeScript, []string{"."}, false), tc.version)
 		require.Equal(t, []string{"--from", tc.uv, "daytona-upgrade", "."}, upgradeToolArgs(upgradePython, []string{"."}, false), tc.version)
 	}
-	for _, version := range []string{"0.0.0-dev", "unknown", "0.1.0"} {
+	// Build metadata is not part of the bound (uv refuses it there).
+	setVersion(t, "2.6.0-alpha.2+abc")
+	require.Equal(t, []string{"@daytona/upgrade@2.6.0-0 - 2.6.0-alpha.2", "."}, upgradeToolArgs(upgradeTypeScript, []string{"."}, false))
+	require.Equal(t, []string{"--from", "daytona-upgrade>=2.6.0a0,<=2.6.0-alpha.2", "daytona-upgrade", "."}, upgradeToolArgs(upgradePython, []string{"."}, false))
+	// A pre-release label no release has (a local build) runs the latest tool.
+	for _, version := range []string{"0.0.0-dev", "unknown", "0.1.0", "2.6.0-dev.3", "2.6.0-beta.1"} {
 		setVersion(t, version)
 		require.Equal(t, []string{"@daytona/upgrade", "."}, upgradeToolArgs(upgradeTypeScript, []string{"."}, false), version)
 		require.Equal(t, []string{"daytona-upgrade", "."}, upgradeToolArgs(upgradePython, []string{"."}, false), version)
@@ -424,4 +444,45 @@ func TestUpgradeHintsAtTheLatestToolForAPreReleaseCLI(t *testing.T) {
 	require.Contains(t, details.Hint, "run `npx @daytona/upgrade` for the latest release")
 	setVersion(t, "2.6.0")
 	require.Empty(t, cerr.DetailsOf(upgradeExitError(context.Background(), upgradeTypeScript, failed)).Hint)
+}
+
+// When both runners fail (no pre-release of either tool is published), the
+// hint names both latest-release commands.
+func TestUpgradeHintNamesEveryFailedToolForAPreReleaseCLI(t *testing.T) {
+	setVersion(t, "2.6.0-alpha.2")
+	root := writeProject(t, map[string]string{
+		"package.json": `{"dependencies":{"@daytona/sdk":"^2"}}`, "requirements.txt": "daytona\n",
+	})
+	fakeUpgradeRunners(t, map[string]bool{"npx": true, "uvx": true}, 1, 1)
+	_, stderr, code := run(t, cfgDir(t), nil, "upgrade", root)
+	require.Equal(t, 1, code)
+	require.Contains(t, stderr, "if npx or uvx found none, run `npx @daytona/upgrade` or `uvx daytona-upgrade` for the latest release")
+
+	fakeUpgradeRunners(t, map[string]bool{"npx": true, "uvx": true}, 0, 1)
+	_, stderr, _ = run(t, cfgDir(t), nil, "upgrade", root)
+	require.Contains(t, stderr, "if uvx found none, run `uvx daytona-upgrade` for the latest release")
+}
+
+// The second tool skips its Git check only when the first one ran it and
+// succeeded: a runner that failed before starting the tool (a registry
+// error, no matching version) checked nothing.
+func TestUpgradeForcesTheSecondToolOnlyAfterTheFirstSucceeded(t *testing.T) {
+	setVersion(t, "2.3.0")
+	root := writeProject(t, map[string]string{
+		"package.json": `{"dependencies":{"@daytona/sdk":"^2"}}`, "requirements.txt": "daytona\n",
+	})
+	for _, tc := range []struct {
+		first int
+		force bool
+	}{{0, true}, {1, false}, {3, false}} {
+		calls := fakeUpgradeRunners(t, map[string]bool{"npx": true, "uvx": true}, tc.first)
+		_, stderr, code := run(t, cfgDir(t), nil, "upgrade", root, "-y")
+		require.Equal(t, tc.first, code, stderr)
+		require.Len(t, *calls, 2, tc.first)
+		want := []string{"--from", "daytona-upgrade>=2.0.0,<=2.3.0", "daytona-upgrade"}
+		if tc.force {
+			want = append(want, "--force")
+		}
+		require.Equal(t, append(want, root, "-y"), (*calls)[1].args, tc.first)
+	}
 }

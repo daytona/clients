@@ -473,9 +473,13 @@ development build runs the latest release. The language comes from a
 source file or notebook that imports it (else from any Node or Python project
 file); `node_modules`, `.git`, virtual environments, caches and build output
 are not searched. A project with both runs the TypeScript tool and then the
-Python tool: when the SDK selected both, the second run gets `--force` and a
-refusal (exit 2) of the first stops there; otherwise each tool checks the Git
-tree itself and both run. Every argument is passed to the tool unchanged
+Python tool. When the SDK selected both, a refusal (exit 2) of the first stops
+there, and after a first run that succeeded (and so checked the Git tree) the
+second gets `--force`. After any other exit of the first (its runner may have
+failed before starting it), or when no SDK reference selected the tools, the
+second checks the Git tree itself and refuses changes the first left
+uncommitted; without an SDK reference the first's refusal does not stop it.
+Every argument is passed to the tool unchanged
 (`--dry`, `--suggest-v2`, `--json`, …; see
 [`upgrade/MIGRATION.md`](../upgrade/MIGRATION.md)); `-h` / `--help` print the
 command's help, `--yes` also tells `npx` not to ask before installing the
