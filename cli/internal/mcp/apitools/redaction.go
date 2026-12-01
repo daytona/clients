@@ -5,7 +5,10 @@ package apitools
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
+	"strconv"
 
 	"github.com/daytona/clients/cli/internal/mcp/creds"
 )
@@ -22,10 +25,19 @@ func scrubResponseNode(resp *http.Response, node *responseNode) {
 	case '"':
 		node.scalar, _ = json.Marshal(scrubUpstream(resp, nodeString(node)))
 	case '{':
+		// Keys are scrubbed in sorted order, and a key that collides with an
+		// earlier one after redaction gets a numbered suffix, so no member is
+		// dropped and the result is deterministic.
 		clean := make(map[string]*responseNode, len(node.object))
-		for key, child := range node.object {
+		for _, key := range slices.Sorted(maps.Keys(node.object)) {
+			child := node.object[key]
 			scrubResponseNode(resp, child)
-			clean[scrubUpstream(resp, key)] = child
+			scrubbed := scrubUpstream(resp, key)
+			unique := scrubbed
+			for n := 2; clean[unique] != nil; n++ {
+				unique = scrubbed + " #" + strconv.Itoa(n)
+			}
+			clean[unique] = child
 		}
 		node.object = clean
 	case '[':

@@ -32,6 +32,9 @@ func (f *authFlights[T]) do(ctx context.Context, key string, run func() (T, erro
 		case <-ctx.Done():
 			return zero, ctx.Err()
 		case result := <-ch:
+			if err := ctx.Err(); err != nil {
+				return zero, err
+			}
 			value, ok := result.Val.(authFlightResult[T])
 			if !ok {
 				return zero, authUnavailable()

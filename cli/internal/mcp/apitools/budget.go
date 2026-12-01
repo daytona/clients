@@ -25,20 +25,15 @@ func fitResponse(out Response) (Response, error) {
 		}
 		for target := largestResponseArray(root, schemaSet{out.schema}); target.node != nil; target = largestResponseArray(root, schemaSet{out.schema}) {
 			items := target.node.array
-			lo, hi := 0, len(items)-1
-			var best Response
-			for lo <= hi {
-				keep := lo + (hi-lo)/2
+			// Opaque cursor lengths can make smaller prefixes larger on the
+			// wire. Inspect prefixes in descending order rather than assuming
+			// response size is monotonic.
+			for keep := len(items) - 1; keep >= 0; keep-- {
 				target.node.array = items[:keep]
 				candidate := trimmedResponse(out, root, target)
 				if fitsResponse(candidate) {
-					best, lo = candidate, keep+1
-				} else {
-					hi = keep - 1
+					return candidate, nil
 				}
-			}
-			if best.Body != nil {
-				return best, nil
 			}
 			// Even an empty largest array did not fit. Keep its omissions and
 			// continue with the next largest array before falling back to text.

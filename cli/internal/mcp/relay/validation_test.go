@@ -76,20 +76,22 @@ func TestTransportRejectsInvalidInputsBeforeSending(t *testing.T) {
 
 func TestTransportRejectsAPIKeysWithoutCaller(t *testing.T) {
 	for _, prefix := range []string{"dtn_", "dtn1_"} {
-		t.Run(prefix, func(t *testing.T) {
-			// Given an API key with no context address.
-			transport, err := relay.NewTransport(nil, configFor(t, "https://api.example.test"))
-			require.NoError(t, err)
-			req := requestFor(t, "https://api.example.test/api-keys/current").WithContext(t.Context())
-			req.Header.Set("Authorization", "Bearer "+prefix+"fixture")
+		for _, scheme := range []string{"Bearer", "bearer", "BEARER"} {
+			t.Run(scheme+"/"+prefix, func(t *testing.T) {
+				// Given an API key with no context address.
+				transport, err := relay.NewTransport(nil, configFor(t, "https://api.example.test"))
+				require.NoError(t, err)
+				req := requestFor(t, "https://api.example.test/api-keys/current").WithContext(t.Context())
+				req.Header.Set("Authorization", scheme+" "+prefix+"fixture")
 
-			// When it would otherwise be signed as a derived credential.
-			resp, err := transport.RoundTrip(req)
+				// When it would otherwise be signed as a derived credential.
+				resp, err := transport.RoundTrip(req)
 
-			// Then it fails closed instead of attesting an empty address.
-			require.ErrorIs(t, err, relay.ErrCaller)
-			require.Nil(t, resp)
-		})
+				// Then it fails closed instead of attesting an empty address.
+				require.ErrorIs(t, err, relay.ErrCaller)
+				require.Nil(t, resp)
+			})
+		}
 	}
 }
 

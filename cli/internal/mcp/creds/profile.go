@@ -135,7 +135,7 @@ func Do(ctx context.Context, c Credentials, action func(*api.Client) error) erro
 		return err
 	}
 	err = action(client)
-	if !Unauthorized(err) || c.Kind() == KindAPIKey || clientRetries(client) {
+	if !Unauthorized(err) || c.Kind() == KindAPIKey || clientOwnsRetries(client) {
 		return err
 	}
 	c.InvalidateAPI(client.Credential)

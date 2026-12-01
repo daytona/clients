@@ -52,7 +52,7 @@ func TestSandboxExecPreparationSpendsSharedWaitBudget(t *testing.T) {
 				hold.Store(milliseconds)
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusCreated)
-				assert.NoError(t, json.NewEncoder(w).Encode(process))
+				assert.NoError(t, json.NewEncoder(w).Encode(processDTO(process)))
 			})
 			runtime := sandboxRuntime(t, daemon, nil)
 			_, err := runtime.Credentials.Sandbox(t.Context(), "s1")

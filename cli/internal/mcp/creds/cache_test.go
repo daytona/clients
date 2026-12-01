@@ -11,6 +11,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCacheKeepsLiveEntryWhenNewerEntryExpired(t *testing.T) {
+	// Given: the expired entry is more recently used than the live entry.
+	now := time.Now()
+	cache := NewCache[string, string](2)
+	cache.now = func() time.Time { return now }
+	cache.Set("live", "one", now.Add(time.Hour))
+	cache.Set("expired", "two", now.Add(time.Minute))
+	now = now.Add(time.Minute)
+	// When.
+	cache.Set("new", "three", now.Add(time.Hour))
+	// Then.
+	value, present := cache.Get("live")
+	require.True(t, present)
+	require.Equal(t, "one", value)
+}
+
 func TestCacheEvictsLeastRecentlyUsedEntry(t *testing.T) {
 	// Given.
 	cache := NewCache[string, string](2)

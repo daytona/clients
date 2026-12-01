@@ -48,7 +48,7 @@ for MCP_PROXY in success failure cancelled; do
   if [ "$MCP_PROXY" = success ]; then want=success; fi
   run_case "$want" "$tmp/summarize"
   grep -qF 'go get github.com/daytona/clients/mcp/v2@v2.1.0' "$GITHUB_STEP_SUMMARY" || fail 'MCP summary row missing'
-  if [ "$MCP_PROXY" = failure ]; then
+  if [ "$MCP_PROXY" != success ]; then
     grep -qF 'TAGGED, MODULE PROXY NOT SERVING — re-run the mcp-proxy job' "$GITHUB_STEP_SUMMARY" || fail 'proxy failure hidden'
   fi
 done

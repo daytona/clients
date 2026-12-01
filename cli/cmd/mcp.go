@@ -67,14 +67,8 @@ func newMCPCommand() *cobra.Command {
 			State: state, Results: results,
 			Sandbox: sandbox, Transport: server.Stdio, AllowPrivateDial: prefixes,
 			APIURL: a.APIURL(), Version: app.Version, ConfigurationError: configurationError})
-		input, ok := cmd.InOrStdin().(io.ReadCloser)
-		if !ok {
-			input = io.NopCloser(cmd.InOrStdin())
-		}
-		output, ok := cmd.OutOrStdout().(io.WriteCloser)
-		if !ok {
-			output = mcpWriter{cmd.OutOrStdout()}
-		}
+		input := io.NopCloser(cmd.InOrStdin())
+		output := mcpWriter{cmd.OutOrStdout()}
 		return s.Run(cmd.Context(), results.IOTransport(input, output))
 	}
 	cmd := &cobra.Command{Use: "mcp", Short: "Serve the Daytona MCP over stdio", GroupID: GroupOther,

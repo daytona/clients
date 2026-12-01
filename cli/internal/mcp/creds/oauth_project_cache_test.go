@@ -9,6 +9,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestHostedOAuthInvalidatesRejectedProjectAfterDefaultChanges(t *testing.T) {
+	// Given: a request obtained a token before another refresh changed its project.
+	r := newOAuthRig(t)
+	provider, _, err := r.a.Authenticate(t.Context(), AuthenticationRequest{Bearer: r.clientToken(nil)})
+	require.NoError(t, err)
+	client, err := provider.API(t.Context())
+	require.NoError(t, err)
+	oauth, ok := provider.(*OAuth)
+	require.True(t, ok)
+	oauth.mu.Lock()
+	oauth.project = Project{ID: "another-project"}
+	oauth.mu.Unlock()
+	// When: the original token is rejected and the default resolves back to it.
+	provider.InvalidateAPI(client.Credential)
+	_, err = provider.API(t.Context())
+	// Then: the known-bad cached credential is not reused.
+	require.NoError(t, err)
+	require.Equal(t, int32(2), r.projectCalls.Load())
+}
+
 func TestHostedOAuthRechecksProjectForAnotherSourceBearer(t *testing.T) {
 	// Given: an allowed source bearer populated the same identity's project.
 	r := newOAuthRig(t)

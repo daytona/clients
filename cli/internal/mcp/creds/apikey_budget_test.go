@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -73,8 +74,26 @@ func TestHostedKeyRecentlyValidSurvivesJunkCacheEviction(t *testing.T) {
 	require.LessOrEqual(t, a.keys.recent.order.Len(), 100000)
 }
 
+// holdLookups starts count unknown-key lookups from caller and returns once
+// all of them wait at the API; closing release lets them finish.
+func holdLookups(t *testing.T, a *Authenticator, entered <-chan struct{}, caller string, count int, wg *sync.WaitGroup) {
+	t.Helper()
+	for i := range count {
+		wg.Go(func() {
+			bearer := fmt.Sprintf("dtn_wait_%s_%d", strings.ReplaceAll(caller, ".", "_"), i)
+			_, _, err := a.Authenticate(t.Context(), AuthenticationRequest{Bearer: bearer, Caller: netip.MustParseAddr(caller)})
+			if err == nil {
+				t.Error("unexpected authentication success")
+			}
+		})
+	}
+	for range count {
+		<-entered
+	}
+}
+
 func TestHostedKeyUnknownLookupsHaveProcessConcurrencyBound(t *testing.T) {
-	// Given: sixty-four distinct unknown-key lookups are in flight.
+	// Given: eight callers each hold eight unknown-key lookups, 64 in all.
 	entered := make(chan struct{}, 64)
 	release := make(chan struct{})
 	a, _ := keyAuthenticator(t, newAuthClock(), func(w http.ResponseWriter, _ *http.Request) {
@@ -83,21 +102,39 @@ func TestHostedKeyUnknownLookupsHaveProcessConcurrencyBound(t *testing.T) {
 		w.WriteHeader(401)
 	})
 	var wg sync.WaitGroup
-	for i := range 64 {
-		wg.Go(func() {
-			_, _, err := a.Authenticate(t.Context(), AuthenticationRequest{Bearer: fmt.Sprintf("dtn_wait_%d", i), Caller: netip.MustParseAddr("203.0.113.1")})
-			if err == nil {
-				t.Error("unexpected authentication success")
-			}
-		})
-	}
-	for range 64 {
-		<-entered
+	for caller := range 8 {
+		holdLookups(t, a, entered, fmt.Sprintf("203.0.113.%d", caller+1), 8, &wg)
 	}
 	// When.
-	_, _, err := a.Authenticate(t.Context(), AuthenticationRequest{Bearer: "dtn_overflow", Caller: netip.MustParseAddr("203.0.113.2")})
+	_, _, err := a.Authenticate(t.Context(), AuthenticationRequest{Bearer: "dtn_overflow", Caller: netip.MustParseAddr("203.0.113.100")})
 	// Then.
 	authStatus(t, err, 429)
 	close(release)
+	wg.Wait()
+}
+
+func TestHostedKeyUnknownLookupsHavePerCallerConcurrencyBound(t *testing.T) {
+	// Given: one caller holds eight unknown-key lookups in flight.
+	entered := make(chan struct{}, 9)
+	release := make(chan struct{})
+	a, _ := keyAuthenticator(t, newAuthClock(), func(w http.ResponseWriter, _ *http.Request) {
+		entered <- struct{}{}
+		<-release
+		w.WriteHeader(401)
+	})
+	var wg sync.WaitGroup
+	holdLookups(t, a, entered, "203.0.113.1", 8, &wg)
+	// When: the same caller tries a ninth, and another caller its first.
+	_, _, flooded := a.Authenticate(t.Context(), AuthenticationRequest{Bearer: "dtn_ninth", Caller: netip.MustParseAddr("203.0.113.1")})
+	other := make(chan error, 1)
+	go func() {
+		_, _, err := a.Authenticate(t.Context(), AuthenticationRequest{Bearer: "dtn_other", Caller: netip.MustParseAddr("203.0.113.2")})
+		other <- err
+	}()
+	<-entered
+	close(release)
+	// Then: the flooding caller is refused; the other caller reaches the API.
+	authStatus(t, flooded, 429)
+	authStatus(t, <-other, 401)
 	wg.Wait()
 }

@@ -62,6 +62,10 @@ func newMCPServeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			level := slog.LevelInfo
+			if flagValue(cmd.Flags(), "quiet") == "true" {
+				level = slog.LevelWarn
+			}
 			config := httpserve.Config{
 				Policy: httpserve.PolicyConfig{
 					Listen: listen, PublicURL: publicURL,
@@ -75,7 +79,7 @@ func newMCPServeCommand() *cobra.Command {
 					APIResource:  strings.TrimSpace(os.Getenv("DAYTONA_MCP_API_RESOURCE")),
 				},
 				RelaySecret: strings.TrimSpace(os.Getenv("DAYTONA_MCP_RELAY_SECRET")),
-				Logger:      slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil)),
+				Logger:      slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: level})),
 			}
 			handler, err := httpserve.New(cmd.Context(), config)
 			if err != nil {

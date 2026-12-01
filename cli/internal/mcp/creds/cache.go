@@ -55,6 +55,15 @@ func (c *Cache[K, V]) Set(key K, value V, until time.Time) {
 	}
 	c.items[key] = c.order.PushFront(entry)
 	if c.order.Len() > c.capacity {
+		now := c.now()
+		for key, el := range c.items {
+			if old, ok := el.Value.(cacheEntry[K, V]); ok && !now.Before(old.until) {
+				c.order.Remove(el)
+				delete(c.items, key)
+			}
+		}
+	}
+	if c.order.Len() > c.capacity {
 		el := c.order.Back()
 		if old, ok := el.Value.(cacheEntry[K, V]); ok {
 			delete(c.items, old.key)

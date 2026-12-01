@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"strconv"
@@ -65,7 +66,9 @@ func upstreamError(resp *http.Response, call apiRequest) error {
 				ae.TraceID = clip(scrubUpstream(resp, envelope.TraceID), 256)
 			}
 			if text, _, err := scalar(envelope.RetryAfter); err == nil {
-				failure.retryAfter = clip(scrubUpstream(resp, text), 64)
+				if seconds, err := strconv.ParseFloat(text, 64); err == nil && seconds >= 0 && !math.IsInf(seconds, 0) {
+					failure.retryAfter = clip(scrubUpstream(resp, text), 64)
+				}
 			}
 			if text, _, err := scalar(envelope.Limit); err == nil {
 				failure.limit = scrubUpstream(resp, text)

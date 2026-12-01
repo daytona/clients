@@ -11,6 +11,7 @@ import (
 	"net/url"
 
 	"github.com/daytona/clients/cli/gen/mcp/apiindex"
+	"github.com/daytona/clients/cli/internal/mcp/macguard"
 	"github.com/daytona/clients/cli/internal/workload"
 )
 
@@ -52,45 +53,37 @@ func (e executor) checkStart(ctx context.Context, sandbox workload.ResolvedSandb
 	if !exists || !e.allowed(op) {
 		return &toolError{Code: "PURCHASE_REQUIRED", Message: purchaseRefusal}
 	}
-	seen := make(map[string]bool)
-	cursor := ""
-	for {
+	found, err := macguard.Available(ctx, sandbox.Detail.RegionId, func(ctx context.Context, cursor string) (macguard.Page, error) {
 		call := apiRequest{op: op, client: sandbox.Client,
 			params: parameters{path: op.Path, query: url.Values{"limit": {"200"}}}}
 		if cursor != "" {
 			call.params.query.Set("cursor", cursor)
 		}
-		found, next, err := reservationPage(ctx, call, sandbox.Detail.RegionId)
-		if err != nil {
-			return &toolError{Code: "PURCHASE_REQUIRED", Message: purchaseRefusal}
-		}
-		if found {
-			return nil
-		}
-		if next == "" || seen[next] {
-			return &toolError{Code: "PURCHASE_REQUIRED", Message: purchaseRefusal}
-		}
-		seen[next], cursor = true, next
+		return reservationPage(ctx, call)
+	})
+	if err != nil || !found {
+		return &toolError{Code: "PURCHASE_REQUIRED", Message: purchaseRefusal}
 	}
+	return nil
 }
 
-func reservationPage(ctx context.Context, call apiRequest, region string) (bool, string, error) {
+func reservationPage(ctx context.Context, call apiRequest) (macguard.Page, error) {
 	resp, err := call.send(ctx)
 	if err != nil {
-		return false, "", err
+		return macguard.Page{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return false, "", invalid("reservations could not be read")
+		return macguard.Page{}, invalid("reservations could not be read")
 	}
 	// Decode only the fields that authorize a start; no untrusted recursion
 	// enters the typed result, and the read is bounded independently of paging.
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (8<<20)+1))
 	if err != nil || len(data) > 8<<20 {
-		return false, "", invalid("reservations response exceeded the limit")
+		return macguard.Page{}, invalid("reservations response exceeded the limit")
 	}
 	if err := checkJSONDepth(data); err != nil {
-		return false, "", err
+		return macguard.Page{}, err
 	}
 	var page struct {
 		Reservations []struct {
@@ -100,16 +93,11 @@ func reservationPage(ctx context.Context, call apiRequest, region string) (bool,
 		NextCursor string `json:"next_cursor"`
 	}
 	if err := json.Unmarshal(data, &page); err != nil {
-		return false, "", invalid("reservations response was invalid")
+		return macguard.Page{}, invalid("reservations response was invalid")
 	}
+	out := macguard.Page{NextCursor: page.NextCursor}
 	for _, reservation := range page.Reservations {
-		if reservation.Region != region {
-			continue
-		}
-		switch reservation.Status {
-		case "pending_charge", "pending_mac", "active":
-			return true, "", nil
-		}
+		out.Reservations = append(out.Reservations, macguard.Reservation{Region: reservation.Region, Status: reservation.Status})
 	}
-	return false, page.NextCursor, nil
+	return out, nil
 }

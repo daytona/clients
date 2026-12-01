@@ -52,8 +52,8 @@ redacted conservatively because a returned log link can carry authorization.
 property is reviewed as `keep`.
 
 An unknown sensitive property is redacted and named in `unclassified.txt`.
-An unknown write, unsupported required header/cookie, or non-JSON-only body
-is omitted and named there. Generation succeeds, so a contract refresh can
+An unknown write, unsupported required header/cookie, or body without an
+`application/json` media type is omitted and named there. Generation succeeds, so a contract refresh can
 produce a reviewable change; the generated Go test requires the queue to
 be empty. Missing/unsupported schema references close the affected subtree
 and enter the queue. Cycles close with redaction, never an open schema.

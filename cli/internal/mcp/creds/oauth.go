@@ -102,8 +102,10 @@ func (o *OAuth) APIForRegion(ctx context.Context, base string) (*api.Client, err
 }
 
 func (o *OAuth) InvalidateAPI(rejected string) {
-	key := oauthProjectKey{identity: o.claims.identity(), project: o.Project().ID}
-	o.auth.oauth.projects.DeleteIf(key, func(current *oauthProjectToken) bool { return current.token == rejected })
+	identity := o.claims.identity()
+	deleteHostedEntries(o.auth.oauth.projects, func(key oauthProjectKey, current *oauthProjectToken) bool {
+		return key.identity == identity && current.token == rejected
+	})
 }
 
 func (o *OAuth) Sandbox(ctx context.Context, id string) (SandboxAccess, error) {

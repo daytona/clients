@@ -33,7 +33,7 @@ func TestSandboxResumeAndExecShareCallerDeadlineReserve(t *testing.T) {
 		createHold.Store(hold)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		assert.NoError(t, json.NewEncoder(w).Encode(process))
+		assert.NoError(t, json.NewEncoder(w).Encode(processDTO(process)))
 	})
 	var resumed atomic.Bool
 	runtime := sandboxRuntime(t, daemon, func(w http.ResponseWriter, req *http.Request) bool {
@@ -81,4 +81,13 @@ func TestSandboxResumeAndExecShareCallerDeadlineReserve(t *testing.T) {
 	require.Positive(t, createHold.Load())
 	require.LessOrEqual(t, createHold.Load(), sandboxHold.Load())
 	require.Contains(t, sandboxText(result), "process_id: "+id)
+}
+
+// processDTO is the toolbox's ProcessDto for a fake-daemon record: the record
+// plus the required truncatedHead, as every daemon sends it.
+func processDTO(record sandboxtest.Process) any {
+	return struct {
+		sandboxtest.Process
+		TruncatedHead bool `json:"truncatedHead"`
+	}{Process: record}
 }

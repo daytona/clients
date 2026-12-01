@@ -67,14 +67,14 @@ func (r *Runtime) Resolve(ctx context.Context, id string) (workload.ResolvedSand
 
 func (r *Runtime) regionClient(ctx context.Context, region string) (*api.Client, error) {
 	c, err := r.Credentials.API(ctx)
-	if err != nil || region == "" {
+	if err != nil || strings.TrimSpace(region) == "" {
 		return c, err
 	}
 	cat, err := r.fetchCatalog(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	if target := cat.Find(region); target != nil {
+	if target := cat.Find(strings.TrimSpace(region)); target != nil {
 		return c.WithBaseURL(regions.BaseFor(*target, c.BaseURL)), nil
 	}
 	return c, nil

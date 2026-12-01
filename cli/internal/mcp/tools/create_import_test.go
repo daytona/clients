@@ -51,6 +51,34 @@ func TestCreateUsesImportedImageRegion(t *testing.T) {
 	require.False(t, result.IsError)
 }
 
+func TestCreateImportsImageWithBlankRegionWithoutCatalogLookup(t *testing.T) {
+	// Given: default-region import succeeds even when the region catalog is unavailable.
+	runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/orgs/org/limits":
+			_, _ = io.WriteString(w, `{"sandbox_timeout":{"max_seconds":86400}}`)
+		case "/images":
+			_, _ = io.WriteString(w, `{"id":"img_import","status":"building"}`)
+		case "/images/img_import":
+			_, _ = io.WriteString(w, `{"id":"img_import","status":"ready","region_id":"default-region"}`)
+		case "/sandboxes":
+			_, _ = io.WriteString(w, `{"id":"s1","status":"running"}`)
+		case "/sandboxes/s1":
+			_, _ = io.WriteString(w, `{"id":"s1","class":"linux","status":"running"}`)
+		case "/regions":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			t.Errorf("unexpected %s", req.URL.Path)
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+	client, definitions := projectClient(t, runtime)
+	// When.
+	result := callProject(t, client, definitions["sandbox_create"], map[string]any{"image": "python:3.12", "region": " \t "})
+	// Then: an accepted import is not misreported as a failed create.
+	require.False(t, result.IsError)
+}
+
 func TestCreateImageFailuresDoNotCreateSandbox(t *testing.T) {
 	for _, test := range []struct {
 		name, image, reply, code string

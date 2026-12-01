@@ -75,6 +75,31 @@ func TestToolObserverLogsOnlySelectedMetadata(t *testing.T) {
 	require.Contains(t, metrics.text(), `tool="sandbox_exec",outcome="success",client="other"`)
 }
 
+func TestToolObserverExcludesAuthenticationTraces(t *testing.T) {
+	// Given: authentication already collected an upstream trace on this HTTP request.
+	ctx, authentication := withTraces(t.Context())
+	authentication.ids = []string{"auth-trace"}
+	var logs bytes.Buffer
+	observer := &callObserver{active: make(map[[32]byte]int), metrics: newMetrics(),
+		logger: slog.New(slog.NewJSONHandler(&logs, nil)), now: time.Now}
+	handler := observer.middleware(callIdentity{})(func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+		traces, ok := ctx.Value(traceKey{}).(*callTraces)
+		require.True(t, ok)
+		traces.mu.Lock()
+		traces.ids = append(traces.ids, "tool-trace")
+		traces.mu.Unlock()
+		return &mcp.CallToolResult{}, nil
+	})
+	request := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "sandbox_list"}}
+	// When.
+	_, err := handler(ctx, "tools/call", request)
+	// Then.
+	require.NoError(t, err)
+	require.Contains(t, logs.String(), `"trace_ids":["tool-trace"]`)
+	require.NotContains(t, logs.String(), "auth-trace")
+	require.Equal(t, []string{"auth-trace"}, authentication.snapshot())
+}
+
 func TestCredentialLimitRejectsThirtyThirdCallAndReleasesOnCompletion(t *testing.T) {
 	// Given.
 	observer := &callObserver{

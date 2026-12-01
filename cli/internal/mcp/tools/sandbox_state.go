@@ -10,6 +10,7 @@ import (
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/mcp/macguard"
 )
 
 func mutatingTool(name string) bool {
@@ -113,35 +114,25 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 // CheckMacStart refuses a start that could purchase a reservation. Pagination
 // is bounded by cursor-cycle detection and the enclosing call's deadline.
 func CheckMacStart(ctx context.Context, c *api.Client, detail gen.Sandbox) error {
-	cursor := ""
-	seen := map[string]bool{}
-	for {
+	found, err := macguard.Available(ctx, detail.RegionId, func(ctx context.Context, cursor string) (macguard.Page, error) {
 		var page gen.ReservationPage
 		query := url.Values{"limit": {"100"}}
 		if cursor != "" {
 			query.Set("cursor", cursor)
 		}
 		if err := c.Do(ctx, http.MethodGet, "/reservations", query, nil, &page); err != nil {
-			return macPurchaseError()
+			return macguard.Page{}, err
 		}
+		out := macguard.Page{NextCursor: value(page.NextCursor)}
 		for _, reservation := range page.Reservations {
-			if reservation.RegionId != detail.RegionId {
-				continue
-			}
-			switch reservation.Status {
-			case "pending_charge", "pending_mac", "active":
-				return nil
-			}
+			out.Reservations = append(out.Reservations, macguard.Reservation{Region: reservation.RegionId, Status: string(reservation.Status)})
 		}
-		if page.NextCursor == nil || *page.NextCursor == "" {
-			return macPurchaseError()
-		}
-		cursor = *page.NextCursor
-		if seen[cursor] {
-			return macPurchaseError()
-		}
-		seen[cursor] = true
+		return out, nil
+	})
+	if err != nil || !found {
+		return macPurchaseError()
 	}
+	return nil
 }
 
 func macPurchaseError() error {

@@ -137,6 +137,7 @@ func (k *apiKeyChecks) check(ctx context.Context, token string, caller netip.Add
 			key.until = earlier(key.until, *wire.ExpiresAt)
 		}
 		if !now.Before(key.until) {
+			k.recent.Delete(hash)
 			k.auth.sandboxes.dropKey(hash)
 			return checkedKey{}, invalidBearer()
 		}

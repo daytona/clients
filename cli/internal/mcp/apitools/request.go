@@ -112,10 +112,10 @@ func (call *apiRequest) clampWaits(ctx context.Context) error {
 				continue
 			}
 			limit, err := strconv.ParseInt(text, 10, 64)
-			if text != "" && err != nil {
-				return invalid("timeout_ms must be an integer")
+			if text != "" && (err != nil || limit < 0) {
+				return invalid("timeout_ms must be a non-negative integer")
 			}
-			if text == "" || limit == 0 || limit > millis {
+			if text == "" || limit > millis {
 				call.params.query.Set("timeout_ms", strconv.FormatInt(millis, 10))
 				call.notes = append(call.notes, "timeout_ms was bounded by the call's remaining wait budget")
 			}

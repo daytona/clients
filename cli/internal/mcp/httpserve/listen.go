@@ -87,7 +87,11 @@ func newHTTPTransport() *http.Transport {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	return &http.Transport{
 		DialContext: dialer.DialContext, ForceAttemptHTTP2: true,
-		MaxIdleConns: 128, MaxIdleConnsPerHost: 16,
+		// A process-wide bound on connections per API host, well above what the
+		// per-credential call limits need on HTTP/1.1, so many credentials
+		// together cannot exhaust connections or file descriptors. HTTP/2
+		// multiplexes calls over far fewer connections.
+		MaxIdleConns: 128, MaxIdleConnsPerHost: 16, MaxConnsPerHost: 512,
 		IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second, ExpectContinueTimeout: time.Second,
 		MaxResponseHeaderBytes: 64 << 10,

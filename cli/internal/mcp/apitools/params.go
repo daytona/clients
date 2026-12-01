@@ -155,6 +155,42 @@ func queryValue(raw json.RawMessage, schema *apiindex.Schema) (string, error) {
 		return "", err
 	}
 	if schema != nil {
+		for _, constraint := range schema.AllOf {
+			if _, err := queryValue(raw, constraint); err != nil {
+				return "", err
+			}
+		}
+		if len(schema.Enum) > 0 && !schema.OpenEnum {
+			matched := false
+			for _, choice := range schema.Enum {
+				value, valueKind, err := scalar(choice)
+				if err != nil || valueKind != kind {
+					continue
+				}
+				if kind == "number" {
+					left, leftOK := new(big.Rat).SetString(text)
+					right, rightOK := new(big.Rat).SetString(value)
+					matched = matched || leftOK && rightOK && left.Cmp(right) == 0
+				} else {
+					matched = matched || value == text
+				}
+			}
+			if !matched {
+				return "", invalid("expected a value from the declared enum")
+			}
+		}
+		if kind == "number" && (schema.Minimum != nil || schema.Maximum != nil) {
+			number, ok := new(big.Rat).SetString(text)
+			if !ok {
+				return "", invalid("expected a number")
+			}
+			if schema.Minimum != nil && number.Cmp(new(big.Rat).SetFloat64(*schema.Minimum)) < 0 {
+				return "", invalid("number is below the minimum")
+			}
+			if schema.Maximum != nil && number.Cmp(new(big.Rat).SetFloat64(*schema.Maximum)) > 0 {
+				return "", invalid("number exceeds the maximum")
+			}
+		}
 		switch schema.Type {
 		case "", kind:
 			return text, nil
@@ -164,6 +200,9 @@ func queryValue(raw json.RawMessage, schema *apiindex.Schema) (string, error) {
 				integer := number.Num()
 				if schema.Format == "int32" && (!integer.IsInt64() || integer.Int64() < -1<<31 || integer.Int64() > 1<<31-1) {
 					return "", invalid("integer exceeds int32 range")
+				}
+				if schema.Format == "int64" && !integer.IsInt64() {
+					return "", invalid("integer exceeds int64 range")
 				}
 				return integer.String(), nil
 			}

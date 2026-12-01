@@ -71,7 +71,7 @@ func (t *Transport) RoundTrip(request *http.Request) (*http.Response, error) {
 		}
 		address = caller.Unmap().String()
 	}
-	if address == "" && (strings.HasPrefix(auth, "Bearer dtn_") || strings.HasPrefix(auth, "Bearer dtn1_")) {
+	if address == "" && (strings.HasPrefix(auth[7:], "dtn_") || strings.HasPrefix(auth[7:], "dtn1_")) {
 		return nil, ErrCaller
 	}
 	method := request.Method
@@ -125,7 +125,7 @@ func authorization(r *http.Request) (string, error) {
 			return "", ErrAuthorization
 		}
 	}
-	if count != 1 || len(value) > 16*1024+7 || !strings.HasPrefix(value, "Bearer ") || len(value) == 7 {
+	if count != 1 || len(value) > 16*1024+7 || len(value) <= 7 || !strings.EqualFold(value[:7], "Bearer ") {
 		return "", ErrAuthorization
 	}
 	for _, b := range []byte(value[7:]) {

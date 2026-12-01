@@ -6,6 +6,7 @@ package tools
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -70,10 +71,22 @@ func TestSearchExactIDDoesNotInventNextPage(t *testing.T) {
 			id := "123e4567-e89b-12d3-a456-426614174000"
 			runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
 				assert.Equal(t, id, req.URL.Query().Get("q"))
-				assert.NoError(t, json.NewEncoder(w).Encode(gen.SandboxSearchPage{Sandboxes: []gen.SandboxListItem{
+				assert.Equal(t, strconv.Itoa(test.limit), req.URL.Query().Get("limit"))
+				items := []gen.SandboxListItem{
 					{Id: id, Class: "linux", Status: "running", Cursor: "c1"},
 					{Id: "different", Name: id, Class: "linux", Status: "running", Cursor: "c2"},
-				}, Total: 2, TotalRelation: "eq", NextCursor: &test.next}))
+				}
+				var next *string
+				if test.next != "" {
+					next = &test.next
+				}
+				if test.limit < len(items) {
+					next = &items[test.limit-1].Cursor
+					items = items[:test.limit]
+				}
+				assert.NoError(t, json.NewEncoder(w).Encode(gen.SandboxSearchPage{
+					Sandboxes: items, Total: 2, TotalRelation: "eq", NextCursor: next,
+				}))
 			})
 			client, definitions := projectClient(t, runtime)
 			// When.

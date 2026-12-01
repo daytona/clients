@@ -142,7 +142,7 @@ func (s *SandboxResolver) mint(ctx context.Context, home *api.Client, id string)
 		Ports:      []int32{},
 	}
 	token, err := clitoolbox.MintAccessToken(ctx, client, id, request)
-	if Unauthorized(err) && s.provider.Kind() != KindAPIKey && !clientRetries(client) {
+	if Unauthorized(err) && s.provider.Kind() != KindAPIKey {
 		refusal := err
 		rejected := client.Credential
 		s.provider.InvalidateAPI(rejected)

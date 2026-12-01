@@ -70,7 +70,11 @@ func (w *schemaWalker) walk(raw *wireSchema, pos schemaPosition) *Schema {
 	if w.response {
 		out.Description = raw.Description
 	}
-	out.Type, out.Nullable = schemaType(raw.Type, out.Nullable)
+	var typeAlternatives []*Schema
+	out.Type, out.Nullable, typeAlternatives = schemaType(raw.Type, out.Nullable)
+	if len(typeAlternatives) > 0 {
+		out.AllOf = append(out.AllOf, &Schema{AnyOf: typeAlternatives})
+	}
 	if !w.response && pos.depth >= 4 {
 		return out
 	}
@@ -143,22 +147,30 @@ func (w *schemaWalker) marked(raw *wireSchema) bool {
 	return false
 }
 
-func schemaType(raw json.RawMessage, nullable bool) (string, bool) {
+func schemaType(raw json.RawMessage, nullable bool) (string, bool, []*Schema) {
 	var single string
 	if json.Unmarshal(raw, &single) == nil {
-		return single, nullable
+		return single, nullable, nil
 	}
 	var types []string
+	var alternatives []*Schema
 	if json.Unmarshal(raw, &types) == nil {
 		for _, kind := range types {
 			if kind == "null" {
 				nullable = true
 			} else {
 				single = kind
+				alternatives = append(alternatives, &Schema{Type: kind})
 			}
 		}
 	}
-	return single, nullable
+	if len(alternatives) > 1 {
+		if nullable {
+			alternatives = append(alternatives, &Schema{Type: "null"})
+		}
+		return "", nullable, alternatives
+	}
+	return single, nullable, nil
 }
 
 func sensitive(name string) bool {

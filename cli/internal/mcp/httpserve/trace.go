@@ -62,8 +62,5 @@ func safeTraceID(id string) bool {
 
 func withTraces(ctx context.Context) (context.Context, *callTraces) {
 	traces := &callTraces{}
-	if previous, ok := ctx.Value(traceKey{}).(*callTraces); ok {
-		traces.ids = previous.snapshot()
-	}
 	return context.WithValue(ctx, traceKey{}, traces), traces
 }

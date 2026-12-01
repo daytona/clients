@@ -8,12 +8,26 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/daytona/clients/cli/internal/mcp/creds"
 	"github.com/daytona/clients/mcp/v2/sandboxtools"
 	"github.com/stretchr/testify/require"
 )
+
+func TestProxyOutcomeUsesStatusWhenMessageIsMissing(t *testing.T) {
+	// Given.
+	response := &http.Response{StatusCode: http.StatusBadGateway, Header: http.Header{
+		"Content-Type": {"application/json"}, "X-Daytona-Trace-Id": {"request-trace"},
+	}, Body: io.NopCloser(strings.NewReader(`{"source":"DAYTONA_PROXY","code":"BAD_GATEWAY"}`))}
+	// When.
+	_, err := classify(response, 1024)
+	// Then.
+	var outcome *sandboxtools.OutcomeError
+	require.ErrorAs(t, err, &outcome)
+	require.Equal(t, "Bad Gateway (trace request-trace)", outcome.Message)
+}
 
 func TestDaemonRequiresJSONMediaTypeForProxyOutcomes(t *testing.T) {
 	for _, media := range []string{"application/json", "Application/JSON; charset=utf-8", "application/jsonl", "text/plain", "", "application/json; broken"} {

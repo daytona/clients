@@ -68,12 +68,12 @@ func readOnlyRequest(req *http.Request) bool {
 	}
 }
 
-// retriesUnauthorized marks a transport that already retries a rejected
-// derived credential once (the HTTP front end's OAuth transport), so callers
-// must not add a second retry around it.
+// retriesUnauthorized marks a transport that owns the read-only credential
+// retry policy. General actions must not add a second retry around it; sandbox
+// token minting has its own fallback because these transports never replay POSTs.
 type retriesUnauthorized interface{ MCPRetriesUnauthorized() }
 
-func clientRetries(client *api.Client) bool {
+func clientOwnsRetries(client *api.Client) bool {
 	switch client.HTTP.Transport.(type) {
 	case profileTransport, retriesUnauthorized:
 		return true

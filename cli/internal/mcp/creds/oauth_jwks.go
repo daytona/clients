@@ -11,6 +11,7 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -143,7 +144,7 @@ func (j *oauthJWKS) fetch(ctx context.Context) (map[string]*rsa.PublicKey, error
 		if wire.Type != "RSA" || wire.Algorithm != "" && wire.Algorithm != "RS256" || wire.Use != "" && wire.Use != "sig" {
 			continue
 		}
-		if wire.KeyOps != nil && (len(wire.KeyOps) != 1 || wire.KeyOps[0] != "verify") {
+		if wire.KeyOps != nil && !slices.Contains(wire.KeyOps, "verify") {
 			continue
 		}
 		n, nErr := base64.RawURLEncoding.DecodeString(wire.N)

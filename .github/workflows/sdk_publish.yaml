@@ -2179,7 +2179,7 @@ jobs:
             row "CLI \`daytona\`" "$CLI_VERSION" "$(status "$CLI_VERSION" "$CLI_BUILD" "$cli_outcome")" \
                 "${CLI_VERSION:+\`brew install daytonaio/cli/${HOMEBREW_FORMULA}\` · \`install.sh --version ${CLI_VERSION}\`}" \
                 "${CLI_VERSION:+${SERVER}/${REPO}/releases/tag/v${CLI_VERSION}}"
-            row "Sandbox tools \`${MCP_MODULE:-github.com/daytona/clients/mcp/v2}\` (tag \`${MCP_TAG:-—}\`)" "$MCP_VERSION" "$(if [ "$MCP_PUBLISH" = success ] && [ "${MCP_PROXY:-}" = failure ]; then echo ":warning: TAGGED, MODULE PROXY NOT SERVING — re-run the mcp-proxy job"; else status "$MCP_VERSION" "$MCP_BUILD" "$MCP_PUBLISH"; fi)" \
+            row "Sandbox tools \`${MCP_MODULE:-github.com/daytona/clients/mcp/v2}\` (tag \`${MCP_TAG:-—}\`)" "$MCP_VERSION" "$(if [ "$MCP_PUBLISH" = success ] && { [ "${MCP_PROXY:-}" = failure ] || [ "${MCP_PROXY:-}" = cancelled ]; }; then echo ":warning: TAGGED, MODULE PROXY NOT SERVING — re-run the mcp-proxy job"; else status "$MCP_VERSION" "$MCP_BUILD" "$MCP_PUBLISH"; fi)" \
                 "${MCP_VERSION:+\`go get ${MCP_MODULE}@${MCP_VERSION}\`}" \
                 "${MCP_VERSION:+https://proxy.golang.org/${MCP_MODULE}/@v/${MCP_VERSION}.info (proxy: ${MCP_PROXY:-skipped})}"
             row "Migration tool \`daytona-upgrade\` (PyPI)" "$UPGRADE_PYPI" "$(status "$UPGRADE_PYPI" "$UPGRADE_BUILD" "$UPGRADE_PYPI_PUBLISH")" \
