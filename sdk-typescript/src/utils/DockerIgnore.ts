@@ -244,12 +244,17 @@ function regexClassChar(regex: readonly string[], index: number): readonly [stri
   return [escapeClassChar(char), char.codePointAt(0) ?? 0, next]
 }
 
-/** A class holding `body`, plus Go's `\S` when `notSpace` is set, negated when `negated` is set. */
-function classUnion(body: string, notSpace: boolean, negated: boolean): string {
-  if (!notSpace) return `[${negated ? '^' : ''}${body}]`
-  if (!body) return negated ? `[${GO_SPACE}]` : `[^${GO_SPACE}]`
-  // Outside body and outside \S means a Go space that body does not hold
-  return negated ? `(?:(?![${body}])[${GO_SPACE}])` : `(?:[${body}]|[^${GO_SPACE}])`
+/**
+ * A class holding `body` plus the complement of each set in `complements` (Go's `\S` and
+ * `[:^name:]`), negated when `negated` is set. A JavaScript class cannot hold a negated set, so a
+ * class with complements becomes an alternation, or a lookahead when negated.
+ */
+function classUnion(body: string, complements: readonly string[], negated: boolean): string {
+  if (complements.length === 0) return `[${negated ? '^' : ''}${body}]`
+  if (!body && complements.length === 1) return negated ? `[${complements[0]}]` : `[^${complements[0]}]`
+  if (!negated) return `(?:${[...(body ? [`[${body}]`] : []), ...complements.map((set) => `[^${set}]`)].join('|')})`
+  // Outside body and inside every complemented set
+  return `(?:${body ? `(?![${body}])` : ''}${complements.map((set) => `(?=[${set}])`).join('')}[\\s\\S])`
 }
 
 /** Translate a Go regexp bracket expression starting after its `[`. */
@@ -258,25 +263,30 @@ function translateRegexClass(regex: readonly string[], start: number): readonly 
   let translated = ''
   const negated = regex[index] === '^'
   if (negated) index++
-  // Go's \S, which a JavaScript class cannot hold as a negated set
-  let notSpace = false
+  const complements: string[] = []
   let first = true
   for (;;) {
     if (index >= regex.length) throw new PatternError('missing closing ]')
-    if (regex[index] === ']' && !first) return [classUnion(translated, notSpace, negated), index + 1]
+    if (regex[index] === ']' && !first) return [classUnion(translated, complements, negated), index + 1]
     first = false
     if (regex[index] === '[' && regex[index + 1] === ':') {
       const end = indexOf(regex, ':]', index + 2)
       if (end !== -1) {
         const name = regex.slice(index + 2, end).join('')
-        if (!(name in POSIX_CLASSES)) throw new PatternError(`unsupported character class [:${name}:]`)
-        translated += POSIX_CLASSES[name]
+        const complemented = name.startsWith('^')
+        const className = complemented ? name.slice(1) : name
+        const set = Object.prototype.hasOwnProperty.call(POSIX_CLASSES, className)
+          ? POSIX_CLASSES[className]
+          : undefined
+        if (set === undefined) throw new PatternError(`unsupported character class [:${name}:]`)
+        if (complemented) complements.push(set)
+        else translated += set
         index = end + 2
         continue
       }
     }
     if (regex[index] === '\\' && PERL_CLASS_ESCAPES.has(regex[index + 1])) {
-      if (regex[index + 1] === 'S') notSpace = true
+      if (regex[index + 1] === 'S') complements.push(GO_SPACE)
       else translated += regex[index + 1] === 's' ? GO_SPACE : `\\${regex[index + 1]}`
       index += 2
       continue

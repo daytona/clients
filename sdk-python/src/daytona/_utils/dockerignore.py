@@ -207,24 +207,46 @@ def _regex_class_char(regex: str, index: int) -> tuple[str, str, int]:
     return re.escape(char), char, index
 
 
+def _class_union(body: str, complements: list[str], negated: bool) -> str:
+    """A class holding ``body`` plus the complement of each set in ``complements``.
+
+    Go's ``[:^name:]`` is such a complement. A Python class cannot hold a negated set, so a class
+    with complements becomes an alternation, or a lookahead when ``negated``.
+    """
+    if not complements:
+        return f"[{'^' if negated else ''}{body}]"
+    if not body and len(complements) == 1:
+        return f"[{complements[0]}]" if negated else f"[^{complements[0]}]"
+    if not negated:
+        return "(?:" + "|".join(([f"[{body}]"] if body else []) + [f"[^{c}]" for c in complements]) + ")"
+    # Outside body and inside every complemented set.
+    lookaheads = (f"(?![{body}])" if body else "") + "".join(f"(?=[{c}])" for c in complements)
+    return f"(?:{lookaheads}[\\s\\S])"
+
+
 def _translate_regex_class(regex: str, index: int) -> tuple[str, int]:
     """Translate a Go regexp bracket expression starting after its ``[``."""
-    translated = "["
-    if index < len(regex) and regex[index] == "^":
-        translated += "^"
+    translated = ""
+    complements: list[str] = []
+    negated = index < len(regex) and regex[index] == "^"
+    if negated:
         index += 1
     first = True
     while True:
         if index >= len(regex):
             raise ValueError("missing closing ]")
         if regex[index] == "]" and not first:
-            return translated + "]", index + 1
+            return _class_union(translated, complements, negated), index + 1
         first = False
         if regex.startswith("[:", index) and (end := regex.find(":]", index + 2)) != -1:
             name = regex[index + 2 : end]
-            if name not in _POSIX_CLASSES:
+            class_name = name.removeprefix("^")
+            if class_name not in _POSIX_CLASSES:
                 raise ValueError(f"unsupported character class [:{name}:]")
-            translated += _POSIX_CLASSES[name]
+            if name.startswith("^"):
+                complements.append(_POSIX_CLASSES[class_name])
+            else:
+                translated += _POSIX_CLASSES[class_name]
             index = end + 2
             continue
         if regex[index] == "\\" and regex[index + 1 : index + 2] in _PERL_CLASS_ESCAPES:
