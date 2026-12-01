@@ -121,6 +121,9 @@ func projectLifecycleBudgets(input EphemeralLifecycleDefaults) (projectLifecycle
 		if entry.value == nil {
 			continue
 		}
+		if *entry.value < 0 {
+			return result, badRequest("project lifecycle " + entry.name + " must not be negative")
+		}
 		if *entry.value%time.Second != 0 {
 			return result, badRequest("project lifecycle " + entry.name + " must be whole seconds")
 		}

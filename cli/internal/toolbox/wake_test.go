@@ -32,7 +32,9 @@ func TestClient_reportsWakeFailure_withoutRetryingRequest(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(tc.status)
 				_, err := fmt.Fprintf(w, `{"code":%q,"message":"sandbox unavailable","source":"DAYTONA_PROXY"}`, tc.code)
-				require.NoError(t, err)
+				if err != nil {
+					t.Errorf("write wake error response: %v", err)
+				}
 			}))
 			t.Cleanup(server.Close)
 			client := New(api.New(server.URL, "sandbox-token", "test"))

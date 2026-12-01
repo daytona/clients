@@ -10,6 +10,7 @@ import (
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/cerr"
+	"github.com/daytona/clients/cli/internal/config"
 	"github.com/stretchr/testify/require"
 )
 
@@ -40,10 +41,19 @@ func TestProjectLifecycleGet_returnsPolicy_whenSelectedOrNamed(t *testing.T) {
 			f := newFakeAPI(t)
 			d := cfgDir(t)
 			oidcProfile(t, d, f.srv.URL, time.Hour)
+			store, err := config.Open(d)
+			require.NoError(t, err)
+			require.NoError(t, store.Update(func(c *config.Config, _ *config.Credentials) (bool, bool, error) {
+				profile, ok := c.Profile("default")
+				require.True(t, ok)
+				profile.OrgID = testOrgA
+				profile.ProjectByOrg[testOrgA] = testProjA1
+				return true, false, nil
+			}))
 			path := "/projects/" + testProjA1 + "/lifecycle-policy"
 			f.on("GET", "/orgs/"+testOrgA+"/projects", 200, projectsFixture(testOrgA, "default", "lab"))
 			f.on("GET", path, 200, projectLifecycleFixture())
-			args := append([]string{"--api-url", f.srv.URL, "--org", testOrgA, "--project", testProjA1, "-o", tc.output, "project", "lifecycle", "get"}, tc.args...)
+			args := append([]string{"--api-url", f.srv.URL, "-o", tc.output, "project", "lifecycle", "get"}, tc.args...)
 			// When
 			out, errb, code := run(t, d, nil, args...)
 			// Then

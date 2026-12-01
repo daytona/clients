@@ -103,12 +103,17 @@ func TestProjectLifecycleUpdate_whenBlocksSupplied_preservesPatchStates(t *testi
 
 func TestProjectLifecycleUpdate_whenInvalid_refusesBeforeRequest(t *testing.T) {
 	fraction := time.Second + 1
+	negative := -time.Second
 	for name, opts := range map[string]*ProjectLifecyclePolicyUpdate{
-		"conflicting ephemeral":  {Ephemeral: &EphemeralLifecycleDefaults{}, ClearEphemeral: true},
-		"conflicting persistent": {Persistent: &PersistentLifecycleDefaultsUpdate{}, ClearPersistent: true},
-		"fractional ephemeral":   {Ephemeral: &EphemeralLifecycleDefaults{Timeout: &fraction}},
-		"fractional persistent":  {Persistent: &PersistentLifecycleDefaultsUpdate{IdleTimeout: &fraction}},
-		"invalid action":         {Persistent: &PersistentLifecycleDefaultsUpdate{OnTimeout: "future"}},
+		"conflicting ephemeral":       {Ephemeral: &EphemeralLifecycleDefaults{}, ClearEphemeral: true},
+		"conflicting persistent":      {Persistent: &PersistentLifecycleDefaultsUpdate{}, ClearPersistent: true},
+		"fractional ephemeral":        {Ephemeral: &EphemeralLifecycleDefaults{Timeout: &fraction}},
+		"fractional persistent":       {Persistent: &PersistentLifecycleDefaultsUpdate{IdleTimeout: &fraction}},
+		"negative ephemeral timeout":  {Ephemeral: &EphemeralLifecycleDefaults{Timeout: &negative}},
+		"negative ephemeral idle":     {Ephemeral: &EphemeralLifecycleDefaults{IdleTimeout: &negative}},
+		"negative persistent timeout": {Persistent: &PersistentLifecycleDefaultsUpdate{Timeout: &negative}},
+		"negative persistent idle":    {Persistent: &PersistentLifecycleDefaultsUpdate{IdleTimeout: &negative}},
+		"invalid action":              {Persistent: &PersistentLifecycleDefaultsUpdate{OnTimeout: "future"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given

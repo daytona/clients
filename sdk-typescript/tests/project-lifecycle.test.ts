@@ -48,6 +48,34 @@ it('updates the configured project with the login JWT', async () => {
   } finally { await client.close(); await api.close() }
 })
 
+it.each(['get', 'update'] as const)('uses the configured project when %s receives an empty project override', async (method) => {
+  // Given a configured project and an explicitly empty per-call override.
+  const api = await startFakeApi([{ status: 200, body: policy }])
+  const client = clientAt(api.url, { projectId: 'configured' })
+  try {
+    // When reading or updating the policy with the empty override.
+    await (method === 'get'
+      ? client.v2.getProjectLifecyclePolicy({ projectId: '' })
+      : client.v2.updateProjectLifecyclePolicy({ projectId: '', persistent: null }))
+    // Then the configured project's route is used.
+    expect(sentRequest(api, 1).path).toBe('/projects/configured/lifecycle-policy')
+  } finally { await client.close(); await api.close() }
+})
+
+it('sends an empty PATCH when update options are omitted', async () => {
+  // Given a configured project and no lifecycle changes.
+  const api = await startFakeApi([{ status: 200, body: policy }])
+  const client = clientAt(api.url, { projectId: 'configured' })
+  try {
+    // When updating without options.
+    await client.v2.updateProjectLifecyclePolicy()
+    // Then it preserves the existing empty-object PATCH behavior.
+    const request = sentRequest(api, 1)
+    expect(request).toMatchObject({ method: 'PATCH', path: '/projects/configured/lifecycle-policy' })
+    expect(jsonBody(request)).toEqual({})
+  } finally { await client.close(); await api.close() }
+})
+
 it.each([
   [{}, {}],
   [{ ephemeral: null }, { ephemeral: null }],
@@ -73,15 +101,17 @@ it.each([
   } finally { await client.close(); await api.close() }
 })
 
-it.each(['get', 'update'] as const)('refuses a missing project before %s without a request', async (method) => {
+it.each([
+  ['get', undefined], ['update', undefined], ['get', ''], ['update', ''],
+] as const)('refuses a missing project before %s with projectId=%j without a request', async (method, projectId) => {
   // Given an API-key client with no configured project.
   const previous = process.env.DAYTONA_PROJECT_ID
   delete process.env.DAYTONA_PROJECT_ID
   const api = await startFakeApi([])
   const client = clientAt(api.url)
   try {
-    // When no override is supplied, then the SDK refuses locally.
-    const result = method === 'get' ? client.v2.getProjectLifecyclePolicy() : client.v2.updateProjectLifecyclePolicy({})
+    // When the override is omitted or empty, then the SDK refuses locally.
+    const result = method === 'get' ? client.v2.getProjectLifecyclePolicy({ projectId }) : client.v2.updateProjectLifecyclePolicy({ projectId })
     await expect(result).rejects.toMatchObject({ code: 'BAD_REQUEST', source: 'SDK' })
     expect(api.requests).toEqual([])
   } finally {

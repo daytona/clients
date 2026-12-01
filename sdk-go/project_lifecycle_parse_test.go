@@ -53,7 +53,7 @@ func TestProjectLifecycleRead_whenRequiredFieldsMissing_rejects(t *testing.T) {
 	}
 }
 
-func TestProjectLifecycleRead_whenFieldsMalformed_rejects(t *testing.T) {
+func TestProjectLifecyclePatch_whenFieldsMalformed_rejects(t *testing.T) {
 	for path, values := range map[string][]string{
 		"policy":                                     {"null", "[]"},
 		"policy.ephemeral.timeout_seconds":           {`"1"`, "1.5", "true", "9223372037", "-9223372037"},

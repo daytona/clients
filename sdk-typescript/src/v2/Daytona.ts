@@ -167,7 +167,7 @@ export class Daytona {
   /** Read project defaults and effective policies. Needs jwtToken (login session) auth. */
   public async getProjectLifecyclePolicy(options: GetProjectLifecyclePolicyOptions = {}): Promise<ProjectLifecyclePolicy> {
     assertKnownOptions('GetProjectLifecyclePolicyOptions', options, PROJECT_LIFECYCLE_GET_KEYS)
-    const projectId = options.projectId ?? this.projectId
+    const projectId = options.projectId === '' ? this.projectId : options.projectId ?? this.projectId
     if (projectId === undefined) throw badRequest('projectId is required')
     return this.projectApi.get<unknown>(`/projects/${pathSegment(projectId, 'projectId')}/lifecycle-policy`)
       .then((response) => projectLifecyclePolicy(response.data))
@@ -177,9 +177,9 @@ export class Daytona {
    * Needs jwtToken (login session) auth. Omitted blocks stay unchanged, null
    * clears a block, and an object replaces the whole block (never merges).
    */
-  public async updateProjectLifecyclePolicy(options: UpdateProjectLifecyclePolicyOptions): Promise<ProjectLifecyclePolicy> {
+  public async updateProjectLifecyclePolicy(options: UpdateProjectLifecyclePolicyOptions = {}): Promise<ProjectLifecyclePolicy> {
     assertKnownOptions('UpdateProjectLifecyclePolicyOptions', options, PROJECT_LIFECYCLE_UPDATE_KEYS)
-    const projectId = options.projectId ?? this.projectId
+    const projectId = options.projectId === '' ? this.projectId : options.projectId ?? this.projectId
     if (projectId === undefined) throw badRequest('projectId is required')
     const path = `/projects/${pathSegment(projectId, 'projectId')}/lifecycle-policy`
     return this.projectApi.patch<unknown>(path, projectLifecycleBody(options))

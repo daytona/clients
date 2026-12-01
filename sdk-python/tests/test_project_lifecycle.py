@@ -41,10 +41,10 @@ _POLICY: JsonObject = {
 
 @pytest.mark.anyio
 @respx.mock
-@pytest.mark.parametrize("override", [None, "other/project"])
+@pytest.mark.parametrize("override", [None, "", "other/project"])
 async def test_get_uses_login_jwt_when_project_is_selected(override: str | None) -> None:
     # Given a login session with a configured project, and no token-exchange route.
-    encoded = "configured" if override is None else "other%2Fproject"
+    encoded = "other%2Fproject" if override == "other/project" else "configured"
     route = respx.get(f"{_BASE}/projects/{encoded}/lifecycle-policy").respond(200, json=_POLICY)
     async with AsyncDaytona(DaytonaConfig(jwt_token="login-token", project_id="configured")) as root:
         # When reading the configured or explicitly selected project.
@@ -58,6 +58,7 @@ async def test_get_uses_login_jwt_when_project_is_selected(override: str | None)
 
 
 @respx.mock
+@pytest.mark.parametrize("project_id", [None, ""])
 @pytest.mark.parametrize(
     ("options", "expected"),
     [
@@ -72,12 +73,14 @@ async def test_get_uses_login_jwt_when_project_is_selected(override: str | None)
         ),
     ],
 )
-def test_update_preserves_block_tristate_when_using_sync(options: JsonObject, expected: JsonObject) -> None:
+def test_update_preserves_block_tristate_when_using_sync(
+    options: JsonObject, expected: JsonObject, project_id: str | None
+) -> None:
     # Given a sync client with JWT auth and both stored blocks.
     route = respx.patch(f"{_BASE}/projects/configured/lifecycle-policy").respond(200, json=_POLICY)
     with Daytona(DaytonaConfig(jwt_token="login-token", project_id="configured")) as root:
         # When keeping, clearing, or replacing blocks.
-        policy = root.v2.update_project_lifecycle_policy(**options)
+        policy = root.v2.update_project_lifecycle_policy(project_id=project_id, **options)
     # Then only selected blocks are sent, with no hidden merge or extra read.
     assert json.loads(route.calls[0].request.content) == expected
     assert route.calls[0].request.headers["Authorization"] == "Bearer login-token"
@@ -88,16 +91,19 @@ def test_update_preserves_block_tristate_when_using_sync(options: JsonObject, ex
 @pytest.mark.anyio
 @respx.mock
 @pytest.mark.parametrize("update", [True, False])
-async def test_project_id_is_required_before_a_request(update: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("project_id", [None, ""])
+async def test_project_id_is_required_before_a_request(
+    update: bool, project_id: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Given API-key auth with no configured project.
     monkeypatch.delenv("DAYTONA_PROJECT_ID", raising=False)
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         # When reading or updating without a project ID.
         with pytest.raises(BadRequestError, match="project_id"):
             if update:
-                await root.v2.update_project_lifecycle_policy(persistent=None)
+                await root.v2.update_project_lifecycle_policy(persistent=None, project_id=project_id)
             else:
-                await root.v2.get_project_lifecycle_policy()
+                await root.v2.get_project_lifecycle_policy(project_id=project_id)
     # Then no discovery request is attempted.
     assert len(respx.calls) == 0
 
