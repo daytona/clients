@@ -277,6 +277,32 @@ that reads JSON or YAML output must ignore fields it doesn't know. Not covered (
 change in any release): the layout of `--output table`, help text, and
 progress output.
 
+## The MCP servers
+
+The Daytona MCP and Sandbox MCP share a tool contract, separate from the
+SDKs' import surfaces and the CLI's text output. Within 2.x, tool names,
+input fields (their names, types and meaning) and annotations stay stable.
+Tools and input fields are not removed or renamed, inputs are not narrowed,
+and a read-only tool does not become a write tool. Error codes recorded in
+the shared tools' contract remain available. Descriptions may improve in
+any release.
+
+Outputs may gain fields, optional inputs may be added compatibly, and new
+tools may appear. Clients must tolerate unknown output fields and choose
+approval policies deliberately for new tools; annotations are hints, not
+an authorization boundary. Pre-release changes follow the
+[pre-release policy](#pre-releases).
+
+The shared sandbox tools are the Go module
+`github.com/daytona/clients/mcp/v2`, in `mcp/`. Every CLI release containing
+the module tags the same source commit as `mcp/vX.Y.Z[-pre.N]`, alongside
+`vX.Y.Z[-pre.N]`; this follows `publish_cli`, independently of `publish_go`.
+The module's major follows the release major. Its **Go API carries no
+compatibility promise**, even within 2.x: the two servers pin exact module
+versions. This exception does not weaken the MCP tool contract above.
+See [ADR 0007](adr/0007-mcp-server.md) and
+[Releasing the MCP module](RELEASING.md#the-mcp-module).
+
 ## API replacement
 
 When an API needs to change:
