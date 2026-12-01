@@ -50,8 +50,10 @@ type ExecOptions struct {
 	// to wait, resume logs from the last delivered cursor, or stop the process.
 	// With Stdout or Stderr set, the run follows its output on one log stream for
 	// the whole run, bounded only by Timeout and ctx, not in 30-second wait rounds.
-	// A stream that drops (a reset or cut connection, HTTP 429 or a retryable 5xx)
-	// is resumed from its last cursor, up to three times in a row without a new event.
+	// A stream that drops (a connection that fails or resets, a stream cut before
+	// its end, the client's own request timeout, HTTP 429 other than
+	// LIMIT_EXCEEDED, or a 5xx other than 501) is resumed from its last cursor, up
+	// to three times in a row without a new event.
 	Stdout io.Writer
 	// Stderr receives live stderr, serialized with Stdout calls (the same writer is safe).
 	// Writer failures have the same result and best-effort cleanup semantics as Stdout.
