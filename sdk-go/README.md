@@ -135,9 +135,10 @@ Set `LifecyclePolicyOptions.WakeOnRequest` to a pointer to `true` when creating
 a persistent Linux sandbox (from an image, build or snapshot), or through
 `sandbox.UpdateLifecyclePolicy`. A pointer to `false` disables it; nil leaves
 the setting unchanged on update or unspecified on create. Enabling it is
-refused locally for macOS and ephemeral Linux creates, and for updates to
-handles known to be non-Linux or ephemeral. Updates refresh unknown metadata
-first; snapshot persistence is inherited and checked by the API.
+refused locally for macOS creates, image or build creates that are not
+persistent, and updates to handles known to be non-Linux or ephemeral (updates
+refresh unknown metadata first). A snapshot restore inherits the snapshot's
+persistence, which the SDK cannot see, so the API checks that case.
 
 Authenticated toolbox, SSH and private-preview requests start a stopped sandbox or
 resume a paused one. Requests wait up to about 60 seconds while it wakes.
