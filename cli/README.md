@@ -444,8 +444,9 @@ never prompts:
   ended sandboxes whose last writes to the volume are not saved yet (empty
   when nothing is pending). The `volume get` table shows them as
   `SANDBOX_ID (STATUS)` while there are any. Until the list is empty, a
-  `sandbox create --volume` naming that volume answers
-  `VOLUME_FINAL_COMMIT_PENDING` (409); retry it then. A `sandbox stop` or
+  `sandbox create --volume` naming that volume, and a `sandbox start` of a
+  stopped sandbox with that volume, answer `VOLUME_FINAL_COMMIT_PENDING`
+  (409); retry then. A `sandbox stop` or
   `sandbox delete` of a sandbox with volumes can answer `VOLUMES_UNAVAILABLE`
   (503) when it cannot be done right now; retry after a few seconds.
 - `audit list --start-at` and `--end-at` require RFC3339 timestamps and reject

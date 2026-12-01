@@ -548,9 +548,10 @@ to it are not saved yet; it is empty when nothing is pending. Each entry has
 the `sandbox_id`, a `status` (`pending`, `saving` or `failing`; any other
 value reads `unknown`, with the original in `raw_status`), `ending_at` and
 `last_failure_at` (`None` when saving has not failed). While the list is not
-empty, a create that mounts the volume raises `ConflictError` with
+empty, a create that mounts the volume, and a start of a stopped sandbox with
+the volume, raise `ConflictError` with
 `code == "VOLUME_FINAL_COMMIT_PENDING"`: read the volume again with
-`d.v2.volumes.get()` and retry the create once the list is empty.
+`d.v2.volumes.get()` and retry once the list is empty.
 
 ### Pull an attached volume
 

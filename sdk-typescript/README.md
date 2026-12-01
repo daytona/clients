@@ -499,9 +499,10 @@ to it are not saved yet; it is empty when nothing is pending. Each entry has
 the `sandboxId`, a `status` (`pending`, `saving` or `failing`; any other value
 reads `unknown`, with the original in `rawStatus`), `endingAt` and
 `lastFailureAt` (`undefined` when saving has not failed). While the list is
-not empty, a create that mounts the volume throws `ConflictError` with
+not empty, a create that mounts the volume, and a start of a stopped sandbox
+with the volume, throw `ConflictError` with
 `code === 'VOLUME_FINAL_COMMIT_PENDING'`: read the volume again with
-`daytona.v2.volumes.get()` and retry the create once the list is empty.
+`daytona.v2.volumes.get()` and retry once the list is empty.
 
 Pulling an attachment is separate from the `daytona.v2.volumes` management
 service. The volume ID is the attached volume's `vol_` ID or its UUID. IDs
