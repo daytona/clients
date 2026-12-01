@@ -207,6 +207,32 @@ describe('sandbox transition retry', () => {
     }
   })
 
+  it.each(['images', 'snapshots'] as const)('%s.delete stops its backoff when the client closes', async (resource) => {
+    // Given a delete refused with a five-second hint by a client that then closes,
+    const api = await startFakeApi([{ status: 409, body: { source: 'DAYTONA_API', code: 'SANDBOX_TRANSITION_IN_PROGRESS', message: 'releasing', retry_after_seconds: 5 } }])
+    const closing = new AbortController()
+    const http = createHttpClient(api.url, 'key', undefined, {
+      closed: closing.signal,
+      ensureOpen: () => { if (closing.signal.aborted) throw new ClientClosedError() },
+    })
+    const service = resource === 'images' ? new ImagesService(INTERNAL, http) : new SnapshotsService(INTERNAL, http)
+    let failures = 0
+    http.interceptors.response.use(undefined, (error: unknown) => { failures++; throw error })
+    try {
+      const result = service.delete('artifact').catch((error: unknown) => error)
+      while (failures < 1) await new Promise((resolve) => setImmediate(resolve))
+      // When the client closes during the pause,
+      closing.abort()
+      await jest.advanceTimersByTimeAsync(0)
+      // Then the delete ends at once with ClientClosedError and no second request.
+      expect(await result).toBeInstanceOf(ClientClosedError)
+      expect(api.requests).toHaveLength(1)
+      expect(jest.getTimerCount()).toBe(0)
+    } finally {
+      await api.close()
+    }
+  })
+
   it.each(['images', 'snapshots'] as const)('%s.delete does not retry a plain conflict', async (resource) => {
     // Given a live sandbox still using the artifact,
     const api = await startFakeApi([{ status: 409, body: { source: 'DAYTONA_API', code: 'CONFLICT', message: 'in use' } }])

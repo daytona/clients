@@ -16,6 +16,7 @@ import type { ListResult } from './types.js'
 import { assertKnownOptions, optionKeys, snapshotOptions } from './options.js'
 import { getArtifact } from './artifactOptions.js'
 import { retrySandboxTransition } from './sandboxTransitionRetry.js'
+import { closedSignalOf, ensureOpenOf } from './http.js'
 import type { GetArtifactOptions } from './artifactOptions.js'
 import { INTERNAL, assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
@@ -90,6 +91,6 @@ export class SnapshotsService {
    */
   public async delete(snapshotId: string): Promise<void> {
     const path = `/snapshots/${pathSegment(snapshotId, 'snapshotId')}`
-    await retrySandboxTransition(() => this.http.delete(path))
+    await retrySandboxTransition(() => this.http.delete(path), { ensureOpen: ensureOpenOf(this.http), closed: closedSignalOf(this.http) })
   }
 }

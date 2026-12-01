@@ -19,7 +19,7 @@ import { archiveBuilder, archiveDirectory, isContextDirectory } from './contextA
 import { localSourcesOf } from './ImageBuilder.js'
 import { expandHome } from './builderLocalSource.js'
 import type { BuildContext } from './contextUpload.js'
-import { HttpTransport, boundedRequestTimeout, closedSignalOf, isRequestBudgetTimeout, sleep, strictUriEncode, transportFromAxiosInstance } from './http.js'
+import { HttpTransport, boundedRequestTimeout, closedSignalOf, ensureOpenOf, isRequestBudgetTimeout, sleep, strictUriEncode, transportFromAxiosInstance } from './http.js'
 import { acknowledgedId } from './responseFields.js'
 import type { HttpTransportConfig } from './http.js'
 import type * as api from './gen/api-types.js'
@@ -392,7 +392,7 @@ export class ImagesService {
    */
   public async delete(imageId: string): Promise<void> {
     const path = `/images/${pathSegment(imageId, 'imageId')}`
-    await retrySandboxTransition(() => this.http.delete(path))
+    await retrySandboxTransition(() => this.http.delete(path), { ensureOpen: ensureOpenOf(this.http), closed: closedSignalOf(this.http) })
   }
 }
 

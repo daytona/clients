@@ -3,10 +3,11 @@
 
 """Retry a request the API refused only because a sandbox is transitioning.
 
-Used by fork, image capture and snapshot creation (the source sandbox is
-still starting, stopping or pausing) and by image and snapshot deletion (when
-the API sends that code because the only sandboxes still referencing the
-artifact are being deleted). Every other refusal, a plain ``CONFLICT``
+Used by fork (the source sandbox is still starting, stopping or pausing),
+image capture (still starting on Linux and Windows, still stopping on macOS),
+snapshot creation (still starting), and image and snapshot deletion (when
+the API sends ``SANDBOX_TRANSITION_IN_PROGRESS`` because the only sandboxes
+still referencing the artifact are being deleted). Every other refusal, a plain ``CONFLICT``
 included, is raised at once.
 """
 

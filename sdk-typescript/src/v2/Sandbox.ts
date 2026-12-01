@@ -984,7 +984,7 @@ export class Sandbox {
         attempts++
         return http.post<api.ForkResponse>(`/sandboxes/${strictUriEncode(this.id)}/fork`, body)
       },
-      { ensureOpen: this.httpOptions?.ensureOpen },
+      { ensureOpen: this.httpOptions?.ensureOpen, closed: this.httpOptions?.closed },
     )
     this.learnEventDestination(eventDestinationFromHeaders(response.headers))
     // Checked before the fork handle or any further request, as for a create.
@@ -1285,7 +1285,7 @@ export class Sandbox {
     const http = this.api
     const { data } = await retrySandboxTransition(
       () => http.post<api.AsyncOperation>(`/sandboxes/${strictUriEncode(this.id)}/images`, body),
-      { ensureOpen: this.httpOptions?.ensureOpen },
+      { ensureOpen: this.httpOptions?.ensureOpen, closed: this.httpOptions?.closed },
     )
     const operationId = acknowledgedId(data, 'image capture')
     const image = await this.api.get<api.ImageListItem>(`/images/${pathSegment(operationId, 'image id')}`).then((response) => response.data)
@@ -1318,7 +1318,7 @@ export class Sandbox {
     const encodedId = strictUriEncode(this.id)
     const response = await retrySandboxTransition(
       () => http.post<api.CreateSnapshotResponse>(`/sandboxes/${encodedId}/snapshots`, { name }),
-      { ensureOpen: this.httpOptions?.ensureOpen },
+      { ensureOpen: this.httpOptions?.ensureOpen, closed: this.httpOptions?.closed },
     )
     const operationId = acknowledgedId(response.data, 'snapshot create')
     const snapshot = await http.get<api.Snapshot>(`/snapshots/${pathSegment(operationId, 'snapshot id')}`).then((result) => result.data)
