@@ -345,7 +345,11 @@ Every duration is a `time.Duration`:
   `Stderr` writers follow the output on a log stream. A stream that delivers nothing
   for 45 seconds is treated as dropped and resumed after the last event, so a
   network path that drops quiet connections does not hold the run until its
-  `Timeout`. When the `Timeout` ends, the SDK first reads the retained log
+  `Timeout`. A stream that drops (a reset or cut connection, HTTP 429 other
+  than `LIMIT_EXCEEDED`, or a 5xx other than 501) is resumed after the last
+  event too, after a backoff of 200 ms doubling to 5 s (or the server's retry
+  hint when longer), up to three times in a row without a new event; `RunCode`
+  with writers or callbacks resumes the same way. When the `Timeout` ends, the SDK first reads the retained log
   (up to eight pages, each an ordinary request bounded by the request
   timeout), then checks the process with one read bounded at 5 seconds; if
   that check succeeds and the process already ended, the run reports how it

@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -232,4 +233,110 @@ func TestRunCode_whenTheOutputStreamResets_resumesFromTheLastCursor(t *testing.T
 	mu.Lock()
 	defer mu.Unlock()
 	require.Equal(t, []string{"", "1"}, resumes)
+}
+
+// execStatusSandbox answers the first follow request with status (and
+// headers), and later ones with a complete stream.
+func execStatusSandbox(t *testing.T, status int, code string, header http.Header) (*Sandbox, func() []time.Duration) {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /processes", jsonHandler(t, processFixture("p")))
+	mux.HandleFunc("GET /processes/p/wait", jsonHandler(t, map[string]any{"reason": "exited", "exitCode": 0}))
+	var mu sync.Mutex
+	var at []time.Duration
+	started := time.Now()
+	sandbox := dockerTimingSandbox(t, func(r *http.Request) (*http.Response, error) {
+		if r.URL.Query().Get("follow") != "true" {
+			return (waitTestTransport{handler: mux.ServeHTTP}).RoundTrip(r)
+		}
+		mu.Lock()
+		first := len(at) == 0
+		at = append(at, time.Since(started))
+		mu.Unlock()
+		if !first {
+			return &http.Response{
+				StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+				Body: io.NopCloser(strings.NewReader("event: eof\nid: 1\ndata: {}\n\n")), Request: r,
+			}, nil
+		}
+		headers := http.Header{"Content-Type": {"application/json"}}
+		for name, values := range header {
+			headers[name] = values
+		}
+		return &http.Response{
+			StatusCode: status, Header: headers, Request: r,
+			Body: io.NopCloser(strings.NewReader(`{"code":"` + code + `","message":"m"}`)),
+		}, nil
+	})
+	return sandbox, func() []time.Duration {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]time.Duration(nil), at...)
+	}
+}
+
+func TestExec_whenTheFollowRequestAnswersAStatus_resumesOnlyRetryableOnes(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		status  int
+		code    string
+		resumed bool
+	}{
+		{"429", http.StatusTooManyRequests, "TOO_MANY_REQUESTS", true},
+		{"429 limit exceeded", http.StatusTooManyRequests, CodeLimitExceeded, false},
+		{"502", http.StatusBadGateway, "BAD_GATEWAY", true},
+		{"503", http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", true},
+		{"501", http.StatusNotImplemented, "NOT_IMPLEMENTED", false},
+		{"404", http.StatusNotFound, "PROCESS_NOT_FOUND", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a follow request answered with the status.
+				sandbox, follows := execStatusSandbox(t, test.status, test.code, nil)
+				// When running with an output writer.
+				result, err := sandbox.Exec(t.Context(), "command", &ExecOptions{Stdout: io.Discard})
+				// Then only a retryable status is resumed.
+				if test.resumed {
+					require.NoError(t, err)
+					require.Equal(t, ProcessReasonExited, result.Reason)
+					require.Len(t, follows(), 2)
+					return
+				}
+				require.Error(t, err)
+				require.Equal(t, "p", result.ProcessID)
+				require.Len(t, follows(), 1)
+			})
+		})
+	}
+}
+
+func TestExec_whenTheFollowRequestGivesARetryHint_waitsForIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a 503 with a three-second retry hint.
+		sandbox, follows := execStatusSandbox(t, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE",
+			http.Header{"Retry-After": {"3"}})
+		// When running with an output writer.
+		_, err := sandbox.Exec(t.Context(), "command", &ExecOptions{Stdout: io.Discard})
+		// Then the resume waits for the hint.
+		require.NoError(t, err)
+		require.Equal(t, []time.Duration{0, 3 * time.Second}, follows())
+	})
+}
+
+func TestExec_whenTheCallerCancelsDuringAResumePause_returnsTheCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a 503 with a long retry hint.
+		sandbox, follows := execStatusSandbox(t, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE",
+			http.Header{"Retry-After": {"30"}})
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(time.Second, cancel)
+		started := time.Now()
+		// When the caller cancels during the pause.
+		result, err := sandbox.Exec(ctx, "command", &ExecOptions{Stdout: io.Discard})
+		// Then the cancellation returns at once with the process identity.
+		require.ErrorIs(t, err, context.Canceled)
+		require.Equal(t, "p", result.ProcessID)
+		require.Equal(t, time.Second, time.Since(started))
+		require.Len(t, follows(), 1)
+	})
 }

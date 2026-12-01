@@ -796,7 +796,9 @@ skipping exist only in the TypeScript tool).
 - **Process waits hold at most 30 s per request** (the server hold; reads
   are bounded at the round's hold plus 5 s, at most 35 s). Go runs with
   `Stdout` / `Stderr` writers are the exception: they follow one log stream
-  for the whole run. The create hold of
+  for the whole run, resumed from its last cursor when it goes idle or drops
+  (a reset or cut connection, a retryable 429 or 5xx; at most three drops in
+  a row without a new event), as the CLI's `sandbox exec` / `session run` do. The create hold of
   `run()` / `session.run()` (`waitMs`) and every `/wait` round (`timeoutMs`)
   are capped at one round (Python `PROCESS_WAIT_ROUND_SECONDS`, TS
   `PROCESS_WAIT_ROUND_MS`, Go `processWaitRound`), each read bounded by its
