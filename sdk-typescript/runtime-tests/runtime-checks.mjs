@@ -52,6 +52,11 @@ function within(promise, ms, what) {
   ])
 }
 
+/**
+ * `options.localFiles` (Node.js runtimes): `ImageBuilder` from the runtime's
+ * `@daytona/sdk/v2` import, `v0` (its `@daytona/sdk/v0` module), and
+ * `contextDir`, the directory lib.sh `make_context_dir` writes.
+ */
 export async function runChecks(sdk, options) {
   const result = { listOk: false, notFoundOk: false, toolboxListOk: false, toolboxWatchOk: false, bulkReadOk: false, capOk: false, v0: 'unchecked' }
   const daytona = new sdk.Daytona({ apiKey: options.apiKey })
@@ -121,6 +126,33 @@ export async function runChecks(sdk, options) {
       result.bulkReadError = describe(error)
     } finally {
       await quick.close()
+    }
+
+    // ImageBuilder local files (Node.js runtimes that pass `localFiles`): the
+    // builder is archived, hashed and uploaded, and the mock checks the
+    // archive before it accepts it.
+    if (options.localFiles !== undefined) {
+      try {
+        const builder = options.localFiles.ImageBuilder.fromDockerfile('FROM alpine:3.20').addLocalDir(options.localFiles.contextDir, '/app')
+        const image = await within(client.images.build(builder), 15_000, 'images.build()')
+        result.imageBuildOk = image.id === 'img_runtime_test' && image.status === 'ready'
+        if (!result.imageBuildOk) result.imageBuildError = JSON.stringify({ id: image.id, status: image.status })
+      } catch (error) {
+        result.imageBuildError = describe(error)
+      }
+    }
+
+    // v0's Image.fromDockerfile with a COPY glob (a v0-bundled package): its
+    // local-file helpers load Node modules the runtime's bundler must see.
+    if (options.localFiles?.v0 !== undefined && (await checkV0(daytona)) === 'bundled') {
+      try {
+        const image = options.localFiles.v0.Image.fromDockerfile(`${options.localFiles.contextDir}/Dockerfile`)
+        const sources = image.contextList.map((context) => context.archivePath)
+        result.v0ImageOk = sources.length === 1 && sources[0] === 'hello.txt'
+        if (!result.v0ImageOk) result.v0ImageError = JSON.stringify(sources)
+      } catch (error) {
+        result.v0ImageError = describe(error)
+      }
     }
 
     // The buffered-body cap, in this runtime's transport: an API JSON body

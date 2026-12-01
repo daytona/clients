@@ -14,6 +14,17 @@
 //   GET  /sandboxes                         -> SandboxPage with the same sandbox
 //   GET  /sandboxes/{id}                    -> that Sandbox, or a 404 ErrorBody
 //   POST /sandboxes/{id}/access-token       -> 201 SandboxAccessToken
+//   POST /build-contexts                    -> 201 BuildContextUpload, one part
+//                                              whose URL is PUT /storage/{id}
+//   PUT  /storage/{id}                      -> the part (no credential or SDK
+//                                              headers, like a pre-signed URL)
+//   POST /build-contexts/{id}/complete      -> 200 when the stored archive has the
+//                                              sha256 declared and the entry
+//                                              `.daytona-context/1/hello.txt` (the
+//                                              first local directory) with HELLO;
+//                                              400 otherwise
+//   POST /images                            -> 202 CreateImageResponse
+//   GET  /images/{id}                       -> the ready image (ImageListItem)
 // Toolbox, under the sandbox's `toolbox_proxy_url` (`/toolbox/{id}`)
 //   GET  /files?path=/                      -> [FileInfo] (axios transport)
 //   GET  /files/watch?path=/                -> SSE `start`, one `fs` event, then
@@ -37,7 +48,7 @@
 // the same routes over HTTPS on a second free port and prints
 // `LISTENING_TLS <port>` (some runtimes reuse connections only over TLS).
 
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createServer as createTlsServer } from 'node:https'
@@ -111,6 +122,40 @@ function sendBulkDownload(req, res) {
   })
 }
 
+// Build contexts by id: what was declared and the bytes PUT to storage.
+const contexts = new Map()
+const IMAGE_ID = 'img_runtime_test'
+
+function readBody(req, done) {
+  const chunks = []
+  req.on('data', (chunk) => chunks.push(chunk))
+  req.on('end', () => done(Buffer.concat(chunks)))
+}
+
+/** The content of `name` in a ustar archive, or undefined. */
+function tarEntry(archive, name) {
+  for (let offset = 0; offset + 512 <= archive.length;) {
+    const header = archive.subarray(offset, offset + 512)
+    if (header.every((byte) => byte === 0)) return undefined
+    const field = (start, length) => header.subarray(start, start + length).toString('latin1').replace(/\0.*$/s, '')
+    const prefix = field(345, 155)
+    const entryName = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100)
+    const size = Number.parseInt(field(124, 12).trim() || '0', 8)
+    if (entryName.replace(/^\.\//, '') === name) return archive.subarray(offset + 512, offset + 512 + size).toString('utf8')
+    offset += 512 + Math.ceil(size / 512) * 512
+  }
+  return undefined
+}
+
+function imageWire(origin) {
+  return {
+    id: IMAGE_ID, name: 'runtime-test', anonymous: false, class: 'linux', cursor: 'i1',
+    created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+    region_id: 'local', region_ids: ['local'], retention: 'permanent', origin,
+    status: 'ready', format_version: 2, format_outdated: false, platform: false, default: false, deprecated: false,
+  }
+}
+
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
@@ -155,6 +200,20 @@ function handle(req, res) {
     res.end()
     return
   }
+  // A pre-signed storage URL: sent outside the SDK's transports, so with no
+  // SDK headers and no credential.
+  const storage = path.match(/^\/storage\/([^/]+)$/)
+  if (storage && req.method === 'PUT') {
+    const context = contexts.get(decodeURIComponent(storage[1]))
+    if (!context) return sendError(res, 404, 'NOT_FOUND', 'no such upload')
+    readBody(req, (body) => {
+      context.stored = body
+      res.writeHead(200, CORS)
+      res.end()
+    })
+    return
+  }
+
   const sdkVersion = req.headers['x-daytona-sdk-version']
   if (sdkVersion !== SDK_VERSION) {
     sendError(res, 400, 'BAD_REQUEST', `request came from @daytona/sdk ${sdkVersion ?? '<no X-Daytona-SDK-Version>'}, expected the build under test ${SDK_VERSION}`)
@@ -192,6 +251,44 @@ function handle(req, res) {
   if (req.method === 'GET' && path === '/sandboxes') {
     return send(res, 200, { sandboxes: [{ ...sandbox(origin), cursor: 'c1' }], next_cursor: null })
   }
+  if (req.method === 'POST' && path === '/build-contexts') {
+    readBody(req, (body) => {
+      let declared
+      try {
+        declared = JSON.parse(body.toString('utf8'))
+      } catch {
+        declared = undefined
+      }
+      if (!declared || typeof declared.dockerfile !== 'string' || !Number.isSafeInteger(declared.bytes) || declared.bytes <= 0 || !/^[0-9a-f]{64}$/.test(declared.sha256)) {
+        return sendError(res, 400, 'BAD_REQUEST', 'malformed build context declaration')
+      }
+      const id = `bctx_${randomBytes(8).toString('hex')}`
+      contexts.set(id, { declared })
+      send(res, 201, {
+        id, state: 'uploading', region_id: 'local', dockerfile: declared.dockerfile, bytes: declared.bytes, sha256: declared.sha256,
+        parts: [{ part_number: 1, bytes: declared.bytes, url: `${origin}/storage/${id}` }],
+      })
+    })
+    return
+  }
+  const complete = path.match(/^\/build-contexts\/([^/]+)\/complete$/)
+  if (complete && req.method === 'POST') {
+    req.resume()
+    const id = decodeURIComponent(complete[1])
+    const context = contexts.get(id)
+    if (!context?.stored) return sendError(res, 400, 'BAD_REQUEST', 'nothing was uploaded')
+    const { declared, stored } = context
+    if (stored.length !== declared.bytes || createHash('sha256').update(stored).digest('hex') !== declared.sha256) {
+      return sendError(res, 400, 'BAD_REQUEST', 'the upload does not match its declared size and sha256')
+    }
+    if (tarEntry(stored, '.daytona-context/1/hello.txt') !== HELLO) return sendError(res, 400, 'BAD_REQUEST', 'the build context has no .daytona-context/1/hello.txt with the expected content')
+    return send(res, 200, { id, state: 'ready', region_id: 'local', dockerfile: declared.dockerfile, bytes: declared.bytes, sha256: declared.sha256, parts: [] })
+  }
+  if (req.method === 'POST' && path === '/images') {
+    req.resume()
+    return send(res, 202, { id: IMAGE_ID, status: 'pending' })
+  }
+  if (req.method === 'GET' && path === `/images/${IMAGE_ID}`) return send(res, 200, imageWire('dockerfile'))
   const one = path.match(/^\/sandboxes\/([^/]+)(\/access-token)?$/)
   if (one) {
     const id = decodeURIComponent(one[1])
