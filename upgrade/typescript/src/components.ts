@@ -100,7 +100,7 @@ function startsTag(text: string, index: number): boolean {
   return text[index] === '<' && /[A-Za-z]/.test(text[index + 1] ?? '');
 }
 
-function tagAt(text: string, index: number, braces: boolean): Tag {
+function tagAt(text: string, index: number, braces: boolean, quotedBraces = false): Tag {
   const name = /^<([A-Za-z][\w:.-]*)/.exec(text.slice(index, index + 256))?.[1];
   if (name === undefined) throw new Malformed();
   const attributes = new Map<string, string>();
@@ -122,9 +122,10 @@ function tagAt(text: string, index: number, braces: boolean): Tag {
       while (/\s/.test(text.charAt(cursor))) cursor++;
       const quote = text.charAt(cursor);
       if (quote === '"' || quote === "'") {
-        // Svelte and Astro expressions may sit inside a quoted value: class="a {x ? "b" : "c"}".
+        // Svelte expressions may sit inside a quoted value: class="a {x ? "b" : "c"}".
+        // Astro's quoted values are literal text.
         let end = cursor + 1;
-        while (end < text.length && text[end] !== quote) end = braces && text[end] === '{' ? skipExpression(text, end) : end + 1;
+        while (end < text.length && text[end] !== quote) end = quotedBraces && text[end] === '{' ? skipExpression(text, end) : end + 1;
         if (end >= text.length) throw new Malformed();
         value = text.slice(cursor + 1, end);
         cursor = end + 1;
@@ -161,7 +162,7 @@ function rawContent(text: string, start: number, name: string): { readonly end: 
  */
 function walkMarkup(text: string, index: number, options: {
   readonly braces: boolean; readonly mustache: boolean; readonly stopAt?: string;
-  /** Svelte: {#if}, {#each}, ... blocks count as depth. */
+  /** Svelte: {#if}, {#each}, ... blocks count as depth, and quoted attribute values hold expressions. */
   readonly logicBlocks?: boolean;
   readonly onScript: (tag: Tag, content: Range, depth: number) => void;
 }): number {
@@ -190,7 +191,7 @@ function walkMarkup(text: string, index: number, options: {
       if (open >= 0) stack.length = open;
       if (options.stopAt !== undefined && stack.length === 0) return cursor;
     } else if (startsTag(text, cursor)) {
-      const tag = tagAt(text, cursor, options.braces);
+      const tag = tagAt(text, cursor, options.braces, options.logicBlocks === true);
       cursor = tag.end;
       if (tag.selfClosing || voidElements.has(tag.name)) continue;
       if (rawElements.has(tag.name)) {

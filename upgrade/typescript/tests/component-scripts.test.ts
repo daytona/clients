@@ -67,6 +67,16 @@ describe('component script blocks', () => {
     expect(scripts('Comp.svelte', text)).toEqual([{ extension: '.js', blocks: ['top()'] }]);
   });
 
+  it('reads quoted Astro attribute values as literal text', () => {
+    // Given
+    const text = '---\nconst a = 1;\n---\n<p title="use { to open">x</p><p title=\'a { b\'>y</p>\n<script>console.log(1)</script>\n';
+    // When / Then
+    expect(scripts('Page.astro', text)).toEqual([
+      { extension: '.ts', blocks: ['const a = 1;\n'] },
+      { extension: '.ts', blocks: ['console.log(1)'] },
+    ]);
+  });
+
   it('reads the Astro frontmatter and each template script on its own', () => {
     // Given
     const text = '---\r\nconst a = 1;\r\n---\r\n<div>{[1].map(n => <span>{n}</span>)}</div>\r\n' +
@@ -243,6 +253,11 @@ describe('component script blocks', () => {
       'App.vue': "<script setup>\nimport { Daytona } from '@daytonaio/sdk'\nconst daytona = new Daytona()\n</script>\n<template><button @click=\"daytona.create()\">New</button></template>\n",
       'C.svelte': "<script>\n  import { Daytona } from '@daytonaio/sdk';\n  const daytona = new Daytona();\n</script>\n{#await daytona.list() then items}<p>{items.length}</p>{/await}\n",
       'Named.vue': "<script setup>\nimport { getDaytona } from './client'\nconst daytonaClient = getDaytona()\nconst list = [1]\n</script>\n<template><p>{{ daytonaClient.list() }} {{ list.length }}</p></template>\n",
+      'Opt.vue': "<script>\nimport { Daytona } from '@daytonaio/sdk'\nexport default { data() { return { daytona: new Daytona() } } }\n</script>\n" +
+        '<template><button @click="daytona.list()">List</button></template>\n',
+      'Setup.vue': "<script>\nimport { Daytona } from '@daytonaio/sdk'\nexport default { setup() { const client = new Daytona(); return { client } } }\n</script>\n" +
+        '<template><button @click="client.create()">New</button></template>\n',
+      'Plain.vue': '<script>\nexport default { data() { return { items: new Map() } } }\n</script>\n<template><p>{{ items.get(1) }}</p></template>\n',
       'client.ts': 'export function getDaytona(): unknown { return undefined; }\n' });
     const before = contents(root);
     // When
@@ -259,8 +274,12 @@ describe('component script blocks', () => {
         message: '`daytona.list(...)` in component markup is not migrated; use `daytona.v0.list(...)` (SDK 2.x moved client methods to .v0)' },
       { file: 'Named.vue', line: 6, column: 17, kind: 'fixme',
         message: 'if `daytonaClient` is a Daytona client, use `daytonaClient.v0.list(...)` in this component markup, which is not migrated (SDK 2.x moved client methods to .v0)' },
+      { file: 'Opt.vue', line: 5, column: 27, kind: 'fixme',
+        message: 'if `daytona` is a Daytona client, use `daytona.v0.list(...)` in this component markup, which is not migrated (SDK 2.x moved client methods to .v0)' },
+      { file: 'Setup.vue', line: 5, column: 27, kind: 'fixme',
+        message: 'if `client` is a Daytona client, use `client.v0.create(...)` in this component markup, which is not migrated (SDK 2.x moved client methods to .v0)' },
     ]));
-    expect(fixmes).toHaveLength(4);
+    expect(fixmes).toHaveLength(6);
     for (const file of ['Page.astro', 'App.vue', 'C.svelte']) {
       expect(markup(file, readFileSync(join(root, file), 'utf8'))).toEqual(markup(file, before[file] ?? ''));
     }

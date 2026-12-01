@@ -37,7 +37,9 @@ a Daytona import there receives an `unsupported-file` item. Markup is never
 rewritten: a call such as `{daytona.list()}` or `@click="daytona.create()"` on
 a script binding that is, or may be, a Daytona client receives a `fixme` item
 naming its `.v0` form (Vue and Svelte scripts, and the Astro frontmatter, are
-the bindings markup sees). A component
+the bindings markup sees). In a Vue component whose script imports Daytona, a
+template name that no script binding declares (Options API `data`, what
+`setup()` returns) may be a client too, and gets the same item. A component
 whose structure cannot be read (an unterminated tag, comment or block), or whose
 script does not parse, is left unchanged with an `unsupported-file` item for
 each Daytona import line; it does not block the run. A planned edit that cannot

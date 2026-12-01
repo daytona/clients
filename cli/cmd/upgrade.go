@@ -87,10 +87,9 @@ func newUpgradeCommand() *cobra.Command {
 		Use:   "upgrade [path] [options...]",
 		Short: "Migrate a project from SDK 0.x to SDK 2.x with the Daytona migration tool",
 		Long: `Runs the Daytona migration tool that matches the project: ` + "`npx @daytona/upgrade`" + ` for
-TypeScript and JavaScript, ` + "`uvx daytona-upgrade`" + ` for Python, each at this CLI's version
-(the newest tool release of the CLI's major at or below that version, since a
-CLI-only release publishes no tool; the latest release for a development
-build). Every argument after ` + "`upgrade`" + ` is passed to the tool unchanged, and its
+TypeScript and JavaScript, ` + "`uvx daytona-upgrade`" + ` for Python: the newest tool release
+of the CLI's major at or below the CLI's version (a CLI-only release publishes
+no tool of its own version), or the latest release from a development build. Every argument after ` + "`upgrade`" + ` is passed to the tool unchanged, and its
 exit status is the command's.
 
 The project is the path argument (default: the current directory). A

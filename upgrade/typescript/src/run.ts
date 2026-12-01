@@ -197,7 +197,7 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
       }
       if (component && options.mode === 'upgrade') {
         markupReceivers ??= new Receivers(mapping, workspaceNames);
-        items.push(...componentMarkupItems(source, component, markupReceivers, mapping.movedClientMembers.ts, options.root));
+        items.push(...componentMarkupItems(source, component, markupReceivers, mapping, options.root));
       }
       if (component) {
         const moved = after === before && options.mode !== 'remove-suggestions' ? [] : componentEdits(component, edits);
