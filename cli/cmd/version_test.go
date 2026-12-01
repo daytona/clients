@@ -237,6 +237,8 @@ func TestVersionSkewWarning(t *testing.T) {
 		{name: "pre-release API with build metadata", cliVersion: "2.4.1", apiVersion: "2.0.0-rc.1+abc", want: ""},
 		{name: "stable API with build metadata", cliVersion: "2.3.0", apiVersion: "2.5.0+abc", want: "more than one minor"},
 		{name: "pre-release API on another major", cliVersion: "2.4.1", apiVersion: "3.0.0-alpha.1", want: "different major"},
+		{name: "empty pre-release is not one", cliVersion: "2.4.1", apiVersion: "2.0.0-", want: "more than one minor"},
+		{name: "empty pre-release identifier is not one", cliVersion: "2.4.1", apiVersion: "2.0.0-alpha..1", want: "more than one minor"},
 		{name: "pre-release CLI against a stable API", cliVersion: "2.0.0-alpha.1", apiVersion: "2.2.0", want: "more than one minor"},
 		{name: "unknown sentinel ignored", cliVersion: "2.3.0", apiVersion: "0.0.0-dev", want: ""},
 		{name: "non semver ignored", cliVersion: "2.3.0", apiVersion: "unknown", want: ""},

@@ -190,9 +190,25 @@ func parseMajorMinor(version string) (int, int, bool) {
 	return major, minor, true
 }
 
+// isPreRelease reports whether version carries a SemVer pre-release
+// (`-` followed by dot-separated, non-empty [0-9A-Za-z-] identifiers).
 func isPreRelease(version string) bool {
-	core, _, _ := strings.Cut(strings.TrimSpace(version), "+")
-	return strings.Contains(core, "-")
+	withoutBuild, _, _ := strings.Cut(strings.TrimSpace(version), "+")
+	_, pre, ok := strings.Cut(withoutBuild, "-")
+	if !ok || pre == "" {
+		return false
+	}
+	for _, id := range strings.Split(pre, ".") {
+		if id == "" {
+			return false
+		}
+		for _, r := range id {
+			if !(r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func isUnknownVersion(version string) bool {
