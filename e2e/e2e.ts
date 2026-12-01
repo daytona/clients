@@ -16,6 +16,8 @@ const dockerName = `daytona-ts-df-${run}`
 // create threw after the server accepted it. Teardown deletes only what this
 // run created: sandboxes with these labels, and images that carry its names.
 const runLabels = { purpose: 'tssdk-e2e', 'e2e-run': run }
+// How long teardown polls search for such a sandbox after an aborted run.
+const untrackedSearchSeconds = 10
 const dockerfile = `FROM ${image}\nRUN echo daytona-built-${run} > /etc/daytona-marker\n`
 const keep = !!process.env.DAYTONA_KEEP
 const skipToolbox = !!process.env.DAYTONA_SKIP_TOOLBOX
@@ -95,6 +97,7 @@ async function expectError(label: string, fn: () => Promise<unknown>, status?: n
 }
 
 async function main(): Promise<number> {
+  let aborted = true
   try {
     const pulled = await daytona.images.pull(image, { name })
     images.push(pulled)
@@ -189,21 +192,31 @@ async function main(): Promise<number> {
     }
 
     await expectError('create(unknown image) 404', () => daytona.create(`no-such-${run}`), 404)
+    aborted = false
   } finally {
-    if (!keep) await teardown()
+    if (!keep) await teardown(aborted)
   }
   console.log(`${pass} passed, ${fail} failed, ${skipped} skipped`)
   return fail === 0 ? 0 : 1
 }
 
-async function teardown(): Promise<void> {
+async function teardown(aborted: boolean): Promise<void> {
   let undeleted = 0
-  for (const box of [...boxes, ...await untrackedBoxes()]) {
+  for (const box of boxes) {
     try {
       await daytona.delete(box)
     } catch (error) {
-      if (error instanceof NotFoundError) continue
       console.error(`sandbox ${box.id} delete failed: ${errorText(error)}`)
+      fail++
+      undeleted++
+    }
+  }
+  for (const box of await untrackedBoxes(aborted)) {
+    try {
+      await daytona.delete(box)
+    } catch (error) {
+      if (error instanceof NotFoundError) continue // a create that threw may also have failed on the server
+      console.error(`untracked sandbox ${box.id} of this run delete failed: ${errorText(error)}`)
       fail++
       undeleted++
     }
@@ -233,20 +246,26 @@ async function teardown(): Promise<void> {
   }
 }
 
-// Sandboxes of this run that `boxes` misses: a create that threw after the
-// server accepted it. Found by the run's labels, so never another run's; a
-// failed search is reported and skipped.
-async function untrackedBoxes(): Promise<Sandbox[]> {
+// Best effort: sandboxes of this run that `boxes` misses, i.e. a create that
+// threw after the server accepted it. Found by the run's labels, so never
+// another run's. Search trails writes by a few seconds, so after an aborted
+// run it polls briefly; a failed search is reported and skipped.
+async function untrackedBoxes(aborted: boolean): Promise<Sandbox[]> {
   // Match names too: a search item can carry the id in another (region-tagged) form.
   const tracked = new Set(boxes.flatMap((box) => (box.name === undefined ? [box.id] : [box.id, box.name])))
-  try {
-    const page = await daytona.search({ labels: runLabels, limit: 50 })
-    return page.items.filter((box) => !tracked.has(box.id) && !(box.name !== undefined && tracked.has(box.name))
+  const deadline = Date.now() + (aborted ? untrackedSearchSeconds * 1000 : 0)
+  for (;;) {
+    let found: readonly Sandbox[]
+    try {
+      found = (await daytona.search({ labels: runLabels, limit: 50 })).items
+    } catch (error) {
+      console.error(`search for this run's sandboxes failed, skipped: ${errorText(error)}`)
+      return []
+    }
+    const untracked = found.filter((box) => !tracked.has(box.id) && !(box.name !== undefined && tracked.has(box.name))
       && box.state !== 'destroying' && box.state !== 'destroyed')
-  } catch (error) {
-    if (!(error instanceof DaytonaError)) throw error
-    console.error(`search for this run's sandboxes failed, skipped: ${error.message}`)
-    return []
+    if (untracked.length > 0 || Date.now() >= deadline) return untracked
+    await new Promise((resolve) => setTimeout(resolve, 1000))
   }
 }
 

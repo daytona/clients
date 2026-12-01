@@ -49,6 +49,8 @@ DFSNAP = f"daytona-py-df-{RUN}"
 # Labels every sandbox of this run carries, so teardown can find one whose
 # create raised after the server accepted it.
 RUN_LABELS = {"purpose": "pysdk-e2e", "e2e-run": RUN}
+# How long teardown polls search for such a sandbox after an aborted run.
+UNTRACKED_SEARCH_S = 10
 # Dockerfile that layers a marker file on top of the base image so a sandbox
 # booted from the built snapshot can prove the RUN layer took effect.
 DOCKERFILE = f"FROM {IMAGE}\nRUN echo daytona-built-{RUN} > /etc/daytona-marker\n"
@@ -138,6 +140,7 @@ def main() -> int:
         )
     ).v2
 
+    aborted = True
     try:
         log("images: pull")
         t0 = time.time()
@@ -287,11 +290,12 @@ def main() -> int:
             DaytonaError,
             404,
         )
+        aborted = False
     except Exception:
         check("unexpected exception", False)
         traceback.print_exc()
     finally:
-        teardown(daytona)
+        teardown(daytona, aborted)
 
     log("results")
     print(
@@ -300,22 +304,29 @@ def main() -> int:
     return 0 if FAIL == 0 else 1
 
 
-def teardown(daytona: DaytonaV2Client) -> None:
+def teardown(daytona: DaytonaV2Client, aborted: bool) -> None:
     global FAIL
     if KEEP:
         log("teardown: skipped (DAYTONA_KEEP)")
         return
     log("teardown")
     undeleted = 0
-    for b in _boxes + untracked_boxes(daytona):
+    for b in _boxes:
         try:
             daytona.delete(b)
-        except NotFoundError:
-            pass
         except Exception as e:
             FAIL += 1
             undeleted += 1
             print(f"    sandbox {b.id} delete failed: {e}")
+    for b in untracked_boxes(daytona, aborted):
+        try:
+            daytona.delete(b)
+        except NotFoundError:
+            pass  # a create that raised may also have failed on the server
+        except Exception as e:
+            FAIL += 1
+            undeleted += 1
+            print(f"    untracked sandbox {b.id} of this run delete failed: {e}")
     # Image references can still be releasing after sandbox deletion has
     # completed; retry conflicts for a bounded time.
     for image in _images:
@@ -335,22 +346,28 @@ def teardown(daytona: DaytonaV2Client) -> None:
                 time.sleep(2)
 
 
-def untracked_boxes(daytona: DaytonaV2Client) -> list[Sandbox]:
-    """Sandboxes of this run that `_boxes` misses: a create that raised after
-    the server accepted it. Found by the run's label, so never another run's;
-    a failed search is reported and skipped."""
+def untracked_boxes(daytona: DaytonaV2Client, aborted: bool) -> list[Sandbox]:
+    """Best effort: sandboxes of this run that `_boxes` misses, i.e. a create
+    that raised after the server accepted it. Found by the run's label, so
+    never another run's. Search trails writes by a few seconds, so after an
+    aborted run it polls briefly; a failed search is reported and skipped."""
     # Match names too: a search item can carry the id in another (region-tagged) form.
     tracked = {b.id for b in _boxes} | {b.name for b in _boxes if b.name is not None}
-    try:
-        found = daytona.search(labels=RUN_LABELS, limit=50).items
-    except DaytonaError as e:
-        print(f"    search for this run's sandboxes failed, skipped: {e}")
-        return []
-    return [
-        s
-        for s in found
-        if s.id not in tracked and s.name not in tracked and s.state not in ("destroying", "destroyed")
-    ]
+    deadline = time.time() + (UNTRACKED_SEARCH_S if aborted else 0)
+    while True:
+        try:
+            found = daytona.search(labels=RUN_LABELS, limit=50).items
+        except Exception as e:
+            print(f"    search for this run's sandboxes failed, skipped: {e}")
+            return []
+        untracked = [
+            s
+            for s in found
+            if s.id not in tracked and s.name not in tracked and s.state not in ("destroying", "destroyed")
+        ]
+        if untracked or time.time() >= deadline:
+            return untracked
+        time.sleep(1)
 
 
 if __name__ == "__main__":
