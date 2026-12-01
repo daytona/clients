@@ -211,18 +211,60 @@ func TestToolboxExec_lateStdinTerminalIsBenign(t *testing.T) {
 }
 
 func TestToolboxExec_whenTheLogStreamFails_namesTheStartedProcess(t *testing.T) {
-	// Given a started process whose log stream the toolbox refuses.
-	_, _, err := runToolboxCLI(t, []string{"sandbox", "exec", "sbx", "--", "sleep", "5"}, []toolboxExpectedRequest{
-		{method: http.MethodGet, path: "/sandboxes/sbx", status: 200, auth: true, response: toolboxSandboxDetailFixture("sbx", "linux", "running")},
-		{method: http.MethodPost, path: "/test-tools/sbx/processes", status: 201, auth: true, response: `{"id":"proc","state":"running","kind":"exec","stdin":"closed","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-09-13T00:00:00Z","logs":{"frames":[],"nextCursor":"c1","truncatedHead":false,"eof":false}}`},
-		{method: http.MethodGet, path: "/test-tools/sbx/processes/proc/logs", status: 403, auth: true, response: `{"code":"FORBIDDEN","message":"denied"}`},
-	})
-	// Then the error keeps its exit code and names the process to wait for.
-	require.Error(t, err)
-	require.Equal(t, cerr.ExitForbidden, cerr.ExitCode(err))
-	details := cerr.DetailsOf(err)
-	require.Contains(t, details.Hint, "daytona sandbox process wait sbx proc")
-	require.Contains(t, details.Hint, "daytona sandbox process logs sbx proc")
+	for _, command := range [][]string{
+		{"sandbox", "exec", "sbx", "--", "sleep", "5"},
+		{"sandbox", "session", "run", "sbx", "shell", "--", "sleep", "5"},
+	} {
+		t.Run(strings.Join(command[:2], " "), func(t *testing.T) {
+			// Given a piped, empty stdin and a started process whose log stream
+			// the toolbox refuses.
+			stdin, err := os.CreateTemp(t.TempDir(), "stdin-*.txt")
+			require.NoError(t, err)
+			require.NoError(t, stdin.Close())
+			stdin, err = os.Open(stdin.Name())
+			require.NoError(t, err)
+			defer stdin.Close()
+			oldStdin := os.Stdin
+			os.Stdin = stdin
+			defer func() { os.Stdin = oldStdin }()
+			var follows atomic.Int32
+			serverURL := ""
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if answerSandboxAccessTokenMint(w, r) {
+					return
+				}
+				switch r.URL.Path {
+				case "/sandboxes/sbx":
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, strings.ReplaceAll(sandboxDetailFixture("sbx", "linux", "running"), "https://toolbox.example", serverURL+"/test-tools"))
+				case "/test-tools/sbx/processes":
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusCreated)
+					_, _ = io.WriteString(w, `{"id":"proc","state":"running","kind":"exec","stdin":"open","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-09-13T00:00:00Z","logs":{"frames":[],"nextCursor":"c1","truncatedHead":false,"eof":false}}`)
+				case "/test-tools/sbx/processes/proc/stdin":
+					w.WriteHeader(http.StatusNoContent)
+				case "/test-tools/sbx/processes/proc/logs":
+					follows.Add(1)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = io.WriteString(w, `{"code":"FORBIDDEN","message":"denied"}`)
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.String())
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			serverURL = server.URL
+			// When the command runs.
+			_, stderr, code := run(t, cfgDir(t), nil, append([]string{"--api-url", server.URL, "--api-key", "k"}, command...)...)
+			// Then the error keeps its exit code, is not retried, and names the process to wait for.
+			require.Equal(t, cerr.ExitForbidden, code, stderr)
+			require.Equal(t, int32(1), follows.Load())
+			require.Contains(t, stderr, "hint: ")
+			require.Contains(t, stderr, "daytona sandbox process wait sbx proc")
+			require.Contains(t, stderr, "daytona sandbox process logs sbx proc")
+		})
+	}
 }
 
 func TestWithProcessHint(t *testing.T) {
