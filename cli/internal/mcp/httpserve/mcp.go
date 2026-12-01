@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -38,9 +39,10 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 	}
 	// Bound authentication plus protocol decoding, before tool-level admission.
 	// Unknown-length bodies are still capped by the SDK's MaxBytesReader.
+	releaseAdmission := sync.OnceFunc(func() { <-h.dispatch })
 	select {
 	case h.dispatch <- struct{}{}:
-		defer func() { <-h.dispatch }()
+		defer releaseAdmission()
 	default:
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "server is busy; retry", http.StatusTooManyRequests)
@@ -49,6 +51,7 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 	options, configurationError := connectionOptions(request.URL.RawQuery)
 	caller := h.policy.Caller(request)
 	ctx := creds.WithClientIdentity(request.Context(), request.UserAgent())
+	ctx = creds.WithTokenRedaction(ctx, bearer)
 	ctx, _ = withTraces(ctx)
 	authCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	credentials, identity, err := h.auth.Authenticate(authCtx, creds.AuthenticationRequest{
@@ -91,6 +94,14 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 	}
 	instance := server.New(opts)
 	instance.AddReceivingMiddleware(h.observer.middleware(subject))
+	instance.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+			// Receiving middleware runs after decoding. Tool execution and
+			// connection setup are governed by their own admission/deadlines.
+			releaseAdmission()
+			return next(ctx, method, request)
+		}
+	})
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return instance },
 		&mcp.StreamableHTTPOptions{
 			Stateless: true, PropagateRequestCancellation: true,

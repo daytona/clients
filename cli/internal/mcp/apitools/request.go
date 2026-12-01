@@ -15,6 +15,7 @@ import (
 
 	"github.com/daytona/clients/cli/gen/mcp/apiindex"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/mcp/creds"
 	"github.com/google/uuid"
 )
 
@@ -56,6 +57,7 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 	}
 	if call.client.Credential != "" {
 		req.Header.Set("Authorization", "Bearer "+call.client.Credential)
+		creds.ObserveToken(ctx, call.client.Credential)
 	}
 	call.client.SetIdentityHeaders(req)
 	for _, parameter := range call.op.Parameters {

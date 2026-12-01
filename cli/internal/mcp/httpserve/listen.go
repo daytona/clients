@@ -87,7 +87,7 @@ func newHTTPTransport() *http.Transport {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	return &http.Transport{
 		DialContext: dialer.DialContext, ForceAttemptHTTP2: true,
-		MaxIdleConns: 128, MaxIdleConnsPerHost: 16, MaxConnsPerHost: 32,
+		MaxIdleConns: 128, MaxIdleConnsPerHost: 16,
 		IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second, ExpectContinueTimeout: time.Second,
 		MaxResponseHeaderBytes: 64 << 10,

@@ -15,29 +15,33 @@ import (
 )
 
 type hostedSandboxKey struct {
-	apiKey   [32]byte
-	identity oauthIdentity
-	project  string
-	sandbox  string
+	apiKey     [32]byte
+	identity   oauthIdentity
+	project    string
+	sandbox    string
+	generation uint64
 }
 
 // All retained entries are values, never request providers or contexts. Even
 // resolved detail is keyed by identity because it may include private fields.
 type hostedSandboxes struct {
-	auth     *Authenticator
-	tokens   *Cache[hostedSandboxKey, SandboxAccess]
-	routes   *Cache[hostedSandboxKey, sandboxRoute]
-	catalogs *Cache[string, *workload.CatalogCache]
-	mu       sync.Mutex
-	epoch    uint64
-	flights  authFlights[SandboxAccess]
+	auth           *Authenticator
+	tokens         *Cache[hostedSandboxKey, SandboxAccess]
+	routes         *Cache[hostedSandboxKey, sandboxRoute]
+	catalogs       *Cache[string, *workload.CatalogCache]
+	mu             sync.Mutex
+	epoch          uint64
+	generations    *Cache[string, uint64]
+	nextGeneration uint64
+	flights        authFlights[SandboxAccess]
 }
 
 func newHostedSandboxes(a *Authenticator) *hostedSandboxes {
 	return &hostedSandboxes{auth: a,
-		tokens:   authCache[hostedSandboxKey, SandboxAccess](a, 10000),
-		routes:   authCache[hostedSandboxKey, sandboxRoute](a, 10000),
-		catalogs: authCache[string, *workload.CatalogCache](a, 10000)}
+		tokens:      authCache[hostedSandboxKey, SandboxAccess](a, 10000),
+		routes:      authCache[hostedSandboxKey, sandboxRoute](a, 10000),
+		generations: authCache[string, uint64](a, 10000),
+		catalogs:    authCache[string, *workload.CatalogCache](a, 10000)}
 }
 
 type sandboxGrant struct {
@@ -80,16 +84,24 @@ func (s oauthSandboxSource) prepare(ctx context.Context) (sandboxGrant, error) {
 }
 
 func (s *hostedSandboxes) access(ctx context.Context, key hostedSandboxKey, source hostedSandboxSource) (SandboxAccess, error) {
+	s.mu.Lock()
+	generation, exists := s.generations.Get(key.sandbox)
+	if !exists {
+		s.nextGeneration++
+		generation = s.nextGeneration
+		s.generations.Set(key.sandbox, generation, s.auth.options.Now().Add(10*time.Minute))
+	}
+	key.generation = generation
 	cached, hit := s.tokens.Get(key)
+	epoch := s.epoch
+	s.mu.Unlock()
 	s.auth.observe("sandbox_token", hit)
 	if hit {
 		return cached, nil
 	}
-	s.mu.Lock()
-	epoch := s.epoch
-	s.mu.Unlock()
 	encoded, err := json.Marshal([]string{hex.EncodeToString(key.apiKey[:]), key.identity.subject,
-		key.identity.client, key.identity.organization, key.project, key.sandbox, strconv.FormatUint(epoch, 10)})
+		key.identity.client, key.identity.organization, key.project, key.sandbox,
+		strconv.FormatUint(generation, 10), strconv.FormatUint(epoch, 10)})
 	if err != nil {
 		return SandboxAccess{}, authUnavailable()
 	}
@@ -140,7 +152,8 @@ func (s *hostedSandboxes) access(ctx context.Context, key hostedSandboxKey, sour
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if epoch == s.epoch {
+		currentGeneration, current := s.generations.Get(key.sandbox)
+		if epoch == s.epoch && current && generation == currentGeneration {
 			s.tokens.Set(key, access, until)
 			if route, ok := resolver.routes.Get(key.sandbox); ok && !routed {
 				s.routes.Set(key, route, now.Add(10*time.Minute))
@@ -153,6 +166,8 @@ func (s *hostedSandboxes) access(ctx context.Context, key hostedSandboxKey, sour
 func (s *hostedSandboxes) invalidate(key hostedSandboxKey, rejected string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	generation, _ := s.generations.Get(key.sandbox)
+	key.generation = generation
 	current, ok := s.tokens.Get(key)
 	if !ok || current.Token == rejected {
 		s.epoch++
@@ -163,9 +178,9 @@ func (s *hostedSandboxes) invalidate(key hostedSandboxKey, rejected string) {
 func (s *hostedSandboxes) forget(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.epoch++
-	deleteHostedEntries(s.tokens, func(key hostedSandboxKey, _ SandboxAccess) bool { return key.sandbox == id })
-	deleteHostedEntries(s.routes, func(key hostedSandboxKey, _ sandboxRoute) bool { return key.sandbox == id })
+	// Switching this sandbox's generation invalidates its routes, tokens and
+	// in-flight mints in O(1). Old entries age out of the bounded LRUs.
+	s.generations.Delete(id)
 }
 
 func (s *hostedSandboxes) dropKey(hash [32]byte) {

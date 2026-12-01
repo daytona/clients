@@ -12,6 +12,7 @@ import (
 
 	"github.com/daytona/clients/cli/gen/mcp/apiindex"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/mcp/creds"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -98,7 +99,20 @@ func (e executor) prepare(ctx context.Context, in executionInput) (apiRequest, e
 	return call, nil
 }
 
-func (e executor) execute(ctx context.Context, in executionInput) (*mcp.CallToolResult, Response, error) {
+func (e executor) execute(ctx context.Context, in executionInput) (result *mcp.CallToolResult, response Response, resultErr error) {
+	ctx = creds.WithTokenRedaction(ctx, "")
+	defer func() {
+		if result != nil {
+			for _, content := range result.Content {
+				if text, ok := content.(*mcp.TextContent); ok {
+					text.Text = creds.RedactTokens(ctx, text.Text)
+				}
+			}
+			if code, ok := result.Meta["com.daytona/error_code"].(string); ok {
+				result.Meta["com.daytona/error_code"] = creds.RedactTokens(ctx, code)
+			}
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	call, err := e.prepare(ctx, in)

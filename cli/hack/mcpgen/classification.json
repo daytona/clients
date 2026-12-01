@@ -32,10 +32,10 @@
     "stop_sandbox": "write",
     "update_image": "write",
     "update_reservation": "write",
-    "update_sandbox_lifecycle_policy": "write",
-    "update_secret": "write"
+    "update_sandbox_lifecycle_policy": "write"
   },
   "excluded": {
+    "accept_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "complete_build_context_upload": "Binary build-context uploads are not supported by the API tools.",
     "create_build_context_upload": "Binary build-context uploads are not supported by the API tools.",
     "create_reservation": "This would buy a Mac reservation billed to the organization; buy one from the dashboard or with `daytona reservation create`, then call again.",
@@ -43,14 +43,19 @@
     "create_reservations_bulk": "This would buy a Mac reservation billed to the organization; buy one from the dashboard or with `daytona reservation create`, then call again.",
     "create_sandbox_preview_url": "Use sandbox_preview_url; credential-returning operations are not available through the API tools.",
     "create_sandbox_signed_preview_url": "Use sandbox_preview_url; credential-returning operations are not available through the API tools.",
+    "decline_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "delete_sandbox": "Use sandbox_delete.",
+    "exchange_token": "Use the dashboard or CLI to exchange credentials without passing them through the model.",
     "list_sandboxes": "Use sandbox_list.",
+    "lookup_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "mint_sandbox_access_token": "Use the sandbox tools; raw credentials are not returned through the API tools.",
     "mint_sandbox_event_ticket": "Event streaming is not supported by the API tools.",
     "search_sandboxes": "Use sandbox_list.",
     "set_registry": "Use the dashboard or CLI to set registry credentials without passing them through the model.",
+    "set_otel_config": "Use the dashboard or CLI to set telemetry credentials without passing them through the model.",
     "set_secret": "Use the dashboard or CLI to set secret values without passing them through the model.",
-    "sign_sandbox_file_url": "Use sandbox_upload_url or sandbox_download_url."
+    "sign_sandbox_file_url": "Use sandbox_upload_url or sandbox_download_url.",
+    "update_secret": "Use the dashboard or CLI to set secret values without passing them through the model."
   },
   "properties": {
     "BuildLogsUrl.url": "redact",

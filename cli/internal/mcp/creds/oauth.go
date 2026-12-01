@@ -66,6 +66,7 @@ func (o *OAuth) Project() Project {
 }
 
 func (o *OAuth) token(ctx context.Context) (*oauthProjectToken, error) {
+	ObserveToken(ctx, o.bearer)
 	if o.refusal != nil {
 		return nil, o.refusal
 	}

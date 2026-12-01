@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -87,4 +88,22 @@ func TestHostedOAuthRequiresRelaySecret(t *testing.T) {
 	// Then.
 	require.ErrorIs(t, err, ErrConfiguration)
 	require.ErrorContains(t, err, "DAYTONA_MCP_RELAY_SECRET")
+}
+
+func TestOAuthUnauthorizedAdvertisesConfiguredResourceMetadata(t *testing.T) {
+	// Given: an OAuth-enabled server.
+	config := testConfig("https://api.example")
+	config.OAuth = OAuthConfig{Issuer: "https://auth.example", ClientID: "client", ClientSecret: "fixture", APIResource: "https://api.example"}
+	config.RelaySecret = strings.Repeat("ab", 32)
+	handler, err := New(t.Context(), config)
+	require.NoError(t, err)
+	defer handler.Close()
+	request := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28")
+	request.Header.Del("Authorization")
+	recorder := httptest.NewRecorder()
+	// When.
+	handler.ServeHTTP(recorder, request)
+	// Then.
+	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+	require.Equal(t, `Bearer resource_metadata="https://mcp.example/.well-known/oauth-protected-resource/mcp"`, recorder.Header().Get("WWW-Authenticate"))
 }

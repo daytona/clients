@@ -119,7 +119,7 @@ func TestHTTPRequiresBearerAndNeverUsesLocalSignIn(t *testing.T) {
 			handler.ServeHTTP(recorder, request)
 			// Then.
 			require.Equal(t, http.StatusUnauthorized, recorder.Code)
-			require.Equal(t, `Bearer resource_metadata="https://mcp.example/.well-known/oauth-protected-resource/mcp"`, recorder.Header().Get("WWW-Authenticate"))
+			require.Equal(t, "Bearer", recorder.Header().Get("WWW-Authenticate"))
 			require.Equal(t, "*", recorder.Header().Get("Access-Control-Allow-Origin"))
 		})
 	}

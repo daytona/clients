@@ -19,6 +19,7 @@ type profileTransport struct {
 }
 
 func (t profileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	ObserveToken(req.Context(), strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "))
 	response, err := t.next.RoundTrip(req)
 	if err != nil {
 		return response, err
@@ -54,6 +55,7 @@ func (t profileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	response.Body.Close()
 	retry.Header.Set("Authorization", "Bearer "+fresh.Credential)
+	ObserveToken(req.Context(), fresh.Credential)
 	return t.next.RoundTrip(retry)
 }
 

@@ -53,7 +53,7 @@ done
 # shellcheck disable=SC2016 # GitHub expressions are literal workflow text.
 for binding in 'MCP_BUILD: ${{ needs.build-mcp.result }}' 'MCP_PROXY: ${{ needs.mcp-proxy.result }}' \
   'MCP_PUBLISH: ${{ needs.publish.outputs.mcp }}'; do
-  job summary | grep -qF "$binding" || fail "summary omits $binding"
+  job summary | grep -F "$binding" > /dev/null || fail "summary omits $binding"
 done
 
 # The fake transport implements immutable refs, including annotated-tag peeling.

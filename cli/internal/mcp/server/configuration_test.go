@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/daytona/clients/cli/internal/mcp/creds"
@@ -15,6 +16,34 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 )
+
+func TestIncompatibleWriteScopeNamesTransportInputs(t *testing.T) {
+	for _, transport := range []Transport{Stdio, HTTP} {
+		t.Run(string(transport), func(t *testing.T) {
+			// Given.
+			s := New(Options{Transport: transport, Sandbox: "s1", APIWrites: true})
+			st, ct := mcp.NewInMemoryTransports()
+			ss, err := s.Connect(t.Context(), st, nil)
+			require.NoError(t, err)
+			defer ss.Close()
+			client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+			// When.
+			_, err = client.Connect(t.Context(), ct, nil)
+			// Then.
+			var rpc *jsonrpc.Error
+			require.ErrorAs(t, err, &rpc)
+			require.EqualValues(t, ConfigurationErrorCode, rpc.Code)
+			switch transport {
+			case Stdio:
+				require.Contains(t, rpc.Message, "--api-writes")
+				require.Contains(t, rpc.Message, "--sandbox")
+			case HTTP:
+				require.Contains(t, rpc.Message, "api_writes")
+				require.False(t, strings.Contains(rpc.Message, "--sandbox"))
+			}
+		})
+	}
+}
 
 func TestOneSandboxOutsideProjectFailsConnectionWithProjectSelection(t *testing.T) {
 	for _, transport := range []Transport{Stdio, HTTP} {

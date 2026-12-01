@@ -4663,66 +4663,6 @@
       }
     },
     {
-      "operation": "update_secret",
-      "method": "PATCH",
-      "path": "/secrets/{name}",
-      "summary": "Update a secret",
-      "description": "Changes any subset of the value, the allowed domains and the description,\nand keeps the rest. Without `value`, `allowed_domains` can only remove\nhosts from the scope. Running Linux sandboxes receive a changed value or\nscope without a restart; other sandboxes may receive it only when they\nnext start.",
-      "tags": [
-        "secrets"
-      ],
-      "security": [
-        "api_key",
-        "platform_token"
-      ],
-      "class": "write",
-      "policy": "write",
-      "parameters": [
-        {
-          "name": "name",
-          "in": "path",
-          "description": "The secret name",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "request_body": {
-        "type": "object",
-        "description": "A partial update of an existing secret. Every field is optional; an\nabsent field keeps its stored value. Without `value`, `allowed_domains`\ncan only remove host",
-        "properties": {
-          "allowed_domains": {
-            "type": "array",
-            "description": "The replacement egress scope, in the same form as on create. Without\n`value`, every entry must already be covered by the stored scope: a\nrequest can remove host",
-            "items": {
-              "type": "string"
-            }
-          },
-          "description": {
-            "type": "string",
-            "description": "The replacement description; `null` clears it. Omit it to keep the\nstored description.",
-            "nullable": true
-          },
-          "value": {
-            "type": "string",
-            "description": "The replacement value (max 64 KiB). Write-only — never echoed back.\nOmit it to keep the stored value."
-          }
-        }
-      },
-      "request_body_required": true,
-      "responses": {
-        "200": "0187a5ee18c282f5",
-        "400": "af6ad896c2c6570f",
-        "401": "af6ad896c2c6570f",
-        "403": "af6ad896c2c6570f",
-        "404": "af6ad896c2c6570f",
-        "429": "af6ad896c2c6570f",
-        "502": "af6ad896c2c6570f",
-        "503": "af6ad896c2c6570f"
-      }
-    },
-    {
       "operation": "wait_sandboxes",
       "method": "GET",
       "path": "/sandboxes/batch-wait",
@@ -4785,6 +4725,7 @@
     }
   ],
   "refusals": {
+    "accept_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "complete_build_context_upload": "Binary build-context uploads are not supported by the API tools.",
     "create_build_context_upload": "Binary build-context uploads are not supported by the API tools.",
     "create_reservation": "This would buy a Mac reservation billed to the organization; buy one from the dashboard or with `daytona reservation create`, then call again.",
@@ -4792,14 +4733,19 @@
     "create_reservations_bulk": "This would buy a Mac reservation billed to the organization; buy one from the dashboard or with `daytona reservation create`, then call again.",
     "create_sandbox_preview_url": "Use sandbox_preview_url; credential-returning operations are not available through the API tools.",
     "create_sandbox_signed_preview_url": "Use sandbox_preview_url; credential-returning operations are not available through the API tools.",
+    "decline_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "delete_sandbox": "Use sandbox_delete.",
+    "exchange_token": "Use the dashboard or CLI to exchange credentials without passing them through the model.",
     "list_sandboxes": "Use sandbox_list.",
+    "lookup_invitation": "Use the dashboard or CLI to supply invitation tokens without passing them through the model.",
     "mint_sandbox_access_token": "Use the sandbox tools; raw credentials are not returned through the API tools.",
     "mint_sandbox_event_ticket": "Event streaming is not supported by the API tools.",
     "search_sandboxes": "Use sandbox_list.",
+    "set_otel_config": "Use the dashboard or CLI to set telemetry credentials without passing them through the model.",
     "set_registry": "Use the dashboard or CLI to set registry credentials without passing them through the model.",
     "set_secret": "Use the dashboard or CLI to set secret values without passing them through the model.",
-    "sign_sandbox_file_url": "Use sandbox_upload_url or sandbox_download_url."
+    "sign_sandbox_file_url": "Use sandbox_upload_url or sandbox_download_url.",
+    "update_secret": "Use the dashboard or CLI to set secret values without passing them through the model."
   },
   "schemas": {
     "0187a5ee18c282f5": {

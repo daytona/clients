@@ -50,6 +50,7 @@ func (t apiKeyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func (a *Authenticator) apiClient(ctx context.Context, bearer, base string) *api.Client {
+	ObserveToken(ctx, bearer)
 	client := api.New(base, bearer, app.Version)
 	client.HTTP.Transport = a.options.APITransport(base)
 	SetIdentity(ctx, client)
@@ -88,6 +89,8 @@ func (t oauthRetryTransport) RoundTrip(req *http.Request) (*http.Response, error
 		return nil, err
 	}
 	request := req.Clone(req.Context())
+	ObserveToken(req.Context(), t.provider.bearer)
+	ObserveToken(req.Context(), current.token)
 	request.Header.Set("Authorization", "Bearer "+current.token)
 	response, err := t.next.RoundTrip(request)
 	if err != nil || response.StatusCode != http.StatusUnauthorized {
@@ -116,5 +119,6 @@ func (t oauthRetryTransport) RoundTrip(req *http.Request) (*http.Response, error
 	}
 	response.Body.Close()
 	retry.Header.Set("Authorization", "Bearer "+fresh.token)
+	ObserveToken(req.Context(), fresh.token)
 	return t.next.RoundTrip(retry)
 }

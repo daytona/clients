@@ -51,6 +51,8 @@ func readResponse(resp *http.Response, op apiindex.Operation) (Response, error) 
 	if out.TraceID == "" {
 		out.TraceID = resp.Header.Get("X-Trace-ID")
 	}
+	out.ETag = scrubUpstream(resp, out.ETag)
+	out.TraceID = scrubUpstream(resp, out.TraceID)
 	out.schema = op.Responses[strconv.Itoa(resp.StatusCode)]
 	if out.schema == nil {
 		out.schema = op.Responses[strconv.Itoa(resp.StatusCode/100)+"XX"]
@@ -72,7 +74,7 @@ func readResponse(resp *http.Response, op apiindex.Operation) (Response, error) 
 		raw, out.Truncated = raw[:min(len(raw), responseByteLimit)], true
 	}
 	if !isJSON {
-		out.BodyText = strings.ToValidUTF8(string(raw), "\uFFFD")
+		out.BodyText = scrubUpstream(resp, strings.ToValidUTF8(string(raw), "\uFFFD"))
 		return fitResponse(out)
 	}
 	if len(bytes.TrimSpace(raw)) == 0 && (resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusResetContent) {
@@ -83,6 +85,7 @@ func readResponse(resp *http.Response, op apiindex.Operation) (Response, error) 
 		return Response{}, err
 	}
 	out.OmittedProperties = filterResponseNode(root, schemaSet{out.schema})
+	scrubResponseNode(resp, root)
 	if out.OmittedProperties > 0 {
 		out.Notes = append(out.Notes, "Undeclared response properties were omitted; a newer server release may show them.")
 	}

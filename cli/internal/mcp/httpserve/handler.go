@@ -115,7 +115,10 @@ func New(ctx context.Context, config Config) (*Handler, error) {
 		workdirs: creds.NewCache[string, tools.WorkingDirectory](10000),
 	}
 	h.observer = &callObserver{active: make(map[[32]byte]int), metrics: metrics, logger: config.Logger, now: config.Now}
-	h.challenge = fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp"`, strings.TrimSuffix(resource, "/mcp"))
+	h.challenge = "Bearer"
+	if config.OAuth.Issuer != "" {
+		h.challenge = fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp"`, strings.TrimSuffix(resource, "/mcp"))
+	}
 	h.mount(resource)
 	return h, nil
 }

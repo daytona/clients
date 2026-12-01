@@ -20,6 +20,9 @@ func New(opts Options) *mcp.Server {
 	configError := opts.ConfigurationError
 	if opts.Sandbox != "" && opts.APIWrites {
 		configError = "api_writes and sandbox cannot be used together"
+		if opts.Transport == Stdio {
+			configError = "--api-writes and --sandbox cannot be used together"
+		}
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "daytona", Version: opts.Version}, &mcp.ServerOptions{
 		SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) {

@@ -37,8 +37,8 @@ func (e *upstreamFailure) Unwrap() error { return e.apiError }
 
 func upstreamError(resp *http.Response, call apiRequest) error {
 	ae := &api.APIError{Status: resp.StatusCode, Method: call.op.Method, Path: call.params.path,
-		TraceID: clip(resp.Header.Get("x-daytona-trace-id"), 256)}
-	failure := &upstreamFailure{apiError: ae, retryAfter: clip(resp.Header.Get("Retry-After"), 64)}
+		TraceID: clip(scrubUpstream(resp, resp.Header.Get("x-daytona-trace-id")), 256)}
+	failure := &upstreamFailure{apiError: ae, retryAfter: clip(scrubUpstream(resp, resp.Header.Get("Retry-After")), 64)}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil || len(data) > 1<<20 {
 		ae.Message = "the API error response could not be read within the size limit"
@@ -59,15 +59,16 @@ func upstreamError(resp *http.Response, call apiRequest) error {
 			Limit      json.RawMessage `json:"limit"`
 		}
 		if json.Unmarshal(data, &envelope) == nil {
-			ae.Code, ae.Message, ae.Source = clip(envelope.Code, 128), envelope.Message, envelope.Source
+			ae.Code, ae.Message, ae.Source = clip(scrubUpstream(resp, envelope.Code), 128),
+				scrubUpstream(resp, envelope.Message), scrubUpstream(resp, envelope.Source)
 			if ae.TraceID == "" {
-				ae.TraceID = clip(envelope.TraceID, 256)
+				ae.TraceID = clip(scrubUpstream(resp, envelope.TraceID), 256)
 			}
 			if text, _, err := scalar(envelope.RetryAfter); err == nil {
-				failure.retryAfter = clip(text, 64)
+				failure.retryAfter = clip(scrubUpstream(resp, text), 64)
 			}
 			if text, _, err := scalar(envelope.Limit); err == nil {
-				failure.limit = text
+				failure.limit = scrubUpstream(resp, text)
 			}
 		}
 	}
