@@ -690,13 +690,116 @@ RSpec.describe Daytona::Daytona do
           expect(error.sandbox_id).to eq('sb-1')
           expect(error.cause.message).to eq('Sandbox build has been pending for more than 1 seconds')
         }
-        expect(sandbox_api).to have_received(:get_sandbox).with('sb-1').once
+        # The pause between polls used up the timeout, so no poll is sent.
+        expect(sandbox_api).not_to have_received(:get_sandbox)
       end
 
       it 'keeps waiting when timeout is NO_TIMEOUT' do
         daytona.create(params, timeout: Daytona::Sandbox::NO_TIMEOUT, on_snapshot_create_logs: proc { |_chunk| })
 
         expect(sandbox_api).to have_received(:get_sandbox).with('sb-1').twice
+      end
+
+      it 'does not sleep past the timeout' do
+        clock = 0.0
+        sleeps = []
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock }
+        allow(sandbox_api).to receive(:create_sandbox) do
+          clock = 9.5
+          build_response
+        end
+        allow_any_instance_of(described_class).to receive(:sleep) do |_daytona, seconds|
+          sleeps << seconds
+          clock += seconds
+        end
+
+        expect do
+          daytona.create(params, timeout: 10, on_snapshot_create_logs: proc { |_chunk| })
+        end.to raise_error(Daytona::Sdk::TimeoutError, /within 10 seconds/)
+        expect(sleeps).to eq([0.5])
+      end
+
+      context 'with a real API client' do
+        let(:clients) { [] }
+        let(:poll_timeouts) { [] }
+
+        before do
+          allow(DaytonaApiClient::ApiClient).to receive(:new).and_call_original
+          allow(DaytonaApiClient::SandboxApi).to receive(:new) do |client|
+            clients << client
+            sandbox_api
+          end
+          # The requests go through the last API client copied.
+          allow(sandbox_api).to receive(:get_sandbox).with('sb-1') do
+            poll_timeouts << clients.last.config.timeout
+            poll_timeouts.size == 1 ? build_response : started_response
+          end
+          allow(sandbox_api).to receive(:get_build_logs_url).with('sb-1') do
+            poll_timeouts << clients.last.config.timeout
+            build_logs
+          end
+        end
+
+        it 'bounds each request by what is left of the timeout, copying the API client once' do
+          daytona.create(params, timeout: 10, on_snapshot_create_logs: proc { |_chunk| })
+
+          expect(poll_timeouts).to eq([9.0, 8.0, 8.0])
+          # sandbox_api, the create request, and the build wait.
+          expect(clients.size).to eq(3)
+          expect(daytona.api_client.config.timeout).to eq(0)
+        end
+
+        it 'keeps a shorter timeout of the API client' do
+          daytona.api_client.config.timeout = 2
+
+          daytona.create(params, timeout: 10, on_snapshot_create_logs: proc { |_chunk| })
+
+          expect(poll_timeouts).to eq([2, 2, 2])
+        end
+
+        it 'sends the requests through sandbox_api when timeout is NO_TIMEOUT' do
+          daytona.create(params, timeout: Daytona::Sandbox::NO_TIMEOUT, on_snapshot_create_logs: proc { |_chunk| })
+
+          expect(poll_timeouts).to eq([0, 0, 0])
+          # sandbox_api and the create request only.
+          expect(clients.size).to eq(2)
+        end
+
+        it 'raises a TimeoutError naming the sandbox when a poll times out at the deadline' do
+          request_error = DaytonaApiClient::ApiError.new('Connection timed out')
+          allow(sandbox_api).to receive(:get_sandbox).with('sb-1').and_raise(request_error)
+
+          expect do
+            daytona.create(params, timeout: 10, on_snapshot_create_logs: proc { |_chunk| })
+          end.to raise_error(Daytona::Sdk::TimeoutError, /Sandbox sb-1 was created before the timeout/) { |error|
+            expect(error.sandbox_id).to eq('sb-1')
+            expect(error.cause.message).to eq('Sandbox build has been pending for more than 10 seconds')
+          }
+        end
+
+        it 'raises the request error when the API client times out under NO_TIMEOUT' do
+          daytona.api_client.config.timeout = 2
+          allow(sandbox_api).to receive(:get_sandbox).with('sb-1')
+                                                     .and_raise(DaytonaApiClient::ApiError.new('Connection timed out'))
+
+          expect do
+            daytona.create(params, timeout: Daytona::Sandbox::NO_TIMEOUT, on_snapshot_create_logs: proc { |_chunk| })
+          end.to raise_error(Daytona::Sdk::Error, /Failed to create sandbox: Connection timed out/) { |error|
+            expect(error).not_to be_a(Daytona::Sdk::TimeoutError)
+          }
+        end
+
+        it 'raises the request error when the shorter timeout of the API client fires' do
+          daytona.api_client.config.timeout = 2
+          allow(sandbox_api).to receive(:get_sandbox).with('sb-1')
+                                                     .and_raise(DaytonaApiClient::ApiError.new('Connection timed out'))
+
+          expect do
+            daytona.create(params, timeout: 10, on_snapshot_create_logs: proc { |_chunk| })
+          end.to raise_error(Daytona::Sdk::Error, /Failed to create sandbox: Connection timed out/) { |error|
+            expect(error).not_to be_a(Daytona::Sdk::TimeoutError)
+          }
+        end
       end
     end
 
