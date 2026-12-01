@@ -1,7 +1,12 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Retry an artifact submission only while the sandbox is transitioning."""
+"""Retry a request the API refused only because a sandbox is transitioning.
+
+Used by fork, image capture and snapshot creation (the source sandbox is
+still starting, stopping or pausing) and by image and snapshot deletion (the
+only sandboxes still referencing the artifact are being deleted).
+"""
 
 from typing import Final
 

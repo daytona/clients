@@ -122,6 +122,9 @@ Submissions retry only `SANDBOX_TRANSITION_IN_PROGRESS` for up to 30 seconds:
 `Fork` while the source is still starting, stopping or pausing;
 `CaptureImage` while it is still starting (Linux, Windows) or stopping (macOS);
 and `CreateSnapshot` (memory and disk) while it is still starting.
+`Images.Delete` and `Snapshots.Delete` retry it while the only sandboxes still
+referencing the artifact are being deleted (common right after deleting a
+sandbox).
 Other conflicts are returned immediately.
 The window limits new retries; an admitted POST keeps its normal request timeout.
 

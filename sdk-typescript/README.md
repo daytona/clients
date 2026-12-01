@@ -1478,6 +1478,10 @@ The window limits new retries; an admitted POST keeps its normal request timeout
 This applies to a fork's source still starting, stopping or pausing; image capture
 still starting (Linux, Windows) or stopping (macOS); and memory snapshot creation
 still starting.
+`images.delete()` and `snapshots.delete()` retry the same code, for up to 30
+seconds, while the only sandboxes still referencing the artifact are being
+deleted (common right after deleting a sandbox); a plain `CONFLICT` (a live
+sandbox still uses it) is thrown at once.
 Fork's readiness wait budget starts after acceptance, independently of retries.
 
 `await sandbox.delete()` and `await daytona.v2.delete(sandbox)` wait until the

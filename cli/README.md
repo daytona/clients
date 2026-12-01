@@ -162,6 +162,9 @@ These submissions retry for up to 30 seconds before the POST is accepted.
 This window limits new retries; an admitted POST keeps its normal request timeout.
 Only `SANDBOX_TRANSITION_IN_PROGRESS` is retried, not other conflicts.
 The normal readiness wait starts after acceptance.
+`image delete` and `snapshot delete` retry the same code, for up to 30
+seconds, while the only sandboxes still referencing the artifact are being
+deleted; a plain `CONFLICT` (a live sandbox still uses it) fails at once.
 
 `daytona --help` lists every command group; `daytona docs --full` prints the
 whole reference on one page. Use `daytona docs --dir DIR` for separate Markdown

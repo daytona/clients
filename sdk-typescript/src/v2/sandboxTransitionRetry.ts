@@ -10,7 +10,12 @@ interface TransitionRetryOptions {
   readonly deadline?: number
 }
 
-/** Retry only a rejected submission: an accepted operation is never replayed. */
+/**
+ * Retry only a request refused with `SANDBOX_TRANSITION_IN_PROGRESS`: fork,
+ * image capture and snapshot creation while the source sandbox is still
+ * transitioning, and image or snapshot deletion while the only sandboxes still
+ * referencing the artifact are being deleted. An accepted request is never replayed.
+ */
 export async function retrySandboxTransition<T>(
   attempt: () => Promise<T>,
   options: TransitionRetryOptions = {},
