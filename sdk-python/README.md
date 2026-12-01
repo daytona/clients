@@ -863,8 +863,9 @@ waking: retry the same request. Ordinary sandbox calls are not automatically
 retried for this error. `SandboxStartFailedError` (`SANDBOX_START_FAILED`, 409)
 means the start failed. Enabling wake-on-request on an ephemeral Linux or macOS
 create is refused locally; `False` is accepted for either. The reported
-`lifecycle_policy.wake_on_request` is also in
-`to_json()["lifecyclePolicy"]["wakeOnRequest"]`.
+`lifecycle_policy.wake_on_request` is also in `to_json()` as
+`lifecyclePolicy.wakeOnRequest`; `lifecycle_policy` is `None` (and the
+`lifecyclePolicy` key omitted) when the handle has no policy.
 
 `create_from_snapshot()` inherits the snapshot's
 configuration and takes no resources, CPU selectors, environment, volumes,

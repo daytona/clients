@@ -144,8 +144,10 @@ resume a paused one. Requests wait up to about 60 seconds while it wakes.
 If it still needs time, `ErrSandboxWaking` (`SANDBOX_WAKING`, HTTP 503) tells
 you to retry the same request. Ordinary toolbox calls do **not** automatically
 retry that response. `ErrSandboxStartFailed` (`SANDBOX_START_FAILED`, HTTP 409)
-reports a failed start. `Info().LifecyclePolicy.WakeOnRequest` reads the setting;
-`ToJSON()` includes it as `lifecyclePolicy.wakeOnRequest`.
+reports a failed start. `Info().LifecyclePolicy.WakeOnRequest` reads the setting
+(`Info().LifecyclePolicy` is nil when the handle has no policy, so check it
+first); `ToJSON()` includes it as `lifecyclePolicy.wakeOnRequest` when a policy
+is present.
 
 ```go
 enabled := true

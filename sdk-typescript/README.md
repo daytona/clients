@@ -1364,8 +1364,9 @@ ones, waiting up to about 60 seconds. If waking is still in progress,
 ordinary toolbox calls are **not automatically retried**. A failed start raises
 `SandboxStartFailedError` (`SANDBOX_START_FAILED`, 409). `false` disables waking
 and is accepted for every class; `true` requires persistent Linux.
-Read the observed value on `sandbox.lifecyclePolicy.wakeOnRequest` or in
-`sandbox.toJSON().lifecyclePolicy.wakeOnRequest`.
+Read the observed value on `sandbox.lifecyclePolicy?.wakeOnRequest` or in
+`sandbox.toJSON().lifecyclePolicy?.wakeOnRequest` (`lifecyclePolicy` is
+`undefined` when the handle has no policy).
 
 ### Restarting a sandbox
 
