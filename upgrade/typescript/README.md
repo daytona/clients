@@ -50,8 +50,8 @@ Daytona client. In a component that mentions the SDK, the receiver does not
 matter: top-level bindings, destructured props, member chains, Options API
 `data` / `computed`, what `setup()` returns, loop variables and names the tool
 cannot resolve all count. A component that neither mentions the SDK nor has
-such a linked binding (a client passed in as an untyped prop) is not checked,
-as before this release. Such
+such a linked binding (a client passed in as an untyped prop) is not checked.
+Such
 a component gets a file-level `unsupported-file` item (line 0) and, at each
 access with a plain receiver (`a`, `a.b`), a `fixme` naming its `.v0` form;
 migrate it, markup included, by hand.
