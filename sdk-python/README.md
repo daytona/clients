@@ -850,9 +850,8 @@ action runs, not an exact time: the platform acts shortly after it passes.
 
 The read-only `lifecycle_policy.wake_on_request` reports whether incoming
 traffic resumes the sandbox; `lifecycle_policy` is `None` when the handle has
-no policy. When a policy is present, `to_json()` includes it as
-`lifecyclePolicy.wakeOnRequest` (the `lifecyclePolicy` key is omitted
-otherwise).
+no policy. When a policy is present, `to_json()` carries it in the
+`SandboxHandleJSON`'s `SandboxLifecycleJSON` (both exported from `daytona.v2`).
 
 `SandboxWakingError` (`SANDBOX_WAKING`, 503) means the sandbox is still
 waking: retry the same request. Ordinary sandbox calls are not automatically
