@@ -1106,11 +1106,13 @@ func NewRecordingService(toolboxClient *toolbox.APIClient) *RecordingService {
 //
 // Start returns once the screen is being captured. When the screen cannot be
 // captured, for example with no X display or no active Windows console
-// session, it returns an error that matches [errors.ErrConflict] (HTTP 409)
-// with Code "RECORDING_CAPTURE_FAILED"; the message carries the underlying
-// error. A recording whose capture fails after it started is reported with
-// status "failed" by Stop, Get and List.
+// session, it returns an error that matches ErrConflict (HTTP 409) of the
+// SDK's errors package, github.com/daytona/clients/sdk-go/pkg/errors, with
+// Code "RECORDING_CAPTURE_FAILED"; the message carries the underlying error.
+// A recording whose capture fails after it started is reported with status
+// "failed" by Stop, Get and List.
 //
+//	// sdkerrors "github.com/daytona/clients/sdk-go/pkg/errors"
 //	var de *sdkerrors.DaytonaError
 //	if errors.As(err, &de) && de.Code == "RECORDING_CAPTURE_FAILED" {
 //	    // the screen cannot be captured in this sandbox

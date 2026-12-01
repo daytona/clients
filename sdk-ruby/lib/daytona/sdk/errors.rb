@@ -69,8 +69,9 @@ module Daytona
 
     # HTTP 401 — a Daytona service did not accept the request's credentials.
     # Usually the API key or token is missing, invalid or expired. A 401 can also
-    # have other causes: the Analytics API behind Sandbox#get_metrics also answers
-    # 401 for a deleted Sandbox or a rate-limited access check (see that method).
+    # have other causes: when the deployment runs a dedicated Analytics API, the one
+    # behind Sandbox#get_metrics also answers 401 for a deleted Sandbox or a
+    # rate-limited access check (see that method).
     class AuthenticationError < Error; end
 
     # HTTP 403 — caller is authenticated but not allowed.

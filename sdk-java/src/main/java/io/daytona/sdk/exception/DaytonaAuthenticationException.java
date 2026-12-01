@@ -7,9 +7,9 @@ package io.daytona.sdk.exception;
  * Raised when a Daytona service does not accept the request's credentials (HTTP 401).
  *
  * <p>Usually the API key or token is missing, invalid or expired. A 401 can also have
- * other causes, so check the message before treating the key as bad: for example, the
- * Analytics API that serves historical sandbox metrics also answers 401 for a deleted
- * sandbox or a rate-limited access check.
+ * other causes, so check the message before treating the key as bad: for example, when
+ * the deployment runs a dedicated Analytics API for historical sandbox metrics, it also
+ * answers 401 for a deleted sandbox or a rate-limited access check.
  *
  * <pre>{@code
  * try {
