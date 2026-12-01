@@ -1050,7 +1050,9 @@ class SandboxLifecycle:
     ``timeout_at``, ``idle_timeout_at``, ``last_activity_at`` and
     ``last_activity_source`` are server-derived and read-only. An action the
     SDK does not know yet (a newer server) is passed through as its wire
-    string.
+    string. ``wake_on_request`` reports whether incoming toolbox, SSH and
+    private-preview traffic starts or resumes the sandbox; set it with
+    ``update_lifecycle_policy(wake_on_request=...)``.
     """
 
     wake_on_request: bool

@@ -158,7 +158,7 @@ first); `ToJSON()` carries it in `SandboxHandleJSON.LifecyclePolicy` (a
 ```go
 enabled := true
 sandbox, err := client.Create(ctx, "", &daytona.CreateOptions{
-    Persistent: &enabled,
+    Persistent:      &enabled,
     LifecyclePolicy: &daytona.LifecyclePolicyOptions{WakeOnRequest: &enabled},
 })
 if sandbox != nil {

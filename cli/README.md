@@ -153,7 +153,7 @@ attached volumes prevent pause and fork (409). A fork inherits persistence;
 `--persistent` override.
 
 `sandbox create --persistent --wake-on-request` enables automatic start or
-resume when authenticated toolbox, SSH or preview traffic reaches a stopped
+resume when authenticated toolbox, SSH or private-preview traffic reaches a stopped
 or paused Linux sandbox. `sandbox update <id> --wake-on-request=true|false`
 changes it; `false` is accepted for every sandbox, while `true` requires
 persistent Linux. `sandbox create-from-snapshot <snapshot> --wake-on-request`
@@ -700,7 +700,8 @@ time: the platform runs it on its next check, so it can fire somewhat later
 than the configured duration. While a sandbox is stopped, commands that work inside it
 (`sandbox exec`, `sandbox cp`, `sandbox process …`, `sandbox session …`) and its preview URLs answer 409
 `SANDBOX_NOT_RUNNING` (exit code `6`, with a hint to start it), not 404,
-unless wake-on-request starts it.
+unless wake-on-request starts it (authenticated requests and private preview
+URLs only; a public preview URL never wakes a sandbox).
 
 ### Project lifecycle defaults
 
