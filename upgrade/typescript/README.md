@@ -35,26 +35,37 @@ another `lang`, scripts nested in Svelte markup or `{#if}` / `{#each}` /
 `{#await}` / `{#key}` / `{#snippet}` blocks) stays byte-for-byte unchanged, and
 a Daytona import there receives an `unsupported-file` item.
 
-Markup is never rewritten, and the tool cannot prove what a markup expression
-refers to, so a component is migrated only when its markup cannot reach a
-client member SDK 2.x moved to `.v0` (the root client members `create`, `get`,
-`list`, `start`, `stop`, `fork`, `delete`, `volume`, `snapshot`, `secret`,
-`warmPool`, `_experimental_fork`). The markup is
-the text outside every script block and `<style>` element; an access is
-`.member`, `?.member` or `['member']` after a name, `)` or `]`, unless the
-receiver ends in `.v0` or `.v2` (text that merely looks like one counts too).
-A component is left unchanged when its markup has such an access and either
-the component mentions a Daytona SDK package anywhere, or the access starts at
-a script binding (destructured ones included) that the analysis links to a
-Daytona client. In a component that mentions the SDK, the receiver does not
-matter: top-level bindings, destructured props, member chains, Options API
-`data` / `computed`, what `setup()` returns, loop variables and names the tool
-cannot resolve all count. A component that neither mentions the SDK nor has
-such a linked binding (a client passed in as an untyped prop) is not checked.
-Such
-a component gets a file-level `unsupported-file` item (line 0) and, at each
-access with a plain receiver (`a`, `a.b`), a `fixme` naming its `.v0` form;
-migrate it, markup included, by hand.
+Markup is never rewritten, so a component the migration would change is
+migrated only when its scripts prove that no Daytona import or client can
+reach code the tool does not rewrite. Its **Daytona bindings** are:
+- every binding imported from a Daytona SDK package (types included);
+- every binding the receiver analysis proves is a Daytona client, or finds
+  plausible (its name or value flow suggests one) unless its value is read
+  through a member;
+- transitively, every binding declared with a Daytona binding in its type
+  (annotation, type argument or assertion in its initializer, such as
+  `defineProps<{ client: Daytona }>()` or `Astro.props as { client: Daytona }`),
+  and every binding initialized with a construction or call of one
+  (`const daytona = new Daytona()`).
+
+A value read through a member (`await daytona.create()`, `daytona.volume`) is
+a 0.x value before and after the migration, so it does not make a binding
+Daytona. Every reference to a Daytona binding in the scripts must be one of:
+a type position that declares another Daytona binding, the object of a member
+read (`daytona.list()`, `Image.base(...)`), a construction or call whose result
+is discarded or initializes a plain variable, or the right operand of
+`instanceof` / the operand of `typeof`. Anything else leaves the component
+unchanged: an alias (`const d = daytona`), destructuring, an argument (props
+helpers, `provide`, `setContext`, stores), a return value, an object or array
+element, a spread, an assignment, `export` (Svelte `export let` props
+included), `extends`, a member the tool cannot name (`daytona[key]`), a type it
+cannot follow, a Daytona module loaded outside an import declaration, and a
+Daytona value import the scripts never use. So does any whole-word occurrence
+of a Daytona binding's name outside the script blocks: markup, text, comments
+and styles, whatever the expression around it (`:client="daytona"`,
+`{daytona}`, `{daytona!.list()}`). Such a component gets one `unsupported-file`
+item (line 0) naming the first escaping use and its position; migrate it by
+hand. A component the migration would not change is not checked.
 A component whose structure cannot be read (an unterminated tag, comment or block), or whose
 script does not parse, is left unchanged with an `unsupported-file` item for
 each Daytona import line; it does not block the run. A planned edit that cannot

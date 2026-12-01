@@ -16,13 +16,10 @@ import { UpgradeError } from './model.js';
 export const componentFile = /\.(?:vue|svelte|astro)$/i;
 export type Range = { readonly start: number; readonly end: number };
 type Extension = '.ts' | '.tsx' | '.js' | '.jsx';
-/** markup: whether the component's markup sees the group's top-level bindings. */
-type Group = { readonly blocks: readonly Range[]; readonly extension: Extension; readonly markup: boolean };
+type Group = { readonly blocks: readonly Range[]; readonly extension: Extension };
 type Tag = { readonly name: string; readonly attributes: ReadonlyMap<string, string>; readonly end: number; readonly selfClosing: boolean };
 export type ComponentSource = {
   readonly component: string; readonly path: string; readonly text: string; readonly masked: string; readonly blocks: readonly Range[];
-  /** Whether the markup sees this source's top-level bindings. */
-  readonly markup: boolean;
   /** The script blocks of every source of the component. */
   readonly allBlocks: readonly Range[];
 };
@@ -224,7 +221,7 @@ const extensionRank: Readonly<Record<Extension, number>> = { '.js': 0, '.jsx': 1
 function combined(blocks: readonly { readonly range: Range; readonly extension: Extension }[]): Group[] {
   if (!blocks.length) return [];
   const extension = blocks.map(block => block.extension).reduce((best, next) => extensionRank[next] > extensionRank[best] ? next : best);
-  return [{ blocks: blocks.map(block => block.range), extension, markup: true }];
+  return [{ blocks: blocks.map(block => block.range), extension }];
 }
 
 function vueGroups(text: string): Group[] {
@@ -271,12 +268,12 @@ function astroGroups(text: string): Group[] {
     const start = fence[0].length;
     const close = /^---[ \t]*\r?$/m.exec(text.slice(start));
     if (!close) throw new Malformed();
-    groups.push({ blocks: [{ start, end: start + close.index }], extension: '.ts', markup: true });
+    groups.push({ blocks: [{ start, end: start + close.index }], extension: '.ts' });
     markup = start + close.index + close[0].length;
   }
   walkMarkup(text, markup, { braces: true, mustache: false, onScript: (tag, range) => {
     const extension = scriptExtension(tag, 'astro');
-    if (extension) groups.push({ blocks: [range], extension, markup: false });
+    if (extension) groups.push({ blocks: [range], extension });
   } });
   return groups;
 }
@@ -315,7 +312,7 @@ export function componentSources(component: string, text: string): readonly Comp
   if (groups === undefined) return undefined;
   const allBlocks = groups.flatMap(group => group.blocks);
   return groups.map((group, index) => ({ component, text, blocks: group.blocks, masked: maskedText(text, group.blocks),
-    markup: group.markup, allBlocks, path: `${component}.daytona-upgrade${index ? `-${index}` : ''}${group.extension}` }));
+    allBlocks, path: `${component}.daytona-upgrade${index ? `-${index}` : ''}${group.extension}` }));
 }
 
 /**
@@ -371,46 +368,9 @@ export class ComponentPaths {
   file(file: string): string { return this.#paths.get(file) ?? file; }
 }
 
-/** One access to a moved client member in component markup. */
-export type MarkupAccess = {
-  readonly offset: number;
-  readonly member: string;
-  /** The receiver when it is a plain name chain (`a`, `a.b`, `a?.b`); undefined for calls, indexing and other forms. */
-  readonly receiver?: string;
-  /** The first name of that chain. */
-  readonly root?: string;
-};
-
-/**
- * Every access to one of members in a component's markup: the text outside
- * all its script blocks and `<style>` elements, as `.member`, `?.member` or
- * `['member']` after a name, `)` or `]`, unless the receiver ends in `.v0` /
- * `.v2`. Plain text that looks like such an access counts too.
- */
-export function markupAccesses(text: string, scripts: readonly Range[], members: readonly string[]): readonly MarkupAccess[] {
-  let markup = blankRanges(text, scripts);
-  const styles = [...markup.matchAll(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi)].map(match => ({ start: match.index, end: match.index + match[0].length }));
-  markup = blankRanges(markup, styles);
-  const names = members.map(member => member.replace(/[$]/g, '\\$')).join('|');
-  const accesses: MarkupAccess[] = [];
-  const add = (offset: number, receiverEnd: number, member: string): void => {
-    const before = markup.slice(Math.max(0, receiverEnd - 512), receiverEnd);
-    const chain = /(?:[A-Za-z_$][\w$]*\s*(?:\?\.|\.)\s*)*[A-Za-z_$][\w$]*\s*$/.exec(before);
-    const previous = chain ? before.slice(0, chain.index).trimEnd().at(-1) : before.trimEnd().at(-1);
-    if (chain && previous !== '.') {
-      const receiver = chain[0].replace(/\s+/g, '');
-      const segments = receiver.split(/\??\./);
-      if (segments.at(-1) === 'v0' || segments.at(-1) === 'v2') return;
-      accesses.push({ offset: receiverEnd - chain[0].length, member, receiver, root: segments[0] ?? receiver });
-    } else if (chain || previous === ')' || previous === ']') accesses.push({ offset, member });
-  };
-  for (const match of markup.matchAll(new RegExp(`(\\?\\.|\\.)(${names})(?![\\w$])`, 'g'))) {
-    if (match[2] !== undefined) add(match.index, match.index, match[2]);
-  }
-  for (const match of markup.matchAll(new RegExp(`\\[\\s*(['"\`])(${names})\\1\\s*\\]`, 'g'))) {
-    if (match[2] !== undefined) add(match.index, match.index, match[2]);
-  }
-  return accesses.sort((a, b) => a.offset - b.offset);
+/** The component text outside its script blocks (markup, styles, custom blocks), with the blocks blanked. */
+export function outsideScripts(source: ComponentSource): string {
+  return blankRanges(source.text, source.allBlocks);
 }
 
 function blankRanges(text: string, ranges: readonly Range[]): string {

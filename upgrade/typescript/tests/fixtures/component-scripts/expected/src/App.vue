@@ -8,7 +8,7 @@
 <script lang="ts">
 import { Daytona } from '@daytona/sdk'
 
-export const daytona = new Daytona()
+const daytona = new Daytona()
 </script>
 
 <script setup lang="ts">

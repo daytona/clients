@@ -19,7 +19,7 @@ import { suggest, removeSuggestionLines } from './suggestions.js';
 import { suggestionCommentEdits } from './comment-tokens.js';
 import { ComponentPaths, componentEdits, componentFile, componentSources, editedComponent } from './components.js';
 import type { ComponentSource, Range } from './components.js';
-import { componentMarkupReview } from './component-markup.js';
+import { componentEscape } from './component-escapes.js';
 import { Receivers } from './receivers.js';
 import { manifests } from './manifests.js';
 import { dependencyScopeItem } from './dependency-scope.js';
@@ -41,6 +41,7 @@ import { version } from './sdk-target.js';
 import { ancestorDeclarations, checkV0Version } from './v0-version.js';
 
 export { version } from './sdk-target.js';
+export const COMPONENT_ESCAPE = 'this component was left unchanged: it is migrated only when every Daytona import and client stays inside its script blocks, used only in member, call and construction positions. Migrate it manually.';
 export function emptyReport(options: Options): Report {
   return { tool: 'daytona-upgrade', version: version(), language: 'ts', mode: options.mode, root: options.root,
     dryRun: options.dry || options.print || (options.mode === 'suggest-v2' && options.json),
@@ -150,7 +151,7 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
   const sources = new Set(groups.flatMap(group => group.sources.filter(source => !ignored.has(ownerPath(source.getFilePath())))));
   const componentChanges = new Map<ComponentSource, readonly Edit[]>();
   const failedComponents = new Set<string>();
-  const markupSources = new Map<string, SourceFile>();
+  const componentSourceFiles = new Map<string, SourceFile[]>();
   for (const group of groups) {
     for (const source of group.sources) {
       let unresolved = false;
@@ -196,7 +197,7 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
           found ||= after !== source.getFullText() || edits.length > 0; break;
         default: assertNever(options.mode);
       }
-      if (component?.markup) markupSources.set(component.component, source);
+      if (component) componentSourceFiles.set(component.component, [...(componentSourceFiles.get(component.component) ?? []), source]);
       if (component) {
         const moved = after === before && options.mode !== 'remove-suggestions' ? [] : componentEdits(component, edits);
         if (moved === undefined) failedComponents.add(component.component);
@@ -214,25 +215,27 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
       if (unresolved && options.mode !== 'remove-suggestions' && !ignored.has(source.getFilePath())) unresolvedFiles.push(relativePath(options.root, source.getFilePath()));
     }
   }
-  // A component whose markup may reach a moved client member is left unchanged.
-  const markupBlocked = new Set<string>();
-  if (options.mode === 'upgrade' && componentRanges.size) {
+  // Markup is never rewritten: a component with planned edits is migrated only
+  // when its Daytona imports and clients provably stay inside its scripts.
+  const escaped = new Set<string>();
+  if (options.mode === 'upgrade') {
     const receivers = new Receivers(mapping, workspaceNames);
-    for (const file of componentRanges.keys()) {
+    const planned = new Set([...[...componentChanges.keys()].map(component => component.component), ...failedComponents]);
+    for (const file of planned) {
       const component = components.find(entry => entry.component === file);
       if (!component) continue;
-      const source = markupSources.get(file);
-      const review = componentMarkupReview({ file: relativePath(options.root, file), text: component.text, scripts: component.allBlocks,
-        receivers, mapping, ...(source ? { source } : {}) });
-      if (!review.length) continue;
-      items.push(...review);
-      markupBlocked.add(file);
+      const escape = componentEscape(component, componentSourceFiles.get(file) ?? [], receivers, mapping);
+      if (!escape) continue;
+      const before = component.text.slice(0, escape.offset).split(/\r\n|[\n\r\u2028\u2029]/u);
+      items.push({ file: relativePath(options.root, file), line: 0, column: 0, kind: 'unsupported-file',
+        message: `\`${escape.name}\` ${escape.reason} (line ${before.length}, column ${(before.at(-1)?.length ?? 0) + 1}); ${COMPONENT_ESCAPE}` });
+      escaped.add(file);
       failedComponents.delete(file);
     }
   }
   const editsByComponent = new Map<string, { readonly text: string; readonly edits: Edit[] }>();
   for (const [component, edits] of componentChanges) {
-    if (markupBlocked.has(component.component)) continue;
+    if (escaped.has(component.component)) continue;
     const entry = editsByComponent.get(component.component) ?? { text: component.text, edits: [] };
     entry.edits.push(...edits);
     editsByComponent.set(component.component, entry);
