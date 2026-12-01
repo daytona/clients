@@ -719,6 +719,21 @@ RSpec.describe Daytona::Daytona do
         expect(sleeps).to eq([0.5])
       end
 
+      it 'skips the build logs and returns a started sandbox when the last poll answers after the timeout' do
+        clock = 0.0
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock }
+        allow(sandbox_api).to receive(:get_sandbox).with('sb-1') do
+          clock = 5.0
+          started_response
+        end
+
+        result = daytona.create(params, timeout: 3, on_snapshot_create_logs: proc { |_chunk| })
+
+        expect(result).to eq(sandbox)
+        expect(sandbox_api).not_to have_received(:get_build_logs_url)
+        expect(Daytona::Util).not_to have_received(:stream_async)
+      end
+
       context 'with a real API client' do
         let(:clients) { [] }
         let(:poll_timeouts) { [] }

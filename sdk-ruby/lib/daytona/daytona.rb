@@ -380,29 +380,8 @@ module Daytona
           response = within_timeout(bounded, left, pending_build_message(timeout)) { |api| api.get_sandbox(sandbox_id) }
         end
 
-        begin
-          left = remaining_timeout(timeout, start_time)
-          build_logs_response = within_timeout(bounded, left, create_timeout_message(timeout)) do |api|
-            api.get_build_logs_url(sandbox_id)
-          end
-          uri = URI.parse("#{build_logs_response.url}?follow=true")
-
-          headers = {}
-          sandbox_api.api_client.update_params_for_auth!(headers, nil, ['bearer'])
-          Util.stream_async(uri:, headers:, on_chunk: on_snapshot_create_logs)
-        rescue StandardError => e
-          refreshed = begin
-            # Bounded on its own, as the timeout may be (almost) used up: it only tells why the request failed.
-            within_timeout(bounded, LIFECYCLE_CHECK_TIMEOUT, create_timeout_message(timeout)) do |api|
-              api.get_sandbox(sandbox_id)
-            end
-          rescue StandardError
-            raise e
-          end
-          raise e unless destroyed_by_lifecycle?(refreshed)
-
-          response = refreshed
-        end
+        destroyed = stream_build_logs(sandbox_id, bounded, timeout, start_time, on_snapshot_create_logs)
+        response = destroyed if destroyed
       end
 
       sandbox = to_sandbox(sandbox_dto: response)
@@ -469,6 +448,44 @@ module Daytona
       end
     end
 
+    # Streams the build logs of a Sandbox whose build has left the pending state, unless the timeout has run
+    # out (the start wait that follows then decides).
+    #
+    # @param sandbox_id [String]
+    # @param bounded [Array] Result of #bounded_sandbox_api
+    # @param timeout [Numeric]
+    # @param start_time [Float] Reading of #monotonic_now
+    # @param on_chunk [Proc]
+    # @return [DaytonaApiClient::Sandbox, nil] The Sandbox when starting the stream failed because its lifecycle
+    #   destroyed it (queue timeout, spot eviction); nil otherwise
+    # @raise [StandardError] The error that starting the stream failed with, in any other case
+    def stream_build_logs(sandbox_id, bounded, timeout, start_time, on_chunk) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+      return if timed_out?(timeout, start_time)
+
+      left = remaining_timeout(timeout, start_time)
+      build_logs_response = within_timeout(bounded, left, create_timeout_message(timeout)) do |api|
+        api.get_build_logs_url(sandbox_id)
+      end
+      uri = URI.parse("#{build_logs_response.url}?follow=true")
+
+      headers = {}
+      sandbox_api.api_client.update_params_for_auth!(headers, nil, ['bearer'])
+      Util.stream_async(uri:, headers:, on_chunk:)
+      nil
+    rescue StandardError => e
+      refreshed = begin
+        # Bounded on its own, as the timeout may be (almost) used up: it only tells why the request failed.
+        within_timeout(bounded, LIFECYCLE_CHECK_TIMEOUT, create_timeout_message(timeout)) do |api|
+          api.get_sandbox(sandbox_id)
+        end
+      rescue StandardError
+        raise e
+      end
+      raise e unless destroyed_by_lifecycle?(refreshed)
+
+      refreshed
+    end
+
     # @param timeout [Numeric]
     # @param start_time [Float] Reading of #monotonic_now
     # @return [Numeric] What is left of timeout since start_time, at least 1 ms; Sandbox::NO_TIMEOUT stays as is
@@ -483,10 +500,15 @@ module Daytona
     # @return [void]
     # @raise [Daytona::Sdk::TimeoutError] If timeout has run out since start_time
     def raise_if_timed_out(timeout, start_time)
-      return if timeout.zero? || monotonic_now - start_time < timeout
+      return unless timed_out?(timeout, start_time)
 
       raise Sdk::TimeoutError, pending_build_message(timeout)
     end
+
+    # @param timeout [Numeric] Sandbox::NO_TIMEOUT never runs out
+    # @param start_time [Float] Reading of #monotonic_now
+    # @return [Boolean] Whether timeout has run out since start_time
+    def timed_out?(timeout, start_time) = !timeout.zero? && monotonic_now - start_time >= timeout
 
     # @param timeout [Numeric]
     # @return [String]
