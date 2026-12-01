@@ -414,6 +414,43 @@ reservation ends.
 intermediate `stopped` state. A fork of a paused or stopped source waits for
 `stopped`. `--timeout` bounds the wait; `--no-wait` returns once accepted.
 
+### Telemetry from code in a sandbox
+
+A sandbox exports its own OpenTelemetry signals with no setup: a span for
+each request into the sandbox (`sandbox exec`, `sandbox cp` and the other
+in-sandbox commands, for example), the output of its processes as log
+records, and CPU, memory and disk metrics. They are what your organization
+receives when it forwards sandbox telemetry to its own OpenTelemetry
+endpoint.
+
+Code you run in the sandbox does not export by itself: the sandbox sets no
+`OTEL_EXPORTER_OTLP_*` variable for it. `DAYTONA_OTEL_ENDPOINT`, which every
+process in the sandbox sees, is the sandbox's endpoint for OpenTelemetry
+data. To send a program's own traces, logs and metrics there, opt in for
+that program by pointing its OpenTelemetry SDK at it (single quotes keep your
+local shell from expanding the variable):
+
+```bash
+daytona sandbox exec <id> -- 'OTEL_EXPORTER_OTLP_ENDPOINT="$DAYTONA_OTEL_ENDPOINT" OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf python app.py'
+```
+
+- The endpoint accepts OTLP over HTTP with uncompressed protobuf bodies only:
+  no gRPC, no JSON, no gzip. Turn compression off if your exporter is
+  configured to compress (`OTEL_EXPORTER_OTLP_COMPRESSION=none`).
+- What your program exports travels with the sandbox's own signals, so
+  organization telemetry forwarding delivers it too. The platform identifies
+  the sandbox on everything it receives: `service.name` becomes
+  `sandbox-<sandbox id>` and `daytona_*` resource attributes name the
+  sandbox and its organization, replacing values your program sets for
+  those keys.
+- When `DAYTONA_OTEL_ENDPOINT` is unset or empty, the sandbox exports no
+  telemetry and there is nothing to opt into.
+- Sandboxes used to get `OTEL_EXPORTER_OTLP_ENDPOINT` and
+  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process; a sandbox started
+  before that changed keeps them until it restarts.
+
+The CLI itself sends no telemetry of its own.
+
 ## Command reference
 
 `daytona docs --full` prints every command, flag and default. The tree:

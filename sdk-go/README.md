@@ -455,6 +455,42 @@ The caller's context always applies, including to unbounded waits.
 | `WithRequestTimeout`, `WithMaxResponseBytes`, `WithHTTPClient`, `WithLogger`, `WithSandboxEvents` | | transport tuning |
 
 For tracing, pass an instrumented client: `daytona.WithHTTPClient(&http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)})`.
+That traces the SDK's own requests in your program; it has no effect on code
+running in a sandbox (next section).
+
+## Telemetry from code in a sandbox
+
+A sandbox exports its own OpenTelemetry signals with no setup: a span for
+each request into the sandbox (file, process and git calls, for example), the
+output of its processes as log records, and CPU, memory and disk metrics.
+They are what your organization receives when it forwards sandbox telemetry
+to its own OpenTelemetry endpoint.
+
+Code you run in the sandbox does not export by itself: the sandbox sets no
+`OTEL_EXPORTER_OTLP_*` variable for it. `DAYTONA_OTEL_ENDPOINT`, which every
+process in the sandbox sees, is the sandbox's endpoint for OpenTelemetry
+data. To send a program's own traces, logs and metrics there, opt in for
+that program by pointing its OpenTelemetry SDK at it:
+
+```go
+res, err := sandbox.Exec(ctx, `OTEL_EXPORTER_OTLP_ENDPOINT="$DAYTONA_OTEL_ENDPOINT" `+
+	`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf ./app`, nil)
+```
+
+- The endpoint accepts OTLP over HTTP with uncompressed protobuf bodies only:
+  no gRPC, no JSON, no gzip. Turn compression off if your exporter is
+  configured to compress (`OTEL_EXPORTER_OTLP_COMPRESSION=none`).
+- What your program exports travels with the sandbox's own signals, so
+  organization telemetry forwarding delivers it too. The platform identifies
+  the sandbox on everything it receives: `service.name` becomes
+  `sandbox-<sandbox id>` and `daytona_*` resource attributes name the
+  sandbox and its organization, replacing values your program sets for
+  those keys.
+- When `DAYTONA_OTEL_ENDPOINT` is unset or empty, the sandbox exports no
+  telemetry and there is nothing to opt into.
+- Sandboxes used to get `OTEL_EXPORTER_OTLP_ENDPOINT` and
+  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process; a sandbox started
+  before that changed keeps them until it restarts.
 
 ## Versions and the 0.x SDK
 
