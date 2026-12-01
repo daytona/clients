@@ -461,8 +461,10 @@ refused with a hint that names the new one.
 
 `daytona upgrade [path] [options...]` runs the SDK migration tool for the
 project at `path` (default: the current directory): `npx @daytona/upgrade` for
-TypeScript and JavaScript, `uvx daytona-upgrade` for Python, at the CLI's own
-version. The language comes from a `package.json` or Python manifest that names
+TypeScript and JavaScript, `uvx daytona-upgrade` for Python: the newest tool
+release of the CLI's major at or below the CLI's version (a CLI-only release
+publishes no tool of its own version), or the latest release from a
+development build. The language comes from a `package.json` or Python manifest that names
 the Daytona SDK, or from a source file that imports it (else from any Node or
 Python project file); a project with both runs the TypeScript tool and then the
 Python tool. Every argument is passed to the tool unchanged (`--dry`,
@@ -470,7 +472,8 @@ Python tool. Every argument is passed to the tool unchanged (`--dry`,
 [`upgrade/MIGRATION.md`](../upgrade/MIGRATION.md)), and `--dry` also prints the
 command on stderr. It needs `npx` or `uvx` on `PATH` (exit 2 when missing),
 reads no CLI configuration or credential and sends no request to the Daytona
-API; the CLI's global flags do not apply to it.
+API. The CLI's global flags are refused (exit 2, naming the flag, never its
+value), except `-y` / `--yes`, which is also the tool's option.
 
 `daytona completion bash|zsh|fish|powershell` prints a completion script.
 Completion is local: it offers the values of flags and arguments with a

@@ -60,8 +60,11 @@ var (
 // upgradeReadLimit bounds how much of one file detection reads.
 const upgradeReadLimit = 1 << 20
 
-// lookUpgradeRunner and runUpgradeTool are replaced in tests.
-var lookUpgradeRunner = exec.LookPath
+// lookUpgradeRunner, runUpgradeTool and upgradeGOOS are replaced in tests.
+var (
+	lookUpgradeRunner = exec.LookPath
+	upgradeGOOS       = runtime.GOOS
+)
 
 var runUpgradeTool = func(ctx context.Context, binary string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	c := exec.CommandContext(ctx, binary, args...)
@@ -85,8 +88,10 @@ func newUpgradeCommand() *cobra.Command {
 		Short: "Migrate a project from SDK 0.x to SDK 2.x with the Daytona migration tool",
 		Long: `Runs the Daytona migration tool that matches the project: ` + "`npx @daytona/upgrade`" + ` for
 TypeScript and JavaScript, ` + "`uvx daytona-upgrade`" + ` for Python, each at this CLI's version
-(the latest release for a development build). Every argument after ` + "`upgrade`" + ` is
-passed to the tool unchanged, and its exit status is the command's.
+(the newest tool release of the CLI's major at or below that version, since a
+CLI-only release publishes no tool; the latest release for a development
+build). Every argument after ` + "`upgrade`" + ` is passed to the tool unchanged, and its
+exit status is the command's.
 
 The project is the path argument (default: the current directory). A
 package.json or Python manifest (pyproject.toml, setup.py, setup.cfg, Pipfile,
@@ -115,7 +120,8 @@ The tool's options (see the migration guide, upgrade/MIGRATION.md):
 The command needs npx (Node.js) or uvx (uv) on PATH and runs locally: it
 reads no Daytona configuration or credential and sends no request to the
 Daytona API (npx and uvx download the tool from the npm registry and PyPI).
-The CLI's global flags do not apply to it.`,
+The CLI's global flags (--api-key, --profile, -o, ...) are refused, except
+-y/--yes, which is also the tool's.`,
 		Example: `  daytona upgrade --dry          preview the migration of the current directory
   daytona upgrade ./app --yes    migrate ./app without prompting
   daytona upgrade --suggest-v2   add v2 suggestion comments`,
@@ -131,6 +137,12 @@ The CLI's global flags do not apply to it.`,
 }
 
 func runUpgrade(cmd *cobra.Command, args []string) error {
+	// With flag parsing off, the CLI's global flags (before or after
+	// `upgrade`) arrive here; none is a tool option except --yes.
+	if flag := upgradeGlobalFlag(cmd.Root(), args); flag != "" {
+		return cerr.Usage("%s is a global flag of the CLI and does not apply to `daytona upgrade`", flag).
+			WithHint("remove it; the migration tool reads no CLI configuration")
+	}
 	if upgradeWantsHelp(args) {
 		return cmd.Help()
 	}
@@ -175,6 +187,33 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 	return last
 }
 
+// upgradeGlobalFlag returns the name of the first CLI global flag in args
+// (never its value), other than --yes, which the tool shares.
+func upgradeGlobalFlag(root *cobra.Command, args []string) string {
+	flags := root.PersistentFlags()
+	for _, arg := range upgradeOptions(args) {
+		switch {
+		case strings.HasPrefix(arg, "--"):
+			name, _, _ := strings.Cut(arg[2:], "=")
+			if f := flags.Lookup(name); f != nil && f.Name != "yes" {
+				return "--" + f.Name
+			}
+		case strings.HasPrefix(arg, "-") && len(arg) > 1:
+			// A cluster such as -yq: -y is the tool's too, the rest are not.
+			for _, short := range arg[1:] {
+				f := flags.ShorthandLookup(string(short))
+				if f == nil {
+					break
+				}
+				if f.Name != "yes" {
+					return "--" + f.Name
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // upgradeOptions are the arguments before a `--`.
 func upgradeOptions(args []string) []string {
 	if i := slices.Index(args, "--"); i >= 0 {
@@ -205,27 +244,39 @@ func upgradeTarget(args []string) string {
 	return "."
 }
 
-// upgradeToolArgs is the runner's argument list: the tool, pinned to this
-// CLI's release when it is one, then the caller's arguments unchanged.
+// upgradeToolArgs is the runner's argument list: the tool, then the caller's
+// arguments unchanged. A release CLI runs the newest tool release of its
+// major at or below its own version: the tool is published with the SDKs, so
+// a CLI-only release has no tool of its version. A development build runs the
+// latest release.
 func upgradeToolArgs(tool upgradeTool, args []string, afterFirst bool) []string {
-	spec := tool.pkg
-	if v := strings.TrimPrefix(strings.TrimSpace(app.Version), "v"); !isUnknownVersion(v) {
-		if major, _, ok := parseMajorMinor(v); ok && major > 0 {
-			spec += "@" + v
-		}
-	}
-	out := append([]string{spec}, args...)
+	tail := args
 	if afterFirst && !slices.Contains(upgradeOptions(args), "--force") {
 		// The first tool checked the Git tree and may have changed it.
-		out = append([]string{spec, "--force"}, args...)
+		tail = append([]string{"--force"}, args...)
 	}
-	return out
+	v := strings.TrimPrefix(strings.TrimSpace(app.Version), "v")
+	major, minor, ok := parseMajorMinor(v)
+	if isUnknownVersion(v) || !ok || major == 0 {
+		return append([]string{tool.pkg}, tail...)
+	}
+	if tool.runner == "uvx" {
+		// uv reads a pre-release such as 2.3.0-alpha.4 as 2.3.0a4; a bound of
+		// X.0.0 would exclude the pre-releases of X.0.0 itself.
+		floor := fmt.Sprintf("%d.0.0", major)
+		if isPreRelease(v) && minor == 0 && strings.HasPrefix(v, floor+"-") {
+			floor += "a0"
+		}
+		return append([]string{"--from", fmt.Sprintf("%s>=%s,<=%s", tool.pkg, floor, v), tool.pkg}, tail...)
+	}
+	// A hyphen range (>=floor <=v) has no character cmd.exe interprets, for npx.cmd.
+	return append([]string{fmt.Sprintf("%s@%d.0.0-0 - %s", tool.pkg, major, v)}, tail...)
 }
 
 // checkUpgradeArgs refuses arguments a Windows batch-file runner (npx.cmd)
 // would hand to cmd.exe to interpret.
 func checkUpgradeArgs(runner string, args []string) error {
-	if runtime.GOOS != "windows" {
+	if upgradeGOOS != "windows" {
 		return nil
 	}
 	ext := strings.ToLower(filepath.Ext(runner))
