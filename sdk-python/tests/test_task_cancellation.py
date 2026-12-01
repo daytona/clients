@@ -119,6 +119,9 @@ async def _cancel_after_requests(peer: Peer, call: Awaitable[object], count: int
         if len(peer.seen) >= count:
             break
         await asyncio.sleep(0.005)
+    assert len(peer.seen) >= count, (
+        f"the server received {len(peer.seen)} of {count} expected requests: {peer.seen}"
+    )
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

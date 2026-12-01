@@ -34,6 +34,8 @@ let server: Server
 let base: string
 let seen: Seen[] = []
 let handle: Handler = () => false
+/** Wakes the waiters of {@link arrived} on every request. */
+const arrivals = new Set<() => void>()
 
 beforeAll(async () => {
   server = createServer((request, response) => {
@@ -43,6 +45,7 @@ beforeAll(async () => {
       })
     })
     seen.push({ method: request.method ?? '', path: (request.url ?? '').split('?')[0], closedEarly })
+    for (const wake of arrivals) wake()
     request.resume()
     // A request no handler answers is held until the client gives up.
     handle(request, response)
@@ -80,26 +83,51 @@ function processWire(state: 'running' | 'terminal', overrides: Record<string, un
 const transport = (): HttpTransport => new HttpTransport(base, 't', 10_000)
 const processes = (): ProcessService => new ProcessService(INTERNAL, transport(), 'sbx')
 
-/** Abort once the server has seen `count` requests. */
-async function abortAfterRequests(controller: AbortController, count: number, reason?: unknown): Promise<void> {
-  for (let i = 0; i < 400 && seen.length < count; i++) await new Promise((resolve) => setTimeout(resolve, 5))
-  controller.abort(reason)
+/** Resolves once the server has received `count` requests; fails the test, naming them, if it has not within 5 s. */
+async function arrived(count: number): Promise<void> {
+  if (seen.length >= count) return
+  let wake: (() => void) | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await new Promise<void>((resolve, reject) => {
+      wake = () => { if (seen.length >= count) resolve() }
+      arrivals.add(wake)
+      timer = setTimeout(() => reject(new Error(`the server received ${seen.length} of ${count} expected requests: ${JSON.stringify(seen.map((request) => `${request.method} ${request.path}`))}`)), 5_000)
+    })
+  } finally {
+    if (wake !== undefined) arrivals.delete(wake)
+    clearTimeout(timer)
+  }
 }
 
-/** Every transport here times a request out after 10 s: an abort must end a call well before that. */
-const ABORT_BOUND_MS = 3_000
+/** Abort as soon as the server has received `count` requests; resolves to when it aborted. */
+async function abortAfterRequests(controller: AbortController, count: number, reason?: unknown): Promise<number> {
+  await arrived(count)
+  const abortedAt = Date.now()
+  controller.abort(reason)
+  return abortedAt
+}
+
+/**
+ * How long a call may take to reject after its abort. Every transport here
+ * times a request out after 10 s, which `abortAware` would also turn into the
+ * cancellation error, so a request that ignored the signal ends after this.
+ */
+const ABORT_BOUND_MS = 5_000
 
 /**
  * The call rejects with `what`'s cancellation error, whose cause is the
- * signal's reason, within {@link ABORT_BOUND_MS} of being awaited here (the
- * abort lands at most about 2 s later). A request that ignored the signal
- * would end only at the transport's 10 s timeout, which `abortAware` would
- * also turn into the cancellation error, so the bound is what tells them apart.
+ * signal's reason, within {@link ABORT_BOUND_MS} of the abort: `aborting`
+ * (from {@link abortAfterRequests}) for an abort during the call, else a
+ * signal aborted before it.
  */
-async function expectAborted(call: Promise<unknown>, what: string, reason?: unknown): Promise<number> {
+async function expectAborted(call: Promise<unknown>, what: string, options: { readonly reason?: unknown; readonly aborting?: Promise<number> } = {}): Promise<number> {
+  const { reason, aborting } = options
   const startedAt = Date.now()
+  // Fails the test first when the expected request never arrived.
+  const abortedAt = aborting === undefined ? startedAt : await aborting
   const error = await call.then(() => undefined, (failure: unknown) => failure)
-  const elapsed = Date.now() - startedAt
+  const elapsed = Date.now() - abortedAt
   expect(elapsed).toBeLessThan(ABORT_BOUND_MS)
   expect(error).toBeInstanceOf(DaytonaError)
   expect(error).toMatchObject({ message: `${what} cancelled`, statusCode: 499, code: 'REQUEST_CANCELLED', source: 'SDK' })
@@ -124,8 +152,8 @@ describe('signal', () => {
   it('closes the held start request of process.run() and sends nothing more', async () => {
     const controller = new AbortController()
     const call = processes().run('sleep 100', { signal: controller.signal })
-    void abortAfterRequests(controller, 1)
-    await expectAborted(call, 'process run')
+    const aborting = abortAfterRequests(controller, 1)
+    await expectAborted(call, 'process run', { aborting })
     await seen[0].closedEarly
     expect(seen.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /processes'])
   })
@@ -135,8 +163,8 @@ describe('signal', () => {
     const controller = new AbortController()
     const reason = new Error('stopped by the user')
     const call = processes().run('sleep 100', { signal: controller.signal })
-    void abortAfterRequests(controller, 2, reason)
-    await expectAborted(call, 'process run', reason)
+    const aborting = abortAfterRequests(controller, 2, reason)
+    await expectAborted(call, 'process run', { reason, aborting })
     await seen[1].closedEarly
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(seen.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /processes', 'GET /processes/proc/wait'])
@@ -170,7 +198,7 @@ describe('signal', () => {
   it('keeps a reason that is not an Error as the cause', async () => {
     const controller = new AbortController()
     controller.abort('stop')
-    await expectAborted(processes().run('true', { signal: controller.signal }), 'process run', 'stop')
+    await expectAborted(processes().run('true', { signal: controller.signal }), 'process run', { reason: 'stop' })
     expect(seen).toEqual([])
   })
 
@@ -214,16 +242,16 @@ describe('signal', () => {
   it('closes a session.run() request', async () => {
     const controller = new AbortController()
     const call = processes().connectSession('sess').run('sleep 100', { signal: controller.signal })
-    void abortAfterRequests(controller, 1)
-    await expectAborted(call, 'session run')
+    const aborting = abortAfterRequests(controller, 1)
+    await expectAborted(call, 'session run', { aborting })
     await seen[0].closedEarly
   })
 
   it('stops a ProcessHandle.wait() without retrying the closed round', async () => {
     const controller = new AbortController()
     const call = processes().connect('proc').wait({ signal: controller.signal })
-    void abortAfterRequests(controller, 1)
-    await expectAborted(call, 'process wait')
+    const aborting = abortAfterRequests(controller, 1)
+    await expectAborted(call, 'process wait', { aborting })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(seen.map((request) => request.path)).toEqual(['/processes/proc/wait'])
   })
@@ -237,8 +265,8 @@ describe('signal', () => {
       seen = []
       const controller = new AbortController()
       const call = run(controller.signal)
-      void abortAfterRequests(controller, 1)
-      await expectAborted(call, 'interpreter run')
+      const aborting = abortAfterRequests(controller, 1)
+      await expectAborted(call, 'interpreter run', { aborting })
       await seen[0].closedEarly
     }
   })
@@ -252,7 +280,8 @@ describe('signal', () => {
     }
     const context = new InterpreterService(INTERNAL, transport(), 'sbx').connectContext('ctx', 'python')
     const first = context.run('1')
-    for (let i = 0; i < 400 && answerFirst === undefined; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+    await arrived(1)
+    expect(answerFirst).toBeDefined()
     const controller = new AbortController()
     const queued = context.run('2', { signal: controller.signal })
     controller.abort()
@@ -279,8 +308,8 @@ describe('signal', () => {
       seen = []
       const controller = new AbortController()
       const pending = call(controller.signal)
-      void abortAfterRequests(controller, 1)
-      await expectAborted(pending, what)
+      const aborting = abortAfterRequests(controller, 1)
+      await expectAborted(pending, what, { aborting })
       await seen[0].closedEarly
     }
   })
@@ -296,11 +325,43 @@ describe('signal', () => {
         seen = []
         const controller = new AbortController()
         const pending = call(controller.signal)
-        void abortAfterRequests(controller, 1)
-        await expectAborted(pending, what)
+        const aborting = abortAfterRequests(controller, 1)
+        await expectAborted(pending, what, { aborting })
         await seen[0].closedEarly
       }
     }
+  })
+
+  it('ends a wait for the sandbox credential and for its refresh after a 401', async () => {
+    // A sandbox transport mints its bearer before each request; this mint never settles.
+    let mints = 0
+    const minting = new HttpTransport(base, undefined, 10_000, {
+      auth: { bearer: () => { mints += 1; return new Promise<string>(() => undefined) }, onUnauthorized: async () => undefined },
+    })
+    const service = new ProcessService(INTERNAL, minting, 'sbx')
+    const controller = new AbortController()
+    const call = service.run('true', { signal: controller.signal })
+    for (let i = 0; i < 100 && mints === 0; i++) await new Promise((resolve) => setTimeout(resolve, 1))
+    expect(mints).toBe(1)
+    const abortedAt = Date.now()
+    controller.abort()
+    await expectAborted(call, 'process run', { aborting: Promise.resolve(abortedAt) })
+    expect(seen).toEqual([])
+    // A refresh after a 401 is cut short the same way.
+    handle = (_request, response) => json(response, 401, { code: 'UNAUTHORIZED', message: 'expired', source: 'DAYTONA_PROXY' })
+    let refreshes = 0
+    const refreshing = new HttpTransport(base, undefined, 10_000, {
+      auth: { bearer: async () => 'old', onUnauthorized: () => { refreshes += 1; return new Promise<string>(() => undefined) } },
+    })
+    const second = new AbortController()
+    const pending = new ProcessService(INTERNAL, refreshing, 'sbx').run('true', { signal: second.signal })
+    await arrived(1)
+    for (let i = 0; i < 1000 && refreshes === 0; i++) await new Promise((resolve) => setTimeout(resolve, 1))
+    expect(refreshes).toBe(1)
+    const refreshAbortedAt = Date.now()
+    second.abort()
+    await expectAborted(pending, 'process run', { aborting: Promise.resolve(refreshAbortedAt) })
+    expect(seen).toHaveLength(1)
   })
 
   it('leaves calls without a signal unchanged', async () => {
@@ -317,8 +378,8 @@ describe('signal', () => {
     async function abortAt(count: number, what: string, call: (signal: AbortSignal) => Promise<unknown>): Promise<void> {
       const controller = new AbortController()
       const pending = call(controller.signal)
-      void abortAfterRequests(controller, count)
-      await expectAborted(pending, what)
+      const aborting = abortAfterRequests(controller, count)
+      await expectAborted(pending, what, { aborting })
       await seen[count - 1].closedEarly
       await new Promise((resolve) => setTimeout(resolve, 50))
       expect(seen).toHaveLength(count)
@@ -383,7 +444,8 @@ describe('signal', () => {
       const signal = new AbortController().signal
       const context = new InterpreterService(INTERNAL, transport(), 'sbx').connectContext('ctx', 'python')
       const first = context.run('1')
-      for (let i = 0; i < 400 && release === undefined; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+      await arrived(2)
+      expect(release).toBeDefined()
       const expired = context.run('2', { signal, timeoutSeconds: 0.1 })
       const queued = context.run('3', { signal })
       await expect(expired).resolves.toMatchObject({ process: { reason: 'timed_out' } })
