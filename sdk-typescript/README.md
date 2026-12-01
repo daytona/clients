@@ -909,7 +909,8 @@ process is never retried: when it fails, the process may already be running.
 `run()`, `session.run()`, `ProcessHandle.wait()`, `logs()` and `streamLogs()` take a
 `signal` (an `AbortSignal`). Aborting it ends the call: the request in flight
 is closed, nothing more is sent, and the call rejects with the signal's reason
-(a `DOMException` named `AbortError` for a plain `abort()`). A signal that is
+(a `DOMException` named `AbortError` for a plain `abort()`; a reason that is
+not an `Error` becomes an `AbortError`). A signal that is
 already aborted sends no request, so the command never starts. Aborting stops
 the SDK, not the process: one that started keeps running in the sandbox until
 it exits or its `executionTimeoutSeconds` stops it. To be able to stop it,

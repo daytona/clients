@@ -5,8 +5,10 @@
 
 /**
  * The caller `signal` of commands, code runs and git remote calls (internal).
- * An aborted call rejects with the signal's reason, as `fetch` does: a
- * `DOMException` named `AbortError` for a plain `abort()`.
+ * An aborted call rejects with the signal's reason when it is an `Error` (a
+ * plain `abort()` gives a `DOMException` named `AbortError`), and with an
+ * `AbortError` for any other reason, so a rejection is always an `Error`, as
+ * in the transport's own abort handling.
  */
 
 import { badRequest } from './options.js'

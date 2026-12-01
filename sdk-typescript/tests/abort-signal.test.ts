@@ -138,6 +138,13 @@ describe('signal', () => {
     expect(seen).toEqual([])
   })
 
+  it('rejects with an AbortError for a reason that is not an Error', async () => {
+    const controller = new AbortController()
+    controller.abort('stop')
+    await expect(processes().run('true', { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(seen).toEqual([])
+  })
+
   it('refuses a signal that is not an AbortSignal before any request', async () => {
     const service = processes()
     const git = new GitService(INTERNAL, transport())
