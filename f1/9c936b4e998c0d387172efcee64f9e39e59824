@@ -1,0 +1,26 @@
+sdk-python/tests/test_task_cancellation.py
+  s_25db0be8d4beee::t_74ac7e96e83f43 122-124
+sdk-typescript/tests/abort-signal.test.ts
+  s_25db0be8d4beee::t_39db60c06a4057 335
+  s_25db0be8d4beee::t_2bb1d9d37d93a0 37-38,48,86-106,108,111-116,120-122,124-125,127-128,130,155-156,166-167,201,245-246,253-254,268-269,311-312,328-329,381-382
+  s_25db0be8d4beee::t_dc736311a5aa29 358-359,361-364
+  s_25db0be8d4beee::t_4e97c5a637596c 336-357,360
+  s_25db0be8d4beee::t_41f1fea4101fff 283-284,447-448
+  s_25db0be8d4beee::t_7fba2b9f6cc016 365-366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f19c936b4e998c0d387172efcee64f9e39e59824",
+  "prompts": {},
+  "sessions": {
+    "s_25db0be8d4beee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcdadb67effeK1EzV9N4RqeywK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
