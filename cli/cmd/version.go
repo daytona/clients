@@ -154,9 +154,10 @@ func versionSkewWarning(cliVersion, apiVersion string) string {
 	if cliMajor != apiMajor {
 		return fmt.Sprintf("CLI version %s and API version %s are on different major versions", cliVersion, apiVersion)
 	}
-	// A pre-release API version (2.0.0-alpha.N) names no release on the
-	// minor line, so its minor says nothing about which CLI releases it serves.
-	if isPreRelease(apiVersion) {
+	// A pre-release API version (2.0.0-alpha.N) can trail every stable
+	// release on its major, so only a pre-release more than one minor ahead
+	// of the CLI is skew.
+	if isPreRelease(apiVersion) && apiMinor <= cliMinor+1 {
 		return ""
 	}
 	if absInt(cliMinor-apiMinor) > 1 {
@@ -191,7 +192,8 @@ func parseMajorMinor(version string) (int, int, bool) {
 }
 
 // isPreRelease reports whether version carries a SemVer pre-release
-// (`-` followed by dot-separated, non-empty [0-9A-Za-z-] identifiers).
+// (`-` followed by dot-separated, non-empty [0-9A-Za-z-] identifiers, the
+// numeric ones without leading zeros).
 func isPreRelease(version string) bool {
 	withoutBuild, _, _ := strings.Cut(strings.TrimSpace(version), "+")
 	_, pre, ok := strings.Cut(withoutBuild, "-")
@@ -200,6 +202,15 @@ func isPreRelease(version string) bool {
 	}
 	for _, id := range strings.Split(pre, ".") {
 		if id == "" {
+			return false
+		}
+		numeric := true
+		for _, r := range id {
+			if r < '0' || r > '9' {
+				numeric = false
+			}
+		}
+		if numeric && len(id) > 1 && id[0] == '0' {
 			return false
 		}
 		for _, r := range id {
