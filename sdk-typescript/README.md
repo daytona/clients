@@ -906,7 +906,7 @@ that drops long, quiet connections costs one round, which the wait retries,
 not the whole wait. The request that starts the
 process is never retried: when it fails, the process may already be running.
 
-`run()`, `session.run()`, `ProcessHandle.wait()` and `logs()` take a
+`run()`, `session.run()`, `ProcessHandle.wait()`, `logs()` and `streamLogs()` take a
 `signal` (an `AbortSignal`). Aborting it ends the call: the request in flight
 is closed, nothing more is sent, and the call rejects with the signal's reason
 (a `DOMException` named `AbortError` for a plain `abort()`). A signal that is

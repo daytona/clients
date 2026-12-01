@@ -120,20 +120,26 @@ export class ProcessHandle {
    */
   public async *streamLogs(options: StreamLogsOptions = {}): AsyncIterable<StreamLogEvent> {
     assertKnownOptions('StreamLogsOptions', options, STREAM_LOGS_OPTION_KEYS)
+    const signal = callSignal(options.signal)
+    throwIfAborted(signal)
     const query = encodeQuery({ cursor: options.cursor, limit: options.limit, encoding: options.encoding, follow: true })
     const headers: Record<string, string> = { Accept: 'text/event-stream' }
     if (options.cursor) headers['Last-Event-ID'] = options.cursor
-    const response = await this.transport.fetch(`/processes/${pathSegment(this.id, 'process id')}/logs${query}`, { headers, signal: options.signal })
-    // Every event is bounded by the client's maxResponseBytes as its bytes
-    // arrive, so no single event (a huge or never-terminated one) is unbounded.
-    const limit = this.transport.maxResponseBytes
-    for await (const message of sseMessages(response, { limit: () => (limit > 0 ? limit : undefined), tooLarge: () => streamEventTooLarge('process log stream', limit) })) {
-      const event = streamEvent(message)
-      if (event === undefined) continue
-      yield event
-      // The log is complete: nothing after eof is read (leaving the loop
-      // cancels the body).
-      if (event.type === 'eof') return
+    try {
+      const response = await this.transport.fetch(`/processes/${pathSegment(this.id, 'process id')}/logs${query}`, { headers, signal })
+      // Every event is bounded by the client's maxResponseBytes as its bytes
+      // arrive, so no single event (a huge or never-terminated one) is unbounded.
+      const limit = this.transport.maxResponseBytes
+      for await (const message of sseMessages(response, { limit: () => (limit > 0 ? limit : undefined), tooLarge: () => streamEventTooLarge('process log stream', limit) })) {
+        const event = streamEvent(message)
+        if (event === undefined) continue
+        yield event
+        // The log is complete: nothing after eof is read (leaving the loop
+        // cancels the body).
+        if (event.type === 'eof') return
+      }
+    } catch (error) {
+      throw abortAware(error, signal)
     }
     // The server ends a followed log with eof (or an error event); a body that
     // ends without one was cut short, like a watch stream that ends.

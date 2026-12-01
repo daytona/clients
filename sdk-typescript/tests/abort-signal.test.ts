@@ -152,6 +152,30 @@ describe('signal', () => {
     expect(seen).toEqual([])
   })
 
+  it('ends streamLogs() with the signal\'s reason, and checks the signal first', async () => {
+    handle = (_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      response.write('id: 1\nevent: log\ndata: {"cursor":"1","channel":"stdout","data":"hi","timestamp":1}\n\n')
+      return true
+    }
+    const controller = new AbortController()
+    const reason = new Error('stopped by the user')
+    const seenEvents: string[] = []
+    const consume = async (): Promise<void> => {
+      for await (const event of processes().connect('proc').streamLogs({ signal: controller.signal })) {
+        seenEvents.push(event.type)
+        controller.abort(reason)
+      }
+    }
+    await expectAborted(consume(), reason)
+    expect(seenEvents).toEqual(['log'])
+    await seen[0].closedEarly
+    seen = []
+    const stream = processes().connect('proc').streamLogs({ signal: {} as AbortSignal })[Symbol.asyncIterator]()
+    await expect(stream.next()).rejects.toMatchObject({ statusCode: 400, message: 'signal must be an AbortSignal' })
+    expect(seen).toEqual([])
+  })
+
   it('closes a session.run() request', async () => {
     const controller = new AbortController()
     const call = processes().connectSession('sess').run('sleep 100', { signal: controller.signal })
