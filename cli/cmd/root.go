@@ -131,7 +131,7 @@ Get started:
 	pf.StringVar(&globals.Org, "org", "", "organization id or name for this call (env DAYTONA_ORG)")
 	pf.StringVar(&globals.Project, "project", "", "project id or name for this call (env DAYTONA_PROJECT)")
 	pf.StringVarP(&globals.Output, "output", "o", "", "output format: table|json|yaml (yml is an alias of yaml; default table at a terminal, json otherwise)")
-	pf.BoolVarP(&globals.Yes, "yes", "y", false, "confirm deletes, removals, revokes, leaving an organization, Mac reservation purchases and billing changes, which refuse to run without it when non-interactive (no terminal, -o json|yaml, or CI); other commands, creates included, never ask (env DAYTONA_YES=1)")
+	pf.BoolVarP(&globals.Yes, "yes", "y", false, "confirm deletes, removals, revokes, leaving an organization, Mac reservation purchases and renewals, and billing changes, which refuse to run without it when non-interactive (no terminal, -o json|yaml, or CI); other commands, creates included, never ask (env DAYTONA_YES=1)")
 	pf.BoolVarP(&globals.Quiet, "quiet", "q", false, "suppress progress and informational output on stderr")
 	pf.BoolVar(&globals.Debug, "debug", false, "log every request to stderr")
 
