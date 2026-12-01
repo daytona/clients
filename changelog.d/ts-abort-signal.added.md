@@ -3,10 +3,11 @@
 and `logs()`, `interpreter.run()` / `sandbox.runCode()` / `context.run()`,
 and `git.clone()` / `pull()` / `push()` take an `AbortSignal`. Aborting it
 closes the request in flight and rejects with a `DaytonaError` (499,
-`REQUEST_CANCELLED`, source `SDK`, the signal's reason as `cause`), the code
-`TransferCancelledError` carries. An already aborted signal sends no request,
+`REQUEST_CANCELLED`, source `SDK`, the signal's reason as `cause`); cancelled
+file transfers keep throwing `TransferCancelledError`, which carries the same
+code. An already aborted signal sends no request,
 and a code run waiting behind another in its context leaves the queue without
-starting. An aborted isolated code run still deletes its context, and once a
+starting. An aborted isolated code run still tries to delete its context, and once a
 code run's `timeoutSeconds` has expired, the SDK's interrupt request finishes
 before the call rejects. The command, code or git operation that already
 started keeps running in the sandbox, as when a Python task or a Go context is

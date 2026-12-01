@@ -910,19 +910,23 @@ process is never retried: when it fails, the process may already be running.
 (an `AbortSignal`). Aborting it ends the call: the request in flight is closed,
 nothing more is sent, and the call rejects with the SDK's cancellation error,
 a `DaytonaError` with `statusCode` 499, `code` `'REQUEST_CANCELLED'` and
-`source` `'SDK'` (the code `TransferCancelledError` also carries), whose
-`cause` is the signal's reason. A signal that is already aborted sends no
+`source` `'SDK'`, whose `cause` is the signal's reason (a cancelled file
+transfer throws `TransferCancelledError`, which carries the same status, code
+and source). A signal that is already aborted sends no
 request, so the command never starts. `streamLogs()` also takes a `signal`;
 aborting it ends the stream with the runtime's `AbortError`, as `fetch` does.
 Aborting stops
 the SDK, not the process: one that started keeps running in the sandbox until
 it exits or its `executionTimeoutSeconds` stops it. To be able to stop it,
-`start()` it and `kill()` the handle:
+`start()` it and `kill()` the handle (`start()` takes no `signal`, so check
+for an abort that arrived while it ran):
 
 ```ts
 const controller = new AbortController()
 const handle = await sandbox.process.start('npm test', { executionTimeoutSeconds: 600 })
-controller.signal.addEventListener('abort', () => void handle.kill().catch(() => undefined), { once: true })
+const stop = (): void => void handle.kill().catch(() => undefined)
+if (controller.signal.aborted) stop()
+else controller.signal.addEventListener('abort', stop, { once: true })
 const result = await handle.wait({ signal: controller.signal })
 ```
 
@@ -1186,8 +1190,9 @@ it). `interpreter.run()`, `runCode()` and `context.run()` also take a `signal`
 the cancellation error (499, `REQUEST_CANCELLED`, see
 [Processes](#processes)), without interrupting the kernel, so code that started
 keeps running there. A run waiting behind another in the same context leaves
-the queue without starting; an isolated run still deletes its context before
-it rejects; and once `timeoutSeconds` has expired, the SDK's interrupt request
+the queue without starting; an isolated run still tries to delete its context
+before it rejects (as after any failed run, a failed delete is not reported,
+so the context can remain); and once `timeoutSeconds` has expired, the SDK's interrupt request
 finishes before the call rejects. Use `timeoutSeconds` to have the SDK
 interrupt the code. Results are split into
 `results[]`, `logs{stdout,stderr}`, `error`, and `process`. That rich result
@@ -1580,7 +1585,8 @@ is the class for its HTTP status; the `codes` namespace lists the known codes
 per source (`codes.API_ERROR_CODES`, `codes.CODE_STATUS`,
 `codes.isKnownErrorCode`, …). The SDK never follows an HTTP redirect: a 3xx
 response throws `DaytonaError` with its `statusCode` (source `SDK`). A call
-cancelled through its `signal` throws `DaytonaError` with `statusCode` 499 and
+cancelled through its `signal` (all of them except `streamLogs()`, which ends
+with the runtime's `AbortError`) throws `DaytonaError` with `statusCode` 499 and
 `code` `'REQUEST_CANCELLED'` (source `SDK`, the signal's reason as `cause`);
 for a file transfer it is `TransferCancelledError`, which carries the same
 code, so `error.code === 'REQUEST_CANCELLED'` matches both. The standard errors' constructors take the

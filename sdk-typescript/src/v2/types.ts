@@ -1395,8 +1395,8 @@ export interface InterpreterRunOptions {
    * the signal's reason as `cause`). An already aborted signal sends no
    * request, and a run waiting behind another in its context leaves the
    * queue. The code keeps running in its kernel: an interrupt or a deleted
-   * context stops it. An isolated run still deletes its context before it
-   * rejects, and once `timeoutSeconds` has expired the SDK's interrupt
+   * context stops it. An isolated run still tries to delete its context (best
+   * effort) before it rejects, and once `timeoutSeconds` has expired the SDK's interrupt
    * request is not cut short by an abort.
    */
   readonly signal?: AbortSignal

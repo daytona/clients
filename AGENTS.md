@@ -107,8 +107,8 @@ runtimes decode it and accept it.
 Cancelling a command, code run or git remote call: TypeScript takes a
 `signal` and rejects with `DaytonaError` 499 `REQUEST_CANCELLED` (source
 `SDK`, the signal's reason as `cause`; `src/v2/abort.ts`), where Python
-cancels the awaiting task and raises `asyncio.CancelledError`, and Go returns
-an SDK `*Error` wrapping `context.Canceled` (`errors.Is(err,
+lets the caller's task cancellation propagate as `asyncio.CancelledError`, and
+Go returns an SDK `*Error` wrapping `context.Canceled` (`errors.Is(err,
 context.Canceled)`). In every SDK the sandbox-side operation keeps running.
 
 **Go follows the same 2.x contract** (operations, wire requests, validation,

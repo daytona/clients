@@ -1067,9 +1067,10 @@ whole wait. The request that starts the process is never
 retried: when it fails, the process may already be running.
 
 With `AsyncDaytona`, cancelling the task that awaits `run()`, `session.run()`
-or `ProcessHandle.wait()` (`task.cancel()`, `asyncio.timeout()`, a task group)
-ends the call: the request in flight is closed, nothing more is sent, and
-`asyncio.CancelledError` propagates. It stops the SDK, not the process: one
+or `ProcessHandle.wait()` ends the call: the request in flight is closed and
+nothing more is sent. After `task.cancel()` or a task group's cancellation,
+`asyncio.CancelledError` propagates; when an `asyncio.timeout()` block expires,
+the block raises `TimeoutError`. It stops the SDK, not the process: one
 that started keeps running in the sandbox until it exits or its
 `execution_timeout` stops it. To be able to stop it, `start()` it and `kill()`
 the handle.
