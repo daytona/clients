@@ -6,12 +6,16 @@
 
 import { randomUUID } from 'node:crypto'
 import { Daytona } from '../sdk-typescript/src/index'
-import { DaytonaError, ImageBuilder, RequestTimeoutError, UnsupportedOperationError, type Image, type ProcessInfo, type Sandbox } from '../sdk-typescript/src/v2/index'
+import { DaytonaError, ImageBuilder, NotFoundError, RequestTimeoutError, UnsupportedOperationError, type Image, type ProcessInfo, type Sandbox } from '../sdk-typescript/src/v2/index'
 
 const run = randomUUID().replace(/-/g, '').slice(0, 8)
 const image = process.env.SMOKE_IMAGE ?? 'python:3.12-slim'
 const name = `daytona-ts-${run}`
 const dockerName = `daytona-ts-df-${run}`
+// Labels every sandbox of this run carries, so teardown can find one whose
+// create threw after the server accepted it. Teardown deletes only what this
+// run created: sandboxes with these labels, and images that carry its names.
+const runLabels = { purpose: 'tssdk-e2e', 'e2e-run': run }
 const dockerfile = `FROM ${image}\nRUN echo daytona-built-${run} > /etc/daytona-marker\n`
 const keep = !!process.env.DAYTONA_KEEP
 const skipToolbox = !!process.env.DAYTONA_SKIP_TOOLBOX
@@ -111,11 +115,11 @@ async function main(): Promise<number> {
       check(`image ${entry.name} ready`, status === 'ready', status)
     }
 
-    const box = await daytona.create(name)
+    const box = await daytona.create(name, { name: `daytona-ts-box-${run}`, labels: runLabels })
     boxes.push(box)
     check('sandbox started', box.state === 'started', box.id)
     if (built) {
-      const dockerBox = await daytona.create(dockerName)
+      const dockerBox = await daytona.create(dockerName, { name: `daytona-ts-df-box-${run}`, labels: runLabels })
       boxes.push(dockerBox)
       check('dockerfile sandbox started', dockerBox.state === 'started', dockerBox.id)
       if (!skipToolbox && dockerBox.state === 'started') {
@@ -186,37 +190,68 @@ async function main(): Promise<number> {
 
     await expectError('create(unknown image) 404', () => daytona.create(`no-such-${run}`), 404)
   } finally {
-    if (!keep) {
-      for (const box of boxes) {
-        try {
-          await daytona.delete(box)
-        } catch (error) {
-          console.error(`box delete failed: ${String(error instanceof Error ? error.message : error).slice(0, 80)}`)
-          fail++
-        }
-      }
-      // Image references can still be releasing after sandbox deletion has
-      // completed; retry conflicts for a bounded time.
-      for (const entry of images) {
-        for (let attempt = 0; attempt < 60; attempt++) {
-          try {
-            await daytona.images.delete(entry.id)
-            break
-          } catch (error) {
-            const status = error instanceof DaytonaError ? error.statusCode : undefined
-            if (status !== 409 || attempt === 59) {
-              console.error(`image delete failed: ${String(error instanceof Error ? error.message : error).slice(0, 80)}`)
-              fail++
-              break
-            }
-            await new Promise((resolve) => setTimeout(resolve, 2000))
-          }
-        }
-      }
-    }
+    if (!keep) await teardown()
   }
   console.log(`${pass} passed, ${fail} failed, ${skipped} skipped`)
   return fail === 0 ? 0 : 1
+}
+
+async function teardown(): Promise<void> {
+  let undeleted = 0
+  for (const box of [...boxes, ...await untrackedBoxes()]) {
+    try {
+      await daytona.delete(box)
+    } catch (error) {
+      if (error instanceof NotFoundError) continue
+      console.error(`sandbox ${box.id} delete failed: ${errorText(error)}`)
+      fail++
+      undeleted++
+    }
+  }
+  // Image references can still be releasing after sandbox deletion has
+  // completed; retry conflicts for a bounded time.
+  for (const entry of images) {
+    if (entry.name !== name && entry.name !== dockerName) {
+      console.error(`image ${entry.id} (${entry.name}) left in place: not created by this run`)
+      continue
+    }
+    for (let attempt = 0; attempt < 60; attempt++) {
+      try {
+        await daytona.images.delete(entry.id)
+        break
+      } catch (error) {
+        const status = error instanceof DaytonaError ? error.statusCode : undefined
+        if (status !== 409 || attempt === 59) {
+          const held = undeleted > 0 ? ' (a sandbox of this run did not finish deleting, see above)' : ''
+          console.error(`image ${entry.name} delete failed${held}: ${errorText(error)}`)
+          fail++
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000))
+      }
+    }
+  }
+}
+
+// Sandboxes of this run that `boxes` misses: a create that threw after the
+// server accepted it. Found by the run's labels, so never another run's; a
+// failed search is reported and skipped.
+async function untrackedBoxes(): Promise<Sandbox[]> {
+  // Match names too: a search item can carry the id in another (region-tagged) form.
+  const tracked = new Set(boxes.flatMap((box) => (box.name === undefined ? [box.id] : [box.id, box.name])))
+  try {
+    const page = await daytona.search({ labels: runLabels, limit: 50 })
+    return page.items.filter((box) => !tracked.has(box.id) && !(box.name !== undefined && tracked.has(box.name))
+      && box.state !== 'destroying' && box.state !== 'destroyed')
+  } catch (error) {
+    if (!(error instanceof DaytonaError)) throw error
+    console.error(`search for this run's sandboxes failed, skipped: ${error.message}`)
+    return []
+  }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 main().then((code) => process.exit(code)).catch((error) => {
