@@ -370,30 +370,18 @@ module Daytona
       sandbox_id = response.id
 
       if response.state == DaytonaApiClient::SandboxState::PENDING_BUILD && on_snapshot_create_logs
+        bounded = bounded_sandbox_api(timeout)
         # Wait for state to change from PENDING_BUILD before fetching logs
         while response.state == DaytonaApiClient::SandboxState::PENDING_BUILD
           raise_if_timed_out(timeout, start_time)
-          sleep(1)
-          response = sandbox_api.get_sandbox(sandbox_id)
+          sleep(timeout.zero? ? 1 : [1, remaining_timeout(timeout, start_time)].min)
+          raise_if_timed_out(timeout, start_time)
+          left = remaining_timeout(timeout, start_time)
+          response = within_timeout(bounded, left, pending_build_message(timeout)) { |api| api.get_sandbox(sandbox_id) }
         end
 
-        begin
-          build_logs_response = sandbox_api.get_build_logs_url(sandbox_id)
-          uri = URI.parse("#{build_logs_response.url}?follow=true")
-
-          headers = {}
-          sandbox_api.api_client.update_params_for_auth!(headers, nil, ['bearer'])
-          Util.stream_async(uri:, headers:, on_chunk: on_snapshot_create_logs)
-        rescue StandardError => e
-          refreshed = begin
-            sandbox_api.get_sandbox(sandbox_id)
-          rescue StandardError
-            raise e
-          end
-          raise e unless destroyed_by_lifecycle?(refreshed)
-
-          response = refreshed
-        end
+        destroyed = stream_build_logs(sandbox_id, bounded, timeout, start_time, on_snapshot_create_logs)
+        response = destroyed if destroyed
       end
 
       sandbox = to_sandbox(sandbox_dto: response)
@@ -460,6 +448,44 @@ module Daytona
       end
     end
 
+    # Streams the build logs of a Sandbox whose build has left the pending state, unless the timeout has run
+    # out (the start wait that follows then decides).
+    #
+    # @param sandbox_id [String]
+    # @param bounded [Array] Result of #bounded_sandbox_api
+    # @param timeout [Numeric]
+    # @param start_time [Float] Reading of #monotonic_now
+    # @param on_chunk [Proc]
+    # @return [DaytonaApiClient::Sandbox, nil] The Sandbox when starting the stream failed because its lifecycle
+    #   destroyed it (queue timeout, spot eviction); nil otherwise
+    # @raise [StandardError] The error that starting the stream failed with, in any other case
+    def stream_build_logs(sandbox_id, bounded, timeout, start_time, on_chunk) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+      return if timed_out?(timeout, start_time)
+
+      left = remaining_timeout(timeout, start_time)
+      build_logs_response = within_timeout(bounded, left, create_timeout_message(timeout)) do |api|
+        api.get_build_logs_url(sandbox_id)
+      end
+      uri = URI.parse("#{build_logs_response.url}?follow=true")
+
+      headers = {}
+      sandbox_api.api_client.update_params_for_auth!(headers, nil, ['bearer'])
+      Util.stream_async(uri:, headers:, on_chunk:)
+      nil
+    rescue StandardError => e
+      refreshed = begin
+        # Bounded on its own, as the timeout may be (almost) used up: it only tells why the request failed.
+        within_timeout(bounded, LIFECYCLE_CHECK_TIMEOUT, create_timeout_message(timeout)) do |api|
+          api.get_sandbox(sandbox_id)
+        end
+      rescue StandardError
+        raise e
+      end
+      raise e unless destroyed_by_lifecycle?(refreshed)
+
+      refreshed
+    end
+
     # @param timeout [Numeric]
     # @param start_time [Float] Reading of #monotonic_now
     # @return [Numeric] What is left of timeout since start_time, at least 1 ms; Sandbox::NO_TIMEOUT stays as is
@@ -474,9 +500,24 @@ module Daytona
     # @return [void]
     # @raise [Daytona::Sdk::TimeoutError] If timeout has run out since start_time
     def raise_if_timed_out(timeout, start_time)
-      return if timeout.zero? || monotonic_now - start_time < timeout
+      return unless timed_out?(timeout, start_time)
 
-      raise Sdk::TimeoutError, "Sandbox build has been pending for more than #{timeout} seconds"
+      raise Sdk::TimeoutError, pending_build_message(timeout)
+    end
+
+    # @param timeout [Numeric] Sandbox::NO_TIMEOUT never runs out
+    # @param start_time [Float] Reading of #monotonic_now
+    # @return [Boolean] Whether timeout has run out since start_time
+    def timed_out?(timeout, start_time) = !timeout.zero? && monotonic_now - start_time >= timeout
+
+    # @param timeout [Numeric]
+    # @return [String]
+    def pending_build_message(timeout) = "Sandbox build has been pending for more than #{timeout} seconds"
+
+    # @param timeout [Numeric]
+    # @return [String]
+    def create_timeout_message(timeout)
+      "Failed to create and start sandbox within #{timeout} seconds. Operation timed out."
     end
 
     # Sends the create request with what is left of timeout as its HTTP timeout.
@@ -487,7 +528,7 @@ module Daytona
     # @return [DaytonaApiClient::Sandbox]
     # @raise [Daytona::Sdk::TimeoutError] If timeout runs out before or during the request
     def request_sandbox_creation(create_sandbox, timeout, start_time)
-      message = "Failed to create and start sandbox within #{timeout} seconds. Operation timed out."
+      message = create_timeout_message(timeout)
       # Once timeout has run out (e.g. while uploading the build context), don't create a Sandbox
       # that the TimeoutError could not name.
       raise Sdk::TimeoutError, message unless timeout.zero? || monotonic_now - start_time < timeout
@@ -495,8 +536,7 @@ module Daytona
       client = api_client_with_timeout(remaining_timeout(timeout, start_time))
       DaytonaApiClient::SandboxApi.new(client).create_sandbox(create_sandbox)
     rescue DaytonaApiClient::ApiError => e
-      # The generated client raises this, without a status code, when the request times out.
-      raise unless e.code.nil? && e.message == 'Connection timed out'
+      raise unless request_timed_out?(e)
 
       raise Sdk::TimeoutError, message
     end
@@ -509,6 +549,45 @@ module Daytona
     def api_client_with_timeout(timeout)
       api_client.dup.tap { |client| client.config = api_client.config.dup.tap { |c| c.timeout = timeout } }
     end
+
+    # A copy of sandbox_api for the requests of #_create's build wait, and the configuration that
+    # #within_timeout sets their HTTP timeout on. Copied once per wait, not per request.
+    #
+    # @param timeout [Numeric] Sandbox::NO_TIMEOUT (0) means no timeout
+    # @return [Array(DaytonaApiClient::SandboxApi, DaytonaApiClient::Configuration, nil)] The copy and its
+    #   configuration; sandbox_api itself and nil when timeout is NO_TIMEOUT
+    def bounded_sandbox_api(timeout)
+      return [sandbox_api, nil] if timeout.zero?
+
+      config = api_client.config.dup
+      [DaytonaApiClient::SandboxApi.new(api_client.dup.tap { |client| client.config = config }), config]
+    end
+
+    # Sends a request through +bounded+ (see #bounded_sandbox_api) with +http_timeout+ as its HTTP timeout, or
+    # the API client's own timeout when that is shorter. #_create otherwise checks its timeout only between
+    # requests, so a request the API never answers would wait past it.
+    #
+    # @param bounded [Array] Result of #bounded_sandbox_api
+    # @param http_timeout [Numeric] Positive number of seconds
+    # @param message [String] Message of the Sdk::TimeoutError raised when the request times out after http_timeout
+    # @yieldparam api [DaytonaApiClient::SandboxApi]
+    # @return [Object] What the block returns
+    # @raise [Daytona::Sdk::TimeoutError] If the request times out after http_timeout
+    def within_timeout(bounded, http_timeout, message)
+      api, config = bounded
+      return yield(api) unless config
+
+      config.timeout = [http_timeout, api_client.config.timeout].compact.select(&:positive?).min
+      yield api
+    rescue DaytonaApiClient::ApiError => e
+      raise unless config && config.timeout == http_timeout && request_timed_out?(e)
+
+      raise Sdk::TimeoutError, message
+    end
+
+    # @param error [DaytonaApiClient::ApiError]
+    # @return [Boolean] Whether +error+ is the generated client's error for a request that timed out
+    def request_timed_out?(error) = error.code.nil? && error.message == 'Connection timed out'
 
     # @return [Float] Seconds on a clock that wall clock changes don't move, for measuring timeouts
     def monotonic_now
@@ -555,5 +634,9 @@ module Daytona
 
     HEADER_ORGANIZATION_ID = 'X-Daytona-Organization-ID'
     private_constant :HEADER_ORGANIZATION_ID
+
+    # Most seconds the read after a failed build logs request may take.
+    LIFECYCLE_CHECK_TIMEOUT = 5.0
+    private_constant :LIFECYCLE_CHECK_TIMEOUT
   end
 end

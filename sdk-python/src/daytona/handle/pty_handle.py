@@ -126,7 +126,7 @@ class PtyHandle:
 
             try:
                 event = self._ws.receive(timeout=0.1)
-            except TimeoutError:
+            except (queue.Empty, TimeoutError):
                 continue
             except WebSocketDisconnect as e:
                 raise DaytonaConnectionError("Connection closed during setup") from e

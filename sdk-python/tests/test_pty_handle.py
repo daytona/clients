@@ -71,14 +71,25 @@ class TestPtyHandle:
         with pytest.raises(DaytonaConnectionError, match="boom"):
             handle.wait_for_connection(timeout=0.2)
 
-    def test_wait_for_connection_times_out(self, monkeypatch):
+    @pytest.mark.parametrize("no_event", [queue.Empty, TimeoutError])
+    def test_wait_for_connection_times_out(self, monkeypatch, no_event):
         handle, ws = self._make_handle()
-        ws.receive.side_effect = TimeoutError()
-        times = iter([0.0, 0.2])
+        ws.receive.side_effect = no_event()
+        times = iter([0.0, 0.05, 0.2])
         monkeypatch.setattr("daytona.handle.pty_handle.time.time", lambda: next(times))
 
         with pytest.raises(DaytonaTimeoutError, match="connection timeout"):
             handle.wait_for_connection(timeout=0.1)
+        ws.receive.assert_called_once_with(timeout=0.1)
+
+    def test_wait_for_connection_keeps_waiting_when_no_event_arrives_in_a_receive_window(self):
+        handle, ws = self._make_handle()
+        ws.receive.side_effect = [queue.Empty(), queue.Empty(), _text('{"type":"control","status":"connected"}')]
+
+        handle.wait_for_connection(timeout=5)
+
+        assert handle._connection_established is True
+        assert ws.receive.call_count == 3
 
     def test_send_input_encodes_string(self):
         handle, ws = self._make_handle()
