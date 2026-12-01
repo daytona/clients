@@ -10,6 +10,7 @@ const mockSend = jest.fn()
 const mockUploadDone = jest.fn()
 const mockTarCreate = jest.fn()
 const mockDynamicImport = jest.fn()
+const uploads: MockUpload[] = []
 
 class MockS3Client {
   public readonly config: Record<string, unknown>
@@ -28,6 +29,7 @@ class MockUpload {
 
   constructor(params: Record<string, unknown>) {
     this.params = params
+    uploads.push(this)
   }
 
   done() {
@@ -73,6 +75,7 @@ describe('ObjectStorage', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks()
+    uploads.length = 0
     tempDir = await fs.promises.mkdtemp(pathe.join(os.tmpdir(), 'daytona-object-storage-'))
 
     mockDynamicImport.mockImplementation(async (moduleName: string) => {
@@ -169,7 +172,12 @@ describe('ObjectStorage', () => {
     storageRuntime.uploadAsTar = jest.fn().mockResolvedValue(undefined)
 
     await expect(storage.upload(filePath, 'org-2', '.')).resolves.toBe(expectedHash)
-    expect(storageRuntime.uploadAsTar).toHaveBeenCalledWith(`org-2/${expectedHash}/context.tar`, filePath, '.')
+    expect(storageRuntime.uploadAsTar).toHaveBeenCalledWith(
+      `org-2/${expectedHash}/context.tar`,
+      filePath,
+      '.',
+      undefined,
+    )
   })
 
   it('computes stable hashes for files', async () => {
@@ -267,5 +275,160 @@ describe('ObjectStorage', () => {
       ['.'],
     )
     expect(mockUploadDone).toHaveBeenCalledTimes(1)
+  })
+  describe('.dockerignore', () => {
+    const realTar = jest.requireActual<typeof import('tar')>('tar')
+
+    type Runtime = {
+      computeHashForPathMd5: (pathStr: string, archiveBasePath: string, dockerignore?: unknown) => Promise<string>
+      uploadAsTar: (s3Key: string, sourcePath: string, archiveBasePath: string, dockerignore?: unknown) => Promise<void>
+    }
+
+    const useRealTar = () => {
+      mockDynamicImport.mockImplementation(async (moduleName: string) => {
+        if (moduleName === 'fs') return originalFs
+        if (moduleName === 'stream') return originalStream
+        if (moduleName === 'tar') return realTar
+        throw new Error(`Unexpected module: ${moduleName}`)
+      })
+      mockUploadDone.mockResolvedValue(undefined)
+    }
+
+    const uploadedArchive = async (): Promise<Buffer> => {
+      const body = (uploads[uploads.length - 1].params.params as { Body: NodeJS.ReadableStream }).Body
+      const chunks: Buffer[] = []
+      for await (const chunk of body) chunks.push(Buffer.from(chunk as Buffer))
+      return Buffer.concat(chunks)
+    }
+
+    const archiveNames = async (archive: Buffer): Promise<string[]> => {
+      const names: string[] = []
+      const parser = new realTar.Parser({
+        onReadEntry: (entry) => {
+          names.push(entry.path)
+          entry.resume()
+        },
+      })
+      await new Promise<void>((resolve, reject) => {
+        parser.on('end', resolve)
+        parser.on('error', reject)
+        parser.end(archive)
+      })
+      return names
+    }
+
+    const makeContext = async (): Promise<string> => {
+      const context = pathe.join(tempDir, 'env')
+      await fs.promises.mkdir(pathe.join(context, '.venv', 'bin'), { recursive: true })
+      await fs.promises.mkdir(pathe.join(context, 'src'), { recursive: true })
+      await fs.promises.writeFile(pathe.join(context, '.venv', 'bin', 'python3'), 'host interpreter')
+      await fs.promises.writeFile(pathe.join(context, 'src', 'app.py'), 'print(1)')
+      await fs.promises.writeFile(pathe.join(context, 'debug.log'), 'log')
+      return context
+    }
+
+    const load = async (dockerignorePath: string) => {
+      const { DockerIgnore } = await import('../utils/DockerIgnore')
+      return DockerIgnore.load(fs, dockerignorePath)
+    }
+
+    it('leaves excluded entries out of the uploaded archive', async () => {
+      useRealTar()
+      const context = await makeContext()
+      const dockerignorePath = pathe.join(context, '.dockerignore')
+      await fs.promises.writeFile(dockerignorePath, '.venv/\n*.log\n')
+      const storage = await makeStorage()
+      const runtime = storage as unknown as { folderExistsInS3: () => Promise<boolean> }
+      runtime.folderExistsInS3 = jest.fn().mockResolvedValue(false)
+
+      await storage.upload(context, 'org-1', 'env', dockerignorePath)
+
+      expect((await archiveNames(await uploadedArchive())).sort()).toEqual([
+        'env/',
+        'env/.dockerignore',
+        'env/src/',
+        'env/src/app.py',
+      ])
+    })
+
+    it('names entries as the unfiltered archive does for a context root', async () => {
+      useRealTar()
+      const context = await makeContext()
+      await fs.promises.writeFile(pathe.join(context, '.dockerignore'), '.venv\n')
+      const storage = await makeStorage()
+      const runtime = storage as unknown as Runtime
+
+      await runtime.uploadAsTar('org/hash/context.tar', context, '.', await load(pathe.join(context, '.dockerignore')))
+
+      expect((await archiveNames(await uploadedArchive())).sort()).toEqual([
+        './',
+        './.dockerignore',
+        './debug.log',
+        './src/',
+        './src/app.py',
+      ])
+    })
+
+    it('produces the same archive as no filtering when the rules exclude nothing', async () => {
+      useRealTar()
+      const context = await makeContext()
+      await fs.promises.writeFile(pathe.join(context, '.dockerignore'), 'nothing-matches-this\n')
+      const storage = await makeStorage()
+      const runtime = storage as unknown as Runtime
+
+      for (const base of ['env', 'env/', '.']) {
+        await runtime.uploadAsTar('org/hash/context.tar', context, base)
+        const unfiltered = await uploadedArchive()
+        const dockerignore = await load(pathe.join(context, '.dockerignore'))
+        await runtime.uploadAsTar('org/hash/context.tar', context, base, dockerignore)
+        const filtered = await uploadedArchive()
+
+        expect(await archiveNames(filtered)).toEqual(await archiveNames(unfiltered))
+        expect(filtered.equals(unfiltered)).toBe(true)
+      }
+    })
+
+    it('keeps the archive and hash unchanged when the .dockerignore has no rules', async () => {
+      const context = await makeContext()
+      const dockerignorePath = pathe.join(context, '.dockerignore')
+      await fs.promises.writeFile(dockerignorePath, '# only a comment\n\n')
+      const storage = await makeStorage()
+      const runtime = storage as unknown as Runtime & { folderExistsInS3: () => Promise<boolean> }
+      const legacy = await runtime.computeHashForPathMd5(context, 'env')
+      runtime.folderExistsInS3 = jest.fn().mockResolvedValue(false)
+      mockUploadDone.mockResolvedValue(undefined)
+
+      await expect(storage.upload(context, 'org-1', 'env', dockerignorePath)).resolves.toBe(legacy)
+      expect(mockTarCreate).toHaveBeenCalledWith(expect.not.objectContaining({ noDirRecurse: true }), ['env'])
+    })
+
+    it('hashes the kept entries only', async () => {
+      const context = await makeContext()
+      const dockerignorePath = pathe.join(context, '.dockerignore')
+      await fs.promises.writeFile(dockerignorePath, '.venv\n*.log\n')
+      const storage = await makeStorage()
+      const runtime = storage as unknown as Runtime
+      const hash = async () => runtime.computeHashForPathMd5(context, 'env', await load(dockerignorePath))
+
+      const first = await hash()
+      expect(first).not.toBe(await runtime.computeHashForPathMd5(context, 'env'))
+      await fs.promises.writeFile(pathe.join(context, '.venv', 'bin', 'python3'), 'another interpreter')
+      await fs.promises.writeFile(pathe.join(context, 'debug.log'), 'more log')
+      expect(await hash()).toBe(first)
+      await fs.promises.writeFile(pathe.join(context, 'src', 'app.py'), 'print(2)')
+      expect(await hash()).not.toBe(first)
+    })
+
+    it('fails the upload on a pattern Docker rejects', async () => {
+      const context = await makeContext()
+      const dockerignorePath = pathe.join(context, '.dockerignore')
+      await fs.promises.writeFile(dockerignorePath, '*.log\n[\n')
+      const storage = await makeStorage()
+
+      await expect(storage.upload(context, 'org-1', 'env', dockerignorePath)).rejects.toThrow(
+        /\.dockerignore:2: invalid pattern/,
+      )
+      expect(mockSend).not.toHaveBeenCalled()
+    })
   })
 })

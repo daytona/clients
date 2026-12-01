@@ -375,6 +375,7 @@ export class SnapshotService {
         context.sourcePath,
         pushAccessCreds.organizationId,
         context.archivePath,
+        context.dockerignorePath,
       )
       contextHashes.push(contextHash)
     }

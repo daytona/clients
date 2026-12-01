@@ -8,6 +8,7 @@ import { Upload } from '@aws-sdk/lib-storage'
 import * as crypto from 'crypto'
 import * as pathe from 'pathe'
 import { DaytonaNotFoundError } from './errors/DaytonaError'
+import { DockerIgnore, iterContextEntries } from './utils/DockerIgnore'
 import { dynamicImport } from './utils/Import'
 import { WithInstrumentation } from './utils/otel.decorator'
 
@@ -61,10 +62,17 @@ export class ObjectStorage {
    * @param {string} path - The path to the file or directory to upload.
    * @param {string} organizationId - The organization ID to use for the upload.
    * @param {string} archiveBasePath - The base path to use for the archive.
+   * @param {string} [dockerignorePath] - The `.dockerignore` of the build context the path belongs to.
+   * Entries it excludes are neither uploaded nor hashed.
    * @returns {Promise<string>} The hash of the uploaded file or directory.
    */
   @WithInstrumentation()
-  async upload(path: string, organizationId: string, archiveBasePath: string): Promise<string> {
+  async upload(
+    path: string,
+    organizationId: string,
+    archiveBasePath: string,
+    dockerignorePath?: string,
+  ): Promise<string> {
     const fs = await dynamicImport('fs', '"upload" is not supported: ')
 
     if (!fs.existsSync(path)) {
@@ -72,8 +80,10 @@ export class ObjectStorage {
       throw new DaytonaNotFoundError(errMsg)
     }
 
+    const dockerignore = DockerIgnore.load(fs, dockerignorePath)
+
     // Compute hash for the path
-    const pathHash = await this.computeHashForPathMd5(path, archiveBasePath)
+    const pathHash = await this.computeHashForPathMd5(path, archiveBasePath, dockerignore)
 
     // Define the S3 prefix
     const prefix = `${organizationId}/${pathHash}/`
@@ -85,7 +95,7 @@ export class ObjectStorage {
     }
 
     // Upload to S3
-    await this.uploadAsTar(s3Key, path, archiveBasePath)
+    await this.uploadAsTar(s3Key, path, archiveBasePath, dockerignore)
 
     return pathHash
   }
@@ -95,15 +105,36 @@ export class ObjectStorage {
    *
    * @param {string} pathStr - The path to the file or directory to hash.
    * @param {string} archiveBasePath - The base path to use for the archive.
+   * @param {DockerIgnore} [dockerignore] - The rules whose exclusions to leave out.
    * @returns {Promise<string>} The hash of the file or directory.
    */
-  private async computeHashForPathMd5(pathStr: string, archiveBasePath: string): Promise<string> {
+  private async computeHashForPathMd5(
+    pathStr: string,
+    archiveBasePath: string,
+    dockerignore?: DockerIgnore,
+  ): Promise<string> {
     const fs = await dynamicImport('fs', '"computeHashForPathMd5" is not supported: ')
 
     const md5Hasher = crypto.createHash('md5')
     const absPathStr = pathe.resolve(pathStr)
 
     md5Hasher.update(archiveBasePath)
+
+    if (dockerignore) {
+      // Hash exactly the entries the archive holds
+      for (const [localPath, archivePath] of iterContextEntries(fs, absPathStr, archiveBasePath, dockerignore)) {
+        const stat = fs.lstatSync(localPath)
+        if (stat.isSymbolicLink()) {
+          md5Hasher.update(`l\0${archivePath}\0${fs.readlinkSync(localPath)}\0`)
+        } else if (stat.isDirectory()) {
+          md5Hasher.update(`d\0${archivePath}\0`)
+        } else {
+          md5Hasher.update(`f\0${archivePath}\0${stat.size}\0`)
+          await this.hashFile(localPath, md5Hasher)
+        }
+      }
+      return md5Hasher.digest('hex')
+    }
 
     if (fs.statSync(absPathStr).isFile()) {
       // For files, hash the content
@@ -193,8 +224,9 @@ export class ObjectStorage {
    * @param {string} s3Key - The key to use for the uploaded file.
    * @param {string} sourcePath - The path to the file or directory to upload.
    * @param {string} archiveBasePath - The base path to use for the archive.
+   * @param {DockerIgnore} [dockerignore] - The rules whose exclusions to leave out.
    */
-  private async uploadAsTar(s3Key: string, sourcePath: string, archiveBasePath: string) {
+  private async uploadAsTar(s3Key: string, sourcePath: string, archiveBasePath: string, dockerignore?: DockerIgnore) {
     const importErrorPrefix = '"uploadAsTar" is not supported: '
     const tar = await dynamicImport('tar', importErrorPrefix)
     const stream = await dynamicImport('stream', importErrorPrefix)
@@ -213,14 +245,45 @@ export class ObjectStorage {
       basePrefix = normalizedSourcePath.slice(0, normalizedSourcePath.length - normalizedArchiveBasePath.length)
     }
 
-    const tarStream = tar.create(
-      {
-        cwd: basePrefix,
-        portable: true,
-        gzip: false,
-      },
-      [normalizedArchiveBasePath],
-    )
+    let tarStream
+    if (dockerignore) {
+      const fs = await dynamicImport('fs', importErrorPrefix)
+      // The kept entries, named and ordered as the packer names and orders them when it recurses from
+      // the base path (a directory's entries after all entries of the level above), so an archive
+      // that excludes nothing is unchanged. Every kept entry's parent directory is kept too.
+      const kept = Array.from(iterContextEntries(fs, sourcePath, normalizedArchiveBasePath, dockerignore))
+      const children = new Map<string, Array<readonly [string, string]>>()
+      for (const entry of kept.slice(1)) {
+        const parent = pathe.dirname(entry[0])
+        const siblings = children.get(parent)
+        if (siblings) siblings.push(entry)
+        else children.set(parent, [entry])
+      }
+      let ordered = kept.slice(0, 1)
+      for (let index = 0; index < ordered.length; index++) {
+        for (const child of children.get(ordered[index][0]) ?? []) ordered.push(child)
+      }
+      if (ordered.length !== kept.length) ordered = kept
+      const entries = ordered.map(([, archivePath]) => archivePath)
+      tarStream = tar.create(
+        {
+          cwd: basePrefix,
+          portable: true,
+          gzip: false,
+          noDirRecurse: true,
+        },
+        entries,
+      )
+    } else {
+      tarStream = tar.create(
+        {
+          cwd: basePrefix,
+          portable: true,
+          gzip: false,
+        },
+        [normalizedArchiveBasePath],
+      )
+    }
 
     const pass = new stream.PassThrough()
     tarStream.pipe(pass)

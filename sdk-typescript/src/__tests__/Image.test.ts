@@ -527,7 +527,9 @@ describe('Image', () => {
       strictContext: true,
     })
 
-    expect(image.contextList).toEqual([{ sourcePath: '/home/user/repo/a.txt', archivePath: 'a.txt' }])
+    expect(image.contextList).toEqual([
+      { sourcePath: '/home/user/repo/a.txt', archivePath: 'a.txt', dockerignorePath: '/home/user/repo/.dockerignore' },
+    ])
   })
 
   it('parseCopyCommand handles json array copy commands', async () => {
@@ -693,6 +695,45 @@ describe('Image', () => {
     expect(imageRuntime.parseCopyCommand('COPY /etc/hosts dst*')).toBeNull()
   })
 
+  it('attaches the build context .dockerignore to every COPY source', async () => {
+    const { Image } = await import('../Image')
+    const fs = jest.requireActual<typeof import('fs')>('fs')
+    const os = jest.requireActual<typeof import('os')>('os')
+    const path = jest.requireActual<typeof import('path')>('path')
+    const realModules: Record<string, unknown> = {
+      fs,
+      tinyglobby: jest.requireActual('tinyglobby'),
+      'expand-tilde': jest.requireActual('expand-tilde'),
+    }
+    mockDynamicRequire.mockImplementation((moduleName: string) => realModules[moduleName])
+
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'daytona-image-')))
+    try {
+      fs.writeFileSync(path.join(dir, 'a.txt'), '')
+      fs.writeFileSync(path.join(dir, 'Dockerfile'), 'FROM alpine\nCOPY . /app/\n')
+      fs.writeFileSync(path.join(dir, 'app.Dockerfile'), 'FROM alpine\nCOPY a.txt /app/\n')
+
+      // Docker reads <Dockerfile name>.dockerignore first, then the context's .dockerignore
+      expect(Image.fromDockerfile(path.join(dir, 'Dockerfile')).contextList[0].dockerignorePath).toBe(
+        path.join(dir, '.dockerignore'),
+      )
+      fs.writeFileSync(path.join(dir, 'app.Dockerfile.dockerignore'), '*.log\n')
+      expect(Image.fromDockerfile(path.join(dir, 'app.Dockerfile')).contextList[0].dockerignorePath).toBe(
+        path.join(dir, 'app.Dockerfile.dockerignore'),
+      )
+
+      const withContext = Image.base('alpine').dockerfileCommands(['COPY a.txt /app/'], dir).contextList
+      expect(withContext[0].dockerignorePath).toBe(path.join(dir, '.dockerignore'))
+      // Explicit local additions keep uploading everything, as before
+      expect(Image.base('alpine').addLocalFile(path.join(dir, 'a.txt'), '/app/a.txt').contextList[0]).toEqual({
+        sourcePath: path.join(dir, 'a.txt'),
+        archivePath: path.join(dir, 'a.txt'),
+      })
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('shell form COPY globs upload the same build context as the json array form', async () => {
     const { Image } = await import('../Image')
     const fs = jest.requireActual<typeof import('fs')>('fs')
@@ -766,7 +807,11 @@ describe('Image', () => {
 
       // A plain source that does not exist keeps its literal path, so the upload fails loudly
       expect(Image.base('alpine').dockerfileCommands(['COPY missing.txt /app/'], dir).contextList).toEqual([
-        { sourcePath: path.join(dir, 'missing.txt'), archivePath: 'missing.txt' },
+        {
+          sourcePath: path.join(dir, 'missing.txt'),
+          archivePath: 'missing.txt',
+          dockerignorePath: path.join(dir, '.dockerignore'),
+        },
       ])
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
@@ -803,13 +848,25 @@ describe('Image', () => {
           ).toEqual([])
           expect(
             Image.base('alpine').dockerfileCommands([`COPY ${source} a.txt /app/`], context, options).contextList,
-          ).toEqual([{ sourcePath: path.join(context, 'a.txt'), archivePath: 'a.txt' }])
+          ).toEqual([
+            {
+              sourcePath: path.join(context, 'a.txt'),
+              archivePath: 'a.txt',
+              dockerignorePath: path.join(context, '.dockerignore'),
+            },
+          ])
         }
       }
       // With strictContext an unquoted match that resolves outside the context is dropped as well
       expect(
         Image.base('alpine').dockerfileCommands(['COPY *.txt /app/'], context, { strictContext: true }).contextList,
-      ).toEqual([{ sourcePath: path.join(context, 'a.txt'), archivePath: 'a.txt' }])
+      ).toEqual([
+        {
+          sourcePath: path.join(context, 'a.txt'),
+          archivePath: 'a.txt',
+          dockerignorePath: path.join(context, '.dockerignore'),
+        },
+      ])
 
       // Brace syntax matches outside the context in the quoted and JSON forms too; strictContext rejects it
       for (const line of ['COPY "..{,}/*" /app/', 'COPY ["..{,}/*", "/app/"]']) {
@@ -964,7 +1021,7 @@ describe('Image', () => {
         ['COPY ./ /app/', `${context}/`],
       ]) {
         expect(Image.base('alpine').dockerfileCommands([line], context).contextList).toEqual([
-          { sourcePath, archivePath: '' },
+          { sourcePath, archivePath: '', dockerignorePath: path.join(context, '.dockerignore') },
         ])
       }
 
@@ -1042,8 +1099,9 @@ describe('Image', () => {
           contextDir,
         )
 
-        const a = { sourcePath: `${contextDir}/a.txt`, archivePath: 'a.txt' }
-        const c = { sourcePath: `${contextDir}/sub/c.txt`, archivePath: 'sub/c.txt' }
+        const dockerignorePath = path.join(contextDir, '.dockerignore')
+        const a = { sourcePath: `${contextDir}/a.txt`, archivePath: 'a.txt', dockerignorePath }
+        const c = { sourcePath: `${contextDir}/sub/c.txt`, archivePath: 'sub/c.txt', dockerignorePath }
         expect(image.contextList).toEqual([a, c, ...[a, c].sort((x, y) => x.sourcePath.localeCompare(y.sourcePath))])
       }
     } finally {

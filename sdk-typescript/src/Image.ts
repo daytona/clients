@@ -31,10 +31,13 @@ function dockerfileJsonArray(args: string[]): string {
  * @interface
  * @property {string} sourcePath - The path to the source file or directory.
  * @property {string} archivePath - The path inside the archive file in object storage.
+ * @property {string} [dockerignorePath] - The `.dockerignore` of the build context the source belongs to.
+ * Entries it excludes are not uploaded.
  */
 export interface Context {
   sourcePath: string
   archivePath: string
+  dockerignorePath?: string
 }
 
 /**
@@ -392,7 +395,8 @@ export class Image {
    * Extends an image with arbitrary Dockerfile-like commands.
    *
    * @param {string | string[]} dockerfileCommands - The commands to add to the Dockerfile.
-   * @param {string} contextDir - The path to the context directory.
+   * @param {string} contextDir - The path to the context directory. Files excluded by its
+   * `.dockerignore` are not uploaded.
    * @returns {Image} The Image instance.
    *
    * @example
@@ -407,12 +411,14 @@ export class Image {
         'strictContext requires contextDir so that the build context boundary is explicit',
       )
     }
+    let dockerignorePath: string | undefined
     if (contextDir) {
       const importErrorPrefix = '"dockerfileCommands" is not supported: '
       const expandTilde = dynamicRequire('expand-tilde', importErrorPrefix)
       const fs = dynamicRequire('fs', importErrorPrefix)
 
       const expandedPath = expandTilde(contextDir)
+      dockerignorePath = pathe.join(expandedPath, '.dockerignore')
       if (!fs.existsSync(expandedPath)) {
         throw new DaytonaNotFoundError(`Context directory ${contextDir} does not exist`)
       }
@@ -444,7 +450,7 @@ export class Image {
         // eslint-disable-next-line no-useless-escape
         archiveBasePath = archiveBasePath.replace(/^[\/\\]+/, '').replace(/^\.\/?$/, '')
       }
-      this._contextList.push({ sourcePath: contextPath, archivePath: archiveBasePath })
+      this._contextList.push({ sourcePath: contextPath, archivePath: archiveBasePath, dockerignorePath })
     }
 
     this._dockerfile += dockerfileCommands.join('\n') + '\n'
@@ -453,6 +459,10 @@ export class Image {
 
   /**
    * Creates an Image from an existing Dockerfile.
+   *
+   * The Dockerfile's directory is the build context. Like Docker, files excluded by
+   * `<Dockerfile name>.dockerignore` next to the Dockerfile, or else by `.dockerignore` in the
+   * context, are not uploaded.
    *
    * @param {string} path - The path to the Dockerfile.
    * @returns {Image} The Image instance.
@@ -476,6 +486,11 @@ export class Image {
     const dockerfileContent = fs.readFileSync(expandedPath, 'utf-8')
     const img = new Image()
     img._dockerfile = dockerfileContent
+    // Like Docker, a Dockerfile-specific ignore file takes precedence over the context's one
+    let dockerignorePath = `${expandedPath}.dockerignore`
+    if (!fs.existsSync(dockerignorePath) || !fs.statSync(dockerignorePath).isFile()) {
+      dockerignorePath = pathe.join(pathe.dirname(expandedPath), '.dockerignore')
+    }
 
     // Remove dockerfile filename from path to get the path prefix
     const pathPrefix = pathe.dirname(expandedPath) + pathe.sep
@@ -493,7 +508,7 @@ export class Image {
         // eslint-disable-next-line no-useless-escape
         archiveBasePath = archiveBasePath.replace(/^[\/\\]+/, '')
       }
-      img._contextList.push({ sourcePath: contextPath, archivePath: archiveBasePath })
+      img._contextList.push({ sourcePath: contextPath, archivePath: archiveBasePath, dockerignorePath })
     }
 
     return img
