@@ -5,12 +5,15 @@
 
 // `signal` on commands, code runs and git remote calls: an abort ends the
 // call (the in-flight request is closed and nothing more is sent) and the call
-// rejects with the signal's reason. Every test runs against a real HTTP server.
+// rejects with the SDK's cancellation error (499, REQUEST_CANCELLED, SDK, the
+// signal's reason as `cause`), whichever request the abort lands in. Every
+// test runs against a real HTTP server.
 
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
-import { once } from 'node:events'
+import { getEventListeners, once } from 'node:events'
 import { INTERNAL } from '../src/v2/internal'
+import { DaytonaError } from '../src/v2/errors/DaytonaError'
 import { HttpTransport } from '../src/v2/http'
 import { GitService } from '../src/v2/Git'
 import { InterpreterService } from '../src/v2/Interpreter'
@@ -83,20 +86,35 @@ async function abortAfterRequests(controller: AbortController, count: number, re
   controller.abort(reason)
 }
 
-async function expectAborted(call: Promise<unknown>, reason?: Error): Promise<number> {
+/** The call rejects with `what`'s cancellation error, whose cause is the signal's reason. */
+async function expectAborted(call: Promise<unknown>, what: string, reason?: unknown): Promise<number> {
   const startedAt = Date.now()
   const error = await call.then(() => undefined, (failure: unknown) => failure)
-  if (reason === undefined) expect(error).toMatchObject({ name: 'AbortError' })
-  else expect(error).toBe(reason)
+  expect(error).toBeInstanceOf(DaytonaError)
+  expect(error).toMatchObject({ message: `${what} cancelled`, statusCode: 499, code: 'REQUEST_CANCELLED', source: 'SDK' })
+  const cause = (error as DaytonaError).cause
+  if (reason === undefined) expect(cause).toMatchObject({ name: 'AbortError' })
+  else expect(cause).toBe(reason)
   return Date.now() - startedAt
 }
+
+/** Answer by method and path; `undefined` holds the request. */
+function routes(table: Record<string, unknown>): Handler {
+  return (request, response) => {
+    const body = table[`${request.method} ${(request.url ?? '').split('?')[0]}`]
+    return body === undefined ? false : json(response, 200, body)
+  }
+}
+
+const runningCode = processWire('running', { kind: 'code' })
+const eofPage = { frames: [], nextCursor: '0', truncatedHead: false, eof: true }
 
 describe('signal', () => {
   it('closes the held start request of process.run() and sends nothing more', async () => {
     const controller = new AbortController()
     const call = processes().run('sleep 100', { signal: controller.signal })
     void abortAfterRequests(controller, 1)
-    expect(await expectAborted(call)).toBeLessThan(5_000)
+    expect(await expectAborted(call, 'process run')).toBeLessThan(5_000)
     await seen[0].closedEarly
     expect(seen.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /processes'])
   })
@@ -107,7 +125,7 @@ describe('signal', () => {
     const reason = new Error('stopped by the user')
     const call = processes().run('sleep 100', { signal: controller.signal })
     void abortAfterRequests(controller, 2, reason)
-    await expectAborted(call, reason)
+    await expectAborted(call, 'process run', reason)
     await seen[1].closedEarly
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(seen.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /processes', 'GET /processes/proc/wait'])
@@ -121,27 +139,27 @@ describe('signal', () => {
     const interpreter = new InterpreterService(INTERNAL, transport(), 'sbx')
     const git = new GitService(INTERNAL, transport())
     const handle = service.connect('proc')
-    for (const call of [
-      service.run('true', { signal: controller.signal }),
-      session.run('true', { signal: controller.signal }),
-      interpreter.run('1', { signal: controller.signal }),
-      interpreter.run('1', { isolated: true, signal: controller.signal }),
-      interpreter.connectContext('ctx', 'python').run('1', { signal: controller.signal }),
-      git.clone('https://example.invalid/r.git', { path: '/r', signal: controller.signal }),
-      git.pull('/r', { signal: controller.signal }),
-      git.push('/r', { signal: controller.signal }),
-      handle.wait({ signal: controller.signal }),
-      handle.logs({ signal: controller.signal }),
-    ]) {
-      await expectAborted(call)
+    for (const [call, what] of [
+      [service.run('true', { signal: controller.signal }), 'process run'],
+      [session.run('true', { signal: controller.signal }), 'session run'],
+      [interpreter.run('1', { signal: controller.signal }), 'interpreter run'],
+      [interpreter.run('1', { isolated: true, signal: controller.signal }), 'interpreter run'],
+      [interpreter.connectContext('ctx', 'python').run('1', { signal: controller.signal }), 'interpreter run'],
+      [git.clone('https://example.invalid/r.git', { path: '/r', signal: controller.signal }), 'git clone'],
+      [git.pull('/r', { signal: controller.signal }), 'git pull'],
+      [git.push('/r', { signal: controller.signal }), 'git push'],
+      [handle.wait({ signal: controller.signal }), 'process wait'],
+      [handle.logs({ signal: controller.signal }), 'process log read'],
+    ] as const) {
+      await expectAborted(call, what)
     }
     expect(seen).toEqual([])
   })
 
-  it('rejects with an AbortError for a reason that is not an Error', async () => {
+  it('keeps a reason that is not an Error as the cause', async () => {
     const controller = new AbortController()
     controller.abort('stop')
-    await expect(processes().run('true', { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    await expectAborted(processes().run('true', { signal: controller.signal }), 'process run', 'stop')
     expect(seen).toEqual([])
   })
 
@@ -159,22 +177,21 @@ describe('signal', () => {
     expect(seen).toEqual([])
   })
 
-  it('ends streamLogs() with the signal\'s reason, and checks the signal first', async () => {
+  it('ends streamLogs() with the runtime\'s AbortError, as before, and checks the signal first', async () => {
     handle = (_request, response) => {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' })
       response.write('id: 1\nevent: log\ndata: {"cursor":"1","channel":"stdout","data":"hi","timestamp":1}\n\n')
       return true
     }
     const controller = new AbortController()
-    const reason = new Error('stopped by the user')
     const seenEvents: string[] = []
     const consume = async (): Promise<void> => {
       for await (const event of processes().connect('proc').streamLogs({ signal: controller.signal })) {
         seenEvents.push(event.type)
-        controller.abort(reason)
+        controller.abort()
       }
     }
-    await expectAborted(consume(), reason)
+    await expect(consume()).rejects.toMatchObject({ name: 'AbortError' })
     expect(seenEvents).toEqual(['log'])
     await seen[0].closedEarly
     seen = []
@@ -187,7 +204,7 @@ describe('signal', () => {
     const controller = new AbortController()
     const call = processes().connectSession('sess').run('sleep 100', { signal: controller.signal })
     void abortAfterRequests(controller, 1)
-    await expectAborted(call)
+    await expectAborted(call, 'session run')
     await seen[0].closedEarly
   })
 
@@ -195,7 +212,7 @@ describe('signal', () => {
     const controller = new AbortController()
     const call = processes().connect('proc').wait({ signal: controller.signal })
     void abortAfterRequests(controller, 1)
-    await expectAborted(call)
+    await expectAborted(call, 'process wait')
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(seen.map((request) => request.path)).toEqual(['/processes/proc/wait'])
   })
@@ -210,7 +227,7 @@ describe('signal', () => {
       const controller = new AbortController()
       const call = run(controller.signal)
       void abortAfterRequests(controller, 1)
-      await expectAborted(call)
+      await expectAborted(call, 'interpreter run')
       await seen[0].closedEarly
     }
   })
@@ -228,7 +245,7 @@ describe('signal', () => {
     const controller = new AbortController()
     const queued = context.run('2', { signal: controller.signal })
     controller.abort()
-    await expectAborted(queued)
+    await expectAborted(queued, 'interpreter run')
     // The aborted run never reached the sandbox.
     expect(seen.filter((request) => request.method === 'POST')).toHaveLength(1)
     handle = (request, response) => {
@@ -243,16 +260,16 @@ describe('signal', () => {
 
   it('closes git clone, pull and push requests', async () => {
     const git = new GitService(INTERNAL, transport())
-    for (const call of [
-      (signal: AbortSignal) => git.clone('https://example.invalid/r.git', { path: '/r', signal }),
-      (signal: AbortSignal) => git.pull('/r', { signal }),
-      (signal: AbortSignal) => git.push('/r', { signal }),
-    ]) {
+    for (const [call, what] of [
+      [(signal: AbortSignal) => git.clone('https://example.invalid/r.git', { path: '/r', signal }), 'git clone'],
+      [(signal: AbortSignal) => git.pull('/r', { signal }), 'git pull'],
+      [(signal: AbortSignal) => git.push('/r', { signal }), 'git push'],
+    ] as const) {
       seen = []
       const controller = new AbortController()
       const pending = call(controller.signal)
       void abortAfterRequests(controller, 1)
-      await expectAborted(pending)
+      await expectAborted(pending, what)
       await seen[0].closedEarly
     }
   })
@@ -264,5 +281,88 @@ describe('signal', () => {
     }
     await expect(processes().run('echo hi')).resolves.toMatchObject({ exitCode: 0, stdout: 'hi' })
     expect(seen).toHaveLength(1)
+  })
+
+  describe('aborts landing after the first request', () => {
+    /** Starts `call`, aborts once the server has seen `count` requests, and checks the last one was closed and nothing followed. */
+    async function abortAt(count: number, what: string, call: (signal: AbortSignal) => Promise<unknown>): Promise<void> {
+      const controller = new AbortController()
+      const pending = call(controller.signal)
+      void abortAfterRequests(controller, count)
+      await expectAborted(pending, what)
+      await seen[count - 1].closedEarly
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(seen).toHaveLength(count)
+    }
+
+    it('a code run\'s wait, for a context-free and a context run (no interrupt is sent)', async () => {
+      handle = routes({ 'POST /processes': runningCode })
+      const interpreter = new InterpreterService(INTERNAL, transport(), 'sbx')
+      await abortAt(2, 'interpreter run', (signal) => interpreter.run('1', { signal }))
+      expect(seen.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /processes', 'GET /processes/proc/wait'])
+      seen = []
+      await abortAt(2, 'interpreter run', (signal) => interpreter.connectContext('ctx', 'python').run('1', { signal }))
+      seen = []
+      // With a budget: the abort lands in the bounded wait, long before the budget ends.
+      await abortAt(2, 'interpreter run', (signal) => interpreter.run('1', { timeoutSeconds: 100, signal }))
+    })
+
+    it('a code run\'s log read', async () => {
+      handle = routes({ 'POST /processes': runningCode, 'GET /processes/proc/wait': { reason: 'exited', exitCode: 0 } })
+      const interpreter = new InterpreterService(INTERNAL, transport(), 'sbx')
+      await abortAt(3, 'interpreter run', (signal) => interpreter.run('1', { signal }))
+      expect(seen[2].path).toBe('/processes/proc/logs')
+    })
+
+    it('a bounded run()\'s wait', async () => {
+      handle = routes({ 'POST /processes': processWire('running') })
+      await abortAt(2, 'process run', (signal) => processes().run('sleep 100', { timeoutSeconds: 100, signal }))
+      expect(seen[1].path).toBe('/processes/proc/wait')
+    })
+
+    it('a run()\'s log read, for a run() and a session.run()', async () => {
+      // A terminal start response without inline logs: the output is read from the log.
+      handle = routes({ 'POST /processes': processWire('terminal', { exitCode: 0, reason: 'exited' }) })
+      await abortAt(2, 'process run', (signal) => processes().run('true', { signal }))
+      expect(seen[1].path).toBe('/processes/proc/logs')
+      seen = []
+      await abortAt(2, 'session run', (signal) => processes().connectSession('sess').run('true', { signal }))
+    })
+
+    it('the process record read after a timed-out wait round', async () => {
+      handle = routes({ 'GET /processes/proc/wait': { reason: 'timed_out' } })
+      await abortAt(2, 'process wait', (signal) => processes().connect('proc').wait({ signal }))
+      expect(seen[1].path).toBe('/processes/proc')
+    })
+  })
+
+  describe('a long-lived signal keeps no abort listener', () => {
+    it('after a queued code run starts and ends, and after one whose deadline passed in the queue', async () => {
+      let release: (() => void) | undefined
+      handle = (request, response) => {
+        const route = `${request.method} ${(request.url ?? '').split('?')[0]}`
+        if (route === 'POST /processes') return json(response, 200, runningCode)
+        if (route === 'GET /processes/proc/wait') {
+          if (release === undefined) {
+            release = () => json(response, 200, { reason: 'exited', exitCode: 0 })
+            return true
+          }
+          return json(response, 200, { reason: 'exited', exitCode: 0 })
+        }
+        return json(response, 200, eofPage)
+      }
+      const signal = new AbortController().signal
+      const context = new InterpreterService(INTERNAL, transport(), 'sbx').connectContext('ctx', 'python')
+      const first = context.run('1')
+      for (let i = 0; i < 400 && release === undefined; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+      const expired = context.run('2', { signal, timeoutSeconds: 0.1 })
+      const queued = context.run('3', { signal })
+      await expect(expired).resolves.toMatchObject({ process: { reason: 'timed_out' } })
+      expect(getEventListeners(signal, 'abort')).toHaveLength(1)
+      release?.()
+      await expect(first).resolves.toMatchObject({ process: { reason: 'exited' } })
+      await expect(queued).resolves.toMatchObject({ process: { reason: 'exited' } })
+      expect(getEventListeners(signal, 'abort')).toHaveLength(0)
+    })
   })
 })
