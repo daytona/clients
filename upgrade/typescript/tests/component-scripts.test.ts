@@ -79,6 +79,19 @@ describe('component script blocks', () => {
     expect(componentEdits(source, [{ start: 0, end: 3, text: '' }])).toEqual([]);
   });
 
+  it('reads markup and regular expressions inside Astro and Svelte expressions', () => {
+    // Given
+    const astro = '---\nconst items = [1];\n---\n<ul>{items.map(item => <li title={`${item}`}>It\'s {item}<br></li>)}</ul>\n' +
+      '<p>{/[}{]/.test("x") ? <b>Don\'t</b> : a < b}</p>\n<script>console.log(1)</script>\n';
+    const svelte = '<script>let a = 1, b = 2;</script>\n<p>{a < b ? "}" : `${a}`}{/}/.source}</p>\n<script context="module">export const x = 1;</script>\n';
+    // When / Then
+    expect(scripts('Page.astro', astro)).toEqual([
+      { extension: '.ts', blocks: ['const items = [1];\n'] },
+      { extension: '.ts', blocks: ['console.log(1)'] },
+    ]);
+    expect(scripts('Comp.svelte', svelte)).toEqual([{ extension: '.js', blocks: ['let a = 1, b = 2;', 'export const x = 1;'] }]);
+  });
+
   it.each([
     ['App.vue', '<template><p>x</p></template>\n<script>import "@daytonaio/sdk"\n'],
     ['Comp.svelte', '<script>import "@daytonaio/sdk"</script>\n<!-- unterminated'],

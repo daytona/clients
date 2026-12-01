@@ -41,20 +41,52 @@ function skipString(text: string, index: number): number {
   throw new Malformed();
 }
 
-/** The index after the `}` matching the `{` at index, skipping strings, templates and comments. */
-function skipExpression(text: string, index: number): number {
-  let depth = 0;
-  for (let cursor = index; cursor < text.length; cursor++) {
+// After one of these characters (or `=>`), `/` starts a regular expression
+// and `<` followed by a letter starts a markup element (Astro and Svelte
+// expressions); after anything else they are operators or type arguments.
+const operandStart = /[(,=:[!&|?{};>]/;
+
+function skipRegularExpression(text: string, index: number): number {
+  let inClass = false;
+  for (let cursor = index + 1; cursor < text.length; cursor++) {
     const char = text[cursor];
+    if (char === '\\') cursor++;
+    else if (char === '[') inClass = true;
+    else if (char === ']') inClass = false;
+    else if (char === '/' && !inClass) return cursor + 1;
+    else if (char === '\n' || char === '\r') throw new Malformed();
+  }
+  throw new Malformed();
+}
+
+/** The index after the `}` matching the `{` at index, skipping strings, templates, comments, regular expressions and markup. */
+function skipExpression(text: string, index: number): number {
+  // Svelte's block closers ({/if}, {/each}, ...) are not regular expressions.
+  const closer = /^\{\/(?:if|each|await|key|snippet)\s*\}/.exec(text.slice(index, index + 32));
+  if (closer) return index + closer[0].length;
+  let depth = 0;
+  let previous = '';
+  for (let cursor = index; cursor < text.length; cursor++) {
+    const char = text.charAt(cursor);
+    if (/\s/.test(char)) continue;
     if (char === '"' || char === "'" || char === '`') cursor = skipString(text, cursor) - 1;
     else if (char === '/' && text[cursor + 1] === '/') {
       while (cursor < text.length && !lineBreak.test(text.charAt(cursor))) cursor++;
+      continue;
     } else if (char === '/' && text[cursor + 1] === '*') {
       const end = text.indexOf('*/', cursor + 2);
       if (end < 0) throw new Malformed();
       cursor = end + 1;
+      continue;
+    } else if (char === '/' && operandStart.test(previous)) cursor = skipRegularExpression(text, cursor) - 1;
+    else if (startsTag(text, cursor) && operandStart.test(previous)) {
+      const tag = tagAt(text, cursor, true);
+      cursor = (tag.selfClosing || voidElements.has(tag.name) ? tag.end
+        : rawElements.has(tag.name) ? rawContent(text, tag.end, tag.name).close
+        : walkMarkup(text, tag.end, { braces: true, mustache: false, stopAt: tag.name, onScript: () => undefined })) - 1;
     } else if (char === '{') depth++;
     else if (char === '}' && --depth === 0) return cursor + 1;
+    previous = text.charAt(cursor);
   }
   throw new Malformed();
 }
