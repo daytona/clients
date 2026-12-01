@@ -34,7 +34,6 @@ const (
 	SourceCLI     = "CLI"     // a local error: usage, configuration, a local wait deadline
 	SourceProcess = "PROCESS" // a sandbox process ended unsuccessfully; its status passed through
 	SourceSSH     = "SSH"     // the system ssh client's exit status passed through
-	SourceUpgrade = "UPGRADE" // a migration tool's exit status passed through (daytona upgrade)
 )
 
 // Error is a CLI error with an exit code and an optional hint line.
