@@ -432,8 +432,12 @@ daytona role delete "Sandbox operator" --yes
 `invite create`, `service-account create` / `update`) take a role's id (a
 built-in role's slug, a custom role's UUID) or its name; a name is matched
 case-insensitively when it is not exact, and an unknown or ambiguous name is
-a usage error (exit 2) before the change is sent. A name containing a comma
-is passed by its id. The role commands need a `daytona login` session.
+a usage error (exit 2) before the change is sent. Ids are matched before
+names, so a custom role whose name is also a built-in role's slug (in any
+case) or a UUID, or whose name contains a comma, is passed by its id. A
+`--role` value that is not a UUID (a built-in slug included) needs one read
+of the organization's roles first; a failed read stops the command before
+the change is sent. The role commands need a `daytona login` session.
 
 ### Organization regions
 
@@ -455,7 +459,10 @@ A registration or proxy token's secret is printed once, by the `create` or
 `rotate` that makes it (`Token (shown once): …` in a table, `token` in JSON
 and YAML); the API never returns it again and the `list` commands never print
 it. Deleting a region, a token or a runner asks first (`--yes` off a
-terminal).
+terminal), and so does a `proxy-token rotate` with no `--overlap`: the
+replaced token stops working at once, unless `--overlap` keeps it working
+while the proxy switches over. An organization API key works with `--org`;
+a project API key is refused (401).
 
 ## Command reference
 
@@ -522,8 +529,9 @@ never prompts:
   alias for `yaml`). Other spellings are refused (exit 2).
 - Only these commands ask for confirmation: `delete`, `remove`, `revoke`,
   `leave`, billing setting deletes, `billing plan set`, `billing
-  automatic-top-up set`, Mac purchases, `reservation renew` and `reservation
-  update --auto-renew=true`. They prompt at a
+  automatic-top-up set`, Mac purchases, `reservation renew`, `reservation
+  update --auto-renew=true` and `org region proxy-token rotate` with no
+  `--overlap` (the old token stops at once). They prompt at a
   terminal; in non-interactive mode (no terminal, `-o json|yaml`, or `CI`
   set) they refuse unless `--yes` or `DAYTONA_YES=1` is given, before
   anything reaches the server. The `--dry-run` previews (`member remove

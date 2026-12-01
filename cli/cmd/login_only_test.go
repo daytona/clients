@@ -208,6 +208,7 @@ var loginOnlyRoutes = []struct {
 	{path: "/orgs/{org_id}/members", prefix: true},
 	{path: "/orgs/{org_id}/api-keys", prefix: true, except: []string{"/orgs/{org_id}/api-keys/current"}},
 	{path: "/orgs/{org_id}/service-accounts", prefix: true},
+	{path: "/orgs/{org_id}/roles", prefix: true},
 	{path: "/orgs/{org_id}/projects", prefix: true},
 	{path: "/projects", prefix: true},
 }
@@ -277,6 +278,23 @@ func TestLoginOnlyCommandsCallLoginOnlyRoutes(t *testing.T) {
 	// key, and the region multipliers (read by region list) an org key.
 	require.Contains(t, schemes("/orgs/{org_id}/limits", "get"), "api_key")
 	require.Contains(t, schemes("/orgs/{org_id}/billing/region-multipliers", "get"), "org_key")
+	// role list (the catalog) takes any API key; every organization-region
+	// route (org region, exempt as a group) takes an organization API key.
+	require.Contains(t, schemes("/roles", "get"), "api_key")
+	regionOps := 0
+	for path, ops := range doc.Paths {
+		if !strings.HasPrefix(path, "/orgs/{org_id}/regions") {
+			continue
+		}
+		for method := range ops {
+			switch method {
+			case "get", "post", "put", "patch", "delete":
+				regionOps++
+				require.Contains(t, schemes(path, method), "org_key", "%s %s", strings.ToUpper(method), path)
+			}
+		}
+	}
+	require.NotZero(t, regionOps)
 }
 
 // loginOnlyCallArgs are arguments and flags that pass a login-only command's

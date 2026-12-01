@@ -428,7 +428,11 @@ func resolveRoleRefs(ctx context.Context, mc *mgmtClient, orgID string, refs []s
 		if errors.As(err, &apiErr) && apiErr.Status == http.StatusForbidden {
 			return refs, nil
 		}
-		return nil, err
+		if cerr.FromContext(ctx) != nil {
+			return nil, err
+		}
+		return nil, cerr.Wrap(cerr.ExitCode(err), err, "could not read the organization's roles to resolve --role: %s", err.Error()).
+			WithHint("a --role value other than a UUID is resolved against the organization's roles: retry, or check the selected --org")
 	}
 	out := make([]string, 0, len(refs))
 	seen := map[string]bool{}

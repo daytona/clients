@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/daytona/clients/cli/internal/cerr"
+	"github.com/spf13/cobra"
 )
 
 const (
@@ -220,7 +222,7 @@ func TestProxyToken_createRotateAndList(t *testing.T) {
 	require.Equal(t, testProxyTokenID, mustJSON(t, out)["rotated_from"])
 	require.Equal(t, map[string]any{"no_expiry": true, "overlap_seconds": float64(3600)}, f.requests[2].Body)
 
-	_, errb, code = runOrgRegion(t, f, "json", "proxy-token", "rotate", testOrgRegionID, testProxyTokenID, "--no-expiry", "--overlap", "0s")
+	_, errb, code = runOrgRegion(t, f, "json", "--yes", "proxy-token", "rotate", testOrgRegionID, testProxyTokenID, "--no-expiry", "--overlap", "0s")
 	require.Equal(t, 0, code, errb)
 	require.Equal(t, map[string]any{"no_expiry": true, "overlap_seconds": float64(0)}, f.requests[3].Body)
 
@@ -274,4 +276,90 @@ func TestOrgRegion_commandsAreNotLoginOnly(t *testing.T) {
 		require.Contains(t, leaves, path)
 	}
 	require.NotContains(t, leaves, "role list")
+}
+
+// A rotation with no overlap ends the replaced token at once, so it asks
+// first, like a revoke; one that keeps the old token working does not.
+func TestProxyTokenRotate_withoutOverlapNeedsYes(t *testing.T) {
+	rotated := withSecret(proxyTokenFixture())
+	rotated["rotated_from"] = testProxyTokenID
+	path := orgRegionPath(testOrgRegionID, "proxy-tokens", testProxyTokenID, "rotation")
+	for _, extra := range [][]string{nil, {"--overlap", "0s"}} {
+		f := newFakeAPI(t)
+		f.on("POST", path, 201, rotated)
+		args := append([]string{"proxy-token", "rotate", testOrgRegionID, testProxyTokenID, "--no-expiry"}, extra...)
+		_, errb, code := runOrgRegion(t, f, "json", args...)
+		require.Equal(t, cerr.ExitUsage, code, "%v: %s", extra, errb)
+		require.Contains(t, errb, "--yes")
+		require.Contains(t, errb, "stops working at once")
+		require.Empty(t, f.requests)
+
+		_, errb, code = runOrgRegion(t, f, "json", append([]string{"--yes"}, args...)...)
+		require.Equal(t, 0, code, errb)
+		require.Equal(t, 1, countRequests(f.requests, http.MethodPost, path))
+	}
+	f := newFakeAPI(t)
+	f.on("POST", path, 201, rotated)
+	_, errb, code := runOrgRegion(t, f, "json", "proxy-token", "rotate", testOrgRegionID, testProxyTokenID, "--no-expiry", "--overlap", "10m")
+	require.Equal(t, 0, code, errb)
+	require.Equal(t, map[string]any{"no_expiry": true, "overlap_seconds": float64(600)}, f.requests[0].Body)
+}
+
+// orgRegionCallArgs are arguments that pass each organization-region
+// command's local checks; the others take placeholder arguments.
+var orgRegionCallArgs = map[string][]string{
+	"org region create":                    {"--name", "factory-1", "--parent", "us"},
+	"org region update":                    {testOrgRegionID, "--name", "renamed"},
+	"org region registration-token create": {testOrgRegionID, "--name", "rack-1"},
+	"org region proxy-token create":        {testOrgRegionID, "--no-expiry"},
+	"org region proxy-token rotate":        {testOrgRegionID, testProxyTokenID, "--no-expiry"},
+}
+
+// Every request an organization-region command sends goes to an operation
+// that admits an organization API key: the reason `org region` is exempt
+// from the login-only refusal. Each leaf runs with a static key, --yes and
+// arguments that pass its local checks.
+func TestOrgRegionCommandsSendOnlyToOrgKeyOperations(t *testing.T) {
+	apiRouter, _ := loadContracts(t)
+	schemes := contractSecurity(t)
+	var leaves []*cobra.Command
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+		if strings.HasPrefix(commandPath(c), "org region ") && c.Runnable() && !c.HasSubCommands() {
+			leaves = append(leaves, c)
+		}
+	}
+	walk(NewRoot(io.Discard, io.Discard))
+	require.Len(t, leaves, 18)
+	for _, c := range leaves {
+		path := commandPath(c)
+		args, ok := orgRegionCallArgs[path]
+		if !ok {
+			args = []string{testOrgRegionID, testRunnerID}[:len(usePositionals(c.Use))]
+		}
+		f := newFakeAPI(t)
+		cmdArgs := append([]string{"--api-url", f.srv.URL, "--api-key", "dtno_static", "--org", testOrgA, "--yes", "-o", "json"}, strings.Fields(path)...)
+		_, errb, _ := run(t, cfgDir(t), nil, append(cmdArgs, args...)...)
+		require.NotEmpty(t, f.requests, "%s sent no request: %s", path, errb)
+		for _, r := range f.requests {
+			req, err := http.NewRequest(r.Method, "http://contract"+r.Path, nil)
+			require.NoError(t, err)
+			route, _, err := apiRouter.FindRoute(req)
+			require.NoError(t, err, "%s: %s %s is not in the contract", path, r.Method, r.Path)
+			require.Contains(t, schemes(route.Path, strings.ToLower(r.Method)), "org_key", "%s sends %s %s, which refuses an organization API key", path, r.Method, route.Path)
+		}
+	}
+}
+
+// A 401 on an organization-region command names both credentials it takes.
+func TestOrgRegion401HintNamesTheOrganizationKey(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET", orgRegionPath(), 401, map[string]any{"code": "UNAUTHORIZED", "message": "unauthorized", "source": "DAYTONA_API"})
+	_, errb, code := runOrgRegion(t, f, "json", "list")
+	require.Equal(t, cerr.ExitAuth, code, errb)
+	require.Contains(t, errb, "organization API key")
+	require.Contains(t, errb, "a project API key is not accepted here")
 }

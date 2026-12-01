@@ -4,5 +4,6 @@ organization runs on its own infrastructure: `list`, `get`, `create`,
 (`registration-token list/create/delete`), proxy tokens
 (`proxy-token list/create/rotate/delete`) and the enrolled runners
 (`runner list/get/delete/cordon/uncordon`). A token's secret is printed once,
-by the command that creates it. The commands take a login session or an
-organization API key.
+by the command that creates it. A `proxy-token rotate` with no `--overlap`
+ends the old token at once and asks first (`--yes` off a terminal). The
+commands take a login session or an organization API key.

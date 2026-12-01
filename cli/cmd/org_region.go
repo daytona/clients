@@ -5,6 +5,8 @@ package cmd
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -42,7 +44,33 @@ func newOrgRegionCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newOrgRegionListCmd(), newOrgRegionGetCmd(), newOrgRegionCreateCmd(), newOrgRegionUpdateCmd(), newOrgRegionDeleteCmd(), newOrgRegionInstallationCmd(),
 		newRegistrationTokenCmd(), newProxyTokenCmd(), newRegionRunnerCmd())
+	withOrgRegionHints(cmd)
 	return cmd
+}
+
+// orgRegionRejectedHint replaces the generic 401 hint on the
+// organization-region commands, which also take an organization API key.
+const orgRegionRejectedHint = "credential rejected — run `daytona login`, or pass an organization API key (--api-key or DAYTONA_API_KEY) with --org; a project API key is not accepted here"
+
+// withOrgRegionHints gives a 401 from the API on every command under c
+// orgRegionRejectedHint.
+func withOrgRegionHints(c *cobra.Command) {
+	for _, sub := range c.Commands() {
+		withOrgRegionHints(sub)
+	}
+	if c.HasSubCommands() || c.RunE == nil {
+		return
+	}
+	run := c.RunE
+	c.RunE = func(cmd *cobra.Command, args []string) error {
+		err := run(cmd, args)
+		var ce *cerr.Error
+		var ae *api.APIError
+		if errors.As(err, &ce) && errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
+			ce.Hint = orgRegionRejectedHint
+		}
+		return err
+	}
 }
 
 // orgRegionScope is the organization and client every organization-region
@@ -526,6 +554,7 @@ func newProxyTokenRotateCmd() *cobra.Command {
 		Short: "Replace a proxy token with a new one",
 		Long: "Create a successor for a proxy token. The successor's secret is printed once, here: store it now. " +
 			"The replaced token keeps working for --overlap (0 to 24h; default 0, it stops at once), so the proxy can switch over. " +
+			"With no overlap the rotation ends the replaced token at once, so it asks first (--yes off a terminal). " +
 			"Pass the successor's --expires or --no-expiry.\n" +
 			orgRegionCredentialHelp + "\nExample:\n  daytona org region proxy-token rotate <region-id> <token-id> --expires 720h --overlap 1h",
 		Args: cobra.ExactArgs(2),
@@ -544,15 +573,29 @@ func newProxyTokenRotateCmd() *cobra.Command {
 			if overlap.set {
 				req.OverlapSeconds = &overlap.seconds
 			}
+			// Without an overlap the replaced token stops at once: a revoke.
+			endsAtOnce := overlap.seconds == 0
+			target := "proxy token " + args[1] + " of region " + args[0] + " (the replaced token stops working at once; --overlap keeps it working)"
+			a := FromContext(cmd.Context())
+			if endsAtOnce {
+				if err := a.PreflightConfirm("rotate", target); err != nil {
+					return err
+				}
+			}
 			orgID, mc, err := orgRegionScope(cmd)
 			if err != nil {
 				return err
+			}
+			if endsAtOnce {
+				if err := a.Confirm("rotate", target); err != nil {
+					return err
+				}
 			}
 			resp, err := mgmt.RotateProxyToken(cmd.Context(), mc, orgID, args[0], args[1], req)
 			if err != nil {
 				return err
 			}
-			return printCreatedToken(FromContext(cmd.Context()), resp, resp.V.Token, proxyTokenKV(resp.V))
+			return printCreatedToken(a, resp, resp.V.Token, proxyTokenKV(resp.V))
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "the successor's display name")

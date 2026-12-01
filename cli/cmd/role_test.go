@@ -230,3 +230,26 @@ func TestRoleFlags_lookUpTheRoleListOnlyWhenNeeded(t *testing.T) {
 	require.Equal(t, 0, code, errb)
 	require.Equal(t, []any{"developer"}, findRequest(t, f, http.MethodPost, "/orgs/"+testOrgA+"/invitations").Body["roles"])
 }
+
+func TestServiceAccountUpdate_acceptsACustomRoleName(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET", orgRolesPath(testOrgA), 200, orgRolesFixture(customRoleFixture(testCustomRoleID, "Data Science")))
+	f.on("PATCH", "/orgs/"+testOrgA+"/service-accounts/"+testServiceAccountID, 200, serviceAccountFixture(testServiceAccountID, testOrgA, "bot"))
+	_, errb, code := runRole(t, f, "service-account", "update", testServiceAccountID, "--role", "data science")
+	require.Equal(t, 0, code, errb)
+	require.Equal(t, []any{testCustomRoleID}, findRequest(t, f, http.MethodPatch, "/orgs/"+testOrgA+"/service-accounts/"+testServiceAccountID).Body["roles"])
+}
+
+// A failed read of the role list stops the change and says what the read
+// was for, keeping the server's status.
+func TestRoleFlags_aFailedRoleListReadNamesTheLookup(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET", "/orgs/"+testOrgA+"/members", 200, map[string]any{"members": []map[string]any{organizationMemberFixture(testUserID, "a@example.com", "Alice")}})
+	f.on("GET", orgRolesPath(testOrgA), 404, map[string]any{"code": "NOT_FOUND", "message": "organization not found", "source": "DAYTONA_API"})
+	_, errb, code := runRole(t, f, "member", "update", "a@example.com", "--role", "developer")
+	require.Equal(t, cerr.ExitNotFound, code, errb)
+	require.Contains(t, errb, "could not read the organization's roles to resolve --role")
+	require.Contains(t, errb, "check the selected --org")
+	require.NotContains(t, errb, "a resource in another project")
+	require.Zero(t, countRequests(f.requests, http.MethodPatch, "/orgs/"+testOrgA+"/members/"+testUserID))
+}
