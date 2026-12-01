@@ -20,6 +20,7 @@ import re
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import (
+    AbstractSet,
     Awaitable,
     Callable,
     Deque,
@@ -991,9 +992,10 @@ class WaitHub:
                 resubscribe_after, silence = final_check_schedule(
                     deadline - start, self._final_check_reserve_s, self._pong_deadline_s
                 )
-                waiter.final_check_task = loop.create_task(
-                    self._final_check(waiter, start + resubscribe_after, silence)
-                )
+                if resubscribe_after < deadline - start:
+                    waiter.final_check_task = loop.create_task(
+                        self._final_check(waiter, start + resubscribe_after, silence)
+                    )
 
         try:
             if deadline is not None:
@@ -1803,15 +1805,22 @@ class WaitHub:
                 self._flush_pending_subscription_ids(sock)
             )
 
-    def _enqueue_unsubscribe_ids(self, sock: _SocketState, ids: List[str]) -> None:
+    def _enqueue_unsubscribe_ids(
+        self, sock: _SocketState, ids: List[str], held: AbstractSet[str] = frozenset()
+    ) -> None:
+        """Queue unsubscribes for ``ids``. ``held`` names the ids an earlier
+        subscribe already sent on this socket: a pending re-subscribe of one
+        (a confirmation, the final check, the stale sweep) is dropped, and the
+        unsubscribe still goes out."""
         if not ids:
             return
         for sandbox_id in ids:
             if sandbox_id in sock.pending_subscribe_ids:
                 sock.pending_subscribe_ids.discard(sandbox_id)
-                # Never sent, so nothing to undo — unless it had replaced a
-                # pending unsubscribe for an id the server still holds.
-                if sandbox_id not in sock.unsubscribe_replaced_ids:
+                # Never sent, so nothing to undo — unless the server holds the
+                # id from an earlier subscribe, or it had replaced a pending
+                # unsubscribe for an id the server still holds.
+                if sandbox_id not in sock.unsubscribe_replaced_ids and sandbox_id not in held:
                     continue
                 sock.unsubscribe_replaced_ids.discard(sandbox_id)
             sock.pending_unsubscribe_ids.add(sandbox_id)
@@ -1982,6 +1991,9 @@ class WaitHub:
         self._release_subscription(sock, sandbox_id)
 
     def _release_subscription(self, sock: _SocketState, sandbox_id: str) -> None:
+        # A subscribe of the id already went out on this socket (it is stamped
+        # when one is sent, or when a frame for it arrives).
+        held = {sandbox_id} if sandbox_id in sock.heard_at else set()
         sock.subscriptions.discard(sandbox_id)
         sock.heard_at.pop(sandbox_id, None)
         sock.waited_since.pop(sandbox_id, None)
@@ -1992,7 +2004,7 @@ class WaitHub:
         sock.snapshot_pending.pop(sandbox_id, None)
         sock.sent_at.pop(sandbox_id, None)
         sock.refused_retry_ids.discard(sandbox_id)
-        self._enqueue_unsubscribe_ids(sock, [sandbox_id])
+        self._enqueue_unsubscribe_ids(sock, [sandbox_id], held)
         if not self._has_any_waiter_for(sock):
             sock.idle_since = _clock.monotonic()
 

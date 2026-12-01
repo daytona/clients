@@ -1178,9 +1178,11 @@ export class WaitHub {
       }
       if (deadline !== undefined) {
         const [resubscribeAfter, silence] = finalCheckSchedule(deadline - start, this.finalCheckReserveMs, this.pongDeadlineMs)
-        const t = setTimeout(() => { this.finalCheck(waiter, silence) }, Math.max(0, start + resubscribeAfter - Date.now()))
-        unrefTimer(t)
-        waiter.finalCheckTimer = t
+        if (resubscribeAfter < deadline - start) {
+          const t = setTimeout(() => { this.finalCheck(waiter, silence) }, Math.max(0, start + resubscribeAfter - Date.now()))
+          unrefTimer(t)
+          waiter.finalCheckTimer = t
+        }
       }
     }
     return waiter.promise
@@ -2144,13 +2146,20 @@ export class WaitHub {
     this.scheduleSubscribeFlush(sock)
   }
 
-  private enqueueUnsubscribeIds(sock: SocketState, ids: readonly string[]): void {
+  /**
+   * Queue unsubscribes for `ids`. `held` names the ids an earlier subscribe
+   * already sent on this socket: a pending re-subscribe of one (a
+   * confirmation, the final check, the stale sweep) is dropped, and the
+   * unsubscribe still goes out.
+   */
+  private enqueueUnsubscribeIds(sock: SocketState, ids: readonly string[], held: ReadonlySet<string> = new Set()): void {
     if (ids.length === 0) return
     for (const id of ids) {
       if (sock.pendingSubscribeIds.delete(id)) {
-        // Never sent, so nothing to undo — unless it had replaced a pending
+        // Never sent, so nothing to undo — unless the server holds the id
+        // from an earlier subscribe, or it had replaced a pending
         // unsubscribe for an id the server still holds.
-        if (!sock.unsubscribeReplacedIds.delete(id)) continue
+        if (!sock.unsubscribeReplacedIds.delete(id) && !held.has(id)) continue
       }
       sock.pendingUnsubscribeIds.add(id)
     }
@@ -2336,6 +2345,9 @@ export class WaitHub {
   }
 
   private releaseSubscription(sock: SocketState, sandboxId: string): void {
+    // A subscribe of the id already went out on this socket (it is stamped
+    // when one is sent, or when a frame for it arrives).
+    const held = sock.heardAt.has(sandboxId) ? new Set([sandboxId]) : new Set<string>()
     sock.subscriptions.delete(sandboxId)
     sock.heardAt.delete(sandboxId)
     sock.waitedSince.delete(sandboxId)
@@ -2346,7 +2358,7 @@ export class WaitHub {
     sock.snapshotPending.delete(sandboxId)
     sock.sentAt.delete(sandboxId)
     sock.refusedRetryIds.delete(sandboxId)
-    this.enqueueUnsubscribeIds(sock, [sandboxId])
+    this.enqueueUnsubscribeIds(sock, [sandboxId], held)
     this.armIdleClose(sock)
     this.scheduleClientPing(sock)
   }

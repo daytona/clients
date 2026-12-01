@@ -596,3 +596,31 @@ async def test_a_failed_batch_request_is_never_a_not_found(monkeypatch: pytest.M
             assert batch.call_count == 1
     finally:
         await client.close()
+
+
+@pytest.mark.anyio
+async def test_a_wait_that_leaves_with_a_re_subscribe_pending_still_unsubscribes() -> None:
+    # The server holds the id from the first subscribe. A re-subscribe (a
+    # confirmation, the final check, the stale sweep) is queued, and the last
+    # wait leaves before it is flushed: the re-subscribe is dropped, and the
+    # unsubscribe still goes out.
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    ws = fc.prepare()
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(return_value=_ticket())
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=30))
+            await _until(lambda: _subscribed(ws) == [["abc-region-a"]])
+            sock = next(iter(hub._sockets.values()))
+            hub._enqueue_subscribe_ids(sock, ["abc-region-a"])
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            await _until(
+                lambda: any(f.get("type") == "unsubscribe" and "abc-region-a" in f["ids"] for f in ws.sent_frames())
+            )
+            assert _subscribed(ws) == [["abc-region-a"]]
+    finally:
+        await hub._close_hub()

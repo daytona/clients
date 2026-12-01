@@ -517,3 +517,24 @@ describe('round 2 contract rules', () => {
     expect(api.batches).toHaveLength(1)
   })
 })
+
+describe('a wait that leaves with a re-subscribe pending', () => {
+  it('still unsubscribes the id the server holds', async () => {
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    const controller = new AbortController()
+    const waiting = h.wait('abc-regiona', started(), { timeout: 30_000, reader: api.instance, signal: controller.signal })
+    await until(() => ws.subscribed().length === 1)
+    // A confirmation, the final check or the stale sweep queues a re-subscribe...
+    ;(h as unknown as { enqueueSubscribeIds(sock: unknown, ids: string[]): void }).enqueueSubscribeIds(
+      [...(h as unknown as { sockets: Map<string, unknown> }).sockets.values()][0],
+      ['abc-regiona'],
+    )
+    // ...and the last wait leaves before it is flushed.
+    controller.abort()
+    await waiting.catch(() => undefined)
+    await until(() => ws.frames().some((frame) => frame['type'] === 'unsubscribe' && (frame['ids'] as string[]).includes('abc-regiona')))
+    expect(ws.subscribed()).toEqual([['abc-regiona']])
+  })
+})
