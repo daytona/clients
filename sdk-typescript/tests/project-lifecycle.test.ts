@@ -125,6 +125,7 @@ it.each([
   { persistent: { timeoutSeconds: 1.5 } },
   { persistent: { idleTimeoutSeconds: Infinity } },
   { persistent: { onTimeout: 'hibernate' } },
+  { ephemeral: { onTimeout: 'stop' } },
   { ephemeral: { wakeOnRequest: true } },
   { persistent: [] },
   { persistent: new Date() },

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/daytona/clients/cli/internal/cerr"
@@ -24,7 +25,9 @@ func TestClient_reportsWakeCode_whenProxyRefuses(t *testing.T) {
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			// Given
+			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(tc.status)
 				_, err := fmt.Fprintf(w, `{"code":%q,"message":"sandbox unavailable","source":"DAYTONA_PROXY"}`, tc.code)
@@ -40,6 +43,7 @@ func TestClient_reportsWakeCode_whenProxyRefuses(t *testing.T) {
 			require.Equal(t, tc.code, cerr.DetailsOf(err).Code)
 			require.Equal(t, SourceProxy, cerr.DetailsOf(err).Source)
 			require.Contains(t, cerr.DetailsOf(err).Hint, tc.hint)
+			require.Equal(t, int32(1), requests.Load(), "a wake code is never retried")
 		})
 	}
 }
