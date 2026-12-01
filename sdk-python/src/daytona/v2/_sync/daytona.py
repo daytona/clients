@@ -18,7 +18,7 @@ from typing_extensions import Self
 from .. import daytona as _async
 from .._bridge import SyncBridge
 from ..daytona import *
-from ..daytona import _UNSET_EPHEMERAL, _UNSET_NETWORK_POLICY, _UNSET_PERSISTENT
+from ..daytona import _UNSET_NETWORK_POLICY
 from . import _runtime as _rt
 
 if TYPE_CHECKING:
@@ -569,14 +569,6 @@ class Daytona:
         """
         return self._bridge.call(lambda: self._impl.get_project_budget())
 
-    def get_project_lifecycle_policy(self, *, project_id: Optional[str] = None) -> ProjectLifecyclePolicy:
-        """Read stored defaults and effective policies. Needs ``jwt_token`` (login session) auth.
-
-        ``project_id`` defaults to the configured project. An API key is sent
-        unchanged; the server refuses credentials that cannot access this route.
-        """
-        return self._bridge.call(lambda: self._impl.get_project_lifecycle_policy(project_id=project_id))
-
     def iter(self, *, cursor: Optional[str] = None, limit: Optional[int] = None) -> Iterator[Sandbox]:
         """Every sandbox, walking :meth:`list` page by page (``limit`` is the page size).
 
@@ -749,23 +741,3 @@ class Daytona:
     def stop(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
         """Stop a sandbox by handle or id and wait until it is stopped; see :meth:`Sandbox.stop`."""
         return self._bridge.call(lambda: self._impl.stop(_rt.unwrap(sandbox), timeout=timeout))
-
-    def update_project_lifecycle_policy(
-        self,
-        *,
-        ephemeral: Optional[UpdateEphemeralLifecycleDefaults] = _UNSET_EPHEMERAL,
-        persistent: Optional[UpdatePersistentLifecycleDefaults] = _UNSET_PERSISTENT,
-        project_id: Optional[str] = None,
-    ) -> ProjectLifecyclePolicy:
-        """Replace project lifecycle defaults. Needs ``jwt_token`` (login session) auth.
-
-        Omit a block to keep it, pass ``None`` to clear it, or pass a dict to
-        replace the whole block (missing fields inside it are unset).
-        ``project_id`` defaults to the configured project. Existing sandboxes
-        are not changed.
-        """
-        return self._bridge.call(
-            lambda: self._impl.update_project_lifecycle_policy(
-                ephemeral=ephemeral, persistent=persistent, project_id=project_id
-            )
-        )

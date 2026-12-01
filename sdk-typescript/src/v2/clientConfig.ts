@@ -97,8 +97,6 @@ function jwtIdentity(token: string): string {
 interface ClientConnectionConfig {
   readonly apiUrl: string
   readonly apiKey?: string
-  readonly jwtToken?: string
-  readonly projectId?: string
   readonly requestTimeoutMs: number
   /** The cap on buffered response bodies, also the events hub's. */
   readonly maxResponseBytes: number
@@ -183,5 +181,5 @@ export function clientConnectionConfig(config: DaytonaConfig): ClientConnectionC
     otelEnabled,
     otelApi: config.otelApi,
   }
-  return { apiUrl: base, apiKey: apiKey ?? undefined, jwtToken, projectId, requestTimeoutMs, maxResponseBytes, httpOptions, hubIdentityKey, sharedHub, events }
+  return { apiUrl: base, apiKey: apiKey ?? undefined, requestTimeoutMs, maxResponseBytes, httpOptions, hubIdentityKey, sharedHub, events }
 }

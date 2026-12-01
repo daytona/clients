@@ -1367,32 +1367,6 @@ and is accepted for every class; `true` requires persistent Linux.
 Read the observed value on `sandbox.lifecyclePolicy.wakeOnRequest` or in
 `sandbox.toJSON().lifecyclePolicy.wakeOnRequest`.
 
-### Project lifecycle defaults
-
-These calls need `jwtToken` (login session) authentication, not an API key.
-`projectId` defaults to the client's configured project; without either, the
-SDK refuses before sending a request.
-
-```ts
-const policy = await daytona.v2.getProjectLifecyclePolicy()
-await daytona.v2.updateProjectLifecyclePolicy({
-  persistent: { timeoutSeconds: 600, onTimeout: 'pause', wakeOnRequest: true },
-  ephemeral: null,
-})
-```
-
-An omitted block stays unchanged; `null` clears it; an object **replaces the
-whole block**, so missing fields inside it are unset, never merged. Both blocks
-accept `timeoutSeconds` and `idleTimeoutSeconds` (integer seconds or `null`);
-the persistent block also accepts `onTimeout`, `onIdleTimeout` and
-`wakeOnRequest`, which applies to new persistent Linux sandboxes only (a macOS
-create uses the platform defaults). Results expose `defaults.ephemeral` / `defaults.persistent`
-and `effective.linux` / `effective.macos`, each with ephemeral and persistent
-policies. Nullable response fields become `undefined`. Effective policies
-include `timeoutSource`, `rawTimeoutSource` and `timeoutCapped`; unfamiliar
-timeout sources normalize to `'unknown'` while retaining the raw value.
-Persistent defaults and effective policies report `wakeOnRequest` too.
-
 ### Restarting a sandbox
 
 `sandbox.restart({ timeoutSeconds })` (or

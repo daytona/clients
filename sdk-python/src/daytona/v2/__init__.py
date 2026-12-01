@@ -372,19 +372,6 @@ from .types import (
     VolumeType,
     VolumeMount,
 )
-from .project_lifecycle import (
-    EffectiveLifecyclePolicies,
-    EffectiveLifecyclePolicy,
-    EffectiveLinuxLifecyclePolicies,
-    EffectiveMacosLifecyclePolicies,
-    EphemeralLifecycleDefaults,
-    PersistentLifecycleDefaults,
-    ProjectLifecycleDefaults,
-    ProjectLifecyclePolicy,
-    TimeoutSource,
-    UpdateEphemeralLifecycleDefaults,
-    UpdatePersistentLifecycleDefaults,
-)
 
 # Version-suffixed aliases for the names v0 shares (see _exports.SHARED_WITH_V0).
 AsyncSandboxV2 = AsyncSandbox
@@ -455,17 +442,6 @@ __all__ = [
     "SandboxNotRunningError",
     "SandboxWakingError",
     "SandboxStartFailedError",
-    "EffectiveLifecyclePolicies",
-    "EffectiveLifecyclePolicy",
-    "EffectiveLinuxLifecyclePolicies",
-    "EffectiveMacosLifecyclePolicies",
-    "EphemeralLifecycleDefaults",
-    "PersistentLifecycleDefaults",
-    "ProjectLifecycleDefaults",
-    "ProjectLifecyclePolicy",
-    "TimeoutSource",
-    "UpdateEphemeralLifecycleDefaults",
-    "UpdatePersistentLifecycleDefaults",
     "SearchNotConfiguredError",
     "SearchUnavailableError",
     "SecretAlreadyExistsError",
