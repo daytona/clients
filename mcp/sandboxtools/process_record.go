@@ -1,0 +1,106 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package sandboxtools
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+const processMemberLimit = 64 << 10
+
+type processRecord struct {
+	ID                   string
+	Name                 string
+	Kind                 string
+	State                string
+	Reason               string
+	SessionID            string
+	PID                  *int
+	ExitCode             *int
+	CreatedAt            time.Time
+	StartedAt            *time.Time
+	ExitedAt             *time.Time
+	LastCursor           string
+	FirstAvailableCursor string
+	Command              string
+	TruncatedHead        bool
+}
+
+func (c *call) getProcess(ctx context.Context, id string) (record processRecord, resultErr error) {
+	if !processRecordIDValid(id) {
+		return record, &localError{"BAD_REQUEST", "process_id must be a safe process identifier"}
+	}
+	resp, err := c.do(ctx, requestSpec{Path: "/processes/" + id, Limit: 8 << 20})
+	if err != nil {
+		return record, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, resp.Body.Close()) }()
+	scanner := newJSONScanner(resp.Body)
+	record, err = scanProcessRecord(scanner, nil)
+	if err != nil {
+		return record, err
+	}
+	return record, scanner.finish()
+}
+
+func processStatus(p processRecord) string {
+	switch p.State {
+	case "starting", "provisioning":
+		return "starting"
+	case "running":
+		return "running"
+	case "terminal":
+		switch p.Reason {
+		case "exited", "signaled", "timed_out", "lost", "failed":
+			return p.Reason
+		default:
+			return ""
+		}
+	default:
+		return ""
+	}
+}
+
+func validateProcessRecord(p processRecord) error {
+	if !processRecordIDValid(p.ID) || p.CreatedAt.IsZero() || processStatus(p) == "" {
+		return &localError{"INVALID_RESPONSE", "process record has an invalid id, timestamp or status"}
+	}
+	switch p.Kind {
+	case "exec", "pty", "code", "session":
+	default:
+		return &localError{"INVALID_RESPONSE", "process record has an unknown kind"}
+	}
+	switch p.Reason {
+	case "", "exited", "signaled", "timed_out", "lost", "failed":
+	default:
+		return &localError{"INVALID_RESPONSE", "process record has an unknown reason"}
+	}
+	if (p.Name != "" && !processRecordIDValid(p.Name)) ||
+		(p.SessionID != "" && !processRecordIDValid(p.SessionID)) {
+		return &localError{"INVALID_RESPONSE", "process record has an invalid name or session id"}
+	}
+	if !processRecordIntValid(p.PID) || !processRecordIntValid(p.ExitCode) || (p.PID != nil && *p.PID < 0) {
+		return &localError{"INVALID_RESPONSE", "process record has an invalid pid or exit code"}
+	}
+	return nil
+}
+
+func processRecordIntValid(value *int) bool {
+	return value == nil || (*value >= -1<<31 && *value <= 1<<31-1)
+}
+
+func processRecordIDValid(id string) bool {
+	if len(id) == 0 || len(id) > 128 || id == "." || id == ".." {
+		return false
+	}
+	for _, ch := range id {
+		if (ch < 'a' || ch > 'z') && (ch < 'A' || ch > 'Z') && (ch < '0' || ch > '9') &&
+			ch != '-' && ch != '_' && ch != '.' {
+			return false
+		}
+	}
+	return true
+}

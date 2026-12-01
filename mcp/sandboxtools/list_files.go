@@ -1,0 +1,141 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package sandboxtools
+
+import (
+	"container/heap"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"slices"
+	"strconv"
+)
+
+type listFilesInput struct {
+	Path  string `json:"path"`
+	Depth int    `json:"depth"`
+}
+
+type directoryOutput struct {
+	Path           string           `json:"path"`
+	Entries        []directoryEntry `json:"entries"`
+	OmittedEntries int              `json:"omitted_entries"`
+	Truncated      bool             `json:"truncated"`
+	Note           string           `json:"note,omitempty"`
+}
+
+type directoryEntry struct {
+	Path       string `json:"path"`
+	Type       string `json:"type"`
+	Size       int64  `json:"size"`
+	ModifiedAt string `json:"modified_at"`
+	depth      int
+}
+
+func init() { handlers["sandbox_list_files"] = listFiles }
+
+func listFiles(ctx context.Context, c *call, raw json.RawMessage) Result {
+	input := listFilesInput{Depth: 1}
+	if err := decodeArgs(raw, &input); err != nil {
+		return toolError("BAD_REQUEST", err.Error())
+	}
+	var target guestPath
+	if input.Path != "" {
+		var err error
+		target, err = parsePath(input.Path, 4096)
+		if err != nil {
+			return c.failure(err)
+		}
+	}
+	absolute, err := c.resolvePath(ctx, target)
+	if err != nil {
+		return c.failure(err)
+	}
+	reason := ""
+	for depth := input.Depth; depth >= 1; depth-- {
+		output, listingErr := c.directory(ctx, absolute, depth)
+		if listingErr == nil {
+			if depth != input.Depth {
+				output.Truncated = true
+				output.Note = "The daemon refused the deeper listing (" + reason +
+					"); returned depth " + strconv.Itoa(depth) +
+					". Request a narrower path or a smaller depth."
+			}
+			return structuredResult(fitDirectoryOutput(output))
+		}
+		if depth == 1 || !shallowerListing(listingErr) {
+			return c.failure(listingErr)
+		}
+		reason = prefixText(listingErr.Error(), 500)
+	}
+	return toolError("BAD_REQUEST", "depth must be between 1 and 3")
+}
+
+func shallowerListing(err error) bool {
+	var guest *daemonError
+	if !errors.As(err, &guest) {
+		return false
+	}
+	return guest.Status == 400 || guest.Status == 403 || (guest.Status == 404 && guest.Code == "FILE_NOT_FOUND")
+}
+
+func (c *call) directory(ctx context.Context, path string, depth int) (result directoryOutput, resultErr error) {
+	resp, err := c.do(ctx, requestSpec{
+		Path: "/files", Query: url.Values{"path": {path}, "depth": {strconv.Itoa(depth)}}, Limit: fileLimit,
+	})
+	if err != nil {
+		return directoryOutput{}, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, resp.Body.Close()) }()
+	scanner := newJSONScanner(resp.Body)
+	entries := make(entryHeap, 0, 500)
+	count := 0
+	err = scanner.array(func() error {
+		raw, scanErr := scanner.value(8 << 10)
+		if scanErr != nil {
+			return scanErr
+		}
+		entry, parseErr := parseDirectoryEntry(raw, path, c.env.OS)
+		if parseErr != nil {
+			return parseErr
+		}
+		count++
+		if len(entries) < 500 {
+			heap.Push(&entries, entry)
+		} else if compareEntries(entry, entries[0]) < 0 {
+			entries[0] = entry
+			heap.Fix(&entries, 0)
+		}
+		return nil
+	})
+	if errors.Is(err, ErrBodyLimit) {
+		return directoryOutput{}, &localError{"PAYLOAD_TOO_LARGE", "listing exceeds 64 MiB; request a narrower path"}
+	}
+	if err != nil {
+		return directoryOutput{}, err
+	}
+	if finishErr := scanner.finish(); finishErr != nil {
+		return directoryOutput{}, finishErr
+	}
+	slices.SortFunc(entries, compareEntries)
+	output := directoryOutput{Path: path, Entries: entries, OmittedEntries: count - len(entries)}
+	return output, nil
+}
+
+func fitDirectoryOutput(output directoryOutput) directoryOutput {
+	for {
+		if output.OmittedEntries > 0 {
+			output.Truncated = true
+			if output.Note == "" {
+				output.Note = "Some entries were omitted; request a narrower path or a smaller depth."
+			}
+		}
+		if withinJSONBudget(output) || len(output.Entries) == 0 {
+			return output
+		}
+		output.Entries = output.Entries[:len(output.Entries)-1]
+		output.OmittedEntries++
+	}
+}

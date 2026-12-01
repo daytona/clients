@@ -1,0 +1,48 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package sandboxtools
+
+import "bytes"
+
+// editedExcerpts walks the original matches, avoiding another replacement-size
+// allocation, and projects their positions into the already-written content.
+func editedExcerpts(original, edited []byte, replacement textReplacement) []editExcerpt {
+	excerpts := make([]editExcerpt, 0, 10)
+	offset, shift := 0, 0
+	for len(excerpts) < 10 {
+		found := bytes.Index(original[offset:], []byte(replacement.old))
+		if found < 0 {
+			break
+		}
+		position := offset + found + shift
+		excerpts = append(excerpts, excerptAt(edited, position, len(replacement.new)))
+		offset += found + len(replacement.old)
+		shift += len(replacement.new) - len(replacement.old)
+	}
+	return excerpts
+}
+
+func excerptAt(content []byte, start, length int) editExcerpt {
+	left, right := start, start+length
+	// Include the edited line plus three complete preceding/following lines.
+	for n := 0; left > 0 && n < 4; {
+		left--
+		if content[left] == '\n' {
+			n++
+			if n == 4 {
+				left++
+			}
+		}
+	}
+	for n := 0; right < len(content) && n < 4; right++ {
+		if content[right] == '\n' {
+			n++
+		}
+	}
+	text := prefixText(string(content[left:min(right, left+8000)]), 2000)
+	return editExcerpt{
+		StartLine: bytes.Count(content[:left], []byte("\n")) + 1,
+		Text:      text,
+	}
+}

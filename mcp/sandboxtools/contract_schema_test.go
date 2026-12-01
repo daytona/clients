@@ -1,0 +1,159 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package sandboxtools
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/stretchr/testify/require"
+)
+
+func TestContractInputSchemasEnforceBounds(t *testing.T) {
+	tests := []struct {
+		tool, input string
+		valid       bool
+	}{
+		{"sandbox_exec", `{"command":"echo ok"}`, true},
+		{"sandbox_exec", `{"command":"x","wait_seconds":0,"background":true,"env":{"KEY":"value"}}`, true},
+		{"sandbox_exec", `{"command":"x","wait_seconds":600}`, true},
+		{"sandbox_exec", `{"command":"x","wait_seconds":601}`, false},
+		{"sandbox_exec", `{"command":"x","wait_seconds":0.5}`, false},
+		{"sandbox_exec", `{"command":"x","wait_seconds":-1}`, false},
+		{"sandbox_exec", `{"command":"x","env":{"KEY":42}}`, false},
+		{"sandbox_exec", `{}`, false},
+		{"sandbox_exec", `{"command":""}`, false},
+		{"sandbox_exec", `{"command":"x","cwd":"a\nb"}`, false},
+		{"sandbox_exec", `{"command":"x","unknown":true}`, false},
+		{"sandbox_process_list", `{}`, true},
+		{"sandbox_process_list", `{"state":"running","limit":100}`, true},
+		{"sandbox_process_list", `{"state":"terminal"}`, false},
+		{"sandbox_process_list", `{"limit":0}`, false},
+		{"sandbox_process_list", `{"limit":101}`, false},
+		{"sandbox_process_logs", `{"process_id":"safe_1-2.3","wait_seconds":600}`, true},
+		{"sandbox_process_logs", `{"process_id":"."}`, false},
+		{"sandbox_process_logs", `{"process_id":".."}`, false},
+		{"sandbox_process_logs", `{"process_id":"x/y"}`, false},
+		{"sandbox_process_logs", `{"process_id":"` + strings.Repeat("a", 128) + `"}`, true},
+		{"sandbox_process_logs", `{"process_id":"` + strings.Repeat("a", 129) + `"}`, false},
+		{"sandbox_process_logs", `{"process_id":"x","wait_seconds":601}`, false},
+		{"sandbox_process_kill", `{"process_id":"safe","force":false}`, true},
+		{"sandbox_process_kill", `{"process_id":"../x"}`, false},
+		{"sandbox_process_kill", `{"process_id":"` + strings.Repeat("a", 129) + `"}`, false},
+		{"sandbox_process_kill", `{"process_id":"x","force":"false"}`, false},
+		{"sandbox_read_file", `{"path":"notes.txt","offset":1,"limit":2000}`, true},
+		{"sandbox_read_file", `{"path":"notes.txt","offset":0}`, false},
+		{"sandbox_read_file", `{"path":"notes.txt","limit":2001}`, false},
+		{"sandbox_read_file", `{"path":"notes.txt","limit":0}`, false},
+		{"sandbox_write_file", `{"path":"notes.txt","content":""}`, true},
+		{"sandbox_write_file", `{"path":"notes.txt"}`, false},
+		{"sandbox_write_file", `{"path":"notes.txt","content":null}`, false},
+		{"sandbox_edit_file", `{"path":"notes.txt","old_text":"old","new_text":""}`, true},
+		{"sandbox_edit_file", `{"path":"notes.txt","old_text":"","new_text":"new"}`, false},
+		{"sandbox_edit_file", `{"path":"notes.txt","old_text":"old"}`, false},
+		{"sandbox_edit_file", `{"path":"notes.txt","old_text":"old","new_text":null}`, false},
+		{"sandbox_list_files", `{}`, true},
+		{"sandbox_list_files", `{"depth":3}`, true},
+		{"sandbox_list_files", `{"depth":0}`, false},
+		{"sandbox_list_files", `{"depth":4}`, false},
+		{"sandbox_list_files", `{"path":null}`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.tool+"/"+tt.input, func(t *testing.T) {
+			// Given
+			schema, ok := definition(tt.tool).InputSchema.(*jsonschema.Schema)
+			require.True(t, ok)
+			resolved, err := schema.Resolve(nil)
+			require.NoError(t, err)
+			var value any // JSON Schema validation boundary.
+			require.NoError(t, json.Unmarshal([]byte(tt.input), &value))
+			// When
+			err = resolved.Validate(value)
+			// Then
+			require.Equal(t, tt.valid, err == nil, "%v", err)
+		})
+	}
+}
+
+func TestContractPathsRejectControlFormatAndOversizedValues(t *testing.T) {
+	// Given: path-bearing inputs share one policy.
+	for _, tool := range Definitions(false) {
+		schema, schemaOK := tool.InputSchema.(*jsonschema.Schema)
+		require.True(t, schemaOK)
+		for _, field := range []string{"path", "cwd"} {
+			property, ok := schema.Properties[field]
+			if !ok {
+				continue
+			}
+			resolved, err := property.Resolve(nil)
+			require.NoError(t, err)
+			for _, tt := range []struct {
+				name, value string
+				valid       bool
+			}{
+				{"absolute", "/work/a.txt", true},
+				{"relative", "a.txt", true},
+				{"windows", `C:\Users\user\a.txt`, true},
+				{"spaces", "/work/has spaces", true},
+				{"maximum", strings.Repeat("界", 4096), true},
+				{"oversized", strings.Repeat("界", 4097), false},
+				{"empty", "", false},
+				{"newline", "/a\nb", false},
+				{"control", "/a\x00b", false},
+				{"format", "/a\u200db", false},
+			} {
+				t.Run(tool.Name+"/"+field+"/"+tt.name, func(t *testing.T) {
+					// When
+					validationErr := resolved.Validate(tt.value)
+					// Then
+					require.Equal(t, tt.valid, validationErr == nil, "%v", validationErr)
+				})
+			}
+		}
+	}
+}
+
+func TestContractStructuredSchemasValidateResults(t *testing.T) {
+	tests := []struct{ tool, result, invalid string }{
+		{
+			"sandbox_process_list", `{"processes":[{"process_id":"p1","command":"echo","status":"exited","exit_code":1}]}`,
+			`{"processes":[{"process_id":"p1","command":"echo","status":"bogus"}]}`,
+		},
+		{"sandbox_process_kill", `{"status":"signaled","exit_code":137}`, `{"status":"running","exit_code":"zero"}`},
+		{"sandbox_write_file", `{"path":"/a","bytes_written":0,"atomic":true}`, `{"path":"/a","bytes_written":-1}`},
+		{
+			"sandbox_edit_file", `{"path":"/a","replacements":1,"excerpts":[{"start_line":1,"text":"new"}],"omitted_excerpts":0,"atomic":true}`,
+			`{"path":"/a","replacements":1,"excerpts":[{"start_line":0,"text":"new"}]}`,
+		},
+		{
+			"sandbox_list_files", `{"path":"/","entries":[{"path":"a","type":"file","size":1,"modified_at":"2026-12-01T00:00:00Z"}]}`,
+			`{"path":"/","entries":[{"path":"a","type":"other","size":1,"modified_at":"2026-12-01T00:00:00Z"}]}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.tool, func(t *testing.T) {
+			// Given
+			schema, ok := definition(tt.tool).OutputSchema.(*jsonschema.Schema)
+			require.True(t, ok)
+			resolved, err := schema.Resolve(nil)
+			require.NoError(t, err)
+			for _, valid := range []bool{true, false} {
+				t.Run(map[bool]string{true: "valid", false: "invalid"}[valid], func(t *testing.T) {
+					raw := tt.invalid
+					if valid {
+						raw = tt.result
+					}
+					var value any // JSON Schema validation boundary.
+					require.NoError(t, json.Unmarshal([]byte(raw), &value))
+					// When
+					validationErr := resolved.Validate(value)
+					// Then
+					require.Equal(t, valid, validationErr == nil, "%v", validationErr)
+				})
+			}
+		})
+	}
+}

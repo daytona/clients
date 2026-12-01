@@ -1,0 +1,125 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package sandboxtest
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+type createProcessRequest struct {
+	Process
+	Env map[string]string `json:"env"`
+}
+
+func (d *Daemon) createProcess(w http.ResponseWriter, r *http.Request) {
+	var request createProcessRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		d.writeFailure(w, r, &failure{Status: 422, Code: "UNPROCESSABLE_ENTITY", Message: "invalid process body"})
+		return
+	}
+	hold, queryErr := processCreateQuery(r.URL.Query())
+	if queryErr != nil {
+		d.writeFailure(w, r, queryErr)
+		return
+	}
+	now := d.currentTime()
+	d.mu.Lock()
+	entry, createErr := d.startProcess(request.Process, now)
+	var id string
+	if createErr == nil {
+		id = entry.record.ID
+	}
+	d.mu.Unlock()
+	if createErr != nil {
+		d.writeFailure(w, r, createErr)
+		return
+	}
+	if r.URL.Query().Has("waitMs") {
+		if _, waitErr := d.awaitProcess(r.Context(), id, hold); waitErr != nil {
+			d.writeFailure(w, r, waitErr)
+			return
+		}
+	}
+	if r.Context().Err() != nil {
+		return
+	}
+	now = d.currentTime()
+	d.mu.Lock()
+	entry = d.lookupProcess(id, now)
+	var snapshot processDTO
+	if entry != nil {
+		snapshot = entry.snapshot()
+		if encoding := r.URL.Query().Get("logs"); encoding != "" {
+			page := entry.logPage(logOptions{limit: 1000, encoding: encoding, urlSafeBase64: d.urlSafeLogBase64})
+			snapshot.Logs = &page
+		}
+	}
+	d.mu.Unlock()
+	if entry == nil {
+		d.writeFailure(w, r, processMissing())
+		return
+	}
+	d.write(w, r, response{status: 201, media: "application/json", body: encode(d, snapshot)})
+}
+
+func processCreateQuery(query url.Values) (time.Duration, *failure) {
+	if encoding := query.Get("logs"); encoding != "" {
+		if !query.Has("waitMs") || (encoding != "text" && encoding != "base64") {
+			return 0, &failure{
+				Status: 400, Code: "BAD_REQUEST", Message: "inline logs require waitMs and text or base64",
+			}
+		}
+	}
+	return milliseconds(query, "waitMs", 0)
+}
+
+func (d *Daemon) startProcess(input Process, now time.Time) (*processEntry, *failure) {
+	p := cloneProcess(input)
+	if p.Kind == "" {
+		p.Kind = "exec"
+		if p.Code != "" {
+			p.Kind = "code"
+		}
+	}
+	if err := validateCommand(p); err != nil {
+		return nil, err
+	}
+	if p.Name != "" && d.lookupProcess(p.Name, now) != nil {
+		return nil, &failure{Status: 409, Code: "NAME_CONFLICT", Message: "process name is already in use"}
+	}
+	if p.Cwd == "" {
+		p.Cwd = d.info.UserHomeDir
+		if p.Cwd == "" || p.Kind == "code" || p.User != "" {
+			p.Cwd = d.info.WorkDir
+		}
+	}
+	target, pathErr := d.resolvePath(p.Cwd)
+	if pathErr != nil || !d.directories[target] {
+		return nil, &failure{Status: 400, Code: "PROCESS_START_FAILED", Message: "cwd " + p.Cwd + " does not exist"}
+	}
+	return d.putProcess(p, now), nil
+}
+
+func validateCommand(p Process) *failure {
+	count := 0
+	for _, present := range []bool{len(p.Argv) > 0, p.ShellCommand != "", p.Code != ""} {
+		if present {
+			count++
+		}
+	}
+	if (p.Kind == "session" && count != 0) || (p.Kind != "session" && count != 1) {
+		return &failure{Status: 400, Code: "BAD_REQUEST", Message: "invalid command shape"}
+	}
+	if p.Kind == "code" {
+		switch p.Language {
+		case "python", "typescript", "javascript":
+		default:
+			return &failure{Status: 400, Code: "UNSUPPORTED_OPERATION", Message: "unsupported code language"}
+		}
+	}
+	return nil
+}

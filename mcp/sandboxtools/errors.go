@@ -1,0 +1,133 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package sandboxtools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"strings"
+)
+
+type daemonError struct {
+	Status               int    `json:"-"`
+	Code                 string `json:"code"`
+	Message              string `json:"message"`
+	Source               string `json:"source"`
+	TraceID              string `json:"trace_id"`
+	FirstAvailableCursor string `json:"firstAvailableCursor"`
+}
+
+func (e *daemonError) Error() string { return e.displayCode() + ": " + e.Message }
+
+func (e *daemonError) displayCode() string {
+	if e.Code == "" {
+		return genericCode(e.Status)
+	}
+	return prefixText(e.Code, 128)
+}
+
+func readDaemonError(resp *http.Response) error {
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return &localError{"INVALID_RESPONSE", "the daemon returned a redirect; redirects are not followed"}
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, jsonLimit+1))
+	if err != nil || len(data) > jsonLimit {
+		return &localError{"PAYLOAD_TOO_LARGE", "the daemon error body exceeds its limit or could not be read"}
+	}
+	failure := daemonError{Status: resp.StatusCode}
+	media, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if mediaErr == nil && strings.EqualFold(media, "application/json") {
+		scanner := newJSONScanner(strings.NewReader(string(data)))
+		raw, scanErr := scanner.value(jsonLimit)
+		if scanErr == nil && scanner.finish() == nil {
+			if decodeErr := json.Unmarshal(raw, &failure); decodeErr != nil {
+				failure = daemonError{Status: resp.StatusCode}
+			}
+		}
+	}
+	if failure.Message == "" {
+		failure.Message = http.StatusText(resp.StatusCode)
+	}
+	failure.TraceID = resp.Header.Get("x-daytona-trace-id")
+	return &failure
+}
+
+type localError struct{ code, message string }
+
+func (e *localError) Error() string { return e.code + ": " + e.message }
+
+func (c *call) failure(err error) Result {
+	var outcome *OutcomeError
+	var guest *daemonError
+	var local *localError
+	switch {
+	case errors.As(err, &outcome):
+		result := toolError(outcome.Code, outcome.Message+" "+outcomeHint(outcome.Code))
+		result.Outcome = outcome
+		return result
+	case errors.As(err, &local):
+		return toolError(local.code, local.message)
+	case errors.As(err, &guest):
+		if guest.Status == http.StatusNotFound && guest.Code == "NOT_FOUND" && guest.Message == "route not found" {
+			return toolError("OLDER_DAEMON", "this sandbox runs an older daemon; "+olderDaemonHint(c.env.OS))
+		}
+		message := prefixText(guest.Message, 9000)
+		if guest.TraceID != "" {
+			message += " (trace " + prefixText(guest.TraceID, 256) + ")"
+		}
+		return guestError(guest.displayCode(), message)
+	case errors.Is(err, ErrBodyLimit):
+		return toolError("PAYLOAD_TOO_LARGE", "the daemon response exceeds its size limit; request a smaller range")
+	case errors.Is(err, context.DeadlineExceeded):
+		return toolError("REQUEST_TIMEOUT", "the call deadline was reached; call the tool again")
+	case errors.Is(err, context.Canceled):
+		return toolError("REQUEST_CANCELLED", "the call was cancelled")
+	default:
+		return toolError("INVALID_RESPONSE", "could not read the daemon response: "+prefixText(err.Error(), 2000))
+	}
+}
+
+func olderDaemonHint(os OS) string {
+	switch os {
+	case OSLinux:
+		return "restart it (POST /sandboxes/{id}/restart) if it is persistent, otherwise create a new one"
+	case OSWindows, OSMacOS, OSUnknown:
+		return "create a new sandbox"
+	default:
+		return "create a new sandbox"
+	}
+}
+
+func outcomeHint(code string) string {
+	switch code {
+	case "UNAUTHORIZED":
+		return "The credential was rejected; mint a new sandbox token."
+	case "SANDBOX_NOT_RUNNING":
+		return "Ask the sandbox's owner to resume or recreate it."
+	case "SANDBOX_WAKING":
+		return "Call the tool again."
+	case "SERVICE_UNAVAILABLE", "RATE_LIMITED", "OVERLOADED":
+		return "Daytona is busy; retry shortly."
+	default:
+		return ""
+	}
+}
+
+func genericCode(status int) string {
+	codes := map[int]string{
+		400: "BAD_REQUEST", 401: "UNAUTHORIZED", 403: "FORBIDDEN", 404: "NOT_FOUND",
+		405: "METHOD_NOT_ALLOWED", 408: "REQUEST_TIMEOUT", 409: "CONFLICT", 410: "GONE",
+		413: "PAYLOAD_TOO_LARGE", 415: "UNSUPPORTED_MEDIA_TYPE", 422: "UNPROCESSABLE_ENTITY",
+		429: "TOO_MANY_REQUESTS", 500: "INTERNAL_SERVER_ERROR", 502: "BAD_GATEWAY", 503: "SERVICE_UNAVAILABLE",
+	}
+	if code, ok := codes[status]; ok {
+		return code
+	}
+	return fmt.Sprintf("HTTP_%d", status)
+}

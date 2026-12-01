@@ -1,0 +1,96 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestCompareSchemasChecksExistingInputsRecursively(t *testing.T) {
+	tests := []struct {
+		name, base, current string
+		breaking            bool
+	}{
+		{
+			"optional addition", `{"type":"object","properties":{"old":{"type":"string"}}}`,
+			`{"type":"object","properties":{"old":{"type":"string"},"new":{"type":"boolean"}}}`, false,
+		},
+		{
+			"required addition", `{"type":"object","properties":{"old":{"type":"string"}}}`,
+			`{"type":"object","required":["new"],"properties":{"old":{"type":"string"},"new":{"type":"boolean"}}}`, true,
+		},
+		{
+			"required removed", `{"type":"object","required":["old"],"properties":{"old":{"type":"string"}}}`,
+			`{"type":"object","properties":{"old":{"type":"string"}}}`, false,
+		},
+		{"required reordered", `{"required":["a","b"]}`, `{"required":["b","a"]}`, false},
+		{
+			"input renamed", `{"properties":{"old":{"type":"string"}}}`,
+			`{"properties":{"new":{"type":"string"}}}`, true,
+		},
+		{"type changed", `{"type":"string"}`, `{"type":"integer"}`, true},
+		{"default changed", `{"default":20}`, `{"default":10}`, true},
+		{"bound added", `{"type":"integer"}`, `{"type":"integer","maximum":100}`, true},
+		{"bound tightened", `{"maximum":100}`, `{"maximum":50}`, true},
+		{"bound widened", `{"maximum":100}`, `{"maximum":200}`, true},
+		{"enum changed", `{"enum":["a","b"]}`, `{"enum":["a"]}`, true},
+		{"schema type changed", `false`, `{"type":"string"}`, true},
+		{"schema to boolean", `{"type":"string"}`, `false`, true},
+		{"same boolean", `false`, `false`, false},
+		{
+			"nested removed", `{"properties":{"parent":{"properties":{"child":{"type":"string"}}}}}`,
+			`{"properties":{"parent":{"properties":{}}}}`, true,
+		},
+		{
+			"description property removed", `{"properties":{"description":{"type":"string"}}}`,
+			`{"properties":{}}`, true,
+		},
+		{
+			"map value description", `{"additionalProperties":{"type":"string","description":"old"}}`,
+			`{"additionalProperties":{"description":"new","type":"string"}}`, false,
+		},
+		{
+			"map value type", `{"additionalProperties":{"type":"string"}}`,
+			`{"additionalProperties":{"type":"number"}}`, true,
+		},
+		{
+			"array description", `{"items":{"description":"old","type":"string"}}`,
+			`{"items":{"description":"new","type":"string"}}`, false,
+		},
+		{"array type", `{"items":{"type":"string"}}`, `{"items":{"type":"number"}}`, true},
+		{
+			"alternative description", `{"anyOf":[{"type":"string","description":"old"}]}`,
+			`{"anyOf":[{"type":"string","description":"new"}]}`, false,
+		},
+		{"alternative changed", `{"anyOf":[{"type":"string"}]}`, `{"anyOf":[{"type":"number"}]}`, true},
+		{"alternative added", `{"anyOf":[{"type":"string"}]}`, `{"anyOf":[{"type":"string"},{"type":"number"}]}`, true},
+		{"pattern added", `{"patternProperties":{}}`, `{"patternProperties":{"x":{"type":"string"}}}`, true},
+		{"large integer", `{"maximum":9007199254740992}`, `{"maximum":9007199254740993}`, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given / When
+			changes, err := compareSchemas(json.RawMessage(tt.base), json.RawMessage(tt.current), "input")
+			// Then
+			require.NoError(t, err)
+			require.Equal(t, tt.breaking, len(changes) > 0, "%v", changes)
+		})
+	}
+}
+
+func TestCompareSchemasRejectsMalformedKeywords(t *testing.T) {
+	for _, schema := range []string{
+		`{"properties":[]}`, `{"required":1}`, `{"anyOf":"invalid"}`,
+	} {
+		t.Run(schema, func(t *testing.T) {
+			// Given / When
+			_, err := compareSchemas(json.RawMessage(`{}`), json.RawMessage(schema), "input")
+			// Then
+			require.ErrorIs(t, err, errInvalidContract)
+		})
+	}
+}
