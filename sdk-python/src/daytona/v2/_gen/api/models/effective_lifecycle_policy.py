@@ -42,8 +42,9 @@ class EffectiveLifecyclePolicy(BaseModel):
     timeout_capped: StrictBool = Field(description="Whether a higher requested timeout was capped.")
     timeout_seconds: Optional[StrictInt] = Field(description="The effective maximum lifetime in seconds.")
     timeout_source: TimeoutSource
+    wake_on_request: StrictBool = Field(description="Whether an incoming request may wake a stopped sandbox.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["idle_timeout_seconds", "on_idle_timeout", "on_timeout", "timeout_capped", "timeout_seconds", "timeout_source"]
+    __properties: ClassVar[List[str]] = ["idle_timeout_seconds", "on_idle_timeout", "on_timeout", "timeout_capped", "timeout_seconds", "timeout_source", "wake_on_request"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -130,7 +131,8 @@ class EffectiveLifecyclePolicy(BaseModel):
             "on_timeout": obj.get("on_timeout"),
             "timeout_capped": obj.get("timeout_capped"),
             "timeout_seconds": obj.get("timeout_seconds"),
-            "timeout_source": obj.get("timeout_source")
+            "timeout_source": obj.get("timeout_source"),
+            "wake_on_request": obj.get("wake_on_request")
         })
         # store additional fields in additional_properties
         for _key in obj.keys():
