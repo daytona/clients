@@ -6,6 +6,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"time"
 
@@ -156,7 +157,7 @@ func newSandboxExecSubcommand() *cobra.Command {
 				return cerr.FromContext(cmd.Context())
 			}
 			if err != nil {
-				return timeoutForDeadline(execCtx, timeout, err)
+				return withProcessHint(timeoutForDeadline(execCtx, timeout, err), args[0], result.Process.Id)
 			}
 			return exitError(result.Exit)
 		},
@@ -170,6 +171,25 @@ func newSandboxExecSubcommand() *cobra.Command {
 	cmd.Flags().DurationVar(&executionTimeout, "execution-timeout", 0, "server-side execution deadline (positive Go duration, rounded up to milliseconds)")
 	addTimeoutFlag(cmd, defaultWaitTimeout, "how long the command may run before the CLI stops waiting (Go duration; exit 8)")
 	return cmd
+}
+
+// withProcessHint names a started process on a failed run, so the caller can
+// still read how the command ends. The exit code and source stay err's.
+func withProcessHint(err error, sandboxID, processID string) error {
+	if err == nil || processID == "" {
+		return err
+	}
+	hint := fmt.Sprintf("the command may still be running: `daytona sandbox process wait %s %s` reports its result and `daytona sandbox process logs %s %s` its output",
+		sandboxID, processID, sandboxID, processID)
+	wrapped := &cerr.Error{Code: cerr.ExitCode(err), Err: err, Hint: hint}
+	var inner *cerr.Error
+	if errors.As(err, &inner) {
+		wrapped.Source = inner.Source
+		if inner.Hint != "" {
+			wrapped.Hint = inner.Hint + "; " + hint
+		}
+	}
+	return wrapped
 }
 
 func timeoutForDeadline(ctx context.Context, timeout time.Duration, err error) error {

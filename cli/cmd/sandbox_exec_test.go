@@ -209,3 +209,38 @@ func TestToolboxExec_lateStdinTerminalIsBenign(t *testing.T) {
 	_, stderr, code := run(t, cfgDir(t), nil, "--api-url", server.URL, "--api-key", "k", "sandbox", "exec", "sbx", "--", "true")
 	require.Equal(t, 3, code, stderr)
 }
+
+func TestToolboxExec_whenTheLogStreamFails_namesTheStartedProcess(t *testing.T) {
+	// Given a started process whose log stream the toolbox refuses.
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "exec", "sbx", "--", "sleep", "5"}, []toolboxExpectedRequest{
+		{method: http.MethodGet, path: "/sandboxes/sbx", status: 200, auth: true, response: toolboxSandboxDetailFixture("sbx", "linux", "running")},
+		{method: http.MethodPost, path: "/test-tools/sbx/processes", status: 201, auth: true, response: `{"id":"proc","state":"running","kind":"exec","stdin":"closed","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-09-13T00:00:00Z","logs":{"frames":[],"nextCursor":"c1","truncatedHead":false,"eof":false}}`},
+		{method: http.MethodGet, path: "/test-tools/sbx/processes/proc/logs", status: 403, auth: true, response: `{"code":"FORBIDDEN","message":"denied"}`},
+	})
+	// Then the error keeps its exit code and names the process to wait for.
+	require.Error(t, err)
+	require.Equal(t, cerr.ExitForbidden, cerr.ExitCode(err))
+	details := cerr.DetailsOf(err)
+	require.Contains(t, details.Hint, "daytona sandbox process wait sbx proc")
+	require.Contains(t, details.Hint, "daytona sandbox process logs sbx proc")
+}
+
+func TestWithProcessHint(t *testing.T) {
+	// Given errors of every shape a failed run can return.
+	plain := io.ErrUnexpectedEOF
+	sourced := cerr.Wrap(127, plain, "start failed").WithSource(cerr.SourceProcess).WithHint("check the command")
+	// When the started process is named.
+	require.NoError(t, withProcessHint(nil, "sbx", "proc"))
+	require.Equal(t, plain, withProcessHint(plain, "sbx", ""))
+	wrappedPlain := withProcessHint(plain, "sbx", "proc")
+	wrappedSourced := withProcessHint(sourced, "sbx", "proc")
+	// Then the message, exit code and source stay, and the hint names the process.
+	require.Equal(t, plain.Error(), wrappedPlain.Error())
+	require.Equal(t, cerr.ExitFailure, cerr.ExitCode(wrappedPlain))
+	require.ErrorIs(t, wrappedPlain, plain)
+	require.Equal(t, "start failed", wrappedSourced.Error())
+	require.Equal(t, 127, cerr.ExitCode(wrappedSourced))
+	details := cerr.DetailsOf(wrappedSourced)
+	require.Equal(t, cerr.SourceProcess, details.Source)
+	require.True(t, strings.HasPrefix(details.Hint, "check the command; the command may still be running"))
+}

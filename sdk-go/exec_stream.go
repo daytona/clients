@@ -109,45 +109,117 @@ func (h *ProcessHandle) recoverExec(
 }
 
 // consume follows the output until EOF, resuming from the last event's cursor
-// whenever the stream goes idle for execFollowIdle.
+// whenever the stream goes idle for execFollowIdle or drops.
 func (o ExecOptions) consume(ctx context.Context, handle *ProcessHandle) ([]LogFrame, error) {
 	logs := make([]LogFrame, 0)
+	err := handle.followResuming(ctx, execFollowIdle, func(event ProcessLogEvent) error {
+		value, ok := event.(ProcessLogFrameEvent)
+		if !ok {
+			return nil
+		}
+		logs = append(logs, value.Frame)
+		return o.deliver(value.Frame)
+	})
+	return logs, err
+}
+
+// processFollowResumes bounds the follow requests in a row that fail without
+// delivering an event before a run gives up on its output stream.
+const processFollowResumes = 3
+
+// followResuming follows the log until EOF and hands each event to onEvent.
+// It resumes from the last event's cursor when the stream goes idle for idle
+// (zero: no idle bound) or drops: a reset connection, a stream that ends before
+// eof, or a retryable HTTP status. A drop is retried after the read backoff,
+// at most processFollowResumes times in a row without progress, so a reset
+// stream does not lose the run's result; a request counts as progress only
+// when it moved the cursor. Every other error, an error from onEvent
+// included, returns at once.
+func (h *ProcessHandle) followResuming(
+	ctx context.Context, idle time.Duration, onEvent func(ProcessLogEvent) error,
+) error {
 	cursor := ""
+	failures := 0
+	var delay time.Duration
 	for {
-		idle := false
-		for event, err := range handle.streamLogs(ctx, &ProcessLogsOptions{Cursor: cursor}, execFollowIdle) {
-			if errors.Is(err, errProcessLogIdle) {
-				idle = true
-				break
-			}
-			if err != nil {
-				return logs, err
-			}
-			if ctx.Err() != nil {
-				return logs, transportError(ctx, ctx.Err())
-			}
-			var frame *LogFrame
-			switch value := event.(type) {
-			case ProcessLogFrameEvent:
-				cursor, frame = value.Cursor, &value.Frame
-			case ProcessLogStateEvent:
-				cursor = value.Cursor
-			case ProcessLogWarningEvent:
-				cursor = value.Cursor
-			case ProcessLogEOFEvent:
-				cursor = value.Cursor
-			}
-			if frame == nil {
-				continue
-			}
-			logs = append(logs, *frame)
-			if err = o.deliver(*frame); err != nil {
-				return logs, err
-			}
+		opened := cursor
+		next, dropped, err := h.followOnce(ctx, cursor, idle, onEvent)
+		cursor = next
+		if err != nil || dropped == nil {
+			return err
 		}
-		if !idle {
-			return logs, nil
+		if errors.Is(dropped, errProcessLogIdle) {
+			continue
 		}
+		if cursor != opened {
+			failures, delay = 0, 0
+		}
+		failures++
+		if failures > processFollowResumes {
+			return dropped
+		}
+		var pause time.Duration
+		delay, pause = readRetryDelay(delay, dropped)
+		if err = processFollowPause(ctx, h.sandbox.client.ctx, pause); err != nil {
+			return err
+		}
+	}
+}
+
+// followOnce follows one log request from cursor. It returns the last
+// event's cursor and either the drop that ended the request (errProcessLogIdle
+// for an idle stream), a failure to return, or neither once the log ended.
+func (h *ProcessHandle) followOnce(
+	ctx context.Context, cursor string, idle time.Duration, onEvent func(ProcessLogEvent) error,
+) (next string, dropped, failure error) {
+	for event, err := range h.streamLogs(ctx, &ProcessLogsOptions{Cursor: cursor}, idle) {
+		if errors.Is(err, errProcessLogIdle) {
+			return cursor, err, nil
+		}
+		if err != nil {
+			if ctx.Err() == nil && processFollowDropped(err) {
+				return cursor, err, nil
+			}
+			return cursor, nil, err
+		}
+		if ctx.Err() != nil {
+			return cursor, nil, transportError(ctx, ctx.Err())
+		}
+		switch value := event.(type) {
+		case ProcessLogFrameEvent:
+			cursor = value.Cursor
+		case ProcessLogStateEvent:
+			cursor = value.Cursor
+		case ProcessLogWarningEvent:
+			cursor = value.Cursor
+		case ProcessLogEOFEvent:
+			cursor = value.Cursor
+		}
+		if err = onEvent(event); err != nil {
+			return cursor, nil, err
+		}
+	}
+	return cursor, nil, nil
+}
+
+// processFollowDropped reports whether a follow stream failed in transit
+// rather than with an answer: no response, a stream cut before eof, the
+// client's own timer, HTTP 429 (other than LIMIT_EXCEEDED) or a 5xx other
+// than 501.
+func processFollowDropped(err error) bool {
+	return errors.Is(err, ErrConnection) || errors.Is(err, ErrClientTimeout) || readRetryable(err)
+}
+
+func processFollowPause(ctx, client context.Context, pause time.Duration) error {
+	timer := time.NewTimer(pause)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return transportError(ctx, ctx.Err())
+	case <-client.Done():
+		return closedError()
+	case <-timer.C:
+		return nil
 	}
 }
 

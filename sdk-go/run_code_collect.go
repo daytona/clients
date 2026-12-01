@@ -108,23 +108,24 @@ func (s *Interpreter) streamCode(
 	return output.complete(handle.ID(), *wait.result)
 }
 
+// stream follows the output, resuming from the last event's cursor when the
+// stream drops, so a reset connection does not lose the run's result.
 func (o *runCodeOutput) stream(ctx context.Context, handle *ProcessHandle) (bool, error) {
-	for event, err := range handle.StreamLogs(ctx, nil) {
-		if ctx.Err() != nil {
-			return false, transportError(ctx, ctx.Err())
-		}
-		if err != nil {
-			return false, err
-		}
+	err := handle.followResuming(ctx, 0, func(event ProcessLogEvent) error {
 		switch value := event.(type) {
 		case ProcessLogFrameEvent:
-			if err = o.append(value.Frame); err != nil {
-				var deliveryErr *outputDeliveryError
-				return errors.As(err, &deliveryErr), err
-			}
+			return o.append(value.Frame)
 		case ProcessLogStateEvent, ProcessLogWarningEvent, ProcessLogEOFEvent:
 			// Wait owns the outcome; only log frames contribute interpreter output.
 		}
+		return nil
+	})
+	var deliveryErr *outputDeliveryError
+	if errors.As(err, &deliveryErr) {
+		return true, err
 	}
-	return false, nil
+	if err != nil && ctx.Err() != nil {
+		return false, transportError(ctx, ctx.Err())
+	}
+	return false, err
 }

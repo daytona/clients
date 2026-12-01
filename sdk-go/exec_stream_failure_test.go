@@ -18,20 +18,29 @@ func TestExecPreservesPartialResult_whenLogStreamFails(t *testing.T) {
 		for _, failure := range []struct {
 			name, tail string
 			want       error
+			resumes    int
 		}{
-			{"dropped", "", ErrConnection},
-			{"server error", "event: error\ndata: {\"code\":\"PAYLOAD_TOO_LARGE\",\"message\":\"large\",\"source\":\"SDK\"}\n\n", ErrPayloadTooLarge},
+			{"dropped", "", ErrConnection, processFollowResumes},
+			{"server error", "event: error\ndata: {\"code\":\"PAYLOAD_TOO_LARGE\",\"message\":\"large\",\"source\":\"SDK\"}\n\n", ErrPayloadTooLarge, 0},
 		} {
 			name := "exec"
 			if sessionRun {
 				name = "session"
 			}
 			t.Run(name+"/"+failure.name, func(t *testing.T) {
-				// Given a created process whose stream fails after delivering output.
+				// Given a created process whose stream fails after delivering output,
+				// and keeps failing when it is resumed after that output.
+				first := processSSEHandler(t,
+					"event: log\nid: 1\ndata: {\"channel\":\"stdout\",\"data\":\"first\",\"timestamp\":1}\n\n"+failure.tail)
 				sandbox, fake := processTestSandbox(t, map[string]http.HandlerFunc{
 					"POST /processes": jsonHandler(t, processFixture("p")),
-					"GET /processes/p/logs": processSSEHandler(t,
-						"event: log\nid: 1\ndata: {\"channel\":\"stdout\",\"data\":\"first\",\"timestamp\":1}\n\n"+failure.tail),
+					"GET /processes/p/logs": func(w http.ResponseWriter, r *http.Request) {
+						if r.URL.Query().Get("cursor") == "" {
+							first(w, r)
+							return
+						}
+						processSSEHandler(t, failure.tail)(w, r)
+					},
 				})
 				var stdout bytes.Buffer
 				run := sandbox.Exec
@@ -53,7 +62,8 @@ func TestExecPreservesPartialResult_whenLogStreamFails(t *testing.T) {
 				require.Equal(t, "first", result.Stdout)
 				require.Equal(t, result.Stdout, stdout.String())
 				require.Len(t, result.Logs, 1)
-				require.Len(t, fake.requests(), 2) // No retry or stop on stream failure.
+				// A dropped stream is resumed a bounded number of times; nothing stops the process.
+				require.Len(t, fake.requests(), 2+failure.resumes)
 			})
 		}
 	}
@@ -63,9 +73,10 @@ func TestRunCodePreservesPartialResult_whenLogStreamFails(t *testing.T) {
 	for _, failure := range []struct {
 		name, tail string
 		want       error
+		resumes    int
 	}{
-		{"dropped", "", ErrConnection},
-		{"server error", "event: error\ndata: {\"code\":\"PAYLOAD_TOO_LARGE\",\"message\":\"large\",\"source\":\"SDK\"}\n\n", ErrPayloadTooLarge},
+		{"dropped", "", ErrConnection, processFollowResumes},
+		{"server error", "event: error\ndata: {\"code\":\"PAYLOAD_TOO_LARGE\",\"message\":\"large\",\"source\":\"SDK\"}\n\n", ErrPayloadTooLarge, 0},
 	} {
 		t.Run(failure.name, func(t *testing.T) {
 			// Given a live code process; its waiter must be joined on stream failure.
@@ -76,8 +87,12 @@ func TestRunCodePreservesPartialResult_whenLogStreamFails(t *testing.T) {
 				<-r.Context().Done()
 				close(waitStopped)
 			}
-			routes["GET /processes/p/logs"] = func(w http.ResponseWriter, _ *http.Request) {
+			routes["GET /processes/p/logs"] = func(w http.ResponseWriter, r *http.Request) {
 				<-waitStarted
+				if r.URL.Query().Get("cursor") != "" {
+					interpreterSSE(t, w, failure.tail)
+					return
+				}
 				interpreterSSE(t, w,
 					"event: log\nid: 1\ndata: {\"channel\":\"stdout\",\"data\":\"first\",\"timestamp\":1}\n\n"+failure.tail)
 			}
@@ -95,7 +110,8 @@ func TestRunCodePreservesPartialResult_whenLogStreamFails(t *testing.T) {
 			require.Equal(t, "first", result.Logs.Stdout)
 			require.Equal(t, result.Logs.Stdout, stdout.String())
 			<-waitStopped
-			require.Len(t, fake.requests(), 3) // No retry or interrupt on stream failure.
+			// A dropped stream is resumed a bounded number of times; nothing interrupts the code.
+			require.Len(t, fake.requests(), 3+failure.resumes)
 		})
 	}
 }

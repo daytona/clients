@@ -46,10 +46,12 @@ type ExecOptions struct {
 	// does not replace that error or confirm the process stopped; Reason is unknown.
 	// Any failure after process creation returns a partial result with ProcessID
 	// and unknown Reason, including without writers. Non-writer failures do not
-	// stop the process or retry the stream. Reconnect ProcessID
+	// stop the process. Reconnect ProcessID
 	// to wait, resume logs from the last delivered cursor, or stop the process.
 	// With Stdout or Stderr set, the run follows its output on one log stream for
 	// the whole run, bounded only by Timeout and ctx, not in 30-second wait rounds.
+	// A stream that drops (a reset or cut connection, HTTP 429 or a retryable 5xx)
+	// is resumed from its last cursor, up to three times in a row without a new event.
 	Stdout io.Writer
 	// Stderr receives live stderr, serialized with Stdout calls (the same writer is safe).
 	// Writer failures have the same result and best-effort cleanup semantics as Stdout.
