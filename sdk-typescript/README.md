@@ -1584,12 +1584,15 @@ vocabularies: a code this release does not know is kept as sent and the error
 is the class for its HTTP status; the `codes` namespace lists the known codes
 per source (`codes.API_ERROR_CODES`, `codes.CODE_STATUS`,
 `codes.isKnownErrorCode`, …). The SDK never follows an HTTP redirect: a 3xx
-response throws `DaytonaError` with its `statusCode` (source `SDK`). A call
-cancelled through its `signal` (all of them except `streamLogs()`, which ends
-with the runtime's `AbortError`) throws `DaytonaError` with `statusCode` 499 and
+response throws `DaytonaError` with its `statusCode` (source `SDK`). A
+command, code run, process wait or log read, or git remote call cancelled
+through its `signal` throws `DaytonaError` with `statusCode` 499 and
 `code` `'REQUEST_CANCELLED'` (source `SDK`, the signal's reason as `cause`);
 for a file transfer it is `TransferCancelledError`, which carries the same
-code, so `error.code === 'REQUEST_CANCELLED'` matches both. The standard errors' constructors take the
+code, so `error.code === 'REQUEST_CANCELLED'` matches both. Two calls that
+also take a `signal` end differently: `streamLogs()` with the runtime's
+`AbortError`, and `followBuildLogs()` with `BuildLogInterruptedError` (code
+`BUILD_LOG_CANCELED`). The standard errors' constructors take the
 message plus an `ErrorOptions` object (`statusCode`, `code`, `source`,
 `traceId`, `cause`, …), so tests can build the errors your code handles. A few
 specialised errors build their own message from what identifies them instead:
