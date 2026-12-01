@@ -276,7 +276,7 @@ class CompareTest(unittest.TestCase):
             self.assertEqual(cd.kept_requirement_drops(old, new), [], dropped)
             self.assertEqual(cd.dropped_requirements(old, new, served), [], dropped)
         # An object under a key named `required` is not the list.
-        old = edited(**{"components.schemas.S": {"properties": {"a": {}}, "x-meta": {"required": {"a": "b"}}}})
+        old = edited(**{"components.schemas.S": {"properties": {"a": {}}, "x-meta": {"required": {"a": True}}}})
         new = edited(**{"components.schemas.S": {"properties": {"a": {}}, "x-meta": {"required": {}}}})
         self.assertEqual(cd.kept_requirement_drops(old, new), [])
         # A property named `required` (a boolean schema in OpenAPI 3.1) is no flag.
@@ -284,10 +284,70 @@ class CompareTest(unittest.TestCase):
         new = edited(**{"components.schemas.S": {"properties": {"a": {}}}})
         self.assertEqual(cd.kept_requirement_drops(old, new), [])
 
+    def test_schema_without_properties_drops_no_requirement(self) -> None:
+        # `properties` dropped with its `required` entries, or the schema
+        # replaced by a `$ref`: nothing is kept, so nothing is dropped.
+        old = edited(**{"components.schemas.S": {"type": "object", "required": ["a"], "properties": {"a": {}}}})
+        served = copy.deepcopy(SERVED)
+        served["components"]["schemas"]["S"] = {"required": ["a"]}
+        for schema in ({"type": "object"}, {"$ref": "#/components/schemas/T"}):
+            new = edited(**{"components.schemas.S": schema})
+            self.assertEqual(cd.kept_requirement_drops(old, new), [], schema)
+            self.assertEqual(cd.dropped_requirements(old, new, served), [], schema)
+
+    def test_list_item_keys(self) -> None:
+        cases = [
+            ({"$ref": "#/r", "name": "n"}, "parameters", "[$ref #/r]"),
+            ({"in": "query", "name": "n"}, "parameters", "[query parameter n]"),
+            ({"in": "query"}, "parameters", "[3]"),
+            ({"in": "query", "name": "n"}, "properties", "[3]"),
+            ({"name": "t"}, "tags", "[tag t]"),
+            ({"description": "no name"}, "tags", "[3]"),
+            ({"name": "t"}, "x-list", "[3]"),
+            ({"b": [], "a": []}, "security", "[security a + b]"),
+            ({}, "security", "[security (none)]"),
+            ({"url": "/u"}, "servers", "[server /u]"),
+            ({"description": "no url"}, "servers", "[3]"),
+            ({"url": "/u"}, "x-list", "[3]"),
+            ("scalar", "parameters", "[3]"),
+        ]
+        for item, parent, expected in cases:
+            self.assertEqual(cd._item_key(item, 3, parent), expected, (item, parent))
+
+    def test_render_only_parts_are_ignored_at_the_top_level_only(self) -> None:
+        new = edited(**{"components.schemas.Sandbox.properties.info": {"type": "string"}})
+        self.assertEqual(missing(new), ["components › schemas › Sandbox › properties › info: not deployed"])
+
+    def test_only_empty_text_counts_as_absent(self) -> None:
+        new = edited(**{"components.schemas.Sandbox.properties.id.default": ""})
+        self.assertEqual(missing(new), ["components › schemas › Sandbox › properties › id › default: not deployed"])
+
+    def test_is_text(self) -> None:
+        self.assertFalse(cd._is_text(()))
+        self.assertTrue(cd._is_text(("description",)))
+        self.assertTrue(cd._is_text(("paths", "/a", "summary")))
+        self.assertFalse(cd._is_text(("components", "schemas", "S", "properties", "description")))
+        self.assertFalse(cd._is_text(("components", "schemas", "S", "title")))
+
+    def test_deployed_scalar_where_the_contract_has_an_object(self) -> None:
+        served = copy.deepcopy(SERVED)
+        served["components"]["schemas"]["Sandbox"]["additionalProperties"] = True
+        new = edited(**{"components.schemas.Sandbox.additionalProperties": {"type": "string"}})
+        self.assertEqual(
+            missing(new, served=served),
+            ["components › schemas › Sandbox › additionalProperties › type: not deployed"],
+        )
+
+    def test_at(self) -> None:
+        tree = {"a": {"b": "text"}}
+        self.assertEqual(cd._at(tree, ("a", "b")), "text")
+        self.assertIsNone(cd._at(tree, ("a", "b", "t")))
+        self.assertIsNone(cd._at(tree, ("a", "c")))
+
     def test_top_level_scalars_are_not_dropped_requirements(self) -> None:
         # One-key paths: a changed `openapi` version, a deleted top-level scalar.
-        old = edited(**{"x-note": "a"})
-        for new in (edited(**{"openapi": "3.1.1", "x-note": "a"}), PUBLIC):
+        old = edited(**{"x-note": "a", "x-flag": True})
+        for new in (edited(**{"openapi": "3.1.1", "x-note": "a", "x-flag": True}), PUBLIC):
             self.assertEqual(cd.kept_requirement_drops(old, new), [])
             self.assertEqual(cd.dropped_requirements(old, new, SERVED), [])
 
@@ -311,6 +371,11 @@ class CompareTest(unittest.TestCase):
         )
         # Not required by the deployment either: fine.
         self.assertEqual(cd.dropped_requirements(old, new, SERVED), [])
+        # Only a real `true` in the deployed document counts, not any truthy value.
+        odd = copy.deepcopy(served)
+        odd["paths"]["/sandboxes"]["get"]["parameters"][0]["required"] = "yes"
+        odd["paths"]["/sandboxes"]["get"]["requestBody"]["required"] = 1
+        self.assertEqual(cd.dropped_requirements(old, new, odd), [])
         # Dropped with the parameter itself: the public subset.
         gone = copy.deepcopy(new)
         gone["paths"]["/sandboxes"]["get"]["parameters"] = []
@@ -488,6 +553,21 @@ class CheckTest(unittest.TestCase):
         outcome = self.run_check(bot={"contract/api-openapi.json"})
         self.assertEqual(len(outcome.failed), 1)
 
+    def test_new_api_contract_is_checked_whole(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
+        (self.repo.root / "contract" / "api-openapi.json").unlink()
+        self.repo.commit("no api contract")
+        self.repo.git("checkout", "-q", "-b", "add")
+        self.repo.write("api-openapi.json", PUBLIC)
+        self.repo.commit("add it")
+        outcome = cd.check("feature", "HEAD", self.served, set)
+        self.assertEqual(outcome.failed, [])
+        self.repo.write("api-openapi.json", edited(**{"components.schemas.State.enum": ["paused"]}))
+        self.repo.commit("add it, not deployed")
+        outcome = cd.check("feature", "HEAD", self.served, set)
+        self.assertEqual(len(outcome.undeployed), 1)
+        self.assertIn('[has "paused"]: not deployed', outcome.undeployed[0])
+
     def test_deleted_api_contract_fails(self) -> None:
         self.repo.git("checkout", "-q", "-b", "feature")
         (self.repo.root / "contract" / "api-openapi.json").unlink()
@@ -583,6 +663,21 @@ class MainWithPullRequestTest(unittest.TestCase):
         self.assertIn("re-running does not help", done.stdout)
         self.assertNotIn("Re-run this check once", done.stdout)
 
+    def test_a_passing_change_reads_no_labels(self) -> None:
+        self.repo.git("reset", "-q", "--hard", "main")
+        (self.repo.root / "README.md").write_text("x")
+        self.repo.commit("docs")
+        done = self.run_main(json.dumps([{"name": cd.OVERRIDE_LABEL}]))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_without_a_pull_request(self) -> None:
+        run = [sys.executable, str(SCRIPT), "--base=main", "--head=HEAD"]
+        done = subprocess.run(run, check=False, cwd=self.repo.root, env=ENV, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("::error::contract/toolbox-openapi.json: changed by hand", done.stdout)
+        self.assertNotIn("Traceback", done.stderr)
+
     def test_github_failure_is_a_clear_error(self) -> None:
         done = self.run_main("", rc=1)
         self.assertEqual(done.returncode, 1)
@@ -633,6 +728,14 @@ class ReportTest(unittest.TestCase):
         self.assertIn("- ✅ a: fine", summary)
 
 
+class BulletedTest(unittest.TestCase):
+    def test_long_lists_are_cut(self) -> None:
+        lines = [f"l{i}" for i in range(cd.MAX_REPORTED + 2)]
+        self.assertTrue(cd._bulleted(lines).endswith("  - l39\n  … and 2 more"))
+        self.assertEqual(cd._bulleted(lines[: cd.MAX_REPORTED]).count("\n"), cd.MAX_REPORTED - 1)
+        self.assertNotIn("more", cd._bulleted(lines[: cd.MAX_REPORTED]))
+
+
 class BotRefreshTest(unittest.TestCase):
     def pr(self, last: tuple[str, str] | None = ("daytonaBot", "daytonaBot"), **fields: str) -> cd.PullRequest:
         values = {
@@ -673,6 +776,20 @@ class BotRefreshTest(unittest.TestCase):
         self.assertEqual(cd.bot_refresh_files(self.pr(last=("someone", "someone"))), set())
         self.assertEqual(cd.bot_refresh_files(self.pr(last=("daytonaBot", "someone"))), set())
         self.assertEqual(cd.bot_refresh_files(self.pr(last=None)), set())
+
+    def test_commit_without_a_github_account(self) -> None:
+        # GitHub answers `author: null` for an email no account owns.
+        pr = cd.PullRequest(
+            "7",
+            "daytonaBot",
+            "daytona/clients",
+            "bot/contract-toolbox",
+            "a" * 40,
+            "daytona/clients",
+            lambda _: [{"author": None, "committer": None}],
+        )
+        self.assertEqual(pr.last_commit_logins("contract/toolbox-openapi.json"), ("", ""))
+        self.assertEqual(cd.bot_refresh_files(pr), set())
 
     def test_labels_are_read_once(self) -> None:
         pr = self.pr()
@@ -719,11 +836,17 @@ class FetchTest(unittest.TestCase):
         with self.assertRaisesRegex(cd.FetchError, "could not read .*: HTTP 502"):
             self.fetch([self.http_error(502)] * 3)
 
+    def test_retries_rate_limits(self) -> None:
+        spec, sleeps = self.fetch([self.http_error(429), json.dumps(SERVED).encode()])
+        self.assertEqual((spec, sleeps), (SERVED, [5]))
+
     def test_refuses_bad_documents(self) -> None:
         with self.assertRaisesRegex(cd.FetchError, "not JSON"):
             self.fetch([b"<html>"])
         with self.assertRaisesRegex(cd.FetchError, "not an OpenAPI document"):
             self.fetch([b"[]"])
+        with self.assertRaisesRegex(cd.FetchError, "not an OpenAPI document"):
+            self.fetch([b'{"openapi": "3.1.0"}'])
         with mock.patch.object(cd, "MAX_SPEC_BYTES", 10), self.assertRaisesRegex(cd.FetchError, "larger than"):
             self.fetch([json.dumps(SERVED).encode()])
 

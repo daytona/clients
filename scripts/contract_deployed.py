@@ -81,6 +81,7 @@ IGNORED_KEYS = frozenset({"x-daytona-open-enum", "x-daytona-exact-enum"})
 # Documentation text: not held to the deployment's wording. An empty one
 # documents nothing and counts as absent, so the public copy may blank one.
 TEXT_KEYS = frozenset({"description", "summary"})
+TEXT_TAILS = frozenset((key,) for key in TEXT_KEYS)
 
 MAX_SPEC_BYTES = 64 * 1024 * 1024
 FETCH_ATTEMPTS = 3
@@ -157,7 +158,7 @@ def _render(path: Path) -> str:
 def _is_text(path: Path) -> bool:
     """A documentation string, not a property that happens to be named
     `description` (`properties › description`)."""
-    return bool(path) and path[-1] in TEXT_KEYS and (len(path) < 2 or path[-2] != "properties")
+    return path[-1:] in TEXT_TAILS and path[-2:-1] != ("properties",)
 
 
 @dataclass
@@ -240,7 +241,9 @@ def kept_requirement_drops(old: Any, new: Any) -> list[tuple[Path, str]]:
     new_tree = _normalize(new)
     out = []
     for path, value in sorted(facts(old) - facts(new)):
-        if path[-1:] == ("required",) and value != "true":
+        # Only `true` facts can be requirements: a `required` list member
+        # (normalized to true) or a `required: true` flag.
+        if value != "true":
             continue
         line = _dropped_requirement(path, new_tree)
         if line is not None:
@@ -418,8 +421,10 @@ def check(
                 outcome.unverifiable.append(f"{path}: deleted")
                 continue
             old = load_at(base, path)
-            added = facts(new) - (facts(old) if old is not None else set())
-            drops_required = old is not None and bool(kept_requirement_drops(old, new))
+            if old is None:
+                old = {}  # a new file: everything in it is an addition
+            added = facts(new) - facts(old)
+            drops_required = bool(kept_requirement_drops(old, new))
             if not added and not drops_required:
                 outcome.passed.append(f"{path}: adds nothing the deployment could lack")
                 continue
@@ -429,7 +434,7 @@ def check(
                 outcome.undeployed.append(f"{path}: {error}; re-run this check later")
                 continue
             result = compare(spec, added)
-            missing = result.missing + (dropped_requirements(old, new, spec) if old is not None else [])
+            missing = result.missing + dropped_requirements(old, new, spec)
             if result.reworded:
                 outcome.notices.append(
                     f"{path}: {len(result.reworded)} text(s) worded differently from the deployment "
