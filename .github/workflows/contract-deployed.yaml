@@ -31,7 +31,7 @@ on:
       - '.github/workflows/contract-deployed.yaml'
 
 permissions:
-  contents: read # the last commit that changed a file, for a bot refresh
+  contents: read # the commits that change a file, for a bot refresh
   pull-requests: read # the pull request's labels
 
 concurrency:
@@ -67,9 +67,14 @@ jobs:
         # request that fixes a false failure in the script, or changes its
         # options together with this step, is still checked by the base copy:
         # it may need the label or a maintainer to merge it red.
+        # Fails closed: whether the base has the script is read from the trees
+        # (always local), and reading its content (fetched on demand from the
+        # partial clone) fails the step instead of falling back to the pull
+        # request's copy.
         run: |
+          set -euo pipefail
           script=scripts/contract_deployed.py
-          if git cat-file -e HEAD^1:scripts/contract_deployed.py 2> /dev/null; then
+          if git rev-parse --verify --quiet HEAD^1:scripts/contract_deployed.py > /dev/null; then
             script="$RUNNER_TEMP/contract_deployed.py"
             git show HEAD^1:scripts/contract_deployed.py > "$script"
           fi

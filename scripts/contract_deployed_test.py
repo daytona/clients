@@ -431,8 +431,10 @@ class Repo:
         self.write("proxy-errors.json", {"codes": []})
         self.commit("base")
 
-    def git(self, *args: str) -> str:
-        return subprocess.run(["git", *args], cwd=self.root, env=ENV, check=True, capture_output=True, text=True).stdout
+    def git(self, *args: str, check: bool = True) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=self.root, env=ENV, check=check, capture_output=True, text=True
+        ).stdout
 
     def write(self, name: str, content: Any) -> None:
         (self.root / "contract" / name).write_text(json.dumps(content, indent=2))
@@ -819,7 +821,8 @@ class MainInProcessTest(unittest.TestCase):
         with mock.patch.object(cd, "commits_touching", side_effect=cd.HistoryError("the checkout is shallow")):
             status, out = self.main(*self.pr_args("daytonaBot", "bot/contract-toolbox"))
         self.assertEqual(status, 1)
-        self.assertIn("::error::the checkout is shallow; re-run this check", out)
+        self.assertIn("::error::the checkout is shallow; check out the full history (fetch-depth: 0)", out)
+        self.assertNotIn("re-run", out)
 
     def test_bot_provenance_is_read_once(self) -> None:
         # The toolbox refresh branch also touching the proxy catalog: one
@@ -997,6 +1000,33 @@ class CommitsTouchingTest(unittest.TestCase):
         expected = [self.repo.git("rev-parse", rev).strip() for rev in ("HEAD", "HEAD~2")]
         self.assertEqual(cd.commits_touching(main, "HEAD", "contract/toolbox-openapi.json"), expected)
         self.assertEqual(cd.commits_touching(main, "HEAD", "contract/router-errors.json"), [])
+
+    def merge_main_into_feature(self, resolve_by_hand: bool) -> None:
+        self.repo.git("checkout", "-q", "main")
+        if resolve_by_hand:
+            self.repo.write("toolbox-openapi.json", {"paths": {"/main": {}}})
+        else:
+            (self.repo.root / "OTHER.md").write_text("main moves on")
+        self.repo.commit("main moves on")
+        self.repo.git("checkout", "-q", "feature")
+        self.repo.git("merge", "-q", "--no-ff", "--no-commit", "main", check=False)
+        if resolve_by_hand:
+            self.repo.write("toolbox-openapi.json", {"paths": {"/b": {}, "/main": {}}})
+        self.repo.commit("update branch")
+
+    def test_a_merge_from_main_that_leaves_the_file_alone_does_not_count(self) -> None:
+        os.chdir(self.repo.root)
+        self.merge_main_into_feature(resolve_by_hand=False)
+        base = self.repo.git("rev-parse", "main").strip()
+        expected = [self.repo.git("rev-parse", rev).strip() for rev in ("HEAD^1", "HEAD^1~2")]
+        self.assertEqual(cd.commits_touching(base, "HEAD", "contract/toolbox-openapi.json"), expected)
+
+    def test_a_merge_that_resolves_the_file_by_hand_counts(self) -> None:
+        os.chdir(self.repo.root)
+        self.merge_main_into_feature(resolve_by_hand=True)
+        base = self.repo.git("rev-parse", "main").strip()
+        found = cd.commits_touching(base, "HEAD", "contract/toolbox-openapi.json")
+        self.assertEqual(found[0], self.repo.git("rev-parse", "HEAD").strip())
 
     def test_refuses_a_shallow_history(self) -> None:
         shallow = self.tmp / "shallow"

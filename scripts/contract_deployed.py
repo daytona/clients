@@ -377,8 +377,9 @@ def gh_api(endpoint: str) -> Any:
 def bot_refresh_files(pr: PullRequest, base: str) -> set[str]:
     """The contract file this pull request carries as the automated refresh:
     opened by the bot account, from its branch in this repository, with
-    every commit that changes the file since `base` (the merge base) made by
-    the bot. A fork cannot open a pull request as the bot, and a person's
+    every commit that changes the file and is not on `base` (in CI the base
+    branch's tip, so commits merged in from it do not count) made by the
+    bot. A fork cannot open a pull request as the bot, and a person's
     commit to the file on the bot branch, earlier or later than the bot's,
     takes it out (a maintainer who wants it in anyway adds OVERRIDE_LABEL). The commit
     check reads GitHub's mapping of the commit's email to an account, so
@@ -557,8 +558,11 @@ def main(argv: list[str]) -> int:
     try:
         outcome = check(args.base, args.head, served, bot_files)
         overridden = bool(outcome.failed) and pr is not None and OVERRIDE_LABEL in pr.labels()
-    except (GitHubError, HistoryError) as error:
+    except GitHubError as error:
         print(_annotate("error", f"{error}; re-run this check"))
+        return 1
+    except HistoryError as error:
+        print(_annotate("error", f"{error}; check out the full history (fetch-depth: 0)"))
         return 1
     return report(outcome, overridden, os.environ.get("GITHUB_STEP_SUMMARY"))
 
