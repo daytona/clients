@@ -201,8 +201,14 @@ def registry_from_wire(wire: _gen.api.Registry) -> Registry:
     )
 
 
+# The registry kinds this release knows, from the contract.
+REGISTRY_SET_KINDS: tuple[str, ...] = tuple(
+    str(member.value) for member in _gen.api.RegistryKind if member.name != "UNKNOWN_DEFAULT_OPEN_API"
+)
+
+
 def _registry_kind(value: str) -> RegistryKind:
-    if value in {"basic", "ghcr", "gcr", "ecr", "ecr_role"}:
+    if value in REGISTRY_SET_KINDS:
         return value
     return "unknown"
 

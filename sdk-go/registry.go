@@ -5,9 +5,10 @@ package daytona
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"fmt"
 	"iter"
+	"log/slog"
 	"net/http"
 	"unicode/utf8"
 )
@@ -29,20 +30,18 @@ type ListRegistriesOptions struct {
 	Limit int
 }
 
-// SetRegistryOptions controls creation or replacement of a registry credential.
+// SetRegistryOptions states a whole registry credential: the API replaces the
+// stored one, so Set sends exactly these fields in one request.
 type SetRegistryOptions struct {
 	// Username is the registry username, or the IAM role ARN for ecr_role (required).
 	Username string
+	// Kind is the authentication kind (required): RegistryKindBasic for a
+	// plain username and password.
+	Kind RegistryKind
 	// Password is write-only and never returned. It is required for every kind
 	// but ecr_role.
 	Password string
-	// Kind is the authentication kind. Empty keeps the stored kind of an
-	// existing credential; a new credential defaults to basic.
-	Kind RegistryKind
-	// Description replaces the description; a pointer to "" clears it. Nil
-	// keeps the stored description. An empty Kind or a nil Description reads
-	// the stored credential first (one more request, not atomic with the
-	// write; an error from it other than ErrNotFound fails the call).
+	// Description is the description; nil leaves the credential without one.
 	Description *string
 }
 
@@ -50,22 +49,56 @@ const registryPasswordRequired = "Password is required unless Kind is ecr_role"
 
 // String prints the options with a non-empty Password redacted.
 func (o SetRegistryOptions) String() string {
-	type plain SetRegistryOptions
-	value := plain(o)
-	if value.Password != "" {
-		value.Password = "***"
-	}
 	description := "<nil>"
-	if value.Description != nil {
-		description = fmt.Sprintf("%q", *value.Description)
+	if o.Description != nil {
+		description = fmt.Sprintf("%q", *o.Description)
 	}
 	return fmt.Sprintf("{Username:%s Password:%s Kind:%s Description:%s}",
-		value.Username, value.Password, value.Kind, description)
+		o.Username, redactedPassword(o.Password), o.Kind, description)
 }
 
 // GoString prints the options with the same redaction as String.
 // The %#v format uses the redacted form, not Go syntax.
 func (o SetRegistryOptions) GoString() string { return o.String() }
+
+// The keys of SetRegistryOptions.LogValue.
+const (
+	registryLogUsername    = "username"
+	registryLogPassword    = "password"
+	registryLogKind        = "kind"
+	registryLogDescription = "description"
+)
+
+// LogValue gives log/slog the options with a non-empty Password redacted.
+func (o SetRegistryOptions) LogValue() slog.Value {
+	attrs := []slog.Attr{
+		slog.String(registryLogUsername, o.Username),
+		slog.String(registryLogPassword, redactedPassword(o.Password)),
+		slog.String(registryLogKind, string(o.Kind)),
+	}
+	if o.Description != nil {
+		attrs = append(attrs, slog.String(registryLogDescription, *o.Description))
+	}
+	return slog.GroupValue(attrs...)
+}
+
+// MarshalJSON encodes the options with a non-empty Password redacted; the
+// request body Set sends is built separately.
+func (o SetRegistryOptions) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Username    string
+		Password    string
+		Kind        RegistryKind
+		Description *string
+	}{o.Username, redactedPassword(o.Password), o.Kind, o.Description})
+}
+
+func redactedPassword(password string) string {
+	if password == "" {
+		return ""
+	}
+	return "***"
+}
 
 // List returns exactly one page of registry credential metadata, never
 // passwords. Invalid pagination returns ErrBadRequest.
@@ -123,8 +156,9 @@ func (r *Registries) read(ctx context.Context, segment string) (*Registry, error
 	return &result, nil
 }
 
-// Set creates or replaces the credential for host and returns its metadata.
-// Nil opts or invalid input returns ErrBadRequest before any request.
+// Set creates or replaces the credential for host with exactly the given
+// options, in one request, and returns its metadata. Nil opts or invalid
+// input (an empty Kind included) returns ErrBadRequest before any request.
 func (r *Registries) Set(ctx context.Context, host string, opts *SetRegistryOptions) (*Registry, error) {
 	segment, err := pathSegment(host)
 	if err != nil {
@@ -137,19 +171,12 @@ func (r *Registries) Set(ctx context.Context, host string, opts *SetRegistryOpti
 	if checkErr := checkSetRegistryOptions(options); checkErr != nil {
 		return nil, checkErr
 	}
-	kind, description, err := r.restated(ctx, segment, string(options.Kind), options.Description)
-	if err != nil {
-		return nil, err
-	}
-	if options.Password == "" && kind != string(RegistryKindECRRole) {
-		return nil, badRequest(registryPasswordRequired)
-	}
 	body := struct {
-		Username    string  `json:"username"`
-		Kind        string  `json:"kind,omitempty"`
-		Password    string  `json:"password,omitempty"`
-		Description *string `json:"description,omitempty"`
-	}{options.Username, kind, options.Password, description}
+		Username    string       `json:"username"`
+		Kind        RegistryKind `json:"kind"`
+		Password    string       `json:"password,omitempty"`
+		Description *string      `json:"description,omitempty"`
+	}{options.Username, options.Kind, options.Password, options.Description}
 	var raw JSONValue
 	if requestErr := r.client.api().do(ctx, apiRequest{
 		Method: http.MethodPut, Path: "/registries/" + segment, Body: body, Result: &raw,
@@ -168,7 +195,7 @@ func checkSetRegistryOptions(options SetRegistryOptions) error {
 		return badRequest("Username must be a non-empty UTF-8 string")
 	}
 	switch options.Kind {
-	case "", RegistryKindBasic, RegistryKindGHCR, RegistryKindGCR, RegistryKindECR, RegistryKindECRRole:
+	case RegistryKindBasic, RegistryKindGHCR, RegistryKindGCR, RegistryKindECR, RegistryKindECRRole:
 	case RegistryKindUnknown:
 		fallthrough
 	default:
@@ -180,35 +207,10 @@ func checkSetRegistryOptions(options SetRegistryOptions) error {
 	if options.Description != nil && !utf8.ValidString(*options.Description) {
 		return badRequest("Description must be a UTF-8 string")
 	}
-	if options.Password == "" && options.Kind != "" && options.Kind != RegistryKindECRRole {
+	if options.Password == "" && options.Kind != RegistryKindECRRole {
 		return badRequest(registryPasswordRequired)
 	}
 	return nil
-}
-
-// restated fills an empty kind or a nil description from the stored
-// credential: the API replaces the whole credential, so what the caller did
-// not restate is kept. ErrNotFound alone permits a new credential.
-func (r *Registries) restated(
-	ctx context.Context, segment, kind string, description *string,
-) (string, *string, error) {
-	if kind != "" && description != nil {
-		return kind, description, nil
-	}
-	stored, err := r.read(ctx, segment)
-	switch {
-	case errors.Is(err, ErrNotFound):
-		return kind, description, nil
-	case err != nil:
-		return "", nil, err
-	}
-	if kind == "" {
-		kind = stored.RawKind
-	}
-	if description == nil {
-		description = stored.Description
-	}
-	return kind, description, nil
 }
 
 // Delete deletes the credential for host. ErrNotFound is preserved.

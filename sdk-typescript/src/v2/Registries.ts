@@ -13,7 +13,6 @@
  * Uses the `/registries` routes, scoped to the API key's project.
  */
 
-import { NotFoundError } from './errors/DaytonaError.js'
 import { pageParams } from './pageParams.js'
 import { pathSegment } from './pathSegment.js'
 import { deepFrozen, frozenPage } from './frozen.js'
@@ -35,6 +34,9 @@ import { iterPages } from './pages.js'
 /** How a registry credential authenticates; `unknown` for a kind this release does not know (see `rawKind`). */
 export type RegistryKind = (typeof REGISTRY_KINDS)[number] | 'unknown'
 
+/** The kinds `registries.set()` takes; for `ecr_role` the username is the IAM role ARN the platform assumes. */
+export type SetRegistryKind = Exclude<RegistryKind, 'unknown'>
+
 /** A project registry credential's metadata; the password is write-only and never returned. */
 export interface Registry {
   /** The normalized registry host (Docker Hub aliases read `index.docker.io`). */
@@ -47,23 +49,17 @@ export interface Registry {
   readonly updatedAt: string
 }
 
-/** Options for creating or replacing a registry credential. */
+/**
+ * Options for creating or replacing a registry credential. The API replaces
+ * the whole credential, so each call states all of it, with one request.
+ */
 export interface SetRegistryOptions {
   readonly username: string
+  /** `basic` for a plain username and password. For `ecr_role`, `username` is the IAM role ARN and no password is needed. */
+  readonly kind: SetRegistryKind
   /** Write-only, never returned. Required for every kind but `ecr_role`. */
   readonly password?: string
-  /**
-   * For `ecr_role`, `username` is the IAM role ARN the platform assumes, and
-   * no password is needed. Omitted keeps the stored kind of an existing
-   * credential (see `description`); a new credential defaults to `basic`.
-   */
-  readonly kind?: Exclude<RegistryKind, 'unknown'>
-  /**
-   * Omitted keeps the stored description of an existing credential. An
-   * omitted `kind` or `description` is read first with `get()` (one more
-   * request, not atomic with the write; an error from it other than
-   * not-found fails the call). `''` clears it.
-   */
+  /** Omitted leaves the credential without a description. */
   readonly description?: string
 }
 
@@ -76,8 +72,6 @@ const SET_REGISTRY_KEYS = optionKeys<SetRegistryOptions>()({ username: true, pas
 const LIST_REGISTRIES_KEYS = optionKeys<ListRegistriesOptions>()({ cursor: true, limit: true })
 
 const REGISTRY: ResponseFields = { host: 'string', kind: 'string', username: 'string', created_at: 'timestamp', updated_at: 'timestamp', description: 'string?' }
-
-const PASSWORD_REQUIRED = 'password is required unless kind is ecr_role'
 
 function mapRegistry(value: unknown): Registry {
   const registry = checkResponse<api.Registry>(value, REGISTRY, 'registry')
@@ -132,42 +126,21 @@ export class RegistriesService {
     // Each read once: a getter cannot answer the check and the request differently.
     // `null` is omitted, as Python reads `None`.
     const username: unknown = options.username
+    const kind: unknown = options.kind
     const password: unknown = options.password ?? undefined
-    const kind: unknown = options.kind ?? undefined
-    let description: unknown = options.description ?? undefined
+    const description: unknown = options.description ?? undefined
     if (typeof username !== 'string' || isBlank(username)) throw badRequest('username must be a non-empty string')
-    if (kind !== undefined && !(REGISTRY_KINDS as readonly unknown[]).includes(kind)) {
+    if (typeof kind !== 'string' || !(REGISTRY_KINDS as readonly string[]).includes(kind)) {
       throw badRequest(`kind must be one of ${REGISTRY_KINDS.join(', ')}`)
     }
     if (password !== undefined && (typeof password !== 'string' || password === '')) throw badRequest('password must be a non-empty string')
     if (description !== undefined && typeof description !== 'string') throw badRequest('description must be a string')
-    if (password === undefined && kind !== undefined && kind !== 'ecr_role') throw badRequest(PASSWORD_REQUIRED)
-    // SAFETY: `kind` was checked above to be undefined or one of the known kinds.
-    let wireKind = kind as string | undefined
-    if (wireKind === undefined || description === undefined) {
-      // The API replaces the whole credential: keep what the caller did not restate.
-      const stored = await this.stored(host)
-      if (stored !== undefined) {
-        wireKind ??= stored.rawKind
-        description ??= stored.description
-      }
-    }
-    if (password === undefined && wireKind !== 'ecr_role') throw badRequest(PASSWORD_REQUIRED)
-    const body: Partial<api.SetRegistryRequest> & { username: string } = { username }
-    if (wireKind !== undefined) body.kind = wireKind
+    if (password === undefined && kind !== 'ecr_role') throw badRequest('password is required unless kind is ecr_role')
+    const body: api.SetRegistryRequest = { username, kind }
     if (typeof password === 'string') body.password = password
     if (typeof description === 'string') body.description = description
     const { data } = await this.api.put<api.Registry>(path, body)
     return mapRegistry(data)
-  }
-
-  private async stored(host: string): Promise<Registry | undefined> {
-    try {
-      return await this.get(host)
-    } catch (error) {
-      if (error instanceof NotFoundError) return undefined
-      throw error
-    }
   }
 
   /** Deletes the credential for `host`. */

@@ -391,13 +391,14 @@ make asynchronous callback work cancellation-aware when needed.
   secret name alone, or `sizeGib` with a bucket throws `BadRequestError`
   before any request. The dashboard and `daytona volume create NAME --type
   bucket --bucket BUCKET_NAME ...` create the same volume.
-- **Registry credentials** — `registries.set(host, { username, password,
-  kind, description })` stores a private registry's credentials for image
-  pulls and builds; `list()`, `iter()`, `get(host)` and `delete(host)` return
-  metadata only. Passwords are write-only and never returned. `kind` is
-  `basic` (default), `ghcr`, `gcr`, `ecr` or `ecr_role` (the username is an
-  IAM role ARN and no password is needed). An omitted `kind` or `description`
-  keeps the stored one, read first with `get()`.
+- **Registry credentials** — `registries.set(host, { username, kind,
+  password, description })` stores a private registry's credentials for image
+  pulls and builds; `list()`, `iter()` and `get(host)` return metadata only,
+  and `delete(host)` removes one. Passwords are write-only and never returned.
+  `set()` replaces the whole credential in one request, so it takes everything
+  each time: `kind` is required (`basic`, `ghcr`, `gcr`, `ecr`, or `ecr_role`,
+  whose username is an IAM role ARN and which needs no password), and an
+  omitted `description` leaves the credential without one.
 - **Sandbox search** — `list({ cursor, limit })` returns one page without
   filters; `iter({ cursor, limit })` traverses those pages. Where the
   deployment serves search, lists (sandboxes, images and snapshots) read it

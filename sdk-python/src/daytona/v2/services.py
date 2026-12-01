@@ -23,6 +23,7 @@ import anyio
 
 from . import _clock
 from ._api_core import (
+    REGISTRY_SET_KINDS,
     expect_create_image_resp,
     expect_image,
     expect_images_page,
@@ -62,7 +63,6 @@ from ._core import (
 )
 from ._gen.api import MacReservation as MacReservationWire
 from ._gen.api import MacReservationBatch as MacReservationBatchWire
-from ._gen.api import RegistryKind as RegistryKindWire
 from ._gen.api import ReservationPage
 from ._gen.api import Volume as VolumeWire
 from ._gen.api import VolumeType as VolumeTypeWire
@@ -1558,13 +1558,6 @@ class AsyncSecretsService:
         await self._transport.send(RequestSpec("DELETE", f"/secrets/{_path(name, 'name')}"))
 
 
-# The kinds a registry credential may be set with, from the contract.
-_REGISTRY_SET_KINDS: Tuple[str, ...] = tuple(
-    str(member.value) for member in RegistryKindWire if member.name != "UNKNOWN_DEFAULT_OPEN_API"
-)
-_REGISTRY_PASSWORD_REQUIRED = "password is required unless kind is ecr_role"
-
-
 class AsyncRegistriesService:
     """Project container-registry credentials, which image pulls and builds
     use to reach private registries.
@@ -1603,48 +1596,33 @@ class AsyncRegistriesService:
         /,
         *,
         username: str,
+        kind: SetRegistryKind,
         password: Optional[str] = None,
-        kind: Optional[SetRegistryKind] = None,
         description: Optional[str] = None,
     ) -> Registry:
         """Create or replace the credential for ``host`` and return its metadata.
 
-        ``password`` (write-only, never returned) is required for every kind
-        but ``ecr_role``, whose ``username`` is the IAM role ARN the platform
-        assumes. ``kind`` or ``description`` omitted (or ``None``) keeps the
-        stored value of an existing credential, read first with :meth:`get`
-        (one more request, not atomic with the write; an error from it other
-        than not-found fails the call); a new credential defaults to
-        ``basic``. ``description=""`` clears it.
+        The API replaces the whole credential, so each call states all of it,
+        with one request: ``kind`` is required (``basic`` for a plain username
+        and password), and ``description`` omitted (or ``None``) leaves the
+        credential without one. ``password`` (write-only, never returned) is
+        required for every kind but ``ecr_role``, whose ``username`` is the IAM
+        role ARN the platform assumes.
         """
         path = f"/registries/{_path(host, 'host')}"
         if not isinstance(username, str) or not username.strip():
             raise create_error("username must be a non-empty string", 400, "BAD_REQUEST", "SDK")
-        if kind is not None and kind not in _REGISTRY_SET_KINDS:
+        if kind not in REGISTRY_SET_KINDS:
             raise create_error(
-                f"kind must be one of {', '.join(_REGISTRY_SET_KINDS)}", 400, "BAD_REQUEST", "SDK"
+                f"kind must be one of {', '.join(REGISTRY_SET_KINDS)}", 400, "BAD_REQUEST", "SDK"
             )
         if password is not None and (not isinstance(password, str) or not password):
             raise create_error("password must be a non-empty string", 400, "BAD_REQUEST", "SDK")
         if description is not None and not isinstance(description, str):
             raise create_error("description must be a string", 400, "BAD_REQUEST", "SDK")
-        if password is None and kind is not None and kind != "ecr_role":
-            raise create_error(_REGISTRY_PASSWORD_REQUIRED, 400, "BAD_REQUEST", "SDK")
-        wire_kind: Optional[str] = kind
-        if kind is None or description is None:
-            # The API replaces the whole credential: keep what the caller did not restate.
-            try:
-                stored: Optional[Registry] = await self.get(host)
-            except NotFoundError:
-                stored = None
-            if stored is not None:
-                wire_kind = wire_kind if wire_kind is not None else stored.raw_kind
-                description = description if description is not None else stored.description
-        if password is None and wire_kind != "ecr_role":
-            raise create_error(_REGISTRY_PASSWORD_REQUIRED, 400, "BAD_REQUEST", "SDK")
-        body: JsonObject = {"username": username}
-        if wire_kind is not None:
-            body["kind"] = wire_kind
+        if password is None and kind != "ecr_role":
+            raise create_error("password is required unless kind is ecr_role", 400, "BAD_REQUEST", "SDK")
+        body: JsonObject = {"username": username, "kind": kind}
         if password is not None:
             body["password"] = password
         if description is not None:

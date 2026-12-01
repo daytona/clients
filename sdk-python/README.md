@@ -637,11 +637,11 @@ d.v2.registries.delete("ghcr.io")
 ```
 
 `list()`, `iter()` and `get(host)` return metadata only: passwords are
-write-only and never returned. `kind` is `basic` (the default), `ghcr`, `gcr`,
-`ecr` or `ecr_role`, whose `username` is an IAM role ARN and which needs no
-password. An omitted `kind` or `description` keeps the stored value of an
-existing credential, read first with `get()` (one more request, not atomic
-with the write); `description=""` clears it.
+write-only and never returned. `set()` replaces the whole credential in one
+request, so it takes everything each time: `kind` is required (`basic`,
+`ghcr`, `gcr`, `ecr`, or `ecr_role`, whose `username` is an IAM role ARN and
+which needs no password), and an omitted `description` leaves the credential
+without one.
 
 ### Volumes
 

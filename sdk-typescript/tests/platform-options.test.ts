@@ -29,7 +29,7 @@ const cases: readonly { readonly name: string; readonly run: (http: AxiosInstanc
   { name: 'secret set', run: (http) => new SecretsService(INTERNAL, http).set('TOKEN', 'value', { ...extra, allowedDomains: ['example.com'] }) },
   { name: 'registry list', run: (http) => new RegistriesService(INTERNAL, http).list({ ...extra, limit: 1 }) },
   { name: 'registry iter', run: (http) => new RegistriesService(INTERNAL, http).iter({ ...extra, limit: 1 })[Symbol.asyncIterator]().next() },
-  { name: 'registry set', run: (http) => new RegistriesService(INTERNAL, http).set('ghcr.io', { ...extra, username: 'u', password: 'p' }) },
+  { name: 'registry set', run: (http) => new RegistriesService(INTERNAL, http).set('ghcr.io', { ...extra, username: 'u', kind: 'basic', password: 'p' }) },
   { name: 'reservation create', run: (http) => new ReservationsService(INTERNAL, http).create({ ...extra, region: 'region-a' }) },
   { name: 'reservation bulk create', run: (http) => new ReservationsService(INTERNAL, http).createBulk({ ...extra, region: 'region-a', count: 1 }) },
   { name: 'reservation list', run: (http) => new ReservationsService(INTERNAL, http).list({ ...extra, limit: 1 }) },

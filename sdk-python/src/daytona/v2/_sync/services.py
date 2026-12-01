@@ -621,23 +621,22 @@ class RegistriesService:
         /,
         *,
         username: str,
+        kind: SetRegistryKind,
         password: Optional[str] = None,
-        kind: Optional[SetRegistryKind] = None,
         description: Optional[str] = None,
     ) -> Registry:
         """Create or replace the credential for ``host`` and return its metadata.
 
-        ``password`` (write-only, never returned) is required for every kind
-        but ``ecr_role``, whose ``username`` is the IAM role ARN the platform
-        assumes. ``kind`` or ``description`` omitted (or ``None``) keeps the
-        stored value of an existing credential, read first with :meth:`get`
-        (one more request, not atomic with the write; an error from it other
-        than not-found fails the call); a new credential defaults to
-        ``basic``. ``description=""`` clears it.
+        The API replaces the whole credential, so each call states all of it,
+        with one request: ``kind`` is required (``basic`` for a plain username
+        and password), and ``description`` omitted (or ``None``) leaves the
+        credential without one. ``password`` (write-only, never returned) is
+        required for every kind but ``ecr_role``, whose ``username`` is the IAM
+        role ARN the platform assumes.
         """
         return self._bridge.call(
             lambda: self._impl.set(
-                host, username=username, password=password, kind=kind, description=description
+                host, username=username, kind=kind, password=password, description=description
             )
         )
 

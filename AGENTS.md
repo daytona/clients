@@ -699,7 +699,7 @@ skipping exist only in the TypeScript tool).
     `updateLifecyclePolicy()` field, the image options of `images.build()` /
     `pull()` (`name`, `idleExpirySeconds`, `region`, `cpuArch`),
     `secrets.set()`'s `description`, `volumes.create()`'s `bucket` and each
-    optional field of it, `registries.set()`'s `password` / `kind` /
+    optional field of it, `registries.set()`'s `password` /
     `description`, the reservations' `idempotencyKey`
     (create, `createBulk()`, `renew()`) and `macModels.catalog()`'s `region`;
   - refused in both (`BadRequestError` before any request): every lifecycle
@@ -709,7 +709,7 @@ skipping exist only in the TypeScript tool).
     `onLogs`, `images.pull()`'s `wait`, `images.list()` / `iter()`'s
     `anonymous`, `volumes.get()`'s `create` / `idOnly`, `volumes.create()`'s
     `name` and `bucket.name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
-    `allowedDomains` / `ifNotExists`, `registries.set()`'s `username`, the
+    `allowedDomains` / `ifNotExists`, `registries.set()`'s `username` / `kind`, the
     reservations' `region`,
     `createBulk()`'s `count`, `reservations.update()`'s `autoRenew`,
     `ports.expose()`'s `public` and `sandbox.volumes.pull()`'s `requestId`;

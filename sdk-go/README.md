@@ -306,9 +306,11 @@ _, err = client.Registries().Set(ctx, "ghcr.io", &daytona.SetRegistryOptions{
 })
 ```
 
-`RegistryKindECRRole` takes an IAM role ARN as `Username` and no password. An
-empty `Kind` or a nil `Description` keeps the stored value of an existing
-credential, read first (one more request, not atomic with the write).
+`Set` replaces the whole credential in one request, so `Kind` is required
+(`RegistryKindBasic` for a plain username and password) and a nil
+`Description` leaves the credential without one. `RegistryKindECRRole` takes
+an IAM role ARN as `Username` and no password. `SetRegistryOptions` redacts
+the password under `fmt`, `log/slog` and `encoding/json`.
 
 **Bucket volumes.** To mount an S3 bucket you own, create a bucket volume for
 it, then attach it through `CreateOptions.Volumes`:

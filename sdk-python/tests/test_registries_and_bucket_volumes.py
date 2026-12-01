@@ -17,7 +17,6 @@ from daytona.v2 import (
     BadRequestError,
     BucketOptions,
     ListResult,
-    NotFoundError,
     RegistriesService,
     Registry,
 )
@@ -55,10 +54,6 @@ class _Api:
         if isinstance(response, Exception):
             raise response
         return response
-
-
-def _not_found() -> NotFoundError:
-    return NotFoundError("not found", status_code=404, code="NOT_FOUND")
 
 
 @pytest.mark.anyio
@@ -233,112 +228,64 @@ async def test_registries_iter_walks_every_page() -> None:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("stored", "kwargs", "methods", "sent"),
+    ("kwargs", "sent"),
     [
+        ({"kind": "basic", "password": "pw"}, {"username": "octo", "kind": "basic", "password": "pw"}),
         (
-            None,
-            {"password": "pw"},
-            ["GET", "PUT"],
-            {"username": "octo", "password": "pw"},
+            {"kind": "ghcr", "password": "pw", "description": "team"},
+            {"username": "octo", "kind": "ghcr", "password": "pw", "description": "team"},
         ),
+        ({"kind": "ecr_role"}, {"username": "octo", "kind": "ecr_role"}),
         (
-            _REGISTRY,
-            {"password": "pw"},
-            ["GET", "PUT"],
-            {"username": "octo", "kind": "ghcr", "password": "pw", "description": "kept"},
-        ),
-        (
-            {**_REGISTRY, "kind": "ecr_role", "description": None},
-            {},
-            ["GET", "PUT"],
-            {"username": "octo", "kind": "ecr_role"},
-        ),
-        (
-            _REGISTRY,
-            {"password": "pw", "kind": "basic", "description": ""},
-            ["PUT"],
-            {"username": "octo", "kind": "basic", "password": "pw", "description": ""},
-        ),
-        (
-            _REGISTRY,
-            {"kind": "ecr_role", "description": "role"},
-            ["PUT"],
-            {"username": "octo", "kind": "ecr_role", "description": "role"},
-        ),
-        (
-            _REGISTRY,
-            {"password": "pw", "kind": "gcr"},
-            ["GET", "PUT"],
-            {"username": "octo", "kind": "gcr", "password": "pw", "description": "kept"},
+            {"kind": "gcr", "password": "pw", "description": ""},
+            {"username": "octo", "kind": "gcr", "password": "pw", "description": ""},
         ),
     ],
-    ids=[
-        "new",
-        "keep-kind-and-description",
-        "ecr-role-rotation",
-        "all-given",
-        "ecr-role-given",
-        "keep-description",
-    ],
+    ids=["basic", "with-description", "ecr-role-no-password", "empty-description"],
 )
-async def test_registries_set_keeps_what_the_caller_did_not_restate(
-    stored: Optional[dict[str, object]],
-    kwargs: dict[str, object],
-    methods: list[str],
-    sent: dict[str, object],
+async def test_registries_set_sends_one_put_with_what_the_caller_states(
+    kwargs: dict[str, object], sent: dict[str, object]
 ) -> None:
-    responses: list[object] = []
-    if methods[0] == "GET":
-        responses.append(_not_found() if stored is None else dict(stored))
-    responses.append(dict(_REGISTRY))
-    api = _Api(responses)
+    # The API replaces the whole credential, and a deployment may not serve
+    # GET /registries/{host} yet: set() never reads first, so nothing it did
+    # not state is silently reset or kept.
+    api = _Api([dict(_REGISTRY)])
 
     result = await AsyncRegistriesService(api).set("ghcr.io", username="octo", **kwargs)  # type: ignore[arg-type]
 
-    assert [spec.method for spec in api.specs] == methods
-    assert api.specs[-1].path == "/registries/ghcr.io"
-    assert api.specs[-1].json_body == sent
+    assert [(spec.method, spec.path) for spec in api.specs] == [("PUT", "/registries/ghcr.io")]
+    assert api.specs[0].json_body == sent
     assert result.host == "ghcr.io"
+
+
+_KINDS = "kind must be one of basic, ghcr, gcr, ecr, ecr_role"
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("stored", "kwargs", "message", "requests"),
+    ("kwargs", "message"),
     [
-        (None, {"username": ""}, "username must be a non-empty string", 0),
+        ({"username": "", "kind": "basic", "password": "pw"}, "username must be a non-empty string"),
+        ({"username": "u", "kind": None, "password": "pw"}, _KINDS),
+        ({"username": "u", "kind": "harbor", "password": "pw"}, _KINDS),
+        ({"username": "u", "kind": "basic", "password": ""}, "password must be a non-empty string"),
+        ({"username": "u", "kind": "basic", "password": 5}, "password must be a non-empty string"),
         (
-            None,
-            {"username": "u", "password": "pw", "kind": "harbor"},
-            "kind must be one of basic, ghcr, gcr, ecr, ecr_role",
-            0,
+            {"username": "u", "kind": "basic", "password": "pw", "description": 5},
+            "description must be a string",
         ),
-        (None, {"username": "u", "password": ""}, "password must be a non-empty string", 0),
-        (None, {"username": "u", "password": 5}, "password must be a non-empty string", 0),
-        (None, {"username": "u", "password": "pw", "description": 5}, "description must be a string", 0),
-        (None, {"username": "u", "kind": "ghcr"}, "password is required unless kind is ecr_role", 0),
-        (None, {"username": "u"}, "password is required unless kind is ecr_role", 1),
-        (_REGISTRY, {"username": "u"}, "password is required unless kind is ecr_role", 1),
+        ({"username": "u", "kind": "ghcr"}, "password is required unless kind is ecr_role"),
     ],
 )
-async def test_registries_set_refuses_bad_input_before_writing(
-    stored: Optional[dict[str, object]], kwargs: dict[str, object], message: str, requests: int
+async def test_registries_set_refuses_bad_input_before_any_request(
+    kwargs: dict[str, object], message: str
 ) -> None:
-    api = _Api([_not_found() if stored is None else dict(stored)])
+    api = _Api([])
     with pytest.raises(BadRequestError) as raised:
         await AsyncRegistriesService(api).set("ghcr.io", **kwargs)  # type: ignore[arg-type]
     assert str(raised.value) == message
     assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")
-    assert [spec.method for spec in api.specs] == ["GET"] * requests
-
-
-@pytest.mark.anyio
-async def test_registries_set_fails_on_a_read_error_other_than_not_found() -> None:
-    from daytona.v2 import ForbiddenError
-
-    api = _Api([ForbiddenError("forbidden", status_code=403, code="FORBIDDEN")])
-    with pytest.raises(ForbiddenError):
-        await AsyncRegistriesService(api).set("ghcr.io", username="u", password="pw")  # type: ignore[arg-type]
-    assert [spec.method for spec in api.specs] == ["GET"]
+    assert api.specs == []
 
 
 def test_registries_service_has_a_sync_twin_on_the_client() -> None:

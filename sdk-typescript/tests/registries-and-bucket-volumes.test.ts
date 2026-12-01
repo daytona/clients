@@ -7,7 +7,7 @@
 // tests/test_registries_and_bucket_volumes.py and Go's registry_test.go /
 // volume_bucket_test.go.
 
-import axios, { AxiosError } from 'axios'
+import axios from 'axios'
 import type { InternalAxiosRequestConfig } from 'axios'
 import { createHttpClient } from '../src/v2/http.js'
 import { RegistriesService } from '../src/v2/Registries.js'
@@ -28,14 +28,6 @@ function recordingHttp(respond: (config: InternalAxiosRequestConfig) => unknown)
   http.defaults.adapter = async (config) => {
     seen.push({ method: config.method?.toUpperCase(), url: config.url, params: config.params, body: config.data === undefined ? undefined : JSON.parse(config.data as string) })
     const data = respond(config)
-    if (data === 404) {
-      const response = { config, status: 404, statusText: 'Not Found', headers: { 'content-type': 'application/json' }, data: { code: 'NOT_FOUND', message: 'not found' } }
-      throw new AxiosError('Request failed with status code 404', AxiosError.ERR_BAD_REQUEST, config, undefined, response)
-    }
-    if (data === 403) {
-      const response = { config, status: 403, statusText: 'Forbidden', headers: { 'content-type': 'application/json' }, data: { code: 'FORBIDDEN', message: 'forbidden' } }
-      throw new AxiosError('Request failed with status code 403', AxiosError.ERR_BAD_REQUEST, config, undefined, response)
-    }
     return { config, status: 200, statusText: 'OK', headers: { 'content-type': 'application/json' }, data }
   }
   return { http, seen }
@@ -149,54 +141,44 @@ describe('registries', () => {
     expect(seen.map((request) => request.params)).toEqual([{}, { cursor: 'c2' }])
   })
 
+  // The API replaces the whole credential, and a deployment may not serve
+  // GET /registries/{host} yet: set() never reads first, so nothing it did
+  // not state is silently reset or kept.
   it.each([
-    ['new', undefined, { password: 'pw' }, ['GET', 'PUT'], { username: 'octo', password: 'pw' }],
-    ['keep kind and description', registryWire, { password: 'pw' }, ['GET', 'PUT'], { username: 'octo', kind: 'ghcr', password: 'pw', description: 'kept' }],
-    ['ecr role rotation', { ...registryWire, kind: 'ecr_role', description: null }, {}, ['GET', 'PUT'], { username: 'octo', kind: 'ecr_role' }],
-    ['all given', registryWire, { password: 'pw', kind: 'basic', description: '' }, ['PUT'], { username: 'octo', kind: 'basic', password: 'pw', description: '' }],
-    ['ecr role given', registryWire, { kind: 'ecr_role', description: 'role' }, ['PUT'], { username: 'octo', kind: 'ecr_role', description: 'role' }],
-    ['keep description', registryWire, { password: 'pw', kind: 'gcr' }, ['GET', 'PUT'], { username: 'octo', kind: 'gcr', password: 'pw', description: 'kept' }],
-    ['null is omitted', registryWire, { password: 'pw', kind: null, description: null }, ['GET', 'PUT'], { username: 'octo', kind: 'ghcr', password: 'pw', description: 'kept' }],
-  ] as const)('set keeps what the caller did not restate: %s', async (_name, stored, options, methods, sent) => {
+    ['basic', { kind: 'basic', password: 'pw' }, { username: 'octo', kind: 'basic', password: 'pw' }],
+    ['with description', { kind: 'ghcr', password: 'pw', description: 'team' }, { username: 'octo', kind: 'ghcr', password: 'pw', description: 'team' }],
+    ['ecr role, no password', { kind: 'ecr_role' }, { username: 'octo', kind: 'ecr_role' }],
+    ['empty description', { kind: 'gcr', password: 'pw', description: '' }, { username: 'octo', kind: 'gcr', password: 'pw', description: '' }],
+    ['null is omitted', { kind: 'basic', password: 'pw', description: null }, { username: 'octo', kind: 'basic', password: 'pw' }],
+  ] as const)('set sends one PUT with what the caller states: %s', async (_name, options, sent) => {
     // Given
-    const { http, seen } = recordingHttp((config) => config.method === 'get' ? (stored ?? 404) : registryWire)
+    const { http, seen } = recordingHttp(() => registryWire)
     // When
     const result = await new RegistriesService(INTERNAL, http).set('ghcr.io', { username: 'octo', ...options } as never)
     // Then
-    expect(seen.map((request) => request.method)).toEqual(methods)
-    expect(seen[seen.length - 1]).toMatchObject({ url: '/registries/ghcr.io', body: sent })
+    expect(seen).toEqual([{ method: 'PUT', url: '/registries/ghcr.io', params: undefined, body: sent }])
     expect(result).not.toHaveProperty('password')
   })
 
-  const passwordRequired = 'password is required unless kind is ecr_role'
+  const kinds = 'kind must be one of basic, ghcr, gcr, ecr, ecr_role'
   it.each([
-    [undefined, { username: '' }, 'username must be a non-empty string', 0],
-    [undefined, { username: 'u', password: 'pw', kind: 'harbor' }, 'kind must be one of basic, ghcr, gcr, ecr, ecr_role', 0],
-    [undefined, { username: 'u', password: '' }, 'password must be a non-empty string', 0],
-    [undefined, { username: 'u', password: 5 }, 'password must be a non-empty string', 0],
-    [undefined, { username: 'u', password: 'pw', description: 5 }, 'description must be a string', 0],
-    [undefined, { username: 'u', kind: 'ghcr' }, passwordRequired, 0],
-    [undefined, { username: 'u' }, passwordRequired, 1],
-    [registryWire, { username: 'u' }, passwordRequired, 1],
-    [undefined, { username: 'u', password: 'pw', token: 'x' }, 'SetRegistryOptions has no option `token`', 0],
-  ] as const)('set refuses %#: %s before writing', async (stored, options, message, reads) => {
+    [{ username: '', kind: 'basic', password: 'pw' }, 'username must be a non-empty string'],
+    [{ username: 'u', password: 'pw' }, kinds],
+    [{ username: 'u', kind: null, password: 'pw' }, kinds],
+    [{ username: 'u', kind: 'harbor', password: 'pw' }, kinds],
+    [{ username: 'u', kind: 'basic', password: '' }, 'password must be a non-empty string'],
+    [{ username: 'u', kind: 'basic', password: 5 }, 'password must be a non-empty string'],
+    [{ username: 'u', kind: 'basic', password: 'pw', description: 5 }, 'description must be a string'],
+    [{ username: 'u', kind: 'ghcr' }, 'password is required unless kind is ecr_role'],
+    [{ username: 'u', kind: 'basic', password: 'pw', token: 'x' }, 'SetRegistryOptions has no option `token`'],
+  ] as const)('set refuses %j before any request', async (options, message) => {
     // Given
-    const { http, seen } = recordingHttp(() => stored ?? 404)
+    const { http, seen } = recordingHttp(() => registryWire)
     // When
     const result = new RegistriesService(INTERNAL, http).set('ghcr.io', options as never)
     // Then
     await expect(result).rejects.toMatchObject({ message, statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
-    expect(seen.map((request) => request.method)).toEqual(Array(reads).fill('GET'))
-  })
-
-  it('set fails on a read error other than not-found', async () => {
-    // Given
-    const { http, seen } = recordingHttp(() => 403)
-    // When
-    const result = new RegistriesService(INTERNAL, http).set('ghcr.io', { username: 'u', password: 'pw' })
-    // Then
-    await expect(result).rejects.toMatchObject({ statusCode: 403 })
-    expect(seen.map((request) => request.method)).toEqual(['GET'])
+    expect(seen).toEqual([])
   })
 
   it('is on the client', async () => {

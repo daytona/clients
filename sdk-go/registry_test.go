@@ -4,7 +4,10 @@
 package daytona
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"testing"
 	"time"
@@ -84,56 +87,33 @@ func TestRegistries_listAllWalksEveryPage(t *testing.T) {
 	require.Equal(t, []string{"ghcr.io", "b"}, hosts)
 }
 
-func TestRegistriesSet_keepsWhatTheCallerDidNotRestate(t *testing.T) {
-	empty, role := "", "role"
-	ecrRole := registryFixture()
-	ecrRole["kind"], ecrRole["description"] = "ecr_role", nil
+// The API replaces the whole credential, and a deployment may not serve
+// GET /registries/{host} yet: Set never reads first, so nothing it did not
+// state is silently reset or kept.
+func TestRegistriesSet_sendsOnePutWithWhatTheCallerStates(t *testing.T) {
+	empty, team := "", "team"
 	for _, tt := range []struct {
-		name    string
-		stored  map[string]any
-		opts    SetRegistryOptions
-		methods []string
-		body    string
+		name string
+		opts SetRegistryOptions
+		body string
 	}{
-		{"new", nil, SetRegistryOptions{Password: "pw"}, []string{"GET", "PUT"}, `{"username":"octo","password":"pw"}`},
+		{"basic", SetRegistryOptions{Kind: RegistryKindBasic, Password: "pw"}, `{"username":"octo","kind":"basic","password":"pw"}`},
 		{
-			"keep kind and description", registryFixture(),
-			SetRegistryOptions{Password: "pw"},
-			[]string{"GET", "PUT"},
-			`{"username":"octo","kind":"ghcr","password":"pw","description":"kept"}`,
+			"with description",
+			SetRegistryOptions{Kind: RegistryKindGHCR, Password: "pw", Description: &team},
+			`{"username":"octo","kind":"ghcr","password":"pw","description":"team"}`,
 		},
-		{"ecr role rotation", ecrRole, SetRegistryOptions{}, []string{"GET", "PUT"}, `{"username":"octo","kind":"ecr_role"}`},
+		{"ecr role, no password", SetRegistryOptions{Kind: RegistryKindECRRole}, `{"username":"octo","kind":"ecr_role"}`},
 		{
-			"all given", registryFixture(),
-			SetRegistryOptions{Password: "pw", Kind: RegistryKindBasic, Description: &empty},
-			[]string{"PUT"},
-			`{"username":"octo","kind":"basic","password":"pw","description":""}`,
-		},
-		{
-			"ecr role given", registryFixture(),
-			SetRegistryOptions{Kind: RegistryKindECRRole, Description: &role},
-			[]string{"PUT"},
-			`{"username":"octo","kind":"ecr_role","description":"role"}`,
-		},
-		{
-			"keep description", registryFixture(),
-			SetRegistryOptions{Password: "pw", Kind: RegistryKindGCR},
-			[]string{"GET", "PUT"},
-			`{"username":"octo","kind":"gcr","password":"pw","description":"kept"}`,
+			"empty description",
+			SetRegistryOptions{Kind: RegistryKindGCR, Password: "pw", Description: &empty},
+			`{"username":"octo","kind":"gcr","password":"pw","description":""}`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			// Given
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
-				"GET /registries/{host}": func(w http.ResponseWriter, _ *http.Request) {
-					if tt.stored == nil {
-						w.Header().Set("Content-Type", "application/json")
-						w.WriteHeader(http.StatusNotFound)
-						writeJSON(t, w, map[string]string{"code": "NOT_FOUND", "message": "absent"})
-						return
-					}
-					writeJSON(t, w, tt.stored)
-				},
+				"GET /registries/{host}": jsonHandler(t, registryFixture()),
 				"PUT /registries/{host}": jsonHandler(t, registryFixture()),
 			})
 			client := newTestClient(t, fake.Server)
@@ -145,47 +125,29 @@ func TestRegistriesSet_keepsWhatTheCallerDidNotRestate(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "ghcr.io", got.Host)
 			requests := fake.requests()
-			methods := make([]string, 0, len(requests))
-			for _, request := range requests {
-				methods = append(methods, request.Method)
-				require.Equal(t, "/registries/ghcr.io", request.Path)
-			}
-			require.Equal(t, tt.methods, methods)
-			require.JSONEq(t, tt.body, string(requests[len(requests)-1].Body))
+			require.Len(t, requests, 1)
+			require.Equal(t, []string{"PUT", "/registries/ghcr.io"}, []string{requests[0].Method, requests[0].Path})
+			require.JSONEq(t, tt.body, string(requests[0].Body))
 		})
 	}
 }
 
-func TestRegistriesSet_refusesBadInputBeforeWriting(t *testing.T) {
-	const required = "Password is required unless Kind is ecr_role"
+func TestRegistriesSet_refusesBadInputBeforeAnyRequest(t *testing.T) {
+	const kinds = "Kind must be one of basic, ghcr, gcr, ecr, ecr_role"
 	for _, tt := range []struct {
 		name    string
-		stored  bool
 		opts    *SetRegistryOptions
 		message string
-		reads   int
 	}{
-		{"nil options", false, nil, "SetRegistryOptions are required", 0},
-		{"blank username", false, &SetRegistryOptions{Username: " "}, "Username must be a non-empty UTF-8 string", 0},
-		{"unknown kind", false, &SetRegistryOptions{Username: "u", Password: "pw", Kind: "harbor"}, "Kind must be one of basic, ghcr, gcr, ecr, ecr_role", 0},
-		{"kind without password", false, &SetRegistryOptions{Username: "u", Kind: RegistryKindGHCR}, required, 0},
-		{"new without password", false, &SetRegistryOptions{Username: "u"}, required, 1},
-		{"stored ghcr without password", true, &SetRegistryOptions{Username: "u"}, required, 1},
+		{"nil options", nil, "SetRegistryOptions are required"},
+		{"blank username", &SetRegistryOptions{Username: " ", Kind: RegistryKindBasic, Password: "pw"}, "Username must be a non-empty UTF-8 string"},
+		{"no kind", &SetRegistryOptions{Username: "u", Password: "pw"}, kinds},
+		{"unknown kind", &SetRegistryOptions{Username: "u", Password: "pw", Kind: "harbor"}, kinds},
+		{"kind without password", &SetRegistryOptions{Username: "u", Kind: RegistryKindGHCR}, "Password is required unless Kind is ecr_role"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			// Given
-			fake := newFakeServer(t, map[string]http.HandlerFunc{
-				"GET /registries/{host}": func(w http.ResponseWriter, _ *http.Request) {
-					if !tt.stored {
-						w.Header().Set("Content-Type", "application/json")
-						w.WriteHeader(http.StatusNotFound)
-						writeJSON(t, w, map[string]string{"code": "NOT_FOUND", "message": "absent"})
-						return
-					}
-					writeJSON(t, w, registryFixture())
-				},
-				"PUT /registries/{host}": jsonHandler(t, registryFixture()),
-			})
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"PUT /registries/{host}": jsonHandler(t, registryFixture())})
 			client := newTestClient(t, fake.Server)
 			// When
 			_, err := client.Registries().Set(t.Context(), "ghcr.io", tt.opts)
@@ -194,32 +156,24 @@ func TestRegistriesSet_refusesBadInputBeforeWriting(t *testing.T) {
 			var sdkErr *Error
 			require.ErrorAs(t, err, &sdkErr)
 			require.Equal(t, tt.message, sdkErr.Message)
-			require.Len(t, fake.requests(), tt.reads)
+			require.Empty(t, fake.requests())
 		})
 	}
-}
-
-func TestRegistriesSet_failsOnAReadErrorOtherThanNotFound(t *testing.T) {
-	// Given
-	fake := newFakeServer(t, map[string]http.HandlerFunc{
-		"GET /registries/{host}": func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusForbidden)
-			writeJSON(t, w, map[string]string{"code": "FORBIDDEN", "message": "no"})
-		},
-	})
-	client := newTestClient(t, fake.Server)
-	// When
-	_, err := client.Registries().Set(t.Context(), "ghcr.io", &SetRegistryOptions{Username: "u", Password: "pw"})
-	// Then
-	require.ErrorIs(t, err, ErrForbidden)
-	require.Len(t, fake.requests(), 1)
 }
 
 func TestSetRegistryOptions_redactsThePassword(t *testing.T) {
 	description := "d"
 	opts := SetRegistryOptions{Username: "u", Password: "hunter2", Kind: RegistryKindBasic, Description: &description}
-	for _, text := range []string{opts.String(), fmt.Sprintf("%v", opts), fmt.Sprintf("%+v", opts), fmt.Sprintf("%#v", opts), fmt.Sprint(&opts)} {
+	encoded, err := json.Marshal(opts)
+	require.NoError(t, err)
+	var logged bytes.Buffer
+	const key = "opts"
+	slog.New(slog.NewJSONHandler(&logged, nil)).Info("set", slog.Any(key, opts))
+	slog.New(slog.NewTextHandler(&logged, nil)).Info("set", slog.Any(key, &opts))
+	for _, text := range []string{
+		opts.String(), fmt.Sprintf("%v", opts), fmt.Sprintf("%+v", opts), fmt.Sprintf("%#v", opts), fmt.Sprint(&opts),
+		string(encoded), logged.String(),
+	} {
 		require.NotContains(t, text, "hunter2")
 		require.Contains(t, text, "***")
 	}
