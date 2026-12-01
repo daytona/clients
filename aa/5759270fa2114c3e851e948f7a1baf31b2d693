@@ -1,0 +1,39 @@
+sdk-go/pkg/errors/errors.go
+  s_485bdeea37ca40::t_9186aedce8a406 176-181
+sdk-java/src/main/java/io/daytona/sdk/exception/DaytonaException.java
+  s_485bdeea37ca40::t_3fd22bf8fe42f2 22
+sdk-ruby/lib/daytona/sdk/errors.rb
+  s_485bdeea37ca40::t_3fd22bf8fe42f2 70-73
+sdk-go/pkg/daytona/sandbox.go
+  s_485bdeea37ca40::t_9186aedce8a406 1234-1235,1260-1272
+sdk-python/src/daytona/_sync/sandbox.py
+  s_485bdeea37ca40::t_d7c64b0e5144e6 747-748,762-763,772-779
+sdk-typescript/src/Sandbox.ts
+  s_485bdeea37ca40::t_4e27f6a0a6c910 552-553,570-574,578-582
+sdk-ruby/lib/daytona/sandbox.rb
+  s_485bdeea37ca40::t_3fd22bf8fe42f2 509-510,525-535
+sdk-python/src/daytona/common/errors.py
+  s_485bdeea37ca40::t_d7c64b0e5144e6 123-127
+sdk-python/src/daytona/_async/sandbox.py
+  s_485bdeea37ca40::t_d7c64b0e5144e6 714-715,729-730,739-746
+sdk-typescript/src/errors/DaytonaError.ts
+  s_485bdeea37ca40::t_4e27f6a0a6c910 66-72
+sdk-java/src/main/java/io/daytona/sdk/exception/DaytonaAuthenticationException.java
+  s_485bdeea37ca40::t_3fd22bf8fe42f2 7-12,18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aa5759270fa2114c3e851e948f7a1baf31b2d693",
+  "prompts": {},
+  "sessions": {
+    "s_485bdeea37ca40": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd640c00ffemI248sQejXIdTp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
