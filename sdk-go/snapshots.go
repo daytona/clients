@@ -82,10 +82,17 @@ func (s *Snapshots) Get(ctx context.Context, id string, opts *GetArtifactOptions
 }
 
 // Delete deletes a snapshot by ID or name. Missing snapshots return ErrNotFound.
+// While the only sandboxes still referencing the snapshot are being deleted,
+// the API refuses with CodeSandboxTransitionInProgress, which Delete retries
+// for up to 30 seconds (honouring its retry hint), or, on an API that does not
+// send that code for deletes yet, a plain ErrConflict. A plain ErrConflict,
+// which is also the answer while a live sandbox still references the snapshot,
+// returns at once; right after Sandbox.Delete, retry it after a moment.
 func (s *Snapshots) Delete(ctx context.Context, id string) error {
 	segment, err := pathSegment(id)
 	if err != nil {
 		return err
 	}
-	return s.client.api().do(ctx, apiRequest{Method: http.MethodDelete, Path: "/snapshots/" + segment})
+	_, err = s.client.retrySandboxTransition(ctx, apiRequest{Method: http.MethodDelete, Path: "/snapshots/" + segment})
+	return err
 }

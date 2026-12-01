@@ -1474,10 +1474,16 @@ a paused or stopped source waits for `stopped`, within the same wait budget.
 `SANDBOX_TRANSITION_IN_PROGRESS` conflicts for up to 30 seconds from their
 first submission attempt. Delays use `retryAfterSeconds`, clamped to 1–5
 seconds. Other conflicts are not retried, and expiry throws the last conflict.
-The window limits new retries; an admitted POST keeps its normal request timeout.
+The window limits new retries; an admitted request keeps its normal request timeout.
 This applies to a fork's source still starting, stopping or pausing; image capture
 still starting (Linux, Windows) or stopping (macOS); and memory snapshot creation
 still starting.
+`images.delete()` and `snapshots.delete()` retry the same code, for up to 30
+seconds, when the API sends it because the only sandboxes still referencing
+the artifact are being deleted (common right after deleting a sandbox). An API
+that does not send that code for deletes yet answers a plain `CONFLICT` there,
+as it does while a live sandbox still uses the artifact; a plain `CONFLICT` is
+thrown at once, so retry it after a moment right after deleting a sandbox.
 Fork's readiness wait budget starts after acceptance, independently of retries.
 
 `await sandbox.delete()` and `await daytona.v2.delete(sandbox)` wait until the

@@ -163,9 +163,11 @@ class Sandbox:
         ``error`` state raises :class:`SandboxTerminalStateError` (one the
         events hub reports is confirmed with one read first, while the wait
         has budget left and unless it already came from a full read). A 404 while
-        waiting counts as destroyed. A destroyed sandbox does not guarantee
-        that its image can already be deleted: image deletion may still
-        answer 409 for a while.
+        waiting counts as destroyed. Deleting the sandbox's image or snapshot
+        right afterwards may still be refused with 409 for a while:
+        ``images.delete()`` and ``snapshots.delete()`` retry it when the API
+        answers ``SANDBOX_TRANSITION_IN_PROGRESS``, and raise a plain
+        ``CONFLICT`` at once.
         """
         return self._bridge.call(lambda: self._impl.delete(timeout=timeout))
 

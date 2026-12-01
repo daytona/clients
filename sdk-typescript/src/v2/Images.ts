@@ -19,7 +19,7 @@ import { archiveBuilder, archiveDirectory, isContextDirectory } from './contextA
 import { localSourcesOf } from './ImageBuilder.js'
 import { expandHome } from './builderLocalSource.js'
 import type { BuildContext } from './contextUpload.js'
-import { HttpTransport, boundedRequestTimeout, closedSignalOf, isRequestBudgetTimeout, sleep, strictUriEncode, transportFromAxiosInstance } from './http.js'
+import { HttpTransport, boundedRequestTimeout, closedSignalOf, ensureOpenOf, isRequestBudgetTimeout, sleep, strictUriEncode, transportFromAxiosInstance } from './http.js'
 import { acknowledgedId } from './responseFields.js'
 import type { HttpTransportConfig } from './http.js'
 import type * as api from './gen/api-types.js'
@@ -28,6 +28,7 @@ import { ImageBuildFailedError, RequestTimeoutError } from './errors/DaytonaErro
 import { MAX_TIMER_DELAY_MS, assertKnownOptions, badRequest, optionalSeconds, optionKeys, snapshotOptions, waitDeadline } from './options.js'
 import { getArtifact } from './artifactOptions.js'
 import { ReadRetry } from './readRetry.js'
+import { retrySandboxTransition } from './sandboxTransitionRetry.js'
 import type { GetArtifactOptions } from './artifactOptions.js'
 import { INTERNAL, assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
@@ -380,8 +381,18 @@ export class ImagesService {
     return new Image(INTERNAL, data)
   }
 
+  /**
+   * Delete an image by id or name. While the only sandboxes still using it
+   * are being deleted, the API refuses with 409 `SANDBOX_TRANSITION_IN_PROGRESS`,
+   * which this method retries for up to 30 seconds (honouring its retry hint),
+   * or, on an API that does not send that code for deletes yet, a plain
+   * `CONFLICT`. A plain `CONFLICT`, which is also the answer while a live
+   * sandbox still uses the image, throws `ConflictError` at once; right after
+   * deleting a sandbox, retry it after a moment.
+   */
   public async delete(imageId: string): Promise<void> {
-    await this.http.delete(`/images/${pathSegment(imageId, 'imageId')}`)
+    const path = `/images/${pathSegment(imageId, 'imageId')}`
+    await retrySandboxTransition(() => this.http.delete(path), { ensureOpen: ensureOpenOf(this.http), closed: closedSignalOf(this.http) })
   }
 }
 

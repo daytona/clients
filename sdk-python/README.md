@@ -1529,10 +1529,16 @@ a paused or stopped source waits for `stopped`, within the same wait budget.
 
 `fork()`, `capture_image()` and `create_snapshot()` retry only
 `SANDBOX_TRANSITION_IN_PROGRESS`, for up to 30 seconds from their first submission.
-This window limits new retries; an admitted POST keeps its normal request timeout.
+This window limits new retries; an admitted request keeps its normal request timeout.
 This applies to a fork's source still starting, stopping or pausing; image capture
 still starting (Linux, Windows) or stopping (macOS); and memory snapshot creation
 still starting.
+`images.delete()` and `snapshots.delete()` retry the same code, for up to 30
+seconds, when the API sends it because the only sandboxes still referencing
+the artifact are being deleted (common right after deleting a sandbox). An API
+that does not send that code for deletes yet answers a plain `CONFLICT` there,
+as it does while a live sandbox still uses the artifact; a plain `CONFLICT` is
+raised at once, so retry it after a moment right after deleting a sandbox.
 The server's `retry_after_seconds` hint is clamped to 1–5 seconds (1 when absent).
 On expiry the last error is raised unchanged. Other conflicts are not retried;
 fork's readiness budget starts after submission succeeds.

@@ -144,3 +144,64 @@ func TestFork_whenSubmissionRetriesKeepReadinessBudget(t *testing.T) {
 		require.Equal(t, 5500*time.Millisecond, time.Since(started))
 	})
 }
+
+func artifactDeleteCases() map[string]func(context.Context, *Client) error {
+	return map[string]func(context.Context, *Client) error{
+		"images":    func(ctx context.Context, c *Client) error { return c.Images().Delete(ctx, "artifact") },
+		"snapshots": func(ctx context.Context, c *Client) error { return c.Snapshots().Delete(ctx, "artifact") },
+	}
+}
+
+func TestArtifactDelete_whenReferencingSandboxesAreBeingDeleted(t *testing.T) {
+	for resource, call := range artifactDeleteCases() {
+		t.Run(resource, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given two transition refusals before the delete is accepted.
+				deletes := 0
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					assert.Equal(t, http.MethodDelete, r.Method)
+					assert.Equal(t, "/"+resource+"/artifact", r.URL.Path)
+					deletes++
+					if deletes <= 2 {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusConflict)
+						writeJSON(t, w, map[string]any{
+							"code": CodeSandboxTransitionInProgress, "source": SourceAPI, "retry_after_seconds": 2,
+						})
+						return
+					}
+					w.WriteHeader(http.StatusNoContent)
+				})
+				started := time.Now()
+				// When deleting the artifact.
+				err := call(t.Context(), sandbox.client)
+				// Then the delete is repeated after each hinted pause until accepted.
+				require.NoError(t, err)
+				require.Equal(t, 3, deletes)
+				require.Equal(t, 4*time.Second, time.Since(started))
+			})
+		})
+	}
+}
+
+func TestArtifactDelete_whenConflictIsNotTransition(t *testing.T) {
+	for resource, call := range artifactDeleteCases() {
+		t.Run(resource, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a live sandbox still using the artifact.
+				deletes := 0
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					deletes++
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusConflict)
+					writeJSON(t, w, map[string]string{"code": CodeConflict, "source": SourceAPI})
+				})
+				// When deleting the artifact.
+				err := call(t.Context(), sandbox.client)
+				// Then the conflict returns after one request.
+				require.ErrorIs(t, err, ErrConflict)
+				require.Equal(t, 1, deletes)
+			})
+		})
+	}
+}
