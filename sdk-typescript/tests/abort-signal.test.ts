@@ -316,7 +316,9 @@ describe('signal', () => {
 
   it('closes git requests that have their own timeoutSeconds, finite or none', async () => {
     const git = new GitService(INTERNAL, transport())
-    for (const timeoutSeconds of [5, 0]) {
+    // 12 s: a request that ignored the signal would end at its own deadline,
+    // well after the 5 s bound and before jest's 20 s test timeout.
+    for (const timeoutSeconds of [12, 0]) {
       for (const [call, what] of [
         [(signal: AbortSignal) => git.clone('https://example.invalid/r.git', { path: '/r', timeoutSeconds, signal }), 'git clone'],
         [(signal: AbortSignal) => git.pull('/r', { timeoutSeconds, signal }), 'git pull'],
@@ -362,6 +364,18 @@ describe('signal', () => {
     second.abort()
     await expectAborted(pending, 'process run', { aborting: Promise.resolve(refreshAbortedAt) })
     expect(seen).toHaveLength(1)
+  })
+
+  it('starts no credential work for an already aborted signal', async () => {
+    let mints = 0
+    const minting = new HttpTransport(base, undefined, 10_000, {
+      auth: { bearer: async () => { mints += 1; return 'token' }, onUnauthorized: async () => undefined },
+    })
+    const controller = new AbortController()
+    controller.abort()
+    await expect(minting.get('/processes', { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(mints).toBe(0)
+    expect(seen).toEqual([])
   })
 
   it('leaves calls without a signal unchanged', async () => {
