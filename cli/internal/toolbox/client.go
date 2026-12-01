@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,6 +38,8 @@ type Client struct {
 type daemonErrorEnvelope struct {
 	tbgen.ErrorEnvelope
 	FirstAvailableCursor *string `json:"firstAvailableCursor,omitempty"`
+	RetryAfterMs         *int64  `json:"retryAfterMs,omitempty"`
+	RetryAfterSeconds    *int64  `json:"retry_after_seconds,omitempty"`
 }
 
 func New(c *api.Client) *Client {
@@ -235,8 +239,30 @@ func mapError(method, path string, resp *http.Response) error {
 	}
 	// Always attached: the error came from the server, even without an
 	// envelope, so it is never reported as the CLI's own.
-	e.Err = &DaemonError{Code: strings.TrimSpace(env.Code), Status: resp.StatusCode, Source: strings.TrimSpace(env.Source), TraceID: traceID}
+	e.Err = &DaemonError{
+		Code: strings.TrimSpace(env.Code), Status: resp.StatusCode, Source: strings.TrimSpace(env.Source), TraceID: traceID,
+		RetryAfter: retryAfter(resp.Header.Get("Retry-After"), env),
+	}
 	return e
+}
+
+// retryAfter is the server's retry hint: the body's retryAfterMs, else its
+// retry_after_seconds, else the Retry-After header (seconds or an HTTP date).
+func retryAfter(header string, env daemonErrorEnvelope) time.Duration {
+	switch {
+	case env.RetryAfterMs != nil && *env.RetryAfterMs >= 0:
+		return time.Duration(min(*env.RetryAfterMs, int64(math.MaxInt64/time.Millisecond))) * time.Millisecond
+	case env.RetryAfterSeconds != nil && *env.RetryAfterSeconds >= 0:
+		return time.Duration(min(*env.RetryAfterSeconds, int64(math.MaxInt64/time.Second))) * time.Second
+	}
+	header = strings.TrimSpace(header)
+	if seconds, err := strconv.ParseInt(header, 10, 64); err == nil && seconds >= 0 {
+		return time.Duration(min(seconds, int64(math.MaxInt64/time.Second))) * time.Second
+	}
+	if when, err := http.ParseTime(header); err == nil {
+		return max(0, time.Until(when))
+	}
+	return 0
 }
 
 // DaemonError carries the toolbox API's machine-readable error code
@@ -246,6 +272,8 @@ type DaemonError struct {
 	Status  int
 	Source  string
 	TraceID string
+	// RetryAfter is the server's retry hint, zero when it gave none.
+	RetryAfter time.Duration
 }
 
 func (d *DaemonError) Error() string {

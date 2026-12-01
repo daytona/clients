@@ -182,3 +182,81 @@ func TestFollowDropped(t *testing.T) {
 	require.False(t, followDropped(&DaemonError{Status: http.StatusNotFound}))
 	require.False(t, followDropped(fmt.Errorf("write process output: %w", io.ErrClosedPipe)))
 }
+
+func statusStream(status int, retryAfter string) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		if retryAfter != "" {
+			w.Header().Set("Retry-After", retryAfter)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"code":"UNAVAILABLE","message":"try later"}`)
+	}
+}
+
+func TestStreamProcess_whenTheFollowRequestAnswersARetryableStatus_resumesAfterItsHint(t *testing.T) {
+	fastFollowBackoff(t)
+	// Given a follow request answered 503 with a one-second retry hint.
+	fixture := &resetFixture{t: t, streams: []func(http.ResponseWriter){
+		statusStream(http.StatusServiceUnavailable, "1"),
+		completeStream("id: c3\nevent: state\ndata: {\"state\":\"terminal\",\"reason\":\"exited\",\"exitCode\":7,\"cursor\":\"c3\"}\n\n" +
+			"id: c3\nevent: eof\ndata: {\"cursor\":\"c3\"}\n\n"),
+	}}
+	client := resetClient(t, fixture, false)
+	started := time.Now()
+	// When the command is streamed.
+	result, err := client.StreamProcess(context.Background(), StreamProcessOptions{
+		Request: tbgen.CreateProcessRequest{}, Timeout: time.Minute, Stdout: io.Discard, Stderr: io.Discard,
+	})
+	// Then the follow is resumed once the hint has passed.
+	require.NoError(t, err)
+	require.EqualValues(t, 7, *result.Exit.ExitCode)
+	require.Equal(t, []string{"c0", "c0"}, fixture.follows)
+	require.GreaterOrEqual(t, time.Since(started), time.Second)
+}
+
+func TestStreamProcess_whenTheFollowRequestAnswersNotImplemented_doesNotResume(t *testing.T) {
+	fastFollowBackoff(t)
+	// Given a follow request answered 501.
+	fixture := &resetFixture{t: t, streams: []func(http.ResponseWriter){statusStream(http.StatusNotImplemented, "")}}
+	client := resetClient(t, fixture, false)
+	// When the command is streamed.
+	_, err := client.StreamProcess(context.Background(), StreamProcessOptions{
+		Request: tbgen.CreateProcessRequest{}, Timeout: time.Minute, Stdout: io.Discard, Stderr: io.Discard,
+	})
+	// Then the answer is returned at once.
+	var daemon *DaemonError
+	require.ErrorAs(t, err, &daemon)
+	require.Equal(t, http.StatusNotImplemented, daemon.Status)
+	require.Len(t, fixture.follows, 1)
+	require.Zero(t, fixture.waits)
+}
+
+func TestStreamProcess_whenCancelledDuringAResumePause_returnsPromptly(t *testing.T) {
+	// Given a follow request answered 503 with a long retry hint.
+	fixture := &resetFixture{t: t, streams: []func(http.ResponseWriter){statusStream(http.StatusServiceUnavailable, "60")}}
+	client := resetClient(t, fixture, false)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	// When the caller's context ends during the pause.
+	result, err := client.StreamProcess(ctx, StreamProcessOptions{
+		Request: tbgen.CreateProcessRequest{}, Stdout: io.Discard, Stderr: io.Discard,
+	})
+	// Then the run returns with the process identity, without waiting out the hint.
+	require.Error(t, err)
+	require.Equal(t, "proc", result.Process.Id)
+	require.Less(t, time.Since(started), 5*time.Second)
+	require.Len(t, fixture.follows, 1)
+	require.Zero(t, fixture.waits)
+}
+
+func TestRetryAfter(t *testing.T) {
+	t.Parallel()
+	ms, seconds := int64(250), int64(3)
+	require.Equal(t, 250*time.Millisecond, retryAfter("9", daemonErrorEnvelope{RetryAfterMs: &ms, RetryAfterSeconds: &seconds}))
+	require.Equal(t, 3*time.Second, retryAfter("9", daemonErrorEnvelope{RetryAfterSeconds: &seconds}))
+	require.Equal(t, 9*time.Second, retryAfter(" 9 ", daemonErrorEnvelope{}))
+	require.Zero(t, retryAfter("soon", daemonErrorEnvelope{}))
+	require.Zero(t, retryAfter("-1", daemonErrorEnvelope{}))
+}

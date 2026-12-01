@@ -174,14 +174,15 @@ func ignoreExpectedPumpShutdown(err error) error {
 const processFollowResumes = 3
 
 // processFollowBackoff is the first pause before a follow is resumed; it
-// doubles up to processFollowMaxBackoff.
+// doubles up to processFollowMaxBackoff. A longer server retry hint wins.
 var (
 	processFollowBackoff    = 200 * time.Millisecond
 	processFollowMaxBackoff = 5 * time.Second
 )
 
 // followResuming follows the process log until eof, resuming from the last
-// cursor when the stream drops (followDropped) after a backoff, at most
+// cursor when the stream drops (followDropped) after a backoff (or the
+// server's retry hint when longer), at most
 // processFollowResumes times in a row without progress. Every other error,
 // a failed write of the output included, returns at once.
 func (c *Client) followResuming(ctx context.Context, processID, cursor, encoding string, stdout, stderr io.Writer) (tbgen.ExitResult, string, bool, error) {
@@ -200,7 +201,12 @@ func (c *Client) followResuming(ctx context.Context, processID, cursor, encoding
 		if failures > processFollowResumes {
 			return result, cursor, eof, err
 		}
-		timer := time.NewTimer(pause)
+		wait := pause
+		var daemon *DaemonError
+		if errors.As(err, &daemon) {
+			wait = max(wait, daemon.RetryAfter)
+		}
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
