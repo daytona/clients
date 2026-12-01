@@ -416,7 +416,7 @@ intermediate `stopped` state. A fork of a paused or stopped source waits for
 
 ### Telemetry from code in a sandbox
 
-A sandbox exports its own OpenTelemetry signals with no setup: a span for
+A Linux sandbox exports its own OpenTelemetry signals with no setup: a span for
 each request into the sandbox (`sandbox exec`, `sandbox cp` and the other
 in-sandbox commands, for example), the output of its processes as log
 records, and CPU, memory and disk metrics. They are what your organization
@@ -427,27 +427,34 @@ Code you run in the sandbox does not export by itself: the sandbox sets no
 `OTEL_EXPORTER_OTLP_*` variable for it. `DAYTONA_OTEL_ENDPOINT`, which every
 process in the sandbox sees, is the sandbox's endpoint for OpenTelemetry
 data. To send a program's own traces, logs and metrics there, opt in for
-that program by pointing its OpenTelemetry SDK at it (single quotes keep your
-local shell from expanding the variable):
+that program by pointing its OpenTelemetry SDK at it. `sandbox exec` runs
+the words after `--` as an argument list, not a shell command, so run the
+assignments through a shell (single quotes keep your local shell from
+expanding the variable):
 
 ```bash
-daytona sandbox exec <id> -- 'OTEL_EXPORTER_OTLP_ENDPOINT="$DAYTONA_OTEL_ENDPOINT" OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf python app.py'
+daytona sandbox exec <id> -- sh -c 'OTEL_EXPORTER_OTLP_ENDPOINT="$DAYTONA_OTEL_ENDPOINT" OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf python app.py'
 ```
 
 - The endpoint accepts OTLP over HTTP with uncompressed protobuf bodies only:
   no gRPC, no JSON, no gzip. Turn compression off if your exporter is
   configured to compress (`OTEL_EXPORTER_OTLP_COMPRESSION=none`).
 - What your program exports travels with the sandbox's own signals, so
-  organization telemetry forwarding delivers it too. The platform identifies
+  organization telemetry forwarding (set up for the organization in the
+  Daytona dashboard's settings) delivers it too. The platform identifies
   the sandbox on everything it receives: `service.name` becomes
   `sandbox-<sandbox id>` and `daytona_*` resource attributes name the
   sandbox and its organization, replacing values your program sets for
   those keys.
 - When `DAYTONA_OTEL_ENDPOINT` is unset or empty, the sandbox exports no
-  telemetry and there is nothing to opt into.
+  telemetry and there is nothing to opt into. macOS sandboxes never set it
+  and export no telemetry.
 - Sandboxes used to get `OTEL_EXPORTER_OTLP_ENDPOINT` and
-  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process; a sandbox started
-  before that changed keeps them until it restarts.
+  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process. A sandbox whose memory
+  state predates that change keeps setting them: one booted before it, one
+  resumed from a pause taken before it, or one created (`sandbox create-from-snapshot`) or forked
+  from a memory snapshot captured before it. Stopping and starting it, or
+  `sandbox restart`, clears them; for a snapshot, capture it again.
 
 The CLI itself sends no telemetry of its own.
 

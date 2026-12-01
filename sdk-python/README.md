@@ -1481,7 +1481,7 @@ differs from the create's: it accepts `DAYTONA_SANDBOX_TOKEN`, for one.
 
 ### Telemetry from code in a sandbox
 
-A sandbox exports its own OpenTelemetry signals with no setup: a span for
+A Linux sandbox exports its own OpenTelemetry signals with no setup: a span for
 each request into the sandbox (file, process and git calls, for example), the
 output of its processes as log records, and CPU, memory and disk metrics.
 They are what your organization receives when it forwards sandbox telemetry
@@ -1504,20 +1504,25 @@ sandbox.exec(
   no gRPC, no JSON, no gzip. Turn compression off if your exporter is
   configured to compress (`OTEL_EXPORTER_OTLP_COMPRESSION=none`).
 - What your program exports travels with the sandbox's own signals, so
-  organization telemetry forwarding delivers it too. The platform identifies
+  organization telemetry forwarding (set up for the organization in the
+  Daytona dashboard's settings) delivers it too. The platform identifies
   the sandbox on everything it receives: `service.name` becomes
   `sandbox-<sandbox id>` and `daytona_*` resource attributes name the
   sandbox and its organization, replacing values your program sets for
   those keys.
 - When `DAYTONA_OTEL_ENDPOINT` is unset or empty, the sandbox exports no
-  telemetry and there is nothing to opt into.
+  telemetry and there is nothing to opt into. macOS sandboxes never set it
+  and export no telemetry.
 - Sandboxes used to get `OTEL_EXPORTER_OTLP_ENDPOINT` and
-  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process; a sandbox started
-  before that changed keeps them until it restarts.
+  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process. A sandbox whose memory
+  state predates that change keeps setting them: one booted before it, one
+  resumed from a pause taken before it, or one created (`create_from_snapshot()`) or forked
+  from a memory snapshot captured before it. Stopping and starting it, or
+  `restart()`, clears them; for a snapshot, capture it again.
 
 This is separate from `otel_enabled`, which traces the SDK's own requests in
-your application and exports them through the tracer provider your
-application configures; it has no effect on code running in the sandbox.
+your application (for `d.v2`, through the tracer provider your application
+configures); it has no effect on code running in the sandbox.
 
 ### Waiting for lifecycle states
 
