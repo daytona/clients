@@ -376,13 +376,13 @@ module Daytona
           raise_if_timed_out(timeout, start_time)
           sleep(timeout.zero? ? 1 : [1, remaining_timeout(timeout, start_time)].min)
           raise_if_timed_out(timeout, start_time)
-          response = within_timeout(bounded, timeout, start_time, pending_build_message(timeout)) do |api|
-            api.get_sandbox(sandbox_id)
-          end
+          left = remaining_timeout(timeout, start_time)
+          response = within_timeout(bounded, left, pending_build_message(timeout)) { |api| api.get_sandbox(sandbox_id) }
         end
 
         begin
-          build_logs_response = within_timeout(bounded, timeout, start_time, create_timeout_message(timeout)) do |api|
+          left = remaining_timeout(timeout, start_time)
+          build_logs_response = within_timeout(bounded, left, create_timeout_message(timeout)) do |api|
             api.get_build_logs_url(sandbox_id)
           end
           uri = URI.parse("#{build_logs_response.url}?follow=true")
@@ -392,7 +392,8 @@ module Daytona
           Util.stream_async(uri:, headers:, on_chunk: on_snapshot_create_logs)
         rescue StandardError => e
           refreshed = begin
-            within_timeout(bounded, timeout, start_time, create_timeout_message(timeout)) do |api|
+            # Bounded on its own, as the timeout may be (almost) used up: it only tells why the request failed.
+            within_timeout(bounded, LIFECYCLE_CHECK_TIMEOUT, create_timeout_message(timeout)) do |api|
               api.get_sandbox(sandbox_id)
             end
           rescue StandardError
@@ -540,26 +541,24 @@ module Daytona
       [DaytonaApiClient::SandboxApi.new(api_client.dup.tap { |client| client.config = config }), config]
     end
 
-    # Sends a request through +bounded+ (see #bounded_sandbox_api) with what is left of timeout as its HTTP
-    # timeout, or the API client's own timeout when that is shorter. The timeout is otherwise only checked
-    # between requests, so a request the API never answers would wait past it.
+    # Sends a request through +bounded+ (see #bounded_sandbox_api) with +http_timeout+ as its HTTP timeout, or
+    # the API client's own timeout when that is shorter. #_create otherwise checks its timeout only between
+    # requests, so a request the API never answers would wait past it.
     #
     # @param bounded [Array] Result of #bounded_sandbox_api
-    # @param timeout [Numeric]
-    # @param start_time [Float] Reading of #monotonic_now
-    # @param message [String] Message of the Sdk::TimeoutError raised when the request times out at the deadline
+    # @param http_timeout [Numeric] Positive number of seconds
+    # @param message [String] Message of the Sdk::TimeoutError raised when the request times out after http_timeout
     # @yieldparam api [DaytonaApiClient::SandboxApi]
     # @return [Object] What the block returns
-    # @raise [Daytona::Sdk::TimeoutError] If the request times out at the deadline
-    def within_timeout(bounded, timeout, start_time, message)
+    # @raise [Daytona::Sdk::TimeoutError] If the request times out after http_timeout
+    def within_timeout(bounded, http_timeout, message)
       api, config = bounded
       return yield(api) unless config
 
-      left = remaining_timeout(timeout, start_time)
-      config.timeout = [left, api_client.config.timeout].compact.select(&:positive?).min
+      config.timeout = [http_timeout, api_client.config.timeout].compact.select(&:positive?).min
       yield api
     rescue DaytonaApiClient::ApiError => e
-      raise unless config && config.timeout == left && request_timed_out?(e)
+      raise unless config && config.timeout == http_timeout && request_timed_out?(e)
 
       raise Sdk::TimeoutError, message
     end
@@ -613,5 +612,9 @@ module Daytona
 
     HEADER_ORGANIZATION_ID = 'X-Daytona-Organization-ID'
     private_constant :HEADER_ORGANIZATION_ID
+
+    # Most seconds the read after a failed build logs request may take.
+    LIFECYCLE_CHECK_TIMEOUT = 5.0
+    private_constant :LIFECYCLE_CHECK_TIMEOUT
   end
 end

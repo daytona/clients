@@ -777,6 +777,29 @@ RSpec.describe Daytona::Daytona do
           }
         end
 
+        it 'gives the read after a failed build logs request its own timeout' do
+          destroyed_response = build_sandbox_dto(
+            id: 'sb-1', state: DaytonaApiClient::SandboxState::DESTROYED,
+            queue_timeout: 1, queue_timed_out_at: '2026-09-29T10:00:00Z'
+          )
+          destroyed_sandbox = instance_double(Daytona::Sandbox, id: 'sb-1',
+                                                                state: DaytonaApiClient::SandboxState::DESTROYED)
+          allow(sandbox_api).to receive(:get_sandbox).with('sb-1') do
+            poll_timeouts << clients.last.config.timeout
+            poll_timeouts.size == 1 ? started_response : destroyed_response
+          end
+          allow(sandbox_api).to receive(:get_build_logs_url).with('sb-1')
+                                                            .and_raise(DaytonaApiClient::ApiError.new(code: 404))
+          allow(Daytona::Sandbox).to receive(:new).and_return(destroyed_sandbox)
+          allow(destroyed_sandbox).to receive(:wait_for_sandbox_start)
+                                  .and_raise(Daytona::Sdk::QueueTimeoutError, 'waited for a runner')
+
+          expect do
+            daytona.create(params, timeout: 1.5, on_snapshot_create_logs: proc { |_chunk| })
+          end.to raise_error(Daytona::Sdk::QueueTimeoutError)
+          expect(poll_timeouts).to eq([0.5, 5.0])
+        end
+
         it 'raises the request error when the API client times out under NO_TIMEOUT' do
           daytona.api_client.config.timeout = 2
           allow(sandbox_api).to receive(:get_sandbox).with('sb-1')
