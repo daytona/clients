@@ -23,7 +23,7 @@ export const PROJECT_LIFECYCLE_GET_KEYS = optionKeys<GetProjectLifecyclePolicyOp
 export const PROJECT_LIFECYCLE_UPDATE_KEYS = optionKeys<UpdateProjectLifecyclePolicyOptions>()({ projectId: true, ephemeral: true, persistent: true })
 const EPHEMERAL_KEYS = optionKeys<UpdateEphemeralLifecycleDefaults>()({ timeoutSeconds: true, idleTimeoutSeconds: true })
 const PERSISTENT_KEYS = optionKeys<UpdatePersistentLifecycleDefaults>()({
-  timeoutSeconds: true, idleTimeoutSeconds: true, onTimeout: true, onIdleTimeout: true, wakeOnRequest: true,
+  timeoutSeconds: true, idleTimeoutSeconds: true, onTimeout: true, onIdleTimeout: true,
 })
 
 const EPHEMERAL: ResponseFields = { timeout_seconds: 'integer|null', idle_timeout_seconds: 'integer|null' }
@@ -85,13 +85,11 @@ function replacementBlock(block: UpdatePersistentLifecycleDefaults, persistent: 
     const value = block[field]
     if (value != null && !LifecycleAction.some((action) => action === value)) throw badRequest(`${field} must be one of: ${LifecycleAction.join(', ')}`)
   }
-  if (block.wakeOnRequest != null && typeof block.wakeOnRequest !== 'boolean') throw badRequest('wakeOnRequest must be a boolean')
   return {
     timeout_seconds: block.timeoutSeconds,
     idle_timeout_seconds: block.idleTimeoutSeconds,
     on_timeout: block.onTimeout,
     on_idle_timeout: block.onIdleTimeout,
-    wake_on_request: block.wakeOnRequest,
   }
 }
 

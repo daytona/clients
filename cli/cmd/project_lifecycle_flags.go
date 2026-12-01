@@ -15,7 +15,6 @@ type projectLifecycleFlags struct {
 	ephemeralTimeout, ephemeralIdle   secondsFlag
 	persistentTimeout, persistentIdle secondsFlag
 	onTimeout, onIdleTimeout          string
-	wakeOnRequest                     bool
 	clearEphemeral, clearPersistent   bool
 }
 
@@ -29,7 +28,6 @@ func (f *projectLifecycleFlags) register(cmd *cobra.Command) {
 	addSecondsFlag(fs, &f.persistentIdle, "persistent-idle-timeout", "", "replacement persistent idle timeout (at least 1m)")
 	fs.StringVar(&f.onTimeout, "persistent-on-timeout", "", "replacement maximum-lifetime action: delete, stop, pause")
 	fs.StringVar(&f.onIdleTimeout, "persistent-on-idle-timeout", "", "replacement idle action: delete, stop, pause")
-	fs.BoolVar(&f.wakeOnRequest, "persistent-wake-on-request", false, "wake new persistent Linux sandboxes on authenticated traffic; =false turns off")
 	fs.BoolVar(&f.clearEphemeral, "clear-ephemeral", false, "clear the entire ephemeral defaults block")
 	fs.BoolVar(&f.clearPersistent, "clear-persistent", false, "clear the entire persistent defaults block")
 }
@@ -41,7 +39,6 @@ func (f projectLifecycleFlags) request(cmd *cobra.Command) (projectLifecycleUpda
 	for _, name := range []string{
 		"ephemeral-timeout", "ephemeral-idle-timeout", "persistent-timeout",
 		"persistent-idle-timeout", "persistent-on-timeout", "persistent-on-idle-timeout",
-		"persistent-wake-on-request",
 	} {
 		if !cmd.Flags().Changed(name) {
 			continue
@@ -67,8 +64,6 @@ func (f projectLifecycleFlags) request(cmd *cobra.Command) (projectLifecycleUpda
 			persistent.TimeoutSeconds = &f.persistentTimeout.seconds
 		case "persistent-idle-timeout":
 			persistent.IdleTimeoutSeconds = &f.persistentIdle.seconds
-		case "persistent-wake-on-request":
-			persistent.WakeOnRequest = &f.wakeOnRequest
 		case "persistent-on-timeout", "persistent-on-idle-timeout":
 			raw := f.onTimeout
 			if name == "persistent-on-idle-timeout" {

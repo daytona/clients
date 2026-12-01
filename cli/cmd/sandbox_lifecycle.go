@@ -36,9 +36,6 @@ func lifecycleActionsFor(class string, persistent bool) []string {
 // validateLifecycleActions refuses a lifecycle action the sandbox cannot
 // run, before any request is made.
 func validateLifecycleActions(class string, persistent bool, policy gen.UpdateSandboxLifecyclePolicyRequest) error {
-	if policy.WakeOnRequest != nil && *policy.WakeOnRequest && (class != workload.ClassLinux || !persistent) {
-		return cerr.Usage("--wake-on-request (wake_on_request) requires a persistent Linux sandbox")
-	}
 	allowed := lifecycleActionsFor(class, persistent)
 	if allowed == nil {
 		return nil
@@ -95,7 +92,7 @@ func validateLifecycleBody(sf createSurface, body input.Body) error {
 			return cerr.Usage("\"lifecycle_policy\" must be an object")
 		}
 	}
-	policy, err := workload.DecodeBody[gen.UpdateSandboxLifecyclePolicyRequest](input.Body(nested))
+	policy, err := decodeSandboxLifecycleBody(input.Body(nested))
 	if err != nil {
 		return err
 	}
@@ -104,6 +101,15 @@ func validateLifecycleBody(sf createSurface, body input.Body) error {
 		class = workload.ClassMacOS
 	}
 	return validateLifecycleActions(class, persistent, policy)
+}
+
+// The CLI exposes only the writable lifecycle fields, not every generated
+// request field. Check this subset for creates and updates, including --file.
+func decodeSandboxLifecycleBody(body input.Body) (gen.UpdateSandboxLifecyclePolicyRequest, error) {
+	if err := rejectUnknownKeys(body, "lifecycle_policy", "timeout_seconds", "on_timeout", "idle_expiry_seconds", "on_idle_timeout"); err != nil {
+		return gen.UpdateSandboxLifecyclePolicyRequest{}, err
+	}
+	return workload.DecodeBody[gen.UpdateSandboxLifecyclePolicyRequest](body)
 }
 
 // lookupField reads a --file field; keys are exact (input.CheckKeys).

@@ -62,7 +62,7 @@ func TestProjectLifecycleGet_whenJWT_usesLoginSessionAndConfiguredProject(t *tes
 }
 
 func TestProjectLifecycleUpdate_whenBlocksSupplied_preservesPatchStates(t *testing.T) {
-	duration, enabled := 90*time.Second, false
+	duration := 90 * time.Second
 	for _, test := range []struct {
 		name string
 		opts *ProjectLifecyclePolicyUpdate
@@ -76,9 +76,9 @@ func TestProjectLifecycleUpdate_whenBlocksSupplied_preservesPatchStates(t *testi
 		{"replace and clear", &ProjectLifecyclePolicyUpdate{
 			ClearEphemeral: true, Persistent: &PersistentLifecycleDefaultsUpdate{
 				Timeout: &duration, OnTimeout: LifecycleActionPause, IdleTimeout: &duration,
-				OnIdleTimeout: LifecycleActionStop, WakeOnRequest: &enabled,
+				OnIdleTimeout: LifecycleActionStop,
 			},
-		}, `{"ephemeral":null,"persistent":{"timeout_seconds":90,"on_timeout":"pause","idle_timeout_seconds":90,"on_idle_timeout":"stop","wake_on_request":false}}`},
+		}, `{"ephemeral":null,"persistent":{"timeout_seconds":90,"on_timeout":"pause","idle_timeout_seconds":90,"on_idle_timeout":"stop"}}`},
 		{"ephemeral", &ProjectLifecyclePolicyUpdate{Ephemeral: &EphemeralLifecycleDefaults{Timeout: &duration, IdleTimeout: &duration}}, `{"ephemeral":{"timeout_seconds":90,"idle_timeout_seconds":90}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {

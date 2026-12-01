@@ -41,10 +41,10 @@ it('updates the configured project with the login JWT', async () => {
   const client = clientAt(api.url, { apiKey: undefined, jwtToken: 'login-fixture', projectId: 'configured' })
   try {
     // When replacing persistent defaults, then no exchange or read/merge occurs.
-    await client.v2.updateProjectLifecyclePolicy({ persistent: { wakeOnRequest: true } })
+    await client.v2.updateProjectLifecyclePolicy({ persistent: { idleTimeoutSeconds: 600, onIdleTimeout: 'pause' } })
     const request = sentRequest(api, 1)
     expect(request).toMatchObject({ method: 'PATCH', path: '/projects/configured/lifecycle-policy', headers: { authorization: 'Bearer login-fixture' } })
-    expect(jsonBody(request)).toEqual({ persistent: { wake_on_request: true } })
+    expect(jsonBody(request)).toEqual({ persistent: { idle_timeout_seconds: 600, on_idle_timeout: 'pause' } })
   } finally { await client.close(); await api.close() }
 })
 
@@ -55,8 +55,8 @@ it.each([
   [{ ephemeral: {} }, { ephemeral: {} }],
   [{ persistent: {} }, { persistent: {} }],
   [{ ephemeral: { timeoutSeconds: 900, idleTimeoutSeconds: null } }, { ephemeral: { timeout_seconds: 900, idle_timeout_seconds: null } }],
-  [{ persistent: { timeoutSeconds: null, onTimeout: 'stop', idleTimeoutSeconds: 120, onIdleTimeout: 'pause', wakeOnRequest: false } },
-    { persistent: { timeout_seconds: null, on_timeout: 'stop', idle_timeout_seconds: 120, on_idle_timeout: 'pause', wake_on_request: false } }],
+  [{ persistent: { timeoutSeconds: null, onTimeout: 'stop', idleTimeoutSeconds: 120, onIdleTimeout: 'pause' } },
+    { persistent: { timeout_seconds: null, on_timeout: 'stop', idle_timeout_seconds: 120, on_idle_timeout: 'pause' } }],
 ] satisfies readonly (readonly [UpdateProjectLifecyclePolicyOptions, unknown])[])('preserves PATCH block semantics for %j', async (options, expected) => {
   // Given a configured project distinct from the explicit override.
   const api = await startFakeApi([{ status: 200, body: policy }])
@@ -91,11 +91,10 @@ it.each(['get', 'update'] as const)('refuses a missing project before %s without
 })
 
 it.each([
-  { persistent: { wakeOnRequest: 'yes' } },
   { persistent: { timeoutSeconds: 1.5 } },
   { persistent: { idleTimeoutSeconds: Infinity } },
   { persistent: { onTimeout: 'hibernate' } },
-  { ephemeral: { wakeOnRequest: true } },
+  { ephemeral: { onTimeout: 'stop' } },
   { persistent: [] },
   { persistent: new Date() },
   { unknown: true },

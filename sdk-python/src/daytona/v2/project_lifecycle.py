@@ -27,7 +27,6 @@ class UpdatePersistentLifecycleDefaults(UpdateEphemeralLifecycleDefaults, total=
 
     on_timeout: LifecycleAction | None
     on_idle_timeout: LifecycleAction | None
-    wake_on_request: bool | None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -40,7 +39,10 @@ class EphemeralLifecycleDefaults:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PersistentLifecycleDefaults(EphemeralLifecycleDefaults):
-    """Stored persistent defaults; actions retain unknown server values."""
+    """Stored persistent defaults; actions retain unknown server values.
+
+    Read-only ``wake_on_request`` reports whether incoming traffic resumes the sandbox.
+    """
 
     on_timeout: str | None
     on_idle_timeout: str | None
@@ -57,7 +59,10 @@ class ProjectLifecycleDefaults:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class EffectiveLifecyclePolicy:
-    """Resolved policy, including the uncensored timeout source."""
+    """Resolved policy, including the uncensored timeout source.
+
+    Read-only ``wake_on_request`` reports whether incoming traffic resumes the sandbox.
+    """
 
     timeout_seconds: int | None
     on_timeout: str | None

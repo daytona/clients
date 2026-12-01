@@ -122,7 +122,7 @@ const FORK_KEYS = optionKeys<ForkOptions>()({ name: true, memory: true, waitSeco
 const FORK_RESPONSE: ResponseFields = { id: 'string' }
 const CAPTURE_KEYS = optionKeys<CaptureImageOptions>()({ name: true, idleExpirySeconds: true })
 const UPDATE_ENV_KEYS = optionKeys<UpdateEnvOptions>()({ unset: true })
-const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ timeoutSeconds: true, onTimeout: true, idleExpirySeconds: true, onIdleTimeout: true, wakeOnRequest: true })
+const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ timeoutSeconds: true, onTimeout: true, idleExpirySeconds: true, onIdleTimeout: true })
 
 /** @internal */
 interface SandboxInit {
@@ -1167,7 +1167,7 @@ export class Sandbox {
     if (!body) throw createDaytonaError('updateLifecyclePolicy requires at least one lifecycle field', 400, 'BAD_REQUEST', 'SDK')
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const needsPersistence = options.onTimeout === 'stop' || options.onTimeout === 'pause' ||
-      options.onIdleTimeout === 'stop' || options.onIdleTimeout === 'pause' || options.wakeOnRequest === true
+      options.onIdleTimeout === 'stop' || options.onIdleTimeout === 'pause'
     if (this.sandboxClass === undefined ||
       (needsPersistence && this.persistent === undefined)) await this.refreshData()
     const sandboxClass = this.rawSandboxClass ?? this.sandboxClass

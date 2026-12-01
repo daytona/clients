@@ -2246,14 +2246,13 @@ export function nextCursorOf<T extends object>(payload: T & CursorPagePayload): 
 
 type LifecycleDurationField = 'timeoutSeconds' | 'idleExpirySeconds'
 type LifecycleActionField = 'onTimeout' | 'onIdleTimeout'
-type LifecycleField = LifecycleDurationField | LifecycleActionField | 'wakeOnRequest'
+type LifecycleField = LifecycleDurationField | LifecycleActionField
 
 const LIFECYCLE_DURATION_FIELDS: readonly LifecycleDurationField[] = ['timeoutSeconds', 'idleExpirySeconds']
 const LIFECYCLE_ACTION_FIELDS: readonly LifecycleActionField[] = ['onTimeout', 'onIdleTimeout']
-const LIFECYCLE_FIELDS: readonly LifecycleField[] = ['timeoutSeconds', 'onTimeout', 'idleExpirySeconds', 'onIdleTimeout', 'wakeOnRequest']
+const LIFECYCLE_FIELDS: readonly LifecycleField[] = ['timeoutSeconds', 'onTimeout', 'idleExpirySeconds', 'onIdleTimeout']
 const LIFECYCLE_ACTIONS: readonly LifecycleAction[] = ['stop', 'pause', 'delete']
 const LIFECYCLE_WIRE_NAMES: Record<LifecycleField, string> = {
-  wakeOnRequest: 'wake_on_request',
   timeoutSeconds: 'timeout_seconds',
   onTimeout: 'on_timeout',
   idleExpirySeconds: 'idle_expiry_seconds',
@@ -2293,10 +2292,6 @@ export function lifecycleBody(
     throw createDaytonaError(`lifecyclePolicy contains unknown fields: ${unknownFields.join(', ')}`, 400, 'BAD_REQUEST', 'SDK')
   }
   const body: Record<string, number | boolean | string> = {}
-  if (lifecyclePolicy.wakeOnRequest != null) {
-    if (typeof lifecyclePolicy.wakeOnRequest !== 'boolean') throw badRequest('lifecyclePolicy.wakeOnRequest must be a boolean')
-    body.wake_on_request = lifecyclePolicy.wakeOnRequest
-  }
   for (const field of LIFECYCLE_DURATION_FIELDS) {
     const value = lifecyclePolicy[field]
     if (value === undefined || value === null) continue
@@ -2365,9 +2360,6 @@ export function assertLifecycleClassSupport(
   if (!lifecyclePolicy) return
   const { sandboxClass, persistent, action = 'create' } = options
   const offending: string[] = []
-  if (lifecyclePolicy.wakeOnRequest === true && (sandboxClass !== 'linux' || persistent === false)) {
-    offending.push('lifecyclePolicy.wakeOnRequest=true (requires persistent Linux)')
-  }
   for (const field of LIFECYCLE_ACTION_FIELDS) {
     const value: unknown = lifecyclePolicy[field]
     if (typeof value === 'string' && !lifecycleActionAllowed(value, sandboxClass, persistent)) offending.push(`lifecyclePolicy.${field}=${value}`)

@@ -4379,7 +4379,6 @@ def test_every_known_lifecycle_field_survives_the_unknown_field_guard():
         "on_timeout": "pause",
         "idle_expiry_seconds": 900,
         "on_idle_timeout": "stop",
-        "wake_on_request": True,
     }
     body = lifecycle_body(policy)
     assert body is not None

@@ -67,15 +67,14 @@ func TestProjectLifecycleSet_replacesOnlyNamedBlocks_whenFlagsGiven(t *testing.T
 	}{
 		{"ephemeral", `{"ephemeral":{"timeout_seconds":3600,"idle_timeout_seconds":600}}`,
 			[]string{"--ephemeral-timeout", "1h", "--ephemeral-idle-timeout", "10m"}},
-		{"persistent", `{"persistent":{"timeout_seconds":7200,"on_timeout":"pause","idle_timeout_seconds":300,"on_idle_timeout":"stop","wake_on_request":true}}`,
-			[]string{"--persistent-timeout", "2h", "--persistent-on-timeout", "pause", "--persistent-idle-timeout", "5m", "--persistent-on-idle-timeout", "stop", "--persistent-wake-on-request"}},
-		{"false retained", `{"persistent":{"wake_on_request":false}}`, []string{"--persistent-wake-on-request=false"}},
+		{"persistent", `{"persistent":{"timeout_seconds":7200,"on_timeout":"pause","idle_timeout_seconds":300,"on_idle_timeout":"stop"}}`,
+			[]string{"--persistent-timeout", "2h", "--persistent-on-timeout", "pause", "--persistent-idle-timeout", "5m", "--persistent-on-idle-timeout", "stop"}},
 		{"clear ephemeral", `{"ephemeral":null}`, []string{"--clear-ephemeral"}},
 		{"clear persistent", `{"persistent":null}`, []string{"--clear-persistent"}},
-		{"both", `{"ephemeral":{"timeout_seconds":60},"persistent":{"wake_on_request":true}}`,
-			[]string{"--ephemeral-timeout", "1m", "--persistent-wake-on-request"}},
-		{"clear and replace", `{"ephemeral":null,"persistent":{"wake_on_request":false}}`,
-			[]string{"--clear-ephemeral", "--persistent-wake-on-request=false"}},
+		{"both", `{"ephemeral":{"timeout_seconds":60},"persistent":{"timeout_seconds":7200}}`,
+			[]string{"--ephemeral-timeout", "1m", "--persistent-timeout", "2h"}},
+		{"clear and replace", `{"ephemeral":null,"persistent":{"idle_timeout_seconds":300}}`,
+			[]string{"--clear-ephemeral", "--persistent-idle-timeout", "5m"}},
 		{"clear both", `{"ephemeral":null,"persistent":null}`, []string{"--clear-ephemeral", "--clear-persistent"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,13 +99,12 @@ func TestProjectLifecycleSet_replacesOnlyNamedBlocks_whenFlagsGiven(t *testing.T
 
 func TestProjectLifecycleSet_refusesInvalidFlags_beforeRequest(t *testing.T) {
 	for _, flags := range [][]string{
-		{}, {"--clear-persistent", "--persistent-wake-on-request=false"},
+		{}, {"--clear-persistent", "--persistent-timeout", "2h"},
 		{"--clear-ephemeral", "--ephemeral-timeout", "1h"},
 		{"--persistent-on-timeout", "restart"}, {"--persistent-on-idle-timeout", "restart"},
 		{"--ephemeral-timeout", "0s"}, {"--persistent-timeout", "-1s"},
 		{"--ephemeral-timeout", "1.5s"}, {"--persistent-timeout", "2147483648s"},
 		{"--ephemeral-idle-timeout", "59s"}, {"--persistent-idle-timeout", "59s"},
-		{"--persistent-wake-on-request=maybe"},
 	} {
 		t.Run(fixtureJSON(flags), func(t *testing.T) {
 			// Given

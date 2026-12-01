@@ -812,7 +812,6 @@ LIFECYCLE_FIELDS: Tuple[str, ...] = (
     "on_timeout",
     "idle_expiry_seconds",
     "on_idle_timeout",
-    "wake_on_request",
 )
 LIFECYCLE_ACTIONS: Tuple[str, ...] = ("stop", "pause", "delete")
 # Lifecycle durations cannot exceed 2147483647 seconds. Validate here so the
@@ -846,13 +845,6 @@ def lifecycle_body(lifecycle: Optional[JsonValue], *, creating: bool = False) ->
             f"lifecycle_policy contains unknown fields: {', '.join(unknown)}", 400, "BAD_REQUEST", "SDK"
         )
     body: JsonObject = {}
-    wake = lifecycle.get("wake_on_request")
-    if wake is not None:
-        if not isinstance(wake, bool):
-            raise create_error(
-                "lifecycle_policy.wake_on_request must be a boolean", 400, "BAD_REQUEST", "SDK"
-            )
-        body["wake_on_request"] = wake
     for name in LIFECYCLE_DURATION_FIELDS:
         value = lifecycle.get(name)
         if value is None:
@@ -945,8 +937,6 @@ def assert_lifecycle_class_support(
     if not lifecycle:
         return
     offending: list[str] = []
-    if lifecycle.get("wake_on_request") is True and (sandbox_class != "linux" or persistent is False):
-        offending.append("lifecycle_policy.wake_on_request=true (requires persistent Linux)")
     for name in LIFECYCLE_ACTION_FIELDS:
         value = lifecycle.get(name)
         if isinstance(value, str) and not _lifecycle_action_allowed(value, sandbox_class, persistent):

@@ -44,7 +44,7 @@ export const RESOURCES_KEYS = optionKeys<Resources>()({ cpu: true, cpuMax: true,
 export const MACOS_RESOURCES_KEYS = optionKeys<MacosResources>()({ cpu: true, memory: true, disk: true })
 const PORT_KEYS = optionKeys<PortMapping>()({ port: true, proto: true })
 const VOLUME_KEYS = optionKeys<VolumeMount>()({ volumeId: true, mountPath: true, subpath: true, readOnly: true })
-export const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ timeoutSeconds: true, onTimeout: true, idleExpirySeconds: true, onIdleTimeout: true, wakeOnRequest: true })
+export const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ timeoutSeconds: true, onTimeout: true, idleExpirySeconds: true, onIdleTimeout: true })
 
 /**
  * The create and fork options a JavaScript `null` leaves out, exactly where
