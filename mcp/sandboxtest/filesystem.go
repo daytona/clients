@@ -63,6 +63,7 @@ func (d *Daemon) LinkFile(existing, link string) {
 		return
 	}
 	d.files[target] = d.files[source]
+	d.pathNames[strings.ToLower(target)] = target
 }
 
 func (d *Daemon) putFile(target string, data []byte, atomic bool) *failure {
@@ -77,6 +78,7 @@ func (d *Daemon) putFile(target string, data []byte, atomic bool) *failure {
 	} else {
 		d.files[target] = &file{data: data}
 	}
+	d.pathNames[strings.ToLower(target)] = target
 	return nil
 }
 
@@ -93,6 +95,7 @@ func (d *Daemon) makeDirectories(target string) *failure {
 	}
 	for _, current := range missing {
 		d.directories[current] = true
+		d.pathNames[strings.ToLower(current)] = current
 	}
 	return nil
 }
@@ -118,7 +121,20 @@ func (d *Daemon) resolvePath(raw string) (string, *failure) {
 			volume, _ = splitVolume(strings.ReplaceAll(d.info.UserHomeDir, `\`, "/"))
 		}
 	}
-	return volume + path.Clean(rest), nil
+	target := volume + path.Clean(rest)
+	if windows {
+		// Resolve through a folded index, but keep the stored spelling for
+		// listings and for children created through differently cased parents.
+		for current := target; ; current = parentPath(current) {
+			if original, found := d.pathNames[strings.ToLower(current)]; found {
+				return original + target[len(current):], nil
+			}
+			if current == parentPath(current) {
+				break
+			}
+		}
+	}
+	return target, nil
 }
 
 func (d *Daemon) requestedPath(query url.Values) (string, *failure) {

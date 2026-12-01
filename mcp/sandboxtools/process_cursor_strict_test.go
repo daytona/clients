@@ -69,3 +69,31 @@ func TestOutputCursor_whenReturnedStateIsCompleteRoundTrips(t *testing.T) {
 		})
 	}
 }
+
+func TestOutputCursor_whenOpaquePositionsNeedEscapingRoundTrips(t *testing.T) {
+	for _, ch := range []string{"<", "&", "\u2028", "界"} {
+		t.Run(ch, func(t *testing.T) {
+			// Given
+			position := logPosition{After: strings.Repeat(ch, 1024/len(ch))}
+			cursor := logCursor{Version: 1, Mode: "omitted", Position: position, End: &position}
+			value, err := cursor.encode()
+			require.NoError(t, err)
+			// When
+			decoded, err := decodeLogCursor(value)
+			// Then
+			require.NoError(t, err)
+			require.Equal(t, cursor, decoded)
+		})
+	}
+}
+
+func TestOutputCursor_whenEscapingExceedsBudgetRejectsEncoding(t *testing.T) {
+	// Given
+	position := logPosition{After: strings.Repeat("\x00", 1024)}
+	cursor := logCursor{Version: 1, Mode: "omitted", Position: position, End: &position}
+	// When
+	value, err := cursor.encode()
+	// Then
+	require.Error(t, err)
+	require.Empty(t, value)
+}

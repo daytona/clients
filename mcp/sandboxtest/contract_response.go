@@ -12,7 +12,7 @@ import (
 )
 
 func (c *contract) response(r *http.Request, reply response) error {
-	rule, exists := c.responses[r.Method+" "+contractPath(r)][reply.status]
+	rule, exists := c.responses[contractMethod(r)+" "+contractPath(r)][reply.status]
 	if !exists {
 		if reply.status < 400 {
 			return fmt.Errorf("%w: undocumented response status", ErrInvalidRequest)

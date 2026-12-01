@@ -30,6 +30,11 @@ func TestProcessCommandShapeMatchesKind(t *testing.T) {
 		{"session", `{"kind":"session"}`, 201},
 		{"interactive pty", `{"kind":"pty"}`, 201},
 		{"pty argv", `{"kind":"pty","argv":["x"]}`, 201},
+		{"exec terminal", `{"kind":"exec","argv":["x"],"terminal":{"cols":80,"rows":24}}`, 400},
+		{"code terminal", `{"kind":"code","code":"1","language":"python","terminal":{"cols":80,"rows":24}}`, 400},
+		{"session terminal", `{"kind":"session","terminal":{"cols":80,"rows":24}}`, 400},
+		{"inferred exec terminal", `{"argv":["x"],"terminal":{"cols":80,"rows":24}}`, 400},
+		{"pty terminal", `{"kind":"pty","terminal":{"cols":80,"rows":24}}`, 201},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Given

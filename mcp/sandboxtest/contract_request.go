@@ -22,10 +22,18 @@ func contractPath(r *http.Request) string {
 	return r.URL.Path
 }
 
+func contractMethod(r *http.Request) string {
+	if r.Method == http.MethodHead {
+		return http.MethodGet
+	}
+	return r.Method
+}
+
 func (c *contract) request(r *http.Request) *failure {
 	path := contractPath(r)
-	key := r.Method + " " + path
-	op, found := c.Paths[path][strings.ToLower(r.Method)]
+	method := contractMethod(r)
+	key := method + " " + path
+	op, found := c.Paths[path][strings.ToLower(method)]
 	if !found {
 		return &failure{Status: 404, Code: "NOT_FOUND", Message: "route not found"}
 	}

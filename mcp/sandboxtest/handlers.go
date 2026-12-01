@@ -92,7 +92,7 @@ func (d *Daemon) write(w http.ResponseWriter, r *http.Request, reply response) {
 		w.Header().Set("Content-Type", reply.media)
 	}
 	w.WriteHeader(reply.status)
-	if len(reply.body) != 0 {
+	if r.Method != http.MethodHead && len(reply.body) != 0 {
 		if _, err := w.Write(reply.body); err != nil {
 			// Readers may deliberately stop at a limit or cancel their context.
 			return

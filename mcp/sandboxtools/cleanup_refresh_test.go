@@ -27,7 +27,9 @@ func TestCleanupUsesLatestAccess_whenTrailingRunIsPending(t *testing.T) {
 		state.afterProcessCall(t.Context(), env, stale)
 		// When
 		state.afterProcessCall(t.Context(), env, func(_ context.Context, opts DoOptions) error {
-			require.True(t, opts.Quiet)
+			if !opts.Quiet {
+				t.Error("trailing cleanup must use quiet reads")
+			}
 			calls <- "fresh"
 			return nil
 		})

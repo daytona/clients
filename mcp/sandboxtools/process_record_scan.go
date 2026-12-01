@@ -10,11 +10,12 @@ import (
 )
 
 type processRecordScanner struct {
-	record processRecord
-	system bool
-	shell  *string
-	argv   *string
-	code   *string
+	record        processRecord
+	system        bool
+	shell         *string
+	argv          *string
+	code          *string
+	truncatedHead *bool
 }
 
 func scanProcessRecord(s *jsonScanner, logs func(*jsonScanner) error) (processRecord, error) {
@@ -36,6 +37,10 @@ func (r *processRecordScanner) scan(s *jsonScanner, logs func(*jsonScanner) erro
 	if err != nil {
 		return fmt.Errorf("process record: %w", err)
 	}
+	if r.truncatedHead == nil {
+		return &localError{"INVALID_RESPONSE", "process record is missing truncatedHead"}
+	}
+	r.record.TruncatedHead = *r.truncatedHead
 	switch {
 	case r.shell != nil:
 		r.record.Command = *r.shell
@@ -69,7 +74,7 @@ func (r *processRecordScanner) member(s *jsonScanner, key string) error {
 	case "system":
 		return scanProcessMember(s, &r.system)
 	case "truncatedHead":
-		return scanProcessMember(s, &r.record.TruncatedHead)
+		return scanProcessMember(s, &r.truncatedHead)
 	default:
 		return r.textMember(s, key)
 	}

@@ -32,21 +32,15 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 	}
 	d.write(w, r, response{status: 200, media: "text/event-stream"})
 	for {
-		state := streamState{processDTO: snapshot.process, Cursor: snapshot.cursor}
-		if !writeEvent(w, "state", encode(d, state)) {
+		if !d.writeSnapshot(w, snapshot) {
 			return
-		}
-		for _, frame := range snapshot.page.Frames {
-			if !writeEvent(w, "log", encode(d, frame)) {
-				return
-			}
 		}
 		options.cursor = snapshot.page.NextCursor
 		if snapshot.page.EOF {
 			writeEvent(w, "eof", encode(d, streamEnd{Cursor: options.cursor}))
 			return
 		}
-		if len(snapshot.page.Frames) < options.limit {
+		if len(snapshot.page.Frames) < max(1, options.limit) {
 			select {
 			case <-r.Context().Done():
 				return
@@ -54,7 +48,7 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 			}
 		}
 		snapshot, err = d.readLogs(r.PathValue("id"), options)
-		for err != nil && err.Code == "CURSOR_EXPIRED" {
+		for err != nil && err.Code == "CURSOR_EXPIRED" && r.Context().Err() == nil {
 			warning := streamError{
 				Cursor: options.cursor, Message: err.Message, FirstAvailableCursor: err.FirstAvailableCursor,
 			}
@@ -64,11 +58,28 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 			options.cursor = err.FirstAvailableCursor
 			snapshot, err = d.readLogs(r.PathValue("id"), options)
 		}
-		if err != nil {
+		switch {
+		case r.Context().Err() != nil:
+			return
+		case err != nil:
 			writeEvent(w, "error", encode(d, streamError{Cursor: options.cursor, Message: err.Message}))
 			return
 		}
 	}
+}
+
+// writeSnapshot sends one read as a state event and its log frames; false
+// means the client is gone.
+func (d *Daemon) writeSnapshot(w http.ResponseWriter, snapshot logSnapshot) bool {
+	if !writeEvent(w, "state", encode(d, streamState{processDTO: snapshot.process, Cursor: snapshot.cursor})) {
+		return false
+	}
+	for _, frame := range snapshot.page.Frames {
+		if !writeEvent(w, "log", encode(d, frame)) {
+			return false
+		}
+	}
+	return true
 }
 
 func writeEvent(w http.ResponseWriter, event string, data []byte) bool {

@@ -7,8 +7,13 @@ import (
 	"cmp"
 	"encoding/json"
 	"path"
+	"regexp"
 	"strings"
 	"time"
+)
+
+var directoryTimestamp = regexp.MustCompile(
+	`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$`,
 )
 
 func parseDirectoryEntry(raw json.RawMessage, base string, os OS) (directoryEntry, error) {
@@ -28,7 +33,8 @@ func parseDirectoryEntry(raw json.RawMessage, base string, os OS) (directoryEntr
 	if *wire.Size < 0 {
 		return directoryEntry{}, &localError{"INVALID_RESPONSE", "directory entry has a negative size"}
 	}
-	if _, err := time.Parse(time.RFC3339, *wire.ModifiedAt); err != nil {
+	_, timestampErr := time.Parse(time.RFC3339, *wire.ModifiedAt)
+	if timestampErr != nil || !directoryTimestamp.MatchString(*wire.ModifiedAt) {
 		return directoryEntry{}, &localError{"INVALID_RESPONSE", "directory entry has an invalid modifiedAt timestamp"}
 	}
 	relative, err := relativeEntry(base, *wire.Path, os)
@@ -60,18 +66,18 @@ func relativeEntry(base, name string, os OS) (string, error) {
 	}
 	root = strings.TrimSuffix(path.Clean(root), "/") + "/"
 	full = path.Clean(full)
-	matchRoot, matchFull := root, full
 	if os == OSWindows {
-		matchRoot, matchFull = strings.ToLower(root), strings.ToLower(full)
+		parts := strings.SplitN(full, "/", strings.Count(root, "/")+1)
+		prefix := strings.Join(parts[:len(parts)-1], "/") + "/"
+		if !strings.EqualFold(root, prefix) || parts[len(parts)-1] == "" {
+			return "", &localError{"INVALID_RESPONSE", "directory entry is outside the requested directory"}
+		}
+		return strings.ReplaceAll(parts[len(parts)-1], "/", `\`), nil
 	}
-	if !strings.HasPrefix(matchFull, matchRoot) || len(full) <= len(root) {
+	if !strings.HasPrefix(full, root) || len(full) <= len(root) {
 		return "", &localError{"INVALID_RESPONSE", "directory entry is outside the requested directory"}
 	}
-	relative := full[len(root):]
-	if os == OSWindows {
-		relative = strings.ReplaceAll(relative, "/", `\`)
-	}
-	return relative, nil
+	return full[len(root):], nil
 }
 
 func compareEntries(a, b directoryEntry) int {

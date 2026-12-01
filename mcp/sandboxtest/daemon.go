@@ -48,6 +48,7 @@ type Daemon struct {
 	requests         []Request
 	files            map[string]*file
 	directories      map[string]bool
+	pathNames        map[string]string
 	atomicFailure    *failure
 	listingFailure   map[int]int
 	clock            func() time.Time
@@ -72,6 +73,7 @@ func New(t testing.TB) *Daemon {
 		info:  Info{WorkDir: "/workspace", UserHomeDir: "/root", BuildTime: "2026-10-10T00:00:00Z"},
 		quiet: true, files: make(map[string]*file),
 		directories:    map[string]bool{"/": true, "/workspace": true, "/root": true},
+		pathNames:      make(map[string]string),
 		listingFailure: make(map[int]int),
 		clock:          time.Now, processes: make(map[string]*processEntry), routes: http.NewServeMux(),
 	}

@@ -4,6 +4,7 @@
 package sandboxtest
 
 import (
+	"context"
 	"net/http/httptest"
 	"testing"
 
@@ -45,4 +46,26 @@ func TestFollowLogsRecoversWhenRetentionAdvances(t *testing.T) {
 	require.Contains(t, body, `"data":"retained"`)
 	require.Contains(t, body, "event: eof\ndata: {\"cursor\":\""+last+"\"}")
 	require.NotContains(t, body, "event: error\n")
+}
+
+func TestFollowLogs_whenCanceledDuringRetentionStopsRecovery(t *testing.T) {
+	// Given
+	d := New(t)
+	id := d.PutProcess(Process{})
+	d.AppendLog(id, LogFrame{Data: []byte("first")})
+	floor := d.AppendLog(id, LogFrame{Data: []byte("evicted")})
+	d.AppendLog(id, LogFrame{Data: []byte("retained")})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	writer := &retentionWriter{ResponseRecorder: httptest.NewRecorder(), evict: func() {
+		d.EvictLogsThrough(id, floor)
+		d.FinishProcess(id, ExitResult{})
+		cancel()
+	}}
+	request := httptest.NewRequestWithContext(ctx, "GET", "/processes/"+id+"/logs?follow=true&limit=1", nil)
+	// When
+	d.serveHTTP(writer, request)
+	// Then
+	require.NotContains(t, writer.Body.String(), "event: warning\n")
+	require.NotContains(t, writer.Body.String(), "event: error\n")
 }

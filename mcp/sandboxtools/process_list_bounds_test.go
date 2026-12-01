@@ -47,7 +47,7 @@ func oversizedProcessList() io.Reader {
 			separator = ","
 		}
 		header := fmt.Sprintf(`%s{"id":"p%03d","kind":"exec","state":"terminal","reason":"exited",`+
-			`"name":"mcp-%032x","createdAt":%q,"exitedAt":%q,"shellCommand":"`,
+			`"name":"mcp-%032x","createdAt":%q,"exitedAt":%q,"truncatedHead":false,"shellCommand":"`,
 			separator, i, i, at.Add(time.Duration(i)*time.Second).Format(time.RFC3339),
 			at.Add(time.Duration(i)*time.Second).Format(time.RFC3339))
 		readers = append(readers, strings.NewReader(header), &scanRepeatReader{left: 1 << 20}, strings.NewReader(`"}`))

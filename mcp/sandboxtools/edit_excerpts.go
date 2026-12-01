@@ -38,9 +38,13 @@ func excerptAt(content []byte, start, length int) editExcerpt {
 			}
 		}
 	}
-	for n := 0; right < len(content) && n < 4; right++ {
+	following := 0
+	if length > 0 && content[right-1] == '\n' {
+		following = 1
+	}
+	for ; right < len(content) && following < 4; right++ {
 		if content[right] == '\n' {
-			n++
+			following++
 		}
 	}
 	// Keep context from consuming the entire character budget before the edit.

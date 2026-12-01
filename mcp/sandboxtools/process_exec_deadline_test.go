@@ -34,7 +34,7 @@ func (d *execTimeDaemon) Do(
 	ctx context.Context, req *http.Request, limit int64, _ DoOptions,
 ) (*http.Response, error) {
 	d.requests = append(d.requests, req.Method+" "+req.URL.Path)
-	body := `{"id":"process-1","kind":"exec","state":"running","createdAt":"2026-01-01T00:00:00Z"}`
+	body := `{"id":"process-1","kind":"exec","state":"running","createdAt":"2026-01-01T00:00:00Z","truncatedHead":false}`
 	switch req.URL.Path {
 	case "/info":
 		body = `{"workDir":"/workspace","buildTime":"2026-10-10T00:00:00Z"}`

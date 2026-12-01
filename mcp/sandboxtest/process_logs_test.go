@@ -89,3 +89,21 @@ func TestTerminalLogFollowEmitsFramesAndEOF(t *testing.T) {
 	require.Contains(t, string(response.body), `"data":"b3V0cHV0"`)
 	require.Contains(t, string(response.body), "event: eof\n")
 }
+
+func TestLogPages_whenLimitIsZeroReturnEmptyPage(t *testing.T) {
+	// Given
+	d := sandboxtest.New(t)
+	id := d.PutProcess(sandboxtest.Process{})
+	cursor := d.AppendLog(id, sandboxtest.LogFrame{Data: []byte("first")})
+	d.AppendLog(id, sandboxtest.LogFrame{Data: []byte("second")})
+	// When
+	response := exchange(t, d, httptest.NewRequestWithContext(t.Context(), "GET",
+		"/processes/"+id+"/logs?limit=0&cursor="+url.QueryEscape(cursor), nil))
+	// Then
+	require.Equal(t, 200, response.status)
+	var page logsPage
+	require.NoError(t, json.Unmarshal(response.body, &page))
+	require.Empty(t, page.Frames)
+	require.Equal(t, cursor, page.NextCursor)
+	require.False(t, page.EOF)
+}

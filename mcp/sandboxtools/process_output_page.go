@@ -80,6 +80,9 @@ func (o *processOutput) finishPage(seen [3]bool, declaredNext string) error {
 		if o.cursor.Position.Offset != 0 {
 			return invalidLogCursor()
 		}
+		if o.cursor.Position.After != "" && o.page.next != o.cursor.Position.After {
+			return &localError{"INVALID_RESPONSE", "empty process log page changed its cursor"}
+		}
 		o.cursor.Position = logPosition{After: o.page.next}
 	}
 	return nil

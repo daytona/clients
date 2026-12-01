@@ -69,3 +69,13 @@ func TestExcerpts_whenContextBeforeEditExceedsBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestExcerpts_whenReplacementEndsWithNewlineIncludesThreeFollowingLines(t *testing.T) {
+	// Given
+	original := []byte("before\nold\none\ntwo\nthree\nfour\n")
+	edited := []byte("before\nnew\none\ntwo\nthree\nfour\n")
+	// When
+	excerpts := editedExcerpts(original, edited, textReplacement{"old\n", "new\n"})
+	// Then
+	require.Equal(t, []editExcerpt{{StartLine: 1, Text: "before\nnew\none\ntwo\nthree\n"}}, excerpts)
+}

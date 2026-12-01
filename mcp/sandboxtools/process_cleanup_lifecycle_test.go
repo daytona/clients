@@ -25,7 +25,7 @@ func terminalProcessListFixture(count int) string {
 		}
 		timestamp := time.Date(2026, 1, 1, 0, 0, i, 0, time.UTC).Format(time.RFC3339)
 		fmt.Fprintf(&wire, `{"id":"p%03d","kind":"exec","state":"terminal","reason":"exited",`+
-			`"name":"mcp-%032x","createdAt":%q,"exitedAt":%q}`, i, i, timestamp, timestamp)
+			`"name":"mcp-%032x","createdAt":%q,"exitedAt":%q,"truncatedHead":false}`, i, i, timestamp, timestamp)
 	}
 	wire.WriteString(`]}`)
 	return wire.String()

@@ -53,11 +53,19 @@ func NewState(cfg StateConfig) *State {
 func (s *State) Close() { s.cleanup.close() }
 
 func (s *State) imageSlot(ctx context.Context) (func(), error) {
+	busy := &localError{"SERVICE_UNAVAILABLE", "image results are busy; retry"}
+	if ctx.Err() != nil {
+		return nil, busy
+	}
 	select {
 	case s.images <- struct{}{}:
+		if ctx.Err() != nil {
+			<-s.images
+			return nil, busy
+		}
 		return func() { <-s.images }, nil
 	case <-ctx.Done():
-		return nil, &localError{"SERVICE_UNAVAILABLE", "image results are busy; retry"}
+		return nil, busy
 	}
 }
 

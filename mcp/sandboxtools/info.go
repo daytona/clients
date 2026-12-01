@@ -39,6 +39,9 @@ func (s *State) sandboxInfo(ctx context.Context, env Env) sandboxInfo {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return sandboxInfo{err: err}
+	}
 	return entry.value
 }
 

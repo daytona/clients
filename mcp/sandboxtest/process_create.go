@@ -95,6 +95,11 @@ func (d *Daemon) startProcess(input Process, now time.Time) (*processEntry, *fai
 	if err := validateCommand(p); err != nil {
 		return nil, err
 	}
+	if p.Kind == "code" {
+		if err := validateCode(p); err != nil {
+			return nil, err
+		}
+	}
 	if p.Name != "" && d.lookupProcess(p.Name, now) != nil {
 		return nil, &failure{Status: 409, Code: "NAME_CONFLICT", Message: "process name is already in use"}
 	}
@@ -113,6 +118,9 @@ func (d *Daemon) startProcess(input Process, now time.Time) (*processEntry, *fai
 }
 
 func validateCommand(p Process) *failure {
+	if p.Terminal != nil && p.Kind != "pty" {
+		return &failure{Status: 400, Code: "BAD_REQUEST", Message: "terminal geometry requires a pty process"}
+	}
 	count := 0
 	for _, present := range []bool{len(p.Argv) > 0, p.ShellCommand != "", p.Code != ""} {
 		if present {
@@ -133,10 +141,7 @@ func validateCommand(p Process) *failure {
 	if !validShape {
 		return &failure{Status: 400, Code: "BAD_REQUEST", Message: "invalid command shape"}
 	}
-	if p.Kind != "code" {
-		return nil
-	}
-	return validateCode(p)
+	return nil
 }
 
 func validateCode(p Process) *failure {

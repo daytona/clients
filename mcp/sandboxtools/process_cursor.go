@@ -6,7 +6,6 @@ package sandboxtools
 import (
 	"bytes"
 	"encoding/base64"
-	"encoding/json"
 	"unicode/utf8"
 )
 
@@ -140,9 +139,12 @@ func (p logPosition) valid() bool {
 }
 
 func (c logCursor) encode() (string, error) {
-	raw, err := json.Marshal(c)
+	raw, err := compactJSON(c)
 	if err != nil {
 		return "", err
+	}
+	if base64.RawURLEncoding.EncodedLen(len(raw)) > cursorLimit {
+		return "", &localError{"INVALID_RESPONSE", "daemon cursor exceeds the process-output cursor budget"}
 	}
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }

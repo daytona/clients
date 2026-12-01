@@ -38,8 +38,9 @@ func TestExec_whenCreateIncludesOutputUsesInlinePageThenFreshRecord(t *testing.T
 		w.Header().Set("Content-Type", "application/json")
 		assert.NoError(t, json.NewEncoder(w).Encode(struct {
 			sandboxtest.Process
-			Logs map[string]any `json:"logs"`
-		}{stale, map[string]any{
+			TruncatedHead bool           `json:"truncatedHead"`
+			Logs          map[string]any `json:"logs"`
+		}{Process: stale, Logs: map[string]any{
 			"frames": []map[string]string{{
 				"cursor": cursor, "channel": "stdout", "data": base64.RawURLEncoding.EncodeToString([]byte("final output\n")),
 			}},

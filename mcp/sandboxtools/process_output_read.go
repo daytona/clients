@@ -59,7 +59,7 @@ func (o *processOutput) fetchPage(ctx context.Context, c *call, id string) error
 			return nil
 		}
 		var guest *daemonError
-		if !errors.As(err, &guest) || guest.Code != "CURSOR_EXPIRED" {
+		if !errors.As(err, &guest) || guest.Status != 409 || guest.Code != "CURSOR_EXPIRED" {
 			return err
 		}
 		// Opaque daemon cursors cannot order the retention floor against the

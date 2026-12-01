@@ -57,7 +57,7 @@ func parseLogOptions(query url.Values) (logOptions, *failure) {
 		if err != nil || limit < 0 {
 			return logOptions{}, bad
 		}
-		options.limit = max(1, min(limit, 5000))
+		options.limit = min(limit, 5000)
 	}
 	return options, nil
 }

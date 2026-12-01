@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const processRecordTestBase = `"id":"record","kind":"exec","state":"running","createdAt":"2026-01-01T00:00:00Z"`
+const processRecordTestBase = `"id":"record","kind":"exec","state":"running","createdAt":"2026-01-01T00:00:00Z","truncatedHead":false`
 
 func TestProcessRecordCommand_whenSourceExceedsPrefix(t *testing.T) {
 	for _, tc := range []struct {
@@ -143,4 +143,13 @@ func TestProcessListScanner_whenUnknownTopLevelValueExceedsBound(t *testing.T) {
 	})
 	// Then
 	require.ErrorIs(t, err, errJSONValueLimit)
+}
+
+func TestProcessRecord_whenTruncatedHeadIsMissingRejectsRecord(t *testing.T) {
+	// Given
+	scanner := newJSONScanner(strings.NewReader(`{"id":"record","kind":"exec","state":"running","createdAt":"2026-01-01T00:00:00Z"}`))
+	// When
+	_, err := scanProcessRecord(scanner, nil)
+	// Then
+	require.Error(t, err)
 }
