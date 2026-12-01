@@ -104,7 +104,7 @@ func ComputerUseRecordingStart(ctx context.Context, request mcp.CallToolRequest,
 
 func GetComputerUseRecordingStopTool() mcp.Tool {
 	return mcp.NewTool("computer_use_recording_stop",
-		mcp.WithDescription("Stop an active screen recording in the Daytona sandbox desktop environment."),
+		mcp.WithDescription("Stop an active screen recording in the Daytona sandbox desktop environment. Check the returned status: only a completed recording has a usable file; failed means the recording did not complete cleanly and its file may be partial or unplayable."),
 		mcp.WithString("id", mcp.Required(), mcp.Description("ID of the sandbox.")),
 		mcp.WithString("recording_id", mcp.Required(), mcp.Description("ID of the recording to stop.")),
 	)
