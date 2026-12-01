@@ -1945,12 +1945,15 @@ class AsyncSandbox:
         on_timeout: Optional[LifecycleAction] = None,
         idle_expiry_seconds: Optional[int] = None,
         on_idle_timeout: Optional[LifecycleAction] = None,
+        wake_on_request: Optional[bool] = None,
     ) -> SandboxLifecycle:
         """Update this sandbox's lifecycle policy; omitted knobs stay unchanged.
 
         ``timeout_seconds`` re-anchors the deadline from now (``>= 1``; the timeout
         cannot be disabled). ``idle_expiry_seconds=DISABLED`` clears the idle pair;
         arming it on a sandbox with no idle policy requires ``on_idle_timeout``.
+        ``wake_on_request=True`` enables automatic start/resume on incoming
+        authenticated traffic for persistent Linux only; ``False`` disables it.
         Setting either action to ``"delete"`` — or touching a pair whose current
         or resulting action is ``"delete"`` — requires the API key to hold
         ``delete:sandboxes`` in addition to ``write:sandboxes``. A sandbox that
@@ -1965,6 +1968,8 @@ class AsyncSandbox:
             requested["idle_expiry_seconds"] = idle_expiry_seconds
         if on_idle_timeout is not None:
             requested["on_idle_timeout"] = on_idle_timeout
+        if wake_on_request is not None:
+            requested["wake_on_request"] = wake_on_request
         body = lifecycle_body(requested)
         if body is None:
             raise create_error(
@@ -1972,7 +1977,9 @@ class AsyncSandbox:
             )
         # Policies use the raw class: delete is valid even for a class this SDK
         # does not otherwise know. One read resolves missing metadata.
-        needs_persistence = any(body.get(field) in ("stop", "pause") for field in LIFECYCLE_ACTION_FIELDS)
+        needs_persistence = body.get("wake_on_request") is True or any(
+            body.get(field) in ("stop", "pause") for field in LIFECYCLE_ACTION_FIELDS
+        )
         if (self.raw_sandbox_class is None and self.sandbox_class is None) or (
             needs_persistence and self.persistent is None
         ):
@@ -2731,7 +2738,7 @@ def _validated_env_unset(unset: Sequence[str]) -> list[str]:
 
 
 def _sandbox_lifecycle_handle_json(value: SandboxLifecycle, wire: Mapping[str, str]) -> SandboxLifecycleJSON:
-    payload: SandboxLifecycleJSON = {}
+    payload: SandboxLifecycleJSON = {"wakeOnRequest": value.wake_on_request}
     if value.timeout_seconds is not None:
         payload["timeoutSeconds"] = value.timeout_seconds
     if value.on_timeout is not None:

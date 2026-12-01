@@ -236,7 +236,7 @@ it.each([
 })
 
 it.each([
-  ['a timeout_seconds that is a string', { id: 'src', lifecycle_policy: { timeout_seconds: '60' } }, 'sandbox lifecycle policy response has a lifecycle_policy.timeout_seconds that is not a 32-bit integer'],
+  ['a timeout_seconds that is a string', { id: 'src', lifecycle_policy: { wake_on_request: false, timeout_seconds: '60' } }, 'sandbox lifecycle policy response has a lifecycle_policy.timeout_seconds that is not a 32-bit integer'],
   ['no lifecycle_policy', { id: 'src' }, 'sandbox lifecycle policy response is missing its lifecycle_policy'],
   ['a body that is not an object', [1], 'sandbox lifecycle policy response is not a JSON object'],
 ] as const)('refuses a lifecycle echo with %s, as Python does', async (_name, body, message) => {
@@ -374,7 +374,7 @@ it.each([
   ['a numeric on_timeout', { on_timeout: 5 }, 'lifecycle_policy.on_timeout'],
   ['a numeric timeout_at', { timeout_at: 5 }, 'lifecycle_policy.timeout_at'],
 ] as const)('refuses a lifecycle policy with %s on get and list', async (_name, policy, field) => {
-  const detail = { ...LIFECYCLE_DETAIL, lifecycle_policy: policy }
+  const detail = { ...LIFECYCLE_DETAIL, lifecycle_policy: { wake_on_request: false, ...policy } }
   const api = await startFakeApi([{ status: 200, body: detail }, { status: 200, body: { sandboxes: [detail], next_cursor: null } }])
   const client = clientAt(api.url)
   try {
@@ -388,7 +388,7 @@ it.each([
 })
 
 it('accepts an unknown lifecycle action', async () => {
-  const api = await startFakeApi([{ status: 200, body: { ...LIFECYCLE_DETAIL, lifecycle_policy: { on_timeout: 'hibernate', timeout_seconds: 60 } } }])
+  const api = await startFakeApi([{ status: 200, body: { ...LIFECYCLE_DETAIL, lifecycle_policy: { wake_on_request: false, on_timeout: 'hibernate', timeout_seconds: 60 } } }])
   const client = clientAt(api.url)
   try {
     const sandbox = await client.v2.get('src')
@@ -645,7 +645,7 @@ it.each(['create', 'fork'] as const)('returns the handle when a detail breaks th
 // as absent or as a date (as in Python).
 describe.each(['timeout_at', 'idle_timeout_at', 'last_activity_at'])('a lifecycle %s', (field) => {
   it.each(['nope', '2026-01-01', '2026-01-01T00:00:00', '2026-01-01 00:00:00Z'])('that is %j is a contract error', async (stamp) => {
-    const api = await startFakeApi([{ status: 200, body: { ...SANDBOX_DETAIL, lifecycle_policy: { [field]: stamp } } }])
+    const api = await startFakeApi([{ status: 200, body: { ...SANDBOX_DETAIL, lifecycle_policy: { wake_on_request: false, [field]: stamp } } }])
     const client = clientAt(api.url)
     try {
       await expect(client.v2.get('src')).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining(`has a lifecycle_policy.${field} that is not an RFC 3339 timestamp`) })

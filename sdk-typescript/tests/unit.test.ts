@@ -1545,7 +1545,7 @@ describe('V2 model', () => {
     const api = clientInstance(client)
     const patch = jest.spyOn(api, 'patch')
       .mockResolvedValueOnce({
-        data: { id: 'sbx', class: 'linux', lifecycle_policy: {
+        data: { id: 'sbx', class: 'linux', lifecycle_policy: { wake_on_request: false,
           timeout_seconds: 300,
           on_timeout: 'stop',
           timeout_at: '2026-08-28T10:00:00Z',
@@ -1561,6 +1561,7 @@ describe('V2 model', () => {
     expect(patch.mock.calls[0]?.[0]).toBe('/sandboxes/sbx/lifecycle-policy')
     expect(patch.mock.calls[0]?.[1]).toEqual({ idle_expiry_seconds: 900, on_idle_timeout: 'stop' })
     expect(lifecycle).toEqual({
+      wakeOnRequest: false,
       timeoutSeconds: 300,
       onTimeout: 'stop',
       timeoutAt: '2026-08-28T10:00:00Z',
@@ -1576,9 +1577,9 @@ describe('V2 model', () => {
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
     const patch = jest.spyOn(api, 'patch')
-      .mockResolvedValueOnce({ data: { id: 'omitted', class: 'linux', lifecycle_policy: { timeout_seconds: 60 }, name: 'omitted', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
-      .mockResolvedValueOnce({ data: { id: 'disabled', class: 'linux', lifecycle_policy: { idle_expiry_seconds: null, on_idle_timeout: null }, name: 'disabled', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
-      .mockResolvedValueOnce({ data: { id: 'value', class: 'linux', lifecycle_policy: { idle_expiry_seconds: 3600, on_idle_timeout: 'delete' }, name: 'value', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+      .mockResolvedValueOnce({ data: { id: 'omitted', class: 'linux', lifecycle_policy: { wake_on_request: false, timeout_seconds: 60 }, name: 'omitted', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+      .mockResolvedValueOnce({ data: { id: 'disabled', class: 'linux', lifecycle_policy: { wake_on_request: false, idle_expiry_seconds: null, on_idle_timeout: null }, name: 'disabled', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+      .mockResolvedValueOnce({ data: { id: 'value', class: 'linux', lifecycle_policy: { wake_on_request: false, idle_expiry_seconds: 3600, on_idle_timeout: 'delete' }, name: 'value', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
 
     const omitted = createSandbox({ id: 'omitted', status: 'running', class: 'linux', name: 'omitted', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
     await omitted.updateLifecyclePolicy({ timeoutSeconds: 60 })
@@ -1610,8 +1611,8 @@ describe('V2 model', () => {
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
     const patch = jest.spyOn(api, 'patch')
-      .mockResolvedValueOnce({ data: { id: 'sbx', class: 'linux', lifecycle_policy: { idle_expiry_seconds: 1800, on_idle_timeout: 'stop' }, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
-      .mockResolvedValueOnce({ data: { id: 'sbx', class: 'linux', lifecycle_policy: { idle_expiry_seconds: 1800, on_idle_timeout: 'delete' }, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+      .mockResolvedValueOnce({ data: { id: 'sbx', class: 'linux', lifecycle_policy: { wake_on_request: false, idle_expiry_seconds: 1800, on_idle_timeout: 'stop' }, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+      .mockResolvedValueOnce({ data: { id: 'sbx', class: 'linux', lifecycle_policy: { wake_on_request: false, idle_expiry_seconds: 1800, on_idle_timeout: 'delete' }, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     const sandbox = createSandbox({ id: 'sbx', status: 'running', class: 'macos', persistent: true, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
     await sandbox.updateLifecyclePolicy({ idleExpirySeconds: 1800 })
     await sandbox.updateLifecyclePolicy({ onIdleTimeout: 'delete' })
@@ -1668,7 +1669,7 @@ describe('V2 model', () => {
     const post = jest.spyOn(api, 'post')
       .mockResolvedValueOnce({
         data: {
-          lifecycle_policy: {
+          lifecycle_policy: { wake_on_request: false,
             timeout_seconds: 300,
             on_timeout: 'delete',
             timeout_at: '2026-08-28T10:00:00Z',
@@ -1681,13 +1682,14 @@ describe('V2 model', () => {
           id: 'sbx',
         },
       })
-      .mockResolvedValueOnce({ data: { lifecycle_policy: { last_activity_at: '2026-08-27T09:00:02Z', last_activity_source: 'toolbox' }, id: 'mac' } })
+      .mockResolvedValueOnce({ data: { lifecycle_policy: { wake_on_request: false, last_activity_at: '2026-08-27T09:00:02Z', last_activity_source: 'toolbox' }, id: 'mac' } })
 
     const linux = createSandbox({ class: 'linux', id: 'sbx', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
     const lifecycle = await linux.resetIdleTimer()
     expect(post.mock.calls[0]?.[0]).toBe('/sandboxes/sbx/reset-idle-timer')
     expect(post.mock.calls[0]?.[1]).toBeUndefined()
     expect(lifecycle).toEqual({
+      wakeOnRequest: false,
       timeoutSeconds: 300,
       onTimeout: 'delete',
       timeoutAt: '2026-08-28T10:00:00Z',
@@ -1715,14 +1717,14 @@ describe('V2 model', () => {
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
     jest.spyOn(api, 'post')
-      .mockResolvedValueOnce({ data: { lifecycle_policy: { last_activity_at: '2026-08-27T08:00:00Z', last_activity_source: 'ssh' }, id: 'sbx' } })
+      .mockResolvedValueOnce({ data: { lifecycle_policy: { wake_on_request: false, last_activity_at: '2026-08-27T08:00:00Z', last_activity_source: 'ssh' }, id: 'sbx' } })
 
     // Cached clock is NEWER than the echo — the shape a slow response from an
     // earlier concurrent reset arrives in.
     const sandbox = createSandbox({
       id: 'sbx',
       status: 'running',
-      lifecycle_policy: {
+      lifecycle_policy: { wake_on_request: false,
         idle_expiry_seconds: 900,
         on_idle_timeout: 'stop',
         last_activity_at: '2026-08-27T09:00:00Z',
@@ -1741,14 +1743,14 @@ describe('V2 model', () => {
     const api = clientInstance(client)
     jest.spyOn(api, 'post')
       // Older than the cache by 660 microseconds — invisible to Date.parse.
-      .mockResolvedValueOnce({ data: { lifecycle_policy: { last_activity_at: '2026-08-27T09:00:00.308100Z', last_activity_source: 'ssh' }, id: 'sbx' } })
+      .mockResolvedValueOnce({ data: { lifecycle_policy: { wake_on_request: false, last_activity_at: '2026-08-27T09:00:00.308100Z', last_activity_source: 'ssh' }, id: 'sbx' } })
       // Newer by 500 microseconds — also invisible to Date.parse.
-      .mockResolvedValueOnce({ data: { lifecycle_policy: { last_activity_at: '2026-08-27T09:00:00.309260Z', last_activity_source: 'api' }, id: 'sbx' } })
+      .mockResolvedValueOnce({ data: { lifecycle_policy: { wake_on_request: false, last_activity_at: '2026-08-27T09:00:00.309260Z', last_activity_source: 'api' }, id: 'sbx' } })
 
     const sandbox = createSandbox({
       id: 'sbx',
       status: 'running',
-      lifecycle_policy: { last_activity_at: '2026-08-27T09:00:00.308760Z', last_activity_source: 'toolbox' },
+      lifecycle_policy: { wake_on_request: false, last_activity_at: '2026-08-27T09:00:00.308760Z', last_activity_source: 'toolbox' },
     }, api, undefined, 'key')
 
     await sandbox.resetIdleTimer()
@@ -1762,8 +1764,8 @@ describe('V2 model', () => {
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
     jest.spyOn(api, 'post')
-      .mockResolvedValueOnce({ data: { lifecycle_policy: { last_activity_at: '2026-08-27T09:00:00.000500Z', last_activity_source: 'api' }, id: 'sbx' } })
-      .mockResolvedValueOnce({ data: { lifecycle_policy: { last_activity_at: '2026-08-27T09:00:00Z', last_activity_source: 'ssh' }, id: 'older' } })
+      .mockResolvedValueOnce({ data: { lifecycle_policy: { wake_on_request: false, last_activity_at: '2026-08-27T09:00:00.000500Z', last_activity_source: 'api' }, id: 'sbx' } })
+      .mockResolvedValueOnce({ data: { lifecycle_policy: { wake_on_request: false, last_activity_at: '2026-08-27T09:00:00Z', last_activity_source: 'ssh' }, id: 'older' } })
 
     // Second-precision cache, micros-precision echo: the same Date.parse
     // millisecond, but the echo is 500 microseconds NEWER. Lexicographically
@@ -1771,7 +1773,7 @@ describe('V2 model', () => {
     const advancing = createSandbox({
       id: 'sbx',
       status: 'running',
-      lifecycle_policy: { last_activity_at: '2026-08-27T09:00:00Z', last_activity_source: 'toolbox' },
+      lifecycle_policy: { wake_on_request: false, last_activity_at: '2026-08-27T09:00:00Z', last_activity_source: 'toolbox' },
     }, api, undefined, 'key')
     await advancing.resetIdleTimer()
     expect(advancing.lifecyclePolicy?.lastActivityAt).toBe('2026-08-27T09:00:00.000500Z')
@@ -1782,7 +1784,7 @@ describe('V2 model', () => {
     const regressing = createSandbox({
       id: 'older',
       status: 'running',
-      lifecycle_policy: { last_activity_at: '2026-08-27T09:00:00.000500Z', last_activity_source: 'toolbox' },
+      lifecycle_policy: { wake_on_request: false, last_activity_at: '2026-08-27T09:00:00.000500Z', last_activity_source: 'toolbox' },
     }, api, undefined, 'key')
     await expect(regressing.resetIdleTimer()).resolves.toMatchObject({ lastActivityAt: '2026-08-27T09:00:00Z' })
     expect(regressing.lifecyclePolicy?.lastActivityAt).toBe('2026-08-27T09:00:00.000500Z')
@@ -1793,14 +1795,14 @@ describe('V2 model', () => {
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
     jest.spyOn(api, 'post')
-      .mockResolvedValueOnce({ data: { lifecycle_policy: { last_activity_at: null, last_activity_source: 'ssh' }, id: 'sbx' } })
-      .mockResolvedValueOnce({ data: { lifecycle_policy: { last_activity_source: 'ssh' }, id: 'sbx' } })
-      .mockResolvedValueOnce({ data: { lifecycle_policy: { last_activity_at: 'not-a-timestamp', last_activity_source: 'ssh' }, id: 'sbx' } })
+      .mockResolvedValueOnce({ data: { lifecycle_policy: { wake_on_request: false, last_activity_at: null, last_activity_source: 'ssh' }, id: 'sbx' } })
+      .mockResolvedValueOnce({ data: { lifecycle_policy: { wake_on_request: false, last_activity_source: 'ssh' }, id: 'sbx' } })
+      .mockResolvedValueOnce({ data: { lifecycle_policy: { wake_on_request: false, last_activity_at: 'not-a-timestamp', last_activity_source: 'ssh' }, id: 'sbx' } })
 
     const sandbox = createSandbox({
       id: 'sbx',
       status: 'running',
-      lifecycle_policy: { idle_expiry_seconds: 900, on_idle_timeout: 'delete', last_activity_at: '2026-08-27T09:00:00Z', last_activity_source: 'toolbox' },
+      lifecycle_policy: { wake_on_request: false, idle_expiry_seconds: 900, on_idle_timeout: 'delete', last_activity_at: '2026-08-27T09:00:00Z', last_activity_source: 'toolbox' },
     }, api, undefined, 'key')
 
     // Null and absent timestamps preserve the cache.
@@ -1819,7 +1821,7 @@ describe('V2 model', () => {
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
     jest.spyOn(api, 'post')
-      .mockResolvedValueOnce({ data: { lifecycle_policy: { idle_expiry_seconds: 900, on_idle_timeout: 'delete' }, id: 'sbx' } })
+      .mockResolvedValueOnce({ data: { lifecycle_policy: { wake_on_request: false, idle_expiry_seconds: 900, on_idle_timeout: 'delete' }, id: 'sbx' } })
 
     const sandbox = createSandbox({ class: 'linux', id: 'sbx', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
     const fresh = await sandbox.resetIdleTimer()
@@ -1828,20 +1830,20 @@ describe('V2 model', () => {
   })
 
   it('parses idle_timeout_at wherever a lifecycle object appears', () => {
-    expect(parseSandboxLifecycle({
+    expect(parseSandboxLifecycle({ wake_on_request: false,
       idle_expiry_seconds: 900,
       on_idle_timeout: 'stop',
       idle_timeout_at: '2026-08-27T09:15:00Z',
     })).toMatchObject({ idleTimeoutAt: '2026-08-27T09:15:00Z' })
     // Null and absent timestamps both read back as undefined.
-    expect(parseSandboxLifecycle({ idle_timeout_at: null })).toMatchObject({ idleTimeoutAt: undefined })
-    expect(parseSandboxLifecycle({})).toMatchObject({ idleTimeoutAt: undefined })
+    expect(parseSandboxLifecycle({ wake_on_request: false, idle_timeout_at: null })).toMatchObject({ idleTimeoutAt: undefined })
+    expect(parseSandboxLifecycle({ wake_on_request: false })).toMatchObject({ idleTimeoutAt: undefined })
   })
 
   it('rejects unknown fields on the updateLifecyclePolicy PATCH path too', async () => {
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
-    const patch = jest.spyOn(api, 'patch').mockResolvedValue({ data: { id: 'sbx', class: 'linux', lifecycle_policy: { timeout_seconds: 900 }, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+    const patch = jest.spyOn(api, 'patch').mockResolvedValue({ data: { id: 'sbx', class: 'linux', lifecycle_policy: { wake_on_request: false, timeout_seconds: 900 }, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     const sandbox = createSandbox({ id: 'sbx', status: 'running', class: 'linux', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
 
     // Untyped JS callers reach this path too, and a dropped typo here would
@@ -1865,7 +1867,7 @@ describe('V2 model', () => {
     const sandbox = createSandbox({
       id: 'sbx',
       status: 'running',
-      lifecycle_policy: {
+      lifecycle_policy: { wake_on_request: false,
         timeout_seconds: 300,
         on_timeout: 'delete',
         timeout_at: '2026-08-28T10:00:00Z',
@@ -1875,7 +1877,7 @@ describe('V2 model', () => {
         last_activity_source: 'toolbox',
       },
     }, api, undefined, 'key')
-    expect(sandbox.lifecyclePolicy).toEqual({
+    expect(sandbox.lifecyclePolicy).toEqual({ wakeOnRequest: false,
       timeoutSeconds: 300,
       onTimeout: 'delete',
       timeoutAt: '2026-08-28T10:00:00Z',
@@ -1889,7 +1891,7 @@ describe('V2 model', () => {
 
   it('passes an unknown lifecycle action through as its wire string', () => {
     // A newer server may add an action; the read side must not fail or rename it.
-    expect(parseSandboxLifecycle({ timeout_seconds: 60, on_timeout: 'hibernate' }).onTimeout).toBe('hibernate')
+    expect(parseSandboxLifecycle({ wake_on_request: false, timeout_seconds: 60, on_timeout: 'hibernate' }).onTimeout).toBe('hibernate')
   })
 
   it('maps extended sandbox metadata into credential-free handle JSON', () => {
@@ -1910,7 +1912,7 @@ describe('V2 model', () => {
       persistent: true,
       spot: true,
       spot_evicted_at: '2026-10-01T10:00:00Z',
-      lifecycle_policy: {
+      lifecycle_policy: { wake_on_request: false,
         timeout_seconds: 3600,
         on_timeout: 'stop',
         timeout_at: '2026-10-02T10:00:00Z',
@@ -1943,7 +1945,7 @@ describe('V2 model', () => {
     const info = sandbox.toJSON()
     expect(info.labels).toEqual({ team: 'sdk', env: 'ci' })
     expect(info.memoryMax).toBe(5)
-    expect(info.lifecyclePolicy).toEqual({ timeoutSeconds: 3600, onTimeout: 'stop', timeoutAt: '2026-10-02T10:00:00Z', idleExpirySeconds: 600, onIdleTimeout: 'stop', lastActivityAt: '2026-10-01T09:00:00Z', lastActivitySource: 'preview' })
+    expect(info.lifecyclePolicy).toEqual({ wakeOnRequest: false, timeoutSeconds: 3600, onTimeout: 'stop', timeoutAt: '2026-10-02T10:00:00Z', idleExpirySeconds: 600, onIdleTimeout: 'stop', lastActivityAt: '2026-10-01T09:00:00Z', lastActivitySource: 'preview' })
   })
 
   it('openExclusiveStagingFile retries a fresh name on EEXIST and reports only the path it created', async () => {

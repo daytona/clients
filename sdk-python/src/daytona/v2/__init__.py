@@ -280,6 +280,8 @@ from .errors import (
     StdinClosedError,
     StdinUnavailableError,
     SandboxNotRunningError,
+    SandboxWakingError,
+    SandboxStartFailedError,
     TransferCancelledError,
     AuthenticationError,
     UnprocessableEntityError,
@@ -386,6 +388,20 @@ VolumeMountV2 = VolumeMount
 # star-expanded __all__, so under mypy --strict (no_implicit_reexport) no name
 # would count as exported. test_v2_all_matches_root_exports pins it to
 # _exports.ROOT_EXPORTS.
+from .project_lifecycle import (
+    EffectiveLifecyclePolicies,
+    EffectiveLifecyclePolicy,
+    EffectiveLinuxLifecyclePolicies,
+    EffectiveMacosLifecyclePolicies,
+    EphemeralLifecycleDefaults,
+    PersistentLifecycleDefaults,
+    ProjectLifecycleDefaults,
+    ProjectLifecyclePolicy,
+    TimeoutSource,
+    UpdateEphemeralLifecycleDefaults,
+    UpdatePersistentLifecycleDefaults,
+)
+
 __all__ = [
     "PullVolumeResult",
     "PullVolumeStatus",
@@ -438,6 +454,19 @@ __all__ = [
     "AtomicUploadUnsupportedError",
     "ReadOnlyUnsupportedError",
     "SandboxNotRunningError",
+    "SandboxWakingError",
+    "SandboxStartFailedError",
+    "EffectiveLifecyclePolicies",
+    "EffectiveLifecyclePolicy",
+    "EffectiveLinuxLifecyclePolicies",
+    "EffectiveMacosLifecyclePolicies",
+    "EphemeralLifecycleDefaults",
+    "PersistentLifecycleDefaults",
+    "ProjectLifecycleDefaults",
+    "ProjectLifecyclePolicy",
+    "TimeoutSource",
+    "UpdateEphemeralLifecycleDefaults",
+    "UpdatePersistentLifecycleDefaults",
     "SearchNotConfiguredError",
     "SearchUnavailableError",
     "SecretAlreadyExistsError",

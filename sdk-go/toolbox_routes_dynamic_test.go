@@ -7,6 +7,8 @@ package daytona
 // descriptions. Keys pin the AST expression as well as its method: a new or
 // misspelled production Path never silently inherits an old route-table entry.
 var routeForwarders = map[string][]sdkRoute{
+	"project_lifecycle.go|GET|":   apiRouteUses("GET", "/projects/{param}/lifecycle-policy"),
+	"project_lifecycle.go|PATCH|": apiRouteUses("PATCH", "/projects/{param}/lifecycle-policy"),
 	// Discovered build-log destinations are signed URLs, not hard-coded routes.
 	"build_logs.go|GET|target.path":          nil,
 	"build_logs_follow.go|GET|f.target.path": nil,
@@ -59,11 +61,12 @@ var routeForwarders = map[string][]sdkRoute{
 // helpers. These entries deliberately include the actual source expression:
 // changing an indirect route must fail just like changing a direct Path literal.
 var routeAnchors = map[string][]sdkRoute{
-	"build_logs.go|buildLogDiscoveryPath(\"sandboxes\", s.id)":                                                                nil,
-	"build_logs.go|buildLogSource{s.client, \"sandboxes\", s.id}":                                                             nil,
-	"build_logs.go|buildLogSource{s.client, \"images\", imageID}":                                                             nil,
-	"build_logs.go|\"/\" + collection + \"/\" + segment + \"/build-logs-url\"":                                                nil,
-	"build_logs_follow.go|buildLogDiscoveryPath(source.collection, source.id)":                                                nil,
+	"project_lifecycle.go|request.Path, request.Result = \"/projects/\"+segment+\"/lifecycle-policy\", &raw": nil,
+	"build_logs.go|buildLogDiscoveryPath(\"sandboxes\", s.id)":                                               nil,
+	"build_logs.go|buildLogSource{s.client, \"sandboxes\", s.id}":                                            nil,
+	"build_logs.go|buildLogSource{s.client, \"images\", imageID}":                                            nil,
+	"build_logs.go|\"/\" + collection + \"/\" + segment + \"/build-logs-url\"":                               nil,
+	"build_logs_follow.go|buildLogDiscoveryPath(source.collection, source.id)":                               nil,
 	"image_list.go|read(r.path)":                                                                                              nil,
 	"image_list.go|read(r.path + \"/search\")":                                                                                nil,
 	"image_list.go|prefix + \"/\" + segment":                                                                                  nil,

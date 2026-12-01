@@ -1355,6 +1355,42 @@ await saved.resume()
 `createFromSnapshot()` inherits persistence from the snapshot; it does not
 accept a `persistent` option.
 
+Set `lifecyclePolicy: { wakeOnRequest: true }` when creating persistent Linux
+sandboxes (including snapshot restores), or use
+`await sandbox.updateLifecyclePolicy({ wakeOnRequest: true })`. Authenticated
+toolbox, SSH and preview requests then start stopped sandboxes or resume paused
+ones, waiting up to about 60 seconds. If waking is still in progress,
+`SandboxWakingError` (`SANDBOX_WAKING`, 503) means retry the same request;
+ordinary toolbox calls are **not automatically retried**. A failed start raises
+`SandboxStartFailedError` (`SANDBOX_START_FAILED`, 409). `false` disables waking
+and is accepted for every class; `true` requires persistent Linux.
+Read the observed value on `sandbox.lifecyclePolicy.wakeOnRequest` or in
+`sandbox.toJSON().lifecyclePolicy.wakeOnRequest`.
+
+### Project lifecycle defaults
+
+These calls need `jwtToken` (login session) authentication, not an API key.
+`projectId` defaults to the client's configured project; without either, the
+SDK refuses before sending a request.
+
+```ts
+const policy = await daytona.v2.getProjectLifecyclePolicy()
+await daytona.v2.updateProjectLifecyclePolicy({
+  persistent: { timeoutSeconds: 600, onTimeout: 'pause', wakeOnRequest: true },
+  ephemeral: null,
+})
+```
+
+An omitted block stays unchanged; `null` clears it; an object **replaces the
+whole block**, so missing fields inside it are unset, never merged. Both blocks
+accept `timeoutSeconds` and `idleTimeoutSeconds` (integer seconds or `null`);
+the persistent block also accepts `onTimeout`, `onIdleTimeout` and
+`wakeOnRequest`. Results expose `defaults.ephemeral` / `defaults.persistent`
+and `effective.linux` / `effective.macos`, each with ephemeral and persistent
+policies. Nullable response fields become `undefined`. Effective policies
+include `timeoutSource`, `rawTimeoutSource` and `timeoutCapped`; unfamiliar
+timeout sources normalize to `'unknown'` while retaining the raw value.
+
 ### Restarting a sandbox
 
 `sandbox.restart({ timeoutSeconds })` (or

@@ -53,6 +53,10 @@ func hintFor(ae *APIError) string {
 		return "sandbox search is not enabled; use `sandbox list` (with --region to narrow) instead"
 	case ae.Status == http.StatusServiceUnavailable && ae.Code == CodeSearchUnavailable:
 		return "sandbox search is temporarily unavailable; retry, or use `sandbox list`"
+	case ae.Status == http.StatusServiceUnavailable && ae.Source == SourceProxy && ae.Code == CodeSandboxWaking:
+		return "the sandbox is waking — retry the same request shortly"
+	case ae.Status == http.StatusConflict && ae.Source == SourceProxy && ae.Code == CodeSandboxStartFailed:
+		return "the sandbox could not start — inspect `daytona sandbox get <id>` and retry `daytona sandbox start <id>`"
 	case ae.Status == http.StatusServiceUnavailable && ae.Method == http.MethodPost && strings.HasPrefix(ae.Path, "/sandboxes/") && strings.HasSuffix(ae.Path, "/access-token"):
 		return "retry shortly; if it keeps failing, this deployment does not issue sandbox access tokens and `sandbox ssh` cannot sign in"
 	case ae.Status == http.StatusNotImplemented && ae.Code == CodeBillingDisabled:

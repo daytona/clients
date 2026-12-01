@@ -429,7 +429,7 @@ func TestToolboxUsesSandboxAccessTokenUnderLogin(t *testing.T) {
 	f.on("GET", "/orgs", 200, organizationsFixture())
 	f.on("POST", "/projects/"+testProjP1+"/api-keys", 201, apiKeyFixture("8", testProjP1, "dtn_minted", []string{"write:sandboxes", "read:sandboxes"}))
 	f.handle("GET", "/sandboxes/sbx", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"id":"sbx","class":"linux","name":"box","status":"running","region_id":"r1","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"spot":false,"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + f.srv.URL + `/test-tools"}`))
+		_, _ = w.Write([]byte(`{"id":"sbx","class":"linux","name":"box","status":"running","region_id":"r1","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{"wake_on_request":false},"spot":false,"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + f.srv.URL + `/test-tools"}`))
 	})
 	f.handle("POST", "/sandboxes/sbx/access-token", func(w http.ResponseWriter, r *http.Request) {
 		answerSandboxAccessTokenMint(w, r)

@@ -846,7 +846,7 @@ async def test_create_wires_the_create_response_token_and_expiry_into_the_handle
         "disk_mib": 2048,
         "status": "running",
         "cores_max": 1,
-        "lifecycle_policy": {},
+        "lifecycle_policy": {"wake_on_request": False},
         "spot": False,
         "toolbox_proxy_url": "",
     }
@@ -922,7 +922,7 @@ async def test_refresh_data_adoption_never_gives_a_caller_supplied_handle_a_mint
         "disk_mib": 2048,
         "status": "running",
         "cores_max": 1,
-        "lifecycle_policy": {},
+        "lifecycle_policy": {"wake_on_request": False},
         "spot": False,
         "toolbox_proxy_url": "http://toolbox2.invalid/sandboxes",
     }

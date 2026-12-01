@@ -56,7 +56,9 @@ async def test_delete_policy_is_sent_for_every_raw_class(
         )
     )
     patch = respx.patch(f"{_BASE}/sandboxes/sbx/lifecycle-policy").mock(
-        return_value=httpx.Response(200, json={"id": "sbx", "lifecycle_policy": {"on_timeout": "delete"}})
+        return_value=httpx.Response(
+            200, json={"id": "sbx", "lifecycle_policy": {"on_timeout": "delete", "wake_on_request": False}}
+        )
     )
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         sandbox = await root.v2.get("sbx")

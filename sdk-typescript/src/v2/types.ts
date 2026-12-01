@@ -159,7 +159,7 @@ export interface SandboxHandleJSON {
   readonly persistent?: boolean
   readonly spot?: boolean
   readonly spotEvictedAt?: string
-  readonly lifecyclePolicy?: SandboxLifecycle
+  readonly lifecyclePolicy?: SandboxLifecycleJSON
   readonly forkedFrom?: string
   readonly reservationId?: string
   readonly user?: string
@@ -390,6 +390,8 @@ export const DISABLED = -1
  * running for some seconds after `timeoutAt` / `idleTimeoutAt`.
  */
 export interface LifecyclePolicyOptions {
+  /** Wake stopped/paused persistent Linux sandboxes on authenticated traffic. */
+  readonly wakeOnRequest?: boolean
   readonly timeoutSeconds?: number
   readonly onTimeout?: LifecycleAction
   readonly idleExpirySeconds?: number
@@ -406,6 +408,7 @@ export interface LifecyclePolicyOptions {
  * server) is passed through as its wire string.
  */
 export interface SandboxLifecycle {
+  readonly wakeOnRequest: boolean
   readonly timeoutSeconds?: number
   readonly onTimeout?: string
   /**
@@ -433,8 +436,12 @@ export interface SandboxLifecycle {
   readonly lastActivitySource?: string
 }
 
+/** Credential-free lifecycle snapshot carried by SandboxHandleJSON. */
+export type SandboxLifecycleJSON = SandboxLifecycle
+
 /** Wire shape of the lifecycle object on sandbox DTOs and the lifecycle PATCH response. */
 export interface SandboxLifecycleDto {
+  wake_on_request: boolean
   timeout_seconds?: number | null
   on_timeout?: string | null
   timeout_at?: string | null

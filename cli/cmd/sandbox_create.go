@@ -36,6 +36,7 @@ type sandboxCreateFlags struct {
 	volumes        []string
 	secrets        []string
 	persistent     bool
+	wakeOnRequest  bool
 	spot           bool
 	allowDomains   []string
 	allowCIDRs     []string
@@ -161,6 +162,9 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 		cmd.Flags().StringVar(&flags.image, "image", "", "image name or img_… id (required)")
 	}
 	f := cmd.Flags()
+	if !sf.macos {
+		f.BoolVar(&flags.wakeOnRequest, "wake-on-request", false, "start or resume on authenticated traffic (persistent Linux only; snapshots inherit persistence)")
+	}
 	f.StringVar(&flags.name, "name", "", "sandbox name")
 	f.StringVar(&flags.idempotencyKey, "idempotency-key", "", "idempotency key")
 	f.StringArrayVar(&flags.labels, "label", nil, "label KEY=VALUE (repeatable)")

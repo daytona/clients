@@ -639,6 +639,10 @@ export class SearchUnavailableError extends ServiceUnavailableError {}
  * `NotFoundError`: the sandbox exists.
  */
 export class SandboxNotRunningError extends ConflictError {}
+/** Waking is still in progress (503). Ordinary toolbox calls are not retried automatically. */
+export class SandboxWakingError extends ServiceUnavailableError {}
+/** The requested sandbox start failed (409). */
+export class SandboxStartFailedError extends ConflictError {}
 
 export const DAEMON_ERROR_CLASS: Record<DaemonErrorCode, typeof DaytonaError> = {
   PROCESS_NOT_FOUND: ProcessNotFoundError,
@@ -790,6 +794,8 @@ export const API_ERROR_CLASS: Record<ApiErrorCode, typeof DaytonaError> = {
 
 export const PROXY_ERROR_CLASS: Record<ProxyErrorCode, typeof DaytonaError> = {
   SANDBOX_NOT_RUNNING: SandboxNotRunningError,
+  SANDBOX_WAKING: SandboxWakingError,
+  SANDBOX_START_FAILED: SandboxStartFailedError,
 }
 
 export const ROUTER_ERROR_CLASS: Record<RouterErrorCode, typeof DaytonaError> = {
@@ -1268,6 +1274,8 @@ for (const [key, errorClass] of [
   ['SearchNotConfiguredError', SearchNotConfiguredError],
   ['SearchUnavailableError', SearchUnavailableError],
   ['SandboxNotRunningError', SandboxNotRunningError],
+  ['SandboxWakingError', SandboxWakingError],
+  ['SandboxStartFailedError', SandboxStartFailedError],
   ['FeatureNotEnabledError', FeatureNotEnabledError],
   ['BillingUnavailableError', BillingUnavailableError],
   ['BillingNotProvisionedError', BillingNotProvisionedError],

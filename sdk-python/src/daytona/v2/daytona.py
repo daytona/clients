@@ -82,6 +82,7 @@ from ._gen.api import Sandbox as SandboxDto
 from ._gen.api import SandboxListItem
 from ._otel import load_opentelemetry_support
 from ._pages import iter_pages
+from ._project_lifecycle import expect_project_lifecycle_policy, project_lifecycle_block
 from ._transport import DEFAULT_REQUEST_TIMEOUT_SECONDS, AsyncTransport
 from .errors import (
     AuthenticationError,
@@ -97,6 +98,11 @@ from .errors import (
 )
 from .image import ImageBuilder
 from .network_policy import serialize_network_policy_input
+from .project_lifecycle import (
+    ProjectLifecyclePolicy,
+    UpdateEphemeralLifecycleDefaults,
+    UpdatePersistentLifecycleDefaults,
+)
 from .sandbox import (
     AsyncSandbox,
     _check_toolbox_override_url,
@@ -186,6 +192,8 @@ class _ResolvedConfig:
 # "omitted" (the API applies no policy field), `None` sends an explicit null,
 # and a mapping sends that policy.
 _UNSET_NETWORK_POLICY: Final[NetworkPolicyInput] = {}
+_UNSET_EPHEMERAL: Final[UpdateEphemeralLifecycleDefaults] = {}
+_UNSET_PERSISTENT: Final[UpdatePersistentLifecycleDefaults] = {}
 
 
 def _on_event_loop() -> bool:
@@ -202,6 +210,8 @@ class AsyncDaytona:
     def __init__(self, config: Optional[DaytonaConfig] = None, *, _source: str = "sdk-python-async") -> None:
         resolved = _resolve_config(config)
         self._api_key = resolved.api_key
+        self._jwt_token = resolved.jwt_token
+        self._project_id = resolved.project_id
         self._key_org_id: Optional[str] = None
         self._key_org_lock = anyio.Lock()
         self._api_url = resolved.api_url
@@ -1085,6 +1095,61 @@ class AsyncDaytona:
                 RequestSpec("GET", f"/orgs/{path_segment(org_id, 'organization_id')}/limits")
             )
         )
+
+    async def get_project_lifecycle_policy(
+        self, *, project_id: Optional[str] = None
+    ) -> ProjectLifecyclePolicy:
+        """Read stored defaults and effective policies. Needs ``jwt_token`` (login session) auth.
+
+        ``project_id`` defaults to the configured project. An API key is sent
+        unchanged; the server refuses credentials that cannot access this route.
+        """
+        project = self._project_policy_id(project_id)
+        return expect_project_lifecycle_policy(
+            await self._project_policy_transport().send(
+                RequestSpec("GET", f"/projects/{project}/lifecycle-policy")
+            )
+        )
+
+    async def update_project_lifecycle_policy(
+        self,
+        *,
+        ephemeral: Optional[UpdateEphemeralLifecycleDefaults] = _UNSET_EPHEMERAL,
+        persistent: Optional[UpdatePersistentLifecycleDefaults] = _UNSET_PERSISTENT,
+        project_id: Optional[str] = None,
+    ) -> ProjectLifecyclePolicy:
+        """Replace project lifecycle defaults. Needs ``jwt_token`` (login session) auth.
+
+        Omit a block to keep it, pass ``None`` to clear it, or pass a dict to
+        replace the whole block (missing fields inside it are unset).
+        ``project_id`` defaults to the configured project. Existing sandboxes
+        are not changed.
+        """
+        project = self._project_policy_id(project_id)
+        body: JsonObject = {}
+        if ephemeral is not _UNSET_EPHEMERAL:
+            body["ephemeral"] = (
+                None if ephemeral is None else project_lifecycle_block(ephemeral, persistent=False)
+            )
+        if persistent is not _UNSET_PERSISTENT:
+            body["persistent"] = (
+                None if persistent is None else project_lifecycle_block(persistent, persistent=True)
+            )
+        return expect_project_lifecycle_policy(
+            await self._project_policy_transport().send(
+                RequestSpec("PATCH", f"/projects/{project}/lifecycle-policy", json_body=body)
+            )
+        )
+
+    def _project_policy_transport(self) -> AsyncTransport:
+        # These routes accept the login JWT, not an exchanged project token.
+        return self._api.scoped(self._api_url, self._jwt_token) if self._jwt_token is not None else self._api
+
+    def _project_policy_id(self, project_id: Optional[str]) -> str:
+        resolved = project_id if project_id is not None else self._project_id
+        if resolved is None:
+            raise create_error("project_id is required", 400, "BAD_REQUEST", "SDK")
+        return path_segment(resolved, "project_id")
 
     async def _key_organization_id(self) -> str:
         if self._api_key is None:

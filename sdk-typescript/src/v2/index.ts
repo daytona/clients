@@ -10,6 +10,13 @@
 // through the root (`new Daytona().v2` from '@daytona/sdk'). Its instance type
 // is the root's `DaytonaV2Client`.
 export { DEFAULT_V2_API_URL } from './Daytona.js'
+export type {
+  TimeoutSource, ProjectLifecycleAction, EphemeralLifecycleDefaults, PersistentLifecycleDefaults,
+  EffectiveLifecyclePolicy, ProjectLifecycleDefaults, EffectiveLinuxLifecyclePolicies,
+  EffectiveMacosLifecyclePolicies, EffectiveLifecyclePolicies, ProjectLifecyclePolicy,
+  UpdateEphemeralLifecycleDefaults, UpdatePersistentLifecycleDefaults,
+  GetProjectLifecyclePolicyOptions, UpdateProjectLifecyclePolicyOptions,
+} from './projectLifecycleTypes.js'
 export { Image, ImageBuilder, Snapshot } from './Image.js'
 export { Image as ImageV2 } from './Image.js'
 export type { OtelApiLike } from './http.js'
@@ -164,6 +171,8 @@ export {
   SecretAlreadyExistsError,
   SnapshotTooLargeError,
   SandboxNotRunningError,
+  SandboxWakingError,
+  SandboxStartFailedError,
   KernelUnavailableError,
   AddonUnavailableError,
   FileNotFoundError,
@@ -225,6 +234,7 @@ export type {
   CaptureImageOptions,
   LifecyclePolicyOptions,
   SandboxLifecycle,
+  SandboxLifecycleJSON,
   SandboxConnectOptions,
   SandboxHandleJSON,
   WaitOptions,

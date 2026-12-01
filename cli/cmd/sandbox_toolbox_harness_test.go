@@ -160,6 +160,9 @@ func runToolboxCLIWithOptions(t *testing.T, opts runToolboxCLIOptions, args []st
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err := root.ExecuteContext(ctx)
+	// A timed-out request can leave its handler running after the CLI returns.
+	// Join those handlers before reading their request counters.
+	server.Close()
 	require.Equal(t, len(expected), index, "declared requests not made (err: %v)", err)
 	require.Equal(t, wantMints, mintCount, "sandbox access token mints (err: %v)", err)
 	return stdout.String(), stderr.String(), err

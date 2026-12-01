@@ -102,6 +102,7 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	if cmd.Flags().Changed("on-idle-timeout") {
 		workload.NestedBody(body, "lifecycle_policy").Set("on_idle_timeout", flags.onIdleTimeout)
 	}
+	workload.SetNestedIfChanged(body, cmd.Flags(), "wake-on-request", "lifecycle_policy", "wake_on_request", flags.wakeOnRequest)
 	if fromSnapshot {
 		if _, ok := body["image"]; ok {
 			return nil, cerr.Usage("a from-snapshot create has no `image`; remove it from --file")

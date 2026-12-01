@@ -38,10 +38,12 @@ const (
 	CodeSnapshotInProgress    = "SNAPSHOT_IN_PROGRESS"
 	CodeProjectBudgetExceeded = "PROJECT_BUDGET_EXCEEDED"
 
-	CodeProcessTerminal   = "PROCESS_TERMINAL"
-	CodeCursorExpired     = "CURSOR_EXPIRED"
-	CodeFileAccessDenied  = "FILE_ACCESS_DENIED"
-	CodeSandboxNotRunning = "SANDBOX_NOT_RUNNING"
+	CodeProcessTerminal    = "PROCESS_TERMINAL"
+	CodeCursorExpired      = "CURSOR_EXPIRED"
+	CodeFileAccessDenied   = "FILE_ACCESS_DENIED"
+	CodeSandboxNotRunning  = "SANDBOX_NOT_RUNNING"
+	CodeSandboxWaking      = "SANDBOX_WAKING"
+	CodeSandboxStartFailed = "SANDBOX_START_FAILED"
 
 	CodeRegionMismatch         = "REGION_MISMATCH"
 	CodeUnknownRegion          = "UNKNOWN_REGION"
@@ -87,6 +89,8 @@ var SpecialDaemonCodes = []string{
 
 var SpecialProxyCodes = []string{
 	CodeSandboxNotRunning,
+	CodeSandboxWaking,
+	CodeSandboxStartFailed,
 }
 
 var SpecialRouterCodes = []string{
