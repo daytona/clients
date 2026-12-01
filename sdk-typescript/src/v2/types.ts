@@ -403,8 +403,8 @@ export interface LifecyclePolicyOptions {
  *
  * `timeoutSeconds` is the re-arm budget in seconds; `timeoutAt` is the
  * current absolute deadline it derives.
- * `wakeOnRequest`, `timeoutAt`, `idleTimeoutAt`, `lastActivityAt` and
- * `lastActivitySource` are server-derived and read-only. An action the SDK does
+ * `timeoutAt`, `idleTimeoutAt`, `lastActivityAt` and `lastActivitySource`
+ * are server-derived and read-only. An action the SDK does
  * not know yet (a newer server) is passed through as its wire string.
  */
 export interface SandboxLifecycle {

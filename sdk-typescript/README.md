@@ -1391,6 +1391,7 @@ and `effective.linux` / `effective.macos`, each with ephemeral and persistent
 policies. Nullable response fields become `undefined`. Effective policies
 include `timeoutSource`, `rawTimeoutSource` and `timeoutCapped`; unfamiliar
 timeout sources normalize to `'unknown'` while retaining the raw value.
+Persistent defaults and effective policies report `wakeOnRequest` too.
 
 ### Restarting a sandbox
 
