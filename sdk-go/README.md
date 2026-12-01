@@ -466,8 +466,9 @@ output of its processes as log records, and CPU, memory and disk metrics.
 They are what your organization receives when it forwards sandbox telemetry
 to its own OpenTelemetry endpoint.
 
-Code you run in the sandbox does not export by itself: the sandbox sets no
-`OTEL_EXPORTER_OTLP_*` variable for it. `DAYTONA_OTEL_ENDPOINT`, which every
+Code you run in the sandbox does not export by itself: a current sandbox
+sets no `OTEL_EXPORTER_OTLP_*` variable for it (older sandboxes can, see the
+last point below). `DAYTONA_OTEL_ENDPOINT`, which every
 process in the sandbox sees, is the sandbox's endpoint for OpenTelemetry
 data. To send a program's own traces, logs and metrics there, opt in for
 that program by pointing its OpenTelemetry SDK at it:
@@ -482,13 +483,12 @@ res, err := sandbox.Exec(ctx, `OTEL_EXPORTER_OTLP_ENDPOINT="$DAYTONA_OTEL_ENDPOI
   configured to compress (`OTEL_EXPORTER_OTLP_COMPRESSION=none`).
 - What your program exports travels with the sandbox's own signals, so
   organization telemetry forwarding (set up for the organization in the
-  Daytona dashboard's settings) delivers it too. The platform identifies
-  the sandbox on everything it receives: `service.name` becomes
-  `sandbox-<sandbox id>` and `daytona_*` resource attributes name the
-  sandbox and its organization, replacing values your program sets for
-  those keys.
-- When `DAYTONA_OTEL_ENDPOINT` is unset or empty, the sandbox exports no
-  telemetry and there is nothing to opt into. macOS sandboxes never set it
+  Daytona dashboard's settings) delivers it too. The platform labels
+  everything it receives with the sandbox and its organization, replacing
+  the service name and any sandbox or organization identity your program
+  sets.
+- When `DAYTONA_OTEL_ENDPOINT` is unset or empty, a current sandbox exports
+  no telemetry and there is nothing to opt into. macOS sandboxes never set it
   and export no telemetry.
 - Sandboxes used to get `OTEL_EXPORTER_OTLP_ENDPOINT` and
   `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process. A sandbox whose memory
