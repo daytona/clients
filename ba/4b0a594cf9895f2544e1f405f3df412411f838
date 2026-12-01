@@ -61,6 +61,7 @@ sdk-python/src/daytona/v2/_read_retry.py
 sdk-go/sandbox_wait.go
   s_4e3f9dcca99e0b::t_e81a5a5e013ab8 101
   s_4e3f9dcca99e0b::t_4af82bf1a48476 21-22,25-37
+  s_4e3f9dcca99e0b::t_ad723b07cfd269 23-24
 sdk-go/batch_reads.go
   s_4e3f9dcca99e0b::t_0b98779a6b0cc1 136,141,143-150,152-153,239
   s_4e3f9dcca99e0b::t_d6c6f1e7af1b8d 244-246,275-276
@@ -104,6 +105,7 @@ sdk-python/src/daytona/v2/sandbox.py
   s_4e3f9dcca99e0b::t_559a0bec7e5c99 1562-1566,1777
   s_4e3f9dcca99e0b::t_148fcbdc9cc9c6 1110-1114,1117-1131,1142,1146-1150,1152-1178,1192-1198,1204-1240,1246
   s_4e3f9dcca99e0b::t_c8e8025cbdd133 1072,1074-1092,1094
+  s_4e3f9dcca99e0b::t_1850717d2fb806 1115-1116,1392,1778
 sdk-go/wait_request_budget_test.go
   s_4e3f9dcca99e0b::t_2ecb473e5238b5 183-185,192,210,212
 sdk-python/tests/test_client_response_cap.py
@@ -158,10 +160,12 @@ sdk-python/tests/test_wait_read_retries.py
   s_4e3f9dcca99e0b::t_263d16c77c6dcf 60,108-114,224-228,250-251,259
 sdk-python/README.md
   s_4e3f9dcca99e0b::t_e2e43b5e67ad22 828-829,831-832,1498-1504,1510-1513,1520-1529,1540-1541
+  s_4e3f9dcca99e0b::t_d8429733a2b652 1530-1531
 sdk-go/sandbox_lifecycle.go
   s_4e3f9dcca99e0b::t_4af82bf1a48476 70-74
 sdk-python/src/daytona/v2/_sync/sandbox.py
   s_4e3f9dcca99e0b::t_559a0bec7e5c99 164,398-402,623-631,633-644
+  s_4e3f9dcca99e0b::t_d8429733a2b652 165,632
 sdk-go/internal/events/hub_test.go
   s_4e3f9dcca99e0b::t_8a61dab93d37e0 25-26
 sdk-go/internal/events/watch.go
@@ -207,6 +211,7 @@ sdk-python/src/daytona/v2/daytona.py
   s_4e3f9dcca99e0b::t_591042c9537674 380-383
 sdk-typescript/README.md
   s_4e3f9dcca99e0b::t_e2e43b5e67ad22 1393-1394,1396-1397,1429-1435,1442-1445,1452-1461,1464-1467,1472-1473
+  s_4e3f9dcca99e0b::t_d8429733a2b652 1462-1463
 contract/sandbox-events-protocol.json
   s_4e3f9dcca99e0b::t_ea58673b11f616 84-88
 sdk-go/sandbox_wait_terminal_test.go
@@ -355,6 +360,7 @@ sdk-python/src/daytona/v2/_events.py
   s_4e3f9dcca99e0b::t_b5e9b471a0dcc0 317,647,1625,2081-2082
   s_4e3f9dcca99e0b::t_ce83c9934c1610 40,351,1230,1238
   s_4e3f9dcca99e0b::t_1bc4ae8206af28 1107-1110
+  s_4e3f9dcca99e0b::t_ad723b07cfd269 45
 sdk-typescript/tests/events.test.ts
   s_4e3f9dcca99e0b::t_090ccb19535fb4 1084-1085,1094,1669-1670,1676-1678,1681,1685-1686,1694,1697,1701-1702,1719,1723,1737-1738,1757,1759,1764,1766-1767,1779,1784-1791,1796-1798,1801,1807-1809,1813,1819,1825,1831,1838,1840,1844,1849,1873-1874,1879-1881,1883,2489-2490
   s_4e3f9dcca99e0b::t_e1ff370e01bba4 483-487,1793-1794,1802-1804
