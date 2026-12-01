@@ -2390,9 +2390,11 @@ function lifecycleActionAllowed(action: string, sandboxClass: string, persistent
 }
 
 /** Parse a lifecycle object, accepting both bare and sandbox-nested shapes. */
-export function parseSandboxLifecycle(payload: (SandboxLifecycleDto & { lifecycle_policy?: SandboxLifecycleDto }) | undefined): SandboxLifecycle {
-  const data = payload?.lifecycle_policy ?? payload ?? {}
+export function parseSandboxLifecycle(payload: SandboxLifecycleDto | { lifecycle_policy: SandboxLifecycleDto } | undefined): SandboxLifecycle {
+  const data = payload !== undefined && 'lifecycle_policy' in payload ? payload.lifecycle_policy : payload
+  if (data === undefined || typeof data.wake_on_request !== 'boolean') throw badRequest('sandbox lifecycle policy response is missing its wake_on_request boolean')
   return {
+    wakeOnRequest: data.wake_on_request,
     timeoutSeconds: optionalInteger(data.timeout_seconds),
     onTimeout: optionalText(data.on_timeout),
     timeoutAt: optionalText(data.timeout_at),

@@ -2737,7 +2737,7 @@ def _validated_env_unset(unset: Sequence[str]) -> list[str]:
 
 
 def _sandbox_lifecycle_handle_json(value: SandboxLifecycle, wire: Mapping[str, str]) -> SandboxLifecycleJSON:
-    payload: SandboxLifecycleJSON = {}
+    payload: SandboxLifecycleJSON = {"wakeOnRequest": value.wake_on_request}
     if value.timeout_seconds is not None:
         payload["timeoutSeconds"] = value.timeout_seconds
     if value.on_timeout is not None:

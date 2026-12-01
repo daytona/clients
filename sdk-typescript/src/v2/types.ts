@@ -161,7 +161,7 @@ export interface SandboxHandleJSON {
   readonly persistent?: boolean
   readonly spot?: boolean
   readonly spotEvictedAt?: string
-  readonly lifecyclePolicy?: SandboxLifecycle
+  readonly lifecyclePolicy?: SandboxLifecycleJSON
   readonly forkedFrom?: string
   readonly reservationId?: string
   readonly user?: string
@@ -403,11 +403,13 @@ export interface LifecyclePolicyOptions {
  *
  * `timeoutSeconds` is the re-arm budget in seconds; `timeoutAt` is the
  * current absolute deadline it derives.
- * `timeoutAt`, `idleTimeoutAt`, `lastActivityAt` and `lastActivitySource` are
- * server-derived and read-only. An action the SDK does not know yet (a newer
- * server) is passed through as its wire string.
+ * `wakeOnRequest`, `timeoutAt`, `idleTimeoutAt`, `lastActivityAt` and
+ * `lastActivitySource` are server-derived and read-only. An action the SDK does
+ * not know yet (a newer server) is passed through as its wire string.
  */
 export interface SandboxLifecycle {
+  /** Whether incoming traffic resumes the sandbox. Read-only; setting it is rejected. */
+  readonly wakeOnRequest: boolean
   readonly timeoutSeconds?: number
   readonly onTimeout?: string
   /**
@@ -435,8 +437,12 @@ export interface SandboxLifecycle {
   readonly lastActivitySource?: string
 }
 
+/** Credential-free lifecycle snapshot carried by SandboxHandleJSON. */
+export type SandboxLifecycleJSON = SandboxLifecycle
+
 /** Wire shape of the lifecycle object on sandbox DTOs and the lifecycle PATCH response. */
 export interface SandboxLifecycleDto {
+  wake_on_request: boolean
   timeout_seconds?: number | null
   on_timeout?: string | null
   timeout_at?: string | null

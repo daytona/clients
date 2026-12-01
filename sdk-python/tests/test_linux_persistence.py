@@ -195,7 +195,11 @@ async def test_linux_policy_update_resolves_unknown_persistence(
     # Given a known Linux class but unknown persistence.
     responses = [PlannedResponse(200, _detail("sbx", "running", persistent=persistent))]
     if persistent:
-        responses.append(PlannedResponse(200, {"id": "sbx", "lifecycle_policy": {"on_timeout": "pause"}}))
+        responses.append(
+            PlannedResponse(
+                200, {"id": "sbx", "lifecycle_policy": {"on_timeout": "pause", "wake_on_request": False}}
+            )
+        )
     with FakeApi(responses) as api:
         monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
         async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:

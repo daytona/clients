@@ -4,6 +4,15 @@
 
 package daytona
 
+// CodePayloadTooLarge is PAYLOAD_TOO_LARGE (GENERIC).
+const CodePayloadTooLarge = "PAYLOAD_TOO_LARGE"
+
+// CodeRequestTimeout is REQUEST_TIMEOUT (GENERIC).
+const CodeRequestTimeout = "REQUEST_TIMEOUT"
+
+// ErrRequestTimeout matches code REQUEST_TIMEOUT, independently of its source.
+var ErrRequestTimeout = codeSentinel{"REQUEST_TIMEOUT", 408}
+
 // CodeServiceUnavailable is SERVICE_UNAVAILABLE (GENERIC).
 const CodeServiceUnavailable = "SERVICE_UNAVAILABLE"
 
@@ -39,6 +48,10 @@ var ErrRequestCancelled = codeSentinel{"REQUEST_CANCELLED", 499}
 
 func catalogStatus8(source, code string) int {
 	switch code {
+	case "PAYLOAD_TOO_LARGE":
+		return 413
+	case "REQUEST_TIMEOUT":
+		return 408
 	case "SERVICE_UNAVAILABLE":
 		return 503
 	case "TOO_MANY_REQUESTS":

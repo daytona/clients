@@ -53,6 +53,8 @@ ROOT_EXPORTS = [
     "AtomicUploadUnsupportedError",
     "ReadOnlyUnsupportedError",
     "SandboxNotRunningError",
+    "SandboxWakingError",
+    "SandboxStartFailedError",
     "SearchNotConfiguredError",
     "SearchUnavailableError",
     "SecretAlreadyExistsError",

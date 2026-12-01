@@ -510,6 +510,8 @@ def expect_sandbox_lifecycle_policy(value: TransportPayload) -> JsonObject:
         raise malformed("is missing its lifecycle_policy")
     if not isinstance(policy, dict):
         raise malformed("has a lifecycle_policy that is not an object")
+    if not isinstance(policy.get("wake_on_request"), bool):
+        raise malformed("has a lifecycle_policy.wake_on_request that is not a boolean")
     for key in _LIFECYCLE_INTEGERS:
         number = policy.get(key)
         if number is not None and (

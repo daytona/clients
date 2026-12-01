@@ -11,7 +11,7 @@ import { startFakeApi } from './networkPolicyTestServer'
 // Persistence-dependent actions additionally read missing persistence
 // (linux-persistent.test.ts). The Python twin
 // is tests/test_lifecycle_policy_reads.py.
-const ECHO = { id: 'sbx', lifecycle_policy: { timeout_seconds: 120 } }
+const ECHO = { id: 'sbx', lifecycle_policy: { wake_on_request: false, timeout_seconds: 120 } }
 const detail = (sandboxClass: string, extra: Record<string, unknown> = {}) => ({ id: 'sbx', class: sandboxClass, name: 'sbx', status: 'running', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, port_map: [], region_id: 'region-a', ...extra })
 
 it.each([

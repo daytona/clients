@@ -21,6 +21,7 @@ func TestGet_whenMetadataIncludesFutureValues(t *testing.T) {
 	fixture["image"] = map[string]string{"id": "image-1", "name": "image"}
 	fixture["persistent"], fixture["spot"] = false, true
 	fixture["lifecycle_policy"] = map[string]any{
+		"wake_on_request": false,
 		"timeout_seconds": 30, "idle_expiry_seconds": 0, "on_timeout": "future-action",
 		"timeout_at": "2026-01-01t12:00:00z",
 	}
@@ -88,7 +89,7 @@ func TestGet_whenResponseFieldsAreMalformed(t *testing.T) {
 		{"created_at", "2026-02-30T00:00:00Z"},
 		{"updated_at", "0000-01-01T00:00:00Z"},
 		{"spot_evicted_at", "2026-01-01T00:00:00+24:00"},
-		{"lifecycle_policy", map[string]any{"on_timeout": 8}},
+		{"lifecycle_policy", map[string]any{"on_timeout": 8, "wake_on_request": false}},
 	} {
 		t.Run(test.field, func(t *testing.T) {
 			// Given

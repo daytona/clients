@@ -729,6 +729,17 @@ class SandboxNotRunningError(ConflictError):
     :class:`NotFoundError`: the sandbox exists."""
 
 
+class SandboxWakingError(ServiceUnavailableError):
+    """``SANDBOX_WAKING`` (503, ``DAYTONA_PROXY``): the sandbox is waking.
+
+    Retry the same request. Ordinary toolbox calls are not automatically retried.
+    """
+
+
+class SandboxStartFailedError(ConflictError):
+    """``SANDBOX_START_FAILED`` (409, ``DAYTONA_PROXY``): waking the sandbox failed."""
+
+
 class ImageNotFoundError(NotFoundError):
     pass
 
@@ -992,6 +1003,8 @@ API_ERROR_CLASSES: Dict[str, Type[DaytonaError]] = {
 
 PROXY_ERROR_CLASSES: Dict[str, Type[DaytonaError]] = {
     codes.SANDBOX_NOT_RUNNING: SandboxNotRunningError,
+    codes.SANDBOX_WAKING: SandboxWakingError,
+    codes.SANDBOX_START_FAILED: SandboxStartFailedError,
 }
 
 ROUTER_ERROR_CLASSES: Dict[str, Type[DaytonaError]] = {

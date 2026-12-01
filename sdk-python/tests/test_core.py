@@ -4473,6 +4473,7 @@ async def test_update_lifecycle_policy_patches_only_the_passed_keys():
                     "timeout_seconds": 300,
                     "on_timeout": "stop",
                     "timeout_at": "2026-08-28T10:00:00Z",
+                    "wake_on_request": False,
                     "idle_expiry_seconds": 900,
                     "on_idle_timeout": "stop",
                     "last_activity_at": "2026-08-27T09:00:00Z",
@@ -4493,6 +4494,7 @@ async def test_update_lifecycle_policy_patches_only_the_passed_keys():
         "on_idle_timeout": "stop",
     }
     assert lifecycle == SandboxLifecycle(
+        wake_on_request=False,
         timeout_seconds=300,
         on_timeout="stop",
         timeout_at=parse_timestamp("2026-08-28T10:00:00Z"),
@@ -4514,6 +4516,7 @@ async def test_reset_idle_timer_posts_and_caches_the_echo():
                     "timeout_seconds": 300,
                     "on_timeout": "delete",
                     "timeout_at": "2026-08-28T10:00:00Z",
+                    "wake_on_request": False,
                     "idle_expiry_seconds": 900,
                     "on_idle_timeout": "delete",
                     "idle_timeout_at": "2026-08-27T09:15:00Z",
@@ -4531,6 +4534,7 @@ async def test_reset_idle_timer_posts_and_caches_the_echo():
     ]
     assert linux_api.specs[0].json_body is None
     assert lifecycle == SandboxLifecycle(
+        wake_on_request=False,
         timeout_seconds=300,
         on_timeout="delete",
         timeout_at=parse_timestamp("2026-08-28T10:00:00Z"),
@@ -4551,6 +4555,7 @@ async def test_reset_idle_timer_posts_and_caches_the_echo():
             {
                 "lifecycle_policy": {
                     "last_activity_at": "2026-08-27T09:00:02Z",
+                    "wake_on_request": False,
                     "last_activity_source": "traffic",
                 },
                 "id": "concurrent",
@@ -4574,6 +4579,7 @@ async def test_reset_idle_timer_does_not_roll_the_cached_clock_backwards():
                     "idle_expiry_seconds": 900,
                     "on_idle_timeout": "stop",
                     "last_activity_at": "2026-08-27T09:00:00Z",
+                    "wake_on_request": False,
                     "last_activity_source": "traffic",
                 },
                 "id": "sbx",
@@ -4581,6 +4587,7 @@ async def test_reset_idle_timer_does_not_roll_the_cached_clock_backwards():
             {
                 "lifecycle_policy": {
                     "last_activity_at": "2026-08-27T08:00:00Z",
+                    "wake_on_request": False,
                     "last_activity_source": "ssh",
                 },
                 "id": "sbx",
@@ -4609,15 +4616,24 @@ async def test_reset_idle_timer_keeps_a_valid_cached_clock_over_a_clockless_echo
                     "idle_expiry_seconds": 900,
                     "on_idle_timeout": "stop",
                     "last_activity_at": "2026-08-27T09:00:00Z",
+                    "wake_on_request": False,
                     "last_activity_source": "traffic",
                 },
                 "id": "sbx",
             },
-            {"lifecycle_policy": {"last_activity_at": None, "last_activity_source": "ssh"}, "id": "sbx"},
-            {"lifecycle_policy": {"last_activity_source": "ssh"}, "id": "sbx"},
+            {
+                "lifecycle_policy": {
+                    "wake_on_request": False,
+                    "last_activity_at": None,
+                    "last_activity_source": "ssh",
+                },
+                "id": "sbx",
+            },
+            {"lifecycle_policy": {"wake_on_request": False, "last_activity_source": "ssh"}, "id": "sbx"},
             {
                 "lifecycle_policy": {
                     "last_activity_at": "not-a-timestamp",
+                    "wake_on_request": False,
                     "last_activity_source": "ssh",
                 },
                 "id": "sbx",
@@ -4647,7 +4663,16 @@ async def test_reset_idle_timer_keeps_a_valid_cached_clock_over_a_clockless_echo
 async def test_reset_idle_timer_accepts_a_clockless_echo_into_an_empty_cache():
     """With nothing valid to protect, the fresh echo still wins."""
     api = RecordingTransport(
-        [{"lifecycle_policy": {"idle_expiry_seconds": 900, "on_idle_timeout": "stop"}, "id": "sbx"}]
+        [
+            {
+                "lifecycle_policy": {
+                    "wake_on_request": False,
+                    "idle_expiry_seconds": 900,
+                    "on_idle_timeout": "stop",
+                },
+                "id": "sbx",
+            }
+        ]
     )
     sandbox = AsyncSandbox(sandbox_info_from_id("sbx"), api, None)
     fresh = await sandbox.reset_idle_timer()
@@ -4665,6 +4690,7 @@ async def test_reset_idle_timer_refuses_a_clock_without_an_offset():
                 # Compare an offset-naive cached timestamp against an aware response.
                 "lifecycle_policy": {
                     "last_activity_at": "2026-08-27T09:00:00.000000",
+                    "wake_on_request": False,
                     "last_activity_source": "ssh",
                 },
                 "id": "sbx",
@@ -4672,6 +4698,7 @@ async def test_reset_idle_timer_refuses_a_clock_without_an_offset():
             {
                 "lifecycle_policy": {
                     "last_activity_at": "2026-08-27T10:00:00.000000Z",
+                    "wake_on_request": False,
                     "last_activity_source": "api",
                 },
                 "id": "sbx",
@@ -4695,12 +4722,13 @@ def test_parse_lifecycle_reads_idle_timeout_at():
             "idle_expiry_seconds": 900,
             "on_idle_timeout": "stop",
             "idle_timeout_at": "2026-08-27T09:15:00Z",
+            "wake_on_request": False,
         }
     )
     assert armed.idle_timeout_at == parse_timestamp("2026-08-27T09:15:00Z")
     # Explicit null and an absent field both read back as None.
-    assert parse_lifecycle({"idle_timeout_at": None}).idle_timeout_at is None
-    assert parse_lifecycle({}).idle_timeout_at is None
+    assert parse_lifecycle({"wake_on_request": False, "idle_timeout_at": None}).idle_timeout_at is None
+    assert parse_lifecycle({"wake_on_request": False}).idle_timeout_at is None
 
 
 @pytest.mark.anyio
@@ -4732,8 +4760,22 @@ async def test_update_lifecycle_policy_leaves_pair_coherence_to_the_merged_state
     api = RecordingTransport(
         [
             _sandbox_detail_payload("sbx", "running", sandbox_class="macos", persistent=True),
-            {"id": "sbx", "lifecycle_policy": {"idle_expiry_seconds": 1800, "on_idle_timeout": "stop"}},
-            {"id": "sbx", "lifecycle_policy": {"idle_expiry_seconds": 1800, "on_idle_timeout": "delete"}},
+            {
+                "id": "sbx",
+                "lifecycle_policy": {
+                    "wake_on_request": False,
+                    "idle_expiry_seconds": 1800,
+                    "on_idle_timeout": "stop",
+                },
+            },
+            {
+                "id": "sbx",
+                "lifecycle_policy": {
+                    "wake_on_request": False,
+                    "idle_expiry_seconds": 1800,
+                    "on_idle_timeout": "delete",
+                },
+            },
         ]
     )
     sandbox = AsyncSandbox(sandbox_info_from_id("sbx"), api, None)
@@ -4760,7 +4802,11 @@ async def test_update_lifecycle_policy_cannot_trip_the_unknown_field_guard():
             _sandbox_detail_payload("sbx", "running"),
             {
                 "id": "sbx",
-                "lifecycle_policy": {"timeout_seconds": 3600, "timeout_at": "2026-09-01T00:00:00Z"},
+                "lifecycle_policy": {
+                    "wake_on_request": False,
+                    "timeout_seconds": 3600,
+                    "timeout_at": "2026-09-01T00:00:00Z",
+                },
             },
         ]
     )
@@ -4776,7 +4822,7 @@ async def test_update_lifecycle_policy_distinguishes_omitted_disabled_and_value(
     omitted_api = RecordingTransport(
         [
             _sandbox_detail_payload("sbx", "running"),
-            {"id": "sbx", "lifecycle_policy": {"timeout_seconds": 60}},
+            {"id": "sbx", "lifecycle_policy": {"wake_on_request": False, "timeout_seconds": 60}},
         ]
     )
     omitted = AsyncSandbox(sandbox_info_from_id("sbx"), omitted_api, None)
@@ -4786,7 +4832,14 @@ async def test_update_lifecycle_policy_distinguishes_omitted_disabled_and_value(
     disabled_api = RecordingTransport(
         [
             _sandbox_detail_payload("sbx", "running"),
-            {"id": "sbx", "lifecycle_policy": {"idle_expiry_seconds": None, "on_idle_timeout": None}},
+            {
+                "id": "sbx",
+                "lifecycle_policy": {
+                    "wake_on_request": False,
+                    "idle_expiry_seconds": None,
+                    "on_idle_timeout": None,
+                },
+            },
         ]
     )
     disabled = AsyncSandbox(sandbox_info_from_id("sbx"), disabled_api, None)
@@ -4796,7 +4849,14 @@ async def test_update_lifecycle_policy_distinguishes_omitted_disabled_and_value(
     value_api = RecordingTransport(
         [
             _sandbox_detail_payload("sbx", "running"),
-            {"id": "sbx", "lifecycle_policy": {"idle_expiry_seconds": 3600, "on_idle_timeout": "delete"}},
+            {
+                "id": "sbx",
+                "lifecycle_policy": {
+                    "wake_on_request": False,
+                    "idle_expiry_seconds": 3600,
+                    "on_idle_timeout": "delete",
+                },
+            },
         ]
     )
     value = AsyncSandbox(sandbox_info_from_id("sbx"), value_api, None)
@@ -4829,6 +4889,7 @@ def test_sandbox_from_api_exposes_the_read_side_lifecycle_policy():
             "running",
             lifecycle_policy={
                 "timeout_seconds": 300,
+                "wake_on_request": False,
                 "on_timeout": "pause",
                 "timeout_at": "2026-08-28T10:00:00Z",
                 "idle_expiry_seconds": None,
@@ -4841,6 +4902,7 @@ def test_sandbox_from_api_exposes_the_read_side_lifecycle_policy():
         None,
     )
     assert sandbox.lifecycle_policy == SandboxLifecycle(
+        wake_on_request=False,
         timeout_seconds=300,
         on_timeout="pause",
         timeout_at=parse_timestamp("2026-08-28T10:00:00Z"),
@@ -4858,7 +4920,10 @@ def test_sandbox_from_api_exposes_the_read_side_lifecycle_policy():
 def test_parse_lifecycle_passes_an_unknown_action_through_as_its_wire_string():
     """A newer server may add an action; the read side must not fail or rename it."""
     assert (
-        parse_lifecycle({"timeout_seconds": 60, "on_timeout": "future-action"}).on_timeout == "future-action"
+        parse_lifecycle(
+            {"wake_on_request": False, "timeout_seconds": 60, "on_timeout": "future-action"}
+        ).on_timeout
+        == "future-action"
     )
     assert (
         parse_lifecycle(
@@ -4866,6 +4931,7 @@ def test_parse_lifecycle_passes_an_unknown_action_through_as_its_wire_string():
                 {
                     "timeout_seconds": 60,
                     "on_timeout": "future-action",
+                    "wake_on_request": False,
                 }
             )
         ).on_timeout
@@ -11244,6 +11310,7 @@ def test_sandbox_to_json_is_the_camel_case_handle_json_without_urls_or_credentia
                 "idle_expiry_seconds": 120,
                 "on_idle_timeout": "pause",
                 "idle_timeout_at": "2026-08-27T09:15:00Z",
+                "wake_on_request": False,
             },
             "forked_from": "parent",
             "user": "daytona",
@@ -11278,6 +11345,7 @@ def test_sandbox_to_json_is_the_camel_case_handle_json_without_urls_or_credentia
             "idleExpirySeconds": 120,
             "onIdleTimeout": "pause",
             "idleTimeoutAt": "2026-08-27T09:15:00Z",
+            "wakeOnRequest": False,
         },
         "forkedFrom": "parent",
         "user": "daytona",

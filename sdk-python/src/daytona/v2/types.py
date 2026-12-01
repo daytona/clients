@@ -592,6 +592,7 @@ class SandboxLifecycleJSON(TypedDict, total=False):
     idleTimeoutAt: str
     lastActivityAt: str
     lastActivitySource: str
+    wakeOnRequest: bool
 
 
 class SandboxHandleJSON(TypedDict, total=False):
@@ -1046,9 +1047,11 @@ class SandboxLifecycle:
     ``timeout_at``, ``idle_timeout_at``, ``last_activity_at`` and
     ``last_activity_source`` are server-derived and read-only. An action the
     SDK does not know yet (a newer server) is passed through as its wire
-    string.
+    string. The read-only ``wake_on_request`` reports whether incoming traffic
+    resumes the sandbox.
     """
 
+    wake_on_request: bool
     timeout_seconds: Optional[int] = None
     on_timeout: Optional[str] = None
     timeout_at: Optional[datetime] = None

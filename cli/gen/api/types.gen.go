@@ -3614,18 +3614,26 @@ type EffectiveLifecyclePolicy struct {
 
 	// TimeoutSource Where the effective maximum lifetime came from.
 	TimeoutSource TimeoutSource `json:"timeout_source"`
+
+	// WakeOnRequest Whether an incoming request may wake a stopped sandbox.
+	WakeOnRequest bool `json:"wake_on_request"`
 }
 
 // EffectiveLinuxLifecyclePolicies defines model for EffectiveLinuxLifecyclePolicies.
 type EffectiveLinuxLifecyclePolicies struct {
 	// Ephemeral The effective ephemeral policy.
 	Ephemeral EffectiveLifecyclePolicy `json:"ephemeral"`
+
+	// Persistent The effective persistent policy.
+	Persistent EffectiveLifecyclePolicy `json:"persistent"`
 }
 
 // EffectiveMacosLifecyclePolicies defines model for EffectiveMacosLifecyclePolicies.
 type EffectiveMacosLifecyclePolicies struct {
 	// Ephemeral The effective ephemeral policy.
-	Ephemeral  EffectiveLifecyclePolicy `json:"ephemeral"`
+	Ephemeral EffectiveLifecyclePolicy `json:"ephemeral"`
+
+	// Persistent The effective persistent policy.
 	Persistent EffectiveLifecyclePolicy `json:"persistent"`
 }
 
@@ -4271,6 +4279,9 @@ type LifecyclePolicy struct {
 
 	// TimeoutSeconds Configured timeout in seconds.
 	TimeoutSeconds *int32 `json:"timeout_seconds,omitempty"`
+
+	// WakeOnRequest Whether incoming traffic resumes the sandbox.
+	WakeOnRequest bool `json:"wake_on_request"`
 }
 
 // LookupInvitationRequest defines model for LookupInvitationRequest.
@@ -5298,6 +5309,24 @@ type PermissionList struct {
 	Permissions []Permission `json:"permissions"`
 }
 
+// PersistentLifecycleDefaults defines model for PersistentLifecycleDefaults.
+type PersistentLifecycleDefaults struct {
+	// IdleTimeoutSeconds Idle time before cleanup in seconds, or null to disable it.
+	IdleTimeoutSeconds *int64 `json:"idle_timeout_seconds"`
+
+	// OnIdleTimeout The action taken when the idle timeout is reached.
+	OnIdleTimeout *LifecycleAction `json:"on_idle_timeout"`
+
+	// OnTimeout The action taken when the maximum lifetime is reached.
+	OnTimeout *LifecycleAction `json:"on_timeout"`
+
+	// TimeoutSeconds Maximum sandbox lifetime in seconds, or null to inherit it.
+	TimeoutSeconds *int64 `json:"timeout_seconds"`
+
+	// WakeOnRequest Whether an incoming request may wake a stopped sandbox.
+	WakeOnRequest bool `json:"wake_on_request"`
+}
+
 // Plan defines model for Plan.
 type Plan struct {
 	// Currency The lowercase ISO 4217 currency code.
@@ -5749,6 +5778,9 @@ type ProjectImageBuildLimits struct {
 type ProjectLifecycleDefaults struct {
 	// Ephemeral Defaults for ephemeral sandboxes.
 	Ephemeral EphemeralLifecycleDefaults `json:"ephemeral"`
+
+	// Persistent Defaults for persistent sandboxes.
+	Persistent PersistentLifecycleDefaults `json:"persistent"`
 }
 
 // ProjectLifecyclePolicy defines model for ProjectLifecyclePolicy.
@@ -7384,6 +7416,24 @@ type UpdateOrganizationRoleRequest struct {
 	ProjectPermissions *[]string `json:"project_permissions,omitempty"`
 }
 
+// UpdatePersistentLifecycleDefaults defines model for UpdatePersistentLifecycleDefaults.
+type UpdatePersistentLifecycleDefaults struct {
+	// IdleTimeoutSeconds Idle time before cleanup in seconds, or null to disable it.
+	IdleTimeoutSeconds *int64 `json:"idle_timeout_seconds,omitempty"`
+
+	// OnIdleTimeout The action taken when the idle timeout is reached.
+	OnIdleTimeout *LifecycleAction `json:"on_idle_timeout,omitempty"`
+
+	// OnTimeout The action taken when the maximum lifetime is reached.
+	OnTimeout *LifecycleAction `json:"on_timeout,omitempty"`
+
+	// TimeoutSeconds Maximum sandbox lifetime in seconds, or null to inherit it.
+	TimeoutSeconds *int64 `json:"timeout_seconds,omitempty"`
+
+	// WakeOnRequest Whether an incoming request may wake a stopped sandbox.
+	WakeOnRequest *bool `json:"wake_on_request,omitempty"`
+}
+
 // UpdatePreviewWarningRequest Turns the preview warning page off or on. Unknown fields are rejected.
 type UpdatePreviewWarningRequest struct {
 	// Disabled `true` turns the preview warning page off for every sandbox preview of
@@ -7411,6 +7461,9 @@ type UpdateProjectApiKeyRequest struct {
 type UpdateProjectLifecyclePolicyRequest struct {
 	// Ephemeral Replacement defaults for ephemeral sandboxes; null clears the block.
 	Ephemeral *UpdateEphemeralLifecycleDefaults `json:"ephemeral,omitempty"`
+
+	// Persistent Replacement defaults for persistent sandboxes; null clears the block.
+	Persistent *UpdatePersistentLifecycleDefaults `json:"persistent,omitempty"`
 }
 
 // UpdateProjectLimitsRequest The limits to change. Each one is optional: a missing limit keeps the
@@ -7463,6 +7516,9 @@ type UpdateSandboxLifecyclePolicyRequest struct {
 
 	// TimeoutSeconds Seconds before the timeout action runs. Supplying a value restarts the countdown.
 	TimeoutSeconds *int64 `json:"timeout_seconds,omitempty"`
+
+	// WakeOnRequest Whether incoming traffic resumes a stopped persistent Linux sandbox.
+	WakeOnRequest *bool `json:"wake_on_request,omitempty"`
 }
 
 // UpdateSecretRequest A partial update of an existing secret. Every field is optional; an

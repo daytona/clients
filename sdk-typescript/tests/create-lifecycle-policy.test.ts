@@ -44,6 +44,7 @@ describe('create handle lifecycle policy', () => {
     const { sandbox, requests } = await createWith(route, LIFECYCLE)
 
     expect(sandbox.lifecyclePolicy).toEqual({
+      wakeOnRequest: false,
       timeoutSeconds: 120,
       onTimeout: 'delete',
       timeoutAt: '2026-11-17T10:02:00.123456Z',

@@ -151,6 +151,15 @@ attached volumes prevent pause and fork (409). A fork inherits persistence;
 `create-from-snapshot` inherits it from the snapshot's source and has no
 `--persistent` override.
 
+Sandbox detail output (`sandbox get`) includes the read-only
+`lifecycle_policy.wake_on_request` field (whether incoming traffic resumes the
+sandbox) in text and in the API's JSON.
+
+HTTP 503 `SANDBOX_WAKING` exits 1 with a hint to retry the same
+request; HTTP 409 `SANDBOX_START_FAILED` exits 6 with a hint to inspect the
+sandbox and start it again. The CLI does not automatically replay toolbox
+requests on `SANDBOX_WAKING`, including process submissions.
+
 `sandbox fork` retries a sandbox still starting, stopping or pausing.
 `sandbox fork --memory=false` copies only the disk (the source is not
 paused). A fork of a running source comes up running either way; a
@@ -416,6 +425,7 @@ intermediate `stopped` state. A fork of a paused or stopped source waits for
 | `region`, `cpu-type`, `mac-model` | `list` |
 | `org` | `list`, `get`, `limits`, `use`, `create`, `update`, `delete`, `leave` |
 | `project` | `list`, `get`, `use`, `create`, `update`, `delete`; `budget get`, `budget set`, `budget remove`; `member list`, `member add`, `member remove`; `service-account list`, `service-account add`, `service-account remove` |
+| `project lifecycle` | `get [PROJECT]`, `set [PROJECT]` (login session only) |
 | `member` | `list`, `update`, `remove` |
 | `invite` | `create`, `list`, `revoke`, `get`, `accept`, `decline` |
 | `role` | `list` |
@@ -682,6 +692,47 @@ time: the platform runs it on its next check, so it can fire somewhat later
 than the configured duration. While a sandbox is stopped, commands that work inside it
 (`sandbox exec`, `sandbox cp`, `sandbox process …`, `sandbox session …`) and its preview URLs answer 409
 `SANDBOX_NOT_RUNNING` (exit code `6`, with a hint to start it), not 404.
+
+### Project lifecycle defaults
+
+These commands need a `daytona login` session, not an API key. `PROJECT` is
+an optional project ID or name; omitted, the selected `--project` / profile
+project is used. `get` shows configured defaults plus effective policies for
+Linux and macOS, including timeout source, capping and the read-only
+`wake_on_request` field (whether incoming traffic resumes the sandbox).
+JSON/YAML retains the API's `policy` and `effective` blocks and future fields.
+macOS uses platform defaults, not the project's defaults.
+
+```sh
+daytona project lifecycle get
+daytona project lifecycle get lab -o json
+daytona project lifecycle set --ephemeral-timeout 1h --ephemeral-idle-timeout 10m
+daytona project lifecycle set lab --persistent-timeout 2h --persistent-on-timeout pause --persistent-idle-timeout 5m --persistent-on-idle-timeout stop
+daytona project lifecycle set --clear-ephemeral --clear-persistent
+```
+
+**`set` replaces whole blocks, not individual fields.** Only blocks named
+by flags are sent; an omitted block is kept. Within a replaced block,
+omitted fields are unset: the timeout inherits its platform limit, the idle
+timeout is disabled. Include every writable field you want to keep.
+Defaults affect new sandboxes only.
+
+| `project lifecycle set` flag | Example | Meaning |
+|---|---|---|
+| `--ephemeral-timeout DURATION` | `--ephemeral-timeout 1h` | maximum ephemeral lifetime |
+| `--ephemeral-idle-timeout DURATION` | `--ephemeral-idle-timeout 10m` | ephemeral idle timeout |
+| `--persistent-timeout DURATION` | `--persistent-timeout 2h` | maximum persistent lifetime |
+| `--persistent-on-timeout ACTION` | `--persistent-on-timeout pause` | maximum-lifetime action |
+| `--persistent-idle-timeout DURATION` | `--persistent-idle-timeout 5m` | persistent idle timeout |
+| `--persistent-on-idle-timeout ACTION` | `--persistent-on-idle-timeout stop` | idle-timeout action |
+| `--clear-ephemeral` | `--clear-ephemeral` | send null to clear the ephemeral block |
+| `--clear-persistent` | `--clear-persistent` | send null to clear the persistent block |
+
+Durations must be positive whole-second Go durations, at most 2,147,483,647
+seconds; idle timeouts must be at least `1m`. Actions are `delete`, `stop`,
+or `pause`; the API decides class-specific support. A clear flag cannot
+combine with fields for that same block. A set
+without any changes is a usage error.
 
 ### JSON output
 

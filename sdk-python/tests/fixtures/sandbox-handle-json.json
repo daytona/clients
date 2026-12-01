@@ -26,7 +26,8 @@
       "on_idle_timeout": "stop",
       "idle_timeout_at": "2026-01-02T03:04:05.123456Z",
       "last_activity_at": "2026-01-02T03:04:05Z",
-      "last_activity_source": "api"
+      "last_activity_source": "api",
+      "wake_on_request": false
     },
     "toolbox_proxy_url": "https://proxy.example/sandboxes"
   },
@@ -55,7 +56,8 @@
       "onIdleTimeout": "stop",
       "idleTimeoutAt": "2026-01-02T03:04:05.123456Z",
       "lastActivityAt": "2026-01-02T03:04:05Z",
-      "lastActivitySource": "api"
+      "lastActivitySource": "api",
+      "wakeOnRequest": false
     },
     "forkedFrom": "src",
     "user": "daytona"

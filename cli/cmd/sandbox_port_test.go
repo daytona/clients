@@ -33,7 +33,7 @@ func TestToolboxPortList_routesTaggedHyphenatedRegionIDs(t *testing.T) {
 		case "/sandboxes/abc-region-b":
 			regionalHits++
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"abc-region-b","class":"linux","spot":false,"name":"box","status":"running","region_id":"region-b","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + regionalURL + `/test-tools"}`))
+			_, _ = w.Write([]byte(`{"id":"abc-region-b","class":"linux","spot":false,"name":"box","status":"running","region_id":"region-b","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{"wake_on_request":false},"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + regionalURL + `/test-tools"}`))
 		case "/test-tools/abc-region-b/port":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"ports":[3000]}`))
@@ -71,7 +71,7 @@ func TestToolboxPortList_fallsBackAcrossRegionsForBareUUID(t *testing.T) {
 		switch r.URL.Path {
 		case "/sandboxes/" + id:
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"` + id + `","class":"linux","spot":false,"name":"box","status":"running","region_id":"region-b","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + regionalURL + `/test-tools"}`))
+			_, _ = w.Write([]byte(`{"id":"` + id + `","class":"linux","spot":false,"name":"box","status":"running","region_id":"region-b","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{"wake_on_request":false},"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + regionalURL + `/test-tools"}`))
 		case "/test-tools/" + id + "/port":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"ports":[8080]}`))

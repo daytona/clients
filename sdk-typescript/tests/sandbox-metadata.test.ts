@@ -77,7 +77,7 @@ describe('sandbox observed metadata', () => {
       id: 'sbx', class: 'linux', status: 'running', image: { id: 'img', name: null },
       snapshot: { id: 'snap', name: 'backup' }, labels: { owner: 'team' },
       spot_evicted_at: '2026-05-01T13:30:00.123456+01:30',
-      lifecycle_policy: { timeout_seconds: 30, last_activity_at: '2026-05-01T13:30:00+01:30' },
+      lifecycle_policy: { wake_on_request: false, timeout_seconds: 30, last_activity_at: '2026-05-01T13:30:00+01:30' },
     }, undefined, undefined, undefined, undefined, { toolboxUrl: 'https://toolbox.invalid', accessToken: 'fixture-token' })
     // When serialized for persistence.
     const json = sandbox.toJSON()
@@ -86,7 +86,7 @@ describe('sandbox observed metadata', () => {
     expect(json).toEqual({
       sandboxId: 'sbx', sandboxClass: 'linux', rawSandboxClass: 'linux', state: 'started', rawState: 'running',
       image: { id: 'img' }, snapshot: { id: 'snap', name: 'backup' }, labels: { owner: 'team' },
-      spotEvictedAt: '2026-05-01T13:30:00.123456+01:30', lifecyclePolicy: { timeoutSeconds: 30, lastActivityAt: '2026-05-01T13:30:00+01:30' },
+      spotEvictedAt: '2026-05-01T13:30:00.123456+01:30', lifecyclePolicy: { wakeOnRequest: false, timeoutSeconds: 30, lastActivityAt: '2026-05-01T13:30:00+01:30' },
     })
   })
 

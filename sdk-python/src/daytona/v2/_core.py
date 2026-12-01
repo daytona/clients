@@ -967,6 +967,7 @@ def parse_lifecycle(payload: JsonObject | LifecyclePolicy) -> SandboxLifecycle:
     if isinstance(payload, LifecyclePolicy):
         model = payload
         return SandboxLifecycle(
+            wake_on_request=model.wake_on_request,
             timeout_seconds=model.timeout_seconds,
             on_timeout=model.on_timeout.value if model.on_timeout is not None else None,
             timeout_at=parse_timestamp(model.timeout_at),
@@ -979,6 +980,9 @@ def parse_lifecycle(payload: JsonObject | LifecyclePolicy) -> SandboxLifecycle:
     raw_payload = payload
     nested = raw_payload.get("lifecycle_policy")
     data: JsonObject = nested if isinstance(nested, dict) else raw_payload
+    wake = data.get("wake_on_request")
+    if not isinstance(wake, bool):
+        raise create_error("lifecycle_policy.wake_on_request must be a boolean", 400, "BAD_REQUEST", "SDK")
 
     def stamp(key: str) -> Optional[datetime]:
         # The responses that reach here were checked (RFC 3339 timestamps); a
@@ -996,6 +1000,7 @@ def parse_lifecycle(payload: JsonObject | LifecyclePolicy) -> SandboxLifecycle:
         return parsed
 
     return SandboxLifecycle(
+        wake_on_request=wake,
         timeout_seconds=_optional_int(data.get("timeout_seconds")),
         on_timeout=_optional_str(data.get("on_timeout")),
         timeout_at=stamp("timeout_at"),

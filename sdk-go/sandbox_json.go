@@ -67,6 +67,7 @@ func lifecycleJSON(policy *LifecyclePolicy) *SandboxLifecycleJSON {
 		return nil
 	}
 	result := &SandboxLifecycleJSON{
+		WakeOnRequest:      policy.WakeOnRequest,
 		OnTimeout:          knownJSONText(string(policy.OnTimeout), policy.onTimeoutKnown),
 		OnIdleTimeout:      knownJSONText(string(policy.OnIdleTimeout), policy.onIdleTimeoutKnown),
 		TimeoutAt:          snapshotTimestamp(policy.TimeoutAt, policy.timeoutAtWire),

@@ -134,6 +134,19 @@ The window limits new retries; an admitted request keeps its normal request time
 `true` selects persistent sandboxes, a pointer to `false` selects ephemeral
 sandboxes, and `nil` omits the filter.
 
+### Wake on request
+
+`Info().LifecyclePolicy.WakeOnRequest` reports whether incoming traffic resumes
+the sandbox; `Info().LifecyclePolicy` is nil when the handle has no policy, so
+check it first. This field is read-only; `ToJSON()` carries it in
+`SandboxHandleJSON.LifecyclePolicy` (a `SandboxLifecycleJSON`) when a policy is
+present.
+
+`ErrSandboxWaking` (`SANDBOX_WAKING`, HTTP 503) tells
+you to retry the same request. Ordinary toolbox calls do **not** automatically
+retry that response. `ErrSandboxStartFailed` (`SANDBOX_START_FAILED`, HTTP 409)
+reports a failed start.
+
 ## Common tasks
 
 **Run code.** `sandbox.Exec` runs a shell command, `sandbox.ExecArgs` an argv

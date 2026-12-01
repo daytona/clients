@@ -4914,14 +4914,19 @@ export interface components {
             timeout_seconds: number | null;
             /** @description Where the effective maximum lifetime came from. */
             timeout_source: components["schemas"]["TimeoutSource"];
+            /** @description Whether an incoming request may wake a stopped sandbox. */
+            wake_on_request: boolean;
         };
         EffectiveLinuxLifecyclePolicies: {
             /** @description The effective ephemeral policy. */
             ephemeral: components["schemas"]["EffectiveLifecyclePolicy"];
+            /** @description The effective persistent policy. */
+            persistent: components["schemas"]["EffectiveLifecyclePolicy"];
         };
         EffectiveMacosLifecyclePolicies: {
             /** @description The effective ephemeral policy. */
             ephemeral: components["schemas"]["EffectiveLifecyclePolicy"];
+            /** @description The effective persistent policy. */
             persistent: components["schemas"]["EffectiveLifecyclePolicy"];
         };
         /** @description The entitlements available to an organization. */
@@ -5587,6 +5592,8 @@ export interface components {
              * @description Configured timeout in seconds.
              */
             timeout_seconds?: number | null;
+            /** @description Whether incoming traffic resumes the sandbox. */
+            wake_on_request: boolean;
         };
         LookupInvitationRequest: {
             /** @description The invitation token. */
@@ -6599,6 +6606,24 @@ export interface components {
             /** @description The available permissions. */
             permissions: components["schemas"]["Permission"][];
         };
+        PersistentLifecycleDefaults: {
+            /**
+             * Format: int64
+             * @description Idle time before cleanup in seconds, or null to disable it.
+             */
+            idle_timeout_seconds: number | null;
+            /** @description The action taken when the idle timeout is reached. */
+            on_idle_timeout: null | components["schemas"]["LifecycleAction"];
+            /** @description The action taken when the maximum lifetime is reached. */
+            on_timeout: null | components["schemas"]["LifecycleAction"];
+            /**
+             * Format: int64
+             * @description Maximum sandbox lifetime in seconds, or null to inherit it.
+             */
+            timeout_seconds: number | null;
+            /** @description Whether an incoming request may wake a stopped sandbox. */
+            wake_on_request: boolean;
+        };
         Plan: {
             /** @description The lowercase ISO 4217 currency code. */
             currency: string;
@@ -6981,6 +7006,8 @@ export interface components {
         ProjectLifecycleDefaults: {
             /** @description Defaults for ephemeral sandboxes. */
             ephemeral: components["schemas"]["EphemeralLifecycleDefaults"];
+            /** @description Defaults for persistent sandboxes. */
+            persistent: components["schemas"]["PersistentLifecycleDefaults"];
         };
         ProjectLifecyclePolicy: {
             /** @description The effective policies by sandbox class and persistence mode. */
@@ -8427,6 +8454,35 @@ export interface components {
             /** @description The complete new set of project permissions. */
             project_permissions?: string[];
         };
+        UpdatePersistentLifecycleDefaults: {
+            /**
+             * Format: int64
+             * @description Idle time before cleanup in seconds, or null to disable it.
+             * @default null
+             */
+            idle_timeout_seconds: number | null;
+            /**
+             * @description The action taken when the idle timeout is reached.
+             * @default null
+             */
+            on_idle_timeout: null | components["schemas"]["LifecycleAction"];
+            /**
+             * @description The action taken when the maximum lifetime is reached.
+             * @default null
+             */
+            on_timeout: null | components["schemas"]["LifecycleAction"];
+            /**
+             * Format: int64
+             * @description Maximum sandbox lifetime in seconds, or null to inherit it.
+             * @default null
+             */
+            timeout_seconds: number | null;
+            /**
+             * @description Whether an incoming request may wake a stopped sandbox.
+             * @default null
+             */
+            wake_on_request: boolean | null;
+        };
         /** @description Turns the preview warning page off or on. Unknown fields are rejected. */
         UpdatePreviewWarningRequest: {
             /**
@@ -8457,6 +8513,8 @@ export interface components {
         UpdateProjectLifecyclePolicyRequest: {
             /** @description Replacement defaults for ephemeral sandboxes; null clears the block. */
             ephemeral?: null | components["schemas"]["UpdateEphemeralLifecycleDefaults"];
+            /** @description Replacement defaults for persistent sandboxes; null clears the block. */
+            persistent?: null | components["schemas"]["UpdatePersistentLifecycleDefaults"];
         };
         /**
          * @description The limits to change. Each one is optional: a missing limit keeps the
@@ -8532,6 +8590,11 @@ export interface components {
              * @example 300
              */
             timeout_seconds: number | null;
+            /**
+             * @description Whether incoming traffic resumes a stopped persistent Linux sandbox.
+             * @default null
+             */
+            wake_on_request: boolean | null;
         };
         /**
          * @description A partial update of an existing secret. Every field is optional; an

@@ -103,9 +103,9 @@ def test_inherited_nullable_primitive_keeps_explicit_null() -> None:
 
 
 def test_inherited_nullable_object_keeps_a_value() -> None:
-    item = SandboxListItem.from_dict({**_SANDBOX, "lifecycle_policy": {}})
+    item = SandboxListItem.from_dict({**_SANDBOX, "lifecycle_policy": {"wake_on_request": False}})
     assert item is not None
-    assert item.to_dict()["lifecycle_policy"] == {}
+    assert item.to_dict()["lifecycle_policy"] == {"wake_on_request": False}
 
 
 def test_normalize_rewrites_nullable_refs_to_the_3_0_form() -> None:

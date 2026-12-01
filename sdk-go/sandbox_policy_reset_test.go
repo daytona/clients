@@ -24,7 +24,7 @@ func TestSandboxPolicyResetPreservesNewestConcurrentClock(t *testing.T) {
 				<-releaseFirst
 				stamp = "2026-11-20T14:00:00Z"
 			}
-			writeJSON(t, w, map[string]any{"id": "sbx", "lifecycle_policy": map[string]any{"last_activity_at": stamp}})
+			writeJSON(t, w, map[string]any{"id": "sbx", "lifecycle_policy": map[string]any{"last_activity_at": stamp, "wake_on_request": false}})
 		},
 	})
 	sandbox := newMutatorSandbox(t, fake)
@@ -60,7 +60,7 @@ func TestSandboxPolicyResetClocklessEcho(t *testing.T) {
 			// Given
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
 				"POST /sandboxes/sbx/reset-idle-timer": jsonHandler(t, map[string]any{
-					"id": "sbx", "lifecycle_policy": map[string]any{"last_activity_at": nil, "last_activity_source": "api"},
+					"id": "sbx", "lifecycle_policy": map[string]any{"last_activity_at": nil, "last_activity_source": "api", "wake_on_request": false},
 				}),
 			})
 			sandbox := newMutatorSandbox(t, fake)
@@ -115,7 +115,7 @@ func TestSandboxPolicyRejectsMalformedPolicyFields(t *testing.T) {
 				// Given
 				fake := newFakeServer(t, map[string]http.HandlerFunc{
 					"POST /sandboxes/sbx/reset-idle-timer": jsonHandler(t, map[string]any{
-						"id": "sbx", "lifecycle_policy": map[string]any{field: value},
+						"id": "sbx", "lifecycle_policy": map[string]any{field: value, "wake_on_request": false},
 					}),
 				})
 				sandbox := newMutatorSandbox(t, fake)

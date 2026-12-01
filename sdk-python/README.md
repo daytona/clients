@@ -848,6 +848,16 @@ everywhere, `stop` for persistent non-GPU sandboxes, and `pause` for persistent 
 A policy deadline (`timeout_at`, `idle_timeout_at`) is the earliest time its
 action runs, not an exact time: the platform acts shortly after it passes.
 
+The read-only `lifecycle_policy.wake_on_request` reports whether incoming
+traffic resumes the sandbox; `lifecycle_policy` is `None` when the handle has
+no policy. When a policy is present, `to_json()` carries it in the
+`SandboxHandleJSON`'s `SandboxLifecycleJSON` (both exported from `daytona.v2`).
+
+`SandboxWakingError` (`SANDBOX_WAKING`, 503) means the sandbox is still
+waking: retry the same request. Ordinary sandbox calls are not automatically
+retried for this error. `SandboxStartFailedError` (`SANDBOX_START_FAILED`, 409)
+means the start failed.
+
 `create_from_snapshot()` inherits the snapshot's
 configuration and takes no resources, CPU selectors, environment, volumes,
 secrets, network policy or persistence override.

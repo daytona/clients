@@ -91,7 +91,7 @@ func TestLifecyclePolicy_whenLinuxPersistenceNeedsRefresh(t *testing.T) {
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"GET /sandboxes/sbx": jsonHandler(t, detail),
 		"PATCH /sandboxes/sbx/lifecycle-policy": jsonHandler(t, map[string]any{
-			"id": "sbx", "lifecycle_policy": map[string]string{"on_timeout": "pause"},
+			"id": "sbx", "lifecycle_policy": json.RawMessage(`{"on_timeout":"pause","wake_on_request":false}`),
 		}),
 	})
 	sandbox := newMutatorSandbox(t, fake)

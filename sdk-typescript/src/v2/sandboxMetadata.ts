@@ -57,6 +57,7 @@ const ARTIFACT_REF: ResponseFields = { id: 'string', name: 'string?' }
 // of any width, actions any string (an unknown one kept), the activity source
 // a string and the deadlines RFC 3339 timestamps. Unknown fields pass.
 const LIFECYCLE_POLICY: ResponseFields = {
+  wake_on_request: 'boolean',
   timeout_seconds: 'integer?', idle_expiry_seconds: 'integer?', on_timeout: 'string?', on_idle_timeout: 'string?',
   timeout_at: 'timestamp?', idle_timeout_at: 'timestamp?', last_activity_at: 'timestamp?', last_activity_source: 'string?',
 }
@@ -167,6 +168,7 @@ function knownFields<T extends object>(value: T): T {
 function lifecycleJSON(policy: SandboxLifecycle | undefined): SandboxLifecycle | undefined {
   if (policy === undefined) return undefined
   return knownFields({
+    wakeOnRequest: policy.wakeOnRequest,
     timeoutSeconds: policy.timeoutSeconds,
     onTimeout: policy.onTimeout,
     // Timestamps are the server's strings, verbatim, as Python writes them.

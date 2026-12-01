@@ -1355,6 +1355,15 @@ await saved.resume()
 `createFromSnapshot()` inherits persistence from the snapshot; it does not
 accept a `persistent` option.
 
+The read-only `sandbox.lifecyclePolicy?.wakeOnRequest` field reports whether
+incoming traffic resumes the sandbox (`lifecyclePolicy` is `undefined` when
+the handle has no policy). `sandbox.toJSON()` carries it in the
+`SandboxHandleJSON`'s `SandboxLifecycleJSON` (both exported from
+`@daytona/sdk/v2`). If waking is still in progress,
+`SandboxWakingError` (`SANDBOX_WAKING`, 503) means retry the same request;
+ordinary toolbox calls are **not automatically retried**. A failed start raises
+`SandboxStartFailedError` (`SANDBOX_START_FAILED`, 409).
+
 ### Restarting a sandbox
 
 `sandbox.restart({ timeoutSeconds })` (or

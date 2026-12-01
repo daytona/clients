@@ -193,7 +193,9 @@ func TestCreateResponseCarriesTheLifecyclePolicy(t *testing.T) {
 }
 
 func TestCreateResponseMalformedLifecyclePolicyIsAbsent(t *testing.T) {
-	valid := map[string]any{"timeout_seconds": 120, "on_timeout": "delete", "timeout_at": "2026-11-17T10:02:00Z"}
+	valid := map[string]any{
+		"timeout_seconds": 120, "on_timeout": "delete", "timeout_at": "2026-11-17T10:02:00Z", "wake_on_request": false,
+	}
 	with := func(key string, value any) map[string]any {
 		out := map[string]any{}
 		for k, v := range valid {

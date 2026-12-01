@@ -274,6 +274,7 @@ const LIFECYCLE_ECHO: ResponseFields = {
   id: 'string',
   lifecycle_policy: {
     fields: {
+      wake_on_request: 'boolean',
       timeout_seconds: 'int32?', on_timeout: 'string?', timeout_at: 'timestamp?', idle_expiry_seconds: 'int32?',
       on_idle_timeout: 'string?', idle_timeout_at: 'timestamp?', last_activity_at: 'timestamp?', last_activity_source: 'string?',
     },

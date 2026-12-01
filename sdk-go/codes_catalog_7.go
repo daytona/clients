@@ -22,6 +22,18 @@ const CodeSandboxNotRunning = "SANDBOX_NOT_RUNNING"
 // ErrSandboxNotRunning matches code SANDBOX_NOT_RUNNING, independently of its source.
 var ErrSandboxNotRunning = codeSentinel{"SANDBOX_NOT_RUNNING", 409}
 
+// CodeSandboxWaking is SANDBOX_WAKING (PROXY).
+const CodeSandboxWaking = "SANDBOX_WAKING"
+
+// ErrSandboxWaking matches code SANDBOX_WAKING, independently of its source.
+var ErrSandboxWaking = codeSentinel{"SANDBOX_WAKING", 503}
+
+// CodeSandboxStartFailed is SANDBOX_START_FAILED (PROXY).
+const CodeSandboxStartFailed = "SANDBOX_START_FAILED"
+
+// ErrSandboxStartFailed matches code SANDBOX_START_FAILED, independently of its source.
+var ErrSandboxStartFailed = codeSentinel{"SANDBOX_START_FAILED", 409}
+
 // CodeRegionMismatch is REGION_MISMATCH (ROUTER).
 const CodeRegionMismatch = "REGION_MISMATCH"
 
@@ -94,15 +106,6 @@ const CodePaymentRequired = "PAYMENT_REQUIRED"
 // ErrPaymentRequired matches code PAYMENT_REQUIRED, independently of its source.
 var ErrPaymentRequired = codeSentinel{"PAYMENT_REQUIRED", 402}
 
-// CodePayloadTooLarge is PAYLOAD_TOO_LARGE (GENERIC).
-const CodePayloadTooLarge = "PAYLOAD_TOO_LARGE"
-
-// CodeRequestTimeout is REQUEST_TIMEOUT (GENERIC).
-const CodeRequestTimeout = "REQUEST_TIMEOUT"
-
-// ErrRequestTimeout matches code REQUEST_TIMEOUT, independently of its source.
-var ErrRequestTimeout = codeSentinel{"REQUEST_TIMEOUT", 408}
-
 func catalogStatus7(source, code string) int {
 	switch code {
 	case "V0_BACKUP_REGISTRY_UNCONFIGURED":
@@ -114,6 +117,14 @@ func catalogStatus7(source, code string) int {
 			return 403
 		}
 	case "SANDBOX_NOT_RUNNING":
+		if source == "DAYTONA_PROXY" {
+			return 409
+		}
+	case "SANDBOX_WAKING":
+		if source == "DAYTONA_PROXY" {
+			return 503
+		}
+	case "SANDBOX_START_FAILED":
 		if source == "DAYTONA_PROXY" {
 			return 409
 		}
@@ -155,10 +166,6 @@ func catalogStatus7(source, code string) int {
 		return 501
 	case "PAYMENT_REQUIRED":
 		return 402
-	case "PAYLOAD_TOO_LARGE":
-		return 413
-	case "REQUEST_TIMEOUT":
-		return 408
 	}
 	return 0
 }

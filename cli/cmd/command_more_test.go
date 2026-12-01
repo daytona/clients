@@ -200,7 +200,7 @@ func TestSandboxPreviewURL_escapesSandboxIDPathSegment(t *testing.T) {
 		switch r.URL.Path {
 		case "/sandboxes/a?b":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"a?b","class":"linux","name":"box","status":"running","region_id":"region-b","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"spot":false,"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"https://toolbox.example"}`))
+			_, _ = w.Write([]byte(`{"id":"a?b","class":"linux","name":"box","status":"running","region_id":"region-b","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{"wake_on_request":false},"spot":false,"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"https://toolbox.example"}`))
 		case "/sandboxes/a?b/ports/8080/preview-url":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"url":"https://preview.example","token":"tok"}`))
