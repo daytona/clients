@@ -149,6 +149,9 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
   const unresolvedFiles: string[] = [];
   const configObjects = groups.flatMap(group => group.sources.flatMap(source => findConfigs(source, mapping)));
   const sources = new Set(groups.flatMap(group => group.sources.filter(source => !ignored.has(ownerPath(source.getFilePath())))));
+  // The files this run analyzes and may rewrite: walked, not skipped,
+  // generated, Git-ignored or excluded, and under the root.
+  const migratedPaths = new Set<string>([...sources].map(source => source.getFilePath()));
   const componentChanges = new Map<ComponentSource, readonly Edit[]>();
   const failedComponents = new Set<string>();
   const componentSourceFiles = new Map<string, SourceFile[]>();
@@ -224,7 +227,7 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
     for (const file of planned) {
       const component = components.find(entry => entry.component === file);
       if (!component) continue;
-      const escape = componentEscape(component, componentSourceFiles.get(file) ?? [], receivers, mapping);
+      const escape = componentEscape(component, componentSourceFiles.get(file) ?? [], receivers, mapping, path => migratedPaths.has(path));
       if (!escape) continue;
       const before = component.text.slice(0, escape.offset).split(/\r\n|[\n\r\u2028\u2029]/u);
       items.push({ file: relativePath(options.root, file), line: 0, column: 0, kind: 'unsupported-file',

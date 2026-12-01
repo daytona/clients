@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -371,6 +372,48 @@ describe('component script blocks', () => {
       message: `\`daytona\` is referenced outside the script blocks (line 5, column 27); ${COMPONENT_ESCAPE}` });
   });
 
+  // A project module the run does not rewrite keeps its 0.x client, so a
+  // component that imports a client from one is left unchanged.
+  it.each([
+    ['a skipped directory', 'build/client.ts', './build/client'],
+    ['another skipped directory', 'out/client.ts', './out/client'],
+    ['a Git-ignored file', 'gen/client.ts', './gen/client'],
+    ['a file outside the scanned folder', '../shared/client.ts', '../shared/client'],
+  ])('leaves a component unchanged when its client comes from %s', async (_label, provider, specifier) => {
+    // Given
+    const outer = temporaryProject({ [`shared/client.ts`]: "import { Daytona } from '@daytonaio/sdk';\nexport const daytona = new Daytona();\n" });
+    const root = join(outer, 'app');
+    const vue = `<script setup>\nimport { daytona } from '${specifier}'\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n`;
+    const files: Record<string, string> = { 'package.json': manifest, 'Run.vue': vue, '.gitignore': 'gen/\n',
+      'tsconfig.json': '{"compilerOptions":{"allowJs":true,"module":"esnext","moduleResolution":"bundler"},"include":["**/*.ts","../shared/**/*.ts"]}' };
+    if (!provider.startsWith('../')) files[provider] = "import { Daytona } from '@daytonaio/sdk';\nexport const daytona = new Daytona();\n";
+    for (const [file, text] of Object.entries(files)) {
+      execFileSync('mkdir', ['-p', join(root, file, '..')]);
+      execFileSync('tee', [join(root, file)], { input: text, stdio: ['pipe', 'ignore', 'inherit'] });
+    }
+    execFileSync('git', ['init', '--quiet', root]);
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(root, 'Run.vue'), 'utf8')).toBe(vue);
+    expect(report(result.output).items).toContainEqual(expect.objectContaining({ file: 'Run.vue', line: 0, kind: 'unsupported-file',
+      message: expect.stringMatching(/^`daytona` comes from outside the component/) }));
+  });
+
+  it('migrates a component whose client comes from a project module the run migrates', async () => {
+    // Given
+    const vue = "<script setup>\nimport { daytona } from './lib/client'\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>x</p></template>\n";
+    const root = temporaryProject({ 'package.json': manifest, 'Run.vue': vue,
+      'lib/client.ts': "import { Daytona } from '@daytonaio/sdk';\nexport const daytona = new Daytona();\n" });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
+    expect(contents(root)['lib/client.ts']).toContain("from '@daytona/sdk'");
+  });
+
   it('leaves a component that uses a client from a project module in its markup unchanged', async () => {
     // Given
     const lib = "import { Daytona } from '@daytonaio/sdk';\nexport const daytona = new Daytona();\n";
@@ -398,7 +441,7 @@ describe('component script blocks', () => {
       '  const items = await d.list()\n  items.forEach(item => { item.refreshData() })\n  if (items.length > 1) count.value++\n  count.value = `${sandbox.id}`.length\n' +
       '  try { await d.delete(sandbox) } catch (error) { if (!(error instanceof DaytonaError)) throw error }\n' +
       "  await d.create({ image: Image.base('python:3.12') })\n  await d.create({ image: Image.debianSlim('3.12').pipInstall(['numpy']) })\n" +
-      '  await d.get(sandbox.id)\n  for (const s of await d.list()) await d.delete(s)\n}\n</script>\n' +
+      '  await d.get(sandbox.id)\n  for (const s of await d.list()) await d.delete(s)\n  const all = await d.list()\n  for (const t of all) await d.delete(t)\n}\n</script>\n' +
       '<template><button @click="run">{{ count }}</button></template>\n<style>.list { color: red }</style>\n';
     const svelte = `<script context="module">\n  ${imp};\n  const daytona = new Daytona();\n</script>\n<script>\n  let total = 0;\n  async function load() { if ((await daytona.list()).length > 0) total += 1; }\n</script>\n<button on:click={load}>{total}</button>\n`;
     const plain = '<script>\nexport default { data() { return { items: new Map() } } }\n</script>\n<template><p>{{ items.get(1) }}</p></template>\n';
@@ -411,7 +454,7 @@ describe('component script blocks', () => {
     expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
     const app = contents(root)['App.vue'] ?? '';
     for (const call of ['d.v0.create({ image })', 'd.v0.list()', 'd.v0.delete(sandbox)', "d.v0.create({ image: Image.base('python:3.12') })",
-      "d.v0.create({ image: Image.debianSlim('3.12').pipInstall(['numpy']) })", 'd.v0.get(sandbox.id)', 'd.v0.delete(s)']) expect(app).toContain(call);
+      "d.v0.create({ image: Image.debianSlim('3.12').pipInstall(['numpy']) })", 'd.v0.get(sandbox.id)', 'd.v0.delete(s)', 'd.v0.delete(t)']) expect(app).toContain(call);
     expect(app.slice(app.indexOf('</script>'))).toBe(vue.slice(vue.indexOf('</script>')));
     expect(contents(root)['Count.svelte']).toBe(svelte.replace("'@daytonaio/sdk'", "'@daytona/sdk'").replace('daytona.list()', 'daytona.v0.list()'));
     expect(contents(root)['Plain.vue']).toBe(plain);

@@ -207,7 +207,7 @@ function classify(id: Identifier, trust: Trust): Classified {
     return result({ track: boundNames(sink) });
   }
   // `for (const item of await daytona.list())`: the loop variable is a Daytona binding.
-  if (Node.isForOfStatement(sink) && sink.getExpression() === value && derived) {
+  if (Node.isForOfStatement(sink) && sink.getExpression() === value) {
     const list = sink.getInitializer();
     if (Node.isVariableDeclarationList(list)) return result({ track: list.getDeclarations().flatMap(declaration => boundNames(declaration)) });
   }
@@ -236,7 +236,7 @@ function symbolOf(id: Identifier): ts.Symbol | undefined {
 }
 
 /** The first way a Daytona binding of one script source leaves the script, and that source's Daytona names. */
-function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping): {
+function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping, migrated: (path: string) => boolean): {
   readonly escape?: Escape; readonly escapeIn?: Escape; readonly names: readonly string[];
 } {
   const tracked = new Map<ts.Symbol, Node>();
@@ -370,7 +370,10 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
       const statement = declaration.getFirstAncestorByKindOrThrow(SyntaxKind.ImportDeclaration);
       const module = statement.getModuleSpecifierSourceFile();
       inside = daytonaModule(statement.getModuleSpecifierValue(), mapping) ||
-        module !== undefined && !module.isDeclarationFile() && !/[\\/]node_modules[\\/]/.test(module.getFilePath());
+        // Only a module this run analyzes and may rewrite: not a declaration,
+        // a dependency, a skipped, generated or Git-ignored file, or one
+        // outside the scanned folder, which all keep their 0.x client.
+        module !== undefined && migrated(module.getFilePath());
     } else if (Node.isVariableDeclaration(declaration)) {
       const loop = declaration.getParent()?.getParent();
       inside = Node.isForOfStatement(loop) ? fromInside(loop.getExpression()) : fromInside(declaration.getInitializer());
@@ -424,8 +427,9 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
  * when every one stays inside them. Any whole-word occurrence of a Daytona
  * binding's name outside the script blocks (markup, text, styles) counts.
  */
-export function componentEscape(component: ComponentSource, sources: readonly SourceFile[], receivers: Receivers, mapping: Mapping): Escape | undefined {
-  const results = sources.map(source => sourceEscape(source, receivers, mapping));
+export function componentEscape(component: ComponentSource, sources: readonly SourceFile[], receivers: Receivers, mapping: Mapping,
+  migrated: (path: string) => boolean): Escape | undefined {
+  const results = sources.map(source => sourceEscape(source, receivers, mapping, migrated));
   const outside = outsideScripts(component);
   const names = [...new Set(results.flatMap(result => result.names))];
   const markup = names.flatMap(name => {
