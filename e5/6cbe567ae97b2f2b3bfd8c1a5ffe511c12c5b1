@@ -1,0 +1,40 @@
+cli/gen/api/types.gen.go
+  h_e7759ddd73fa65 3617-3619,3626-3628,3634-3636,4282-4284,5312-5329,5781-5783,7419-7436,7464-7466,7519-7521
+contract/api-openapi.json
+  h_e7759ddd73fa65 3421-3424,3433-3434,3443-3446,3450-3451,3463,4791-4794,4797-4799,6834-6887,7623-7626,7630-7631,10634-10689,10727-10737,10862-10869
+contract/proxy-errors.json
+  h_e7759ddd73fa65 4-8,13-17
+sdk-go/internal/gen/api/models.gen.go
+  h_e7759ddd73fa65 3617-3619,3626-3628,3634-3636,4282-4284,5312-5329,5781-5783,7419-7436,7464-7466,7519-7521
+sdk-python/src/daytona/v2/_gen/api/__init__.py
+  h_e7759ddd73fa65 192,326
+sdk-python/src/daytona/v2/_gen/api/models/effective_lifecycle_policy.py
+  h_e7759ddd73fa65 45,47,134-135
+sdk-python/src/daytona/v2/_gen/api/models/effective_linux_lifecycle_policies.py
+  h_e7759ddd73fa65 39,41,89-91,109-110
+sdk-python/src/daytona/v2/_gen/api/models/lifecycle_policy.py
+  h_e7759ddd73fa65 21,47,49,158-159
+sdk-python/src/daytona/v2/_gen/api/models/persistent_lifecycle_defaults.py
+  h_e7759ddd73fa65 1-139
+sdk-python/src/daytona/v2/_gen/api/models/project_lifecycle_defaults.py
+  h_e7759ddd73fa65 23,40,42,90-92,110-111
+sdk-python/src/daytona/v2/_gen/api/models/update_persistent_lifecycle_defaults.py
+  h_e7759ddd73fa65 1-131
+sdk-python/src/daytona/v2/_gen/api/models/update_project_lifecycle_policy_request.py
+  h_e7759ddd73fa65 23,40-41,87-89,95-99,112-113
+sdk-python/src/daytona/v2/_gen/api/models/update_sandbox_lifecycle_policy_request.py
+  h_e7759ddd73fa65 20,43-44,107-111,127-128
+sdk-typescript/src/v2/gen/api.ts
+  h_e7759ddd73fa65 4917-4918,4923-4924,4929,5595-5596,6609-6626,7009-7010,8457-8485,8516-8517,8593-8597
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e56cbe567ae97b2f2b3bfd8c1a5ffe511c12c5b1",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
