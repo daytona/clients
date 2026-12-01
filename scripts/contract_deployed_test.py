@@ -338,6 +338,15 @@ class CompareTest(unittest.TestCase):
             ["components › schemas › Sandbox › additionalProperties › type: not deployed"],
         )
 
+    def test_deployed_object_where_the_contract_has_a_scalar(self) -> None:
+        served = copy.deepcopy(SERVED)
+        served["components"]["schemas"]["Sandbox"]["additionalProperties"] = {"type": "string"}
+        new = edited(**{"components.schemas.Sandbox.additionalProperties": True})
+        self.assertEqual(
+            missing(new, served=served),
+            ["components › schemas › Sandbox › additionalProperties: true (deployed: an object or list)"],
+        )
+
     def test_at(self) -> None:
         tree = {"a": {"b": "text"}}
         self.assertEqual(cd._at(tree, ("a", "b")), "text")
@@ -463,6 +472,7 @@ class CheckTest(unittest.TestCase):
         self.repo.commit("add stopped")
         outcome = self.run_check()
         self.assertEqual(outcome.failed, [])
+        self.assertEqual(outcome.notices, [])
         self.assertEqual(outcome.passed, ["contract/api-openapi.json: every addition is deployed (API version 2.0.0)"])
 
     def test_undeployed_addition_fails(self) -> None:
@@ -685,6 +695,110 @@ class MainWithPullRequestTest(unittest.TestCase):
         self.assertNotIn("Traceback", done.stderr)
 
 
+class MainInProcessTest(unittest.TestCase):
+    """main() as the workflow runs it: no --served-spec, `gh` for the pull request."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Repo(Path(tmp.name))
+        cwd = os.getcwd()
+        os.chdir(self.repo.root)
+        self.addCleanup(os.chdir, cwd)
+        env = mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "daytona/clients"})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+        self.urls: list[str] = []
+        self.gh_calls: list[str] = []
+        self.last_commit = ("daytonaBot", "daytonaBot")
+
+    def fetch(self, url: str) -> Any:
+        self.urls.append(url)
+        return SERVED
+
+    def gh(self, endpoint: str) -> Any:
+        self.gh_calls.append(endpoint)
+        if endpoint.startswith("repos/daytona/clients/commits?"):
+            author, committer = self.last_commit
+            return [{"author": {"login": author}, "committer": {"login": committer}}]
+        if endpoint.startswith("repos/daytona/clients/issues/7/labels"):
+            return []
+        raise AssertionError(endpoint)
+
+    def main(self, *args: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with (
+            mock.patch.object(cd, "fetch_served_spec", self.fetch),
+            mock.patch.object(cd, "gh_api", self.gh),
+            redirect_stdout(out),
+        ):
+            status = cd.main(["--base=main", "--head=HEAD", *args])
+        return status, out.getvalue()
+
+    def pr_args(self, author: str, ref: str) -> list[str]:
+        return [
+            "--pr=7",
+            f"--pr-author={author}",
+            "--pr-head-repo=daytona/clients",
+            f"--pr-head-ref={ref}",
+            f"--pr-head-sha={'a' * 40}",
+        ]
+
+    def test_reads_the_deployment_from_the_api_url(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write("api-openapi.json", edited(**{"components.schemas.State.enum": ["started", "stopped"]}))
+        self.repo.commit("deployed")
+        status, out = self.main()
+        self.assertEqual(status, 0, out)
+        self.assertEqual(self.urls, [cd.DEFAULT_API_URL])
+        status, out = self.main("--api-url=https://api.example.invalid")
+        self.assertEqual(status, 0, out)
+        self.assertIn("every addition is deployed (API version 2.0.0)", out)
+        self.assertEqual(self.urls, [cd.DEFAULT_API_URL, "https://api.example.invalid"])
+
+    def test_bot_refresh_through_main(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "bot/contract-toolbox")
+        self.repo.write("toolbox-openapi.json", {"paths": {"/files": {}}})
+        self.repo.commit("refresh")
+        status, out = self.main(*self.pr_args("daytonaBot", "bot/contract-toolbox"))
+        self.assertEqual(status, 0, out)
+        self.assertIn("ok: contract/toolbox-openapi.json: the automated contract refresh", out)
+        self.assertEqual(
+            self.gh_calls,
+            [f"repos/daytona/clients/commits?sha={'a' * 40}&path=contract/toolbox-openapi.json&per_page=1"],
+        )
+        self.assertEqual(self.urls, [])
+
+    def test_bot_provenance_is_read_once(self) -> None:
+        # The toolbox refresh branch also touching the proxy catalog: one
+        # commits lookup for both files, and the proxy change is a hand change.
+        self.repo.git("checkout", "-q", "-b", "bot/contract-toolbox")
+        self.repo.write("toolbox-openapi.json", {"paths": {"/files": {}}})
+        self.repo.write("proxy-errors.json", {"codes": [1]})
+        self.repo.commit("refresh and a hand edit")
+        status, out = self.main(*self.pr_args("daytonaBot", "bot/contract-toolbox"))
+        self.assertEqual(status, 1, out)
+        self.assertIn("ok: contract/toolbox-openapi.json: the automated contract refresh", out)
+        self.assertIn("::error::contract/proxy-errors.json: changed by hand", out)
+        self.assertEqual(
+            self.gh_calls,
+            [
+                f"repos/daytona/clients/commits?sha={'a' * 40}&path=contract/toolbox-openapi.json&per_page=1",
+                "repos/daytona/clients/issues/7/labels?per_page=100",
+            ],
+        )
+
+    def test_pr_needs_the_repository(self) -> None:
+        del os.environ["GITHUB_REPOSITORY"]
+        err = io.StringIO()
+        with redirect_stderr(err), self.assertRaises(SystemExit) as exit_:
+            self.main(*self.pr_args("someone", "feature"))
+        self.assertEqual(exit_.exception.code, 2)
+        self.assertIn("--pr needs GITHUB_REPOSITORY", err.getvalue())
+        self.assertEqual(self.gh_calls, [])
+
+
 class ReportTest(unittest.TestCase):
     def run_report(self, outcome: cd.Outcome, overridden: bool) -> tuple[int, str, str, str]:
         with tempfile.TemporaryDirectory() as tmp:
@@ -835,6 +949,15 @@ class FetchTest(unittest.TestCase):
             self.fetch([self.http_error(404)])
         with self.assertRaisesRegex(cd.FetchError, "could not read .*: HTTP 502"):
             self.fetch([self.http_error(502)] * 3)
+
+    def test_retries_every_5xx(self) -> None:
+        spec, sleeps = self.fetch([self.http_error(500), json.dumps(SERVED).encode()])
+        self.assertEqual((spec, sleeps), (SERVED, [5]))
+
+    def test_a_document_of_exactly_the_cap_is_read(self) -> None:
+        body = json.dumps(SERVED).encode()
+        with mock.patch.object(cd, "MAX_SPEC_BYTES", len(body)):
+            self.assertEqual(self.fetch([body])[0], SERVED)
 
     def test_retries_rate_limits(self) -> None:
         spec, sleeps = self.fetch([self.http_error(429), json.dumps(SERVED).encode()])

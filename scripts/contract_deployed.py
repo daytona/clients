@@ -271,13 +271,13 @@ def git(*args: str) -> str:
 
 def changed_contract_files(base: str, head: str) -> list[str]:
     out = git("diff", "--name-only", "--no-renames", base, head, "--", "contract/")
-    return sorted(line for line in out.splitlines() if line)
+    return sorted(out.splitlines())
 
 
-def load_at(rev: str, path: str) -> Any:
-    """The JSON document at `rev:path`, or None when the file does not exist there."""
+def load_at(rev: str, path: str, absent: Any = None) -> Any:
+    """The JSON document at `rev:path`, or `absent` when the file does not exist there."""
     if subprocess.run(["git", "cat-file", "-e", f"{rev}:{path}"], check=False, capture_output=True).returncode != 0:
-        return None
+        return absent
     return json.loads(git("show", f"{rev}:{path}"))
 
 
@@ -420,9 +420,7 @@ def check(
             if new is None:
                 outcome.unverifiable.append(f"{path}: deleted")
                 continue
-            old = load_at(base, path)
-            if old is None:
-                old = {}  # a new file: everything in it is an addition
+            old = load_at(base, path, absent={})  # a new file: everything in it is an addition
             added = facts(new) - facts(old)
             drops_required = bool(kept_requirement_drops(old, new))
             if not added and not drops_required:
@@ -522,17 +520,14 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--pr-head-sha", default="")
     args = parser.parse_args(argv)
 
-    cache: dict[str, Any] = {}
     bot_cache: list[set[str]] = []
 
     def served() -> Any:
-        if "spec" not in cache:
-            if args.served_spec:
-                with open(args.served_spec, encoding="utf-8") as spec_file:
-                    cache["spec"] = json.load(spec_file)
-            else:
-                cache["spec"] = fetch_served_spec(args.api_url)
-        return cache["spec"]
+        # Called at most once: for the one API contract file.
+        if args.served_spec:
+            with open(args.served_spec, encoding="utf-8") as spec_file:
+                return json.load(spec_file)
+        return fetch_served_spec(args.api_url)
 
     pr = None
     if args.pr:
@@ -542,6 +537,7 @@ def main(argv: list[str]) -> int:
         pr = PullRequest(args.pr, args.pr_author, args.pr_head_repo, args.pr_head_ref, args.pr_head_sha, repo, gh_api)
 
     def bot_files() -> set[str]:
+        # Asked once per changed file other than the API contract; read once.
         if not bot_cache:
             bot_cache.append(bot_refresh_files(pr) if pr else set())
         return bot_cache[0]
