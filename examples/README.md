@@ -61,7 +61,7 @@ examples/
 │   ├── secrets_env.py
 │   ├── computer_use.py        opt-in desktop + recording (needs a desktop image)
 │   └── test_examples.py      offline tests (fake client)
-├── volumes_share.{ts,py}     persistent-volume round-trip (see below)
+├── volumes_share.{ts,py}     a volume shared between sandboxes (see below)
 └── run-examples.sh           run all examples (or `check` them statically)
 ```
 
@@ -82,7 +82,7 @@ The examples exercise the V2 SDK surface in both languages.
 | build logs | `build-logs` | ✅ Prints Dockerfile build output (`sandbox.build_logs()` / `buildLogs()`), including each `RUN` step's stdout and a failed build's reason. Also reads logs for a second sandbox created from the same Dockerfile. Requires image-build support. |
 | pagination | `pagination` | ✅ `images.iter()` for lazy all-pages traversal plus manual `images.list(...)` cursor control. |
 | `secrets` (+ env) | `secrets-env` | ✅ `secrets.set/iter/delete` (a run-scoped name) + attach via `secrets: [name]`, alongside per-sandbox `env`. Shows the key contrast — **env vars carry real values into the sandbox; secrets show only a placeholder there** (the real value is used only in outgoing requests to the allowed domains). |
-| volumes | `volumes` | `volumes.get(name, { create: true })` / `volumes.get(name, create=True)` and mounts at different paths, including a subpath. See also `volumes_share.*`. |
+| volumes | `volumes` | `volumes.get(name, { create: true })` / `volumes.get(name, create=True)` and mounts at different paths, including a subpath. See also `volumes_share.*`, which pulls a running sandbox's copy of the volume (`sandbox.volumes.pull()`). |
 | computer use | `computer-use` | Opt-in: set `DAYTONA_DESKTOP_IMAGE` to a project image with a desktop, in a region where the platform offers desktop automation (elsewhere the calls raise `AddonUnavailableError`, 503 `ADDON_UNAVAILABLE`). Starts the desktop, waits for it, records a mouse move, typing and a screenshot, then checks the recording's `status` before downloading it (a `failed` recording has no usable file, and an `interrupted` one may be partial or unplayable, so the example downloads neither). |
 
 Not covered here: network settings.
@@ -147,12 +147,25 @@ install the SDK's dev extras there:
 
 ## Shared-volume persistence
 
-`volumes_share.py` and `volumes_share.ts` verify a three-sandbox round-trip:
-A writes a file and is deleted, B reads it and appends a line before deletion,
-then C reads both writers' data. Writes synchronize asynchronously; the scripts
-wait `EXAMPLE_SYNC_WAIT_SECONDS` seconds (default 20) before deleting each writer.
-Increase it if synchronization needs more time. `DAYTONA_KEEP=1` retains the
-resources for inspection. Both scripts use `https://api.daytona.com` by default.
+`volumes_share.py` and `volumes_share.ts` share one volume between sandboxes.
+Each sandbox works on its own copy of a volume, and its writes are saved to the
+volume in the background. A running sandbox picks up other sandboxes' changes
+only when it calls `sandbox.volumes.pull()`, and a new sandbox may not see the
+latest writes yet either, so the scripts check for the data they need and pull
+until it is there:
+
+1. Sandboxes A and B mount the volume. A writes a file; B pulls until it sees it.
+2. B appends a line; A pulls until it sees it, so B's write is known to be
+   saved. Then A and B are deleted.
+3. Sandbox C mounts the volume and pulls until it sees both writers' data.
+
+A writer's data is confirmed by another sandbox seeing it; the scripts do not
+rely on deleting a sandbox to save its writes.
+
+`EXAMPLE_SYNC_TIMEOUT_SECONDS` sets how long a reader keeps pulling (default 120) and
+`EXAMPLE_POLL_SECONDS` sets the pause between pulls (default 3).
+`DAYTONA_KEEP=1` retains the resources for inspection. Both scripts use
+`https://api.daytona.com` by default.
 
 ```bash
 cd examples

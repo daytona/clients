@@ -41,7 +41,8 @@ function runExample(entry: string, scenario: Scenario = {}, env: { readonly [nam
           DAYTONA_IMAGE: IMAGE,
           EXAMPLE_FAKE_SCENARIO: JSON.stringify(scenario),
           EXAMPLE_FAKE_RECORD: recordPath,
-          EXAMPLE_SYNC_WAIT_SECONDS: '0',
+          // A pull that never brings the data ends the wait quickly.
+          EXAMPLE_SYNC_TIMEOUT_SECONDS: '2',
           EXAMPLE_RETRY_DELAY_SECONDS: '0',
           EXAMPLE_POLL_SECONDS: '0',
           ...env,
@@ -370,13 +371,52 @@ test('images retries the image delete while the API still holds the image', () =
 
 test('volumes_share round-trips through the volume', () => {
   // The fake keeps /data on a sandbox's own disk unless a volume is mounted
-  // there, so the round trip passes only through the mounted volume.
+  // there, so the round trip passes only through the mounted volume; and a
+  // running sandbox sees another's write only once it pulls the volume.
   const { code, record, output } = runExample('volumes_share.ts', { volumeData: true })
   assert.equal(code, 0, output)
   assert.deepEqual(record.mounts.map(({ mounts }) => mounts), record.sandboxes.map(() => [{ volumeId: record.createdVolumes[0], mountPath: '/data' }]))
+  // B pulls once, for A's write, and A once, for B's; C, created after both
+  // writes were saved, needs none.
+  assert.deepEqual(record.volumePulls.map(({ sandboxId, volumeId }) => [sandboxId, volumeId]), [['sbx-1', record.createdVolumes[0]], ['sbx-0', record.createdVolumes[0]]])
   assert.equal(record.deletedVolumes.length, 1)
   assert.deepEqual(record.deletedVolumes, record.createdVolumes)
   assertCleanedUp(record)
+})
+
+test('volumes_share pulls again until the write arrives', () => {
+  // While a write is still being saved, a pull answers 'unchanged': the
+  // reader pulls again, each time with a new requestId.
+  const { code, record, output } = runExample('volumes_share.ts', { volumeData: true, pullLag: 2 })
+  assert.equal(code, 0, output)
+  const requestIds = record.volumePulls.map(({ requestId }) => requestId)
+  assert.equal(requestIds.length, 4)
+  assert.equal(new Set(requestIds).size, 4)
+})
+
+test('volumes_share keeps the requestId only while a pull is pending', () => {
+  // A pending pull is asked again with the same requestId; any other result
+  // is followed by a new one (twin in test_examples.py).
+  const { code, record, output } = runExample('volumes_share.ts', { volumeData: true, pullScript: ['pending', 'pending', 'unchanged', 'pending'] })
+  assert.equal(code, 0, output)
+  const ids = record.volumePulls.map(({ requestId }) => requestId)
+  // B: pending, pending, unchanged on one id; pending, then pulled on the next.
+  // A: pulled on a third.
+  assert.equal(ids.length, 6, output)
+  assert.ok(ids[0] === ids[1] && ids[1] === ids[2], ids.join(','))
+  assert.equal(ids[3], ids[4])
+  assert.equal(new Set([ids[0], ids[3], ids[5]]).size, 3)
+})
+
+test('volumes_share fails when the write never arrives', () => {
+  // Every pull answers 'unchanged': each reader pulls, pausing between pulls,
+  // until its short wait ends, and the run still cleans up.
+  const { code, record, output } = runExample('volumes_share.ts', { volumeData: true, pullLag: 1_000_000 }, { EXAMPLE_SYNC_TIMEOUT_SECONDS: '0.3', EXAMPLE_POLL_SECONDS: '0.1' })
+  assert.equal(code, 1, output)
+  assert.match(output, /FAIL: B did not see A's data: ""/)
+  assert.ok(record.volumePulls.length >= 2, output)
+  assertCleanedUp(record)
+  assert.deepEqual(record.deletedVolumes, record.createdVolumes)
 })
 
 test('the fake volumes follow the SDK', () => {
@@ -387,6 +427,11 @@ test('the fake volumes follow the SDK', () => {
   assert.equal(code, 0, output)
   assert.match(output, /^get absent: NotFoundError$/m)
   assert.match(output, /^first: <missing>$/m)
+  assert.match(output, /^earlier before pull: <missing>$/m)
+  assert.match(output, /^pull: pulled$/m)
+  assert.match(output, /^earlier after pull: written$/m)
+  assert.match(output, /^pull again: unchanged$/m)
+  assert.match(output, /^pull unattached: ConflictError$/m)
   assert.match(output, /^delete mounted: ConflictError$/m)
   assert.match(output, /^recreated: <missing>$/m)
 })
@@ -417,6 +462,18 @@ test('volumes cleans up the volume acquired with create enabled', () => {
   assert.deepEqual(record.deletedVolumes, record.createdVolumes)
   assertCleanedUp(record)
 })
+
+for (const name of ['EXAMPLE_SYNC_TIMEOUT_SECONDS', 'EXAMPLE_POLL_SECONDS']) {
+  for (const value of ['soon', 'NaN', 'Infinity', '-1', '86401', '1e300', ' ', '0x10', '1_0']) {
+    test(`volumes_share refuses ${name}=${value} before creating anything`, () => {
+      const { code, record, output } = runExample('volumes_share.ts', { volumeData: true }, { [name]: value })
+      assert.equal(code, 2, output)
+      assert.match(output, new RegExp(`${name} must be a non-negative number of seconds`))
+      assert.deepEqual(record.createdVolumes, [])
+      assert.deepEqual(record.sandboxes, [])
+    })
+  }
+}
 
 test('volumes_share reports a failed read instead of a partial result', () => {
   const { code, record, output } = runExample('volumes_share.ts', {
@@ -512,7 +569,7 @@ test('computer-use gives up on a desktop that never gets ready and deletes the s
   assertCleanedUp(record)
 })
 
-for (const value of ['soon', 'NaN', 'Infinity', '-1']) {
+for (const value of ['soon', 'NaN', 'Infinity', '-1', '86401', ' ', '0x10', '1_0']) {
   test(`computer-use refuses EXAMPLE_DESKTOP_WAIT_SECONDS=${value} before creating a sandbox`, () => {
     const { code, record, output } = runExample(example('computer-use'), { images: DESKTOP_IMAGES }, { ...DESKTOP, EXAMPLE_DESKTOP_WAIT_SECONDS: value })
     assert.equal(code, 2)

@@ -22,6 +22,9 @@ type TransferProgress struct {
 type UploadOptions struct {
 	// Atomic writes a temporary file then renames it. Unsupported servers return
 	// ErrAtomicUploadUnsupported; the SDK never silently retries non-atomically.
+	// Without Atomic the upload writes the destination in place, so a cancelled
+	// or failed upload can leave it truncated; set Atomic when readers must see
+	// either the old file or the whole new one.
 	Atomic bool
 	// OnProgress runs synchronously with monotonically increasing byte counts.
 	// Keep it short. Panics are contained, like callback failures in the other SDKs.

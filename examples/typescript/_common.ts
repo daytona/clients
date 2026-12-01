@@ -43,6 +43,29 @@ export const pass = (msg: string): void => console.log(`   ${GREEN}PASS${RESET} 
 export const fail = (msg: string): void => console.log(`   ${RED}FAIL${RESET} ${msg}`)
 export const sleep = (s: number): Promise<void> => new Promise((r) => setTimeout(r, s * 1000))
 
+/** The longest wait an example setting may ask for: one day, well inside the timer range. */
+export const MAX_WAIT_SECONDS = 86_400
+// Plain decimal notation only, as the Python examples accept: no blank, sign,
+// hex, binary, underscores, "Infinity" or "NaN".
+const DECIMAL = /^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/
+
+/**
+ * A duration in seconds from the environment variable `name` (`fallback` when
+ * unset or empty); exits with code 2 on a value that is not a number from 0 to
+ * MAX_WAIT_SECONDS.
+ */
+export function seconds(name: string, fallback: number): number {
+  const raw = process.env[name] ?? ''
+  if (raw === '') return fallback
+  const text = raw.trim()
+  const value = DECIMAL.test(text) ? Number(text) : Number.NaN
+  if (!Number.isFinite(value) || value > MAX_WAIT_SECONDS) {
+    console.error(`${name} must be a non-negative number of seconds, at most ${MAX_WAIT_SECONDS}, got ${JSON.stringify(raw)}`)
+    process.exit(2)
+  }
+  return value
+}
+
 export function assertStarted(sandbox: Sandbox): void {
   if (sandbox.state === 'started') return
   const raw = sandbox.state === 'unknown' ? `, rawState=${sandbox.rawState ?? ''}` : ''
