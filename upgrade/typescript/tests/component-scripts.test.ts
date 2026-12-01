@@ -1,0 +1,195 @@
+/*
+ * Copyright Daytona Platforms Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { componentScripts } from '../src/components.js';
+import { contents, invoke, temporaryProject } from './helpers.js';
+import { suggestionMapping } from './suggestion-mapping.js';
+
+const manifest = '{"type":"module","dependencies":{"@daytonaio/sdk":"0.224.0"}}';
+const report = (output: string): { readonly items: readonly { readonly file: string; readonly line: number; readonly column: number; readonly kind: string; readonly message: string }[]; readonly changedFiles: readonly string[] } => JSON.parse(output);
+
+function scripts(file: string, text: string): readonly { readonly extension: string; readonly blocks: readonly string[] }[] | undefined {
+  return componentScripts(file, text)?.map(group => ({ extension: group.extension, blocks: group.blocks.map(block => text.slice(block.start, block.end)) }));
+}
+
+/** The component text outside its script blocks, in order. */
+function markup(file: string, text: string): readonly string[] {
+  const blocks = (componentScripts(file, text) ?? []).flatMap(group => group.blocks).sort((a, b) => a.start - b.start);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const block of blocks) { parts.push(text.slice(cursor, block.start)); cursor = block.end; }
+  parts.push(text.slice(cursor));
+  return parts;
+}
+
+describe('component script blocks', () => {
+  it('finds every top-level Vue script block and its language', () => {
+    // Given
+    const text = '<template><p>{{ a < b ? "<script>" : "" }}</p><template v-if="x"><i/></template></template>\n' +
+      '<script lang="tsx">export default {}</script>\n<script setup lang="ts">const a = 1</script>\n' +
+      '<docs><script>not code</script></docs>\n<script src="./external.ts"></script>\n';
+    // When
+    const result = scripts('App.vue', text);
+    // Then
+    expect(result).toEqual([{ extension: '.tsx', blocks: ['export default {}', 'const a = 1'] }]);
+  });
+
+  it('skips Svelte scripts nested in markup and other script types', () => {
+    // Given
+    const text = '<script context="module">export const prerender = true;</script>\n' +
+      '<svelte:head><script src="https://example.test/x.js"></script><script>window.x = 1</script></svelte:head>\n' +
+      '<script lang="ts">let x: number = 1;</script>\n{#if x < 1}<p title={"}"}>{x}</p>{/if}\n' +
+      '<script type="application/ld+json">{"a": 1}</script>\n';
+    // When
+    const result = scripts('Comp.svelte', text);
+    // Then
+    expect(result).toEqual([{ extension: '.ts', blocks: ['export const prerender = true;', 'let x: number = 1;'] }]);
+  });
+
+  it('reads the Astro frontmatter and each template script on its own', () => {
+    // Given
+    const text = '---\r\nconst a = 1;\r\n---\r\n<div>{[1].map(n => <span>{n}</span>)}</div>\r\n' +
+      '<script>console.log(1)</script>\r\n<script is:inline>console.log(2)</script>\r\n';
+    // When
+    const result = scripts('Page.astro', text);
+    // Then
+    expect(result).toEqual([
+      { extension: '.ts', blocks: ['const a = 1;\r\n'] },
+      { extension: '.ts', blocks: ['console.log(1)'] },
+      { extension: '.js', blocks: ['console.log(2)'] },
+    ]);
+  });
+
+  it.each([
+    ['App.vue', '<template><p>x</p></template>\n<script>import "@daytonaio/sdk"\n'],
+    ['Comp.svelte', '<script>import "@daytonaio/sdk"</script>\n<!-- unterminated'],
+    ['Page.astro', '---\nimport "@daytonaio/sdk";\n<p>x</p>\n'],
+  ])('cannot read the structure of a malformed %s', (file, text) => {
+    // When / Then
+    expect(componentScripts(file, text)).toBeUndefined();
+  });
+
+  it('migrates script blocks and leaves every other byte of the component unchanged', async () => {
+    // Given
+    const vue = '<template>\n  <p :title="a > b">{{ a < b }}</p>\n</template>\n\n<script setup lang="ts">\n' +
+      "import { Daytona } from '@daytonaio/sdk'\nconst daytona = new Daytona()\nawait daytona.create()\n</script>\n\n<style>\np { color: red }\n</style>\n";
+    const root = temporaryProject({ 'package.json': manifest, 'App.vue': vue });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    const after = readFileSync(join(root, 'App.vue'), 'utf8');
+    expect(after).toContain("import { Daytona } from '@daytona/sdk'\nconst daytona = new Daytona()\nawait daytona.v0.create()\n");
+    expect(markup('App.vue', after)).toEqual(markup('App.vue', vue));
+    expect(report(result.output).changedFiles).toEqual(['App.vue', 'package.json']);
+  });
+
+  it('reports items at the component file, line and column', async () => {
+    // Given
+    const root = temporaryProject({ 'package.json': manifest, 'Comp.svelte':
+      '<p>x</p>\n<script lang="ts">\n  import { Daytona } from "@daytonaio/sdk";\n  const daytona = makeClient();\n  daytona.create();\n</script>\n' });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(report(result.output).items).toContainEqual({ file: 'Comp.svelte', line: 5, column: 3, kind: 'fixme',
+      message: 'if `daytona` is a Daytona client, use `daytona.v0.create(...)` (SDK 2.x moved client methods to .v0)' });
+    expect(readFileSync(join(root, 'Comp.svelte'), 'utf8')).toContain(
+      '  // FIXME(daytona-upgrade): if `daytona` is a Daytona client, use `daytona.v0.create(...)` (SDK 2.x moved client methods to .v0)\n  daytona.create();\n');
+    expect(JSON.stringify(report(result.output))).not.toContain('daytona-upgrade.ts');
+  });
+
+  it('keeps a FIXME for a statement that starts on the script tag line inside the block', async () => {
+    // Given
+    const root = temporaryProject({ 'package.json': manifest,
+      'App.vue': '<template><p>x</p></template>\n<script setup>daytona.create()\n</script>\n' });
+    // When
+    const result = await invoke(root);
+    // Then
+    expect(result.code).toBe(0);
+    const after = readFileSync(join(root, 'App.vue'), 'utf8');
+    expect(after.startsWith('<template><p>x</p></template>\n<script setup>')).toBe(true);
+    expect(after).toMatch(/^<script setup>\s*\/\/ FIXME\(daytona-upgrade\): .*\ndaytona\.create\(\)\n<\/script>\n$/m);
+  });
+
+  it('analyzes the script blocks of one Vue component together', async () => {
+    // Given: the setup block reassigns the client the other block created.
+    const root = temporaryProject({ 'package.json': manifest, 'App.vue': '<script lang="ts">\n' +
+      "import { Daytona } from '@daytonaio/sdk'\nexport let daytona = new Daytona()\n</script>\n" +
+      '<script setup lang="ts">\ndaytona = makeOther()\nawait daytona.create()\n</script>\n' });
+    // When
+    const result = await invoke(root);
+    // Then
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(root, 'App.vue'), 'utf8')).not.toContain('daytona.v0.create()');
+  });
+
+  it('reports Daytona imports outside migrated script blocks', async () => {
+    // Given
+    const root = temporaryProject({ 'package.json': manifest,
+      'App.vue': '<template><p>import "@daytonaio/sdk"</p></template>\n<script lang="coffee">\nimport "@daytonaio/sdk"\n</script>\n' +
+        '<script setup>\nconst ready = true\n</script>\n',
+      'Coffee.vue': '<script lang="coffee">\nimport "@daytonaio/sdk"\n</script>\n',
+      'Broken.svelte': '<script>\nimport { Daytona } from "@daytonaio/sdk";\n</script>\n<!-- unterminated\n',
+      'Unparsable.vue': '<script setup>\nimport { Daytona } from "@daytonaio/sdk"\nconst = 1\n</script>\n' });
+    const before = contents(root);
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    const items = report(result.output).items.filter(item => item.kind === 'unsupported-file');
+    expect(items).toEqual(expect.arrayContaining([
+      { file: 'App.vue', line: 1, column: 1, kind: 'unsupported-file', message: 'Daytona import outside a migrated script block; migrate it manually.' },
+      { file: 'App.vue', line: 3, column: 1, kind: 'unsupported-file', message: 'Daytona import outside a migrated script block; migrate it manually.' },
+      { file: 'Broken.svelte', line: 2, column: 1, kind: 'unsupported-file', message: 'Daytona import in an unsupported file; migrate its script manually.' },
+      { file: 'Coffee.vue', line: 2, column: 1, kind: 'unsupported-file', message: 'Daytona import in an unsupported file; migrate its script manually.' },
+      { file: 'Unparsable.vue', line: 2, column: 1, kind: 'unsupported-file', message: 'Daytona import in an unsupported file; migrate its script manually.' },
+    ]));
+    expect(items).toHaveLength(5);
+    for (const file of ['App.vue', 'Broken.svelte', 'Coffee.vue', 'Unparsable.vue']) expect(contents(root)[file]).toBe(before[file]);
+  });
+
+  it('refuses a custom API URL in a component script', async () => {
+    // Given
+    const root = temporaryProject({ 'package.json': manifest, 'Page.astro':
+      "---\nimport { Daytona } from '@daytonaio/sdk';\nconst daytona = new Daytona({ apiUrl: 'https://daytona.example.test/api' });\n---\n<p>x</p>\n" });
+    const before = contents(root);
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.output)).toMatchObject({ refused: { reason: 'custom-api-url' } });
+    expect(report(result.output).items).toContainEqual(expect.objectContaining({ file: 'Page.astro', line: 3, kind: 'custom-api-url' }));
+    expect(contents(root)).toEqual(before);
+  });
+
+  it('removes suggestion comments from script blocks only', async () => {
+    // Given
+    const vue = '<template>\n  <pre>// daytona-v2: shown text</pre>\n</template>\n<script setup>\n// daytona-v2: d.v2.list()\nawait d.v0.list()\n</script>\n';
+    const root = temporaryProject({ 'package.json': '{"dependencies":{"@daytona/sdk":"^2.0.0"}}', 'App.vue': vue });
+    // When
+    const result = await invoke(root, ['--remove-suggestions']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(root, 'App.vue'), 'utf8')).toBe(vue.replace('// daytona-v2: d.v2.list()\n', ''));
+  });
+
+  it('adds suggestions to the Astro frontmatter and a template script of one component', async () => {
+    // Given
+    const astro = "---\nimport { Daytona } from '@daytona/sdk';\nconst d = new Daytona();\nawait d.v0.list();\n---\n" +
+      "<p>x</p>\n<script>\nimport { Daytona } from '@daytona/sdk';\nawait new Daytona().v0.list();\n</script>\n";
+    const root = temporaryProject({ 'package.json': '{"dependencies":{"@daytona/sdk":"^2.0.0"}}', 'Page.astro': astro });
+    // When
+    const result = await invoke(root, ['--suggest-v2'], suggestionMapping);
+    // Then
+    expect(result.code).toBe(0);
+    const after = readFileSync(join(root, 'Page.astro'), 'utf8');
+    expect(after.match(/\/\/ daytona-v2: .*\.v2\.list\(\)/g)).toHaveLength(2);
+    expect(markup('Page.astro', after)).toEqual(markup('Page.astro', astro));
+  });
+});

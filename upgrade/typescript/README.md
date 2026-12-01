@@ -23,6 +23,19 @@ Daytona dependencies to the SDK release this tool was published with (see
 formatting, including the quote and semicolon style of inserted imports.
 When an import or export is split, specifier comments follow their names and multiline lists stay multiline.
 Declaration trailing comments are copied to both statements, as are preceding `eslint-disable-next-line` comments.
+Vue (`.vue`), Svelte (`.svelte`) and Astro (`.astro`) components are migrated in
+their script blocks: Vue's top-level `<script>` and `<script setup>`, Svelte's
+top-level module and instance `<script>` elements, and Astro's frontmatter and
+template `<script>` elements, in JavaScript or TypeScript (`lang="ts"`;
+`lang="tsx"` / `"jsx"` in Vue). The script blocks of one Vue or Svelte component
+are analyzed together, as one module; Astro's frontmatter and each of its
+template scripts are analyzed on their own. Everything outside those blocks
+(markup, styles, custom blocks, scripts with `src`, a non-JavaScript `type` or
+another `lang`, scripts nested in Svelte markup) stays byte-for-byte unchanged,
+and a Daytona import there receives an `unsupported-file` item. A component
+whose structure cannot be read (an unterminated tag, comment or block), or whose
+script does not parse, is left unchanged with an `unsupported-file` item for
+each Daytona import line; it does not block the run.
 Commit or back up your project first; dirty Git trees are refused
 unless you pass `--force`. Read-only modes (`--dry`, `--print`, `--suggest-v2 --json`) skip the Git check and
 write nothing. Outside a Git repository it proceeds with a note.
@@ -69,7 +82,7 @@ Other sources with a line of at least 10,000 characters are skipped for speed on
 `apiUrl`/`serverUrl` references (case-insensitive), with an `unsupported-file` item; otherwise they are analyzed normally.
 If a dependency update to 2.x is planned while a file is skipped, its item warns that the file needs manual migration, including in dry runs and when confirmation is declined.
 Environment-write scanning also runs on Daytona-mentioning skipped sources, including computed setting names.
-Git-ignore handling and generated/long-line skipping are TypeScript-only; Python applies neither exclusion.
+Git-ignore handling, generated/long-line skipping and component script blocks are TypeScript-only; Python applies neither exclusion.
 Informational skip items do not block a normal run; `--strict` counts them as
 manual items. Unresolved SDK types produce one notice per run with a file count.
 For inline statements, suggestion insertion may add a line break so comments
@@ -206,8 +219,8 @@ Without the override, a literal custom environment URL produces both
 The tool never migrates workloads to v2, changes sandbox calls into client
 calls, edits lockfiles directly, or modifies Python code. It reports Python
 manifests with the companion command `uvx daytona-upgrade@<this release>`. Peer dependencies,
-private imports, framework component files, environment URL settings and
-unsupported config fields require review. Suggestions include docs links and
+private imports, Daytona imports outside migrated component script blocks,
+environment URL settings and unsupported config fields require review. Suggestions include docs links and
 workflow/data warnings; re-running replaces the tool's comments.
 Shared-error import guidance appears in comments and JSON suggestion items, including namespace imports used through stable local aliases or destructuring.
 Workflow headers summarize data migration once per statement and link to the data guide.

@@ -1,0 +1,15 @@
+---
+import { Daytona } from '@daytonaio/sdk';
+
+const daytona = new Daytona();
+const sandbox = await daytona.create();
+---
+<html lang="en">
+  <body>
+    <h1>{sandbox.id}</h1>
+    <script>
+      import { Daytona } from '@daytonaio/sdk';
+      new Daytona().list();
+    </script>
+  </body>
+</html>

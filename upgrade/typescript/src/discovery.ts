@@ -5,7 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { dirname, extname, join, relative, resolve, win32 } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve, win32 } from 'node:path';
 import { Project, ModuleKind, ModuleResolutionKind, ScriptTarget, ts } from 'ts-morph';
 import type { SourceFile } from 'ts-morph';
 import type { ReadFailures } from './read-failures.js';
@@ -14,6 +14,7 @@ import type { Item } from './model.js';
 import { compareRank, configRanks } from './config-ownership.js';
 import type { ProjectGroup } from './config-ownership.js';
 import { gitEnvironment } from './safety.js';
+import { componentFile } from './components.js';
 
 const skipped = new Set(['node_modules', '.git', '.venv', 'venv', 'build', 'dist', 'out', 'coverage', '.next', '.output', 'storybook-static']);
 const extensions = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
@@ -32,7 +33,7 @@ export function ignoredSources(files: readonly string[], root: string): Readonly
   const env = gitEnvironment();
   let directory = resolve(root);
   while (!existsSync(join(directory, '.git')) && dirname(directory) !== directory) directory = dirname(directory);
-  const candidates = files.filter(file => extensions.has(extname(file)) && !/^\.env/.test(win32.basename(file)) &&
+  const candidates = files.filter(file => (extensions.has(extname(file)) || componentFile.test(file)) && !/^\.env/.test(win32.basename(file)) &&
     !/(?:^|\/)(?:deploy|k8s|helm|charts|\.github\/workflows)\//.test(relativePath(directory, file)));
   if (!existsSync(join(directory, '.git')) || !candidates.length) return new Set();
   const input = candidates.map(file => resolve(file)).join('\0') + '\0';
@@ -72,7 +73,9 @@ export function analysisFiles(files: readonly string[], context: ReadContext): {
   });
   return { files: selected, skippedFiles, items };
 }
-export function projects(root: string, files: readonly string[], failures?: ReadFailures): readonly ProjectGroup[] {
+/** An in-memory source (a component's script blocks) analyzed with the project that would own `owner`. */
+export type VirtualSource = { readonly path: string; readonly text: string; readonly owner: string };
+export function projects(root: string, files: readonly string[], failures?: ReadFailures, virtual: readonly VirtualSource[] = []): readonly ProjectGroup[] {
   const claimed = new Set<string>();
   // ts-morph canonicalizes Windows paths to forward slashes, unlike walk().
   const paths = files.map(file => process.platform === 'win32' || !existsSync(file) ? file.replaceAll('\\', '/') : file);
@@ -100,6 +103,23 @@ export function projects(root: string, files: readonly string[], failures?: Read
       ranks.set(file, rank);
     }
   }
+  // A component is owned by the closest config above it; at equal depth, the
+  // one that includes files in the component's directory.
+  const virtualOwners = new Map<string, VirtualSource[]>();
+  const unowned: VirtualSource[] = [];
+  for (const entry of virtual.map(entry => process.platform === 'win32'
+    ? { ...entry, path: entry.path.replaceAll('\\', '/'), owner: entry.owner.replaceAll('\\', '/') } : entry)) {
+    const directory = dirname(entry.owner);
+    const candidates = [...configs].filter(([config]) => {
+      const relation = relative(dirname(config), entry.owner);
+      return relation !== '' && !relation.startsWith('..') && !isAbsolute(relation);
+    }).map(([config, parsed]) => ({ config, depth: dirname(config).length,
+      local: parsed.fileNames.some(file => dirname(file) === directory) ? 1 : 0 }))
+      .sort((a, b) => b.depth - a.depth || b.local - a.local);
+    const owner = candidates[0]?.config;
+    if (owner === undefined) unowned.push(entry);
+    else virtualOwners.set(owner, [...(virtualOwners.get(owner) ?? []), entry]);
+  }
   for (const [config, parsed] of configs) {
     const project = new Project({ tsConfigFilePath: config, skipAddingFilesFromTsConfig: true, compilerOptions: { allowJs: true }, ...(fileSystem ? { fileSystem } : {}) });
     const included = new Set(parsed.fileNames);
@@ -109,6 +129,7 @@ export function projects(root: string, files: readonly string[], failures?: Read
       return owners.get(file) === config && paths.includes(file) && extensions.has(extname(file)) && !failures?.has(file);
     });
     for (const source of sources) claimed.add(source.getFilePath());
+    for (const entry of virtualOwners.get(config) ?? []) sources.push(project.createSourceFile(entry.path, entry.text, { overwrite: true }));
     result.push({ project, sources, included });
   }
   const fallback = new Project({ ...(fileSystem ? { fileSystem } : {}), compilerOptions: {
@@ -117,6 +138,7 @@ export function projects(root: string, files: readonly string[], failures?: Read
   } });
   const sources = paths.filter(file => extensions.has(extname(file)) && !claimed.has(file))
     .map(file => fallback.addSourceFileAtPath(file)).filter(source => !failures?.has(source.getFilePath()));
+  for (const entry of unowned) sources.push(fallback.createSourceFile(entry.path, entry.text, { overwrite: true }));
   if (sources.length) result.push({ project: fallback, sources, included: new Set(sources.map(source => source.getFilePath())) });
   return result;
 }

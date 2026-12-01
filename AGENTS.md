@@ -475,8 +475,9 @@ Paths below are inside the v2 namespace.
 `upgrade/python/` (`uvx daytona-upgrade`, LibCST). Same flags, exit codes,
 comment format and JSON report (`upgrade/mapping/report.schema.json`) in both:
 a behavior change lands in both packages in the same PR, like the SDK parity
-contract (deliberate exceptions: `.gitignore` handling and generated-file
-skipping exist only in the TypeScript tool).
+contract (deliberate exceptions: `.gitignore` handling, generated-file
+skipping and Vue / Svelte / Astro component script blocks exist only in the
+TypeScript tool).
 
 - **One table.** Both read `upgrade/mapping/mapping.json` (what stays at the
   root, the moved client members, the 0.x config fields, and one v0 → v2
