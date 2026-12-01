@@ -53,23 +53,24 @@ func (r *ResultReleases) Hold(id jsonrpc.ID, release func()) func() {
 	}
 }
 
-// take transfers ownership to the writer before it starts writing. Closing
-// the connection then cannot release an image still being written.
+// take transfers ownership of one held result to the writer before it starts
+// writing, so closing the connection cannot release an image still being
+// written. A client that reuses an ID for concurrent requests gets one result
+// per written response with that ID, oldest first: the count of held slots
+// stays exact even though the response cannot say which request it answers.
 func (r *ResultReleases) take(id jsonrpc.ID) *pendingResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	pending := r.pending[id]
-	delete(r.pending, id)
 	if len(pending) == 0 {
 		return nil
 	}
-	// Response IDs cannot distinguish overlapping reused IDs. Keep each
-	// surviving result held through the write, without chaining abandoners.
-	return &pendingResult{release: func() {
-		for _, result := range pending {
-			result.release()
-		}
-	}}
+	if len(pending) == 1 {
+		delete(r.pending, id)
+	} else {
+		r.pending[id] = pending[1:]
+	}
+	return pending[0]
 }
 
 // Close abandons outstanding responses. It is safe to call concurrently with

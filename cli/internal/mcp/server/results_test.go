@@ -202,3 +202,24 @@ func (c *blockedConnection) Write(data []byte) (int, error) {
 	}
 	return len(data), nil
 }
+
+func TestReusedRequestIDReleasesOneResultPerWrittenResponse(t *testing.T) {
+	// Given: a client reused one ID for two concurrent requests, and both
+	// results hold a slot.
+	releases := &ResultReleases{}
+	defer releases.Close()
+	id, err := jsonrpc.MakeID("reused")
+	require.NoError(t, err)
+	var released atomic.Int64
+	releases.Hold(id, func() { released.Add(1) })
+	releases.Hold(id, func() { released.Add(1) })
+
+	// When: the first response with that ID is written.
+	releases.take(id).release()
+
+	// Then: only one slot is free until the second response is written.
+	require.EqualValues(t, 1, released.Load())
+	releases.take(id).release()
+	require.EqualValues(t, 2, released.Load())
+	require.Nil(t, releases.take(id))
+}
