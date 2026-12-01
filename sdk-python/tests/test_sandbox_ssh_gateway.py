@@ -92,6 +92,27 @@ async def test_an_absent_null_blank_or_zero_gateway_is_none(fields: dict[str, ob
     assert (sandbox.ssh_gateway_host, sandbox.ssh_gateway_port) == (None, None)
 
 
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"ssh_gateway_host": " ", "ssh_gateway_port": 2222}, (None, 2222)),
+        ({"ssh_gateway_host": "ssh.example", "ssh_gateway_port": 0}, ("ssh.example", None)),
+        ({"ssh_gateway_port": 2_147_483_647}, (None, 2_147_483_647)),
+    ],
+    ids=["blank-host-keeps-port", "port-0-keeps-host", "int32-max-port"],
+)
+@respx.mock
+@pytest.mark.anyio
+async def test_the_host_and_port_are_read_independently(
+    fields: dict[str, object], expected: tuple[Optional[str], Optional[int]]
+) -> None:
+    respx.get(f"{_BASE}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=_sandbox(**fields)))
+    async with _client() as root:
+        sandbox = await root.v2.get("sbx")
+
+    assert (sandbox.ssh_gateway_host, sandbox.ssh_gateway_port) == expected
+
+
 @respx.mock
 @pytest.mark.anyio
 async def test_a_create_handle_has_no_gateway_until_a_read() -> None:
@@ -126,6 +147,41 @@ async def test_list_and_search_pages_carry_the_gateway() -> None:
 
 @respx.mock
 @pytest.mark.anyio
+async def test_plain_list_fallback_items_carry_the_gateway() -> None:
+    respx.get(f"{_BASE}/sandboxes/search").mock(
+        return_value=httpx.Response(
+            501, json={"code": "SEARCH_NOT_CONFIGURED", "message": "search is not configured"}
+        )
+    )
+    listed_route = respx.get(f"{_BASE}/sandboxes").mock(
+        return_value=httpx.Response(200, json={"sandboxes": [_sandbox("a", **_GATEWAY)], "next_cursor": None})
+    )
+    async with _client() as root:
+        listed = (await root.v2.list()).items[0]
+
+    assert listed_route.called, "the list came from the plain /sandboxes fallback"
+    assert (listed.ssh_gateway_host, listed.ssh_gateway_port) == ("ssh.example", 2222)
+
+
+@pytest.mark.parametrize("read", ["get", "list", "search"])
+@respx.mock
+@pytest.mark.anyio
+async def test_a_port_above_int32_is_refused_on_every_read(read: str) -> None:
+    bad = _sandbox("sbx", ssh_gateway_host="ssh.example", ssh_gateway_port=2_147_483_648)
+    respx.get(f"{_BASE}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=bad))
+    respx.get(f"{_BASE}/sandboxes/search").mock(return_value=_page(bad))
+    async with _client() as root:
+        with pytest.raises(BadRequestError, match="ssh_gateway_port"):
+            if read == "get":
+                await root.v2.get("sbx")
+            elif read == "list":
+                await root.v2.list()
+            else:
+                await root.v2.search(q="sbx")
+
+
+@respx.mock
+@pytest.mark.anyio
 async def test_a_refresh_replaces_the_gateway() -> None:
     respx.get(f"{_BASE}/sandboxes/sbx").mock(
         side_effect=[
@@ -144,6 +200,7 @@ async def test_a_refresh_replaces_the_gateway() -> None:
     ("field", "value"),
     [
         ("ssh_gateway_port", -1),
+        ("ssh_gateway_port", 2_147_483_648),
         ("ssh_gateway_port", "2222"),
         ("ssh_gateway_port", 22.5),
         ("ssh_gateway_host", 7),

@@ -552,6 +552,15 @@ def expect_sandbox_detail(value: TransportPayload) -> Sandbox:
             field = value.get(key)
             if isinstance(field, str) and not field.strip():
                 raise create_error(f"sandbox detail response is missing its {key}", 400, "BAD_REQUEST", "SDK")
+        # The contract's int32 bound, which the generated model does not check.
+        port = value.get("ssh_gateway_port")
+        if isinstance(port, int) and not isinstance(port, bool) and port > INT32_MAX:
+            raise create_error(
+                "sandbox detail response has an ssh_gateway_port that is not a non-negative 32-bit integer",
+                400,
+                "BAD_REQUEST",
+                "SDK",
+            )
     if isinstance(value, dict) and isinstance(value.get("lifecycle_policy"), dict):
         violation = _lifecycle_timestamp_violation(value["lifecycle_policy"])
         if violation is not None:

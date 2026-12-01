@@ -474,7 +474,8 @@ make asynchronous callback work cancellation-aware when needed.
   `lifecyclePolicy`, `forkedFrom`, `user`, `error`, and the `createdAt` / `updatedAt` /
   `startedAt` / `stoppedAt` timestamps (RFC 3339 strings; network policy is read through `getNetworkPolicy()`),
   and `sshGatewayHost` / `sshGatewayPort`, the SSH gateway of the sandbox's region (reported by
-  `get()` / `refreshData()`; list and search items may omit it): connect with
+  `get()` / `refreshData()`; list and search items may omit it, and a `create*()` / `fork()` handle has
+  none until a read, so call `refreshData()` first): connect with
   `ssh -p <port> '<sandbox id>#<token>@<host>'` and a token from `createAccessToken({ operations: ['ssh'] })`.
   A handle from `create*()` holds only what the create response carries (id,
   name, state, image, reservation and, when reported, the lifecycle policy)

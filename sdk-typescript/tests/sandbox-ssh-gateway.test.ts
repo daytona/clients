@@ -57,6 +57,17 @@ describe('sandbox SSH gateway', () => {
     })
   })
 
+  it.each([
+    ['a blank host keeps its port', { ssh_gateway_host: ' ', ssh_gateway_port: 2222 }, [undefined, 2222]],
+    ['port 0 keeps its host', { ssh_gateway_host: 'ssh.example', ssh_gateway_port: 0 }, ['ssh.example', undefined]],
+    ['the int32 maximum is a port', { ssh_gateway_port: 2_147_483_647 }, [undefined, 2_147_483_647]],
+  ])('reads the host and port independently: %s', async (_, fields, expected) => {
+    await withApi([detail(fields)], async (client) => {
+      const sandbox = await client.v2.get('sbx')
+      expect([sandbox.sshGatewayHost, sandbox.sshGatewayPort]).toEqual(expected)
+    })
+  })
+
   it('a create handle has none until a read', async () => {
     await withApi([
       { status: 200, body: { id: 'sbx', status: 'pending', name: 'n', toolbox_proxy_url: 'https://proxy.example/sandbox-api' } },
@@ -78,6 +89,27 @@ describe('sandbox SSH gateway', () => {
     })
   })
 
+  it('plain list fallback items carry it', async () => {
+    await withApi([
+      { status: 501, body: { code: 'SEARCH_NOT_CONFIGURED', message: 'search is not configured' } },
+      { status: 200, body: { sandboxes: [sandboxItem('a', GATEWAY)], next_cursor: null } },
+    ], async (client, api) => {
+      const listed = (await client.v2.list()).items[0]
+      expect(api.requests.map((request) => new URL(request.path, 'http://x').pathname)).toEqual(['/sandboxes/search', '/sandboxes'])
+      expect([listed?.sshGatewayHost, listed?.sshGatewayPort]).toEqual(['ssh.example', 2222])
+    })
+  })
+
+  it.each(['get', 'list', 'search'])('refuses a port above int32 on %s', async (read) => {
+    const bad = sandboxItem('sbx', { ssh_gateway_host: 'ssh.example', ssh_gateway_port: 2_147_483_648 })
+    await withApi([read === 'get' ? { status: 200, body: bad } : page([bad])], async (client) => {
+      const call = read === 'get' ? client.v2.get('sbx') : read === 'list' ? client.v2.list() : client.v2.search({ q: 'sbx' })
+      const error = await call.then(() => undefined, (caught: unknown) => caught)
+      expect(error).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+      expect(String((error as Error).message)).toContain('ssh_gateway_port')
+    })
+  })
+
   it('a refresh replaces it', async () => {
     await withApi([detail(GATEWAY), detail({ ssh_gateway_host: 'ssh2.example', ssh_gateway_port: 2200 })], async (client) => {
       const sandbox = await client.v2.get('sbx')
@@ -88,6 +120,7 @@ describe('sandbox SSH gateway', () => {
 
   it.each([
     ['ssh_gateway_port', -1],
+    ['ssh_gateway_port', 2_147_483_648],
     ['ssh_gateway_port', '2222'],
     ['ssh_gateway_port', 22.5],
     ['ssh_gateway_host', 7],

@@ -6,6 +6,7 @@ package daytona
 import (
 	"encoding/json"
 	"maps"
+	"math"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -93,12 +94,34 @@ func TestSandboxInfo_listAndSearchItemsCarrySSHGateway(t *testing.T) {
 	require.Len(t, fake.requests(), 2, "one request per page, no detail reads")
 }
 
+func TestSandboxInfo_plainListFallbackItemsCarrySSHGateway(t *testing.T) {
+	item := sshGatewayDetail(map[string]any{"ssh_gateway_host": "ssh.example", "ssh_gateway_port": 2222})
+	var lists atomic.Int32
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/search": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotImplemented)
+			writeJSON(t, w, map[string]string{"code": CodeSearchNotConfigured})
+		},
+		"GET /sandboxes": func(w http.ResponseWriter, _ *http.Request) {
+			lists.Add(1)
+			writeJSON(t, w, map[string]any{"sandboxes": []any{item}, "next_cursor": nil})
+		},
+	})
+	listed, err := newTestClient(t, fake.Server).List(t.Context(), nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, lists.Load(), "the list came from the plain /sandboxes fallback")
+	require.Equal(t, "ssh.example", listed.Items[0].Info().SSHGatewayHost)
+	require.Equal(t, 2222, listed.Items[0].Info().SSHGatewayPort)
+}
+
 func TestSandboxInfo_malformedSSHGatewayIsRefused(t *testing.T) {
 	for name, extra := range map[string]map[string]any{
-		"negative port":   {"ssh_gateway_port": -1},
-		"string port":     {"ssh_gateway_port": "2222"},
-		"fractional port": {"ssh_gateway_port": 22.5},
-		"numeric host":    {"ssh_gateway_host": 7},
+		"negative port":    {"ssh_gateway_port": -1},
+		"port above int32": {"ssh_gateway_port": int64(math.MaxInt32) + 1},
+		"string port":      {"ssh_gateway_port": "2222"},
+		"fractional port":  {"ssh_gateway_port": 22.5},
+		"numeric host":     {"ssh_gateway_host": 7},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": jsonHandler(t, sshGatewayDetail(extra))})

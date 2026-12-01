@@ -52,9 +52,9 @@ type SandboxInfo struct {
 	// ImageBuildID identifies the associated image build.
 	ImageBuildID string
 	// SSHGatewayHost is the SSH gateway host for the sandbox's region as of
-	// the last read, or empty when not reported: Get and Refresh report it,
-	// list and search items may omit it, and a create or fork handle no read
-	// has filled has none. Connect as the user
+	// the last read, or empty when not reported. Get and Refresh report it;
+	// list and search items may omit it. A handle from Create or Fork has no
+	// gateway until a read fills it, so call Refresh first. Connect as the user
 	// "<sandbox id>#<token>" with a token from CreateAccessToken granting
 	// "ssh". It is not part of ToJSON.
 	SSHGatewayHost string

@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"time"
 )
@@ -92,8 +93,9 @@ func sandboxStrings(object jsonObject, result *sandboxObservation) error {
 	if err != nil {
 		return err
 	}
-	if port < 0 {
-		return badRequest("response field ssh_gateway_port is negative")
+	// The contract's non-negative int32.
+	if port < 0 || port > math.MaxInt32 {
+		return badRequest("response field ssh_gateway_port is not a non-negative 32-bit integer")
 	}
 	result.info.SSHGatewayPort = int(port)
 	known := &result.info.jsonKnown

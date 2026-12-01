@@ -196,7 +196,8 @@ before reading `Info().Resources`, labels or other detail fields when no read
 has reported them.
 `Info().SSHGatewayHost` / `SSHGatewayPort` name the SSH gateway of the
 sandbox's region (reported by `Get` and `Refresh`; list and search items may
-omit them, leaving them empty and zero): connect with
+omit them, leaving them empty and zero, and a `Create` / `Fork` handle has none
+until a read, so call `Refresh` first): connect with
 `ssh -p <port> '<sandbox id>#<token>@<host>'` and a token from
 `CreateAccessToken` granting `ssh`.
 

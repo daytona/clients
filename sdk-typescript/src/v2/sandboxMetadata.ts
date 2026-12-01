@@ -71,7 +71,7 @@ const SANDBOX: ResponseFields = {
   image_build_id: 'string?', persistent: 'boolean?', user: 'string?', spot: 'boolean?', spot_evicted_at: 'timestamp?',
   lifecycle_policy: nested(LIFECYCLE_POLICY, true), forked_from: 'string?', reservation_id: 'string?', toolbox_proxy_url: 'string?',
   created_at: 'timestamp?', updated_at: 'timestamp?', started_at: 'timestamp?', stopped_at: 'timestamp?',
-  last_activity_at: 'timestamp?', create_timeout_at: 'timestamp?', ssh_gateway_host: 'string?', ssh_gateway_port: 'integer?',
+  last_activity_at: 'timestamp?', create_timeout_at: 'timestamp?', ssh_gateway_host: 'string?', ssh_gateway_port: 'int32?',
 }
 
 /**
@@ -85,7 +85,7 @@ export function assertSandboxResponse(sandbox: unknown): asserts sandbox is Sand
   // An empty or blank id or class is as unusable as a missing one.
   if (isBlank(checked.id)) throw badRequest('sandbox response is missing its id')
   if (checked.class !== undefined && isBlank(checked.class)) throw badRequest('sandbox response is missing its class')
-  // The contract's `minimum: 0`.
+  // The contract's `minimum: 0` (`int32?` above checks the upper bound).
   if ((checked.ssh_gateway_port ?? 0) < 0) throw badRequest('sandbox response has a negative ssh_gateway_port')
 }
 
