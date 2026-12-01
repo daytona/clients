@@ -528,6 +528,33 @@ describe.each(Object.keys(FORK_BODIES))('a fork response with %s', (body) => {
   })
 })
 
+it('a fork keeps forkedFrom across reads that omit it, as Python does', async () => {
+  const detail = (status: string, extra: Record<string, unknown> = {}) => ({ status: 200, body: { ...SANDBOX_DETAIL, id: 'f1', status, ...extra } })
+  const api = await startFakeApi([
+    { status: 200, body: SANDBOX_DETAIL },
+    { status: 200, body: { id: 'f1', status: 'pending', toolbox_proxy_url: FORK_URL } },
+    detail('pending'),
+    detail('stopped'),
+    detail('stopped'),
+    detail('stopped', { forked_from: 'other' }),
+  ])
+  try {
+    const fork = await source(api).fork({ waitSeconds: 5 })
+    expect([fork.state, fork.forkedFrom]).toEqual(['stopped', 'src'])
+    // The merge costs no request: the source read, the fork, its detail read and one wait read.
+    expect(api.requests.map((request) => `${request.method} ${request.path.split('?')[0]}`)).toEqual([
+      'GET /sandboxes/src', 'POST /sandboxes/src/fork', 'GET /sandboxes/f1', 'GET /sandboxes/f1',
+    ])
+    await fork.refreshData()
+    expect(fork.forkedFrom).toBe('src')
+    expect(fork.toJSON().forkedFrom).toBe('src')
+    await fork.refreshData()
+    expect(fork.forkedFrom).toBe('other')
+  } finally {
+    await api.close()
+  }
+})
+
 // An accepted artifact create needs only its id: the call follows it whatever
 // the acknowledgement's status, as in Python.
 it.each([

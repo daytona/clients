@@ -1906,6 +1906,11 @@ export function closedSignalOf(instance: AxiosInstance): AbortSignal | undefined
   return axiosTransportConfig(instance)?.httpOptions?.closed
 }
 
+/** The closed-client check of the v2 client that built `instance`, if any (sandboxTransitionRetry.ts). @internal */
+export function ensureOpenOf(instance: AxiosInstance): (() => void) | undefined {
+  return axiosTransportConfig(instance)?.httpOptions?.ensureOpen
+}
+
 export function transportFromAxiosInstance(instance: AxiosInstance, config: HttpTransportConfig = {}): HttpTransport {
   const derived = axiosTransportConfig(instance)
   return new HttpTransport(

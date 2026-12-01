@@ -121,6 +121,32 @@ func TestForkPreservesPOSTToolboxAndDetailProvenance(t *testing.T) {
 	require.Equal(t, "detail-source", fork.Info().ForkedFrom)
 }
 
+func TestForkRefreshKeepsForkedFromAReadOmits(t *testing.T) {
+	// Given
+	reads := 0
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/source/fork": jsonHandler(t, map[string]string{"id": "fork", "status": "pending"}),
+		"GET /sandboxes/fork": func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			detail := sandboxFixture("fork")
+			if reads == 2 {
+				detail["forked_from"] = "other"
+			}
+			writeJSON(t, w, detail)
+		},
+	})
+	fork, err := newForkTestSource(t, fake).Fork(t.Context(), &ForkOptions{Wait: NoWait})
+	require.NoError(t, err)
+	// When
+	require.NoError(t, fork.Refresh(t.Context()))
+	// Then
+	require.Equal(t, "source", fork.Info().ForkedFrom)
+	require.Equal(t, "source", *fork.ToJSON().ForkedFrom)
+	require.NoError(t, fork.Refresh(t.Context()))
+	require.Equal(t, "other", fork.Info().ForkedFrom)
+	require.Len(t, fake.requests(), 3)
+}
+
 func TestForkValidationPrecedesSourceRead(t *testing.T) {
 	for name, opts := range map[string]*ForkOptions{
 		"blank name": {Name: "\x1c"}, "invalid UTF-8": {Name: string([]byte{0xff})},

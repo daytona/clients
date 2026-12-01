@@ -573,8 +573,13 @@ export class Sandbox {
       const sandbox = await this.api.get<api.Sandbox>(`/sandboxes/${strictUriEncode(this.id)}`, requestConfig).then((response) => response.data)
       assertSandboxResponse(sandbox)
       const observed = metadataFromSandbox(sandbox)
-      // Persistence is immutable; an omitted optional field does not erase it.
-      this.observed = { ...observed, persistent: observed.persistent ?? this.observed.persistent }
+      // A read that omits persistence or the fork origin keeps the value the
+      // handle already knows; one that names a value replaces it.
+      this.observed = {
+        ...observed,
+        persistent: observed.persistent ?? this.observed.persistent,
+        forkedFrom: observed.forkedFrom || this.observed.forkedFrom,
+      }
       this.refreshToolbox(sandbox)
     } catch (error) {
       // An earlier slice/transport timer and an API HTTP 408 remain request
@@ -984,7 +989,7 @@ export class Sandbox {
         attempts++
         return http.post<api.ForkResponse>(`/sandboxes/${strictUriEncode(this.id)}/fork`, body)
       },
-      { ensureOpen: this.httpOptions?.ensureOpen },
+      { ensureOpen: this.httpOptions?.ensureOpen, closed: this.httpOptions?.closed },
     )
     this.learnEventDestination(eventDestinationFromHeaders(response.headers))
     // Checked before the fork handle or any further request, as for a create.
@@ -1071,8 +1076,10 @@ export class Sandbox {
    * `error` state throws {@link SandboxTerminalStateError}; one the events hub
    * reports is confirmed with one read first, while the wait has budget left
    * and unless it already came from a full read.
-   * Returning, a `destroyed` state, or a subsequent 404 does not guarantee that
-   * the image can already be deleted. Image deletion may still return 409.
+   * Deleting the sandbox's image or snapshot right afterwards may still be
+   * refused with 409 for a while: `images.delete()` and `snapshots.delete()`
+   * retry it when the API answers `SANDBOX_TRANSITION_IN_PROGRESS`, and throw a
+   * plain `CONFLICT` at once.
    */
   public async delete(options: LifecycleWaitOptions = {}): Promise<void> {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
@@ -1283,7 +1290,7 @@ export class Sandbox {
     const http = this.api
     const { data } = await retrySandboxTransition(
       () => http.post<api.AsyncOperation>(`/sandboxes/${strictUriEncode(this.id)}/images`, body),
-      { ensureOpen: this.httpOptions?.ensureOpen },
+      { ensureOpen: this.httpOptions?.ensureOpen, closed: this.httpOptions?.closed },
     )
     const operationId = acknowledgedId(data, 'image capture')
     const image = await this.api.get<api.ImageListItem>(`/images/${pathSegment(operationId, 'image id')}`).then((response) => response.data)
@@ -1316,7 +1323,7 @@ export class Sandbox {
     const encodedId = strictUriEncode(this.id)
     const response = await retrySandboxTransition(
       () => http.post<api.CreateSnapshotResponse>(`/sandboxes/${encodedId}/snapshots`, { name }),
-      { ensureOpen: this.httpOptions?.ensureOpen },
+      { ensureOpen: this.httpOptions?.ensureOpen, closed: this.httpOptions?.closed },
     )
     const operationId = acknowledgedId(response.data, 'snapshot create')
     const snapshot = await http.get<api.Snapshot>(`/snapshots/${pathSegment(operationId, 'snapshot id')}`).then((result) => result.data)

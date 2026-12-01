@@ -1021,8 +1021,12 @@ class AsyncSandbox:
             hub_provider=self._hub_provider,
             toolbox_url_from_api=True,
         )
+        # A read that omits persistence or the fork origin keeps the value the
+        # handle already knows; one that names a value replaces it.
         self._info = dataclasses.replace(
-            fresh._info, persistent=fresh.persistent if fresh.persistent is not None else self.persistent
+            fresh._info,
+            persistent=fresh.persistent if fresh.persistent is not None else self.persistent,
+            forked_from=fresh.forked_from or self.forked_from,
         )
         if (
             self._direct_toolbox_url is None
@@ -1926,9 +1930,11 @@ class AsyncSandbox:
         ``error`` state raises :class:`SandboxTerminalStateError` (one the
         events hub reports is confirmed with one read first, while the wait
         has budget left and unless it already came from a full read). A 404 while
-        waiting counts as destroyed. A destroyed sandbox does not guarantee
-        that its image can already be deleted: image deletion may still
-        answer 409 for a while.
+        waiting counts as destroyed. Deleting the sandbox's image or snapshot
+        right afterwards may still be refused with 409 for a while:
+        ``images.delete()`` and ``snapshots.delete()`` retry it when the API
+        answers ``SANDBOX_TRANSITION_IN_PROGRESS``, and raise a plain
+        ``CONFLICT`` at once.
         """
         timeout = _validate_timeout(timeout)
         await self._lifecycle_mutation(RequestSpec("DELETE", f"/sandboxes/{quote(self.id, safe='')}"))

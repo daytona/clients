@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
 import anyio
 import httpx
 import pytest
@@ -34,11 +36,20 @@ class Clock:
         self.now += seconds
 
 
+def patch_pause(monkeypatch: pytest.MonkeyPatch, pause: Callable[[float], Awaitable[None]]) -> None:
+    """Replace the transport's close-aware retry pause with ``pause``."""
+
+    async def retry_sleep(_self: AsyncTransport, seconds: float) -> None:
+        await pause(seconds)
+
+    monkeypatch.setattr(AsyncTransport, "retry_sleep", retry_sleep)
+
+
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     clock = Clock()
     monkeypatch.setattr(_clock, "monotonic", clock.monotonic)
-    monkeypatch.setattr(_transition_retry, "sleep", clock.sleep)
+    patch_pause(monkeypatch, clock.sleep)
     return clock
 
 
@@ -144,7 +155,7 @@ async def test_close_during_backoff_refuses_a_new_request(
         await api.close()
         await clock.sleep(seconds)
 
-    monkeypatch.setattr(_transition_retry, "sleep", close)
+    patch_pause(monkeypatch, close)
     # When the next attempt would begin.
     with pytest.raises(ClientClosedError):
         await _transition_retry.send_with_transition_retry(api, _SPEC)
@@ -167,7 +178,7 @@ async def test_cancellation_interrupts_backoff(monkeypatch: pytest.MonkeyPatch) 
         finally:
             finished.set()
 
-    monkeypatch.setattr(_transition_retry, "sleep", sleeping)
+    patch_pause(monkeypatch, sleeping)
     route = respx.post("https://api.invalid/sandboxes/src/fork").mock(
         return_value=httpx.Response(409, json={"code": _CODE, "message": "busy", "source": "DAYTONA_API"})
     )

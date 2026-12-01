@@ -56,6 +56,8 @@ type WaitProcessOptions struct {
 // KillProcessOptions selects a signal and optional escalation.
 type KillProcessOptions struct {
 	// Signal defaults to TERM and must be a bare name, not SIGTERM (case-insensitive).
+	// An interactive shell (a PTY started with no command) ignores TERM: stop
+	// one with HUP or KILL, or set EscalateAfter to follow TERM with KILL.
 	Signal ProcessSignal
 	// EscalateAfter sends EscalateTo after this delay; nil disables escalation.
 	// A pointer permits explicit immediate escalation (zero). The delay rounds up

@@ -15,6 +15,8 @@ import type * as api from './gen/api-types.js'
 import type { ListResult } from './types.js'
 import { assertKnownOptions, optionKeys, snapshotOptions } from './options.js'
 import { getArtifact } from './artifactOptions.js'
+import { retrySandboxTransition } from './sandboxTransitionRetry.js'
+import { closedSignalOf, ensureOpenOf } from './http.js'
 import type { GetArtifactOptions } from './artifactOptions.js'
 import { INTERNAL, assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
@@ -78,7 +80,17 @@ export class SnapshotsService {
       (data) => new Snapshot(INTERNAL, data as api.Snapshot))
   }
 
+  /**
+   * Delete a snapshot by id or name. While the only sandboxes still referencing it
+   * are being deleted, the API refuses with 409 `SANDBOX_TRANSITION_IN_PROGRESS`,
+   * which this method retries for up to 30 seconds (honouring its retry hint),
+   * or, on an API that does not send that code for deletes yet, a plain
+   * `CONFLICT`. A plain `CONFLICT`, which is also the answer while a live
+   * sandbox still references the snapshot, throws `ConflictError` at once; right after
+   * deleting a sandbox, retry it after a moment.
+   */
   public async delete(snapshotId: string): Promise<void> {
-    await this.http.delete(`/snapshots/${pathSegment(snapshotId, 'snapshotId')}`)
+    const path = `/snapshots/${pathSegment(snapshotId, 'snapshotId')}`
+    await retrySandboxTransition(() => this.http.delete(path), { ensureOpen: ensureOpenOf(this.http), closed: closedSignalOf(this.http) })
   }
 }

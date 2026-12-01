@@ -42,7 +42,7 @@ from . import _clock
 from ._auth import ProjectTokenAuth
 from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES
 from ._core import RequestSpec, expect_object, loads_json, sandbox_state
-from ._read_retry import ReadRetry, retryable_read_error
+from ._read_retry import ReadRetry, retry_after_seconds, retryable_read_error
 from ._transport import AsyncTransport, _request_deadline
 from ._wait import WAIT_FOR_STATE_MAX_INTERVAL_S, WAIT_FOR_STATE_MIN_INTERVAL_S, PollSpacing
 from .errors import (
@@ -325,9 +325,10 @@ class _PermanentFallbackError(Exception):
 
 
 class _ReconnectError(Exception):
-    def __init__(self, message: str, *, credential_refused: bool = False) -> None:
+    def __init__(self, message: str, *, credential_refused: bool = False, retry_after: float = 0.0) -> None:
         super().__init__(message)
         self.credential_refused = credential_refused
+        self.retry_after = retry_after
 
 
 class _HubFallback(Exception):
@@ -1158,13 +1159,13 @@ class WaitHub:
                         break
                     await _sleep(_backoff(sock.credential_refusals - 1))
                     continue
-                await self._after_failure(sock)
+                await self._after_failure(sock, exc.retry_after)
             except Exception:
                 sock.credential_refusals = 0
                 await self._after_failure(sock)
         sock.ws = None
 
-    async def _after_failure(self, sock: _SocketState) -> None:
+    async def _after_failure(self, sock: _SocketState, retry_after: float = 0.0) -> None:
         sock.consecutive_failures += 1
         if sock.consecutive_failures >= _TRANSIENT_FAILURE_THRESHOLD:
             sock.fallback_until = _clock.monotonic() + _FALLBACK_RETRY_S
@@ -1173,8 +1174,21 @@ class WaitHub:
             sock.fallback_until = None
             sock.consecutive_failures = 0
             return
-        await _sleep(_backoff(sock.reconnect_attempt))
+        pause = _backoff(sock.reconnect_attempt)
         sock.reconnect_attempt += 1
+        if retry_after > 0:
+            # The server's retry hint (a rate-limited ticket mint) lengthens
+            # the pause, up to the backoff cap. The socket is in fallback for
+            # that pause: pending waits and those that start during it read
+            # the API until they end. A third failure in a row still takes the
+            # longer fallback above.
+            pause = max(pause, min(retry_after, _BACKOFF_CAP_S))
+            sock.fallback_until = _clock.monotonic() + pause
+            self._notify_fallback_active(sock)
+            await _sleep(pause)
+            sock.fallback_until = None
+            return
+        await _sleep(pause)
 
     async def _connect_and_run(self, sock: _SocketState) -> None:
         """Mint a ticket, open WS, resubscribe, run frame loop."""
@@ -1234,7 +1248,9 @@ class WaitHub:
         except (AuthenticationError, ForbiddenError) as exc:
             raise _AuthError(exc) from exc
         except DaytonaError as exc:
-            raise _ReconnectError(f"ticket request failed: {exc}") from exc
+            raise _ReconnectError(
+                f"ticket request failed: {exc}", retry_after=retry_after_seconds(exc)
+            ) from exc
         ticket = str(data.get("ticket") or "")
         if not ticket:
             raise _ReconnectError("ticket response missing ticket field")
@@ -1278,7 +1294,9 @@ class WaitHub:
                 )
             except asyncio.TimeoutError:
                 if not self._has_any_waiter_for(sock):
-                    return
+                    # A timer armed for a waiter that has since left: the loop
+                    # head applies `idle_close`, if any, from here.
+                    continue
                 if (
                     self._client_ping_after_s > 0
                     and sock.client_ping_sent_for_frame_at != sock.last_frame_at

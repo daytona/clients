@@ -26,6 +26,7 @@ import {
   ForbiddenError,
   DaytonaError,
   NotFoundError,
+  RateLimitError,
   RequestTimeoutError,
   SandboxTerminalStateError,
   ServiceUnavailableError,
@@ -1981,6 +1982,91 @@ describe('WaitHub: 3 failures → transient fallback then sandboxPollFn', () => 
   }, 15_000)
 })
 
+describe('WaitHub: a rate-limited ticket mint', () => {
+  test.each([
+    ['the retry hint', { retryAfterMs: 300 }, 300],
+    ['the retry hint, capped by the backoff cap', { retryAfterSeconds: 3_600 }, 30_000],
+  ])('polls the waits and mints again after %s', async (_name, hint, expectedMs) => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
+    try {
+      const fc = makeFakeConnector()
+      const ws = fc.prepare()
+      const api = mockAxios()
+      const post = api.post as jest.Mock
+      const get = api.get as jest.Mock
+      const original = post.getMockImplementation()
+      let mints = 0
+      post.mockImplementation(async (...args: unknown[]) => {
+        mints++
+        if (mints === 1) {
+          throw new RateLimitError('request rate limit exceeded', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', ...hint })
+        }
+        return original?.(...args)
+      })
+      const hub = makeHub(fc, { api, idleCloseMs: 0 })
+      // A wait registered when the mint is refused polls at once, with no
+      // time passing...
+      await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })).resolves.toMatchObject({ state: 'started' })
+      jest.advanceTimersByTime(expectedMs - 1)
+      await drain()
+      // ...as does one that arrives during the pause, which mints nothing.
+      await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })).resolves.toMatchObject({ state: 'started' })
+      expect([mints, get.mock.calls.length]).toEqual([1, 2])
+      // The next mint waits for the hint.
+      jest.advanceTimersByTime(2)
+      await drain()
+      const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })
+      await drain()
+      expect(mints).toBe(2)
+      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'running', version: 1 })
+      await expect(prom).resolves.toMatchObject({ state: 'started' })
+      expect(get.mock.calls.length).toBe(2)
+      // Both polls are long polls, not plain reads.
+      for (const [, config] of get.mock.calls as Array<[string, { params?: Record<string, unknown> }]>) {
+        expect(config.params?.['wait']).toBe('running')
+        expect(config.params?.['timeout_ms']).toBe(30_000)
+      }
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})
+
+describe('WaitHub: a rate-limited fallback poll', () => {
+  test.each([
+    ['the retry hint', undefined, 5_000],
+    ['the retry hint, cut at the deadline', 3_000, 3_000],
+  ])('waits for %s before the next read', async (_name, timeout, expectedMs) => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
+    try {
+      const fc = makeFakeConnector()
+      const api = mockAxios({ ticketStatus: 404 })
+      const get = jest.spyOn(api, 'get')
+        .mockRejectedValueOnce(new RateLimitError('request rate limit exceeded', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 5_000 }))
+        .mockResolvedValueOnce({ data: { id: SANDBOX_ID, status: 'running' }, headers: {} })
+      const hub = makeHub(fc, { api, idleCloseMs: 0 })
+      let result: string | undefined
+      const settled = hub.wait(SANDBOX_ID, startedPredicate(), { timeout }).then(
+        (outcome) => (result = outcome.state),
+        (error: Error) => (result = error.name),
+      )
+      await drain()
+      expect(get).toHaveBeenCalledTimes(1)
+      jest.advanceTimersByTime(expectedMs - 1)
+      await drain()
+      // Still waiting through the delay: neither a second read nor an early end.
+      expect(get).toHaveBeenCalledTimes(1)
+      expect(result).toBeUndefined()
+      jest.advanceTimersByTime(2)
+      await drain()
+      expect(await settled).toBe(timeout === undefined ? 'started' : 'RequestTimeoutError')
+      expect(get).toHaveBeenCalledTimes(timeout === undefined ? 2 : 1)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})
+
 describe('WaitHub: shutdown during ticket mint', () => {
   test('closing the hub while ticket minting is pending never opens a socket afterwards', async () => {
     const fc = makeFakeConnector()
@@ -2556,6 +2642,27 @@ describe('WaitHub: idle close', () => {
     await drain()
     expect(fc.count).toBe(1)
     expect(calls).toEqual(['unref'])
+  })
+
+  test('a socket stays open past the client ping armed for a waiter that timed out', async () => {
+    const fc = makeFakeConnector()
+    const api = mockAxios()
+    const hub = makeHub(fc, { api, idleCloseMs: 0, timings: { clientPingAfterMs: 150 } })
+    const ws = fc.prepare()
+    const first = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 100 })
+    await drain()
+    ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'booting', version: 1 })
+    await expect(first).rejects.toThrow()
+    await new Promise((r) => setTimeout(r, 200))
+    expect(ws.readyState).toBe(1)
+    expect(ws.sentFrames().some((f) => f['type'] === 'ping')).toBe(false)
+    const second = hub.wait('other-regiona', startedPredicate(), { timeout: 5000 })
+    await drain()
+    ws.inject({ type: 'snapshot', id: 'other-regiona', status: 'running', version: 1 })
+    await second
+    expect(fc.count).toBe(1)
+    expect((api.post as jest.Mock).mock.calls.length).toBe(1)
+    expect(ws.readyState).toBe(1)
   })
 
   test('idleCloseMs closes the socket once the last waiter leaves', async () => {

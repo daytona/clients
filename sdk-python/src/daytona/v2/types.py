@@ -389,7 +389,9 @@ class SandboxEventsConfig:
     ``enabled`` — set to ``False`` (or ``DAYTONA_SANDBOX_EVENTS=0``) to fall
     back to long-poll for every wait.  ``reconcile_interval`` is in seconds
     (``0`` / ``None`` disables the timer).  ``idle_close`` (seconds) closes
-    idle sockets; ``None`` keeps them open indefinitely.
+    idle sockets; ``None`` keeps them open indefinitely.  Many processes that
+    share one credential can set ``idle_close`` to stay under the server's
+    per-credential socket limit.
     """
 
     enabled: bool = True

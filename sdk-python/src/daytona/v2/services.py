@@ -67,6 +67,7 @@ from ._image_context import prepared_context
 from ._image_pull import ImagePull
 from ._pages import iter_pages
 from ._read_retry import ReadRetry
+from ._transition_retry import send_with_transition_retry
 from ._transport import AsyncTransport
 from .build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCallback, follow_build_logs
 from .errors import ClientTimeoutError, ConflictError, DaytonaError, NotFoundError, create_error
@@ -398,7 +399,19 @@ class AsyncImagesService:
         )
 
     async def delete(self, image_id: str, /) -> None:
-        await self._transport.send(RequestSpec("DELETE", f"/images/{_path(image_id, 'image_id')}"))
+        """Delete an image by id or name.
+
+        While the only sandboxes still using the image are being deleted, the
+        API refuses with 409 ``SANDBOX_TRANSITION_IN_PROGRESS``, which this
+        method retries for up to 30 seconds (honouring its retry hint), or, on
+        an API that does not send that code for deletes yet, a plain
+        ``CONFLICT``. A plain ``CONFLICT``, which is also the answer while a
+        live sandbox still uses the image, raises :class:`ConflictError` at
+        once; right after deleting a sandbox, retry it after a moment.
+        """
+        await send_with_transition_retry(
+            self._transport, RequestSpec("DELETE", f"/images/{_path(image_id, 'image_id')}")
+        )
 
     async def list(
         self,
@@ -789,8 +802,20 @@ class AsyncSnapshotsService:
         )
 
     async def delete(self, snapshot_id: str, /) -> None:
-        """Delete a snapshot (409 while sandboxes still depend on it)."""
-        await self._transport.send(RequestSpec("DELETE", f"/snapshots/{_path(snapshot_id, 'snapshot_id')}"))
+        """Delete a snapshot by id or name.
+
+        While the only sandboxes still referencing the snapshot are being
+        deleted, the API refuses with 409 ``SANDBOX_TRANSITION_IN_PROGRESS``,
+        which this method retries for up to 30 seconds (honouring its retry
+        hint), or, on an API that does not send that code for deletes yet, a
+        plain ``CONFLICT``. A plain ``CONFLICT``, which is also the answer
+        while a live sandbox still references the snapshot, raises
+        :class:`ConflictError` at once; right after deleting a sandbox, retry
+        it after a moment.
+        """
+        await send_with_transition_retry(
+            self._transport, RequestSpec("DELETE", f"/snapshots/{_path(snapshot_id, 'snapshot_id')}")
+        )
 
 
 class AsyncVolumesService:

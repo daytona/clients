@@ -1,11 +1,17 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Retry an artifact submission only while the sandbox is transitioning."""
+"""Retry a request the API refused only because a sandbox is transitioning.
+
+Used by fork (the source sandbox is still starting, stopping or pausing),
+image capture (still starting on Linux and Windows, still stopping on macOS),
+snapshot creation (still starting), and image and snapshot deletion (when
+the API sends ``SANDBOX_TRANSITION_IN_PROGRESS`` because the only sandboxes
+still referencing the artifact are being deleted). Every other refusal, a plain ``CONFLICT``
+included, is raised at once.
+"""
 
 from typing import Final
-
-from anyio import sleep
 
 from . import _clock, _codes
 from ._core import RequestSpec, TransportPayload
@@ -30,7 +36,8 @@ async def send_with_transition_retry(api: AsyncTransport, spec: RequestSpec) -> 
             # waiting for: the refusal raises at once.
             if deadline - _clock.monotonic() <= delay:
                 raise
-            await sleep(delay)
+            # The client's close ends the pause at once with ClientClosedError.
+            await api.retry_sleep(delay)
             # A late wake-up past the window admits no further attempt.
             if _clock.monotonic() >= deadline:
                 raise

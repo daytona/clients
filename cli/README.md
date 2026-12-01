@@ -176,9 +176,14 @@ rests stopped.
 `image capture` retries a Linux or Windows sandbox still starting, or a macOS
 sandbox still stopping. `snapshot create` retries a sandbox still starting.
 These submissions retry for up to 30 seconds before the POST is accepted.
-This window limits new retries; an admitted POST keeps its normal request timeout.
+This window limits new retries; an admitted request keeps its normal request timeout.
 Only `SANDBOX_TRANSITION_IN_PROGRESS` is retried, not other conflicts.
 The normal readiness wait starts after acceptance.
+`image delete` and `snapshot delete` retry the same code, for up to 30
+seconds, when the API sends it because the only sandboxes still referencing
+the artifact are being deleted. An API that does not send that code for
+deletes yet answers a plain `CONFLICT` there, as it does while a live sandbox
+still uses the artifact; a plain `CONFLICT` fails at once.
 
 `daytona --help` lists every command group; `daytona docs --full` prints the
 whole reference on one page. Use `daytona docs --dir DIR` for separate Markdown

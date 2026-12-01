@@ -1298,8 +1298,13 @@ export class WaitHub {
         // clear "not found" or "forbidden" into a wait that ends in a
         // timeout. (Python's fallback lets these propagate too.)
         if (isPermanentHttpError(err)) throw err
-        // Never sooner than the spacing, nor than the server's retry hint.
-        const delay = Math.max(spacing.intervalMs, err instanceof DaytonaError ? retryAfterMs(err) : 0)
+        // Never sooner than the spacing, nor than the server's retry hint; the
+        // hint never lengthens the pause past the wait's deadline or the
+        // longest timer.
+        const delay = Math.min(
+          Math.max(spacing.intervalMs, err instanceof DaytonaError ? retryAfterMs(err) : 0),
+          MAX_TIMER_DELAY_MS,
+        )
         await sleepUnref(deadline === undefined ? delay : Math.min(delay, Math.max(0, deadline - Date.now())))
         continue
       }
@@ -1381,8 +1386,23 @@ export class WaitHub {
           sock.consecutiveFailures = 0
           continue
         }
-        await sleepUnref(backoffMs(sock.reconnectAttempt))
+        const pauseMs = backoffMs(sock.reconnectAttempt)
         sock.reconnectAttempt++
+        const hintMs = err instanceof DaytonaError ? retryAfterMs(err) : 0
+        if (hintMs > 0) {
+          // The server's retry hint (a rate-limited ticket mint) lengthens
+          // the pause, up to the backoff cap. The socket is in fallback for
+          // that pause: pending waits and those that start during it read
+          // the API until they end. A third failure in a row still takes the
+          // longer fallback above.
+          const hintedMs = Math.max(pauseMs, Math.min(hintMs, BACKOFF_CAP_MS))
+          sock.fallbackUntil = Date.now() + hintedMs
+          this.notifyFallbackActive(sock)
+          await sleepUnref(hintedMs)
+          sock.fallbackUntil = undefined
+          continue
+        }
+        await sleepUnref(pauseMs)
       }
     }
     sock.ws = undefined
