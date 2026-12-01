@@ -2459,6 +2459,22 @@ def query_text(value: str, name: str) -> str:
     return value
 
 
+# What is trimmed from both ends of a ``DAYTONA_*`` environment value, the
+# same set in every SDK: Python's whitespace (``str.isspace``) and U+FEFF, the
+# byte order mark an editor or a file read can leave in front of a value.
+AMBIENT_TRIM: Final = (
+    "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+
+
+def ambient_text(value: Optional[str]) -> str:
+    """An environment value with :data:`AMBIENT_TRIM` trimmed from both ends
+    (``""`` for an unset one)."""
+    return (value or "").strip(AMBIENT_TRIM)
+
+
 def header_text(value: str, name: str) -> str:
     """A caller string sent as a header value: non-empty printable ASCII with
     no leading or trailing whitespace, else :class:`BadRequestError` naming

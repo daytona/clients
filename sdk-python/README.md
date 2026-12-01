@@ -167,7 +167,8 @@ asyncio.run(main())
 
 `DaytonaConfig` reads `DAYTONA_API_KEY` and `DAYTONA_JWT_TOKEN` from the
 environment when the fields are omitted. Both credentials serve `d.v0` and
-`d.v2`. Environment values are trimmed, and a blank one counts as unset;
+`d.v2`. Environment values are trimmed of whitespace and a leading or
+trailing byte order mark, and a blank one counts as unset;
 values you pass in `DaytonaConfig` are used as given, and an empty one
 (`api_key=""`, …) raises `BadRequestError` instead of falling back to the
 environment. The API key or JWT is the exception to "as given": surrounding

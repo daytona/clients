@@ -10,6 +10,7 @@ import { assertKnownOptions, badRequest, boundedTimerDelay, headerText, optional
 import { SANDBOX_EVENTS_CONFIG_KEYS, V2_CONFIG_KEYS } from './types.js'
 import type { DaytonaConfig, SandboxEventsConfig } from './types.js'
 import { DEFAULT_MAX_RESPONSE_BYTES, maxResponseBytesOption } from './bodyLimit.js'
+import { ambientText } from './pyText.js'
 
 /**
  * The default Daytona Cloud v2 API, used unless `DAYTONA_V2_API_URL` (a
@@ -29,13 +30,14 @@ function env(name: string): string | undefined {
 
 function optionalNonBlankEnv(name: string): string | undefined {
   const value = env(name)
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined
+  const trimmed = typeof value === 'string' ? ambientText(value) : ''
+  return trimmed.length > 0 ? trimmed : undefined
 }
 
 function envFlag(name: string): boolean | undefined {
   const value = env(name)
   if (value === undefined) return undefined
-  const normalized = value.trim().toLowerCase()
+  const normalized = ambientText(value).toLowerCase()
   return normalized === 'true' || normalized === '1'
 }
 

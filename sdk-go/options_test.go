@@ -24,6 +24,9 @@ func TestNew_whenCredentialConfigurationVaries(t *testing.T) {
 		{name: "missing", want: ErrAuthentication},
 		{name: "ambient whitespace", key: " \t\n ", want: ErrAuthentication},
 		{name: "trim ambient", key: " ambient \n", wantKey: "ambient"},
+		{name: "trim ambient byte order mark", key: "\ufeffambient\n", wantKey: "ambient"},
+		{name: "trim ambient jwt byte order mark", jwt: "\ufeffjwt", project: "\ufeffp", wantJWT: "jwt"},
+		{name: "explicit byte order mark", options: []Option{WithAPIKey("\ufeffkey")}, want: ErrBadRequest},
 		{name: "explicit key wins", jwt: "environment-jwt", options: []Option{WithAPIKey("explicit")}, wantKey: "explicit"},
 		{name: "explicit jwt wins", key: "ambient", options: []Option{WithJWTToken("jwt"), WithProjectID("p")}, wantJWT: "jwt"},
 		{name: "ambient collision", key: "key", jwt: "jwt", project: "p", want: ErrBadRequest},
@@ -132,7 +135,10 @@ func TestNew_sendsAPaddedExplicitKeyTrimmed(t *testing.T) {
 
 func TestNew_whenEndpointEnvironmentVaries(t *testing.T) {
 	for _, test := range []struct{ input, expected string }{
-		{"", DefaultAPIURL}, {"  //  ", DefaultAPIURL}, {" https://api.example/base/// \n", "https://api.example/base"},
+		{"", DefaultAPIURL},
+		{"  //  ", DefaultAPIURL},
+		{" https://api.example/base/// \n", "https://api.example/base"},
+		{"\ufeffhttps://api.example/\n", "https://api.example"},
 	} {
 		t.Run(test.input, func(t *testing.T) {
 			// Given
@@ -176,4 +182,29 @@ func TestClient_whenClosed(t *testing.T) {
 	require.ErrorIs(t, sandbox.Refresh(t.Context()), ErrClientClosed)
 	require.ErrorIs(t, sandbox.toolbox().do(t.Context(), toolboxRequest{Path: "/files"}), ErrClientClosed)
 	require.Len(t, fake.requests(), 1)
+}
+
+// ambientTrimCodePoints is what every SDK trims from both ends of a DAYTONA_*
+// environment value: Python's whitespace and U+FEFF (Python and TypeScript
+// test the same list).
+var ambientTrimCodePoints = []rune{
+	0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680,
+	0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
+	0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff,
+}
+
+func TestAmbientText_trimsExactlyTheSharedSet(t *testing.T) {
+	// Given every code point around a value
+	var trimmed []rune
+	for code := rune(0); code <= 0x10ffff; code++ {
+		if code >= 0xd800 && code <= 0xdfff {
+			continue
+		}
+		// When it is trimmed as an environment value
+		if ambientText(string(code)+"k"+string(code)) == "k" {
+			trimmed = append(trimmed, code)
+		}
+	}
+	// Then exactly the shared set is removed
+	require.Equal(t, ambientTrimCodePoints, trimmed)
 }

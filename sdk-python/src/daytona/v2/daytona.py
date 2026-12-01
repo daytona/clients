@@ -52,6 +52,7 @@ from ._core import (
     MAX_WIRE_WAIT_SECONDS,
     WAIT_READ_SLACK_SECONDS,
     RequestSpec,
+    ambient_text,
     artifact_ref_from_wire,
     assert_lifecycle_class_support,
     check_env_key,
@@ -1616,8 +1617,9 @@ _HTTP_WHITESPACE: Final = " \t\r\n"
 
 
 def _ambient(env_var: str) -> Optional[str]:
-    """An environment value, trimmed; blank or whitespace-only is unset."""
-    return (os.environ.get(env_var) or "").strip() or None
+    """An environment value, trimmed (:func:`ambient_text`); blank or
+    whitespace-only is unset."""
+    return ambient_text(os.environ.get(env_var)) or None
 
 
 def _resolve_request_timeout(value: Optional[float]) -> float:
@@ -1693,7 +1695,7 @@ def _optional_bool(name: str, value: object) -> Optional[bool]:
 
 def _env_truthy(env_var: str) -> bool:
     value = os.environ.get(env_var)
-    return value is not None and value.strip().lower() in _DAYTONA_OTEL_TRUE_VALUES
+    return value is not None and ambient_text(value).lower() in _DAYTONA_OTEL_TRUE_VALUES
 
 
 def _resolve_connection_pool_maxsize(value: Optional[int]) -> Optional[int]:

@@ -104,7 +104,8 @@ The root client reads `DAYTONA_API_KEY`, `DAYTONA_JWT_TOKEN`,
 `DAYTONA_ORGANIZATION_ID` (scopes a JWT for the v0 namespace),
 `DAYTONA_PROJECT_ID` (scopes a JWT for the v2 namespace), and
 `DAYTONA_OTEL_ENABLED` from the environment when a field is omitted.
-Environment values are trimmed, and a blank one counts as unset; values you
+Environment values are trimmed of whitespace and a leading or trailing byte
+order mark, and a blank one counts as unset; values you
 pass in the config are used as given, and an empty one (`apiKey: ''`, …)
 throws `BadRequestError` instead of falling back to the environment. The API
 key or JWT is the exception to "as given": surrounding spaces, tabs and line

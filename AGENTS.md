@@ -330,7 +330,10 @@ major version; Go uses its module path's `/v2` suffix instead:
 - **Dev / non-prod endpoints (test environments only; the published READMEs mention them only as such):** v2 resolves `DAYTONA_V2_API_URL` → `DEFAULT_V2_API_URL` (the CLI's default, `app.DefaultAPIURL`, must stay equal); v0 resolves `DAYTONA_V0_API_URL` → `V0_API_URL` (passed explicitly as `api_url`/`apiUrl`). `DAYTONA_API_URL` belongs to the 0.x SDKs and CLI: 2.x reads it only to warn once per process when it names a non-Cloud URL (the SDKs ignore it). Blank = unset; no config field.
 - **Ambient configuration is normalised the same way in both SDKs.**
   `DAYTONA_API_KEY`, `DAYTONA_JWT_TOKEN`, `DAYTONA_PROJECT_ID` and
-  `DAYTONA_V2_API_URL` are trimmed and a blank value is unset; explicit config
+  `DAYTONA_V2_API_URL` are trimmed and a blank value is unset; every
+  `DAYTONA_*` variable is trimmed of one set of characters in all three SDKs,
+  Python's whitespace (`str.isspace`) plus U+FEFF (Python `ambient_text`, TS
+  `ambientText`, Go `ambientText`, each tested against the same list); explicit config
   values are used as given (checked against `undefined` / `None`, never
   truthiness); an explicitly empty `api_key` / `jwt_token` / `project_id`
   (`apiKey` / `jwtToken` / `projectId`) is a `BadRequestError` (400,
