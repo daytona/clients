@@ -56,6 +56,8 @@ from .types import (
     ProjectApiKey,
     ProjectApiKeyContext,
     ProjectBudget,
+    Registry,
+    RegistryKind,
     SandboxLimits,
     SandboxResourceLimits,
     Secret,
@@ -184,6 +186,25 @@ def secret_from_wire(wire: _gen.api.Secret) -> Secret:
         updated_at=_timestamp(wire.updated_at),
         description=wire.description,
     )
+
+
+def registry_from_wire(wire: _gen.api.Registry) -> Registry:
+    raw_kind = str(wire.kind.value)
+    return Registry(
+        host=wire.host,
+        kind=_registry_kind(raw_kind),
+        raw_kind=raw_kind,
+        username=wire.username,
+        created_at=_timestamp(wire.created_at),
+        updated_at=_timestamp(wire.updated_at),
+        description=wire.description,
+    )
+
+
+def _registry_kind(value: str) -> RegistryKind:
+    if value in {"basic", "ghcr", "gcr", "ecr", "ecr_role"}:
+        return value
+    return "unknown"
 
 
 def mac_resources_from_wire(wire: _gen.api.MacResources) -> MacResources:
@@ -533,6 +554,23 @@ def expect_sandbox_lifecycle_policy(value: TransportPayload) -> JsonObject:
 def expect_secret(value: TransportPayload) -> Secret:
     return secret_from_wire(
         _expect_model_from_dict(value, _gen.api.Secret, "secret metadata response", _gen.api.Secret.from_dict)
+    )
+
+
+def expect_registry(value: TransportPayload) -> Registry:
+    return registry_from_wire(
+        _expect_model_from_dict(
+            value, _gen.api.Registry, "registry metadata response", _gen.api.Registry.from_dict
+        )
+    )
+
+
+def expect_registry_page(value: TransportPayload) -> ListResult[Registry]:
+    page = _expect_model_from_dict(
+        value, _gen.api.RegistryPage, "registry list response", _gen.api.RegistryPage.from_dict
+    )
+    return ListResult(
+        items=[registry_from_wire(item) for item in page.registries], next_cursor=page.next_cursor
     )
 
 

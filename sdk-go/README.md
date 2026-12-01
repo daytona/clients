@@ -296,6 +296,37 @@ if err != nil {
 
 Delete the image only after its sandboxes have been deleted.
 
+**Private registries.** `client.Registries()` stores the credentials image
+pulls and builds use to reach a private registry. `List`, `ListAll` and `Get`
+return metadata only: passwords are write-only and never returned.
+
+```go
+_, err = client.Registries().Set(ctx, "ghcr.io", &daytona.SetRegistryOptions{
+	Username: "octo", Password: token, Kind: daytona.RegistryKindGHCR,
+})
+```
+
+`RegistryKindECRRole` takes an IAM role ARN as `Username` and no password. An
+empty `Kind` or a nil `Description` keeps the stored value of an existing
+credential, read first (one more request, not atomic with the write).
+
+**Bucket volumes.** To mount an S3 bucket you own, create a bucket volume for
+it, then attach it through `CreateOptions.Volumes`:
+
+```go
+volume, err := client.Volumes().Create(ctx, "corp-data", &daytona.CreateVolumeOptions{
+	Bucket: &daytona.BucketOptions{
+		Name: "corp-data", Region: "eu-west-1",
+		// Two project secrets holding the bucket's keys, or RoleARN instead.
+		AccessKeySecret: "AWS_KEY", SecretKeySecret: "AWS_SECRET",
+	},
+})
+```
+
+`RoleARN` (an IAM role the platform assumes, AWS buckets only) replaces the
+two secret names; giving both, one secret name alone, or `SizeGiB` with a
+bucket returns `ErrBadRequest` before any request.
+
 ## Errors
 
 Every error an SDK call returns is, or wraps, a `*daytona.Error`. Match a

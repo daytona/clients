@@ -379,14 +379,25 @@ make asynchronous callback work cancellation-aware when needed.
 
 - **`daytona.v2` client** — sandbox lifecycle (`create`, `get`, `list`, `iter`,
   `start`, `stop`, `pause`, `resume`, `restart`, `delete`) plus platform
-  services: `images`, `snapshots`, `volumes`, `secrets`, `reservations`,
-  `macModels`.
+  services: `images`, `snapshots`, `volumes`, `secrets`, `registries`,
+  `reservations`, `macModels`.
 - **Bucket volumes** — to mount an S3 bucket you own, create a bucket volume
-  for it in the dashboard or with `daytona volume create NAME --type bucket
-  --bucket BUCKET_NAME --access-key-secret ACCESS_KEY_SECRET
-  --secret-key-secret SECRET_KEY_SECRET` (the last two name project secrets
-  holding the bucket's keys), then attach it when creating a sandbox through
-  the `volumes` option.
+  for it with `volumes.create({ name, bucket: { name: 'corp-data',
+  accessKeySecret: 'AWS_KEY', secretKeySecret: 'AWS_SECRET' } })` (two project
+  secrets holding the bucket's keys) or, for an AWS bucket, `bucket: { name,
+  roleArn }` (an IAM role the platform assumes), then attach it when creating
+  a sandbox through the `volumes` option. `bucket` also takes `endpoint`,
+  `region`, `prefix` and `pathStyle`; a role ARN with the secret names, one
+  secret name alone, or `sizeGib` with a bucket throws `BadRequestError`
+  before any request. The dashboard and `daytona volume create NAME --type
+  bucket --bucket BUCKET_NAME ...` create the same volume.
+- **Registry credentials** — `registries.set(host, { username, password,
+  kind, description })` stores a private registry's credentials for image
+  pulls and builds; `list()`, `iter()`, `get(host)` and `delete(host)` return
+  metadata only. Passwords are write-only and never returned. `kind` is
+  `basic` (default), `ghcr`, `gcr`, `ecr` or `ecr_role` (the username is an
+  IAM role ARN and no password is needed). An omitted `kind` or `description`
+  keeps the stored one, read first with `get()`.
 - **Sandbox search** — `list({ cursor, limit })` returns one page without
   filters; `iter({ cursor, limit })` traverses those pages. Where the
   deployment serves search, lists (sandboxes, images and snapshots) read it

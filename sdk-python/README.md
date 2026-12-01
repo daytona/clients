@@ -519,7 +519,7 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   use caller-supplied `If-Match` (the same ETag rules and errors as the network
   policy), and never send or return secret values.
 - **Platform namespaces** — `d.v2.images`, `d.v2.snapshots`, `d.v2.volumes`,
-  `d.v2.secrets`, `d.v2.reservations`, `d.v2.mac_models`.
+  `d.v2.secrets`, `d.v2.registries`, `d.v2.reservations`, `d.v2.mac_models`.
 
 ### Account
 
@@ -624,6 +624,25 @@ Search is eventually consistent. Use `d.v2.secrets.get(name)` when a secret
 must be visible immediately after a write. `secrets.list()` now reads search
 first and falls back to the list route only where search is not served.
 
+### Registry credentials
+
+`d.v2.registries` stores the credentials image pulls and builds use to reach
+private registries:
+
+```python
+d.v2.registries.set("ghcr.io", username="octo", password=token, kind="ghcr")
+for registry in d.v2.registries.iter():
+    print(registry.host, registry.kind, registry.username)
+d.v2.registries.delete("ghcr.io")
+```
+
+`list()`, `iter()` and `get(host)` return metadata only: passwords are
+write-only and never returned. `kind` is `basic` (the default), `ghcr`, `gcr`,
+`ecr` or `ecr_role`, whose `username` is an IAM role ARN and which needs no
+password. An omitted `kind` or `description` keeps the stored value of an
+existing credential, read first with `get()` (one more request, not atomic
+with the write); `description=""` clears it.
+
 ### Volumes
 
 Manage volumes with `d.v2.volumes.list()`, `iter()`, `get()`, `create()` and
@@ -668,11 +687,31 @@ refuses `/`, any path on or beneath `/bin`, `/boot`, `/dev`, `/etc`, `/lib`,
 `/usr`, and one with a control character, with `BadRequestError` (400).
 
 `create_from_build(..., volumes=[...])` accepts the same mounts. To mount an
-S3 bucket you own, create a bucket volume for it in the dashboard or with
-`daytona volume create NAME --type bucket --bucket BUCKET_NAME
---access-key-secret ACCESS_KEY_SECRET --secret-key-secret SECRET_KEY_SECRET`
-(the last two name project secrets holding the bucket's keys), then attach it
-through `volumes`. `VolumeMount(..., read_only=True)` is
+S3 bucket you own, create a bucket volume for it, then attach it through
+`volumes`:
+
+```python
+from daytona.v2 import BucketOptions
+
+bucket = d.v2.volumes.create(
+    name="corp-data",
+    bucket=BucketOptions(
+        name="corp-data",
+        region="eu-west-1",
+        # Two project secrets holding the bucket's keys...
+        access_key_secret="AWS_KEY",
+        secret_key_secret="AWS_SECRET",
+        # ...or, for an AWS bucket, an IAM role instead:
+        # role_arn="arn:aws:iam::123456789012:role/daytona-bucket",
+    ),
+)
+```
+
+`BucketOptions` also takes `endpoint` (a non-AWS S3 endpoint), `prefix` and
+`path_style`. A role ARN together with the secret names, one secret name
+alone, or `size_gib` with a bucket raises `BadRequestError` before any
+request. The dashboard and `daytona volume create NAME --type bucket --bucket
+BUCKET_NAME ...` create the same volume. `VolumeMount(..., read_only=True)` is
 supported for bucket volumes; disk volumes reject it.
 
 `create_macos(..., volumes=[...])` accepts disk volumes read-write. A macOS

@@ -464,7 +464,7 @@ Paths below are inside the v2 namespace.
 | Process engine namespace | `process.py` | `Process.ts` |
 | Interpreter (kernel-backed code) | `interpreter.py` | `Interpreter.ts` |
 | fs / git | `filesystem.py`, `git.py` | `FileSystem.ts`, `Git.ts` |
-| Platform services | `services.py`, `snapshot.py`, `secret.py` | `Images.ts`, `Snapshots.ts`, `Volume.ts`, `Secret.ts` |
+| Platform services | `services.py`, `snapshot.py`, `secret.py`, `registry.py` | `Images.ts`, `Snapshots.ts`, `Volume.ts`, `Secret.ts`, `Registries.ts` |
 | Volume models / sandbox volume operations | `volume.py`, `sandbox_volumes.py` | `Volume.ts`, `SandboxVolumes.ts` |
 | Errors + code catalog | `errors.py`, `_codes.py` (public view `codes.py`) | `errors/DaytonaError.ts`, `codes.ts` |
 
@@ -698,7 +698,9 @@ skipping exist only in the TypeScript tool).
     `organizationId`, `captureImage()`'s `name` / `idleExpirySeconds`, each
     `updateLifecyclePolicy()` field, the image options of `images.build()` /
     `pull()` (`name`, `idleExpirySeconds`, `region`, `cpuArch`),
-    `secrets.set()`'s `description`, the reservations' `idempotencyKey`
+    `secrets.set()`'s `description`, `volumes.create()`'s `bucket` and each
+    optional field of it, `registries.set()`'s `password` / `kind` /
+    `description`, the reservations' `idempotencyKey`
     (create, `createBulk()`, `renew()`) and `macModels.catalog()`'s `region`;
   - refused in both (`BadRequestError` before any request): every lifecycle
     and Docker wait budget (`start`, `stop`, `pause`, `resume`, `delete` by
@@ -706,8 +708,9 @@ skipping exist only in the TypeScript tool).
     fork `waitSeconds`, `wait()`'s `until`, `ifMatch`, `followBuildLogs()`'s
     `onLogs`, `images.pull()`'s `wait`, `images.list()` / `iter()`'s
     `anonymous`, `volumes.get()`'s `create` / `idOnly`, `volumes.create()`'s
-    `name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
-    `allowedDomains` / `ifNotExists`, the reservations' `region`,
+    `name` and `bucket.name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
+    `allowedDomains` / `ifNotExists`, `registries.set()`'s `username`, the
+    reservations' `region`,
     `createBulk()`'s `count`, `reservations.update()`'s `autoRenew`,
     `ports.expose()`'s `public` and `sandbox.volumes.pull()`'s `requestId`;
   - TypeScript-only: `autoDelete` (create, `get()`, fork) refuses `null`;

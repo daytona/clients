@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from .services import (
         ImagesService,
         MacModelsService,
+        RegistriesService,
         ReservationsService,
         SecretsService,
         SnapshotsService,
@@ -74,6 +75,12 @@ class Daytona:
         from .services import SecretsService
 
         return SecretsService(self._impl.secrets, self._bridge)
+
+    @property
+    def registries(self) -> RegistriesService:
+        from .services import RegistriesService
+
+        return RegistriesService(self._impl.registries, self._bridge)
 
     @property
     def reservations(self) -> ReservationsService:

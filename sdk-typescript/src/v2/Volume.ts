@@ -55,8 +55,36 @@ export interface CreateVolumeOptions {
   readonly name: string
   /** Disk volumes only; omitted uses the server default. */
   readonly sizeGib?: number
-  /** Omitted lets the server choose the volume's type. */
+  /** Omitted lets the server choose the volume's type (`bucket` when `bucket` is given). */
   readonly type?: Exclude<VolumeType, 'unknown'>
+  /**
+   * An existing S3-compatible bucket of yours to mount as a bucket volume;
+   * without it, a bucket volume uses a platform-managed bucket.
+   */
+  readonly bucket?: BucketOptions
+}
+
+/**
+ * An existing S3-compatible bucket for `volumes.create({ bucket })`.
+ *
+ * The platform reaches the bucket either with two project secret names,
+ * `accessKeySecret` and `secretKeySecret` (the secrets holding the access key
+ * and the secret key), or, for an AWS bucket, with `roleArn` alone: an IAM
+ * role the platform assumes with your organization ID as its external ID.
+ */
+export interface BucketOptions {
+  readonly name: string
+  /** A non-AWS S3 endpoint (`http(s)://…`); omitted means AWS. */
+  readonly endpoint?: string
+  /** The bucket's S3 region (not a Daytona region); omitted uses the default bucket region. */
+  readonly region?: string
+  /** The key prefix the volume is scoped to. */
+  readonly prefix?: string
+  /** Path-style bucket addressing; `false` when omitted. */
+  readonly pathStyle?: boolean
+  readonly accessKeySecret?: string
+  readonly secretKeySecret?: string
+  readonly roleArn?: string
 }
 
 export interface DeleteVolumeOptions {
@@ -79,7 +107,8 @@ export interface SearchVolumesOptions extends CommonResourceSearchOptions {
 }
 
 const GET_VOLUME_KEYS = optionKeys<GetVolumeOptions>()({ create: true, idOnly: true })
-const CREATE_VOLUME_KEYS = optionKeys<CreateVolumeOptions>()({ name: true, sizeGib: true, type: true })
+const CREATE_VOLUME_KEYS = optionKeys<CreateVolumeOptions>()({ name: true, sizeGib: true, type: true, bucket: true })
+const BUCKET_OPTIONS_KEYS = optionKeys<BucketOptions>()({ name: true, endpoint: true, region: true, prefix: true, pathStyle: true, accessKeySecret: true, secretKeySecret: true, roleArn: true })
 const DELETE_VOLUME_KEYS = optionKeys<DeleteVolumeOptions>()({ idOnly: true })
 const LIST_VOLUMES_KEYS = optionKeys<ListVolumesOptions>()({ cursor: true, limit: true })
 const SEARCH_VOLUMES_KEYS = optionKeys<SearchVolumesOptions>()({ q: true, name: true, namePrefix: true, types: true, statuses: true, imported: true, createdStartAt: true, createdEndAt: true, updatedStartAt: true, updatedEndAt: true, lastUsedStartAt: true, lastUsedEndAt: true, sort: true, order: true, cursor: true, limit: true })
@@ -223,11 +252,17 @@ export class VolumesService {
     if (options.type !== undefined && !(VOLUME_TYPES as readonly unknown[]).includes(options.type)) {
       throw badRequest(`type must be one of ${VOLUME_TYPES.join(', ')}`)
     }
+    // The bucket, then the size, as Python checks them.
+    // `null` omits the bucket and each of its optional fields, as Python's `None` does.
+    const givenBucket = options.bucket ?? undefined
+    const bucket = givenBucket === undefined ? undefined : bucketBody(givenBucket, options.type)
+    const type = bucket === undefined ? options.type : 'bucket'
+    if (options.sizeGib !== undefined && bucket !== undefined) throw badRequest('sizeGib applies to disk volumes only; a bucket volume has no size')
     // The contract's int32.
     if (options.sizeGib !== undefined && (!Number.isInteger(options.sizeGib) || options.sizeGib <= 0 || options.sizeGib > MAX_INT32)) {
       throw badRequest(`sizeGib must be a positive integer up to ${MAX_INT32}`)
     }
-    const body: api.CreateVolumeRequest = { name: options.name, type: options.type, size_gib: options.sizeGib }
+    const body: api.CreateVolumeRequest = { name: options.name, type, size_gib: options.sizeGib, bucket }
     const { data } = await this.api.post<api.Volume>('/volumes', body)
     const created = mapVolume(data)
     // A volume without a usable id cannot be mounted or deleted, as in Python.
@@ -244,6 +279,43 @@ export class VolumesService {
     if (options.idOnly !== undefined && typeof options.idOnly !== 'boolean') throw badRequest('idOnly must be a boolean')
     await this.api.delete(path, refConfig(options))
   }
+}
+
+/** The wire `bucket` of a volume create, refusing what the API would (as Python's `_bucket_body`). */
+function bucketBody(given: BucketOptions, volumeType: string | undefined): api.BucketOptions {
+  // SAFETY: `given` is defined, so the snapshot is too.
+  const bucket = snapshotOptions('BucketOptions', given, BUCKET_OPTIONS_KEYS) as BucketOptions
+  if (volumeType !== undefined && volumeType !== 'bucket') throw badRequest('bucket options need type bucket')
+  const name: unknown = bucket.name
+  if (typeof name !== 'string' || isBlank(name)) throw badRequest('bucket.name must be a non-empty string')
+  const body: api.BucketOptions = { name }
+  for (const field of ['endpoint', 'region', 'prefix'] as const) {
+    const value: unknown = bucket[field]
+    if (value === undefined || value === null) continue
+    if (typeof value !== 'string') throw badRequest(`bucket.${field} must be a string`)
+    body[field] = value
+  }
+  if (bucket.pathStyle !== undefined && bucket.pathStyle !== null) {
+    if (typeof bucket.pathStyle !== 'boolean') throw badRequest('bucket.pathStyle must be a boolean')
+    body.path_style = bucket.pathStyle
+  }
+  const credentials: { access_key_secret?: string; secret_key_secret?: string; role_arn?: string } = {}
+  for (const [field, wire] of [['accessKeySecret', 'access_key_secret'], ['secretKeySecret', 'secret_key_secret'], ['roleArn', 'role_arn']] as const) {
+    const value: unknown = bucket[field]
+    if (value === undefined || value === null) continue
+    if (typeof value !== 'string' || isBlank(value)) throw badRequest(`bucket.${field} must be a non-empty string`)
+    credentials[wire] = value
+  }
+  const count = Object.keys(credentials).length
+  if (credentials.role_arn !== undefined) {
+    if (count > 1) throw badRequest('bucket.roleArn replaces bucket.accessKeySecret and bucket.secretKeySecret; give one or the other')
+  } else if (count === 0) {
+    throw badRequest('bucket needs accessKeySecret and secretKeySecret (project secret names), or roleArn')
+  } else if (count === 1) {
+    throw badRequest('bucket.accessKeySecret and bucket.secretKeySecret are required together')
+  }
+  body.credentials = credentials
+  return body
 }
 
 // The pauses before each read of a volume another caller created first (as

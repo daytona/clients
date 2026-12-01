@@ -381,14 +381,27 @@ class VolumesService:
         return hash(self._impl)
 
     def create(
-        self, *, name: str, size_gib: Optional[int] = None, type: Optional[Literal["disk", "bucket"]] = None
+        self,
+        *,
+        name: str,
+        size_gib: Optional[int] = None,
+        type: Optional[Literal["disk", "bucket"]] = None,
+        bucket: Optional[BucketOptions] = None,
     ) -> Volume:
         """Create a volume.
 
         ``type`` omitted lets the server choose the volume's type; ``size_gib``
         (disk volumes only) omitted uses the server default.
+
+        ``bucket`` mounts an existing S3-compatible bucket of yours as a
+        bucket volume (``type`` omitted becomes ``"bucket"``); without it, a
+        bucket volume uses a platform-managed bucket. Its credentials are two
+        project secret names or an IAM role ARN, never both; ``size_gib`` does
+        not apply to a bucket volume. Each is checked before any request.
         """
-        return self._bridge.call(lambda: self._impl.create(name=name, size_gib=size_gib, type=type))
+        return self._bridge.call(
+            lambda: self._impl.create(name=name, size_gib=size_gib, type=type, bucket=bucket)
+        )
 
     def delete(self, name_or_id: str, /, *, id_only: bool = False) -> None:
         """Request deletion by id or name and return once the API accepts it; ``id_only`` disables name lookup."""
@@ -560,6 +573,71 @@ class SecretsService:
                 allowed_domains=allowed_domains,
                 description=description,
                 if_not_exists=if_not_exists,
+            )
+        )
+
+
+class RegistriesService:
+    """Project container-registry credentials, which image pulls and builds
+    use to reach private registries.
+
+    Passwords are write-only: the API never returns them, and the SDK keeps no
+    copy of one it sends.
+    """
+
+    _async_type = _async.AsyncRegistriesService
+
+    def __init__(self, _impl: _async.AsyncRegistriesService, _bridge: SyncBridge) -> None:
+        self._impl = _impl
+        self._bridge = _bridge
+
+    def __repr__(self) -> str:
+        return f"RegistriesService({self._impl!r})"
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, RegistriesService) and other._impl == self._impl
+
+    def __hash__(self) -> int:
+        return hash(self._impl)
+
+    def delete(self, host: str, /) -> None:
+        """Delete the credential for ``host``."""
+        return self._bridge.call(lambda: self._impl.delete(host))
+
+    def get(self, host: str, /) -> Registry:
+        """Fetch one registry credential's metadata (never its password)."""
+        return self._bridge.call(lambda: self._impl.get(host))
+
+    def iter(self, *, cursor: Optional[str] = None, limit: Optional[int] = None) -> Iterator[Registry]:
+        return self._bridge.iterate(self._impl.iter(cursor=cursor, limit=limit))
+
+    def list(self, *, cursor: Optional[str] = None, limit: Optional[int] = None) -> ListResult[Registry]:
+        """List one page of registry credential metadata (never passwords)."""
+        return self._bridge.call(lambda: self._impl.list(cursor=cursor, limit=limit))
+
+    def set(
+        self,
+        host: str,
+        /,
+        *,
+        username: str,
+        password: Optional[str] = None,
+        kind: Optional[SetRegistryKind] = None,
+        description: Optional[str] = None,
+    ) -> Registry:
+        """Create or replace the credential for ``host`` and return its metadata.
+
+        ``password`` (write-only, never returned) is required for every kind
+        but ``ecr_role``, whose ``username`` is the IAM role ARN the platform
+        assumes. ``kind`` or ``description`` omitted (or ``None``) keeps the
+        stored value of an existing credential, read first with :meth:`get`
+        (one more request, not atomic with the write; an error from it other
+        than not-found fails the call); a new credential defaults to
+        ``basic``. ``description=""`` clears it.
+        """
+        return self._bridge.call(
+            lambda: self._impl.set(
+                host, username=username, password=password, kind=kind, description=description
             )
         )
 
