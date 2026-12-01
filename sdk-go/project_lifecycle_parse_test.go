@@ -48,7 +48,7 @@ func TestProjectLifecycleRead_whenRequiredFieldsMissing_rejects(t *testing.T) {
 			_, err := client.GetProjectLifecyclePolicy(t.Context(), "p")
 			// Then
 			require.ErrorIs(t, err, ErrBadRequest)
-			require.ErrorContains(t, err, path)
+			require.ErrorContains(t, err, "project lifecycle policy."+path)
 		})
 	}
 }
@@ -76,7 +76,7 @@ func TestProjectLifecyclePatch_whenFieldsMalformed_rejects(t *testing.T) {
 				_, err := client.UpdateProjectLifecyclePolicy(t.Context(), "p", nil)
 				// Then
 				require.ErrorIs(t, err, ErrBadRequest)
-				require.ErrorContains(t, err, path)
+				require.ErrorContains(t, err, "project lifecycle policy."+path)
 			})
 		}
 	}
