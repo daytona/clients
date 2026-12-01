@@ -97,3 +97,36 @@ func TestSandboxFork_reportsAcceptedID_whenSourceRefreshFailsAfterRetry(t *testi
 	require.ErrorAs(t, err, &refusal)
 	require.Equal(t, "FORBIDDEN", refusal.Code)
 }
+
+func TestArtifactDeleteCommands_retryOnlyTransitionRefusals(t *testing.T) {
+	for _, resource := range []struct{ command, path string }{{"image", "images"}, {"snapshot", "snapshots"}} {
+		t.Run(resource.command, func(t *testing.T) {
+			for _, code := range []string{"SANDBOX_TRANSITION_IN_PROGRESS", "CONFLICT"} {
+				t.Run(code, func(t *testing.T) {
+					// Given a delete refused once with the code.
+					path := "/" + resource.path + "/artifact"
+					requests := []expectedRequest{{
+						method: http.MethodDelete, path: path, status: 409,
+						response: `{"code":"` + code + `","message":"in use","source":"DAYTONA_API","retry_after_seconds":1}`,
+						// The contract does not declare the transition code on these deletes yet.
+						skipResponseContract: code == "SANDBOX_TRANSITION_IN_PROGRESS",
+					}}
+					if code == "SANDBOX_TRANSITION_IN_PROGRESS" {
+						requests = append(requests, expectedRequest{method: http.MethodDelete, path: path, status: 204})
+					}
+					// When deleting it.
+					stdout, _, err := runCLIWithOptions(t, runCLIOptions{contextTimeout: 5 * time.Second}, []string{resource.command, "delete", "artifact", "--yes"}, requests)
+					// Then only the transition refusal is retried.
+					if code == "SANDBOX_TRANSITION_IN_PROGRESS" {
+						require.NoError(t, err)
+						require.Equal(t, map[string]any{"ref": "artifact", "deleted": true}, requireJSONStdout(t, stdout))
+					} else {
+						var refusal *api.APIError
+						require.ErrorAs(t, err, &refusal)
+						require.Equal(t, "CONFLICT", refusal.Code)
+					}
+				})
+			}
+		})
+	}
+}

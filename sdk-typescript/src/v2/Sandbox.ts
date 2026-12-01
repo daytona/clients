@@ -1071,8 +1071,8 @@ export class Sandbox {
    * `error` state throws {@link SandboxTerminalStateError}; one the events hub
    * reports is confirmed with one read first, while the wait has budget left
    * and unless it already came from a full read.
-   * Returning, a `destroyed` state, or a subsequent 404 does not guarantee that
-   * the image can already be deleted. Image deletion may still return 409.
+   * `images.delete()` and `snapshots.delete()` right afterwards retry for up
+   * to 30 seconds while the platform still releases the artifact.
    */
   public async delete(options: LifecycleWaitOptions = {}): Promise<void> {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)

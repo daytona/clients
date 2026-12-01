@@ -169,3 +169,70 @@ async def test_fork_readiness_budget_starts_after_retry(monkeypatch: pytest.Monk
     assert fork.state == "started"
     assert clock.now == 5
     assert len(api.requests) == 5
+
+
+DeleteTarget = Literal["images", "snapshots"]
+
+
+async def delete_artifact(sync: bool, target: DeleteTarget) -> None:
+    if sync:
+
+        def run() -> None:
+            with Daytona(DaytonaConfig(api_key="key")) as root:
+                service = root.v2.images if target == "images" else root.v2.snapshots
+                service.delete("artifact")
+
+        await anyio.to_thread.run_sync(run)
+        return
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        service = root.v2.images if target == "images" else root.v2.snapshots
+        await service.delete("artifact")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("sync", [False, True], ids=["async", "generated-sync"])
+@pytest.mark.parametrize("target", ["images", "snapshots"])
+async def test_artifact_delete_retries_transition(
+    monkeypatch: pytest.MonkeyPatch, sync: bool, target: DeleteTarget
+) -> None:
+    # Given a delete refused while the referencing sandboxes are still being deleted.
+    clock = Clock()
+    monkeypatch.setattr(_clock, "monotonic", clock.monotonic)
+    monkeypatch.setattr(_transition_retry, "sleep", clock.sleep)
+    transition = PlannedResponse(
+        409,
+        {
+            "code": "SANDBOX_TRANSITION_IN_PROGRESS",
+            "source": "DAYTONA_API",
+            "message": "releasing",
+            "retry_after_seconds": 2,
+        },
+    )
+    with FakeApi([transition, transition, PlannedResponse(204, None)]) as api:
+        monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
+        # When deleting through the authored or generated surface.
+        await delete_artifact(sync, target)
+    # Then the delete is repeated after each hinted pause until it succeeds.
+    assert clock.delays == [2, 2]
+    assert [(request.method, request.path) for request in api.requests] == [
+        ("DELETE", f"/{target}/artifact")
+    ] * 3
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("sync", [False, True], ids=["async", "generated-sync"])
+@pytest.mark.parametrize("target", ["images", "snapshots"])
+async def test_artifact_delete_does_not_retry_plain_conflict(
+    monkeypatch: pytest.MonkeyPatch, sync: bool, target: DeleteTarget
+) -> None:
+    # Given a live sandbox still using the artifact.
+    with FakeApi(
+        [PlannedResponse(409, {"code": "CONFLICT", "source": "DAYTONA_API", "message": "in use"})]
+    ) as api:
+        monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
+        # When deleting it.
+        with pytest.raises(ConflictError) as raised:
+            await delete_artifact(sync, target)
+    # Then the conflict is raised after one request.
+    assert raised.value.code == "CONFLICT"
+    assert len(api.requests) == 1

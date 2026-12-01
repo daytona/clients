@@ -117,15 +117,17 @@ func (s *Images) Get(ctx context.Context, id string, opts *GetArtifactOptions) (
 }
 
 // Delete deletes an image by ID or name. A missing image returns ErrNotFound.
-// While a sandbox still uses the image it returns ErrConflict; this includes
-// the few seconds after Sandbox.Delete returned, until the platform released
-// the image, so retry a conflict after a moment.
+// While the only sandboxes still using the image are being deleted, the API
+// answers CodeSandboxTransitionInProgress; Delete retries that code for up to
+// 30 seconds, honouring its retry hint. Any other conflict (a live sandbox
+// still uses the image) returns ErrConflict.
 func (s *Images) Delete(ctx context.Context, id string) error {
 	segment, err := pathSegment(id)
 	if err != nil {
 		return err
 	}
-	return s.client.api().do(ctx, apiRequest{Method: http.MethodDelete, Path: "/images/" + segment})
+	_, err = s.client.retrySandboxTransition(ctx, apiRequest{Method: http.MethodDelete, Path: "/images/" + segment})
+	return err
 }
 
 // Promote names an anonymous image, making it permanent. It does not rename

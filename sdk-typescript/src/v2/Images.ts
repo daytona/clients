@@ -28,6 +28,7 @@ import { ImageBuildFailedError, RequestTimeoutError } from './errors/DaytonaErro
 import { MAX_TIMER_DELAY_MS, assertKnownOptions, badRequest, optionalSeconds, optionKeys, snapshotOptions, waitDeadline } from './options.js'
 import { getArtifact } from './artifactOptions.js'
 import { ReadRetry } from './readRetry.js'
+import { retrySandboxTransition } from './sandboxTransitionRetry.js'
 import type { GetArtifactOptions } from './artifactOptions.js'
 import { INTERNAL, assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
@@ -380,8 +381,16 @@ export class ImagesService {
     return new Image(INTERNAL, data)
   }
 
+  /**
+   * Delete an image by id or name. While the only sandboxes still using it
+   * are being deleted, the API answers `SANDBOX_TRANSITION_IN_PROGRESS` (409);
+   * the delete retries that code for up to 30 seconds, honouring its retry
+   * hint. Any other conflict (a live sandbox still using it) throws
+   * `ConflictError`.
+   */
   public async delete(imageId: string): Promise<void> {
-    await this.http.delete(`/images/${pathSegment(imageId, 'imageId')}`)
+    const path = `/images/${pathSegment(imageId, 'imageId')}`
+    await retrySandboxTransition(() => this.http.delete(path))
   }
 }
 

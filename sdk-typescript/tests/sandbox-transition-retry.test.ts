@@ -5,6 +5,9 @@
 
 import { ConflictError, ClientClosedError, createDaytonaError, errorOptionsFromEnvelope } from '../src/v2/errors/DaytonaError'
 import { createHttpClient } from '../src/v2/http'
+import { ImagesService } from '../src/v2/Images'
+import { INTERNAL } from '../src/v2/internal'
+import { SnapshotsService } from '../src/v2/Snapshots'
 import { retrySandboxTransition } from '../src/v2/sandboxTransitionRetry'
 import { createSandbox } from './helpers/sandbox'
 import { imageWire, snapshotWire } from './artifactFixtures'
@@ -174,6 +177,43 @@ describe('sandbox transition retry', () => {
       await expect(result).resolves.toMatchObject({ id: 'new' })
       expect(api.requests.map((request) => request.method)).toEqual(method === 'fork' ? ['POST', 'POST'] : ['POST', 'POST', 'GET'])
       expect(api.requests[0]?.body).toBe(api.requests[1]?.body)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it.each(['images', 'snapshots'] as const)('%s.delete retries a transition refusal over HTTP', async (resource) => {
+    // Given a delete refused while the referencing sandboxes are still being deleted,
+    const refusal = { status: 409, body: { source: 'DAYTONA_API', code: 'SANDBOX_TRANSITION_IN_PROGRESS', message: 'releasing', retry_after_seconds: 2 } }
+    const api = await startFakeApi([refusal, refusal, { status: 204, body: '' }])
+    const http = createHttpClient(api.url, 'key')
+    const service = resource === 'images' ? new ImagesService(INTERNAL, http) : new SnapshotsService(INTERNAL, http)
+    let failures = 0
+    http.interceptors.response.use(undefined, (error: unknown) => { failures++; throw error })
+    try {
+      // When deleting and advancing the hinted pause after each refusal,
+      const result = service.delete('artifact')
+      for (let refused = 1; refused <= 2; refused++) {
+        while (failures < refused) await new Promise((resolve) => setImmediate(resolve))
+        await jest.advanceTimersByTimeAsync(2000)
+      }
+      // Then the same delete is repeated until it succeeds.
+      await expect(result).resolves.toBeUndefined()
+      expect(api.requests.map((request) => `${request.method} ${request.path}`)).toEqual(Array(3).fill(`DELETE /${resource}/artifact`))
+    } finally {
+      await api.close()
+    }
+  })
+
+  it.each(['images', 'snapshots'] as const)('%s.delete does not retry a plain conflict', async (resource) => {
+    // Given a live sandbox still using the artifact,
+    const api = await startFakeApi([{ status: 409, body: { source: 'DAYTONA_API', code: 'CONFLICT', message: 'in use' } }])
+    const http = createHttpClient(api.url, 'key')
+    const service = resource === 'images' ? new ImagesService(INTERNAL, http) : new SnapshotsService(INTERNAL, http)
+    try {
+      // When deleting it, then the conflict is thrown after one request.
+      await expect(service.delete('artifact')).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+      expect(api.requests).toHaveLength(1)
     } finally {
       await api.close()
     }

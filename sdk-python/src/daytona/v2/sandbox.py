@@ -1926,9 +1926,9 @@ class AsyncSandbox:
         ``error`` state raises :class:`SandboxTerminalStateError` (one the
         events hub reports is confirmed with one read first, while the wait
         has budget left and unless it already came from a full read). A 404 while
-        waiting counts as destroyed. A destroyed sandbox does not guarantee
-        that its image can already be deleted: image deletion may still
-        answer 409 for a while.
+        waiting counts as destroyed. ``images.delete()`` and
+        ``snapshots.delete()`` right afterwards retry for up to 30 seconds
+        while the platform still releases the artifact.
         """
         timeout = _validate_timeout(timeout)
         await self._lifecycle_mutation(RequestSpec("DELETE", f"/sandboxes/{quote(self.id, safe='')}"))

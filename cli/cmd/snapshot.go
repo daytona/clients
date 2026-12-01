@@ -172,7 +172,7 @@ func newSnapshotDeleteCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "delete <id-or-name>",
 		Short: "Delete a snapshot",
-		Long:  "Delete a snapshot by id or name; the acknowledgement repeats the reference as given.\nExample:\n  daytona snapshot delete <id-or-name> --yes",
+		Long:  "Delete a snapshot by id or name; the acknowledgement repeats the reference as given.\nWhile the only sandboxes still using it are being deleted (409 SANDBOX_TRANSITION_IN_PROGRESS), the delete is retried for up to 30 seconds; any other conflict fails at once.\nExample:\n  daytona snapshot delete <id-or-name> --yes",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
@@ -183,7 +183,9 @@ func newSnapshotDeleteCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := client.Do(cmd.Context(), http.MethodDelete, "/snapshots/"+url.PathEscape(args[0]), nil, nil, nil); err != nil {
+			if err := retrySandboxTransition(cmd.Context(), func() error {
+				return client.Do(cmd.Context(), http.MethodDelete, "/snapshots/"+url.PathEscape(args[0]), nil, nil, nil)
+			}); err != nil {
 				return err
 			}
 			return printAck(a, "ref", args[0], "deleted", "")

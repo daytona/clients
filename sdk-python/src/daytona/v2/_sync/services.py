@@ -126,6 +126,13 @@ class ImagesService:
         )
 
     def delete(self, image_id: str, /) -> None:
+        """Delete an image by id or name.
+
+        While the only sandboxes still using the image are being deleted, the
+        API answers ``SANDBOX_TRANSITION_IN_PROGRESS``; the delete retries that
+        code for up to 30 seconds, honouring its retry hint. Any other conflict
+        (a live sandbox still uses the image) raises :class:`ConflictError`.
+        """
         return self._bridge.call(lambda: self._impl.delete(image_id))
 
     def follow_build_logs(
@@ -296,7 +303,14 @@ class SnapshotsService:
         return hash(self._impl)
 
     def delete(self, snapshot_id: str, /) -> None:
-        """Delete a snapshot (409 while sandboxes still depend on it)."""
+        """Delete a snapshot by id or name.
+
+        While the only sandboxes still referencing the snapshot are being
+        deleted, the API answers ``SANDBOX_TRANSITION_IN_PROGRESS``; the delete
+        retries that code for up to 30 seconds, honouring its retry hint. Any
+        other conflict (a live sandbox still references it) raises
+        :class:`ConflictError`.
+        """
         return self._bridge.call(lambda: self._impl.delete(snapshot_id))
 
     def get(
