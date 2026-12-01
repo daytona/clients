@@ -244,18 +244,26 @@ function regexClassChar(regex: readonly string[], index: number): readonly [stri
   return [escapeClassChar(char), char.codePointAt(0) ?? 0, next]
 }
 
+/** A class holding `body`, plus Go's `\S` when `notSpace` is set, negated when `negated` is set. */
+function classUnion(body: string, notSpace: boolean, negated: boolean): string {
+  if (!notSpace) return `[${negated ? '^' : ''}${body}]`
+  if (!body) return negated ? `[${GO_SPACE}]` : `[^${GO_SPACE}]`
+  // Outside body and outside \S means a Go space that body does not hold
+  return negated ? `(?:(?![${body}])[${GO_SPACE}])` : `(?:[${body}]|[^${GO_SPACE}])`
+}
+
 /** Translate a Go regexp bracket expression starting after its `[`. */
 function translateRegexClass(regex: readonly string[], start: number): readonly [string, number] {
   let index = start
-  let translated = '['
-  if (regex[index] === '^') {
-    translated += '^'
-    index++
-  }
+  let translated = ''
+  const negated = regex[index] === '^'
+  if (negated) index++
+  // Go's \S, which a JavaScript class cannot hold as a negated set
+  let notSpace = false
   let first = true
   for (;;) {
     if (index >= regex.length) throw new PatternError('missing closing ]')
-    if (regex[index] === ']' && !first) return [`${translated}]`, index + 1]
+    if (regex[index] === ']' && !first) return [classUnion(translated, notSpace, negated), index + 1]
     first = false
     if (regex[index] === '[' && regex[index + 1] === ':') {
       const end = indexOf(regex, ':]', index + 2)
@@ -268,7 +276,8 @@ function translateRegexClass(regex: readonly string[], start: number): readonly 
       }
     }
     if (regex[index] === '\\' && PERL_CLASS_ESCAPES.has(regex[index + 1])) {
-      translated += regex[index + 1] === 's' ? GO_SPACE : `\\${regex[index + 1]}`
+      if (regex[index + 1] === 'S') notSpace = true
+      else translated += regex[index + 1] === 's' ? GO_SPACE : `\\${regex[index + 1]}`
       index += 2
       continue
     }

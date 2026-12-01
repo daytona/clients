@@ -87,6 +87,18 @@ describe('DockerIgnore', () => {
       ['\\d*', '9.txt', true],
       ['a\\sb', 'a b', true],
       ['a\\sb', 'a\u00a0b', false],
+      // Go's \S inside a class is everything but its five spaces.
+      ['[\\S]', '\u00a0', true],
+      ['[\\S]', '\v', true],
+      ['[\\S]', '\u2003', true],
+      ['[\\S]', ' ', false],
+      ['[a\\S]', 'x', true],
+      ['[a\\S]', ' ', false],
+      ['[^\\S]', '\t', true],
+      ['[^\\S]', '\u00a0', false],
+      ['[^a\\S]', ' ', true],
+      ['[^ \\S]', ' ', false],
+      ['[^ \\S]', '\t', true],
       // Go regexp escapes, alternation and repetition reach Docker's regexp as they are.
       ['\\x41*', 'A1', true],
       ['\\x{55}*', 'Upper.txt', true],
