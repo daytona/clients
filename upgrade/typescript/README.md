@@ -40,17 +40,21 @@ migrated only when its scripts prove that no Daytona import or client can
 reach code the tool does not rewrite. Its **Daytona bindings** are:
 - every binding imported from a Daytona SDK package (types included);
 - every binding the receiver analysis proves is a Daytona client, or finds
-  plausible (its name or value flow suggests one) unless its value is read
-  through a member;
+  plausible (its name or value flow suggests one), unless its value is read
+  through a member of a Daytona binding or a proven client;
 - transitively, every binding declared with a Daytona binding in its type
   (annotation, type argument or assertion in its initializer, such as
   `defineProps<{ client: Daytona }>()` or `Astro.props as { client: Daytona }`),
   and every binding initialized with a construction or call of one
   (`const daytona = new Daytona()`).
 
-A value read through a member (`await daytona.create()`, `daytona.volume`) is
-a 0.x value before and after the migration, so it does not make a binding
-Daytona. Every reference to a Daytona binding in the scripts must be one of:
+A value read through a member of a Daytona binding or a proven client
+(`await daytona.create()`, `daytona.volume`) is a 0.x value before and after
+the migration, because that read moves to `.v0`, so it does not make a binding
+Daytona. A read through any other object (`useNuxtApp().$daytona`,
+`Astro.locals.daytona`, `store.client`) is not rewritten while the client
+behind it may be, so a plausible client read that way stays a Daytona binding.
+Every reference to a Daytona binding in the scripts must be one of:
 a type position that declares another Daytona binding, the object of a member
 read (`daytona.list()`, `Image.base(...)`), a construction or call whose result
 is discarded or initializes a plain variable, or the right operand of
@@ -63,7 +67,10 @@ cannot follow, a Daytona module loaded outside an import declaration, and a
 Daytona value import the scripts never use. So does any whole-word occurrence
 of a Daytona binding's name outside the script blocks: markup, text, comments
 and styles, whatever the expression around it (`:client="daytona"`,
-`{daytona}`, `{daytona!.list()}`). Such a component gets one `unsupported-file`
+`{daytona}`, `{daytona!.list()}`). Markup the tool cannot read also leaves it
+unchanged: a Vue `<template src="…">` that loads the markup from another file,
+and, when the component has Daytona bindings, a `\u` escape sequence outside
+the script blocks (it can spell a binding's name). Such a component gets one `unsupported-file`
 item (line 0) naming the first escaping use and its position; migrate it by
 hand. A component the migration would not change is not checked.
 A component whose structure cannot be read (an unterminated tag, comment or block), or whose
@@ -117,7 +124,7 @@ Other sources with a line of at least 10,000 characters are skipped for speed on
 `apiUrl`/`serverUrl` references (case-insensitive), with an `unsupported-file` item; otherwise they are analyzed normally.
 If a dependency update to 2.x is planned while a file is skipped, its item warns that the file needs manual migration, including in dry runs and when confirmation is declined.
 Environment-write scanning also runs on Daytona-mentioning skipped sources, including computed setting names.
-Git-ignore handling, generated/long-line skipping and component script blocks are TypeScript-only; Python applies neither exclusion.
+Git-ignore handling, generated/long-line skipping and component script blocks are TypeScript-only; Python applies none of these.
 Informational skip items do not block a normal run; `--strict` counts them as
 manual items. Unresolved SDK types produce one notice per run with a file count.
 For inline statements, suggestion insertion may add a line break so comments

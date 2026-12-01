@@ -19,9 +19,12 @@ import type { Receivers } from './receivers.js';
 // analysis proves or finds plausible as Daytona clients, and, transitively,
 // bindings declared with a Daytona binding in their type (annotation, type
 // argument or assertion) or initialized with a construction or call of one
-// (`new Daytona()`). A value read through a member (`daytona.create()`,
-// `daytona.volume`) is a 0.x value both before and after the migration, so it
-// does not make a binding Daytona.
+// (`new Daytona()`). A plausible client read through a member of a Daytona
+// binding or a proven client (`await daytona.create()`, `daytona.volume`) is
+// exempt: the migration routes that read through `.v0`, so it yields the same
+// 0.x value before and after. A read through any other object
+// (`useNuxtApp().$daytona`, `Astro.locals.daytona`) is not rewritten while the
+// client behind it may be, so it stays a Daytona binding.
 
 export type Escape = { readonly name: string; readonly offset: number; readonly reason: string };
 
@@ -134,13 +137,18 @@ function classify(id: Identifier): Classified {
   return { escape: sinkReason(sink, value) };
 }
 
-/** Whether an initializer is a value read through a member: `a.b`, `a['b']`, `a.b(...)`, awaited or wrapped. */
-function memberRead(initializer: Node | undefined): boolean {
-  let node = initializer;
+function unwrapValue(start: Node | undefined): Node | undefined {
+  let node = start;
   while (Node.isAwaitExpression(node) || Node.isParenthesizedExpression(node) || Node.isNonNullExpression(node) ||
     Node.isAsExpression(node) || Node.isSatisfiesExpression(node) || Node.isTypeAssertion(node)) node = node.getExpression();
+  return node;
+}
+
+/** The object an initializer reads a member of (`a` in `a.b`, `a['b']`, `a.b(...)`, awaited or wrapped), if it is such a read. */
+function memberReadObject(initializer: Node | undefined): Node | undefined {
+  let node = unwrapValue(initializer);
   if (Node.isCallExpression(node)) node = node.getExpression();
-  return Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node);
+  return Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node) ? unwrapValue(node.getExpression()) : undefined;
 }
 
 function isExported(name: Node): boolean {
@@ -181,19 +189,23 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
       if (!declaration.isTypeOnly() && !(Node.isImportSpecifier(specifier) && specifier.isTypeOnly())) valueImports.push(name);
     }
   }
-  // Clients from elsewhere: a proven client, or a plausible one unless its
-  // value is read through a member (a 0.x result such as a sandbox list).
-  for (const declaration of [...source.getDescendantsOfKind(SyntaxKind.VariableDeclaration), ...source.getDescendantsOfKind(SyntaxKind.BindingElement),
-    ...source.getDescendantsOfKind(SyntaxKind.Parameter)]) {
-    const read = memberRead(declaration.getInitializer());
-    for (const name of boundNames(declaration)) if (receivers.client(name) || !read && receivers.plausible(name)) track(name);
-  }
   for (const declaration of source.getImportDeclarations()) {
     const clause = declaration.getImportClause();
     for (const name of [clause?.getDefaultImport(), clause?.getNamespaceImport(),
       ...declaration.getNamedImports().map(specifier => specifier.getAliasNode() ?? specifier.getNameNode())]) {
       if (name && (receivers.client(name) || receivers.plausible(name))) track(name);
     }
+  }
+  // Clients from elsewhere: a proven client, or a plausible one unless it is
+  // read through a member of a Daytona binding or a proven client (a 0.x
+  // result such as a sandbox list). Imports first, so a read off an imported
+  // client is exempt.
+  for (const declaration of [...source.getDescendantsOfKind(SyntaxKind.VariableDeclaration), ...source.getDescendantsOfKind(SyntaxKind.BindingElement),
+    ...source.getDescendantsOfKind(SyntaxKind.Parameter)]) {
+    const object = memberReadObject(declaration.getInitializer());
+    const symbol = Node.isIdentifier(object) ? symbolOf(object) : undefined;
+    const exempt = object !== undefined && (symbol !== undefined && tracked.has(symbol) || receivers.client(object));
+    for (const name of boundNames(declaration)) if (receivers.client(name) || !exempt && receivers.plausible(name)) track(name);
   }
   const identifiers = source.getDescendantsOfKind(SyntaxKind.Identifier);
   const used = new Set<ts.Symbol>();
@@ -233,9 +245,16 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
 export function componentEscape(component: ComponentSource, sources: readonly SourceFile[], receivers: Receivers, mapping: Mapping): Escape | undefined {
   const results = sources.map(source => sourceEscape(source, receivers, mapping));
   const outside = outsideScripts(component);
-  const markup = [...new Set(results.flatMap(result => result.names))].flatMap(name => {
+  const names = [...new Set(results.flatMap(result => result.names))];
+  const markup = names.flatMap(name => {
     const match = new RegExp(`(?<![\\w$])${name.replace(/[$]/g, '\\$')}(?![\\w$])`).exec(outside);
     return match ? [{ name, offset: match.index, reason: 'is referenced outside the script blocks' }] : [];
   });
-  return [...results.flatMap(result => result.escape ? [result.escape] : []), ...markup].sort((a, b) => a.offset - b.offset)[0];
+  // Markup the tool cannot read: a template in another file, or identifier
+  // escapes (`d\u0061ytona`) that hide a name from the whole-word search.
+  const external: Escape[] = component.externalMarkup ? [{ name: `<template src="${component.externalMarkup.src}">`,
+    offset: component.externalMarkup.offset, reason: 'loads the markup from a file the tool does not read' }] : [];
+  const escaped = names.length ? /\\u[{0-9a-fA-F]/.exec(outside) : null;
+  if (escaped) external.push({ name: escaped[0], offset: escaped.index, reason: 'is an escape sequence outside the script blocks that may spell a Daytona binding' });
+  return [...results.flatMap(result => result.escape ? [result.escape] : []), ...markup, ...external].sort((a, b) => a.offset - b.offset)[0];
 }

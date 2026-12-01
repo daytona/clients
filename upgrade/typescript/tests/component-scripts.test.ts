@@ -13,6 +13,7 @@ import { suggestionMapping } from './suggestion-mapping.js';
 
 const manifest = '{"type":"module","dependencies":{"@daytonaio/sdk":"0.224.0"}}';
 const imp = "import { Daytona } from '@daytonaio/sdk'";
+const img = "import { Image } from '@daytonaio/sdk'";
 const report = (output: string): { readonly items: readonly { readonly file: string; readonly line: number; readonly column: number; readonly kind: string; readonly message: string }[]; readonly changedFiles: readonly string[] } => JSON.parse(output);
 
 function scripts(file: string, text: string): readonly { readonly extension: string; readonly blocks: readonly string[] }[] | undefined {
@@ -289,11 +290,20 @@ describe('component script blocks', () => {
     'Reassigned.vue': [`<script setup>\n${imp}\nlet daytona = new Daytona()\ndaytona = makeOther()\n</script>\n<template><p>x</p></template>\n`, 'daytona', 'is reassigned'],
     'Cast.vue': [`<script setup lang="ts">\n${imp}\nuse(other as Daytona)\n</script>\n<template><p>x</p></template>\n`, 'Daytona', 'is used in a type the tool cannot follow'],
     'Dynamic.vue': [`<script setup>\n${imp}\nconst d = new Daytona()\nawait d[name]()\n</script>\n<template><p>x</p></template>\n`, 'd', 'is read through a member the tool cannot follow'],
+    // A client read through a member of a framework object is not rewritten
+    // while the client behind it may be: it stays a Daytona binding.
+    'NuxtMarkup.vue': [`<script setup>\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = useNuxtApp().$daytona\n</script>\n<template><button @click="daytona.create({ image })">x</button></template>\n`, 'daytona', 'is referenced outside the script blocks'],
+    'Nuxt.vue': [`<script setup>\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = useNuxtApp().$daytona\nconst all = await daytona.list()\n</script>\n<template><button @click="daytona.delete(all[0])">x</button></template>\n`, 'daytona', 'is referenced outside the script blocks'],
+    'LocalsMarkup.astro': [`---\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = Astro.locals.daytona\n---\n<p>{(await daytona.list()).length}</p>\n`, 'daytona', 'is referenced outside the script blocks'],
+    'Locals.astro': [`---\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = Astro.locals.daytona\nconst sb = await daytona.create({ image })\n---\n<p>{(await daytona.list()).length}</p>\n`, 'daytona', 'is referenced outside the script blocks'],
+    // Markup the tool cannot read.
+    'Ext.vue': [`<template src="./ext.html"></template>\n<script setup>\n${imp}\nconst daytona = new Daytona()\nconst all = await daytona.list()\n</script>\n`, '<template src="./ext.html">', 'loads the markup from a file the tool does not read'],
+    'Uni.svelte': [`<script>\n  ${imp};\n  const daytona = new Daytona();\n  daytona.list();\n</script>\n<p>{d\\u0061ytona.get('x')}</p>\n`, '\\\\u0', 'is an escape sequence outside the script blocks that may spell a Daytona binding'],
     'Text.vue': [`<script setup>\n${imp}\nconst d = new Daytona()\nawait d.list()\n</script>\n<template><h1>Daytona sandboxes</h1></template>\n`, 'Daytona', 'is referenced outside the script blocks'],
   };
   it.each(Object.entries(escapes))('leaves %s unchanged with a file item naming the escaping use', async (file, [text, name, reason]) => {
     // Given
-    const root = temporaryProject({ 'package.json': manifest, [file]: text });
+    const root = temporaryProject({ 'package.json': manifest, [file]: text, 'ext.html': '<button @click="daytona.delete(all[0])">x</button>\n' });
     // When
     const result = await invoke(root, ['--json']);
     // Then
@@ -303,6 +313,20 @@ describe('component script blocks', () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.message).toMatch(new RegExp(`^\`${name}\` ${reason} \\(line \\d+, column \\d+\\); `));
     expect(items[0]?.message.endsWith(COMPONENT_ESCAPE)).toBe(true);
+  });
+
+  it('migrates a framework-provided client used only in the script, with its review item', async () => {
+    // Given
+    const vue = `<script setup>\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = useNuxtApp().$daytona\nconst all = await daytona.list()\n</script>\n<template><p>{{ all.length }}</p></template>\n`;
+    const root = temporaryProject({ 'package.json': manifest, 'Nuxt.vue': vue });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(contents(root)['Nuxt.vue']).toContain("import { Image } from '@daytona/sdk/v0'");
+    expect(report(result.output).items).toContainEqual(expect.objectContaining({ file: 'Nuxt.vue', line: 5, kind: 'fixme',
+      message: expect.stringContaining('daytona.v0.list(...)') }));
+    expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
   });
 
   it('names the position of the escaping use', async () => {

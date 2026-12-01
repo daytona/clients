@@ -16,12 +16,16 @@ import { UpgradeError } from './model.js';
 export const componentFile = /\.(?:vue|svelte|astro)$/i;
 export type Range = { readonly start: number; readonly end: number };
 type Extension = '.ts' | '.tsx' | '.js' | '.jsx';
-type Group = { readonly blocks: readonly Range[]; readonly extension: Extension };
+/** externalMarkup: a markup block loaded from another file (Vue `<template src>`), at its offset. */
+type Group = { readonly blocks: readonly Range[]; readonly extension: Extension; readonly externalMarkup?: ExternalMarkup };
+export type ExternalMarkup = { readonly src: string; readonly offset: number };
 type Tag = { readonly name: string; readonly attributes: ReadonlyMap<string, string>; readonly end: number; readonly selfClosing: boolean };
 export type ComponentSource = {
   readonly component: string; readonly path: string; readonly text: string; readonly masked: string; readonly blocks: readonly Range[];
   /** The script blocks of every source of the component. */
   readonly allBlocks: readonly Range[];
+  /** A markup block of the component loaded from another file, which the tool does not read. */
+  readonly externalMarkup?: ExternalMarkup;
 };
 
 const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
@@ -226,6 +230,7 @@ function combined(blocks: readonly { readonly range: Range; readonly extension: 
 
 function vueGroups(text: string): Group[] {
   const blocks: { range: Range; extension: Extension }[] = [];
+  let externalMarkup: ExternalMarkup | undefined;
   let cursor = 0;
   while (cursor < text.length) {
     if (text.startsWith('<!--', cursor)) {
@@ -236,6 +241,8 @@ function vueGroups(text: string): Group[] {
       const tag = tagAt(text, cursor, false);
       if (tag.selfClosing) { cursor = tag.end; continue; }
       const lang = tag.attributes.get('lang')?.toLowerCase();
+      const src = tag.name === 'template' ? tag.attributes.get('src') : undefined;
+      if (src !== undefined) externalMarkup ??= { src, offset: cursor };
       if (tag.name === 'template' && (lang === undefined || lang === 'html')) {
         cursor = walkMarkup(text, tag.end, { braces: false, mustache: true, stopAt: 'template', onScript: () => undefined });
         continue;
@@ -248,7 +255,7 @@ function vueGroups(text: string): Group[] {
       cursor = content.close;
     } else cursor++;
   }
-  return combined(blocks);
+  return combined(blocks).map(group => externalMarkup ? { ...group, externalMarkup } : group);
 }
 
 function svelteGroups(text: string): Group[] {
@@ -312,7 +319,8 @@ export function componentSources(component: string, text: string): readonly Comp
   if (groups === undefined) return undefined;
   const allBlocks = groups.flatMap(group => group.blocks);
   return groups.map((group, index) => ({ component, text, blocks: group.blocks, masked: maskedText(text, group.blocks),
-    allBlocks, path: `${component}.daytona-upgrade${index ? `-${index}` : ''}${group.extension}` }));
+    allBlocks, ...(group.externalMarkup ? { externalMarkup: group.externalMarkup } : {}),
+    path: `${component}.daytona-upgrade${index ? `-${index}` : ''}${group.extension}` }));
 }
 
 /**
