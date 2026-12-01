@@ -1,0 +1,60 @@
+cli/README.md
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 166-169
+sdk-go/images.go
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 121-125
+sdk-python/src/daytona/v2/sandbox.py
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 1929-1933
+sdk-typescript/src/v2/Daytona.ts
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 407-410
+sdk-python/src/daytona/v2/services.py
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 405-410,808-814
+sdk-go/sandbox_transition.go
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 15-16
+sdk-typescript/README.md
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 1482-1486
+sdk-go/snapshots.go
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 86-90
+sdk-typescript/src/v2/sandboxTransitionRetry.ts
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 16-19
+sdk-typescript/src/v2/Snapshots.ts
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 84-89
+sdk-go/README.md
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 125-129
+cli/cmd/image.go
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 72
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 166-170
+sdk-python/src/daytona/v2/_sync/services.py
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 132-137,312-318
+changelog.d/804.changed.md
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 6-9
+  s_c91aa59fe4a910::t_ac5a94177e8afb 10-11
+sdk-typescript/src/v2/Sandbox.ts
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 1074-1077
+sdk-python/src/daytona/v2/_transition_retry.py
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 7-10
+sdk-typescript/tests/sandbox-transition-retry.test.ts
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 198-200
+sdk-python/README.md
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 1537-1541
+sdk-typescript/src/v2/Images.ts
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 386-391
+cli/cmd/snapshot.go
+  s_c91aa59fe4a910::t_bf78f0b2e8c924 175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "155d222cbb60e2efe4e3262913e052f3f2a5f2a6",
+  "prompts": {},
+  "sessions": {
+    "s_c91aa59fe4a910": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dceb78a89ffe7aCpahTyuXkwH6",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
