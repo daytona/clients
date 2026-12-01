@@ -51,6 +51,22 @@ describe('component script blocks', () => {
     expect(result).toEqual([{ extension: '.ts', blocks: ['export const prerender = true;', 'let x: number = 1;'] }]);
   });
 
+  it('leaves Svelte scripts inside {#if}, {#each}, {#await}, {#key} and {#snippet} blocks out', () => {
+    // Given
+    const text = '{#if x}<script>inner()</script>{/if}<script>top()</script>\n' +
+      '{#each xs as x (x)}<script>a()</script>{/each}{#await p then v}<script>b()</script>{/await}\n' +
+      '{#key k}<script>c()</script>{/key}{#snippet s()}<script>d()</script>{/snippet}<script context="module">mod()</script>\n';
+    // When / Then
+    expect(scripts('Comp.svelte', text)).toEqual([{ extension: '.js', blocks: ['top()', 'mod()'] }]);
+  });
+
+  it('reads expressions inside quoted Svelte attribute values', () => {
+    // Given
+    const text = '<p class="a {x ? "b" : "c"}">x</p>\n<script>top()</script>\n';
+    // When / Then
+    expect(scripts('Comp.svelte', text)).toEqual([{ extension: '.js', blocks: ['top()'] }]);
+  });
+
   it('reads the Astro frontmatter and each template script on its own', () => {
     // Given
     const text = '---\r\nconst a = 1;\r\n---\r\n<div>{[1].map(n => <span>{n}</span>)}</div>\r\n' +
@@ -141,7 +157,7 @@ describe('component script blocks', () => {
     expect(result.code).toBe(0);
     const after = readFileSync(join(root, 'App.vue'), 'utf8');
     expect(after.startsWith('<template><p>x</p></template>\n<script setup>')).toBe(true);
-    expect(after).toMatch(/^<script setup>\s*\/\/ FIXME\(daytona-upgrade\): .*\ndaytona\.create\(\)\n<\/script>\n$/m);
+    expect(after).toMatch(/^<script setup>\/\/ FIXME\(daytona-upgrade\): .*\ndaytona\.create\(\)\n<\/script>\n$/m);
   });
 
   it('analyzes the script blocks of one Vue component together', async () => {
@@ -218,5 +234,63 @@ describe('component script blocks', () => {
     const after = readFileSync(join(root, 'Page.astro'), 'utf8');
     expect(after.match(/\/\/ daytona-v2: .*\.v2\.list\(\)/g)).toHaveLength(2);
     expect(markup('Page.astro', after)).toEqual(markup('Page.astro', astro));
+  });
+
+  it('reports client calls in component markup, which is not migrated', async () => {
+    // Given
+    const root = temporaryProject({ 'package.json': manifest,
+      'Page.astro': "---\nimport { Daytona } from '@daytonaio/sdk';\nconst daytona = new Daytona();\n---\n<p>{(await daytona.list()).length} sandboxes</p>\n",
+      'App.vue': "<script setup>\nimport { Daytona } from '@daytonaio/sdk'\nconst daytona = new Daytona()\n</script>\n<template><button @click=\"daytona.create()\">New</button></template>\n",
+      'C.svelte': "<script>\n  import { Daytona } from '@daytonaio/sdk';\n  const daytona = new Daytona();\n</script>\n{#await daytona.list() then items}<p>{items.length}</p>{/await}\n",
+      'Named.vue': "<script setup>\nimport { getDaytona } from './client'\nconst daytonaClient = getDaytona()\nconst list = [1]\n</script>\n<template><p>{{ daytonaClient.list() }} {{ list.length }}</p></template>\n",
+      'client.ts': 'export function getDaytona(): unknown { return undefined; }\n' });
+    const before = contents(root);
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    const fixmes = report(result.output).items.filter(item => item.kind === 'fixme');
+    expect(fixmes).toEqual(expect.arrayContaining([
+      { file: 'Page.astro', line: 5, column: 12, kind: 'fixme',
+        message: '`daytona.list(...)` in component markup is not migrated; use `daytona.v0.list(...)` (SDK 2.x moved client methods to .v0)' },
+      { file: 'App.vue', line: 5, column: 27, kind: 'fixme',
+        message: '`daytona.create(...)` in component markup is not migrated; use `daytona.v0.create(...)` (SDK 2.x moved client methods to .v0)' },
+      { file: 'C.svelte', line: 5, column: 9, kind: 'fixme',
+        message: '`daytona.list(...)` in component markup is not migrated; use `daytona.v0.list(...)` (SDK 2.x moved client methods to .v0)' },
+      { file: 'Named.vue', line: 6, column: 17, kind: 'fixme',
+        message: 'if `daytonaClient` is a Daytona client, use `daytonaClient.v0.list(...)` in this component markup, which is not migrated (SDK 2.x moved client methods to .v0)' },
+    ]));
+    expect(fixmes).toHaveLength(4);
+    for (const file of ['Page.astro', 'App.vue', 'C.svelte']) {
+      expect(markup(file, readFileSync(join(root, file), 'utf8'))).toEqual(markup(file, before[file] ?? ''));
+    }
+  });
+
+  it('fails the run before writing when an edit cannot be placed in the script blocks', async () => {
+    // Given: one import statement spans two Vue blocks.
+    const root = temporaryProject({ 'package.json': manifest, 'ok.ts': "import { Daytona } from '@daytonaio/sdk';\nnew Daytona().create();\n",
+      'X.vue': '<script>\nimport { Daytona,</script>\n<script setup>\n Image } from "@daytonaio/sdk"\nconst d = new Daytona(); d.create(); Image.base("x")\n</script>\n' });
+    const before = contents(root);
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(1);
+    expect(report(result.output).changedFiles).toEqual([]);
+    expect(report(result.output).items).toContainEqual({ file: 'X.vue', line: 0, column: 0, kind: 'unsupported-file',
+      message: "Cannot apply the planned edits inside this component's script blocks; no files were written. Migrate its script manually, then rerun." });
+    expect(contents(root)).toEqual(before);
+  });
+
+  it('treats component extensions case-insensitively', async () => {
+    // Given
+    const root = temporaryProject({ 'package.json': manifest,
+      'App.VUE': '<template><p>import "@daytonaio/sdk"</p></template>\n<script setup>\nimport { Daytona } from "@daytonaio/sdk"\nnew Daytona().create()\n</script>\n' });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(root, 'App.VUE'), 'utf8')).toContain('new Daytona().v0.create()');
+    expect(report(result.output).items).toContainEqual({ file: 'App.VUE', line: 1, column: 1, kind: 'unsupported-file',
+      message: 'Daytona import outside a migrated script block; migrate it manually.' });
   });
 });

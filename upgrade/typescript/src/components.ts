@@ -16,10 +16,15 @@ import { UpgradeError } from './model.js';
 export const componentFile = /\.(?:vue|svelte|astro)$/i;
 export type Range = { readonly start: number; readonly end: number };
 type Extension = '.ts' | '.tsx' | '.js' | '.jsx';
-type Group = { readonly blocks: readonly Range[]; readonly extension: Extension };
+/** markup: whether the component's markup sees the group's top-level bindings. */
+type Group = { readonly blocks: readonly Range[]; readonly extension: Extension; readonly markup: boolean };
 type Tag = { readonly name: string; readonly attributes: ReadonlyMap<string, string>; readonly end: number; readonly selfClosing: boolean };
 export type ComponentSource = {
   readonly component: string; readonly path: string; readonly text: string; readonly masked: string; readonly blocks: readonly Range[];
+  /** Whether the markup sees this source's top-level bindings. */
+  readonly markup: boolean;
+  /** The script blocks of every source of the component. */
+  readonly allBlocks: readonly Range[];
 };
 
 const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
@@ -117,8 +122,10 @@ function tagAt(text: string, index: number, braces: boolean): Tag {
       while (/\s/.test(text.charAt(cursor))) cursor++;
       const quote = text.charAt(cursor);
       if (quote === '"' || quote === "'") {
-        const end = text.indexOf(quote, cursor + 1);
-        if (end < 0) throw new Malformed();
+        // Svelte and Astro expressions may sit inside a quoted value: class="a {x ? "b" : "c"}".
+        let end = cursor + 1;
+        while (end < text.length && text[end] !== quote) end = braces && text[end] === '{' ? skipExpression(text, end) : end + 1;
+        if (end >= text.length) throw new Malformed();
         value = text.slice(cursor + 1, end);
         cursor = end + 1;
       } else if (braces && quote === '{') {
@@ -154,9 +161,12 @@ function rawContent(text: string, start: number, name: string): { readonly end: 
  */
 function walkMarkup(text: string, index: number, options: {
   readonly braces: boolean; readonly mustache: boolean; readonly stopAt?: string;
+  /** Svelte: {#if}, {#each}, ... blocks count as depth. */
+  readonly logicBlocks?: boolean;
   readonly onScript: (tag: Tag, content: Range, depth: number) => void;
 }): number {
   const stack: string[] = options.stopAt === undefined ? [] : [options.stopAt];
+  let blocks = 0;
   let cursor = index;
   while (cursor < text.length) {
     if (text.startsWith('<!--', cursor)) {
@@ -168,6 +178,8 @@ function walkMarkup(text: string, index: number, options: {
       if (end < 0) throw new Malformed();
       cursor = end + 2;
     } else if (options.braces && text[cursor] === '{') {
+      if (options.logicBlocks && text[cursor + 1] === '#') blocks++;
+      else if (options.logicBlocks && text[cursor + 1] === '/') blocks = Math.max(0, blocks - 1);
       cursor = skipExpression(text, cursor);
     } else if (text.startsWith('</', cursor)) {
       const name = /^<\/([A-Za-z][\w:.-]*)\s*>/.exec(text.slice(cursor, cursor + 256));
@@ -183,7 +195,7 @@ function walkMarkup(text: string, index: number, options: {
       if (tag.selfClosing || voidElements.has(tag.name)) continue;
       if (rawElements.has(tag.name)) {
         const content = rawContent(text, tag.end, tag.name);
-        if (tag.name === 'script') options.onScript(tag, { start: tag.end, end: content.end }, stack.length);
+        if (tag.name === 'script') options.onScript(tag, { start: tag.end, end: content.end }, stack.length + blocks);
         cursor = content.close;
       } else stack.push(tag.name);
     } else cursor++;
@@ -211,7 +223,7 @@ const extensionRank: Readonly<Record<Extension, number>> = { '.js': 0, '.jsx': 1
 function combined(blocks: readonly { readonly range: Range; readonly extension: Extension }[]): Group[] {
   if (!blocks.length) return [];
   const extension = blocks.map(block => block.extension).reduce((best, next) => extensionRank[next] > extensionRank[best] ? next : best);
-  return [{ blocks: blocks.map(block => block.range), extension }];
+  return [{ blocks: blocks.map(block => block.range), extension, markup: true }];
 }
 
 function vueGroups(text: string): Group[] {
@@ -243,7 +255,7 @@ function vueGroups(text: string): Group[] {
 
 function svelteGroups(text: string): Group[] {
   const blocks: { range: Range; extension: Extension }[] = [];
-  walkMarkup(text, 0, { braces: true, mustache: false, onScript: (tag, range, depth) => {
+  walkMarkup(text, 0, { braces: true, mustache: false, logicBlocks: true, onScript: (tag, range, depth) => {
     const extension = depth === 0 ? scriptExtension(tag, 'svelte') : undefined;
     if (extension) blocks.push({ range, extension });
   } });
@@ -258,12 +270,12 @@ function astroGroups(text: string): Group[] {
     const start = fence[0].length;
     const close = /^---[ \t]*\r?$/m.exec(text.slice(start));
     if (!close) throw new Malformed();
-    groups.push({ blocks: [{ start, end: start + close.index }], extension: '.ts' });
+    groups.push({ blocks: [{ start, end: start + close.index }], extension: '.ts', markup: true });
     markup = start + close.index + close[0].length;
   }
   walkMarkup(text, markup, { braces: true, mustache: false, onScript: (tag, range) => {
     const extension = scriptExtension(tag, 'astro');
-    if (extension) groups.push({ blocks: [range], extension });
+    if (extension) groups.push({ blocks: [range], extension, markup: false });
   } });
   return groups;
 }
@@ -300,8 +312,9 @@ export function maskedText(text: string, blocks: readonly Range[]): string {
 export function componentSources(component: string, text: string): readonly ComponentSource[] | undefined {
   const groups = componentScripts(component, text);
   if (groups === undefined) return undefined;
+  const allBlocks = groups.flatMap(group => group.blocks);
   return groups.map((group, index) => ({ component, text, blocks: group.blocks, masked: maskedText(text, group.blocks),
-    path: `${component}.daytona-upgrade${index ? `-${index}` : ''}${group.extension}` }));
+    markup: group.markup, allBlocks, path: `${component}.daytona-upgrade${index ? `-${index}` : ''}${group.extension}` }));
 }
 
 /**
@@ -321,7 +334,8 @@ export function componentEdits(source: ComponentSource, edits: readonly Edit[]):
       const previous = [...blocks].reverse().find(block => block.end <= edit.start && sameLine(block.end, edit.start));
       const at = inside ? edit.start : next ? next.start : previous?.end;
       if (at === undefined) return undefined;
-      moved.push({ ...edit, start: at, end: at });
+      // Indentation measured over the blanked tag is not the code's: drop it.
+      moved.push({ ...edit, start: at, end: at, text: at === edit.start ? edit.text : edit.text.replace(/^[ \t]+/, '') });
       continue;
     }
     const overlapping = blocks.filter(block => block.start < edit.end && block.end > edit.start);
@@ -354,4 +368,30 @@ export class ComponentPaths {
     return file === item.file && message === item.message ? item : { ...item, file, message };
   }
   file(file: string): string { return this.#paths.get(file) ?? file; }
+}
+
+/**
+ * Every `name.member` (or `name?.member`) in the component's markup, outside
+ * all its script blocks, whose member is one of members.
+ */
+export function markupMemberReferences(source: ComponentSource, members: readonly string[]): readonly {
+  readonly offset: number; readonly name: string; readonly member: string;
+}[] {
+  const markup = blankRanges(source.text, source.allBlocks);
+  const result: { offset: number; name: string; member: string }[] = [];
+  for (const match of markup.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\??\.\s*([A-Za-z_$][\w$]*)/g)) {
+    const [, name, member] = match;
+    if (name !== undefined && member !== undefined && members.includes(member)) result.push({ offset: match.index, name, member });
+  }
+  return result;
+}
+
+function blankRanges(text: string, ranges: readonly Range[]): string {
+  let result = '';
+  let cursor = 0;
+  for (const range of [...ranges].sort((a, b) => a.start - b.start)) {
+    result += text.slice(cursor, range.start) + text.slice(range.start, range.end).replace(/[^\n\r\u2028\u2029]/gu, ' ');
+    cursor = range.end;
+  }
+  return result + text.slice(cursor);
 }

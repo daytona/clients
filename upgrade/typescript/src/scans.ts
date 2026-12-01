@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join, parse, resolve, win32 } from 'node:path';
 import type { Item } from './model.js';
 import type { Range } from './components.js';
+import { componentFile } from './components.js';
 import { relativePath } from './discovery.js';
 import { envUrlItems } from './env-api-url.js';
 import { environmentKeyPosition, environmentSettingLiteral } from './environment-setting.js';
@@ -123,7 +124,7 @@ export function scan(files: readonly string[], project: string | ReadContext, co
     if (/^(?:pyproject\.toml|requirements.*\.txt|(?:requirements|constraints).*\.in|setup\.(?:py|cfg)|Pipfile)$/.test(name)) {
       items.push({ file: path, line: 0, column: 0, kind: 'other-ecosystem', message: `Python manifest found; run ${companionCommand(version())} for this ecosystem.` });
     }
-    const unsupported = /\.(?:vue|svelte|astro)$/.test(name);
+    const unsupported = componentFile.test(name);
     const environment = dotenvFile || composeFile || /^(?:docker-compose|compose).*\.ya?ml$/.test(name) || /^Dockerfile/.test(name) ||
       /(?:^|\/)(?:k8s|helm|charts|deploy|\.github\/workflows)\/.*\.ya?ml$/.test(relativePath(environmentRoot, file));
     if (!unsupported && !environment) continue;

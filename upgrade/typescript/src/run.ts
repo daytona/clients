@@ -18,6 +18,8 @@ import { suggest, removeSuggestionLines } from './suggestions.js';
 import { suggestionCommentEdits } from './comment-tokens.js';
 import { ComponentPaths, componentEdits, componentFile, componentSources, editedComponent } from './components.js';
 import type { ComponentSource, Range } from './components.js';
+import { componentMarkupItems } from './component-markup.js';
+import { Receivers } from './receivers.js';
 import { manifests } from './manifests.js';
 import { dependencyScopeItem } from './dependency-scope.js';
 import { scan } from './scans.js';
@@ -147,6 +149,7 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
   const sources = new Set(groups.flatMap(group => group.sources.filter(source => !ignored.has(ownerPath(source.getFilePath())))));
   const componentChanges = new Map<ComponentSource, readonly Edit[]>();
   const failedComponents = new Set<string>();
+  let markupReceivers: Receivers | undefined;
   for (const group of groups) {
     for (const source of group.sources) {
       let unresolved = false;
@@ -191,6 +194,10 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
           after = component ? before : removeSuggestionLines(source);
           found ||= after !== source.getFullText() || edits.length > 0; break;
         default: assertNever(options.mode);
+      }
+      if (component && options.mode === 'upgrade') {
+        markupReceivers ??= new Receivers(mapping, workspaceNames);
+        items.push(...componentMarkupItems(source, component, markupReceivers, mapping.movedClientMembers.ts, options.root));
       }
       if (component) {
         const moved = after === before && options.mode !== 'remove-suggestions' ? [] : componentEdits(component, edits);

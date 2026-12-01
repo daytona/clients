@@ -31,8 +31,13 @@ template `<script>` elements, in JavaScript or TypeScript (`lang="ts"`;
 are analyzed together, as one module; Astro's frontmatter and each of its
 template scripts are analyzed on their own. Everything outside those blocks
 (markup, styles, custom blocks, scripts with `src`, a non-JavaScript `type` or
-another `lang`, scripts nested in Svelte markup) stays byte-for-byte unchanged,
-and a Daytona import there receives an `unsupported-file` item. A component
+another `lang`, scripts nested in Svelte markup or `{#if}` / `{#each}` /
+`{#await}` / `{#key}` / `{#snippet}` blocks) stays byte-for-byte unchanged, and
+a Daytona import there receives an `unsupported-file` item. Markup is never
+rewritten: a call such as `{daytona.list()}` or `@click="daytona.create()"` on
+a script binding that is, or may be, a Daytona client receives a `fixme` item
+naming its `.v0` form (Vue and Svelte scripts, and the Astro frontmatter, are
+the bindings markup sees). A component
 whose structure cannot be read (an unterminated tag, comment or block), or whose
 script does not parse, is left unchanged with an `unsupported-file` item for
 each Daytona import line; it does not block the run. A planned edit that cannot
