@@ -1082,7 +1082,7 @@ export const ComputerUseApiAxiosParamCreator = function (configuration?: Configu
             };
         },
         /**
-         * Start a new screen recording session
+         * Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
          * @summary Start a new recording
          * @param {StartRecordingRequest} [request] Recording options
          * @param {*} [options] Override http request option.
@@ -1145,7 +1145,7 @@ export const ComputerUseApiAxiosParamCreator = function (configuration?: Configu
             };
         },
         /**
-         * Stop an active screen recording session
+         * Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording\'s file may be partial or unplayable, so callers must check status.
          * @summary Stop a recording
          * @param {StopRecordingRequest} request Recording ID to stop
          * @param {*} [options] Override http request option.
@@ -1822,7 +1822,7 @@ export const ComputerUseApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
-         * Start a new screen recording session
+         * Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
          * @summary Start a new recording
          * @param {StartRecordingRequest} [request] Recording options
          * @param {*} [options] Override http request option.
@@ -1847,7 +1847,7 @@ export const ComputerUseApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
-         * Stop an active screen recording session
+         * Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording\'s file may be partial or unplayable, so callers must check status.
          * @summary Stop a recording
          * @param {StopRecordingRequest} request Recording ID to stop
          * @param {*} [options] Override http request option.
@@ -2233,7 +2233,7 @@ export const ComputerUseApiFactory = function (configuration?: Configuration, ba
             return localVarFp.startComputerUse(options).then((request) => request(axios, basePath));
         },
         /**
-         * Start a new screen recording session
+         * Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
          * @summary Start a new recording
          * @param {StartRecordingRequest} [request] Recording options
          * @param {*} [options] Override http request option.
@@ -2252,7 +2252,7 @@ export const ComputerUseApiFactory = function (configuration?: Configuration, ba
             return localVarFp.stopComputerUse(options).then((request) => request(axios, basePath));
         },
         /**
-         * Stop an active screen recording session
+         * Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording\'s file may be partial or unplayable, so callers must check status.
          * @summary Stop a recording
          * @param {StopRecordingRequest} request Recording ID to stop
          * @param {*} [options] Override http request option.
@@ -2647,7 +2647,7 @@ export class ComputerUseApi extends BaseAPI {
     }
 
     /**
-     * Start a new screen recording session
+     * Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
      * @summary Start a new recording
      * @param {StartRecordingRequest} [request] Recording options
      * @param {*} [options] Override http request option.
@@ -2668,7 +2668,7 @@ export class ComputerUseApi extends BaseAPI {
     }
 
     /**
-     * Stop an active screen recording session
+     * Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording\'s file may be partial or unplayable, so callers must check status.
      * @summary Stop a recording
      * @param {StopRecordingRequest} request Recording ID to stop
      * @param {*} [options] Override http request option.

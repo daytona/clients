@@ -40,6 +40,7 @@ const (
 	DAEMONERRORCODE_CodeA11yUnavailable DaemonErrorCode = "A11Y_UNAVAILABLE"
 	DAEMONERRORCODE_CodeRecordingStillActive DaemonErrorCode = "RECORDING_STILL_ACTIVE"
 	DAEMONERRORCODE_CodeRecordingFfmpegNotFound DaemonErrorCode = "RECORDING_FFMPEG_NOT_FOUND"
+	DAEMONERRORCODE_CodeRecordingCaptureFailed DaemonErrorCode = "RECORDING_CAPTURE_FAILED"
 	DAEMONERRORCODE_CodeBadRequest DaemonErrorCode = "BAD_REQUEST"
 	DAEMONERRORCODE_CodeInvalidRequestBody DaemonErrorCode = "INVALID_REQUEST_BODY"
 	DAEMONERRORCODE_CodeUnauthorized DaemonErrorCode = "UNAUTHORIZED"
@@ -76,6 +77,7 @@ var AllowedDaemonErrorCodeEnumValues = []DaemonErrorCode{
 	"A11Y_UNAVAILABLE",
 	"RECORDING_STILL_ACTIVE",
 	"RECORDING_FFMPEG_NOT_FOUND",
+	"RECORDING_CAPTURE_FAILED",
 	"BAD_REQUEST",
 	"INVALID_REQUEST_BODY",
 	"UNAUTHORIZED",

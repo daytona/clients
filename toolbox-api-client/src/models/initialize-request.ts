@@ -15,6 +15,13 @@
 
 
 export interface InitializeRequest {
+    'extraLabels'?: string;
+    'organizationId'?: string;
+    'otelEndpoint'?: string;
+    'regionId'?: string;
+    'sandboxId'?: string;
+    'serviceName'?: string;
+    'snapshot'?: string;
     'token'?: string;
 }
 

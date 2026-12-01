@@ -472,7 +472,7 @@ public class ComputerUseApiTest {
     /**
      * Start a new recording
      *
-     * Start a new screen recording session
+     * Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
      *
      * @throws ApiException if the Api call fails
      */
@@ -499,7 +499,7 @@ public class ComputerUseApiTest {
     /**
      * Stop a recording
      *
-     * Stop an active screen recording session
+     * Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording&#39;s file may be partial or unplayable, so callers must check status.
      *
      * @throws ApiException if the Api call fails
      */

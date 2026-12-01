@@ -29,6 +29,7 @@ module DaytonaToolboxApiClient
 
     attr_accessor :start_time
 
+    # Status is recording, completed or failed. failed means the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); its file may be partial or unplayable.
     attr_accessor :status
 
     # Attribute mapping from ruby-style variable name to JSON key.

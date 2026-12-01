@@ -811,7 +811,10 @@ paths:
       - computer-use
   /computeruse/recordings/start:
     post:
-      description: Start a new screen recording session
+      description: "Start a new screen recording session. Returns once ffmpeg is capturing.\
+        \ If the screen cannot be captured (no display, no active console session),\
+        \ fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the\
+        \ underlying error."
       operationId: StartRecording
       requestBody:
         content:
@@ -833,6 +836,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
           description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Conflict
         "500":
           content:
             application/json:
@@ -845,7 +854,10 @@ paths:
       x-codegen-request-body-name: request
   /computeruse/recordings/stop:
     post:
-      description: Stop an active screen recording session
+      description: "Stop an active screen recording session. The returned status is\
+        \ completed, or failed if the recording did not complete cleanly (ffmpeg ended\
+        \ on its own, exited with an error or had to be killed); a failed recording's\
+        \ file may be partial or unplayable, so callers must check status."
       operationId: StopRecording
       requestBody:
         content:
@@ -4375,6 +4387,7 @@ components:
       - A11Y_UNAVAILABLE
       - RECORDING_STILL_ACTIVE
       - RECORDING_FFMPEG_NOT_FOUND
+      - RECORDING_CAPTURE_FAILED
       - BAD_REQUEST
       - INVALID_REQUEST_BODY
       - UNAUTHORIZED
@@ -4408,6 +4421,7 @@ components:
       - CodeA11yUnavailable
       - CodeRecordingStillActive
       - CodeRecordingFfmpegNotFound
+      - CodeRecordingCaptureFailed
       - CodeBadRequest
       - CodeInvalidRequestBody
       - CodeUnauthorized
@@ -5082,8 +5096,29 @@ components:
       type: object
     InitializeRequest:
       example:
+        organizationId: organizationId
+        otelEndpoint: otelEndpoint
+        regionId: regionId
+        sandboxId: sandboxId
+        serviceName: serviceName
+        extraLabels: extraLabels
+        snapshot: snapshot
         token: token
       properties:
+        extraLabels:
+          type: string
+        organizationId:
+          type: string
+        otelEndpoint:
+          type: string
+        regionId:
+          type: string
+        sandboxId:
+          type: string
+        serviceName:
+          type: string
+        snapshot:
+          type: string
         token:
           type: string
       type: object
@@ -5777,6 +5812,10 @@ components:
         startTime:
           type: string
         status:
+          description: |-
+            Status is recording, completed or failed. failed means the recording did
+            not complete cleanly (ffmpeg ended on its own, exited with an error or had
+            to be killed); its file may be partial or unplayable.
           type: string
       required:
       - fileName
