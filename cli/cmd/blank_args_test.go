@@ -100,6 +100,7 @@ func TestPositionalPlaceholdersAreKnown(t *testing.T) {
 		"<port>": true, "<src>": true, "<dst>": true, "<user>": true, "<email>": true,
 		"<token|link>": true, "<code>": true, "<key>": true, "<image>": true, "<service-account>": true,
 		"<snapshot-name-or-snap_id>": true, "<starter|team|enterprise>": true, "<amount-cents>": true,
+		"<region-id>": true, "<token-id>": true, "<runner-id>": true, "<role>": true,
 	}
 	freeText := map[string]string{"daytona sandbox search": "<query>", "daytona config set": "<value>"}
 	placeholder := regexp.MustCompile(`^(<[^<>]+>|\[[^\[\]]+\]|[A-Z][A-Z_]*)$`)

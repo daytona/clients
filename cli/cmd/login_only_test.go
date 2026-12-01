@@ -309,6 +309,8 @@ var loginOnlyCallArgs = map[string][]string{
 	"project service-account remove":   {"bot"},
 	"project update":                   {testProjA1, "--name", "Renamed"},
 	"project use":                      {testProjA1},
+	"role create":                      {"--name", "Operators", "--project-permission", "read:sandboxes"},
+	"role update":                      {"Operators", "--name", "Renamed"},
 	"service-account create":           {"bot", "--role", "developer"},
 	"service-account update":           {testServiceAccountID, "--name", "Renamed"},
 }
@@ -316,6 +318,7 @@ var loginOnlyCallArgs = map[string][]string{
 const (
 	testInvitationToken  = "dtni_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" // gitleaks:allow
 	testServiceAccountID = "77777777-7777-7777-7777-777777777777"
+	testCustomRoleID     = "88888888-8888-4888-8888-888888888888"
 )
 
 // loginOnlyStubs answers the listings login-only commands resolve names and
@@ -327,6 +330,7 @@ func loginOnlyStubs(f *fakeAPI) {
 	f.on("GET", "/orgs/"+testOrgA+"/projects", 200, projectsFixture(testOrgA, "default", "other"))
 	f.on("GET", "/orgs/"+testOrgA+"/members", 200, map[string]any{"members": []map[string]any{organizationMemberFixture(testUserID, "a@example.com", "Alice")}})
 	f.on("GET", "/orgs/"+testOrgA+"/service-accounts", 200, map[string]any{"service_accounts": []map[string]any{serviceAccountFixture(testServiceAccountID, testOrgA, "bot")}})
+	f.on("GET", "/orgs/"+testOrgA+"/roles", 200, orgRolesFixture(customRoleFixture(testCustomRoleID, "Operators")))
 }
 
 // Every request a login-only command sends goes to an operation that admits

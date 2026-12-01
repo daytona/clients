@@ -128,6 +128,11 @@ func newInviteCreateCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if roles != nil {
+			if roles, err = resolveRoleRefs(ctx, mc, orgID, roles); err != nil {
+				return err
+			}
+		}
 		resp, err := mgmt.CreateInvitation(ctx, mc, orgID, gen.CreateInvitationRequest{Email: args[0], Roles: rolesOrNil(roles)})
 		if err != nil {
 			return err
@@ -152,7 +157,7 @@ func newInviteCreateCmd() *cobra.Command {
 		}
 		return a.Printer().Object(resp, [][2]string{{"id", resp.V.Id.String()}, {"email", resp.V.Email}, {"roles", joinComma(resp.V.Roles)}, {"expires_at", resp.V.ExpiresAt.Format(time.RFC3339)}})
 	}}
-	addCSVListFlag(cmd.Flags(), &roleCSV, "role", "role slug (repeatable or comma-separated)")
+	addCSVListFlag(cmd.Flags(), &roleCSV, "role", "role to grant: a built-in role slug, or a custom role's id or name (repeatable or comma-separated; default developer)")
 	return cmd
 }
 
