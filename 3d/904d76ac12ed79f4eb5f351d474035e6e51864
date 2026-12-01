@@ -1,0 +1,30 @@
+sdk-go/internal/gen/api/models.gen.go
+  s_1fdd18cc0c3604::t_c62117ed77d884 146-148,415-420,3170-3174,3445-3447,3458-3461,6242-6248,6497-6503,6673-6701,6708-6711,7002-7007,7468-7485,8239-8248,8354-8378,9478-9480,9487-9522,9770-9828,9830-9831
+  s_1fdd18cc0c3604::t_ce3f673ec5c33b 827-865,2168-2215,2731-2819,7765-8028,8208-8238,8249-8353,8458-8459
+  s_1fdd18cc0c3604::t_dfac940ea7ab92 7486,8379,8460,9829
+sdk-go/gen-contract.sh
+  s_1fdd18cc0c3604::t_07ff32b0172fac 32-34,47
+cli/gen/api/types.gen.go
+  s_1fdd18cc0c3604::t_58273063e35eca 827-865,2168-2215,2731-2819,7765-8028,8208-8240,8251-8355,8458-8459
+  s_1fdd18cc0c3604::t_d8563ffde88166 8460
+cli/hack/gen.sh
+  s_1fdd18cc0c3604::t_58273063e35eca 25-38
+cli/cmd/contract_test.go
+  s_1fdd18cc0c3604::t_516304c8204823 56-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3d904d76ac12ed79f4eb5f351d474035e6e51864",
+  "prompts": {},
+  "sessions": {
+    "s_1fdd18cc0c3604": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd3dd5363ffeYjtsIdKrSfIn1c",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

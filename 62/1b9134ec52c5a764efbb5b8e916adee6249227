@@ -1,0 +1,119 @@
+changelog.d/cli-shell-sessions.added.md
+  s_3b89ba42ea35f3::t_286ab00b326c94 1-6
+changelog.d/sdk-config-booleans.breaking.md
+  s_3b89ba42ea35f3::t_63b47009273b1f 1-5
+changelog.d/sdk-config-shape.fixed.md
+  s_3b89ba42ea35f3::t_b966d549c03fb3 1-6
+changelog.d/sdk-config-unknown-attribute.changed.md
+  s_3b89ba42ea35f3::t_6ee2fed614b3f0 1-7
+changelog.d/sdk-error-messages.fixed.md
+  s_3b89ba42ea35f3::t_0be5960e8becb6 1-6
+changelog.d/sdk-python-error-pickle.fixed.md
+  s_3b89ba42ea35f3::t_b45b22efc0e734 1-6
+changelog.d/sdk-toolbox-url-override.breaking.md
+  s_3b89ba42ea35f3::t_1a34dc0ac57f4e 1-10
+changelog.d/sdk-typescript-network-cause.fixed.md
+  s_3b89ba42ea35f3::t_f5a7b546830c7d 1-3
+changelog.d/sdk-typescript-wrapped-causes.fixed.md
+  s_3b89ba42ea35f3::t_a42b9d5e273cc1 1-5
+changelog.d/sdk-validation-messages.fixed.md
+  s_3b89ba42ea35f3::t_80b149e003b8bc 1-26
+cli/README.md
+  s_3b89ba42ea35f3::t_843e2c8e4c0a01 106-107,243-272,396,483-484,638-639,656,666-667,712,734,790
+cli/cmd/auth_test.go
+  s_3b89ba42ea35f3::t_a9ad7d4e2b8ebf 470
+cli/cmd/blank_args_test.go
+  s_3b89ba42ea35f3::t_0e92723e84da4a 99
+cli/cmd/sandbox_exec.go
+  s_3b89ba42ea35f3::t_553bbc28b6b981 50
+cli/cmd/sandbox_session.go
+  s_3b89ba42ea35f3::t_a94beed0647b64 1-444
+cli/cmd/sandbox_session_test.go
+  s_3b89ba42ea35f3::t_0a1cb99be333ab 1-345
+cli/internal/toolbox/session_client.go
+  s_3b89ba42ea35f3::t_1a66932e8181f6 1-56
+sdk-go/errors_message_test.go
+  s_3b89ba42ea35f3::t_37c0a89cf6efe3 49-77
+sdk-go/errors_response.go
+  s_3b89ba42ea35f3::t_2d6f4e194def98 34-36,48,58-68
+sdk-go/sandbox_get.go
+  s_3b89ba42ea35f3::t_9fd7cfabb91aa7 10-11,13,46-50,119-165
+sdk-go/toolbox_url_validation_test.go
+  s_3b89ba42ea35f3::t_963af058b67705 19-20,52-155
+sdk-python/src/daytona/_client.py
+  s_3b89ba42ea35f3::t_edac1d383a4baf 15,18,22,35,260-266,282-289,293-298,308,314-315,317-329,335-339,420-427,430,596,674
+sdk-python/src/daytona/v2/_core.py
+  s_3b89ba42ea35f3::t_c76b4d55bb1e34 182,386-389,1050-1056
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_3b89ba42ea35f3::t_8666e860cd2382 534-536
+sdk-python/src/daytona/v2/build_logs.py
+  s_3b89ba42ea35f3::t_7201f5a29afd6a 767,770
+sdk-python/src/daytona/v2/daytona.py
+  s_3b89ba42ea35f3::t_7289434ea73c97 102,212-214,988-990,1574-1576,1659-1663,1681-1688,1825-1831
+sdk-python/src/daytona/v2/errors.py
+  s_3b89ba42ea35f3::t_79afb2a73fc3c2 6,113-147
+sdk-python/src/daytona/v2/sandbox.py
+  s_3b89ba42ea35f3::t_f9c1500984e8ab 11,30,2595-2660
+sdk-python/tests/test_build_logs.py
+  s_3b89ba42ea35f3::t_94926d0ec1e0c9 1081-1096
+sdk-python/tests/test_config_validation.py
+  s_3b89ba42ea35f3::t_a5543552114cf9 1-346
+sdk-python/tests/test_error_fidelity.py
+  s_3b89ba42ea35f3::t_5031e661b3c602 1-73
+sdk-python/tests/test_error_pickle.py
+  s_3b89ba42ea35f3::t_7819d80a1ac170 1-175
+sdk-typescript/src/Daytona.ts
+  s_3b89ba42ea35f3::t_5978ef83cb2f1e 10,269-271
+sdk-typescript/src/v2/BuildLogs.ts
+  s_3b89ba42ea35f3::t_7874611eb59ca7 242,519,534,538,540
+sdk-typescript/src/v2/Daytona.ts
+  s_3b89ba42ea35f3::t_0481e4ee1eb56a 87
+sdk-typescript/src/v2/Docker.ts
+  s_3b89ba42ea35f3::t_714c53fd86c91f 16,127,135
+sdk-typescript/src/v2/Sandbox.ts
+  s_3b89ba42ea35f3::t_c380ea44d2a7ac 50,547
+sdk-typescript/src/v2/boundedAdapter.ts
+  s_3b89ba42ea35f3::t_87cf44d2515d14 155,208-215,293
+sdk-typescript/src/v2/clientConfig.ts
+  s_3b89ba42ea35f3::t_6227b1194511aa 48-53,105-106,150-151,184
+sdk-typescript/src/v2/clientCreate.ts
+  s_3b89ba42ea35f3::t_695ec65d327471 56-57
+sdk-typescript/src/v2/clientSandboxes.ts
+  s_3b89ba42ea35f3::t_60fa8b5bfee3aa 13,83-84,91
+sdk-typescript/src/v2/errors/DaytonaError.ts
+  s_3b89ba42ea35f3::t_5457d0de67d8ca 318-320,473-474,477,492-493,496,962-964,968,970,976-979,983-1011,1050-1053,1055-1060,1073-1074,1084,1095,1122-1124
+sdk-typescript/src/v2/events.ts
+  s_3b89ba42ea35f3::t_338328f68fa7f3 29,78-79
+sdk-typescript/src/v2/http.ts
+  s_3b89ba42ea35f3::t_7bd61055d4c3bf 8,1098,1281-1284,1851,2087-2092
+sdk-typescript/src/v2/toolboxUrl.ts
+  s_3b89ba42ea35f3::t_e73ca5d07fec17 1-102
+sdk-typescript/src/v2/types.ts
+  s_3b89ba42ea35f3::t_46c5b1d7973688 639-644
+sdk-typescript/tests/build-logs.test.ts
+  s_3b89ba42ea35f3::t_f6dfe9571390d5 7,91-133
+sdk-typescript/tests/client-config.test.ts
+  s_3b89ba42ea35f3::t_c4c918dd1f212d 548-551
+sdk-typescript/tests/config-validation.test.ts
+  s_3b89ba42ea35f3::t_51cc51e9cd1519 1-153
+sdk-typescript/tests/error-fidelity.test.ts
+  s_3b89ba42ea35f3::t_659e6344913e38 1-162
+sdk-typescript/tests/unit.test.ts
+  s_3b89ba42ea35f3::t_072b496d8cbb36 2909-2935,9125-9126,9132-9133,12719-12720,12723,12725
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "621b9134ec52c5a764efbb5b8e916adee6249227",
+  "prompts": {},
+  "sessions": {
+    "s_3b89ba42ea35f3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd42d79a8ffeVFyp0FJiuiIxE8",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

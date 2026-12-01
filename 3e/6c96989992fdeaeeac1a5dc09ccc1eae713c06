@@ -1,0 +1,18 @@
+.github/workflows/sdk_publish.yaml
+  h_e7759ddd73fa65 1572,1575,1577,1581-1582,2024
+docs/RELEASING.md
+  h_e7759ddd73fa65 189-192
+scripts/sdk-go-publish_test.sh
+  h_e7759ddd73fa65 101-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3e6c96989992fdeaeeac1a5dc09ccc1eae713c06",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

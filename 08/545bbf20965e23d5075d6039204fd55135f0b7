@@ -1,0 +1,26 @@
+cli/cmd/sandbox_exec.go
+  s_c116763a0a6931::t_7f7ace60e33325 182
+cli/internal/toolbox/process_stream.go
+  s_c116763a0a6931::t_7f7ace60e33325 20,214
+cli/cmd/sandbox_exec_test.go
+  s_c116763a0a6931::t_219f57eb381913 265
+cli/internal/toolbox/process_stream_reset_test.go
+  s_c116763a0a6931::t_219f57eb381913 19,242-244,246-247,250-253,255,257,260,262-265,273,277
+  s_c116763a0a6931::t_92be913093a0c9 48-52,240-241,245,248-249,254,256,258-259,261,266-272,274-276,278-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "08545bbf20965e23d5075d6039204fd55135f0b7",
+  "prompts": {},
+  "sessions": {
+    "s_c116763a0a6931": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f0d9ffeOsW7dq2P7md87s",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

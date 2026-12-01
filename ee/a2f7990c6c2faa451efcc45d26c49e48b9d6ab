@@ -1,0 +1,16 @@
+changelog.d/761-cli-secret-attachments.added.md
+  h_e7759ddd73fa65 1-8
+changelog.d/761-webhooks-codes.added.md
+  h_e7759ddd73fa65 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eea2f7990c6c2faa451efcc45d26c49e48b9d6ab",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
