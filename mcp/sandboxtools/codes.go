@@ -31,6 +31,7 @@ func ErrorCodes() []CodeDescription {
 		{"SANDBOX_WAKING", "The sandbox is starting; call the tool again."},
 		{"SERVICE_UNAVAILABLE", "Daytona is busy; retry shortly."},
 		{"BAD_GATEWAY", "The daemon could not be reached; delivery may be unknown."},
+		{"CONNECTION_FAILED", "The daemon connection failed; delivery may be unknown."},
 		{"RATE_LIMITED", "Daytona is busy; retry after the indicated delay."},
 		{"OVERLOADED", "Daytona is busy; retry shortly."},
 		{"LIMIT_EXCEEDED", "A platform limit was reached."},

@@ -71,7 +71,7 @@ func TestReadFilePreservesSelectedText(t *testing.T) {
 		{"crlf range", "first\r\nsecond\r\nthird", "second\r\n", "crlf", "2", 2, 1},
 		{"mixed", "first\r\nsecond\nthird", "first\r\nsecond\nthird", "mixed", "3", 1, 2000},
 		{"unterminated", "final", "final", "none", "1", 1, 2000},
-		{"past eof", "one\n", "", "none", "7", 8, 2000},
+		{"past eof", "one\n", "", "none", "1", 8, 2000},
 		{"literal replacement rune", "valid \ufffd\n", "valid \ufffd\n", "lf", "1", 1, 2000},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -85,6 +85,9 @@ func TestReadFilePreservesSelectedText(t *testing.T) {
 			require.Equal(t, tc.expected, body)
 			require.Equal(t, tc.ending, header["line_ending"])
 			require.Equal(t, tc.end, header["end_line"])
+			if tc.name == "past eof" {
+				require.Contains(t, header["note"], "1 lines")
+			}
 			require.Equal(t, "/workspace/read.txt", header["path"])
 			require.Equal(t, "0", header["replaced_bytes"])
 			require.False(t, result.Delivered)

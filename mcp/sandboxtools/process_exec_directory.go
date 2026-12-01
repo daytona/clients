@@ -29,11 +29,7 @@ func (c *call) createExecDirectory(ctx context.Context, cwd string) error {
 		Method: http.MethodPost, Path: "/files/folder", Query: url.Values{"path": {cwd}},
 	})
 	if err != nil {
-		var outcome *OutcomeError
-		if errors.As(err, &outcome) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return err
-		}
-		return &localError{"BAD_REQUEST", "the default working directory could not be created; give an absolute cwd"}
+		return err
 	}
 	//nolint:errcheck // The daemon acknowledged directory creation; response cleanup cannot undo that success.
 	defer resp.Body.Close()

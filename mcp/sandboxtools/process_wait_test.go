@@ -60,6 +60,8 @@ func TestProcessWait_whenResponseCloseFailsReportsError(t *testing.T) {
 func TestProcessWait_whenResponseIsInvalidReturnsBoundedToolError(t *testing.T) {
 	for _, body := range []string{
 		`{"reason":3}`,
+		`{"reason":"exited","exitCode":2147483648}`,
+		`{"reason":"exited","exitCode":-2147483649}`,
 		`{"reason":"exited"}{}`,
 		`null`,
 		`{"reason":"` + strings.Repeat("x", 1<<20) + `"}`,

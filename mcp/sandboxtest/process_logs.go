@@ -66,6 +66,7 @@ type logSnapshot struct {
 	page    logPage
 	process processDTO
 	changed <-chan struct{}
+	cursor  string
 }
 
 func (d *Daemon) readLogs(id string, options logOptions) (logSnapshot, *failure) {
@@ -87,9 +88,14 @@ func (d *Daemon) readLogs(id string, options logOptions) (logSnapshot, *failure)
 		}
 	}
 	selection := options
+	if selection.cursor == "" {
+		selection.cursor = base64.RawURLEncoding.EncodeToString([]byte(entry.record.ID + ":0"))
+	}
 	selection.start = start
 	selection.urlSafeBase64 = d.urlSafeLogBase64
-	return logSnapshot{page: entry.logPage(selection), process: entry.snapshot(), changed: entry.changed}, nil
+	return logSnapshot{
+		page: entry.logPage(selection), process: entry.snapshot(), changed: entry.changed, cursor: selection.cursor,
+	}, nil
 }
 
 func (p *processEntry) cursorIndex(cursor string) (int, *failure) {
@@ -109,7 +115,7 @@ func (p *processEntry) cursorIndex(cursor string) (int, *failure) {
 		return 0, bad
 	}
 	index, err := strconv.Atoi(raw)
-	if err != nil || index < 1 || index > len(p.logs) {
+	if err != nil || index < 0 || index > len(p.logs) {
 		return 0, bad
 	}
 	return index, nil

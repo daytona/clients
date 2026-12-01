@@ -55,22 +55,29 @@ func (line *textLine) read(ctx context.Context, reader *bufio.Reader, budget int
 	}
 }
 
-func skipTextLines(ctx context.Context, reader *bufio.Reader, offset int64) (bool, error) {
+func skipTextLines(ctx context.Context, reader *bufio.Reader, offset int64) (int64, bool, error) {
+	partial := false
 	for line := int64(1); line < offset; {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return 0, false, err
 		}
-		_, err := reader.ReadSlice('\n')
+		fragment, err := reader.ReadSlice('\n')
+		partial = partial || len(fragment) > 0
 		switch {
 		case err == nil:
 			line++
+			partial = false
 		case errors.Is(err, bufio.ErrBufferFull):
 			continue
 		case errors.Is(err, io.EOF):
-			return false, nil
+			count := line - 1
+			if partial {
+				count++
+			}
+			return count, false, nil
 		default:
-			return false, err
+			return 0, false, err
 		}
 	}
-	return true, nil
+	return offset - 1, true, nil
 }

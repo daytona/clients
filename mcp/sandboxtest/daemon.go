@@ -56,6 +56,9 @@ type Daemon struct {
 	nextPID          int32
 	urlSafeLogBase64 bool
 	close            sync.Once
+	shutdown         chan struct{}
+	escalations      sync.WaitGroup
+	closing          bool
 }
 
 var _ sandboxtools.Daemon = (*Daemon)(nil)
@@ -94,6 +97,13 @@ func New(t testing.TB) *Daemon {
 // Close stops the server and releases idle connections. It is idempotent.
 func (d *Daemon) Close() {
 	d.close.Do(func() {
+		d.mu.Lock()
+		d.closing = true
+		if d.shutdown != nil {
+			close(d.shutdown)
+		}
+		d.mu.Unlock()
+		d.escalations.Wait()
 		d.client.CloseIdleConnections()
 		d.server.Close()
 	})

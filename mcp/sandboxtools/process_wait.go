@@ -48,7 +48,7 @@ func (c *call) waitProcess(
 	}
 	var result struct {
 		Reason   string `json:"reason"`
-		ExitCode *int   `json:"exitCode"`
+		ExitCode *int32 `json:"exitCode"`
 		Signal   string `json:"signal"`
 	}
 	if decodeErr := json.Unmarshal(raw, &result); decodeErr != nil {

@@ -27,11 +27,15 @@ type textPage struct {
 }
 
 func (page *textPage) read(ctx context.Context, reader *bufio.Reader, input readFileInput) error {
-	found, err := skipTextLines(ctx, reader, input.Offset)
+	count, found, err := skipTextLines(ctx, reader, input.Offset)
 	if errors.Is(err, ErrBodyLimit) {
 		return &localError{"PAYLOAD_TOO_LARGE", "offset exceeds the 64 MiB read limit; " + page.rangeHint()}
 	}
 	if err != nil || !found {
+		if err == nil {
+			page.end = count
+			page.marker = fmt.Sprintf("offset exceeds EOF; file has %d lines", count)
+		}
 		return err
 	}
 	// A 4096-character path cannot fit beside 36000 content characters and a
@@ -106,6 +110,9 @@ func (page *textPage) cutLine(line *textLine) {
 }
 
 func (page *textPage) result() Result {
+	if page.end < page.start && page.start > 1 && page.marker == "" {
+		page.marker = fmt.Sprintf("offset exceeds EOF; file has %d lines", page.end)
+	}
 	ending := "none"
 	switch {
 	case page.lf && page.crlf:

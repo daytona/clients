@@ -54,3 +54,18 @@ func TestExcerpts_whenUnicodeLineExceedsBudget(t *testing.T) {
 	require.Equal(t, 2000, utf8.RuneCountInString(excerpt.Text))
 	require.True(t, utf8.ValidString(excerpt.Text))
 }
+
+func TestExcerpts_whenContextBeforeEditExceedsBudget(t *testing.T) {
+	for _, prefix := range []string{strings.Repeat("x", 10000) + "\n", strings.Repeat("界", 10000)} {
+		t.Run(prefix[:3], func(t *testing.T) {
+			// Given
+			edited := []byte(prefix + "CHANGED\nend")
+			// When
+			excerpt := excerptAt(edited, len(prefix), len("CHANGED"))
+			// Then
+			require.Contains(t, excerpt.Text, "CHANGED")
+			require.True(t, utf8.ValidString(excerpt.Text))
+			require.LessOrEqual(t, utf8.RuneCountInString(excerpt.Text), 2000)
+		})
+	}
+}

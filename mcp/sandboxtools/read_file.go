@@ -46,16 +46,17 @@ func readFile(ctx context.Context, c *call, raw json.RawMessage) (result Result)
 			result = c.failure(closeErr)
 		}
 	}()
-	reader := bufio.NewReaderSize(resp.Body, 8<<10)
-	sample, err := reader.Peek(8 << 10)
+	reader := bufio.NewReaderSize(resp.Body, (8<<10)+1)
+	probe, err := reader.Peek((8 << 10) + 1)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return c.failure(err)
 	}
+	sample := probe[:min(len(probe), 8<<10)]
 	if media := fileImageType(sample); media != "" {
 		image := fileImage{path: resolved, media: media, size: resp.ContentLength, reader: reader}
 		return image.result(ctx, c)
 	}
-	if binarySample(sample, errors.Is(err, io.EOF)) {
+	if binarySample(sample, len(probe) <= 8<<10 && errors.Is(err, io.EOF)) {
 		return binaryFileResult(c, reader, resp.ContentLength)
 	}
 	page := textPage{path: resolved, start: input.Offset, end: input.Offset - 1, os: c.env.OS}

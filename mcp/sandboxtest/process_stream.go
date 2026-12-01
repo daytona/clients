@@ -32,7 +32,7 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 	}
 	d.write(w, r, response{status: 200, media: "text/event-stream"})
 	for {
-		state := streamState{processDTO: snapshot.process, Cursor: options.cursor}
+		state := streamState{processDTO: snapshot.process, Cursor: snapshot.cursor}
 		if !writeEvent(w, "state", encode(d, state)) {
 			return
 		}

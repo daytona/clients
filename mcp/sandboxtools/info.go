@@ -77,7 +77,7 @@ func readInfo(ctx context.Context, env Env) (info sandboxInfo, ttl time.Duration
 	if env.OS == OSMacOS || directory == "/" || directory == "/root" {
 		directory = wire.UserHomeDir
 	}
-	if _, err = parsePath(directory, 256); err != nil || !absolutePath(directory) {
+	if _, err = parsePath(directory, 256); err != nil || !absolutePath(directory, env.OS) {
 		return sandboxInfo{}, 30 * time.Second
 	}
 	build, err := time.Parse(time.RFC3339, wire.BuildTime)

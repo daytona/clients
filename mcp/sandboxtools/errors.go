@@ -70,7 +70,7 @@ func (c *call) failure(err error) Result {
 	var local *localError
 	switch {
 	case errors.As(err, &outcome):
-		result := toolError(outcome.Code, outcome.Message+" "+outcomeHint(outcome.Code))
+		result := toolError(outcome.Code, outcome.Message+" "+outcomeHint(outcome, c.delivered))
 		result.Outcome = outcome
 		return result
 	case errors.As(err, &local):
@@ -87,11 +87,18 @@ func (c *call) failure(err error) Result {
 	case errors.Is(err, ErrBodyLimit):
 		return toolError("PAYLOAD_TOO_LARGE", "the daemon response exceeds its size limit; request a smaller range")
 	case errors.Is(err, context.DeadlineExceeded):
+		if c.delivered {
+			return toolError("REQUEST_TIMEOUT", "the call deadline was reached; "+mutationCheckHint)
+		}
 		return toolError("REQUEST_TIMEOUT", "the call deadline was reached; call the tool again")
 	case errors.Is(err, context.Canceled):
 		return toolError("REQUEST_CANCELLED", "the call was cancelled")
 	default:
-		return toolError("INVALID_RESPONSE", "could not read the daemon response: "+prefixText(err.Error(), 2000))
+		message := "could not read the daemon response: " + prefixText(err.Error(), 2000)
+		if c.delivered {
+			message += " " + mutationCheckHint
+		}
+		return toolError("INVALID_RESPONSE", message)
 	}
 }
 
@@ -106,19 +113,28 @@ func olderDaemonHint(os OS) string {
 	}
 }
 
-func outcomeHint(code string) string {
-	switch code {
+const mutationCheckHint = "The request may have reached the sandbox; " +
+	"check sandbox_process_list or re-read the file before calling again."
+
+func outcomeHint(outcome *OutcomeError, delivered bool) string {
+	if delivered {
+		return mutationCheckHint
+	}
+	switch outcome.Code {
 	case "UNAUTHORIZED":
 		return "The credential was rejected; mint a new sandbox token."
 	case "SANDBOX_NOT_RUNNING":
 		return "Ask the sandbox's owner to resume or recreate it."
 	case "SANDBOX_WAKING":
-		return "Call the tool again."
+		if outcome.Delivery == NotDelivered {
+			return "Call the tool again."
+		}
 	case "SERVICE_UNAVAILABLE", "RATE_LIMITED", "OVERLOADED":
-		return "Daytona is busy; retry shortly."
-	default:
-		return ""
+		if outcome.Delivery == NotDelivered {
+			return "Daytona is busy; retry shortly."
+		}
 	}
+	return ""
 }
 
 func genericCode(status int) string {

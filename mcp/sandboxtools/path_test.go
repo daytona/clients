@@ -108,6 +108,8 @@ func TestWorkingDirectory_whenWindowsRelativePathCrossesVolumeRoot(t *testing.T)
 		{`C:\app`, `..\..\file`, `C:\file`},
 		{`\\server\share\folder`, `..\..\..\file`, `\\server\share\file`},
 		{"/app", `..\file`, "/file"},
+		{`C:\app\folder`, `\file`, `C:\file`},
+		{`\\server\share\folder`, `\file`, `\\server\share\file`},
 	} {
 		t.Run(tc.base, func(t *testing.T) {
 			wire, err := json.Marshal(struct {
@@ -123,6 +125,24 @@ func TestWorkingDirectory_whenWindowsRelativePathCrossesVolumeRoot(t *testing.T)
 			// Then
 			require.NoError(t, resolveErr)
 			require.Equal(t, tc.want, resolved)
+		})
+	}
+}
+
+func TestWorkingDirectory_whenPOSIXNameLooksLikeWindowsPath(t *testing.T) {
+	for _, name := range []string{`\\server\share`, `C:\file`} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			daemon := infoDaemon{read: func(context.Context, DoOptions) (*http.Response, error) {
+				return infoResponse(`{"workDir":"/app"}`), nil
+			}}
+			c := call{state: NewState(StateConfig{}), env: Env{OS: OSLinux, Daemon: daemon}}
+			defer c.state.Close()
+			// When
+			target, err := c.resolvePath(t.Context(), guestPath(name))
+			// Then
+			require.NoError(t, err)
+			require.Equal(t, "/app/"+name, target)
 		})
 	}
 }

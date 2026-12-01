@@ -25,9 +25,10 @@ type contract struct {
 }
 
 type toolContract struct {
-	Name        string          `json:"name"`
-	InputSchema json.RawMessage `json:"inputSchema"`
-	Annotations json.RawMessage `json:"annotations"`
+	Name         string          `json:"name"`
+	InputSchema  json.RawMessage `json:"inputSchema"`
+	OutputSchema json.RawMessage `json:"outputSchema"`
+	Annotations  json.RawMessage `json:"annotations"`
 }
 
 type codeDescription struct {
@@ -68,15 +69,8 @@ func (result contract) validate() error {
 			return fmt.Errorf("%w: empty or duplicate tool name %q", errInvalidContract, tool.Name)
 		}
 		seen[tool.Name] = true
-		var schema jsonschema.Schema
-		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
-			return fmt.Errorf("%w: %s input schema: %w", errInvalidContract, tool.Name, err)
-		}
-		if schema.Type != "object" {
-			return fmt.Errorf("%w: %s input must be an object schema", errInvalidContract, tool.Name)
-		}
-		if _, err := schema.Resolve(nil); err != nil {
-			return fmt.Errorf("%w: %s input schema: %w", errInvalidContract, tool.Name, err)
+		if err := tool.validateSchemas(); err != nil {
+			return err
 		}
 	}
 	codes := make(map[string]bool)
@@ -92,6 +86,28 @@ func (result contract) validate() error {
 			return fmt.Errorf("%w: duplicate JSON-RPC error code %d", errInvalidContract, code.Code)
 		}
 		rpcCodes[code.Code] = true
+	}
+	return nil
+}
+
+func (tool toolContract) validateSchemas() error {
+	for _, item := range []struct {
+		name string
+		raw  json.RawMessage
+	}{{"input", tool.InputSchema}, {"output", tool.OutputSchema}} {
+		if item.name == "output" && len(item.raw) == 0 {
+			continue
+		}
+		var schema jsonschema.Schema
+		if err := json.Unmarshal(item.raw, &schema); err != nil {
+			return fmt.Errorf("%w: %s %s schema: %w", errInvalidContract, tool.Name, item.name, err)
+		}
+		if schema.Type != "object" {
+			return fmt.Errorf("%w: %s %s must be an object schema", errInvalidContract, tool.Name, item.name)
+		}
+		if _, err := schema.Resolve(nil); err != nil {
+			return fmt.Errorf("%w: %s %s schema: %w", errInvalidContract, tool.Name, item.name, err)
+		}
 	}
 	return nil
 }
@@ -116,6 +132,14 @@ func compareContracts(base, current contract) ([]string, error) {
 			return nil, err
 		}
 		changes = append(changes, differences...)
+		if len(old.OutputSchema) > 0 {
+			output := schemaComparison{output: true}
+			differences, err = output.compareSchemas(old.OutputSchema, next.OutputSchema, old.Name+".output")
+			if err != nil {
+				return nil, err
+			}
+			changes = append(changes, differences...)
+		}
 	}
 	codes := make(map[string]bool)
 	for _, code := range current.ErrorCodes {

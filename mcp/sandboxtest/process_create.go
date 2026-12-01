@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"time"
 )
 
@@ -15,10 +16,16 @@ type createProcessRequest struct {
 	Env map[string]string `json:"env"`
 }
 
+var processNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
 func (d *Daemon) createProcess(w http.ResponseWriter, r *http.Request) {
 	var request createProcessRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		d.writeFailure(w, r, &failure{Status: 422, Code: "UNPROCESSABLE_ENTITY", Message: "invalid process body"})
+		return
+	}
+	if name := request.Name; name != "" && (!processNamePattern.MatchString(name) || name == "." || name == "..") {
+		d.writeFailure(w, r, &failure{Status: 400, Code: "BAD_REQUEST", Message: "name must be a safe identifier"})
 		return
 	}
 	hold, queryErr := processCreateQuery(r.URL.Query())
@@ -93,7 +100,8 @@ func (d *Daemon) startProcess(input Process, now time.Time) (*processEntry, *fai
 	}
 	if p.Cwd == "" {
 		p.Cwd = d.info.UserHomeDir
-		if p.Cwd == "" || p.Kind == "code" || p.User != "" {
+		home, homeErr := d.resolvePath(p.Cwd)
+		if homeErr != nil || !d.directories[home] || p.Kind == "code" || p.User != "" {
 			p.Cwd = d.info.WorkDir
 		}
 	}
@@ -111,26 +119,42 @@ func validateCommand(p Process) *failure {
 			count++
 		}
 	}
-	if (p.Kind == "session" && count != 0) || (p.Kind != "session" && count != 1) {
+	validShape := false
+	switch p.Kind {
+	case "session":
+		validShape = count == 0
+	case "pty":
+		validShape = count <= 1 && p.Code == "" && p.Language == ""
+	case "exec":
+		validShape = count == 1 && p.Code == "" && p.Language == ""
+	case "code":
+		validShape = count == 1 && p.Code != ""
+	}
+	if !validShape {
 		return &failure{Status: 400, Code: "BAD_REQUEST", Message: "invalid command shape"}
 	}
-	if p.Kind == "code" {
-		if p.User != "" || p.Tag != "" || p.TimeoutMS != nil {
+	if p.Kind != "code" {
+		return nil
+	}
+	return validateCode(p)
+}
+
+func validateCode(p Process) *failure {
+	if p.User != "" || p.Tag != "" || p.TimeoutMS != nil {
+		return &failure{
+			Status: 400, Code: "UNSUPPORTED_OPERATION", Message: "code does not support user, tag or timeoutMs",
+		}
+	}
+	switch p.Language {
+	case "":
+		if p.SessionID == "" {
 			return &failure{
-				Status: 400, Code: "UNSUPPORTED_OPERATION", Message: "code does not support user, tag or timeoutMs",
+				Status: 400, Code: "BAD_REQUEST", Message: "code language is required without sessionId",
 			}
 		}
-		switch p.Language {
-		case "":
-			if p.SessionID == "" {
-				return &failure{
-					Status: 400, Code: "BAD_REQUEST", Message: "code language is required without sessionId",
-				}
-			}
-		case "python", "typescript", "javascript":
-		default:
-			return &failure{Status: 400, Code: "UNSUPPORTED_OPERATION", Message: "unsupported code language"}
-		}
+	case "python", "typescript", "javascript":
+	default:
+		return &failure{Status: 400, Code: "UNSUPPORTED_OPERATION", Message: "unsupported code language"}
 	}
 	return nil
 }

@@ -123,12 +123,18 @@ func TestExec_whenFolderCreationFailsNeverRetriesProcess(t *testing.T) {
 	fixture.daemon.SetInfo(sandboxtest.Info{WorkDir: "/root", UserHomeDir: "/home/new"})
 	created := captureExec(t, fixture.daemon)
 	fixture.daemon.Handle("POST /files/folder", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{
+			"code": "FILE_ACCESS_DENIED", "message": "access denied",
+		}))
 	})
 	// When
 	result := fixture.run(t.Context(), execToolInput{Command: "pwd"})
 	// Then
-	require.Equal(t, "BAD_REQUEST", result.Code)
+	require.Empty(t, result.Code, "daemon codes must not become trusted metadata")
+	require.True(t, result.Tool.IsError)
+	require.Contains(t, fileResultText(t, result), "FILE_ACCESS_DENIED:")
 	require.Len(t, created, 1)
 }
 

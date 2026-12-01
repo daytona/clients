@@ -25,8 +25,15 @@ func parsePath(value string, limit int) (guestPath, error) {
 	return guestPath(value), nil
 }
 
-func absolutePath(value string) bool {
-	if strings.HasPrefix(value, "/") || strings.HasPrefix(value, `\\`) {
+func absolutePath(value string, os OS) bool {
+	// Slash-rooted paths are accepted directly by the toolbox on every guest.
+	if strings.HasPrefix(value, "/") {
+		return true
+	}
+	if os != OSWindows {
+		return false
+	}
+	if strings.HasPrefix(value, `\\`) {
 		return true
 	}
 	return len(value) >= 3 && ((value[0] >= 'A' && value[0] <= 'Z') || (value[0] >= 'a' && value[0] <= 'z')) &&
@@ -34,7 +41,7 @@ func absolutePath(value string) bool {
 }
 
 func (c *call) resolvePath(ctx context.Context, value guestPath) (string, error) {
-	if absolutePath(string(value)) {
+	if absolutePath(string(value), c.env.OS) {
 		return string(value), nil
 	}
 	info := c.state.sandboxInfo(ctx, c.env)

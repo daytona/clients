@@ -3,7 +3,10 @@
 
 package sandboxtools
 
-import "bytes"
+import (
+	"bytes"
+	"unicode/utf8"
+)
 
 // editedExcerpts walks the original matches, avoiding another replacement-size
 // allocation, and projects their positions into the already-written content.
@@ -39,6 +42,11 @@ func excerptAt(content []byte, start, length int) editExcerpt {
 		if content[right] == '\n' {
 			n++
 		}
+	}
+	// Keep context from consuming the entire character budget before the edit.
+	left = max(left, start-1000)
+	for left < start && !utf8.RuneStart(content[left]) {
+		left++
 	}
 	text := prefixText(string(content[left:min(right, left+8000)]), 2000)
 	return editExcerpt{

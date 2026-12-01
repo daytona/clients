@@ -60,20 +60,14 @@ func editFile(ctx context.Context, c *call, raw json.RawMessage) Result {
 	if err != nil {
 		return c.failure(err)
 	}
-	oldText, newText := input.OldText, input.NewText
-	if bytes.Contains(original, []byte("\r\n")) && !strings.ContainsRune(oldText, '\r') {
-		oldText, newText = toCRLF(oldText), toCRLF(newText)
+	replacement, count, err := input.match(original)
+	if err != nil {
+		return c.failure(err)
 	}
-	count := bytes.Count(original, []byte(oldText))
-	if count == 0 || (count > 1 && !input.ReplaceAll) {
-		message := fmt.Sprintf("old_text matched %d occurrences; require exactly one or replace_all", count)
-		return toolError("BAD_REQUEST", message)
-	}
-	replacement := textReplacement{old: oldText, new: newText}
 	if !replacement.fits(len(original), count) {
 		return toolError("PAYLOAD_TOO_LARGE", "the edited file would exceed 1 MiB; use sandbox_exec instead")
 	}
-	replaced := bytes.ReplaceAll(original, []byte(oldText), []byte(newText))
+	replaced := bytes.ReplaceAll(original, []byte(replacement.old), []byte(replacement.new))
 	atomic, err := c.upload(ctx, absolute, replaced)
 	if err != nil {
 		return c.failure(err)
@@ -88,6 +82,30 @@ func editFile(ctx context.Context, c *call, raw json.RawMessage) Result {
 		output.OmittedExcerpts++
 	}
 	return structuredResult(output)
+}
+
+// match resolves line-ending compatibility and ambiguity before any mutation.
+func (input editInput) match(original []byte) (textReplacement, int, error) {
+	oldText, newText := input.OldText, input.NewText
+	if !bytes.Contains(original, []byte(oldText)) && !strings.ContainsRune(oldText, '\r') {
+		oldText = toCRLF(oldText)
+	}
+	if !strings.ContainsRune(newText, '\r') && (strings.Contains(oldText, "\r\n") ||
+		(!strings.ContainsRune(oldText, '\n') && bytes.Contains(original, []byte("\r\n")))) {
+		newText = toCRLF(newText)
+	}
+	count := bytes.Count(original, []byte(oldText))
+	if !input.ReplaceAll {
+		if first := bytes.Index(original, []byte(oldText)); first >= 0 &&
+			bytes.Contains(original[first+1:], []byte(oldText)) {
+			count = max(count, 2)
+		}
+	}
+	if count == 0 || (count > 1 && !input.ReplaceAll) {
+		message := fmt.Sprintf("old_text matched %d occurrences; require exactly one or replace_all", count)
+		return textReplacement{}, 0, &localError{"BAD_REQUEST", message}
+	}
+	return textReplacement{old: oldText, new: newText}, count, nil
 }
 
 func (c *call) editSource(ctx context.Context, path string) (content []byte, resultErr error) {

@@ -41,6 +41,9 @@ func (d *Daemon) signalProcess(w http.ResponseWriter, r *http.Request) {
 		case "SIGTERM", "SIGKILL", "SIGINT", "SIGHUP", "SIGQUIT":
 			finishProcess(entry, ExitResult{Reason: "signaled", Signal: request.Signal}, now)
 		}
+		if request.EscalateAfterMS != nil && entry.record.State != "terminal" {
+			d.scheduleEscalation(entry, request)
+		}
 	}
 	d.mu.Unlock()
 	if err != nil {
@@ -55,7 +58,7 @@ func validateSignalRequest(request signalRequest) *failure {
 	if !validSignal(request.Signal) || (request.EscalateTo != "" && !validSignal(request.EscalateTo)) {
 		return bad
 	}
-	if request.EscalateAfterMS != nil && *request.EscalateAfterMS > 600000 {
+	if request.EscalateAfterMS != nil && (*request.EscalateAfterMS < 0 || *request.EscalateAfterMS > 600000) {
 		return bad
 	}
 	return nil

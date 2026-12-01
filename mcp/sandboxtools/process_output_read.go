@@ -12,10 +12,14 @@ import (
 
 func (o *processOutput) read(ctx context.Context, c *call, id string) (processRecord, error) {
 	var record processRecord
-	stalled := false
+	seen := make(map[logPosition]bool)
 	for {
 		start := o.cursor.Position
 		if !o.pageReady {
+			if seen[start] {
+				return record, &localError{"INVALID_RESPONSE", "process log page repeated a cursor"}
+			}
+			seen[start] = true
 			if err := o.fetchPage(ctx, c, id); err != nil {
 				return record, err
 			}
@@ -32,14 +36,6 @@ func (o *processOutput) read(ctx context.Context, c *call, id string) (processRe
 			}
 			o.window.alignTail()
 			return record, o.resolveTail(ctx, c, id)
-		}
-		if start == o.cursor.Position && o.page.frames == 0 {
-			if stalled {
-				return record, &localError{"INVALID_RESPONSE", "process log page did not advance"}
-			}
-			stalled = true
-		} else {
-			stalled = false
 		}
 		o.pageReady = false
 	}

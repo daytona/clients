@@ -64,10 +64,7 @@ func (w *outputWindow) append(atom outputAtom) bool {
 	if w.tailLimit == 0 {
 		return false
 	}
-	w.appendTail(outputSpan{
-		before: &before, channel: ch, data: raw, cost: cost, sequence: atom.sequence,
-		carried: min(len(raw), len(before.Held[ch])), continued: before.Continued[ch],
-	})
+	w.appendTail(atom, cost)
 	w.tailBytes += cost
 	for w.tailBytes > w.tailLimit {
 		w.trimTail()
@@ -75,23 +72,27 @@ func (w *outputWindow) append(atom outputAtom) bool {
 	return true
 }
 
-func (w *outputWindow) appendTail(next outputSpan) {
+func (w *outputWindow) appendTail(atom outputAtom, cost int) {
+	carried := min(len(atom.raw), len(atom.before.Held[atom.channel]))
 	if len(w.tail) > 0 {
 		last := &w.tail[len(w.tail)-1]
-		contiguous := last.sequence+len(last.data)-last.carried == next.sequence && next.carried == 0
-		sameFrame := w.checkpoint != nil || last.before.Position.After == next.before.Position.After
-		if last.channel == next.channel && contiguous && sameFrame {
-			last.data = append(last.data, next.data...)
-			last.cost += next.cost
+		contiguous := last.sequence+len(last.data)-last.carried == atom.sequence && carried == 0
+		sameFrame := w.checkpoint != nil || last.before.Position.After == atom.before.Position.After
+		if last.channel == atom.channel && contiguous && sameFrame {
+			last.data = append(last.data, atom.raw...)
+			last.cost += cost
 			return
 		}
 	}
-	if w.checkpoint != nil {
-		next.before = nil
-	} else {
+	next := outputSpan{
+		channel: atom.channel, data: bytes.Clone(atom.raw), cost: cost, sequence: atom.sequence,
+		carried: carried, continued: atom.before.Continued[atom.channel],
+	}
+	if w.checkpoint == nil {
+		cursor := atom.before
+		next.before = &cursor
 		w.metadata += cursorMemory(next.before)
 	}
-	next.data = bytes.Clone(next.data)
 	w.tail = append(w.tail, next)
 	if w.metadata > 64<<10 {
 		first := w.tail[0]
