@@ -33,7 +33,13 @@ import type { Receivers } from './receivers.js';
 // direct Daytona import, or a binding the receiver analysis proves is a
 // client. A binding tracked because its name or value flow makes a client
 // plausible (`daytonaStore`, `useNuxtApp()`) or because of its type (typed
-// props) is held to the rule but never trusted.
+// props) is held to the rule but never trusted for a call.
+//
+// Escapes in: every Daytona binding must come from the component itself (a
+// Daytona import, a project module the tool migrates too, or a value derived
+// from such a binding). One that comes from props, inject / getContext, a
+// framework object, a caller-filled parameter or a global may come from a
+// provider the tool leaves on 0.x, so its component is left unchanged.
 
 export type Escape = { readonly name: string; readonly offset: number; readonly reason: string };
 
@@ -97,7 +103,7 @@ function sinkReason(sink: Node, value: Node): string {
 type Trust = {
   /** A direct Daytona import or a binding the receiver analysis proves is a client. */
   readonly proven: (node: Node) => boolean;
-  /** A value that is, or may be, a client: a construction of a Daytona import, or a proven or plausible client. */
+  /** A value that is a client: a construction of a Daytona import, or a proven client. */
   readonly client: (node: Node) => boolean;
 };
 
@@ -200,6 +206,11 @@ function classify(id: Identifier, trust: Trust): Classified {
     if (!derived) return { escape: 'is aliased' };
     return result({ track: boundNames(sink) });
   }
+  // `for (const item of await daytona.list())`: the loop variable is a Daytona binding.
+  if (Node.isForOfStatement(sink) && sink.getExpression() === value && derived) {
+    const list = sink.getInitializer();
+    if (Node.isVariableDeclarationList(list)) return result({ track: list.getDeclarations().flatMap(declaration => boundNames(declaration)) });
+  }
   const argument = daytonaCallArgument(value, trust);
   if (argument) return result(callbackParameters(argument.call));
   return { escape: sinkReason(sink, value) };
@@ -225,7 +236,9 @@ function symbolOf(id: Identifier): ts.Symbol | undefined {
 }
 
 /** The first way a Daytona binding of one script source leaves the script, and that source's Daytona names. */
-function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping): { readonly escape?: Escape; readonly names: readonly string[] } {
+function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping): {
+  readonly escape?: Escape; readonly escapeIn?: Escape; readonly names: readonly string[];
+} {
   const tracked = new Map<ts.Symbol, Node>();
   const valueImports: Node[] = [];
   const escapes: Escape[] = [];
@@ -284,7 +297,10 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
         while (Node.isPropertyAccessExpression(callee) || Node.isElementAccessExpression(callee)) callee = callee.getExpression();
         if (isImport(callee)) return true;
       }
-      return receivers.client(node) || receivers.plausible(node);
+      // Only proven methods take arguments here, and a proven Daytona method
+      // does not hand an argument on, so a merely plausible value (any
+      // unresolved value, without installed types) is not refused.
+      return receivers.client(node);
     },
   };
   const identifiers = source.getDescendantsOfKind(SyntaxKind.Identifier);
@@ -316,12 +332,91 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
   }
   for (const [id, result] of results) if ('escape' in result) escapes.push({ name: id.getText(), offset: id.getStart(), reason: result.escape });
   for (const node of tracked.values()) if (isExported(node)) escapes.push({ name: node.getText(), offset: node.getStart(), reason: 'is exported' });
+  // Escapes in: a Daytona value that enters the component from outside (props,
+  // inject / getContext, framework or store objects, globals, parameters a
+  // caller fills) may come from a provider the tool leaves on 0.x, so the
+  // component cannot be migrated on its own.
+  const origins = new Map<ts.Symbol, boolean>();
+  const rootOf = (start: Node | undefined): Node | undefined => {
+    let node = start;
+    for (;;) {
+      if (Node.isAwaitExpression(node) || Node.isParenthesizedExpression(node) || Node.isNonNullExpression(node) || Node.isAsExpression(node) ||
+        Node.isSatisfiesExpression(node) || Node.isTypeAssertion(node) || Node.isPropertyAccessExpression(node) ||
+        Node.isElementAccessExpression(node) || Node.isCallExpression(node) || Node.isNewExpression(node)) node = node.getExpression();
+      else return node;
+    }
+  };
+  const fromInside = (start: Node | undefined): boolean => {
+    const root = rootOf(start);
+    const symbol = Node.isIdentifier(root) ? symbolOf(root) : undefined;
+    return symbol !== undefined && tracked.has(symbol) && local(symbol);
+  };
+  const parameterInside = (parameter: Node): boolean => {
+    // A callback of a call on a value made in the component.
+    const fn = parameter.getParent();
+    const call = fn?.getParent();
+    return (Node.isArrowFunction(fn) || Node.isFunctionExpression(fn)) && (Node.isCallExpression(call) || Node.isNewExpression(call)) &&
+      call.getArguments().includes(fn) && fromInside(call.getExpression());
+  };
+  function local(symbol: ts.Symbol): boolean {
+    const known = origins.get(symbol);
+    if (known !== undefined) return known;
+    origins.set(symbol, false);
+    const name = tracked.get(symbol);
+    const declaration = name?.getParent();
+    let inside = false;
+    if (Node.isImportSpecifier(declaration) || Node.isImportClause(declaration) || Node.isNamespaceImport(declaration)) {
+      // A Daytona import, or a project module the tool migrates too.
+      const statement = declaration.getFirstAncestorByKindOrThrow(SyntaxKind.ImportDeclaration);
+      const module = statement.getModuleSpecifierSourceFile();
+      inside = daytonaModule(statement.getModuleSpecifierValue(), mapping) ||
+        module !== undefined && !module.isDeclarationFile() && !/[\\/]node_modules[\\/]/.test(module.getFilePath());
+    } else if (Node.isVariableDeclaration(declaration)) {
+      const loop = declaration.getParent()?.getParent();
+      inside = Node.isForOfStatement(loop) ? fromInside(loop.getExpression()) : fromInside(declaration.getInitializer());
+    } else if (Node.isBindingElement(declaration)) {
+      // The destructured value, not a default, decides.
+      const top = declaration.getAncestors().find(node => Node.isVariableDeclaration(node) || Node.isParameterDeclaration(node));
+      inside = Node.isVariableDeclaration(top) ? fromInside(top.getInitializer()) : top !== undefined && parameterInside(top);
+    } else if (Node.isParameterDeclaration(declaration)) inside = parameterInside(declaration);
+    else if (Node.isInterfaceDeclaration(declaration) || Node.isTypeAliasDeclaration(declaration) || Node.isTypeParameterDeclaration(declaration)) inside = true;
+    origins.set(symbol, inside);
+    return inside;
+  }
+  const escapesIn: Escape[] = [];
+  for (const [symbol, node] of tracked) if (!local(symbol)) escapesIn.push({ name: node.getText(), offset: node.getStart(), reason: 'comes from outside the component' });
+  // Astro types `Astro.props` with the frontmatter's `Props` type: one that
+  // mentions a Daytona binding brings a Daytona value in.
+  if (/\.astro\.daytona-upgrade(?:-\d+)?\.ts$/.test(source.getFilePath())) {
+    for (const node of tracked.values()) {
+      const declaration = node.getParent();
+      if (node.getText() === 'Props' && (Node.isInterfaceDeclaration(declaration) || Node.isTypeAliasDeclaration(declaration))) {
+        escapesIn.push({ name: 'Props', offset: node.getStart(), reason: 'comes from outside the component' });
+      }
+    }
+  }
+  // A client member read on a value that no binding of the component holds
+  // (`useNuxtApp().$daytona.create()`, a global `daytona.list()`).
+  const moved = new Set(mapping.movedClientMembers.ts);
+  for (const access of [...source.getDescendantsOfKind(SyntaxKind.PropertyAccessExpression), ...source.getDescendantsOfKind(SyntaxKind.ElementAccessExpression)]) {
+    const member = Node.isPropertyAccessExpression(access) ? access.getName() : access.getArgumentExpression()?.asKind(SyntaxKind.StringLiteral)?.getLiteralValue();
+    if (member === undefined || !moved.has(member)) continue;
+    const object = access.getExpression();
+    const root = rootOf(object);
+    const symbol = Node.isIdentifier(root) ? symbolOf(root) : undefined;
+    if (symbol !== undefined && tracked.has(symbol)) continue;
+    if (receivers.client(object, member) || receivers.plausible(object, member)) {
+      escapesIn.push({ name: object.getText(), offset: object.getStart(), reason: 'comes from outside the component' });
+    }
+  }
   for (const node of valueImports) {
     const symbol = Node.isIdentifier(node) ? symbolOf(node) : undefined;
     if (symbol && !used.has(symbol)) escapes.push({ name: node.getText(), offset: node.getStart(), reason: 'is imported but not used in the script' });
   }
   escapes.sort((a, b) => a.offset - b.offset);
-  return { ...(escapes[0] ? { escape: escapes[0] } : {}), names: [...new Set([...tracked.values()].map(node => node.getText()))] };
+  escapesIn.sort((a, b) => a.offset - b.offset);
+  return { ...(escapes[0] ? { escape: escapes[0] } : {}), ...(escapesIn[0] ? { escapeIn: escapesIn[0] } : {}),
+    names: [...new Set([...tracked.values()].map(node => node.getText()))] };
 }
 
 /**
@@ -348,5 +443,8 @@ export function componentEscape(component: ComponentSource, sources: readonly So
     reason: 'loads the markup from a file the tool does not read' });
   const escaped = names.length ? /\\u[{0-9a-fA-F]/.exec(outside) : null;
   if (escaped) external.push({ name: escaped[0], offset: escaped.index, reason: 'is an escape sequence outside the script blocks that may spell a Daytona binding' });
-  return [...results.flatMap(result => result.escape ? [result.escape] : []), ...markup, ...external].sort((a, b) => a.offset - b.offset)[0];
+  // A use that leaves the component is named first; a value that only comes
+  // in from outside is named when nothing leaves.
+  return [...results.flatMap(result => result.escape ? [result.escape] : []), ...markup, ...external].sort((a, b) => a.offset - b.offset)[0] ??
+    results.flatMap(result => result.escapeIn ? [result.escapeIn] : []).sort((a, b) => a.offset - b.offset)[0];
 }

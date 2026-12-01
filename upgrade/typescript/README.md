@@ -65,15 +65,28 @@ must be one of:
   call on a *proven* Daytona binding: a direct Daytona import, or a binding
   the receiver analysis proves is a client (`daytona.delete(sandbox)`,
   `daytona.create({ image })`, `Image.base(name)`), unless the argument is
-  itself a client (`new Daytona()`, or a value proven or plausibly one);
+  itself a client (`new Daytona()`, or a value proven to be one);
 - the right operand of `instanceof`.
 
 A binding tracked only because a client is plausible (its name or value flow,
 such as `daytonaStore` or `useNuxtApp()`) or because of its type (typed
-props) is held to these rules but never trusted: a value passed to one of its
-methods (`daytonaStore.setClient(new Daytona())`,
+props) is held to these rules but never trusted for a call: a value passed to
+one of its methods (`daytonaStore.setClient(new Daytona())`,
 `daytonaStore.$patch({ client })`, `props.registry.set(key, client)`) leaves
 the component unchanged.
+
+A Daytona value may also not come *in* from outside the component, since the
+code that provides it may be left on 0.x. Every Daytona binding must come from
+the component itself: a Daytona import, a project module the tool migrates
+too, a construction or call of such a binding, a value read through one, a
+`for … of` over one, or the parameter of a function passed to a call on one.
+A Daytona binding from anywhere else leaves the component unchanged even when
+the scripts only call it: props (`defineProps`, `$props()`, `export let`,
+`Astro.props`, Astro's `Props` type), `inject`, `getContext`, stores,
+framework objects (`useNuxtApp()`, `Astro.locals`), a function parameter a
+caller fills (`function stop(client: Daytona)`) and a global. So does a call
+to a moved client method on a value no binding of the component holds
+(`useNuxtApp().$daytona.list()`).
 
 Anything else leaves the component unchanged: an alias (`const d = daytona`),
 an argument to any other function (props helpers, `provide`, `setContext`,

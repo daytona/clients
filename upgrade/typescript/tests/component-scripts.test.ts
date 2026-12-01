@@ -148,29 +148,29 @@ describe('component script blocks', () => {
   it('reports items at the component file, line and column', async () => {
     // Given
     const root = temporaryProject({ 'package.json': manifest, 'Comp.svelte':
-      '<p>x</p>\n<script lang="ts">\n  import type { Daytona } from "@daytonaio/sdk";\n  const daytona = makeClient();\n  daytona.create();\n</script>\n' });
+      '<p>x</p>\n<script lang="ts">\n  import { Daytona } from "@daytonaio/sdk";\n  const daytona = new Daytona();\n  const list = daytona.list;\n</script>\n' });
     // When
     const result = await invoke(root, ['--json']);
     // Then
     expect(result.code).toBe(0);
-    expect(report(result.output).items).toContainEqual({ file: 'Comp.svelte', line: 5, column: 3, kind: 'fixme',
-      message: 'if `daytona` is a Daytona client, use `daytona.v0.create(...)` (SDK 2.x moved client methods to .v0)' });
+    expect(report(result.output).items).toContainEqual({ file: 'Comp.svelte', line: 5, column: 16, kind: 'fixme',
+      message: 'Review extracted client method `daytona.list` manually: moving it to .v0 changes its this receiver.' });
     expect(readFileSync(join(root, 'Comp.svelte'), 'utf8')).toContain(
-      '  // FIXME(daytona-upgrade): if `daytona` is a Daytona client, use `daytona.v0.create(...)` (SDK 2.x moved client methods to .v0)\n  daytona.create();\n');
+      '  // FIXME(daytona-upgrade): Review extracted client method `daytona.list` manually: moving it to .v0 changes its this receiver.\n  const list = daytona.list;\n');
     expect(JSON.stringify(report(result.output))).not.toContain('daytona-upgrade.ts');
   });
 
   it('keeps a FIXME for a statement that starts on the script tag line inside the block', async () => {
     // Given
     const root = temporaryProject({ 'package.json': manifest,
-      'App.vue': '<template><p>x</p></template>\n<script setup>daytona.create()\n</script>\n' });
+      'App.vue': '<template><p>x</p></template>\n<script setup>new Daytona().list.call(null)\nimport { Daytona } from "@daytonaio/sdk"\n</script>\n' });
     // When
     const result = await invoke(root);
     // Then
     expect(result.code).toBe(0);
     const after = readFileSync(join(root, 'App.vue'), 'utf8');
     expect(after.startsWith('<template><p>x</p></template>\n<script setup>')).toBe(true);
-    expect(after).toMatch(/^<script setup>\/\/ FIXME\(daytona-upgrade\): .*\ndaytona\.create\(\)\n<\/script>\n$/m);
+    expect(after).toMatch(/^<script setup>\/\/ FIXME\(daytona-upgrade\): .*\nnew Daytona\(\)\.list\.call\(null\)\nimport \{ Daytona \} from "@daytona\/sdk"\n<\/script>\n$/m);
   });
 
   it('analyzes the script blocks of one Vue component together', async () => {
@@ -314,6 +314,18 @@ describe('component script blocks', () => {
     'PropsMap.vue': [`<script setup lang="ts">\n${imp}\nconst props = defineProps<{ registry: Map<string, Daytona> }>()\nprops.registry.set('main', new Daytona())\n</script>\n<template><p>x</p></template>\n`, 'Daytona', 'is passed as an argument'],
     'ClientToClient.vue': [`<script setup>\n${imp}\nconst d = new Daytona()\nd.create(new Daytona())\n</script>\n<template><p>x</p></template>\n`, 'Daytona', 'is passed as an argument'],
     'Tagged.vue': [`<script setup>\n${imp}\nconst daytona = new Daytona()\nconst pick = (_s, v) => v\nconst c = pick\`\${daytona}\`\nawait daytona.list()\n</script>\n<template><p>x</p></template>\n`, 'daytona', 'is used as a value'],
+    // A client that comes in from outside: its provider may stay on 0.x, so
+    // the component is left unchanged even when it only uses it in the script.
+    'InjectConsumer.vue': [`<script setup lang="ts">\nimport { inject } from 'vue'\nimport type { Daytona } from '@daytonaio/sdk'\nconst daytona = inject<Daytona>('daytona')!\nawait daytona.create()\n</script>\n<template><p>x</p></template>\n`, 'daytona', 'comes from outside the component'],
+    'InjectAnnotated.vue': [`<script setup lang="ts">\nimport { inject } from 'vue'\nimport type { Daytona } from '@daytonaio/sdk'\nconst client: Daytona = inject('daytona')!\nawait client.create()\n</script>\n<template><p>x</p></template>\n`, 'client', 'comes from outside the component'],
+    'PropsConsumer.vue': [`<script setup lang="ts">\nimport type { Daytona } from '@daytonaio/sdk'\nconst props = defineProps<{ client: Daytona }>()\nawait props.client.list()\n</script>\n<template><p>x</p></template>\n`, 'props', 'comes from outside the component'],
+    'PropsConsumer.svelte': [`<script lang="ts">\n  import type { Daytona } from '@daytonaio/sdk';\n  let { client }: { client: Daytona } = $props();\n  client.create();\n</script>\n<p>x</p>\n`, 'client', 'comes from outside the component'],
+    'CtxConsumer.svelte': [`<script lang="ts">\n  import { getContext } from 'svelte';\n  import type { Daytona } from '@daytonaio/sdk';\n  const client = getContext<Daytona>('daytona');\n  client.create();\n</script>\n<p>x</p>\n`, 'client', 'comes from outside the component'],
+    'PropsConsumer.astro': [`---\nimport type { Daytona } from '@daytonaio/sdk'\nconst { client } = Astro.props as { client: Daytona }\nconst sandbox = await client.create()\n---\n<p>x</p>\n`, 'client', 'comes from outside the component'],
+    'StatusProps.astro': [`---\nimport type { Daytona } from '@daytonaio/sdk'\ninterface Props { client: Daytona }\nconst { client } = Astro.props\nconst count = (await client.list()).length\n---\n<p>{count}</p>\n`, 'Props', 'comes from outside the component'],
+    'NuxtScript.vue': [`<script setup>\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = useNuxtApp().$daytona\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n`, 'daytona', 'comes from outside the component'],
+    'Global.vue': [`<script setup>\n${img}\nImage.base('x')\nawait daytona.list()\n</script>\n<template><p>x</p></template>\n`, 'daytona', 'comes from outside the component'],
+    'TypedParam.vue': [`<script setup lang="ts">\n${imp}\nasync function stop(client: Daytona) { await client.stop(await client.get('x')) }\n</script>\n<template><button @click="stop">x</button></template>\n`, 'client', 'comes from outside the component'],
     'SelfClose.vue': [`<template src="./ext.html" />\n<script setup>\n${imp}\nconst daytona = new Daytona()\nawait daytona.list()\n</script>\n`, '<template src="./ext.html">', 'loads the markup from a file the tool does not read'],
     'UpperSrc.vue': [`<TEMPLATE SRC=./ext.html></TEMPLATE>\n<script setup>\n${imp}\nconst daytona = new Daytona()\nawait daytona.list()\n</script>\n`, '<template src="./ext.html">', 'loads the markup from a file the tool does not read'],
     'NestedSrc.svelte': [`<script>\n  ${imp};\n  const daytona = new Daytona();\n  daytona.list();\n</script>\n<template src='./ext.html' />\n`, '<template src>', 'loads the markup from a file the tool does not read'],
@@ -333,20 +345,6 @@ describe('component script blocks', () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.message).toMatch(new RegExp(`^\`${name}\` ${reason} \\(line \\d+, column \\d+\\); `));
     expect(items[0]?.message.endsWith(COMPONENT_ESCAPE)).toBe(true);
-  });
-
-  it('migrates a framework-provided client used only in the script, with its review item', async () => {
-    // Given
-    const vue = `<script setup>\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = useNuxtApp().$daytona\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n`;
-    const root = temporaryProject({ 'package.json': manifest, 'Nuxt.vue': vue });
-    // When
-    const result = await invoke(root, ['--json']);
-    // Then
-    expect(result.code).toBe(0);
-    expect(contents(root)['Nuxt.vue']).toContain("import { Image } from '@daytona/sdk/v0'");
-    expect(report(result.output).items).toContainEqual(expect.objectContaining({ file: 'Nuxt.vue', line: 5, kind: 'fixme',
-      message: expect.stringContaining('daytona.v0.list(...)') }));
-    expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
   });
 
   it('migrates values passed to methods of a proven client or a Daytona import', async () => {
@@ -398,7 +396,9 @@ describe('component script blocks', () => {
     const vue = `<script setup lang="ts">\n${imp}\nimport { DaytonaError } from '@daytonaio/sdk'\nimport { ref } from 'vue'\nconst d = new Daytona()\n` +
       "const count = ref(0)\nconst image = Image.base('python:3.12')\nasync function run() {\n  const sandbox = await d.create({ image })\n" +
       '  const items = await d.list()\n  items.forEach(item => { item.refreshData() })\n  if (items.length > 1) count.value++\n  count.value = `${sandbox.id}`.length\n' +
-      '  try { await d.delete(sandbox) } catch (error) { if (!(error instanceof DaytonaError)) throw error }\n}\nasync function stop(client: Daytona) { await client.stop(await client.get(\'x\')) }\n</script>\n' +
+      '  try { await d.delete(sandbox) } catch (error) { if (!(error instanceof DaytonaError)) throw error }\n' +
+      "  await d.create({ image: Image.base('python:3.12') })\n  await d.create({ image: Image.debianSlim('3.12').pipInstall(['numpy']) })\n" +
+      '  await d.get(sandbox.id)\n  for (const s of await d.list()) await d.delete(s)\n}\n</script>\n' +
       '<template><button @click="run">{{ count }}</button></template>\n<style>.list { color: red }</style>\n';
     const svelte = `<script context="module">\n  ${imp};\n  const daytona = new Daytona();\n</script>\n<script>\n  let total = 0;\n  async function load() { if ((await daytona.list()).length > 0) total += 1; }\n</script>\n<button on:click={load}>{total}</button>\n`;
     const plain = '<script>\nexport default { data() { return { items: new Map() } } }\n</script>\n<template><p>{{ items.get(1) }}</p></template>\n';
@@ -410,7 +410,8 @@ describe('component script blocks', () => {
     expect(result.code).toBe(0);
     expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
     const app = contents(root)['App.vue'] ?? '';
-    for (const call of ['d.v0.create({ image })', 'd.v0.list()', 'd.v0.delete(sandbox)', "client.v0.stop(await client.v0.get('x'))"]) expect(app).toContain(call);
+    for (const call of ['d.v0.create({ image })', 'd.v0.list()', 'd.v0.delete(sandbox)', "d.v0.create({ image: Image.base('python:3.12') })",
+      "d.v0.create({ image: Image.debianSlim('3.12').pipInstall(['numpy']) })", 'd.v0.get(sandbox.id)', 'd.v0.delete(s)']) expect(app).toContain(call);
     expect(app.slice(app.indexOf('</script>'))).toBe(vue.slice(vue.indexOf('</script>')));
     expect(contents(root)['Count.svelte']).toBe(svelte.replace("'@daytonaio/sdk'", "'@daytona/sdk'").replace('daytona.list()', 'daytona.v0.list()'));
     expect(contents(root)['Plain.vue']).toBe(plain);
