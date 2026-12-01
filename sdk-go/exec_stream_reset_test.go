@@ -123,6 +123,59 @@ func TestExec_whenResumesKeepDeliveringEvents_neverGivesUp(t *testing.T) {
 	})
 }
 
+func TestExec_whenProgressEndsInAnIdleStream_resetsTheResumeBound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given resets up to the bound, then a request that delivers a frame and
+		// goes quiet, then resets up to the bound again.
+		mux := http.NewServeMux()
+		mux.HandleFunc("POST /processes", jsonHandler(t, processFixture("p")))
+		mux.HandleFunc("GET /processes/p/wait", jsonHandler(t, map[string]any{"reason": "exited", "exitCode": 0}))
+		bodies := make([]string, 0, 2*processFollowResumes+2)
+		for range processFollowResumes {
+			bodies = append(bodies, "")
+		}
+		bodies = append(bodies, "event: log\nid: 1\ndata: {\"timestamp\":1,\"channel\":\"stdout\",\"data\":\"x\"}\n\n")
+		for range processFollowResumes {
+			bodies = append(bodies, "")
+		}
+		bodies = append(bodies, "event: eof\nid: 2\ndata: {}\n\n")
+		var mu sync.Mutex
+		var resumes []string
+		sandbox := dockerTimingSandbox(t, func(r *http.Request) (*http.Response, error) {
+			if r.URL.Query().Get("follow") != "true" {
+				return (waitTestTransport{handler: mux.ServeHTTP}).RoundTrip(r)
+			}
+			mu.Lock()
+			index := len(resumes)
+			resumes = append(resumes, r.Header.Get("Last-Event-ID"))
+			mu.Unlock()
+			require.Less(t, index, len(bodies), "unexpected follow request")
+			body := io.Reader(strings.NewReader(bodies[index]))
+			switch {
+			case strings.Contains(bodies[index], "event: eof"):
+			case strings.Contains(bodies[index], "event: log"):
+				body = io.MultiReader(body, execR3CanceledReader{ctx: r.Context()})
+			default:
+				body = io.MultiReader(body, execResetReader{})
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+				Body: io.NopCloser(body), Request: r,
+			}, nil
+		})
+		var stdout bytes.Buffer
+		// When running with an output writer.
+		result, err := sandbox.Exec(t.Context(), "command", &ExecOptions{Stdout: &stdout})
+		// Then the progress before the idle bound starts a fresh count.
+		require.NoError(t, err)
+		require.Equal(t, ProcessReasonExited, result.Reason)
+		require.Equal(t, "x", stdout.String())
+		mu.Lock()
+		defer mu.Unlock()
+		require.Len(t, resumes, len(bodies))
+	})
+}
+
 func TestExec_whenTheFollowRequestIsRefused_doesNotResume(t *testing.T) {
 	// Given a follow request the toolbox answers 404.
 	var follows atomic.Int32

@@ -148,11 +148,11 @@ func (h *ProcessHandle) followResuming(
 		if err != nil || dropped == nil {
 			return err
 		}
-		if errors.Is(dropped, errProcessLogIdle) {
-			continue
-		}
 		if cursor != opened {
 			failures, delay = 0, 0
+		}
+		if errors.Is(dropped, errProcessLogIdle) {
+			continue
 		}
 		failures++
 		if failures > processFollowResumes {
