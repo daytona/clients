@@ -1362,32 +1362,6 @@ incoming traffic resumes the sandbox. It is also included in
 ordinary toolbox calls are **not automatically retried**. A failed start raises
 `SandboxStartFailedError` (`SANDBOX_START_FAILED`, 409).
 
-### Project lifecycle defaults
-
-These calls need `jwtToken` (login session) authentication, not an API key.
-`projectId` defaults to the client's configured project; without either, the
-SDK refuses before sending a request.
-
-```ts
-const policy = await daytona.v2.getProjectLifecyclePolicy()
-await daytona.v2.updateProjectLifecyclePolicy({
-  persistent: { timeoutSeconds: 600, onTimeout: 'pause' },
-  ephemeral: null,
-})
-```
-
-An omitted block stays unchanged; `null` clears it; an object **replaces the
-whole block**, so missing fields inside it are unset, never merged. Both blocks
-accept `timeoutSeconds` and `idleTimeoutSeconds` (integer seconds or `null`);
-the persistent block also accepts `onTimeout` and `onIdleTimeout`.
-Results expose `defaults.ephemeral` / `defaults.persistent`
-and `effective.linux` / `effective.macos`, each with ephemeral and persistent
-policies. Nullable response fields become `undefined`. Effective policies
-include `timeoutSource`, `rawTimeoutSource` and `timeoutCapped`; unfamiliar
-timeout sources normalize to `'unknown'` while retaining the raw value.
-Persistent defaults and effective policies include the read-only `wakeOnRequest`
-field, reporting whether incoming traffic resumes the sandbox.
-
 ### Restarting a sandbox
 
 `sandbox.restart({ timeoutSeconds })` (or

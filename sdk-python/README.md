@@ -857,31 +857,6 @@ waking: retry the same request. Ordinary sandbox calls are not automatically
 retried for this error. `SandboxStartFailedError` (`SANDBOX_START_FAILED`, 409)
 means the start failed.
 
-Project lifecycle defaults apply to newly created Linux sandboxes, not existing
-ones; macOS continues to use platform defaults. These calls need `jwt_token`
-(login session) authentication:
-
-```python
-with Daytona(DaytonaConfig(jwt_token=login_token, project_id=project_id)) as d:
-    policy = d.v2.get_project_lifecycle_policy()
-    policy = d.v2.update_project_lifecycle_policy(
-        ephemeral={"timeout_seconds": 3600, "idle_timeout_seconds": 600},
-        persistent={"timeout_seconds": 7200, "on_timeout": "pause"},
-    )
-    policy = d.v2.update_project_lifecycle_policy(ephemeral=None)
-```
-
-Omit a block to keep it, pass `None` to clear it, or a dict to **replace the
-whole block** (fields missing inside it are unset). Both calls take optional
-`project_id=`, defaulting to the configured project; no known project is a
-local `BadRequestError`. API keys are sent unchanged and refused by the server.
-Results expose `defaults.ephemeral` / `defaults.persistent` and
-`effective.linux` / `effective.macos`, each with `ephemeral` / `persistent`.
-Effective policies include `timeout_source` (`project`, `platform`, `none`,
-or `unknown`), `raw_timeout_source`, `timeout_capped` and the read-only
-`wake_on_request` field (whether incoming traffic resumes the sandbox).
-The async client exposes the same calls with `await`.
-
 `create_from_snapshot()` inherits the snapshot's
 configuration and takes no resources, CPU selectors, environment, volumes,
 secrets, network policy or persistence override.

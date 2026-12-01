@@ -140,39 +140,6 @@ you to retry the same request. Ordinary toolbox calls do **not** automatically
 retry that response. `ErrSandboxStartFailed` (`SANDBOX_START_FAILED`, HTTP 409)
 reports a failed start.
 
-### Project lifecycle defaults
-
-`client.GetProjectLifecyclePolicy(ctx, projectID)` and
-`client.UpdateProjectLifecyclePolicy(ctx, projectID, opts)` need
-`WithJWTToken` (a login session), not API-key authentication. Empty `projectID`
-uses `WithProjectID` / `DAYTONA_PROJECT_ID`; a missing ID is refused locally.
-API-key auth is sent to the server, whose 401/403 is returned unchanged.
-
-Results contain `Defaults.Ephemeral` / `Defaults.Persistent` and
-`Effective.Linux` / `Effective.MacOS`, each split into ephemeral and persistent
-policies. macOS effective policies are platform defaults, not project defaults.
-`TimeoutSource` is `project`, `platform`, `none` or `unknown`; `RawTimeoutSource`
-always retains the server value.
-`Defaults.Persistent.WakeOnRequest` and the effective policies' `WakeOnRequest`
-fields report whether incoming traffic resumes the sandbox and are read-only.
-
-Each patch block is tri-state: nil keeps it, `ClearEphemeral` /
-`ClearPersistent` clears it, and a non-nil block **replaces the whole block**.
-A clear flag cannot accompany its replacement. Missing fields in a replacement
-are unset, not preserved. Budgets use pointers to whole-second `time.Duration`
-values (no sentinels); nil means inherit the lifetime or disable idle cleanup.
-Nil options send an empty patch. For example, set a lifetime budget and action,
-replacing all other persistent defaults:
-
-```go
-timeout := 10 * time.Minute
-policy, err := client.UpdateProjectLifecyclePolicy(ctx, "", &daytona.ProjectLifecyclePolicyUpdate{
-    Persistent: &daytona.PersistentLifecycleDefaultsUpdate{
-        Timeout: &timeout, OnTimeout: daytona.LifecycleActionPause,
-    },
-})
-```
-
 ## Common tasks
 
 **Run code.** `sandbox.Exec` runs a shell command, `sandbox.ExecArgs` an argv

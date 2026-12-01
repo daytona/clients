@@ -34,8 +34,6 @@ import type { EventsHubConfig, WaitHub } from './events.js'
 import type { AuditActionList, ProjectApiKey, CreateFromBuildOptions, FindByNameOptions, LifecycleWaitOptions, CreateMacosSandboxOptions, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, DaytonaConfig, GetLimitsOptions, ListResult, ListSandboxesOptions, OrganizationLimits, ProjectBudget, SandboxConnectOptions, SandboxInfo, SearchResult, SearchSandboxesOptions, SandboxDto } from './types.js'
 import { isBlank } from './pyText.js'
 import { iterPages } from './pages.js'
-import { PROJECT_LIFECYCLE_GET_KEYS, PROJECT_LIFECYCLE_UPDATE_KEYS, projectLifecycleBody, projectLifecyclePolicy } from './projectLifecycle.js'
-import type { GetProjectLifecyclePolicyOptions, ProjectLifecyclePolicy, UpdateProjectLifecyclePolicyOptions } from './projectLifecycleTypes.js'
 
 export { DEFAULT_V2_API_URL } from './clientConfig.js'
 
@@ -50,8 +48,6 @@ export class Daytona {
   private readonly api: AxiosInstance
   private readonly apiTransport: HttpTransport
   private readonly apiKey?: string
-  private readonly projectId?: string
-  private readonly projectApi: AxiosInstance
   private keyOrganization?: Promise<string>
   private readonly apiUrl: string
   private readonly httpOptions: HttpClientOptions
@@ -70,7 +66,6 @@ export class Daytona {
   constructor(config: DaytonaConfig = {}) {
     const connection = clientConnectionConfig(config)
     this.apiKey = connection.apiKey
-    this.projectId = connection.projectId
     this.apiUrl = connection.apiUrl
     this.hubIdentityKey = connection.hubIdentityKey
     this.httpOptions = { ...connection.httpOptions, closed: this.closing.signal, ensureOpen: () => {
@@ -79,8 +74,6 @@ export class Daytona {
     this.maxResponseBytes = connection.maxResponseBytes
     this.apiTransport = new HttpTransport(this.apiUrl, this.apiKey, connection.requestTimeoutMs, this.httpOptions)
     this.api = createHttpClient(this.apiUrl, this.apiKey, connection.requestTimeoutMs, this.httpOptions)
-    // Project settings require the login JWT, not an exchanged platform token.
-    this.projectApi = createHttpClient(this.apiUrl, connection.jwtToken ?? this.apiKey, connection.requestTimeoutMs, { ...this.httpOptions, authProvider: undefined })
     // A shared events hub outlives the client that created it: its instance has
     // no closed-client check, so closing this client never breaks the waits of
     // another client attached to the same hub (each wait checks its own client).
@@ -162,28 +155,6 @@ export class Daytona {
    */
   public async getProjectBudget(): Promise<ProjectBudget> {
     return this.api.get<api.ProjectBudget>('/usage/budget').then((response) => projectBudget(response.data))
-  }
-
-  /** Read project defaults and effective policies. Needs jwtToken (login session) auth. */
-  public async getProjectLifecyclePolicy(options: GetProjectLifecyclePolicyOptions = {}): Promise<ProjectLifecyclePolicy> {
-    assertKnownOptions('GetProjectLifecyclePolicyOptions', options, PROJECT_LIFECYCLE_GET_KEYS)
-    const projectId = options.projectId === '' ? this.projectId : options.projectId ?? this.projectId
-    if (projectId === undefined) throw badRequest('projectId is required')
-    return this.projectApi.get<unknown>(`/projects/${pathSegment(projectId, 'projectId')}/lifecycle-policy`)
-      .then((response) => projectLifecyclePolicy(response.data))
-  }
-
-  /**
-   * Needs jwtToken (login session) auth. Omitted blocks stay unchanged, null
-   * clears a block, and an object replaces the whole block (never merges).
-   */
-  public async updateProjectLifecyclePolicy(options: UpdateProjectLifecyclePolicyOptions = {}): Promise<ProjectLifecyclePolicy> {
-    assertKnownOptions('UpdateProjectLifecyclePolicyOptions', options, PROJECT_LIFECYCLE_UPDATE_KEYS)
-    const projectId = options.projectId === '' ? this.projectId : options.projectId ?? this.projectId
-    if (projectId === undefined) throw badRequest('projectId is required')
-    const path = `/projects/${pathSegment(projectId, 'projectId')}/lifecycle-policy`
-    return this.projectApi.patch<unknown>(path, projectLifecycleBody(options))
-      .then((response) => projectLifecyclePolicy(response.data))
   }
 
   /**
