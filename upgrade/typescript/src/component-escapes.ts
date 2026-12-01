@@ -13,18 +13,20 @@ import type { Receivers } from './receivers.js';
 
 // Markup is never rewritten, so a component is migrated only when this can be
 // proved from its scripts alone: every Daytona binding stays inside the
-// script blocks, used only in member, call and construction positions.
+// script blocks.
 //
 // Daytona bindings are a script's Daytona imports, bindings the receiver
 // analysis proves or finds plausible as Daytona clients, and, transitively,
 // bindings declared with a Daytona binding in their type (annotation, type
 // argument or assertion) or initialized with a construction or call of one
-// (`new Daytona()`). A plausible client read through a member of a Daytona
-// binding or a proven client (`await daytona.create()`, `daytona.volume`) is
-// exempt: the migration routes that read through `.v0`, so it yields the same
-// 0.x value before and after. A read through any other object
-// (`useNuxtApp().$daytona`, `Astro.locals.daytona`) is not rewritten while the
-// client behind it may be, so it stays a Daytona binding.
+// (`new Daytona()`) or with any value read through a member of one
+// (`await daytona.create()`, `daytonaStore.client`, `Astro.locals.daytona`):
+// the tool cannot tell a 0.x result from a client, so every derived value is
+// held to the same rule. A value may also be passed to a call on a Daytona
+// binding (`daytona.delete(sandbox)`, `daytona.create({ image })`), whose
+// function arguments' parameters become Daytona bindings, and used where only
+// a primitive comes out (a condition, `!`, a comparison or arithmetic, a
+// template literal).
 
 export type Escape = { readonly name: string; readonly offset: number; readonly reason: string };
 
@@ -84,10 +86,50 @@ function sinkReason(sink: Node, value: Node): string {
   return 'is used as a value';
 }
 
+/** Whether value sits, directly or inside object and array literals, among the arguments of a call on a Daytona binding. */
+function daytonaCallArgument(value: Node, tracked: (node: Node) => boolean): { readonly call: Node } | undefined {
+  let node = value;
+  for (;;) {
+    const parent = node.getParent();
+    const element = Node.isPropertyAssignment(parent) && parent.getInitializer() === node || Node.isShorthandPropertyAssignment(parent) ||
+      Node.isArrayLiteralExpression(parent) || Node.isObjectLiteralExpression(parent);
+    if (parent && element) {
+      node = parent;
+      continue;
+    }
+    if ((Node.isCallExpression(parent) || Node.isNewExpression(parent)) && parent.getArguments().includes(node)) {
+      let callee: Node | undefined = parent.getExpression();
+      while (callee && (Node.isPropertyAccessExpression(callee) || Node.isElementAccessExpression(callee) || Node.isCallExpression(callee) ||
+        Node.isAwaitExpression(callee) || Node.isParenthesizedExpression(callee) || Node.isNonNullExpression(callee))) callee = callee.getExpression();
+      return callee && Node.isIdentifier(callee) && callee !== parent.getExpression() && tracked(callee) ? { call: parent } : undefined;
+    }
+    return undefined;
+  }
+}
+
+const primitiveOperators = new Set([SyntaxKind.LessThanToken, SyntaxKind.GreaterThanToken, SyntaxKind.LessThanEqualsToken,
+  SyntaxKind.GreaterThanEqualsToken, SyntaxKind.EqualsEqualsToken, SyntaxKind.ExclamationEqualsToken, SyntaxKind.EqualsEqualsEqualsToken,
+  SyntaxKind.ExclamationEqualsEqualsToken, SyntaxKind.PlusToken, SyntaxKind.MinusToken, SyntaxKind.AsteriskToken, SyntaxKind.SlashToken,
+  SyntaxKind.PercentToken, SyntaxKind.InstanceOfKeyword, SyntaxKind.InKeyword]);
+
+/** Whether a sink turns the value into a primitive or a branch, never handing the value itself on. */
+function primitiveSink(sink: Node, value: Node): boolean {
+  if (Node.isExpressionStatement(sink) || Node.isVoidExpression(sink) || Node.isTypeOfExpression(sink) || Node.isTemplateSpan(sink)) return true;
+  if (Node.isPrefixUnaryExpression(sink)) return sink.getOperatorToken() === SyntaxKind.ExclamationToken;
+  if (Node.isBinaryExpression(sink)) return primitiveOperators.has(sink.getOperatorToken().getKind());
+  if (Node.isIfStatement(sink) || Node.isWhileStatement(sink) || Node.isDoStatement(sink)) return sink.getExpression() === value;
+  if (Node.isForStatement(sink)) return sink.getCondition() === value;
+  if (Node.isConditionalExpression(sink)) return sink.getCondition() === value;
+  return false;
+}
+
 /** Where one reference to a Daytona binding sits. */
-function classify(id: Identifier): Classified {
+function classify(id: Identifier, tracked: (node: Node) => boolean): Classified {
   const parent = id.getParent();
-  if (Node.isShorthandPropertyAssignment(parent)) return { escape: 'is stored in an object' };
+  if (Node.isShorthandPropertyAssignment(parent)) {
+    const argument = daytonaCallArgument(parent, tracked);
+    return argument ? callbackParameters(argument.call) : { escape: 'is stored in an object' };
+  }
   if (Node.isExportSpecifier(parent)) return { escape: 'is exported' };
   // Type positions.
   let type: Node = id;
@@ -106,49 +148,47 @@ function classify(id: Identifier): Classified {
     return owner ? { track: owner } : { escape: 'is used in a type the tool cannot follow' };
   }
   if (Node.isBinaryExpression(parent) && parent.getOperatorToken().getKind() === SyntaxKind.InstanceOfKeyword && parent.getRight() === id) return {};
-  if (Node.isTypeOfExpression(parent)) return {};
-  // Value positions: follow member, call and construction chains.
+  // Value positions: follow member, call and construction chains. Every value
+  // read through them is a Daytona value too.
   let value: Node = id;
-  let accessed = false;
-  let constructed = false;
+  let derived = false;
+  let callbacks: Node[] = [];
   for (;;) {
     const next = value.getParent();
     if ((Node.isPropertyAccessExpression(next) || Node.isElementAccessExpression(next)) && next.getExpression() === value) {
-      if (!accessed) {
-        const member = Node.isPropertyAccessExpression(next) ? next.getName() : next.getArgumentExpression()?.asKind(SyntaxKind.StringLiteral)?.getLiteralValue();
-        if (member === undefined || member === 'constructor' || member === 'prototype' || member === '__proto__') {
-          return { escape: 'is read through a member the tool cannot follow' };
-        }
+      const member = Node.isPropertyAccessExpression(next) ? next.getName() : next.getArgumentExpression()?.asKind(SyntaxKind.StringLiteral)?.getLiteralValue();
+      if (member === undefined || member === 'constructor' || member === 'prototype' || member === '__proto__') {
+        return { escape: 'is read through a member the tool cannot follow' };
       }
-      accessed = true;
+      derived = true;
     } else if ((Node.isCallExpression(next) || Node.isNewExpression(next)) && next.getExpression() === value) {
-      if (!accessed) constructed = true;
+      derived = true;
+      callbacks = [...callbacks, next];
     } else if (!((Node.isParenthesizedExpression(next) || Node.isNonNullExpression(next) || Node.isAwaitExpression(next) ||
       Node.isAsExpression(next) || Node.isSatisfiesExpression(next) || Node.isTypeAssertion(next)) && next.getExpression() === value)) break;
     value = next;
   }
-  if (accessed) return {};
+  // Functions handed to a call on a Daytona value receive Daytona values.
+  const parameters = callbacks.flatMap(call => callbackParameters(call).track ?? []);
   const sink = value.getParentOrThrow();
-  if (Node.isExpressionStatement(sink) || Node.isVoidExpression(sink)) return {};
+  const result = (classified: Classified): Classified => 'escape' in classified ? classified
+    : { track: [...(classified.track ?? []), ...parameters] };
+  if (primitiveSink(sink, value)) return result({});
   if ((Node.isVariableDeclaration(sink) || Node.isBindingElement(sink) || Node.isParameterDeclaration(sink)) && sink.getInitializer() === value) {
-    if (!constructed) return { escape: 'is aliased' };
-    return Node.isIdentifier(sink.getNameNode()) ? { track: boundNames(sink) } : { escape: 'is destructured' };
+    if (!derived) return { escape: 'is aliased' };
+    return result({ track: boundNames(sink) });
   }
+  const argument = daytonaCallArgument(value, tracked);
+  if (argument) return result(callbackParameters(argument.call));
   return { escape: sinkReason(sink, value) };
 }
 
-function unwrapValue(start: Node | undefined): Node | undefined {
-  let node = start;
-  while (Node.isAwaitExpression(node) || Node.isParenthesizedExpression(node) || Node.isNonNullExpression(node) ||
-    Node.isAsExpression(node) || Node.isSatisfiesExpression(node) || Node.isTypeAssertion(node)) node = node.getExpression();
-  return node;
-}
-
-/** The object an initializer reads a member of (`a` in `a.b`, `a['b']`, `a.b(...)`, awaited or wrapped), if it is such a read. */
-function memberReadObject(initializer: Node | undefined): Node | undefined {
-  let node = unwrapValue(initializer);
-  if (Node.isCallExpression(node)) node = node.getExpression();
-  return Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node) ? unwrapValue(node.getExpression()) : undefined;
+/** The parameters of the functions passed to a call, which may receive Daytona values. */
+function callbackParameters(call: Node): { readonly track?: readonly Node[] } {
+  if (!Node.isCallExpression(call) && !Node.isNewExpression(call)) return {};
+  const parameters = (call.getArguments() ?? []).flatMap(argument => Node.isArrowFunction(argument) || Node.isFunctionExpression(argument)
+    ? argument.getParameters().flatMap(parameter => boundNames(parameter)) : []);
+  return parameters.length ? { track: parameters } : {};
 }
 
 function isExported(name: Node): boolean {
@@ -196,24 +236,26 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
       if (name && (receivers.client(name) || receivers.plausible(name))) track(name);
     }
   }
-  // Clients from elsewhere: a proven client, or a plausible one unless it is
-  // read through a member of a Daytona binding or a proven client (a 0.x
-  // result such as a sandbox list). Imports first, so a read off an imported
-  // client is exempt.
+  // Clients from elsewhere: proven or plausible.
   for (const declaration of [...source.getDescendantsOfKind(SyntaxKind.VariableDeclaration), ...source.getDescendantsOfKind(SyntaxKind.BindingElement),
     ...source.getDescendantsOfKind(SyntaxKind.Parameter)]) {
-    const object = memberReadObject(declaration.getInitializer());
-    const symbol = Node.isIdentifier(object) ? symbolOf(object) : undefined;
-    const exempt = object !== undefined && (symbol !== undefined && tracked.has(symbol) || receivers.client(object));
-    for (const name of boundNames(declaration)) if (receivers.client(name) || !exempt && receivers.plausible(name)) track(name);
+    for (const name of boundNames(declaration)) if (receivers.client(name) || receivers.plausible(name)) track(name);
   }
+  const isTracked = (node: Node): boolean => {
+    const symbol = Node.isIdentifier(node) ? symbolOf(node) : undefined;
+    return symbol !== undefined && tracked.has(symbol);
+  };
   const identifiers = source.getDescendantsOfKind(SyntaxKind.Identifier);
   const used = new Set<ts.Symbol>();
-  const checked = new Set<Identifier>();
+  // An escape can turn into an allowed use once more bindings are tracked
+  // (an argument to a call on a binding found later), so escapes are only
+  // final at the fixed point.
+  const results = new Map<Identifier, Classified>();
   for (let changed = true; changed;) {
     changed = false;
     for (const id of identifiers) {
-      if (checked.has(id) || isDeclarationName(id)) continue;
+      const previous = results.get(id);
+      if (previous && !('escape' in previous) || isDeclarationName(id)) continue;
       const parent = id.getParent();
       const symbol = Node.isShorthandPropertyAssignment(parent)
         ? source.getProject().getTypeChecker().compilerObject.getShorthandAssignmentValueSymbol(parent.compilerNode)
@@ -221,13 +263,16 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
           ? source.getProject().getTypeChecker().compilerObject.getExportSpecifierLocalTargetSymbol(parent.compilerNode)
           : symbolOf(id);
       if (!symbol || !tracked.has(symbol)) continue;
-      checked.add(id);
       used.add(symbol);
-      const result = classify(id);
-      if ('escape' in result) escapes.push({ name: id.getText(), offset: id.getStart(), reason: result.escape });
-      else for (const node of result.track ?? []) changed = track(node) || changed;
+      const result = classify(id, isTracked);
+      results.set(id, result);
+      if (!('escape' in result)) {
+        changed = true;
+        for (const node of result.track ?? []) track(node);
+      }
     }
   }
+  for (const [id, result] of results) if ('escape' in result) escapes.push({ name: id.getText(), offset: id.getStart(), reason: result.escape });
   for (const node of tracked.values()) if (isExported(node)) escapes.push({ name: node.getText(), offset: node.getStart(), reason: 'is exported' });
   for (const node of valueImports) {
     const symbol = Node.isIdentifier(node) ? symbolOf(node) : undefined;
@@ -254,6 +299,11 @@ export function componentEscape(component: ComponentSource, sources: readonly So
   // escapes (`d\u0061ytona`) that hide a name from the whole-word search.
   const external: Escape[] = component.externalMarkup ? [{ name: `<template src="${component.externalMarkup.src}">`,
     offset: component.externalMarkup.offset, reason: 'loads the markup from a file the tool does not read' }] : [];
+  // Any template element with a src attribute anywhere outside the scripts,
+  // whatever its case, quoting or closing form.
+  const template = /<template\b(?:[^>"']|"[^"]*"|'[^']*')*?\ssrc\s*=/i.exec(outside);
+  if (template && !component.externalMarkup) external.push({ name: '<template src>', offset: template.index,
+    reason: 'loads the markup from a file the tool does not read' });
   const escaped = names.length ? /\\u[{0-9a-fA-F]/.exec(outside) : null;
   if (escaped) external.push({ name: escaped[0], offset: escaped.index, reason: 'is an escape sequence outside the script blocks that may spell a Daytona binding' });
   return [...results.flatMap(result => result.escape ? [result.escape] : []), ...markup, ...external].sort((a, b) => a.offset - b.offset)[0];

@@ -7,7 +7,7 @@
   let sandboxes: string[] = [];
   $: total = sandboxes.length;
   async function load() {
-    sandboxes = (await daytona.v0.list()).map(sandbox => sandbox.id);
+    if ((await daytona.v0.list()).length > 0) sandboxes = [...sandboxes, 'loaded'];
   }
 </script>
 

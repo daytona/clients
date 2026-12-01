@@ -17,7 +17,7 @@ import { ref } from 'vue'
 const count = ref(0)
 async function run() {
   const sandbox = await daytona.v0.create()
-  count.value = (await daytona.v0.list()).length
+  if ((await daytona.v0.list()).length > 1) count.value++
   await sandbox.delete()
 }
 </script>

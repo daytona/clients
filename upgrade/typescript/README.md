@@ -36,43 +36,55 @@ another `lang`, scripts nested in Svelte markup or `{#if}` / `{#each}` /
 a Daytona import there receives an `unsupported-file` item.
 
 Markup is never rewritten, so a component the migration would change is
-migrated only when its scripts prove that no Daytona import or client can
-reach code the tool does not rewrite. Its **Daytona bindings** are:
+migrated only when its scripts prove that no Daytona import, client or value
+derived from one can reach code the tool does not rewrite. Its **Daytona
+bindings** are:
 - every binding imported from a Daytona SDK package (types included);
 - every binding the receiver analysis proves is a Daytona client, or finds
-  plausible (its name or value flow suggests one), unless its value is read
-  through a member of a Daytona binding or a proven client;
+  plausible (its name or value flow suggests one);
 - transitively, every binding declared with a Daytona binding in its type
   (annotation, type argument or assertion in its initializer, such as
-  `defineProps<{ client: Daytona }>()` or `Astro.props as { client: Daytona }`),
-  and every binding initialized with a construction or call of one
-  (`const daytona = new Daytona()`).
+  `defineProps<{ client: Daytona }>()` or `Astro.props as { client: Daytona }`);
+- transitively, every binding initialized with a construction or call of one,
+  or with any value read through a member of one (`const daytona = new
+  Daytona()`, `const sandbox = await daytona.create()`,
+  `const client = daytonaStore.client`, `const d = Astro.locals.daytona`);
+- transitively, the parameters of a function passed to a call on one
+  (`items.forEach(item => …)`).
 
-A value read through a member of a Daytona binding or a proven client
-(`await daytona.create()`, `daytona.volume`) is a 0.x value before and after
-the migration, because that read moves to `.v0`, so it does not make a binding
-Daytona. A read through any other object (`useNuxtApp().$daytona`,
-`Astro.locals.daytona`, `store.client`) is not rewritten while the client
-behind it may be, so a plausible client read that way stays a Daytona binding.
-Every reference to a Daytona binding in the scripts must be one of:
-a type position that declares another Daytona binding, the object of a member
-read (`daytona.list()`, `Image.base(...)`), a construction or call whose result
-is discarded or initializes a plain variable, or the right operand of
-`instanceof` / the operand of `typeof`. Anything else leaves the component
-unchanged: an alias (`const d = daytona`), destructuring, an argument (props
-helpers, `provide`, `setContext`, stores), a return value, an object or array
-element, a spread, an assignment, `export` (Svelte `export let` props
-included), `extends`, a member the tool cannot name (`daytona[key]`), a type it
-cannot follow, a Daytona module loaded outside an import declaration, and a
-Daytona value import the scripts never use. So does any whole-word occurrence
-of a Daytona binding's name outside the script blocks: markup, text, comments
-and styles, whatever the expression around it (`:client="daytona"`,
-`{daytona}`, `{daytona!.list()}`). Markup the tool cannot read also leaves it
-unchanged: a Vue `<template src="…">` that loads the markup from another file,
-and, when the component has Daytona bindings, a `\u` escape sequence outside
-the script blocks (it can spell a binding's name). Such a component gets one `unsupported-file`
-item (line 0) naming the first escaping use and its position; migrate it by
-hand. A component the migration would not change is not checked.
+The tool cannot tell a 0.x result from a client, so every derived value is
+held to the same rule. Every reference to a Daytona binding in the scripts
+must be one of:
+- a type position that declares another Daytona binding;
+- the start of a member, call or construction chain whose value is discarded,
+  initializes a plain variable or destructuring (which become Daytona
+  bindings), or is used only where a primitive comes out: an `if` / `while` /
+  `for` / `?:` condition, `!`, `typeof`, a comparison or arithmetic operator,
+  or a template literal (`if ((await daytona.list()).length > 0)`);
+- an argument, directly or inside an object or array literal, of a call on a
+  Daytona binding (`daytona.delete(sandbox)`, `daytona.create({ image })`);
+- the right operand of `instanceof`.
+
+Anything else leaves the component unchanged: an alias (`const d = daytona`),
+an argument to any other function (props helpers, `provide`, `setContext`,
+stores, `console.log`), a return value (an arrow function's expression body
+included), an object or array element, a spread, an assignment (also of a
+result, such as `items.value = await daytona.list()`), `export` (Svelte
+`export let` props included), `extends`, a member the tool cannot name
+(`daytona[key]`), a type it cannot follow, a Daytona module loaded outside an
+import declaration, and a Daytona value import the scripts never use. So does
+any whole-word occurrence of a Daytona binding's name outside the script
+blocks: markup, text, comments and styles, whatever the expression around it
+(`:client="daytona"`, `{daytona}`, `{daytona!.list()}`, `{{ sandbox.id }}`).
+Markup the tool cannot read also leaves it unchanged: a `<template>` element
+with a `src` attribute anywhere outside the scripts (any case, quoting or
+closing form, such as `<template src="./x.html" />`), and, when the component
+has Daytona bindings, a `\u` escape sequence outside the script blocks (it can
+spell a binding's name). Such a component gets one `unsupported-file` item
+(line 0) naming the first escaping use and its position; migrate it by hand. A
+component the migration would not change is not checked. Most components that
+show a Daytona result in their markup (a sandbox list, `sandbox.id`) are
+therefore left for manual migration.
 A component whose structure cannot be read (an unterminated tag, comment or block), or whose
 script does not parse, is left unchanged with an `unsupported-file` item for
 each Daytona import line; it does not block the run. A planned edit that cannot

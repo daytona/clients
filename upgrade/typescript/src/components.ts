@@ -239,10 +239,11 @@ function vueGroups(text: string): Group[] {
       cursor = end + 3;
     } else if (startsTag(text, cursor)) {
       const tag = tagAt(text, cursor, false);
-      if (tag.selfClosing) { cursor = tag.end; continue; }
-      const lang = tag.attributes.get('lang')?.toLowerCase();
+      // `<template src="…" />` loads the markup from another file too.
       const src = tag.name === 'template' ? tag.attributes.get('src') : undefined;
       if (src !== undefined) externalMarkup ??= { src, offset: cursor };
+      if (tag.selfClosing) { cursor = tag.end; continue; }
+      const lang = tag.attributes.get('lang')?.toLowerCase();
       if (tag.name === 'template' && (lang === undefined || lang === 'html')) {
         cursor = walkMarkup(text, tag.end, { braces: false, mustache: true, stopAt: 'template', onScript: () => undefined });
         continue;

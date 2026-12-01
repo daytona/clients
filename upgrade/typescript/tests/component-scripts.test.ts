@@ -297,6 +297,17 @@ describe('component script blocks', () => {
     'LocalsMarkup.astro': [`---\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = Astro.locals.daytona\n---\n<p>{(await daytona.list()).length}</p>\n`, 'daytona', 'is referenced outside the script blocks'],
     'Locals.astro': [`---\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = Astro.locals.daytona\nconst sb = await daytona.create({ image })\n---\n<p>{(await daytona.list()).length}</p>\n`, 'daytona', 'is referenced outside the script blocks'],
     // Markup the tool cannot read.
+    // Values read through members of a Daytona value are Daytona values too:
+    // results, and clients read from a container named like one.
+    'Result.vue': [`<script setup>\n${imp}\nconst d = new Daytona()\nconst sandbox = await d.create()\n</script>\n<template><button @click="sandbox.start()">{{ sandbox.id }}</button></template>\n`, 'sandbox', 'is referenced outside the script blocks'],
+    'ResultRef.vue': [`<script setup>\n${imp}\nimport { ref } from 'vue'\nconst d = new Daytona()\nconst items = ref([])\nitems.value = await d.list()\n</script>\n<template><p>x</p></template>\n`, 'd', 'is assigned'],
+    'Pinia.vue': [`<script setup lang="ts">\n${img}\nimport { useDaytonaStore } from './stores'\nconst image = Image.base('python:3.12')\nconst daytonaStore = useDaytonaStore()\nconst daytona = daytonaStore.client\n</script>\n<template><button @click="daytona.create({ image })">New</button></template>\n`, 'daytona', 'is referenced outside the script blocks'],
+    'AstroChain.astro': [`---\n${img}\nconst image = Image.base('python:3.12')\nconst daytonaLocals = Astro.locals\nconst daytona = daytonaLocals.daytona\n---\n<p>{(await daytona.list()).length}</p>\n`, 'daytona', 'is referenced outside the script blocks'],
+    'NsAlias.vue': [`<script setup>\nimport * as sdk from '@daytonaio/sdk'\nconst D = sdk.Daytona\nawait new D().list()\n</script>\n<template><button @click="new D().delete(x)">x</button></template>\n`, 'D', 'is referenced outside the script blocks'],
+    'Callback.vue': [`<script setup>\n${imp}\nimport { ref } from 'vue'\nconst d = new Daytona()\nconst last = ref()\n;(await d.list()).forEach(s => { last.value = s })\n</script>\n<template><p>x</p></template>\n`, 's', 'is assigned'],
+    'SelfClose.vue': [`<template src="./ext.html" />\n<script setup>\n${imp}\nconst daytona = new Daytona()\nawait daytona.list()\n</script>\n`, '<template src="./ext.html">', 'loads the markup from a file the tool does not read'],
+    'UpperSrc.vue': [`<TEMPLATE SRC=./ext.html></TEMPLATE>\n<script setup>\n${imp}\nconst daytona = new Daytona()\nawait daytona.list()\n</script>\n`, '<template src="./ext.html">', 'loads the markup from a file the tool does not read'],
+    'NestedSrc.svelte': [`<script>\n  ${imp};\n  const daytona = new Daytona();\n  daytona.list();\n</script>\n<template src='./ext.html' />\n`, '<template src>', 'loads the markup from a file the tool does not read'],
     'Ext.vue': [`<template src="./ext.html"></template>\n<script setup>\n${imp}\nconst daytona = new Daytona()\nconst all = await daytona.list()\n</script>\n`, '<template src="./ext.html">', 'loads the markup from a file the tool does not read'],
     'Uni.svelte': [`<script>\n  ${imp};\n  const daytona = new Daytona();\n  daytona.list();\n</script>\n<p>{d\\u0061ytona.get('x')}</p>\n`, '\\\\u0', 'is an escape sequence outside the script blocks that may spell a Daytona binding'],
     'Text.vue': [`<script setup>\n${imp}\nconst d = new Daytona()\nawait d.list()\n</script>\n<template><h1>Daytona sandboxes</h1></template>\n`, 'Daytona', 'is referenced outside the script blocks'],
@@ -317,7 +328,7 @@ describe('component script blocks', () => {
 
   it('migrates a framework-provided client used only in the script, with its review item', async () => {
     // Given
-    const vue = `<script setup>\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = useNuxtApp().$daytona\nconst all = await daytona.list()\n</script>\n<template><p>{{ all.length }}</p></template>\n`;
+    const vue = `<script setup>\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = useNuxtApp().$daytona\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n`;
     const root = temporaryProject({ 'package.json': manifest, 'Nuxt.vue': vue });
     // When
     const result = await invoke(root, ['--json']);
@@ -358,26 +369,29 @@ describe('component script blocks', () => {
     ]));
   });
 
-  it('migrates components whose Daytona imports and clients stay inside their scripts', async () => {
-    // Given: markup that only shows 0.x results (a sandbox, a list), a client
-    // used only through members and constructions, typed parameters, instanceof.
-    const vue = `<script setup lang="ts">\n${imp}\nimport { DaytonaError } from '@daytonaio/sdk'\nconst d = new Daytona()\n` +
-      'const sandbox = await d.create()\nconst items = await d.list()\nfunction stop(client: Daytona) { return client.stop(sandbox) }\n' +
-      'try { await d.delete(sandbox) } catch (error) { if (!(error instanceof DaytonaError)) throw error }\n</script>\n' +
-      '<template><button @click="sandbox.start()">{{ sandbox.id }} {{ items.length }}</button></template>\n<style>.list { color: red }</style>\n';
-    const svelte = `<script context="module">\n  ${imp};\n  const daytona = new Daytona();\n</script>\n<script>\n  let total = 0;\n  async function load() { total = (await daytona.list()).length; }\n</script>\n<button on:click={load}>{total}</button>\n`;
+  it('migrates components whose Daytona imports, clients and results stay inside their scripts', async () => {
+    // Given: a client and its results used only in calls on Daytona values,
+    // as arguments to them, in callbacks of them and where only a primitive
+    // comes out; markup that shows no Daytona value.
+    const vue = `<script setup lang="ts">\n${imp}\nimport { DaytonaError } from '@daytonaio/sdk'\nimport { ref } from 'vue'\nconst d = new Daytona()\n` +
+      "const count = ref(0)\nconst image = Image.base('python:3.12')\nasync function run() {\n  const sandbox = await d.create({ image })\n" +
+      '  const items = await d.list()\n  items.forEach(item => { item.refreshData() })\n  if (items.length > 1) count.value++\n  count.value = `${sandbox.id}`.length\n' +
+      '  try { await d.delete(sandbox) } catch (error) { if (!(error instanceof DaytonaError)) throw error }\n}\nasync function stop(client: Daytona) { await client.stop(await client.get(\'x\')) }\n</script>\n' +
+      '<template><button @click="run">{{ count }}</button></template>\n<style>.list { color: red }</style>\n';
+    const svelte = `<script context="module">\n  ${imp};\n  const daytona = new Daytona();\n</script>\n<script>\n  let total = 0;\n  async function load() { if ((await daytona.list()).length > 0) total += 1; }\n</script>\n<button on:click={load}>{total}</button>\n`;
     const plain = '<script>\nexport default { data() { return { items: new Map() } } }\n</script>\n<template><p>{{ items.get(1) }}</p></template>\n';
-    const root = temporaryProject({ 'package.json': manifest, 'App.vue': vue, 'Count.svelte': svelte, 'Plain.vue': plain });
+    const imageImport = "import { Image } from '@daytonaio/sdk'\n";
+    const root = temporaryProject({ 'package.json': manifest, 'App.vue': vue.replace(`${imp}\n`, `${imp}\n${imageImport}`), 'Count.svelte': svelte, 'Plain.vue': plain });
     // When
     const result = await invoke(root, ['--json']);
     // Then
     expect(result.code).toBe(0);
-    expect(contents(root)['App.vue']).toBe(vue.replaceAll("'@daytonaio/sdk'", "'@daytona/sdk'").replace("import { DaytonaError } from '@daytona/sdk'", "import { DaytonaError } from '@daytona/sdk/v0'")
-      .replace('await d.create()', 'await d.v0.create()').replace('await d.list()', 'await d.v0.list()').replace('client.stop(sandbox)', 'client.v0.stop(sandbox)')
-      .replace('d.delete(sandbox)', 'd.v0.delete(sandbox)'));
+    expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
+    const app = contents(root)['App.vue'] ?? '';
+    for (const call of ['d.v0.create({ image })', 'd.v0.list()', 'd.v0.delete(sandbox)', "client.v0.stop(await client.v0.get('x'))"]) expect(app).toContain(call);
+    expect(app.slice(app.indexOf('</script>'))).toBe(vue.slice(vue.indexOf('</script>')));
     expect(contents(root)['Count.svelte']).toBe(svelte.replace("'@daytonaio/sdk'", "'@daytona/sdk'").replace('daytona.list()', 'daytona.v0.list()'));
     expect(contents(root)['Plain.vue']).toBe(plain);
-    expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
   });
 
   it('does not check a component it has nothing to change in', async () => {

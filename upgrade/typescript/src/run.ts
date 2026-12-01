@@ -41,7 +41,7 @@ import { version } from './sdk-target.js';
 import { ancestorDeclarations, checkV0Version } from './v0-version.js';
 
 export { version } from './sdk-target.js';
-export const COMPONENT_ESCAPE = 'this component was left unchanged: it is migrated only when every Daytona import and client stays inside its script blocks, used only in member, call and construction positions. Migrate it manually.';
+export const COMPONENT_ESCAPE = 'this component was left unchanged: it is migrated only when every Daytona import and client, and every value read from one, stays inside its script blocks. Migrate it manually.';
 export function emptyReport(options: Options): Report {
   return { tool: 'daytona-upgrade', version: version(), language: 'ts', mode: options.mode, root: options.root,
     dryRun: options.dry || options.print || (options.mode === 'suggest-v2' && options.json),

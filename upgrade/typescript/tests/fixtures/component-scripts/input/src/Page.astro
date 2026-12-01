@@ -2,11 +2,11 @@
 import { Daytona } from '@daytonaio/sdk';
 
 const daytona = new Daytona();
-const sandbox = await daytona.create();
+const ready = (await daytona.list()).length > 0;
 ---
 <html lang="en">
   <body>
-    <h1>{sandbox.id}</h1>
+    <h1>{ready ? 'Sandboxes' : 'No sandboxes'}</h1>
     <script>
       import { Daytona } from '@daytonaio/sdk';
       new Daytona().list();
