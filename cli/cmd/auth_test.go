@@ -498,6 +498,56 @@ func TestDestructiveRefusalPrecedesNetwork(t *testing.T) {
 	}
 }
 
+// Creates never ask for confirmation, so off a terminal they run without
+// --yes; the --yes and config help say so instead of claiming every billable
+// action needs it.
+func TestCreatesNeedNoYes(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("POST", "/sandboxes", 418, map[string]any{"message": "probe"})
+	api.on("POST", "/sandboxes/from-snapshot", 418, map[string]any{"message": "probe"})
+	api.on("POST", "/images", 418, map[string]any{"message": "probe"})
+	d := cfgDir(t)
+	cases := []struct {
+		args []string
+		path string
+	}{
+		{[]string{"sandbox", "create"}, "/sandboxes"},
+		{[]string{"sandbox", "create-from-snapshot", "example-snapshot"}, "/sandboxes/from-snapshot"},
+		{[]string{"image", "create", "probe-image", "--ref", "python:3.12"}, "/images"},
+	}
+	for _, c := range cases {
+		args := append(append([]string{}, c.args...), "--api-url", api.srv.URL, "--api-key", "dtn_k", "-o", "json")
+		_, errb, code := run(t, d, nil, args...)
+		if code == cerr.ExitUsage && has(errb, "--yes") {
+			t.Errorf("%v asked for --yes: %s", c.args, errb)
+		}
+		findRequest(t, api, "POST", c.path)
+	}
+
+	// A billing write outside the confirmed set (only plan and automatic
+	// top-up changes and the setting deletes confirm) runs without --yes.
+	orgID := "0000000a-0000-4000-8000-00000000a001"
+	billing := newFakeAPI(t)
+	billing.on("PUT", "/orgs/"+orgID+"/billing/balance-notification", 200, balanceNotificationFixture())
+	_, errb, code := runMgmt(t, billing, cfgDir(t), "--org", orgID, "-o", "json", "billing", "balance-notification", "set", "--threshold-cents", "500")
+	if code != 0 {
+		t.Fatalf("billing balance-notification set: exit %d: %s", code, errb)
+	}
+	findRequest(t, billing, "PUT", "/orgs/"+orgID+"/billing/balance-notification")
+
+	for _, help := range [][]string{{"--help"}, {"config", "set", "--help"}} {
+		out, errb, code := run(t, d, nil, help...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d: %s", help, code, errb)
+		}
+		if has(out, "destructive and billable") || has(out, "billing changes") ||
+			!has(out, "billing plan set and billing automatic-top-up set") || !has(out, "sandbox create-macos") ||
+			!has(out, "--dry-run previews") || !has(out, "creates that buy no Mac reservation") {
+			t.Errorf("%v does not scope confirmation to the commands that ask:\n%s", help, out)
+		}
+	}
+}
+
 // Two invocations racing on an empty cache: both may mint (the lock is not
 // held across the network call), but the cache converges on ONE key and both
 // runs succeed — no lost update, no lock held during the HTTP round trip.

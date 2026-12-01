@@ -211,7 +211,11 @@ a broad area and return 400 when the selected region is too broad.
 `GET /config` from the API the CLI is pointed at (the default API unless
 `--api-url` or `DAYTONA_V2_API_URL` says otherwise) and
 prints that API's version, build SHA, and build time, with a warning when the
-CLI and API versions are more than one minor version apart. If the API cannot be reached within two seconds, the
+CLI and API versions are on different major versions or more than one minor
+version apart. A well-formed SemVer pre-release API version such as
+`2.0.0-alpha.6` warns only
+when it is on another major or more than one minor ahead of the CLI, since a
+pre-release can trail every stable release of its major. If the API cannot be reached within two seconds, the
 command still exits 0 and prints the CLI version plus a short diagnostic note.
 
 `daytona sandbox docker status <id>` reads the sandbox's Docker Engine state
@@ -472,13 +476,19 @@ never prompts:
   `--output` always wins. Payload goes to stdout, diagnostics to stderr.
   Format names are case-sensitive: `table`, `json`, `yaml`, and `yml` (an
   alias for `yaml`). Other spellings are refused (exit 2).
-- Destructive and billable commands (`delete`, `remove`, `revoke`, `leave`,
-  billing setting deletes, `billing plan set`, `billing automatic-top-up
-  set`, Mac purchases, `reservation renew`, `reservation update
-  --auto-renew=true`) prompt at a
+- Only these commands ask for confirmation: `delete`, `remove`, `revoke`,
+  `leave`, billing setting deletes, `billing plan set`, `billing
+  automatic-top-up set`, Mac purchases, `reservation renew` and `reservation
+  update --auto-renew=true`. They prompt at a
   terminal; in non-interactive mode (no terminal, `-o json|yaml`, or `CI`
   set) they refuse unless `--yes` or `DAYTONA_YES=1` is given, before
-  anything reaches the server. `CI` makes the CLI non-interactive but does not
+  anything reaches the server. The `--dry-run` previews (`member remove
+  --dry-run`, `reservation create --dry-run`) and every other command run
+  without `--yes`, including creates that buy no Mac reservation but start
+  billable resources (`sandbox create`,
+  `sandbox create-from-snapshot`, `image create`, …) and the other billing
+  writes (`billing balance-notification set`, `billing coupon redeem`,
+  `billing contact set`, `billing top-up`, …). `CI` makes the CLI non-interactive but does not
   change the output format: at a terminal the default is still a table
   (`--output` still wins), so scripts pass `-o json` explicitly. `daytona config set confirm false`
   turns the terminal prompts off; it never consents off a terminal.
@@ -1027,7 +1037,7 @@ token.
 | `DAYTONA_API_KEY` | credential, below `--api-key`; blank counts as unset |
 | `DAYTONA_PROFILE` | profile, below `--profile`; it must exist (`profile`, `config`, `version`, `help`, `docs` and completion still run when it does not) |
 | `DAYTONA_ORG`, `DAYTONA_PROJECT` | organization and project for this call (ID or name), below `--org` / `--project` |
-| `DAYTONA_YES` | `1` or `true` confirms destructive and billable commands, like `--yes` |
+| `DAYTONA_YES` | `1` or `true` confirms the commands that ask for confirmation (listed under [Scripts and agents](#scripts-and-agents)), like `--yes` |
 | `DAYTONA_V2_API_URL` | another API, for test environments only; below `--api-url`, above the profile's saved URL |
 | `DAYTONA_CONFIG_DIR` | configuration directory (default `$XDG_CONFIG_HOME/daytona`, else `~/.config/daytona`) |
 | `DAYTONA_OIDC_CLIENT_ID` | the OIDC client a browser or device login uses |
