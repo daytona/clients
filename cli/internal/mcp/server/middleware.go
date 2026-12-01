@@ -1,0 +1,95 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package server
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/daytona/clients/cli/internal/mcp/creds"
+	"github.com/daytona/clients/cli/internal/mcp/tools"
+	"github.com/daytona/clients/mcp/v2/sandboxtools"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const ConfigurationErrorCode = sandboxtools.ConfigurationErrorCode
+
+func connectionMiddleware(opts Options, runtime *tools.Runtime, configError string) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if configError != "" {
+				return nil, &jsonrpc.Error{Code: ConfigurationErrorCode, Message: configError}
+			}
+			identity := opts.UserAgent
+			if opts.ClientName != "" {
+				identity = opts.ClientName + "/" + opts.ClientVersion
+			}
+			if infoReq, ok := req.(interface{ ClientInfo() *mcp.Implementation }); ok {
+				if info := infoReq.ClientInfo(); info != nil {
+					identity = info.Name + "/" + info.Version
+				}
+			}
+			if initialize, ok := req.(*mcp.InitializeRequest); ok && initialize.Params != nil && initialize.Params.ClientInfo != nil {
+				identity = initialize.Params.ClientInfo.Name + "/" + initialize.Params.ClientInfo.Version
+			}
+			if extra := req.GetExtra(); identity == "" && extra != nil {
+				identity = extra.Header.Get("User-Agent")
+			}
+			ctx = creds.WithClientIdentity(ctx, identity)
+			instructions := Instructions
+			if opts.Sandbox != "" && (method == "initialize" || method == "server/discover") {
+				resolveCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+				defer cancel()
+				resolved, err := runtime.Resolve(resolveCtx, opts.Sandbox)
+				if err != nil {
+					project := opts.Project
+					if project.ID == "" {
+						project = opts.Credentials.Project()
+					}
+					hint := "add project=<project id> to the URL"
+					if opts.Transport == Stdio {
+						hint = "pass --project <project id>"
+					}
+					return nil, &jsonrpc.Error{Code: ConfigurationErrorCode,
+						Message: fmt.Sprintf("sandbox %s was not found in project %s (%s); if it is in another project, %s: %v", opts.Sandbox, project.Name, project.ID, hint, err)}
+				}
+				os := sandboxtools.OSUnknown
+				switch resolved.Detail.Class {
+				case "linux", "gpu":
+					os = sandboxtools.OSLinux
+				case "windows":
+					os = sandboxtools.OSWindows
+				case "macos":
+					os = sandboxtools.OSMacOS
+				}
+				activity := sandboxtools.ActivityUnknown
+				if os == sandboxtools.OSMacOS {
+					activity = sandboxtools.ActivityCalls
+				}
+				instructions = sandboxtools.Instructions(sandboxtools.InstructionInputs{
+					OS: os, Tools: sandboxtools.ToolsBoth, Workdir: true, Activity: activity, Links: true})
+			}
+			result, err := next(ctx, method, req)
+			if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
+				result = discoveryTools(list)
+			}
+			if opts.Sandbox != "" {
+				if call, ok := result.(*mcp.CallToolResult); ok && call.IsError {
+					result = tools.OneSandboxResult(call)
+				}
+			}
+			if instructions != "" && err == nil {
+				switch answer := result.(type) {
+				case *mcp.InitializeResult:
+					answer.Instructions = instructions
+				case *mcp.DiscoverResult:
+					answer.Instructions = instructions
+				}
+			}
+			return result, err
+		}
+	}
+}

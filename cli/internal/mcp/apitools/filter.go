@@ -1,0 +1,215 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package apitools
+
+import (
+	"strings"
+
+	"github.com/daytona/clients/cli/gen/mcp/apiindex"
+)
+
+type schemaSet []*apiindex.Schema
+
+func credentialName(name string) bool {
+	name = strings.ToLower(name)
+	for _, marker := range []string{"token", "signature", "password", "secret", "credential", "key", "url"} {
+		if strings.Contains(name, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func filterResponseNode(n *responseNode, schemas schemaSet) int {
+	active := schemas.expand(n)
+	for _, schema := range active {
+		if schema.Redact || schema.WriteOnly || strings.EqualFold(schema.Format, "password") {
+			*n = responseNode{kind: '"', scalar: []byte(`"[redacted]"`)}
+			return 0
+		}
+	}
+	omitted := 0
+	switch n.kind {
+	case '{':
+		for name, child := range n.object {
+			children, open := active.property(name)
+			if open && credentialName(name) {
+				*child = responseNode{kind: '"', scalar: []byte(`"[redacted]"`)}
+				continue
+			}
+			if len(children) == 0 {
+				delete(n.object, name)
+				omitted++
+				continue
+			}
+			omitted += filterResponseNode(child, children)
+		}
+	case '[':
+		var items schemaSet
+		for _, schema := range active {
+			if schema.Items != nil {
+				items = append(items, schema.Items)
+			} else if schema.Open {
+				items = append(items, &apiindex.Schema{Open: true})
+			}
+		}
+		for _, child := range n.array {
+			omitted += filterResponseNode(child, items)
+		}
+	default:
+		allowed := false
+		for _, schema := range active {
+			if schemaTypeMatches(n, schema) {
+				allowed = true
+			}
+		}
+		if !allowed {
+			*n = responseNode{kind: 'n', scalar: []byte("null")}
+		}
+	}
+	return omitted
+}
+
+func (schemas schemaSet) property(name string) (schemaSet, bool) {
+	var children schemaSet
+	open := false
+	for _, schema := range schemas {
+		if child := schema.Properties[name]; child != nil {
+			children = append(children, child)
+			continue
+		}
+		if schema.Open || schema.AdditionalProperties != nil {
+			open = true
+			child := schema.AdditionalProperties
+			if child == nil {
+				child = &apiindex.Schema{Open: true}
+			}
+			children = append(children, child)
+		}
+	}
+	return children, open
+}
+
+// expand selects type/enum-compatible alternatives, but retains every applicable
+// redaction. Ambiguous alternatives combine declarations; redaction always wins.
+func (schemas schemaSet) expand(n *responseNode) schemaSet {
+	var result schemaSet
+	seen := make(map[*apiindex.Schema]bool)
+	var visit func(*apiindex.Schema)
+	visit = func(schema *apiindex.Schema) {
+		if schema == nil || seen[schema] {
+			return
+		}
+		seen[schema] = true
+		if schema.Redact || schema.WriteOnly || strings.EqualFold(schema.Format, "password") {
+			result = append(result, schema)
+			return
+		}
+		if !schemaTypeMatches(n, schema) {
+			return
+		}
+		if schema.Type != "" || schema.Open || len(schema.Properties) > 0 || schema.Items != nil || schema.AdditionalProperties != nil || len(schema.Enum) > 0 || schema.Nullable {
+			result = append(result, schema)
+		}
+		for _, child := range schema.AllOf {
+			visit(child)
+		}
+		for _, alternatives := range [][]*apiindex.Schema{schema.AnyOf, schema.OneOf} {
+			for _, child := range alternatives {
+				if schemaMatches(n, child) {
+					visit(child)
+				}
+			}
+		}
+	}
+	for _, schema := range schemas {
+		visit(schema)
+	}
+	return result
+}
+
+func schemaMatches(n *responseNode, schema *apiindex.Schema) bool {
+	return matchesResponseSchema(n, schema, make(map[*apiindex.Schema]bool))
+}
+
+func matchesResponseSchema(n *responseNode, schema *apiindex.Schema, seen map[*apiindex.Schema]bool) bool {
+	if !schemaTypeMatches(n, schema) {
+		return false
+	}
+	if seen[schema] {
+		return true
+	}
+	seen[schema] = true
+	defer delete(seen, schema)
+	if len(schema.Enum) > 0 {
+		match := false
+		for _, value := range schema.Enum {
+			if matchesResponseEnum(n, value) {
+				match = true
+			}
+		}
+		if !match {
+			return false
+		}
+	}
+	for name, child := range schema.Properties {
+		// Enum properties distinguish object alternatives without depending on
+		// undeclared fields or guessing a discriminator property name.
+		if actual := n.object[name]; actual != nil && len(child.Enum) > 0 && !matchesResponseSchema(actual, child, seen) {
+			return false
+		}
+	}
+	for _, child := range schema.AllOf {
+		if !matchesResponseSchema(n, child, seen) {
+			return false
+		}
+	}
+	for _, alternatives := range [][]*apiindex.Schema{schema.AnyOf, schema.OneOf} {
+		if len(alternatives) == 0 {
+			continue
+		}
+		matched := false
+		for _, child := range alternatives {
+			matched = matched || matchesResponseSchema(n, child, seen)
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
+func schemaTypeMatches(n *responseNode, schema *apiindex.Schema) bool {
+	if schema == nil || n == nil {
+		return false
+	}
+	if n.kind == 'n' && schema.Nullable {
+		return true
+	}
+	switch schema.Type {
+	case "object":
+		return n.kind == '{'
+	case "array":
+		return n.kind == '['
+	case "string":
+		return n.kind == '"'
+	case "integer", "number":
+		return n.kind == '0'
+	case "boolean":
+		return n.kind == 'b'
+	case "null":
+		return n.kind == 'n'
+	case "":
+		switch {
+		case len(schema.Properties) > 0 || schema.AdditionalProperties != nil:
+			return n.kind == '{'
+		case schema.Items != nil:
+			return n.kind == '['
+		default:
+			return true
+		}
+	default:
+		return false
+	}
+}

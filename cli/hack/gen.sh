@@ -54,5 +54,6 @@ output-options:
     - screenshot_region_compressed
 EOF2
 "$BIN" -config "$CONFIG_PATH" ../contract/toolbox-openapi.json
+go run ./hack/mcpgen -contract ../contract/api-openapi.json -out gen/mcp/apiindex
 gofmt -w gen
 echo "generated gen/api/types.gen.go gen/toolbox/types.gen.go"

@@ -1,0 +1,186 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package apitools
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/daytona/clients/cli/gen/mcp/apiindex"
+	"github.com/stretchr/testify/require"
+)
+
+func filteredFixture(t *testing.T, input string, schema *apiindex.Schema) Response {
+	t.Helper()
+	resp := &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(input)),
+	}
+	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
+	out, err := readResponse(resp, apiindex.Operation{Responses: map[string]*apiindex.Schema{"200": schema}})
+	require.NoError(t, err)
+	return out
+}
+
+func TestFilterDropsUndeclaredPropertiesAtEveryDepth(t *testing.T) {
+	// Given
+	item := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{"name": {Type: "string"}}}
+	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"nested": item, "items": {Type: "array", Items: item},
+	}}
+	// When
+	out := filteredFixture(t, `{"unknown":1,"nested":{"name":"a","unknown":2},"items":[{"name":"b","unknown":3}]}`, schema)
+	// Then
+	require.JSONEq(t, `{"nested":{"name":"a"},"items":[{"name":"b"}]}`, string(out.Body))
+	require.Equal(t, 3, out.OmittedProperties)
+	require.NotEmpty(t, out.Notes)
+}
+
+func TestFilterRedactsOpenMapsRecursively(t *testing.T) {
+	// Given
+	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"labels": {Type: "object", Open: true},
+	}}
+	// When
+	out := filteredFixture(t, `{"labels":{"owner":"ok","API_TOKEN":"hidden","nested":[{"Password":"hidden","safe":true}],"bucket":{"secret_value":"hidden","count":1}}}`, schema)
+	// Then
+	require.JSONEq(t, `{"labels":{"owner":"ok","API_TOKEN":"[redacted]","nested":[{"Password":"[redacted]","safe":true}],"bucket":{"secret_value":"[redacted]","count":1}}}`, string(out.Body))
+	require.Zero(t, out.OmittedProperties)
+}
+
+func TestFilterHonorsNeutralCredentialMarkers(t *testing.T) {
+	// Given
+	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"neutral_write_only": {Type: "string", WriteOnly: true},
+		"neutral_password":   {Type: "string", Format: "password"},
+		"toolbox_proxy_url":  {Type: "string"},
+	}}
+	// When
+	out := filteredFixture(t, `{"neutral_write_only":"hidden","neutral_password":"hidden","toolbox_proxy_url":"https://example.com"}`, schema)
+	// Then
+	require.JSONEq(t, `{"neutral_write_only":"[redacted]","neutral_password":"[redacted]","toolbox_proxy_url":"https://example.com"}`, string(out.Body))
+}
+
+func TestFilterSelectsDiscriminatedUnionAlternatives(t *testing.T) {
+	// Given
+	public := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"kind": {Type: "string", Enum: []json.RawMessage{json.RawMessage(`"public"`)}}, "value": {Type: "string"},
+	}}
+	private := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"kind": {Type: "string", Enum: []json.RawMessage{json.RawMessage(`"private"`)}}, "value": {Type: "string", Redact: true},
+	}}
+	for _, field := range []string{"anyOf", "oneOf", "allOf"} {
+		t.Run(field, func(t *testing.T) {
+			// Given
+			var schema *apiindex.Schema
+			switch field {
+			case "anyOf":
+				schema = &apiindex.Schema{AnyOf: []*apiindex.Schema{public, private}}
+			case "oneOf":
+				schema = &apiindex.Schema{OneOf: []*apiindex.Schema{public, private}}
+			case "allOf":
+				schema = &apiindex.Schema{AllOf: []*apiindex.Schema{{OneOf: []*apiindex.Schema{public, private}}}}
+			}
+			// When
+			out := filteredFixture(t, `{"kind":"private","value":"hidden","extra":1}`, schema)
+			// Then
+			require.JSONEq(t, `{"kind":"private","value":"[redacted]"}`, string(out.Body))
+			require.Equal(t, 1, out.OmittedProperties)
+		})
+	}
+}
+
+func TestFilterRedactionWinsForAmbiguousUnion(t *testing.T) {
+	// Given
+	schema := &apiindex.Schema{AnyOf: []*apiindex.Schema{
+		{Type: "object", Open: true},
+		{Type: "object", Required: []string{"kind"}, Properties: map[string]*apiindex.Schema{"value": {Type: "string", Redact: true}}},
+	}}
+	// When
+	out := filteredFixture(t, `{"value":"hidden"}`, schema)
+	// Then
+	require.JSONEq(t, `{"value":"[redacted]"}`, string(out.Body))
+}
+
+func TestFilterMergesAllOfDeclarations(t *testing.T) {
+	// Given
+	schema := &apiindex.Schema{AllOf: []*apiindex.Schema{
+		{Type: "object", Properties: map[string]*apiindex.Schema{"name": {Type: "string"}}},
+		{Type: "object", Properties: map[string]*apiindex.Schema{"value": {Type: "string", Redact: true}}},
+	}}
+	// When
+	out := filteredFixture(t, `{"name":"safe","value":"hidden","extra":"hidden"}`, schema)
+	// Then
+	require.JSONEq(t, `{"name":"safe","value":"[redacted]"}`, string(out.Body))
+	require.Equal(t, 1, out.OmittedProperties)
+}
+
+func TestFilterTypedOpenMapFiltersUnknownNestedProperties(t *testing.T) {
+	// Given
+	schema := &apiindex.Schema{Type: "object", AdditionalProperties: &apiindex.Schema{
+		Type: "object", Properties: map[string]*apiindex.Schema{"name": {Type: "string"}},
+	}}
+	// When
+	out := filteredFixture(t, `{"safe":{"name":"ok","unknown":"hidden"},"password":{"name":"hidden"}}`, schema)
+	// Then
+	require.JSONEq(t, `{"safe":{"name":"ok"},"password":"[redacted]"}`, string(out.Body))
+	require.Equal(t, 1, out.OmittedProperties)
+}
+
+func TestFilterUsesSemanticEnumEqualityForCredentialAlternatives(t *testing.T) {
+	for _, discriminator := range []struct{ raw, enum string }{
+		{`"private"`, `"priv\u0061te"`},
+		{`1.0`, `1`},
+		{`1e999999999`, `1`},
+	} {
+		t.Run(discriminator.raw, func(t *testing.T) {
+			// Given
+			schema := &apiindex.Schema{AnyOf: []*apiindex.Schema{
+				{Type: "object", Open: true},
+				{Type: "object", Properties: map[string]*apiindex.Schema{
+					"kind":  {Enum: []json.RawMessage{json.RawMessage(discriminator.enum)}},
+					"value": {Type: "string", Redact: true},
+				}},
+			}}
+			// When
+			out := filteredFixture(t, `{"kind":`+discriminator.raw+`,"value":"hidden"}`, schema)
+			// Then
+			require.NotContains(t, string(out.Body), "hidden")
+			var body struct {
+				Value string `json:"value"`
+			}
+			require.NoError(t, json.Unmarshal(out.Body, &body))
+			require.Equal(t, "[redacted]", body.Value)
+		})
+	}
+}
+
+func TestFilterJSONContractCannotBeBypassedWithTextMediaType(t *testing.T) {
+	// Given
+	resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/plain"}},
+		Body: io.NopCloser(strings.NewReader(`{"value":"hidden","extra":"hidden"}`))}
+	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
+	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{"value": {Redact: true}}}
+	// When
+	out, err := readResponse(resp, apiindex.Operation{Responses: map[string]*apiindex.Schema{"200": schema}})
+	// Then
+	require.NoError(t, err)
+	require.JSONEq(t, `{"value":"[redacted]"}`, string(out.Body))
+	require.Empty(t, out.BodyText)
+	require.Equal(t, 1, out.OmittedProperties)
+}
+
+func TestFilterRedactsDeclaredFieldsEvenWhenOtherRequiredFieldsAreAbsent(t *testing.T) {
+	// Given
+	schema := &apiindex.Schema{Type: "object", Required: []string{"name", "access_token"},
+		Properties: map[string]*apiindex.Schema{"name": {Type: "string"}, "access_token": {Type: "string", Redact: true}}}
+	// When
+	out := filteredFixture(t, `{"access_token":"hidden"}`, schema)
+	// Then
+	require.JSONEq(t, `{"access_token":"[redacted]"}`, string(out.Body))
+}

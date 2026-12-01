@@ -1,0 +1,151 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package apitools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/daytona/clients/cli/internal/api"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type toolError struct{ Code, Message string }
+
+func (e *toolError) Error() string     { return e.Message }
+func (e *toolError) ErrorCode() string { return e.Code }
+func invalid(message string) error     { return &toolError{Code: "BAD_REQUEST", Message: message} }
+
+type upstreamFailure struct {
+	apiError   *api.APIError
+	retryAfter string
+	limit      string
+}
+
+func (e *upstreamFailure) Error() string { return e.apiError.Error() }
+func (e *upstreamFailure) Unwrap() error { return e.apiError }
+
+func upstreamError(resp *http.Response, call apiRequest) error {
+	ae := &api.APIError{Status: resp.StatusCode, Method: call.op.Method, Path: call.params.path,
+		TraceID: clip(resp.Header.Get("x-daytona-trace-id"), 256)}
+	failure := &upstreamFailure{apiError: ae, retryAfter: clip(resp.Header.Get("Retry-After"), 64)}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if err != nil || len(data) > 1<<20 {
+		ae.Message = "the API error response could not be read within the size limit"
+		return failure
+	}
+	if err := checkJSONDepth(data); err != nil {
+		ae.Message = "the API error response was nested too deeply"
+		return failure
+	}
+	media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if strings.EqualFold(media, "application/json") {
+		var envelope struct {
+			Code       string          `json:"code"`
+			Message    string          `json:"message"`
+			Source     string          `json:"source"`
+			TraceID    string          `json:"trace_id"`
+			RetryAfter json.RawMessage `json:"retry_after_seconds"`
+			Limit      json.RawMessage `json:"limit"`
+		}
+		if json.Unmarshal(data, &envelope) == nil {
+			ae.Code, ae.Message, ae.Source = clip(envelope.Code, 128), envelope.Message, envelope.Source
+			if ae.TraceID == "" {
+				ae.TraceID = clip(envelope.TraceID, 256)
+			}
+			if text, _, err := scalar(envelope.RetryAfter); err == nil {
+				failure.retryAfter = clip(text, 64)
+			}
+			if text, _, err := scalar(envelope.Limit); err == nil {
+				failure.limit = text
+			}
+		}
+	}
+	if ae.Message == "" {
+		ae.Message = http.StatusText(resp.StatusCode)
+	}
+	return failure
+}
+
+func errorResult(err error) *mcp.CallToolResult {
+	code, message, trace := "", "the API operation failed", ""
+	var ae *api.APIError
+	var coded interface{ ErrorCode() string }
+	switch {
+	case errors.Is(err, context.Canceled):
+		code, message = "REQUEST_CANCELLED", "the call was cancelled; a write may have taken effect, so read the resource before trying again"
+	case errors.Is(err, context.DeadlineExceeded):
+		code, message = "REQUEST_TIMEOUT", "the call timed out; a write may have taken effect, so read the resource before trying again"
+	case errors.As(err, &ae):
+		code, message, trace = ae.Code, ae.Message, ae.TraceID
+		if code == "" {
+			code = strings.ToUpper(strings.ReplaceAll(http.StatusText(ae.Status), " ", "_"))
+		}
+		var upstream *upstreamFailure
+		errors.As(err, &upstream)
+		switch {
+		case ae.Status == 401:
+			message = "the credential was rejected; check that the API key is valid, reconnect OAuth, or run `daytona login` for a CLI sign-in"
+		case ae.Status == 403:
+			message += "; the credential needs the permission reported by the server"
+		case ae.Status == 404 && strings.HasPrefix(ae.Path, "/sandboxes/"):
+			message += "; call sandbox_list to see the sandboxes you can use"
+		case ae.Status == 412:
+			message = "the resource changed since you read it; read it again and use the new etag"
+		case ae.Status == 428:
+			message = "pass if_match"
+		case ae.Code == "LIMIT_EXCEEDED":
+			switch {
+			case upstream != nil && (upstream.limit == "max_images" || upstream.limit == "images_per_organization"):
+				message += "; delete unused images or ask an organization admin to raise the limit"
+			case strings.Contains(ae.Path, "/sandboxes"):
+				message += "; delete unused sandboxes (sandbox_list, sandbox_delete) or ask an organization admin to raise the limit"
+			default:
+				message += "; ask an organization admin to raise the limit"
+			}
+		case ae.Code == "IMAGE_TOO_LARGE":
+			message += "; use a smaller image"
+		case ae.Code == "OVERLOADED" || ae.Code == "RATE_LIMITED" || ae.Code == "SERVICE_UNAVAILABLE" || ae.Status == 429:
+			message = "Daytona is busy; retry shortly"
+			if upstream != nil && upstream.retryAfter != "" {
+				if n, err := strconv.ParseFloat(upstream.retryAfter, 64); err == nil && n >= 0 {
+					message = "Daytona is busy; retry after " + upstream.retryAfter + " seconds"
+				}
+			}
+		case ae.Status == 409 && ae.Method == http.MethodDelete:
+			message += "; retry the delete later"
+		}
+	case errors.As(err, &coded):
+		code, message = coded.ErrorCode(), err.Error()
+	}
+	code, trace = clip(code, 128), clip(trace, 256)
+	message = clip(message, 10000-utf8.RuneCountInString(code)-utf8.RuneCountInString(trace)-20)
+	if trace != "" {
+		message += " (trace " + trace + ")"
+	}
+	res := &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: code + ": " + message}}}
+	if code != "" {
+		res.Meta = mcp.Meta{"com.daytona/error_code": code}
+	}
+	return res
+}
+
+func failure[T any](err error) (*mcp.CallToolResult, T, error) {
+	var zero T
+	return errorResult(err), zero, nil
+}
+
+func clip(text string, count int) string {
+	if utf8.RuneCountInString(text) <= count {
+		return text
+	}
+	return string([]rune(text)[:max(0, count)])
+}

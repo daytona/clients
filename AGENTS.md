@@ -150,6 +150,7 @@ the SDK does call fails as stale).
 | `contract/toolbox-openapi.json` | the client-callable in-sandbox toolbox surface, including the complete error-code catalog (`components.schemas.ErrorCode` + the `x-daytona-error-codes` / `x-daytona-generic-codes` status metadata) |
 | `contract/proxy-errors.json`, `contract/router-errors.json` | the error catalogs of the toolbox proxy and the API router |
 | `contract/sandbox-events-protocol.json` | the sandbox state events WebSocket protocol, as example frames both SDKs' event hubs are tested against |
+| `contract/relay-mac-vectors.json` | the API's relay MAC test vectors (secret, inputs, expected `X-Daytona-Relay` header), which the Daytona MCP's relay signer (`cli/internal/mcp/relay`) is tested against |
 
 - **Never hand-edit these files.** Maintainers refresh them from the platform.
   New surface appearing in the contract does **not** need immediate SDK

@@ -1,0 +1,135 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package toolbox
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+
+	"github.com/daytona/clients/cli/internal/mcp/creds"
+	"github.com/daytona/clients/mcp/v2/sandboxtools"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func localPool(t *testing.T) *Pool {
+	t.Helper()
+	p := NewPool(t.Context(), Config{Version: "2.1", AllowPrivateDial: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}})
+	t.Cleanup(p.CloseIdleConnections)
+	return p
+}
+
+func TestDaemonScopesPathAndSynthesizesHeaders(t *testing.T) {
+	// Given: an organization proxy with a path and an inbound private header.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		assert.Equal(t, "/organization/tools/sbox/files/download", req.URL.Path)
+		assert.Equal(t, "/a b", req.URL.Query().Get("path"))
+		assert.Equal(t, "Bearer sandbox-only", req.Header.Get("Authorization"))
+		assert.Equal(t, "mcp", req.Header.Get("X-Daytona-Source"))
+		assert.Equal(t, "2.1", req.Header.Get("X-Daytona-SDK-Version"))
+		assert.Equal(t, "daytona-mcp/2.1 (client/1)", req.Header.Get("User-Agent"))
+		assert.Empty(t, req.Header.Get("X-Inbound-Secret"))
+		_, err := io.WriteString(w, "hello")
+		assert.NoError(t, err)
+	}))
+	defer server.Close()
+	daemon, err := localPool(t).Daemon(creds.SandboxAccess{URL: server.URL + "/organization/tools/sbox", Token: "sandbox-only"})
+	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/files/download?path=%2Fa+b", nil)
+	require.NoError(t, err)
+	req.Header.Set("X-Inbound-Secret", "private")
+	// When.
+	resp, err := daemon.Do(creds.WithClientIdentity(t.Context(), "client/1"), req, 5, sandboxtools.DoOptions{})
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	// Then.
+	require.NoError(t, err)
+	require.Equal(t, "hello", string(body))
+	require.False(t, daemon.QuietReads())
+}
+
+func TestDaemonBodyLimitIsNotSilentEOF(t *testing.T) {
+	// Given.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, strings.Repeat("a", 1024)) }))
+	defer server.Close()
+	daemon, err := localPool(t).Daemon(creds.SandboxAccess{URL: server.URL, Token: "sandbox"})
+	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/files/download", nil)
+	require.NoError(t, err)
+	// When.
+	resp, err := daemon.Do(t.Context(), req, 32, sandboxtools.DoOptions{})
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	// Then.
+	require.ErrorIs(t, err, sandboxtools.ErrBodyLimit)
+	require.Len(t, body, 32)
+}
+
+func TestDaemonDoesNotFollowRedirect(t *testing.T) {
+	// Given.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "/forbidden")
+		w.WriteHeader(302)
+	}))
+	defer server.Close()
+	daemon, err := localPool(t).Daemon(creds.SandboxAccess{URL: server.URL, Token: "sandbox"})
+	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/start", nil)
+	require.NoError(t, err)
+	// When.
+	resp, err := daemon.Do(t.Context(), req, 32, sandboxtools.DoOptions{})
+	// Then.
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, 302, resp.StatusCode)
+}
+
+func TestDaemonClassifiesProxyAndGuestEnvelopes(t *testing.T) {
+	tests := []struct {
+		name, source, code string
+		status             int
+		outcome            bool
+		delivery           sandboxtools.Delivery
+	}{
+		{"proxy unauthorized", "DAYTONA_PROXY", "UNAUTHORIZED", 401, true, sandboxtools.NotDelivered},
+		{"proxy forbidden", "DAYTONA_PROXY", "FORBIDDEN", 403, true, sandboxtools.NotDelivered},
+		{"proxy asleep", "DAYTONA_PROXY", "SANDBOX_NOT_RUNNING", 409, true, sandboxtools.NotDelivered},
+		{"proxy wake failed", "DAYTONA_PROXY", "SANDBOX_START_FAILED", 409, true, sandboxtools.NotDelivered},
+		{"proxy waking", "DAYTONA_PROXY", "SANDBOX_WAKING", 503, true, sandboxtools.NotDelivered},
+		{"proxy missing", "DAYTONA_PROXY", "NOT_FOUND", 404, true, sandboxtools.NotDelivered},
+		{"proxy gateway", "DAYTONA_PROXY", "BAD_GATEWAY", 502, true, sandboxtools.DeliveryUnknown},
+		{"proxy busy", "DAYTONA_PROXY", "SERVICE_UNAVAILABLE", 503, true, sandboxtools.DeliveryUnknown},
+		{"web acl", "DAYTONA_API", "RATE_LIMITED", 429, true, sandboxtools.NotDelivered},
+		{"guest unauthorized", "DAYTONA_DAEMON", "UNAUTHORIZED", 401, false, 0},
+		{"guest route", "DAYTONA_DAEMON", "NOT_FOUND", 404, false, 0},
+		{"unknown source", "guest", "SANDBOX_NOT_RUNNING", 409, false, 0},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// Given.
+			body := `{"source":"` + test.source + `","code":"` + test.code + `","message":"answer"}`
+			resp := &http.Response{StatusCode: test.status, Body: io.NopCloser(strings.NewReader(body))}
+			// When.
+			got, err := classify(resp, 1024)
+			// Then.
+			if test.outcome {
+				var outcome *sandboxtools.OutcomeError
+				require.ErrorAs(t, err, &outcome)
+				require.Equal(t, test.delivery, outcome.Delivery)
+				return
+			}
+			require.NoError(t, err)
+			defer got.Body.Close()
+			data, err := io.ReadAll(got.Body)
+			require.NoError(t, err)
+			require.Equal(t, body, string(data))
+		})
+	}
+}

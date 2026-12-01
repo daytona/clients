@@ -1,0 +1,71 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package apiindex
+
+import (
+	_ "embed"
+	"encoding/json"
+	"testing"
+)
+
+//go:embed unclassified.txt
+var unclassified string
+
+func TestClassificationsReviewed(t *testing.T) {
+	// Given: classifications emitted from the current public contract.
+	// When: the generated review queue is checked.
+	// Then: every sensitive property and write must have been reviewed.
+	if unclassified != "" {
+		t.Fatalf("review hack/mcpgen/classification.json and regenerate:\n%s", unclassified)
+	}
+}
+
+func TestConstraintSnapshotsOwnTheirStorage(t *testing.T) {
+	// Given
+	zeroInt, zeroFloat := 0, float64(0)
+	original := &Schema{
+		Minimum: &zeroFloat, Maximum: &zeroFloat,
+		MinLength: &zeroInt, MaxLength: &zeroInt,
+		MinItems: &zeroInt, MaxItems: &zeroInt,
+		MinProperties: &zeroInt, MaxProperties: &zeroInt,
+		ExclusiveMinimum: json.RawMessage("0"),
+		ExclusiveMaximum: json.RawMessage("0"), Default: json.RawMessage("0"),
+	}
+	// When
+	snapshot := cloneSchema(original)
+	for _, value := range []*int{
+		snapshot.MinLength, snapshot.MaxLength, snapshot.MinItems,
+		snapshot.MaxItems, snapshot.MinProperties, snapshot.MaxProperties,
+	} {
+		*value = 42
+	}
+	*snapshot.Minimum, *snapshot.Maximum = 42, 42
+	snapshot.ExclusiveMinimum[0] = '1'
+	snapshot.ExclusiveMaximum[0] = '1'
+	snapshot.Default[0] = '1'
+	// Then
+	if zeroInt != 0 || zeroFloat != 0 ||
+		string(original.ExclusiveMinimum) != "0" ||
+		string(original.ExclusiveMaximum) != "0" || string(original.Default) != "0" {
+		t.Fatal("schema snapshot leaked mutable constraint storage")
+	}
+}
+
+func TestLookupReturnsOwnedSnapshot(t *testing.T) {
+	// Given
+	original, found := Lookup("create_sandbox")
+	if !found {
+		t.Fatal("create_sandbox missing")
+	}
+	// When
+	original.Security[0] = "mutated"
+	original.RequestBody.Properties["mutated"] = &Schema{Open: true}
+	original.Responses["200"] = &Schema{Open: true}
+	fresh, found := Lookup("create_sandbox")
+	// Then
+	if !found || fresh.Security[0] == "mutated" || fresh.RequestBody.Properties["mutated"] != nil ||
+		(fresh.Responses["200"] != nil && fresh.Responses["200"].Open) {
+		t.Fatal("Lookup leaked mutable catalog storage")
+	}
+}

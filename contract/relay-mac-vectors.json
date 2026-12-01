@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "vectors": [
+    {
+      "name": "ipv4",
+      "timestamp": 1800000000,
+      "method": "GET",
+      "target": "/api-keys/current",
+      "client_ip": "203.0.113.7",
+      "canonical_client_ip": "203.0.113.7",
+      "authorization": "Bearer dtn_example_fixture_only",
+      "expected_header": "v1;t=1800000000;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322"
+    },
+    {
+      "name": "ipv6",
+      "timestamp": 1800000000,
+      "method": "GET",
+      "target": "/sandboxes",
+      "client_ip": "2001:DB8:0:0:0:0:0:1",
+      "canonical_client_ip": "2001:db8::1",
+      "authorization": "Bearer dtn_example_fixture_only",
+      "expected_header": "v1;t=1800000000;mac=1eb7e693c4418e60cb8052e6e480716bf4a8197df18b4116fce6372cdc2ff84e"
+    },
+    {
+      "name": "ipv4_mapped",
+      "timestamp": 1800000000,
+      "method": "GET",
+      "target": "/api-keys/current",
+      "client_ip": "::ffff:203.0.113.8",
+      "canonical_client_ip": "203.0.113.8",
+      "authorization": "Bearer dtn_example_fixture_only",
+      "expected_header": "v1;t=1800000000;mac=0ff4d914eadada830690cc52bfca5a0fd421ad2dfb0cbb9637d39a3967451614"
+    },
+    {
+      "name": "encoded_target",
+      "timestamp": 1800000000,
+      "method": "GET",
+      "target": "/sandboxes/name%2Fpart?name=a%20b&path=%2Ftmp%2Fa&x=%2f",
+      "client_ip": "203.0.113.9",
+      "canonical_client_ip": "203.0.113.9",
+      "authorization": "Bearer dtn_example_fixture_only",
+      "expected_header": "v1;t=1800000000;mac=20943b8d182d08591ceaf405bb5d4dd5bdddcbdcf892200397c70b663c19a8d0"
+    },
+    {
+      "name": "empty_address",
+      "timestamp": 1800000000,
+      "method": "POST",
+      "target": "/auth/token",
+      "client_ip": "",
+      "canonical_client_ip": "",
+      "authorization": "Bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2FwaS5leGFtcGxlIn0.Zml4dHVyZQ",
+      "expected_header": "v1;t=1800000000;mac=9b88b9a9ad260149c604159900680613ba1882a85fa918c1f7eafa5956cffb98"
+    }
+  ],
+  "invalid_headers": [
+    "v2;t=1800000000;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322",
+    "v1;t=01800000000;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322",
+    "v1;t=+1800000000;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322",
+    "v1;t=-1800000000;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322",
+    "v1;t=;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322",
+    "v1;t=18446744073709551616;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322",
+    "v1;t=1800000000;mac= c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322",
+    "V1;T=1800000000;MAC=C11485A8B6A1CDC537EA9C635CCD1292D9A980BBD0B877159CD8CB03A4612322",
+    "v1;t=1800000000;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322;x=1",
+    "v1;t=1800000000;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322 ",
+    " v1;t=1800000000;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322",
+    "v1;t=1800000000; mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322",
+    "v1;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322",
+    "mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a4612322;v1;t=1800000000",
+    "v1;t=1800000000;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a461232",
+    "v1;t=1800000000;mac=c11485a8b6a1cdc537ea9c635ccd1292d9a980bbd0b877159cd8cb03a46123220"
+  ]
+}
