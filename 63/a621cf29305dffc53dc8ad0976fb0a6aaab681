@@ -1,0 +1,302 @@
+cli/cmd/sandbox_lifecycle.go
+  s_a99b771fdd9c59::t_fc05ac4d008b5d 39-41
+cli/cmd/project_lifecycle_test.go
+  s_a99b771fdd9c59::t_73d0c2ee1cbb59 1-139
+cli/cmd/sandbox_toolbox_harness_test.go
+  s_a99b771fdd9c59::t_da36e58e8476c2 163-165
+cli/cmd/command_more_test.go
+  s_a99b771fdd9c59::t_8a9a78265d9e07 203
+sdk-python/tests/test_linux_persistence.py
+  s_881ea1705ea8c4::t_e37a4c1d37d00d 198-202
+sdk-go/sandbox_policy_options.go
+  s_a7bdb622ef716a::t_dc36ba4b2c6d2a 24-27,35,42-45,90-91
+  s_a7bdb622ef716a::t_a38deef4632f36 89,100,109-117
+sdk-go/sandbox_policy_test.go
+  s_a7bdb622ef716a::t_0b8caf4fbb0825 32,115,135
+sdk-typescript/tests/create-lifecycle-policy.test.ts
+  s_95095892260a06::t_a5707b6bb8594b 47
+cli/cmd/project_lifecycle_flags.go
+  s_a99b771fdd9c59::t_57608070dfb246 1-107
+sdk-go/sandbox_info_nested.go
+  s_a7bdb622ef716a::t_dc36ba4b2c6d2a 132-135
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_881ea1705ea8c4::t_0320b98174c844 21,572-579,752-771
+cli/cmd/login_only_test.go
+  s_a99b771fdd9c59::t_fc05ac4d008b5d 304
+changelog.d/wake-on-request-typescript.added.md
+  s_95095892260a06::t_58fa4c7e4dd243 1-3
+sdk-python/src/daytona/v2/__init__.py
+  s_881ea1705ea8c4::t_ba3898ff489ad9 391-404
+  s_881ea1705ea8c4::t_be58f9991d56c7 283-284,457-469
+sdk-go/sandbox_policy.go
+  s_a7bdb622ef716a::t_dc36ba4b2c6d2a 26
+  s_a7bdb622ef716a::t_a38deef4632f36 25
+cli/cmd/preview_token_test.go
+  s_a99b771fdd9c59::t_8a9a78265d9e07 66
+cli/cmd/project.go
+  s_a99b771fdd9c59::t_fc05ac4d008b5d 242
+sdk-python/src/daytona/v2/_project_lifecycle.py
+  s_881ea1705ea8c4::t_be58f9991d56c7 1-40,44-51,55-68,72-97,99-111
+  s_881ea1705ea8c4::t_e37a4c1d37d00d 41-43,52-54,69-71
+  s_881ea1705ea8c4::t_ba3898ff489ad9 98
+sdk-python/src/daytona/v2/_core.py
+  s_881ea1705ea8c4::t_e37a4c1d37d00d 852-854,948
+  s_881ea1705ea8c4::t_e3b479bfc20950 815,849-851,855,949,980,993-995,1013
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_881ea1705ea8c4::t_0320b98174c844 583,603
+  s_881ea1705ea8c4::t_e37a4c1d37d00d 590-591
+sdk-go/project_lifecycle_types.go
+  s_a7bdb622ef716a::t_b95807d4e89caf 1-25,27-126
+  s_a7bdb622ef716a::t_5a760bb06debba 26
+sdk-go/sandbox_json.go
+  s_a7bdb622ef716a::t_dc36ba4b2c6d2a 70
+changelog.d/wake-on-request-go.added.md
+  s_a7bdb622ef716a::t_48f38898949675 1
+sdk-python/tests/test_persistence_metadata.py
+  s_881ea1705ea8c4::t_5f2dec60f59fdf 59-61
+sdk-typescript/src/v2/codes.ts
+  s_95095892260a06::t_f8c97e5094e07d 167-168,355-356
+sdk-go/README.md
+  s_a7bdb622ef716a::t_48f38898949675 121-175
+cli/cmd/sandbox_update.go
+  s_a99b771fdd9c59::t_b7badce0b0d641 1-10,12-173,192
+  s_a99b771fdd9c59::t_78d4d37506cb86 11,174-191
+sdk-go/sandbox_policy_reset_test.go
+  s_a7bdb622ef716a::t_0b8caf4fbb0825 27,63,118
+sdk-python/src/daytona/v2/errors.py
+  s_881ea1705ea8c4::t_e3b479bfc20950 732-742,1006-1007
+sdk-go/project_lifecycle_parse.go
+  s_a7bdb622ef716a::t_b95807d4e89caf 1-95
+cli/cmd/project_lifecycle.go
+  s_a99b771fdd9c59::t_4c03b74b3fd690 29,38
+  s_a99b771fdd9c59::t_57608070dfb246 1-28,30-37,39-83
+sdk-typescript/tests/linux-persistent.test.ts
+  s_95095892260a06::t_a5707b6bb8594b 151,171
+sdk-typescript/src/v2/clientOptionKeys.ts
+  s_95095892260a06::t_f8c97e5094e07d 47
+sdk-go/project_lifecycle.go
+  s_a7bdb622ef716a::t_b95807d4e89caf 1-37,41-133
+  s_a7bdb622ef716a::t_5a760bb06debba 38-40
+cli/cmd/platform_token_test.go
+  s_a99b771fdd9c59::t_8a9a78265d9e07 166
+cli/internal/api/error_hints.go
+  s_a99b771fdd9c59::t_73d0c2ee1cbb59 56-59
+sdk-typescript/tests/malformed-responses.test.ts
+  s_95095892260a06::t_02b59af40172e4 239
+  s_95095892260a06::t_58fa4c7e4dd243 377,391,648
+sdk-typescript/src/v2/types.ts
+  s_95095892260a06::t_f8c97e5094e07d 162,393-394,411,439-441,444
+changelog.d/project-lifecycle-cli.added.md
+  s_a99b771fdd9c59::t_95d0385a58dfe9 1-3
+sdk-python/tests/fixtures/sandbox-handle-json.json
+  s_881ea1705ea8c4::t_26a735743cfbb0 29-30,59-60
+sdk-typescript/tests/sandbox-metadata.test.ts
+  s_95095892260a06::t_a5707b6bb8594b 80,89
+sdk-go/project_lifecycle_test.go
+  s_a7bdb622ef716a::t_cf3bb891136ff9 1-184
+sdk-go/sandbox_json_types.go
+  s_a7bdb622ef716a::t_dc36ba4b2c6d2a 74-75
+sdk-python/tests/test_sandbox_tokens.py
+  s_881ea1705ea8c4::t_5f2dec60f59fdf 849,925
+sdk-typescript/src/v2/index.ts
+  s_95095892260a06::t_489a3b9332d7e4 13-19
+  s_95095892260a06::t_f8c97e5094e07d 174-175,237
+sdk-python/README.md
+  s_881ea1705ea8c4::t_61cc486a09e296 851-892
+sdk-go/toolbox_routes_dynamic_test.go
+  s_a7bdb622ef716a::t_3e50b34f353028 10-11,64
+  s_95095892260a06::t_4c9e612c0d5f78 65-69
+sdk-python/tests/test_wake_on_request.py
+  s_881ea1705ea8c4::t_e37a4c1d37d00d 130-137
+  s_881ea1705ea8c4::t_15d8bbf149853e 177-191
+  s_881ea1705ea8c4::t_20cb74d6f6d55b 1-8,10-14,16-28,30,32-36,44-124,128-129,138-150,153-176
+  s_881ea1705ea8c4::t_88a103c82a5555 9,15,29,31,37-43,125-127,151-152
+cli/internal/api/wake_test.go
+  s_a99b771fdd9c59::t_8a9a78265d9e07 1-43
+sdk-go/sandbox_info.go
+  s_a7bdb622ef716a::t_dc36ba4b2c6d2a 125-126
+sdk-python/tests/test_project_lifecycle.py
+  s_881ea1705ea8c4::t_e37a4c1d37d00d 21-26,123-129,175-181
+  s_881ea1705ea8c4::t_1931ef90db0f93 1-20,27-122,130-168
+  s_881ea1705ea8c4::t_15d8bbf149853e 169-174,182-200
+cli/cmd/sandbox_create_helpers.go
+  s_a99b771fdd9c59::t_fc05ac4d008b5d 105
+sdk-typescript/tests/wake-on-request.test.ts
+  s_95095892260a06::t_a5707b6bb8594b 1-91,126-141,143-148
+  s_95095892260a06::t_9a51c184f23043 92-125
+  s_95095892260a06::t_58fa4c7e4dd243 142
+sdk-python/src/daytona/v2/daytona.py
+  s_881ea1705ea8c4::t_be58f9991d56c7 85,101-105,195-196,213-214,1099-1106,1108-1109,1111-1127,1129-1138,1142-1147,1149-1151
+  s_881ea1705ea8c4::t_26a735743cfbb0 1107,1110,1128,1139-1141,1148,1152
+  s_95095892260a06::t_8dd3d63f3eb478 1153
+sdk-go/wake_on_request_test.go
+  s_a7bdb622ef716a::t_fecb48b1122069 10,19,133,135,138,144
+  s_a7bdb622ef716a::t_5a760bb06debba 81,85-88,99
+  s_a7bdb622ef716a::t_97881bc5754a2c 1-9,11-18,20-80,82-84,89-98,100-132,134,136-137,139-143,145-176
+sdk-go/project_lifecycle_parse_test.go
+  s_a7bdb622ef716a::t_547297e953f984 1-15,18,20-123
+  s_a7bdb622ef716a::t_a38deef4632f36 16-17,19
+sdk-python/tests/test_generated_nullable_fields.py
+  s_881ea1705ea8c4::t_5f2dec60f59fdf 106,108
+sdk-typescript/tests/lifecycle-policy-reads.test.ts
+  s_95095892260a06::t_a5707b6bb8594b 14
+changelog.d/project-lifecycle-python.added.md
+  s_881ea1705ea8c4::t_61cc486a09e296 1-4
+cli/README.md
+  s_a99b771fdd9c59::t_95d0385a58dfe9 100,155-161,163-170,431,697-742,902
+  s_a99b771fdd9c59::t_78d4d37506cb86 162
+cli/cmd/sandbox_pagination_test.go
+  s_a99b771fdd9c59::t_c5600cb662c1eb 37,39,41,64,66
+sdk-typescript/src/v2/clientConfig.ts
+  s_95095892260a06::t_f8c97e5094e07d 100-101,186
+sdk-typescript/src/v2/Daytona.ts
+  s_95095892260a06::t_489a3b9332d7e4 37-38,53-54,73,82-83,167-187
+  s_1eabcf21b74800::t_a4066a0d57fceb 188
+cli/cmd/project_lifecycle_display.go
+  s_a99b771fdd9c59::t_57608070dfb246 1-44
+sdk-typescript/src/v2/Sandbox.ts
+  s_95095892260a06::t_f8c97e5094e07d 125,277,1170
+sdk-python/src/daytona/v2/types.py
+  s_881ea1705ea8c4::t_e3b479bfc20950 317,596,1054
+  s_881ea1705ea8c4::t_61cc486a09e296 305-306
+cli/cmd/catalog_test.go
+  s_a99b771fdd9c59::t_57608070dfb246 158,162,181
+sdk-python/src/daytona/v2/project_lifecycle.py
+  s_881ea1705ea8c4::t_be58f9991d56c7 1-101
+changelog.d/project-lifecycle-go.added.md
+  s_a7bdb622ef716a::t_48f38898949675 1
+sdk-typescript/src/v2/projectLifecycle.ts
+  s_95095892260a06::t_489a3b9332d7e4 1-77,79-97,103-107
+  s_95095892260a06::t_fc42d8f41af946 78,98-102
+cli/cmd/sandbox_display.go
+  s_a99b771fdd9c59::t_49982ecbc24152 51-52
+  s_95095892260a06::t_456a015f2c55cb 53
+sdk-python/src/daytona/v2/_codes.py
+  s_881ea1705ea8c4::t_e3b479bfc20950 158-159,337,501-502
+cli/cmd/sandbox_port_test.go
+  s_a99b771fdd9c59::t_8a9a78265d9e07 36,74
+sdk-typescript/tests/unit.test.ts
+  s_95095892260a06::t_02b59af40172e4 1564,1692,1948
+  s_95095892260a06::t_561c69920595ed 1548,1580-1582,1614-1615,1672,1685,1720,1727,1746,1748,1753,1767-1768,1776,1787,1798-1800,1805,1824,1833,1839-1840,1846,1870,1880,1894,1915
+sdk-python/tests/test_malformed_responses.py
+  s_881ea1705ea8c4::t_e37a4c1d37d00d 374-377
+  s_881ea1705ea8c4::t_26a735743cfbb0 607-609
+  s_881ea1705ea8c4::t_5f2dec60f59fdf 628-631
+sdk-go/lifecycle_persistence_test.go
+  s_a7bdb622ef716a::t_2aa41d85485bb4 94
+changelog.d/project-lifecycle-typescript.added.md
+  s_95095892260a06::t_58fa4c7e4dd243 1-4
+cli/internal/toolbox/error_hints.go
+  s_a99b771fdd9c59::t_78d4d37506cb86 1-45
+sdk-python/src/daytona/v2/_exports.py
+  s_881ea1705ea8c4::t_26a735743cfbb0 56-68
+changelog.d/wake-on-request-python.added.md
+  s_881ea1705ea8c4::t_61cc486a09e296 1-3
+sdk-go/sandbox_json_presence_test.go
+  s_a7bdb622ef716a::t_0b8caf4fbb0825 26,46,54
+cli/cmd/sandbox_wake_test.go
+  s_a99b771fdd9c59::t_73d0c2ee1cbb59 1-127
+sdk-typescript/src/v2/projectLifecycleTypes.ts
+  s_95095892260a06::t_489a3b9332d7e4 1-74
+sdk-typescript/src/v2/http.ts
+  s_95095892260a06::t_fc42d8f41af946 2396-2397
+  s_95095892260a06::t_f8c97e5094e07d 2249,2253,2256,2296-2299,2368-2370,2398,2400
+cli/internal/api/codes.go
+  s_a99b771fdd9c59::t_fc05ac4d008b5d 45-46,92-93
+  s_1eabcf21b74800::t_0f8448895e2f5a 41-44
+sdk-go/create_response_test.go
+  s_a7bdb622ef716a::t_0b8caf4fbb0825 196-198
+sdk-go/sandbox_info_test.go
+  s_a7bdb622ef716a::t_0b8caf4fbb0825 24,92
+sdk-python/tests/test_lifecycle_policy_reads.py
+  s_881ea1705ea8c4::t_5f2dec60f59fdf 19
+sdk-go/wake_errors_test.go
+  s_a7bdb622ef716a::t_48f38898949675 1-33,35-45
+  s_a7bdb622ef716a::t_20d17a1580794f 34
+sdk-python/tests/test_core.py
+  s_881ea1705ea8c4::t_e37a4c1d37d00d 4589-4596,4631-4640,4728-4743,4770-4774,4800-4807,4817-4824,4888-4891
+  s_881ea1705ea8c4::t_5f2dec60f59fdf 4441,4462,4484,4502,4523,4547,4555,4584,4597,4601,4658,4666,4690,4695-4696,4790,4857,4870
+  s_881ea1705ea8c4::t_61cc486a09e296 4382
+  s_881ea1705ea8c4::t_1f6bf7cf6b763d 4899
+  s_881ea1705ea8c4::t_1c9305e5c9fced 11278,11313
+sdk-typescript/tests/project-lifecycle.test.ts
+  s_95095892260a06::t_58fa4c7e4dd243 1-37,51-138
+  s_95095892260a06::t_9a51c184f23043 38-50
+sdk-typescript/README.md
+  s_95095892260a06::t_58fa4c7e4dd243 1358-1393
+cli/cmd/project_lookup.go
+  s_a99b771fdd9c59::t_78d4d37506cb86 1-70
+sdk-go/sandbox_info_lifecycle_test.go
+  s_a7bdb622ef716a::t_3e50b34f353028 16-17,33,43
+sdk-python/src/daytona/v2/sandbox.py
+  s_881ea1705ea8c4::t_e3b479bfc20950 1948,1971-1972,1980-1982,2741
+  s_881ea1705ea8c4::t_61cc486a09e296 1955-1956
+cli/cmd/sandbox_create.go
+  s_a99b771fdd9c59::t_fc05ac4d008b5d 39,165-167
+cli/internal/toolbox/wake_test.go
+  s_a99b771fdd9c59::t_8a9a78265d9e07 1-49
+sdk-typescript/src/v2/errors/DaytonaError.ts
+  s_95095892260a06::t_f8c97e5094e07d 642-645,797-798,1277-1278
+sdk-python/src/daytona/v2/_api_core.py
+  s_881ea1705ea8c4::t_e3b479bfc20950 513-514
+cli/cmd/auth_test.go
+  s_a99b771fdd9c59::t_8a9a78265d9e07 432
+changelog.d/wake-on-request-cli.added.md
+  s_a99b771fdd9c59::t_95d0385a58dfe9 1-4
+sdk-typescript/src/v2/sandboxMetadata.ts
+  s_95095892260a06::t_f8c97e5094e07d 60,171
+cli/internal/input/request_fields_gen.go
+  s_1eabcf21b74800::t_04ef0f85f73c64 43,95,134,196
+sdk-go/codes_catalog_7.go
+  s_1eabcf21b74800::t_b2aa874a1dbdc6 25-36,123-130
+sdk-go/codes_catalog_8.go
+  s_1eabcf21b74800::t_db9e509bc40ee6 7-15,51-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "63a621cf29305dffc53dc8ad0976fb0a6aaab681",
+  "prompts": {},
+  "sessions": {
+    "s_1eabcf21b74800": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcefa29f9ffej8q0Mm9qiiZBAh",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_881ea1705ea8c4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcede52a7ffeB85BePhTyy0VZM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_95095892260a06": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcede4499ffe68I9cDA6Ifo6kN",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_a7bdb622ef716a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcede43bdffeg72t2ecy2mbpSY",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_a99b771fdd9c59": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcede429cffeIHtcA30mg7stRV",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
