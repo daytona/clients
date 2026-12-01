@@ -4,6 +4,7 @@
 package creds
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rsa"
@@ -52,7 +53,7 @@ type oauthHeader struct {
 	Algorithm string          `json:"alg"`
 	KeyID     string          `json:"kid"`
 	Critical  json.RawMessage `json:"crit"`
-	Encoded   *bool           `json:"b64"`
+	Encoded   json.RawMessage `json:"b64"`
 }
 
 func (o *oauthAuthority) verify(ctx context.Context, token, audience string) (oauthClaims, error) {
@@ -70,7 +71,8 @@ func (o *oauthAuthority) verify(ctx context.Context, token, audience string) (oa
 	}
 	var header oauthHeader
 	if json.Unmarshal(headerBytes, &header) != nil || header.Algorithm != "RS256" ||
-		header.KeyID == "" || len(header.KeyID) > 256 || len(header.Critical) != 0 || header.Encoded != nil && !*header.Encoded {
+		header.KeyID == "" || len(header.KeyID) > 256 || len(header.Critical) != 0 ||
+		len(header.Encoded) != 0 && !bytes.Equal(bytes.TrimSpace(header.Encoded), []byte("true")) {
 		return claims, invalidBearer()
 	}
 	body, err := base64.RawURLEncoding.DecodeString(parts[1])
@@ -79,9 +81,9 @@ func (o *oauthAuthority) verify(ctx context.Context, token, audience string) (oa
 	}
 	now := o.auth.options.Now().Unix()
 	if claims.Issuer != o.auth.options.OAuthIssuer || !slices.Contains(claims.Audience, audience) ||
-		claims.Subject == "" || claims.ClientID == "" || claims.Expires <= now || claims.Issued <= 0 || claims.Issued > now ||
+		claims.Subject == "" || claims.ClientID == "" || claims.Expires <= now || claims.Issued <= 0 || claims.Issued > now+60 ||
 		claims.OrgID != nil && *claims.OrgID == "" ||
-		claims.Issued >= claims.Expires || claims.NotBefore != nil && (*claims.NotBefore > now || *claims.NotBefore >= claims.Expires) ||
+		claims.Issued >= claims.Expires || claims.NotBefore != nil && (*claims.NotBefore > now+60 || *claims.NotBefore >= claims.Expires) ||
 		claims.SubProfile != nil && *claims.SubProfile == "ai_agent" {
 		return oauthClaims{}, invalidBearer()
 	}

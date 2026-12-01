@@ -8,20 +8,27 @@ import (
 	"net/http"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestHostedOAuthJWKSCanRetryAfterCancelledFetch(t *testing.T) {
-	// Given: the first JWKS fetch is cancelled by its originating request.
+	// Given: warmed keys expire, then the caller disconnects during refresh.
 	r := newOAuthRig(t)
+	require.NoError(t, r.a.Warmup(t.Context()))
+	r.clock.add(61 * time.Minute)
 	started := make(chan struct{})
+	release := make(chan struct{})
 	var attempts atomic.Int32
 	r.a.options.OAuthTransport = authRoundTrip(func(req *http.Request) (*http.Response, error) {
 		if attempts.Add(1) == 1 {
 			close(started)
-			<-req.Context().Done()
-			return nil, req.Context().Err()
+			select {
+			case <-release:
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			}
 		}
 		return http.DefaultTransport.RoundTrip(req)
 	})
@@ -32,6 +39,7 @@ func TestHostedOAuthJWKSCanRetryAfterCancelledFetch(t *testing.T) {
 	<-started
 	cancel()
 	require.ErrorIs(t, <-first, context.Canceled)
+	close(release)
 
 	// When: a live caller retries immediately, without waiting out backoff.
 	err := r.a.Warmup(t.Context())
@@ -39,5 +47,5 @@ func TestHostedOAuthJWKSCanRetryAfterCancelledFetch(t *testing.T) {
 	// Then: cancellation cannot poison readiness for other callers.
 	require.NoError(t, err)
 	require.True(t, r.a.Ready())
-	require.Equal(t, int32(2), attempts.Load())
+	require.Equal(t, int32(1), attempts.Load())
 }

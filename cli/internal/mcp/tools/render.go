@@ -9,10 +9,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/daytona/clients/cli/internal/api"
-	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/mcp/v2/sandboxtools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/cerr"
 )
 
 const (
@@ -47,7 +48,7 @@ func ErrorResult(err error) *mcp.CallToolResult {
 	case errors.As(err, &outcome):
 		code, message = outcome.Code, outcome.Message
 		switch {
-		case code == "SERVICE_UNAVAILABLE" || code == "RATE_LIMITED" || code == "OVERLOADED":
+		case outcome.Delivery == sandboxtools.NotDelivered && (code == "SERVICE_UNAVAILABLE" || code == "RATE_LIMITED" || code == "OVERLOADED"):
 			if !strings.Contains(message, "Daytona is busy") {
 				suffix = "; Daytona is busy; retry shortly"
 			}

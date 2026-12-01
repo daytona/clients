@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // ConnectionOptions selects the connection's advertised MCP tools and project.
@@ -69,6 +71,9 @@ func ParseQuery(values url.Values) (ConnectionOptions, error) {
 			}
 			if key == "project" {
 				result.Project = value
+				if id, err := uuid.Parse(value); err == nil {
+					result.Project = id.String()
+				}
 			} else {
 				result.Sandbox = value
 			}

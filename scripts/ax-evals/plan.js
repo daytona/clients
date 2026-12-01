@@ -151,7 +151,16 @@ async function run({ github, context, core, config = loadConfig() }) {
 
   const missing = selected.filter((name) => !config.promptIds[name])
   if (missing.length > 0) {
-    return core.setFailed(`No Firegoat prompt for ${missing.join(', ')}: run scripts/ax-evals/sync.py to create it`)
+    const explicit = isDispatch && requested.some((token) => token !== 'all' &&
+      selectByTokens(config, [token]).names.some((name) => missing.includes(name)))
+    if (explicit) {
+      return core.setFailed(`No Firegoat prompt for ${missing.join(', ')}: run scripts/ax-evals/sync.py to create it`)
+    }
+    const notice = `Skipping unprovisioned evals: ${missing.join(', ')}. Run scripts/ax-evals/sync.py to create them.`
+    core.notice(notice)
+    harnessNotes.push(notice)
+    selected = selected.filter((name) => config.promptIds[name])
+    if (selected.length === 0) return
   }
   const matrix = selected.map((name) => ({ name, title: titleOf(config, name), promptId: config.promptIds[name] }))
   core.setOutput('matrix', JSON.stringify(matrix))

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 const maxInputBytes = 32 << 20
@@ -16,9 +17,21 @@ const maxInputBytes = 32 << 20
 var errInput = errors.New("invalid generator input")
 
 type document struct {
+	OpenAPI string `json:"openapi"`
+	Info    struct {
+		Title   string `json:"title"`
+		Version string `json:"version"`
+	} `json:"info"`
 	Paths      map[string]pathItem   `json:"paths"`
 	Security   []map[string][]string `json:"security"`
 	Components components            `json:"components"`
+}
+
+func (d document) validate() error {
+	if !strings.HasPrefix(d.OpenAPI, "3.") || d.Info.Title == "" || d.Info.Version == "" || d.Paths == nil {
+		return fmt.Errorf("OpenAPI 3 contract requires info.title, info.version and paths: %w", errInput)
+	}
+	return nil
 }
 
 type components struct {

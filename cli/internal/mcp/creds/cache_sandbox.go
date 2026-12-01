@@ -9,11 +9,12 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
 	clitoolbox "github.com/daytona/clients/cli/internal/toolbox"
 	"github.com/daytona/clients/cli/internal/workload"
-	"golang.org/x/sync/singleflight"
 )
 
 // APIProvider is the part of Credentials needed to resolve and mint sandbox access.
@@ -178,7 +179,12 @@ func (s *SandboxResolver) mint(ctx context.Context, home *api.Client, id string)
 }
 
 func (s *SandboxResolver) InvalidateSandbox(id, rejected string) {
-	s.tokens.DeleteIf(id, func(access SandboxAccess) bool { return access.Token == rejected })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if current, ok := s.tokens.Get(id); !ok || current.Token == rejected {
+		s.epoch++
+		s.tokens.Delete(id)
+	}
 }
 
 func (s *SandboxResolver) ForgetSandbox(id string) {

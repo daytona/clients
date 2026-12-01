@@ -72,6 +72,7 @@ husky hooks. Scans need git 2.36 or later.
 | `sdk-typescript/` | `@daytona/sdk` — root client + `/v2` + `/v0` (bundled at publish), ESM + CJS |
 | `sdk-go/` | `go.daytona.com/sdk/v2` — flat public package `daytona`; generated wire types in `internal/gen/`, live tests in `e2e/` |
 | `cli/` | the `daytona` CLI (Go) |
+| `mcp/` | Apache-2.0 shared sandbox MCP tools, module `github.com/daytona/clients/mcp/v2` |
 | `contract/` | the machine-readable API contracts the SDKs and the CLI are built against |
 | `scripts/` | v0 bundling (+ the `scripts/v0-sdk-version` pin), release helpers, the changelog tool, the AX evals harness (`scripts/ax-evals/`) |
 | `changelog.d/` | changelog fragments, one per user-visible change (see below) |
@@ -112,6 +113,8 @@ Use Go's language conventions (`context.Context`, `time.Duration`, owned
 structs and `errors.Is` / `errors.As`), documented in
 [`sdk-go/DEVELOPMENT.md`](sdk-go/DEVELOPMENT.md). Go has one flat package and
 no bundled v0 namespace; the 0.x SDK remains a separate module.
+For `sandbox.mcp.endpoint`, Go's `MCPEndpointOptions.TTL` of 0 keeps the server
+default; Python and TypeScript instead omit the option and refuse an explicit 0.
 
 Versions are NOT bumped per PR, nor anywhere else in git: the tracked
 `version` fields in `sdk-python/pyproject.toml`, `sdk-typescript/package.json` and
@@ -722,7 +725,8 @@ skipping exist only in the TypeScript tool).
     `ports`, `followBuildLogs()` (client and sandbox) `cursor` /
     `timeoutSeconds` / `onEvent`, `reservations.create()` / `createBulk()`
     `model` / `autoRenew`, `createBulk()` `minCount`, and
-    `sandbox.volumes.pull()` `timeoutSeconds`.
+    `sandbox.volumes.pull()` `timeoutSeconds`, and `sandbox.mcp.endpoint()`
+    `ttlSeconds`.
 - **Errors have one shape.** v2 category names are identical in both SDKs
   (`AuthenticationError` 401, `ForbiddenError` 403, `ClientTimeoutError` for
   the client's own timeout, ...); no `Daytona…` synonyms in v2. Errors carry

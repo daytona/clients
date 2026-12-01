@@ -12,9 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
-	"github.com/google/uuid"
 )
 
 type oauthProjectKey struct {
@@ -96,7 +97,6 @@ func (o *oauthAuthority) mintProject(ctx context.Context, credential *OAuth, exc
 	defer cancel()
 	client := o.auth.apiClient(exchangeCtx, exchange.token, o.auth.options.APIBase)
 	client.HTTP.Transport = callerTransport{next: client.HTTP.Transport}
-	started := o.auth.options.Now()
 	var wire gen.TokenExchange
 	if err := client.Do(exchangeCtx, http.MethodPost, "/auth/token", nil, body, &wire); err != nil {
 		return nil, err
@@ -120,7 +120,7 @@ func (o *oauthAuthority) mintProject(ctx context.Context, credential *OAuth, exc
 		credential.requested != "" && claims.ProjectID != credential.requested {
 		return nil, authUnavailable()
 	}
-	expires := earlier(time.Unix(claims.Expires, 0), started.Add(time.Duration(wire.ExpiresIn)*time.Second))
+	expires := earlier(time.Unix(claims.Expires, 0), o.auth.options.Now().Add(time.Duration(wire.ExpiresIn)*time.Second))
 	return &oauthProjectToken{token: wire.AccessToken, expires: expires, origin: exchange,
 		project: Project{ID: claims.ProjectID, Name: claims.ProjectID, OrgID: claims.OrgID}}, nil
 }

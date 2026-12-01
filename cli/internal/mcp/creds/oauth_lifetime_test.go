@@ -8,8 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/daytona/clients/cli/internal/api"
 	"github.com/stretchr/testify/require"
+
+	"github.com/daytona/clients/cli/internal/api"
 )
 
 func TestHostedOAuthShortProjectTokenRefreshesBeforeMint(t *testing.T) {
@@ -85,6 +86,29 @@ func TestHostedOAuthClientExpiryBoundsCachedProject(t *testing.T) {
 	_, err = short.API(t.Context())
 	// Then: a shared identity's longer-lived entry cannot bypass source expiry.
 	authStatus(t, err, 401)
+}
+
+func TestHostedOAuthSandboxAccessIsCappedByCurrentBearer(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		t.Run(map[bool]string{false: "mint", true: "cache hit"}[cached], func(t *testing.T) {
+			// Given: a longer bearer warmed the shared project credential.
+			r := newOAuthRig(t)
+			long, _, err := r.a.Authenticate(t.Context(), AuthenticationRequest{Bearer: r.clientToken(nil)})
+			require.NoError(t, err)
+			if cached {
+				_, err = long.Sandbox(t.Context(), "s1")
+				require.NoError(t, err)
+			}
+			expiry := r.clock.now().Add(70 * time.Second)
+			short, _, err := r.a.Authenticate(t.Context(), AuthenticationRequest{Bearer: r.clientToken(map[string]any{"exp": expiry.Unix()})})
+			require.NoError(t, err)
+			// When.
+			access, err := short.Sandbox(t.Context(), "s1")
+			// Then: neither shared project nor sandbox credentials extend this bearer.
+			require.NoError(t, err)
+			require.False(t, access.ExpiresAt.After(expiry))
+		})
+	}
 }
 
 func TestHostedOAuthExchangeFailuresDistinguishInvalidAndUnavailable(t *testing.T) {

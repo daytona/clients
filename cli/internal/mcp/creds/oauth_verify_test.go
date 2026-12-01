@@ -20,8 +20,8 @@ func TestHostedOAuthVerifiesClaims(t *testing.T) {
 	now := r.clock.now().Unix()
 	for name, changes := range map[string]map[string]any{
 		"issuer": {"iss": "https://other.example.test"}, "audience": {"aud": "elsewhere"},
-		"expired": {"exp": now}, "iat_future": {"iat": now + 1}, "iat_missing": {"iat": nil},
-		"nbf_future": {"nbf": now + 1}, "exp_missing": {"exp": nil}, "subject_missing": {"sub": ""},
+		"expired": {"exp": now}, "iat_future": {"iat": now + 61}, "iat_missing": {"iat": nil},
+		"nbf_future": {"nbf": now + 61}, "exp_missing": {"exp": nil}, "subject_missing": {"sub": ""},
 		"client_missing": {"client_id": ""}, "agent": {"sub_profile": "ai_agent"},
 		"empty_organization": {"org_id": ""},
 		"profile_object":     {"sub_profile": map[string]string{"type": "ai_agent"}},

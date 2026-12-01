@@ -20,20 +20,21 @@ func (p *Policy) Caller(r *http.Request) netip.Addr {
 	if !p.trusts(addr) {
 		return addr
 	}
-	var caller netip.Addr
-	for _, line := range r.Header.Values("X-Forwarded-For") {
-		for hop := range strings.SplitSeq(line, ",") {
-			addr, err := netip.ParseAddr(strings.TrimSpace(hop))
+	lines := r.Header.Values("X-Forwarded-For")
+	for line := len(lines) - 1; line >= 0; line-- {
+		hops := strings.Split(lines[line], ",")
+		for hop := len(hops) - 1; hop >= 0; hop-- {
+			addr, err := netip.ParseAddr(strings.TrimSpace(hops[hop]))
 			if err != nil || addr.Zone() != "" {
 				return netip.Addr{}
 			}
 			addr = addr.Unmap()
 			if !p.trusts(addr) {
-				caller = addr
+				return addr
 			}
 		}
 	}
-	return caller
+	return netip.Addr{}
 }
 
 func (p *Policy) trusts(addr netip.Addr) bool {

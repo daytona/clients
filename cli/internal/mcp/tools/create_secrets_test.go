@@ -8,10 +8,37 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/daytona/clients/cli/internal/mcp/creds"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/daytona/clients/cli/internal/mcp/creds"
 )
+
+func TestRestoreReportsCleanupFailureWhenRegionCannotBeResolved(t *testing.T) {
+	// Given: the home API cannot see a restored sandbox and regional discovery fails.
+	deletes := 0
+	runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodDelete {
+			deletes++
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if req.URL.Path == "/regions" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	home, err := runtime.Credentials.API(t.Context())
+	require.NoError(t, err)
+	// When.
+	err = runtime.checkRestore(t.Context(), home, "s1")
+	// Then: an unverified home 404 cannot be reported as deletion.
+	var failure *ToolError
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, "SECRET_CLEANUP_FAILED", failure.Code)
+	require.Zero(t, deletes)
+}
 
 type kindCredentials struct {
 	creds.Credentials

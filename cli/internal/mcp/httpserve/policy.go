@@ -25,6 +25,7 @@ type Policy struct {
 	public         bool
 	listenHost     string
 	publicHost     string
+	publicScheme   string
 	allowedOrigins map[string]struct{}
 	trustedProxies []netip.Prefix
 }
@@ -63,7 +64,8 @@ func NewPolicy(cfg PolicyConfig) (*Policy, error) {
 			return nil, &ConfigurationError{"public-url", "must have a valid host"}
 		}
 		if cfg.PublicURLExplicit {
-			p.publicHost = strings.ToLower(u.Host)
+			p.publicHost, _ = policyOrigin(u.Scheme + "://" + u.Host)
+			p.publicScheme = u.Scheme
 		}
 	}
 	for _, origin := range cfg.AllowedOrigins {

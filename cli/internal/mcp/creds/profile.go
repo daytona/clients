@@ -92,7 +92,7 @@ func (p *Profile) API(ctx context.Context) (*api.Client, error) {
 	httpClient.Timeout = 0
 	fresh.HTTP = &httpClient
 	SetIdentity(ctx, fresh)
-	fresh.HTTP.Transport = profileTransport{profile: p, next: fresh.HTTP.Transport}
+	fresh.HTTP.Transport = profileTransport{profile: p, next: fresh.HTTP.Transport, retryForbidden: c.RetryForbidden}
 	p.current = token
 	return fresh, nil
 }

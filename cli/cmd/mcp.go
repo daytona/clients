@@ -8,12 +8,13 @@ import (
 	"io"
 	"net/netip"
 
+	"github.com/daytona/clients/mcp/v2/sandboxtools"
+	"github.com/spf13/cobra"
+
 	"github.com/daytona/clients/cli/internal/app"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/mcp/creds"
 	"github.com/daytona/clients/cli/internal/mcp/server"
-	"github.com/daytona/clients/mcp/v2/sandboxtools"
-	"github.com/spf13/cobra"
 )
 
 const mcpSetup = `Connect with:
@@ -48,7 +49,7 @@ func newMCPCommand() *cobra.Command {
 			if err != nil {
 				return cerr.Usage("--allow-private-dial requires a CIDR: %s", raw)
 			}
-			prefixes = append(prefixes, prefix)
+			prefixes = append(prefixes, prefix.Masked())
 		}
 		var profile creds.Credentials
 		if a.CredentialSource != "" {

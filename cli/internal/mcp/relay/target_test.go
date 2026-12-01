@@ -41,6 +41,7 @@ func TestTransportPreservesStableRawTargets(t *testing.T) {
 
 func TestTransportRefusesWHATWGRewrites(t *testing.T) {
 	for _, target := range []string{
+		"//other.example/path", "///other.example/path",
 		"/a/./b", "/a/../b", "/a/%2e/b", "/a/%2E/b", "/a/.%2e/b",
 		"/a/%2e./b", "/a/%2e%2E/b", "/a/..", "/a/%2e", "/a?",
 		"/a?quote='", "/a?q=hello world", "/a?q=é",

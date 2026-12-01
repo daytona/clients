@@ -50,7 +50,7 @@ func filterResponseNode(n *responseNode, schemas schemaSet) int {
 		for _, schema := range active {
 			if schema.Items != nil {
 				items = append(items, schema.Items)
-			} else if schema.Open {
+			} else if schema.Open || schema.Type == "array" {
 				items = append(items, &apiindex.Schema{Open: true})
 			}
 		}

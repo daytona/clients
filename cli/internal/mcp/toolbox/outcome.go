@@ -64,7 +64,8 @@ func classify(resp *http.Response, limit int64) (*http.Response, error) {
 	}
 	if outcome {
 		resp.Body.Close()
-		if envelope.Code == "RATE_LIMITED" || envelope.Code == "OVERLOADED" || envelope.Code == "SERVICE_UNAVAILABLE" {
+		if delivery == sandboxtools.NotDelivered &&
+			(envelope.Code == "RATE_LIMITED" || envelope.Code == "OVERLOADED" || envelope.Code == "SERVICE_UNAVAILABLE") {
 			retry := resp.Header.Get("Retry-After")
 			if envelope.RetryAfterSeconds != nil && *envelope.RetryAfterSeconds >= 0 {
 				retry = strconv.FormatFloat(*envelope.RetryAfterSeconds, 'f', -1, 64)

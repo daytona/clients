@@ -75,7 +75,8 @@ func (s oauthSandboxSource) prepare(ctx context.Context) (sandboxGrant, error) {
 			return sandboxGrant{}, err
 		}
 	}
-	return sandboxGrant{provider: s.provider, deadline: token.origin.until, expiry: token.expires}, nil
+	deadline := earlier(token.origin.until, time.Unix(s.provider.claims.Expires, 0))
+	return sandboxGrant{provider: s.provider, deadline: deadline, expiry: token.expires}, nil
 }
 
 func (s *hostedSandboxes) access(ctx context.Context, key hostedSandboxKey, source hostedSandboxSource) (SandboxAccess, error) {

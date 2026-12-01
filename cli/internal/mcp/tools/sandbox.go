@@ -13,9 +13,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/daytona/clients/cli/internal/mcp/creds"
 	"github.com/daytona/clients/mcp/v2/sandboxtools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/daytona/clients/cli/internal/mcp/creds"
 )
 
 var ErrResultLifecycle = errors.New("sandbox result release lifecycle is not configured")
@@ -111,7 +112,16 @@ func (r *Runtime) runSandbox(ctx context.Context, req *mcp.CallToolRequest, call
 			Grant: sandboxtools.Grant{Exec: true, FS: true}, Hold: sandboxtools.HoldUnknown}
 		result := sandboxtools.Run(ctx, r.State, env, req.Params.Name, call.args, call.progress)
 		if result.Outcome != nil {
-			result.Tool = r.modeError(result.Outcome)
+			outcome := *result.Outcome
+			if mutatingTool(req.Params.Name) && (result.Delivered || outcome.Delivery == sandboxtools.DeliveryUnknown) {
+				check := "Check sandbox_process_list"
+				if req.Params.Name == "sandbox_write_file" || req.Params.Name == "sandbox_edit_file" {
+					check = "Re-read the file with sandbox_read_file"
+				}
+				outcome.Message = "The request may have reached the sandbox. " + check + " before calling again."
+				outcome.Delivery = sandboxtools.DeliveryUnknown
+			}
+			result.Tool = r.modeError(&outcome)
 		}
 		if result.Outcome == nil || result.Delivered || result.Outcome.Delivery != sandboxtools.NotDelivered {
 			if actionNote != "" {

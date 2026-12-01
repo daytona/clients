@@ -1,5 +1,6 @@
 {
   "openapi": "3.1.0",
+  "info": {"title": "Generator fixture", "version": "1"},
   "security": [{"api_key": []}, {"platform_token": []}],
   "paths": {
     "/fixture": {

@@ -19,7 +19,7 @@ func requestTarget(u *url.URL) (string, error) {
 	if path == "" {
 		path = "/"
 	}
-	if (u.RawPath != "" && u.RawPath != path) || !strings.HasPrefix(path, "/") ||
+	if (u.RawPath != "" && u.RawPath != path) || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") ||
 		!stableComponent(path, true) || !stableComponent(u.RawQuery, false) ||
 		(u.ForceQuery && u.RawQuery == "") {
 		return "", ErrTarget

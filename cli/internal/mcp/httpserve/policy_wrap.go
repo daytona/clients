@@ -13,8 +13,9 @@ import (
 func (p *Policy) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, valid := policyHost(r.Host)
+		authority, canonical := policyOrigin(p.publicScheme + "://" + r.Host)
 		if !valid || !(policyLoopback(host) || host == p.listenHost ||
-			p.publicHost != "" && strings.EqualFold(r.Host, p.publicHost)) {
+			p.publicHost != "" && canonical && authority == p.publicHost) {
 			http.Error(w, "Host is not allowed", http.StatusForbidden)
 			return
 		}

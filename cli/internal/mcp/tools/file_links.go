@@ -14,9 +14,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
+	clitoolbox "github.com/daytona/clients/cli/internal/toolbox"
 )
 
 // POSIXQuote emits one literal shell argument, including newlines and substitutions.
@@ -86,7 +88,11 @@ func (r *Runtime) fileURL(ctx context.Context, in fileLinkInput, method string) 
 		}
 		return failure[fileLinkOutput](err)
 	}
-	out := fileLinkOutput{URL: link.Url, ExpiresAt: link.ExpiresAt, Command: FileCommand(method, filePath, link.Url)}
+	signedURL, err := clitoolbox.ValidateSignedFileURL(link)
+	if err != nil {
+		return failure[fileLinkOutput](err)
+	}
+	out := fileLinkOutput{URL: signedURL, ExpiresAt: link.ExpiresAt, Command: FileCommand(method, filePath, signedURL)}
 	if resolved.Detail.Status != "running" {
 		out.Note = "The sandbox must be running when the link is used; call sandbox_exec to start or resume it first."
 	}

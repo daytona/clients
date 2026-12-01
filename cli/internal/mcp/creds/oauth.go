@@ -7,9 +7,11 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/daytona/clients/cli/internal/api"
-	"github.com/google/uuid"
 )
 
 // OAuth is a request-scoped verified bearer backed by process-wide caches.
@@ -109,7 +111,15 @@ func (o *OAuth) Sandbox(ctx context.Context, id string) (SandboxAccess, error) {
 		return SandboxAccess{}, err
 	}
 	key := hostedSandboxKey{identity: o.claims.identity(), project: token.project.ID, sandbox: id}
-	return o.auth.sandboxes.access(ctx, key, oauthSandboxSource{provider: o})
+	access, err := o.auth.sandboxes.access(ctx, key, oauthSandboxSource{provider: o})
+	if err != nil {
+		return SandboxAccess{}, err
+	}
+	access.ExpiresAt = earlier(access.ExpiresAt, time.Unix(o.claims.Expires, 0))
+	if !o.auth.options.Now().Before(access.ExpiresAt) {
+		return SandboxAccess{}, invalidBearer()
+	}
+	return access, nil
 }
 
 func (o *OAuth) InvalidateSandbox(id, rejected string) {

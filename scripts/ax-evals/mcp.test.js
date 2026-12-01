@@ -58,7 +58,7 @@ test('CLI implementation changes select MCP modes alongside the legacy CLI surfa
     .map((entry) => entry.name))
 })
 
-test('planner refuses unprovisioned prompts instead of silently dropping them', async () => {
+test('planner refuses explicitly requested unprovisioned prompts', async () => {
   // Given a permitted manual run with no Firegoat ID for its selected eval.
   const outputs = {}
   const github = { rest: {

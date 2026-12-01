@@ -9,7 +9,16 @@ process.stdin.on('data', (chunk) => {
   if (input.length > 1024 * 1024) process.exit(2)
 })
 process.stdin.on('end', () => {
-  const { tool_name: name } = JSON.parse(input)
+  let event
+  try {
+    event = JSON.parse(input)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    process.stderr.write('Invalid evaluation hook input.\n')
+    process.exitCode = 2
+    return
+  }
+  const name = event !== null && typeof event === 'object' ? event.tool_name : undefined
   if (typeof name === 'string' && /^mcp__daytona__[A-Za-z0-9_.-]+$/.test(name)) return
   process.stderr.write('This evaluation permits only tools from the Daytona MCP server.\n')
   process.exitCode = 2

@@ -10,10 +10,11 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/mcp/v2/sandboxtools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+
+	"github.com/daytona/clients/cli/internal/api"
 )
 
 func TestProjectErrorMapping(t *testing.T) {
@@ -32,7 +33,9 @@ func TestProjectErrorMapping(t *testing.T) {
 		{"image size", "IMAGE_TOO_LARGE", &api.APIError{Status: 409, Code: "IMAGE_TOO_LARGE", Body: map[string]any{"bytes": float64(2048), "max_bytes": float64(1024)}}, []string{"2048", "1024", "smaller image"}},
 		{"retry body", "OVERLOADED", &api.APIError{Status: 429, Code: "OVERLOADED", RetryAfter: "9", Body: map[string]any{"retry_after_seconds": float64(3)}}, []string{"3 seconds"}},
 		{"retry header", "RATE_LIMITED", &api.APIError{Status: 429, Code: "RATE_LIMITED", RetryAfter: "7"}, []string{"7 seconds"}},
-		{"proxy busy", "SERVICE_UNAVAILABLE", &sandboxtools.OutcomeError{Status: 503, Code: "SERVICE_UNAVAILABLE"}, []string{"retry"}},
+		{"unknown throttle", "CUSTOM_THROTTLE", &api.APIError{Status: 429, Code: "CUSTOM_THROTTLE", RetryAfter: "11"}, []string{"11 seconds"}},
+		{"bare throttle", "TOO_MANY_REQUESTS", &api.APIError{Status: 429, RetryAfter: "13"}, []string{"13 seconds"}},
+		{"proxy busy", "SERVICE_UNAVAILABLE", &sandboxtools.OutcomeError{Status: 503, Code: "SERVICE_UNAVAILABLE", Delivery: sandboxtools.NotDelivered}, []string{"retry"}},
 		{"proxy unauthorized", "UNAUTHORIZED", &sandboxtools.OutcomeError{Status: 401, Code: "UNAUTHORIZED", Message: "rejected (trace proxy-trace)"}, []string{"daytona login", "proxy-trace"}},
 		{"body limit", "PAYLOAD_TOO_LARGE", sandboxtools.ErrBodyLimit, []string{"smaller"}},
 	} {

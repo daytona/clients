@@ -45,6 +45,15 @@ func (j *oauthJWKS) key(ctx context.Context, kid string) (*rsa.PublicKey, error)
 		return key, nil
 	}
 	if err := j.refresh(ctx, kid); err != nil {
+		// A bounded outage grace applies only to an already-known key after a
+		// failed refresh, never to a key removed by a successful rotation.
+		j.mu.Lock()
+		key := j.keys[kid]
+		grace := j.auth.options.Now().Before(j.until.Add(5 * time.Minute))
+		j.mu.Unlock()
+		if ctx.Err() == nil && grace && key != nil {
+			return key, nil
+		}
 		return nil, err
 	}
 	j.mu.Lock()
@@ -76,7 +85,9 @@ func (j *oauthJWKS) refresh(ctx context.Context, kid string) error {
 		}
 		j.nextAttempt = now.Add(30 * time.Second)
 		j.mu.Unlock()
-		keys, err := j.fetch(ctx)
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		keys, err := j.fetch(fetchCtx)
 		if err != nil {
 			if ctx.Err() != nil {
 				j.mu.Lock()

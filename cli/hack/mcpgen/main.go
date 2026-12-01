@@ -45,6 +45,9 @@ func generate(contract, classificationPath, out string) error {
 	if err != nil {
 		return err
 	}
+	if err := doc.validate(); err != nil {
+		return err
+	}
 	review, err := readJSON[classification](classificationPath)
 	if err != nil {
 		return err

@@ -6,6 +6,7 @@ package apitools
 import (
 	"bytes"
 	"encoding/json"
+	"math/big"
 	"net/url"
 	"strconv"
 	"strings"
@@ -43,6 +44,9 @@ func parseParameters(op apiindex.Operation, in ReadInput) (parameters, error) {
 		}
 		if parameter.In == "path" {
 			text, _, err := scalar(raw)
+			if parameter.Schema != nil && parameter.Schema.Type == "integer" {
+				text, err = queryValue(raw, parameter.Schema)
+			}
 			if err != nil || !safeSegment(text) {
 				return parameters{}, invalid("invalid path parameter " + parameter.Name + ": use a non-empty scalar without %, ?, #, controls, . or ..")
 			}
@@ -155,8 +159,13 @@ func queryValue(raw json.RawMessage, schema *apiindex.Schema) (string, error) {
 		case "", kind:
 			return text, nil
 		case "integer":
-			if kind == "number" && !strings.Contains(text, ".") {
-				return text, nil
+			number, ok := new(big.Rat).SetString(text)
+			if kind == "number" && ok && number.IsInt() {
+				integer := number.Num()
+				if schema.Format == "int32" && (!integer.IsInt64() || integer.Int64() < -1<<31 || integer.Int64() > 1<<31-1) {
+					return "", invalid("integer exceeds int32 range")
+				}
+				return integer.String(), nil
 			}
 		default:
 		}

@@ -19,6 +19,7 @@ func TestDialGuardRanges(t *testing.T) {
 		"198.18.0.0/15", "224.0.0.0/4", "240.0.0.0/4", "::/128", "::1/128",
 		"fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8", "::/96",
 		"64:ff9b:1::/48", "2002::/16", "2001::/32",
+		"::ffff:0:0:0/96", "192.88.99.0/24", "100::/64",
 	}
 	// When / Then: every named range is denied and no range silently disappears.
 	require.Equal(t, want, NonPublicRanges)

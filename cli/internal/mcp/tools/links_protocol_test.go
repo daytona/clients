@@ -14,9 +14,10 @@ import (
 	"testing"
 	"time"
 
-	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	gen "github.com/daytona/clients/cli/gen/api"
 )
 
 func TestUploadCommandSurvivesCurlMultipartGrammar(t *testing.T) {
@@ -121,7 +122,7 @@ func TestFileLinksPermitGPUAndPersistentStoppedSandboxes(t *testing.T) {
 					}
 					assert.Equal(t, method, body.Method)
 					assert.Equal(t, "/tmp/data", body.Path)
-					assert.NoError(t, json.NewEncoder(w).Encode(gen.SignedFileUrl{Url: "https://files.example.test/signed", ExpiresAt: body.ExpiresAt}))
+					assert.NoError(t, json.NewEncoder(w).Encode(gen.SignedFileUrl{Url: "https://files.example.test/signed", ExpiresAt: body.ExpiresAt, Signature: "sig"}))
 				default:
 					t.Errorf("unexpected request: %s", req.URL.Path)
 					w.WriteHeader(500)

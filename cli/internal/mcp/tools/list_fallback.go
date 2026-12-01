@@ -15,10 +15,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/regions"
-	"github.com/google/uuid"
 )
 
 type fallbackCursor struct {
@@ -167,6 +168,9 @@ func matchesList(item gen.SandboxListItem, in listInput) bool {
 func sandboxIDQuery(query string) bool {
 	if _, err := uuid.Parse(query); err == nil {
 		return true
+	}
+	if !strings.HasPrefix(query, "sbx_") && !strings.Contains(query, "-") {
+		return false
 	}
 	body := strings.TrimPrefix(query, "sbx_")
 	id, region, tagged := strings.Cut(body, "-")

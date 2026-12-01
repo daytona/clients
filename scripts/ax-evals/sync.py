@@ -143,7 +143,7 @@ def prompt_fields(config: EvalConfig, name: str) -> tuple[JsonObject, JsonObject
         "endGoal": task["endGoal"],
         "tags": defaults["tags"],
     }
-    setup = (ROOT / "setup" / "_common.sh").read_text() + "\n"
+    setup = (ROOT / "setup" / "_common.sh").read_text()
     setup_files = surface.get("setupFiles", [])
     if setup_files:
         setup += '$SUDO mkdir -p /opt/daytona-mcp\n$SUDO chown "$(id -u):$(id -g)" /opt/daytona-mcp\n'
@@ -201,8 +201,11 @@ def main() -> int:
 
         if prompt_id is None:
             if env is None:
-                print(f"{name}: DAYTONA_API_KEY is required to create a prompt", file=sys.stderr)
-                return 1
+                if args.only:
+                    print(f"{name}: DAYTONA_API_KEY is required to create a prompt", file=sys.stderr)
+                    return 1
+                print(f"{name}: skipping unprovisioned eval (DAYTONA_API_KEY is required to create a prompt)")
+                continue
             # Create archived so Firegoat does not fire an eval on creation, then activate.
             created = call_tool(api_key, "create_prompt", {**fields, **prompt_config, "status": "archived"})
             prompt_id = cast(str, created["promptId"])

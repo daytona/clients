@@ -10,19 +10,24 @@ import (
 	"github.com/daytona/clients/cli/internal/api"
 )
 
-// profileTransport owns the one read-only authentication retry. It never
-// changes the API client's bearer or one-shot flags and never replays writes.
+// profileTransport owns the one authentication retry. Cached derived keys may
+// refresh on a permission refusal, which precedes dispatch, including writes.
 type profileTransport struct {
-	profile *Profile
-	next    http.RoundTripper
+	profile        *Profile
+	next           http.RoundTripper
+	retryForbidden bool
 }
 
 func (t profileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	response, err := t.next.RoundTrip(req)
-	if err != nil || response.StatusCode != http.StatusUnauthorized || t.profile.Kind() == KindAPIKey {
+	if err != nil {
 		return response, err
 	}
-	if !readOnlyRequest(req) || req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+	forbidden := t.retryForbidden && response.StatusCode == http.StatusForbidden
+	if response.StatusCode != http.StatusUnauthorized && !forbidden || t.profile.Kind() == KindAPIKey {
+		return response, err
+	}
+	if !forbidden && !readOnlyRequest(req) || req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
 		return response, nil
 	}
 	rejected := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")

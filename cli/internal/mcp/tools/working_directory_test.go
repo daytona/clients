@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
-	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	gen "github.com/daytona/clients/cli/gen/api"
 )
 
 type directoryFixture struct {
@@ -43,7 +44,7 @@ func newDirectoryFixture(t *testing.T, info http.HandlerFunc) *directoryFixture 
 			var body gen.SignSandboxFileUrlRequest
 			assert.NoError(t, json.NewDecoder(req.Body).Decode(&body))
 			assert.NoError(t, json.NewEncoder(w).Encode(gen.SignedFileUrl{
-				Url: "https://files.example.test" + body.Path, ExpiresAt: body.ExpiresAt,
+				Url: "https://files.example.test" + body.Path, ExpiresAt: body.ExpiresAt, Signature: "sig",
 			}))
 		default:
 			t.Errorf("unexpected request: %s", req.URL.Path)

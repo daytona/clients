@@ -15,8 +15,9 @@ import (
 	"strings"
 	"time"
 
-	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/google/uuid"
+
+	gen "github.com/daytona/clients/cli/gen/api"
 )
 
 type checkedKey struct {
@@ -132,6 +133,13 @@ func (k *apiKeyChecks) check(ctx context.Context, token string, caller netip.Add
 		now := k.auth.options.Now()
 		key := checkedKey{id: wire.Id.String(), project: Project{ID: wire.ProjectId.String(), Name: wire.Context.ProjectName, OrgID: wire.Context.OrgId.String()},
 			permissions: permissions, scope: sha256.Sum256(scope), until: now.Add(5 * time.Minute)}
+		if wire.ExpiresAt != nil {
+			key.until = earlier(key.until, *wire.ExpiresAt)
+		}
+		if !now.Before(key.until) {
+			k.auth.sandboxes.dropKey(hash)
+			return checkedKey{}, invalidBearer()
+		}
 		if previous, ok := k.recent.Get(hash); !ok || previous.scope != key.scope || previous.project != key.project {
 			k.auth.sandboxes.dropKey(hash)
 		}

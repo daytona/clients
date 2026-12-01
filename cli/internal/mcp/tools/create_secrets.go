@@ -35,7 +35,7 @@ func checkSecrets(ctx context.Context, c *api.Client, names []string) error {
 	return nil
 }
 
-func (r *Runtime) checkRestore(ctx context.Context, home *api.Client, id string) error {
+func (r *Runtime) checkRestore(ctx context.Context, _ *api.Client, id string) error {
 	checkCtx, cancel := workContext(ctx)
 	defer cancel()
 	if r.Credentials.Kind() == creds.KindAPIKey {
@@ -46,10 +46,10 @@ func (r *Runtime) checkRestore(ctx context.Context, home *api.Client, id string)
 		}
 	}
 	resolved, resolveErr := r.Resolve(checkCtx, id)
-	c := home
-	if resolveErr == nil {
-		c = resolved.Client
+	if resolveErr != nil {
+		return &ToolError{Code: "SECRET_CLEANUP_FAILED", Message: fmt.Sprintf("sandbox %s may hold restored secrets; its region could not be verified, so cleanup could not be completed. Delete it now. Scope check: %v", id, resolveErr)}
 	}
+	c := resolved.Client
 	var bindings gen.SandboxSecrets
 	readErr := resolveErr
 	if readErr == nil {

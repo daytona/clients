@@ -40,8 +40,11 @@ See [Claude Code MCP settings](https://code.claude.com/docs/en/mcp) and
 
 ## Provisioning and verification
 
-No prompt IDs are invented. A selected eval without a stored Firegoat ID makes
-the planner fail explicitly. Before enabling the new surfaces, an authorized
+No prompt IDs are invented. Label runs and manual `evals=all` runs skip evals
+without stored Firegoat IDs with a notice, leaving provisioned surfaces runnable.
+Explicit manual selections by eval, task or surface fail if an ID is missing.
+The automatic sync likewise skips unprovisioned evals when no `DAYTONA_API_KEY`
+is available; `sync.py --only ...` fails instead. Before enabling new surfaces, an authorized
 maintainer must run `sync.py --only mcp,mcp-sandbox` with `EVALS_API_KEY` and
 `DAYTONA_API_KEY`, then commit the fourteen IDs it writes into `evals.json`.
 Creating these prompts writes to Firegoat; a dry run does not.

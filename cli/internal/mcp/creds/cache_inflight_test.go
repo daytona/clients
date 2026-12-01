@@ -15,6 +15,15 @@ import (
 )
 
 func TestForgetSandboxDoesNotRestoreInflightAccess(t *testing.T) {
+	testInflightAccessInvalidation(t, func(profile *Profile) { profile.ForgetSandbox("s1") }, true)
+}
+
+func TestInvalidateSandboxDoesNotRestoreInflightAccess(t *testing.T) {
+	testInflightAccessInvalidation(t, func(profile *Profile) { profile.InvalidateSandbox("s1", "sandbox-1") }, false)
+}
+
+func testInflightAccessInvalidation(t *testing.T, invalidate func(*Profile), forgetRoute bool) {
+	t.Helper()
 	// Given: an old-region mint is still in flight when a migration drops access.
 	started, release := make(chan struct{}), make(chan struct{})
 	var reads, mints atomic.Int32
@@ -45,7 +54,7 @@ func TestForgetSandboxDoesNotRestoreInflightAccess(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	profile.ForgetSandbox("s1")
+	invalidate(profile)
 	close(release)
 	require.NoError(t, <-done)
 
@@ -54,6 +63,10 @@ func TestForgetSandboxDoesNotRestoreInflightAccess(t *testing.T) {
 
 	// Then: completion of the old mint did not restore stale routing or access.
 	require.NoError(t, err)
-	require.Equal(t, "https://proxy-2.example.test/s1", access.URL)
+	expectedURL := "https://proxy-1.example.test/s1"
+	if forgetRoute {
+		expectedURL = "https://proxy-2.example.test/s1"
+	}
+	require.Equal(t, expectedURL, access.URL)
 	require.Equal(t, "sandbox-2", access.Token)
 }

@@ -41,7 +41,7 @@ func apiErrorText(ae *api.APIError) (code, message, suffix string) {
 			}
 		}
 		suffix += "; use a smaller image"
-	case ae.Code == "OVERLOADED" || ae.Code == "RATE_LIMITED" || ae.Code == "SERVICE_UNAVAILABLE":
+	case ae.Code == "OVERLOADED" || ae.Code == "RATE_LIMITED" || ae.Code == "SERVICE_UNAVAILABLE" || ae.Status == http.StatusTooManyRequests:
 		retry := ae.RetryAfter
 		if seconds, ok := ae.Body["retry_after_seconds"].(float64); ok && seconds >= 0 {
 			retry = strconv.FormatFloat(seconds, 'f', -1, 64)

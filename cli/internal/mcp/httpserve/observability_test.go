@@ -34,7 +34,7 @@ func TestTraceTransportCollectsSuccessfulResponsesPerCall(t *testing.T) {
 		ctx context.Context
 		id  string
 	}{
-		{first, "abcd-1234"}, {second, "fedc-5678"}, {first, "abcd-1234"}, {first, "Bearer-secret"},
+		{first, "trace-123"}, {second, "fedc-5678"}, {first, "trace-123"}, {first, strings.Repeat("x", 129)},
 	} {
 		req, err := http.NewRequestWithContext(input.ctx, http.MethodGet, upstream.URL+"?id="+input.id, nil)
 		require.NoError(t, err)
@@ -43,7 +43,7 @@ func TestTraceTransportCollectsSuccessfulResponsesPerCall(t *testing.T) {
 		require.NoError(t, response.Body.Close())
 	}
 	// Then.
-	require.Equal(t, []string{"abcd-1234"}, traces.snapshot())
+	require.Equal(t, []string{"trace-123"}, traces.snapshot())
 	require.Equal(t, []string{"fedc-5678"}, other.snapshot())
 }
 

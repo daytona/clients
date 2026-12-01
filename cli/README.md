@@ -548,6 +548,10 @@ Hosted OAuth uses operator settings `DAYTONA_MCP_OAUTH_ISSUER`,
 `DAYTONA_MCP_API_RESOURCE` and `DAYTONA_MCP_RELAY_SECRET`. These are
 deployment settings, not ordinary client configuration or part of the
 2.x stability promise. Never put their secret values in client setup.
+Signing keys are refreshed after one hour with an independent ten-second
+request timeout. After a failed refresh, an already-known key can verify tokens
+for at most five extra minutes; a successful refresh replaces the key set
+immediately. Readiness requires fresh keys even during that outage grace.
 
 **Migrating 0.x setup:** `daytona mcp start` is a deprecated alias for
 `daytona mcp`, with a one-line stderr notice. Replace it with arguments

@@ -35,7 +35,7 @@ func TestHostedOAuthRotatesUnknownSigningKeyAfterCooldown(t *testing.T) {
 	require.Equal(t, int32(2), r.jwksCalls.Load())
 }
 
-func TestHostedOAuthExpiredJWKSCannotBeUsedAfterFailedRefresh(t *testing.T) {
+func TestHostedOAuthExpiredJWKSHasBoundedGraceAfterFailedRefresh(t *testing.T) {
 	// Given: the initial JWKS is past its hour and the issuer is unavailable.
 	r := newOAuthRig(t)
 	require.NoError(t, r.a.Warmup(t.Context()))
@@ -44,9 +44,13 @@ func TestHostedOAuthExpiredJWKSCannotBeUsedAfterFailedRefresh(t *testing.T) {
 	// When.
 	_, _, err := r.a.Authenticate(t.Context(), AuthenticationRequest{Bearer: r.clientToken(nil)})
 	// Then.
-	authStatus(t, err, 503)
-	require.Zero(t, r.exchangeCalls.Load())
+	require.NoError(t, err)
+	require.Equal(t, int32(1), r.exchangeCalls.Load())
 	require.Equal(t, int32(2), r.jwksCalls.Load())
+	// Once grace ends, stale keys cannot authenticate any request.
+	r.clock.add(5 * time.Minute)
+	_, _, err = r.a.Authenticate(t.Context(), AuthenticationRequest{Bearer: r.clientToken(nil)})
+	authStatus(t, err, 503)
 }
 
 func TestHostedOAuthReadinessRequiresFreshJWKS(t *testing.T) {

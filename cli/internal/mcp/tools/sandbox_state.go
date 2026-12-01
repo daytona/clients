@@ -29,6 +29,27 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			return "", err
 		}
 		status := resolved.Detail.Status
+		if status == "pausing" || status == "stopping" {
+			waitCtx, cancel := workContext(ctx)
+			defer cancel()
+			target := "paused"
+			if status == "stopping" {
+				target = "stopped"
+			}
+			for resolved.Detail.Status == status {
+				query := url.Values{"wait_exact": {target}, "timeout_ms": {waitMillis(waitCtx)}}
+				if err := resolved.Client.Do(waitCtx, http.MethodGet, sandboxPath(id), query, nil, &resolved.Detail); err != nil {
+					return "", err
+				}
+				if resolved.Detail.Status == status {
+					if err := waitPoll(waitCtx); err != nil {
+						return "", stateError(id, status, "call the tool again")
+					}
+				}
+			}
+			r.forgetSandbox(id)
+			status = resolved.Detail.Status
+		}
 		action := ""
 		switch status {
 		case "running":
