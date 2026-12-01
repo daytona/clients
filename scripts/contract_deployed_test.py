@@ -1,0 +1,538 @@
+#!/usr/bin/env python3
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+"""Run: python3 scripts/contract_deployed_test.py"""
+
+from __future__ import annotations
+
+import copy
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).parent))
+import contract_deployed as cd
+
+SCRIPT = Path(__file__).with_name("contract_deployed.py")
+ENV = {
+    **os.environ,
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "test",
+    "GIT_AUTHOR_EMAIL": "test@example.com",
+    "GIT_COMMITTER_NAME": "test",
+    "GIT_COMMITTER_EMAIL": "test@example.com",
+}
+ENV.pop("GITHUB_STEP_SUMMARY", None)
+
+SERVED: dict[str, Any] = {
+    "openapi": "3.1.0",
+    "info": {"title": "Daytona API", "version": "2.0.0"},
+    "servers": [{"url": "/"}],
+    "paths": {
+        "/sandboxes": {
+            "get": {
+                "parameters": [
+                    {"in": "query", "name": "cursor", "schema": {"type": "string"}},
+                    {"in": "query", "name": "limit", "schema": {"type": "integer"}},
+                ],
+                "security": [{"api_key": []}, {"vm_token": []}, {"sandbox_token": []}],
+                "responses": {"200": {"description": "The page."}},
+            }
+        },
+        "/internal": {"post": {"responses": {}}},
+    },
+    "components": {
+        "schemas": {
+            "State": {"type": "string", "enum": ["started", "stopped", "gpu_only"]},
+            "Sandbox": {
+                "type": "object",
+                "required": ["id", "state"],
+                "properties": {
+                    "id": {"type": "string", "description": "The sandbox ID."},
+                    "state": {"$ref": "#/components/schemas/State"},
+                    "gpu_count": {"type": "integer"},
+                },
+            },
+        }
+    },
+}
+
+# The public subset of SERVED, as the contract carries it.
+PUBLIC: dict[str, Any] = {
+    "x-provenance": {"repo": "daytona/clients"},
+    "openapi": "3.1.0",
+    "info": {"title": "Daytona API", "version": "0.0.0-dev", "license": {"name": "Apache-2.0"}},
+    "servers": [{"url": "/", "description": "this deployment"}],
+    "paths": {
+        "/sandboxes": {
+            "get": {
+                "parameters": [
+                    {"in": "query", "name": "cursor", "schema": {"type": "string"}},
+                ],
+                "security": [{"api_key": []}, {"sandbox_token": []}, {"sandbox_token": []}],
+                "responses": {"200": {"description": "The page."}},
+            }
+        },
+    },
+    "components": {
+        "schemas": {
+            "State": {"type": "string", "enum": ["started"], "x-daytona-open-enum": True},
+            "Sandbox": {
+                "type": "object",
+                "required": ["id", "state"],
+                "properties": {
+                    "id": {"type": "string", "description": ""},
+                    "state": {"$ref": "#/components/schemas/State"},
+                },
+            },
+        }
+    },
+}
+
+
+def edited(**changes: Any) -> dict[str, Any]:
+    """PUBLIC with `changes` applied: dotted paths to new values (None deletes)."""
+    spec = copy.deepcopy(PUBLIC)
+    for dotted, value in changes.items():
+        *parents, last = dotted.split(".")
+        node = spec
+        for key in parents:
+            node = node.setdefault(key.replace("~", "."), {})
+        if value is None:
+            del node[last.replace("~", ".")]
+        else:
+            node[last.replace("~", ".")] = value
+    return spec
+
+
+def missing(new: dict[str, Any], old: dict[str, Any] = PUBLIC, served: dict[str, Any] = SERVED) -> list[str]:
+    return cd.missing_from(served, cd.facts(new) - cd.facts(old))
+
+
+class CompareTest(unittest.TestCase):
+    def test_public_subset_of_the_served_document_is_deployed(self) -> None:
+        self.assertEqual(cd.missing_from(SERVED, cd.facts(PUBLIC)), [])
+
+    def test_new_operation_is_reported_once_where_it_is_missing(self) -> None:
+        new = edited(**{"paths./sandboxes/{id}": {"get": {"responses": {"200": {"description": "One."}}}}})
+        self.assertEqual(missing(new), ["paths › /sandboxes/{id}: not deployed"])
+
+    def test_deployed_operation_and_parameter_pass(self) -> None:
+        new = edited(**{"paths./internal": {"post": {"responses": {}}}})
+        new["paths"]["/sandboxes"]["get"]["parameters"].insert(
+            0, {"in": "query", "name": "limit", "schema": {"type": "integer"}}
+        )
+        self.assertEqual(missing(new), [])
+
+    def test_enum_value_and_property(self) -> None:
+        new = edited(**{"components.schemas.State.enum": ["started", "stopped", "paused"]})
+        self.assertEqual(missing(new), ['components › schemas › State › enum › [has "paused"]: not deployed'])
+        new = edited(**{"components.schemas.Sandbox.properties.gpu_count": {"type": "integer"}})
+        self.assertEqual(missing(new), [])
+        new = edited(**{"components.schemas.Sandbox.properties.labels": {"type": "object"}})
+        self.assertEqual(missing(new), ["components › schemas › Sandbox › properties › labels: not deployed"])
+
+    def test_changed_value_names_the_deployed_one(self) -> None:
+        new = edited(**{"components.schemas.Sandbox.properties.id.type": "integer"})
+        self.assertEqual(
+            missing(new),
+            ['components › schemas › Sandbox › properties › id › type: "integer" (deployed: "string")'],
+        )
+        new = edited(**{"components.schemas.Sandbox.properties.id.description": "Changed by hand."})
+        self.assertEqual(
+            missing(new),
+            [
+                (
+                    "components › schemas › Sandbox › properties › id › description: "
+                    '"Changed by hand." (deployed: "The sandbox ID.")'
+                )
+            ],
+        )
+
+    def test_required_member_is_checked(self) -> None:
+        new = edited(**{"components.schemas.Sandbox.required": ["id", "state", "labels"]})
+        self.assertEqual(missing(new), ['components › schemas › Sandbox › required › [has "labels"]: not deployed'])
+
+    def test_parts_the_public_copy_writes_are_not_compared(self) -> None:
+        new = edited(
+            **{
+                "info.version": "9.9.9",
+                "x-provenance.repo": "elsewhere",
+                "servers": [{"url": "https://example.invalid"}],
+                "components.schemas.State.x-daytona-exact-enum": True,
+            }
+        )
+        self.assertEqual(missing(new), [])
+
+    def test_blanked_description_counts_as_removed(self) -> None:
+        old = edited(**{"components.schemas.Sandbox.properties.id.description": "The sandbox ID."})
+        self.assertEqual(missing(PUBLIC, old=old), [])
+
+    def test_removals_add_nothing(self) -> None:
+        new = edited(**{"paths./sandboxes": None, "components.schemas.State.enum": []})
+        self.assertEqual(missing(new), [])
+
+    def test_list_of_objects_without_a_name_is_positional(self) -> None:
+        old = edited(**{"components.schemas.U": {"oneOf": [{"type": "string"}]}})
+        served = copy.deepcopy(SERVED)
+        served["components"]["schemas"]["U"] = {"oneOf": [{"type": "string"}, {"type": "integer"}]}
+        new = edited(**{"components.schemas.U": {"oneOf": [{"type": "string"}, {"type": "integer"}]}})
+        self.assertEqual(missing(new, old=old, served=served), [])
+        new = edited(**{"components.schemas.U": {"oneOf": [{"type": "string"}, {"type": "boolean"}]}})
+        self.assertEqual(
+            missing(new, old=old, served=served),
+            ['components › schemas › U › oneOf › [1] › type: "boolean" (deployed: "integer")'],
+        )
+
+
+class Repo:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.git("init", "-q", "-b", "main")
+        (root / "contract").mkdir()
+        self.write("api-openapi.json", PUBLIC)
+        self.write("toolbox-openapi.json", {"paths": {}})
+        self.write("proxy-errors.json", {"codes": []})
+        self.commit("base")
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.root, env=ENV, check=True, capture_output=True, text=True).stdout
+
+    def write(self, name: str, content: Any) -> None:
+        (self.root / "contract" / name).write_text(json.dumps(content, indent=2))
+
+    def commit(self, message: str) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+
+
+class CheckTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Repo(Path(tmp.name))
+        cwd = os.getcwd()
+        os.chdir(self.repo.root)
+        self.addCleanup(os.chdir, cwd)
+        self.fetches = 0
+
+    def served(self) -> Any:
+        self.fetches += 1
+        return SERVED
+
+    def run_check(self, bot: set[str] | None = None) -> cd.Outcome:
+        return cd.check("main", "HEAD", self.served, lambda: bot or set())
+
+    def test_no_contract_change(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
+        (self.repo.root / "README.md").write_text("x")
+        self.repo.commit("docs")
+        outcome = self.run_check()
+        self.assertEqual((outcome.passed, outcome.failed, self.fetches), ([], [], 0))
+
+    def test_deployed_addition_passes(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write("api-openapi.json", edited(**{"components.schemas.State.enum": ["started", "stopped"]}))
+        self.repo.commit("add stopped")
+        outcome = self.run_check()
+        self.assertEqual(outcome.failed, [])
+        self.assertEqual(outcome.passed, ["contract/api-openapi.json: every addition is deployed (API version 2.0.0)"])
+
+    def test_undeployed_addition_fails(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write("api-openapi.json", edited(**{"components.schemas.State.enum": ["started", "paused"]}))
+        self.repo.commit("add paused")
+        outcome = self.run_check()
+        self.assertEqual(len(outcome.failed), 1)
+        self.assertIn("1 change(s) the deployed API does not serve yet", outcome.failed[0])
+        self.assertIn('State › enum › [has "paused"]: not deployed', outcome.failed[0])
+
+    def test_removal_passes_without_reading_the_deployment(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write("api-openapi.json", edited(**{"components.schemas.Sandbox.required": ["id"]}))
+        self.repo.commit("drop")
+        outcome = self.run_check()
+        self.assertEqual(outcome.failed, [])
+        self.assertEqual(self.fetches, 0)
+
+    def test_only_the_branch_own_changes_count(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
+        (self.repo.root / "README.md").write_text("x")
+        self.repo.commit("docs")
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("api-openapi.json", edited(**{"components.schemas.State.enum": ["started", "paused"]}))
+        self.repo.write("toolbox-openapi.json", {"paths": {"/x": {}}})
+        self.repo.commit("main moves on")
+        self.repo.git("checkout", "-q", "feature")
+        outcome = self.run_check()
+        self.assertEqual((outcome.passed, outcome.failed), ([], []))
+
+    def test_unpublished_files_pass_only_as_the_bot_refresh(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write("toolbox-openapi.json", {"paths": {"/files": {}}})
+        self.repo.write("sandbox-events-protocol.json", {"version": 2})
+        self.repo.commit("hand edit")
+        outcome = self.run_check()
+        self.assertEqual(
+            outcome.failed,
+            [
+                "contract/sandbox-events-protocol.json: changed by hand; the deployment publishes no spec to verify it against",
+                "contract/toolbox-openapi.json: changed by hand; the deployment publishes no spec to verify it against",
+            ],
+        )
+        outcome = self.run_check(bot={"contract/toolbox-openapi.json"})
+        self.assertEqual(len(outcome.failed), 1)
+        self.assertIn("sandbox-events-protocol.json", outcome.failed[0])
+        self.assertEqual(
+            outcome.passed, ["contract/toolbox-openapi.json: the automated contract refresh, published once deployed"]
+        )
+
+    def test_api_contract_is_checked_even_for_the_bot(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "bot/contract-api")
+        self.repo.write("api-openapi.json", edited(**{"components.schemas.State.enum": ["started", "paused"]}))
+        self.repo.commit("refresh")
+        outcome = self.run_check(bot={"contract/api-openapi.json"})
+        self.assertEqual(len(outcome.failed), 1)
+
+    def test_deleted_api_contract_fails(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
+        (self.repo.root / "contract" / "api-openapi.json").unlink()
+        self.repo.commit("delete")
+        self.assertEqual(self.run_check().failed, ["contract/api-openapi.json: deleted"])
+
+    def test_unreadable_deployment_fails(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write("api-openapi.json", edited(**{"components.schemas.State.enum": ["started", "paused"]}))
+        self.repo.commit("add paused")
+
+        def served() -> Any:
+            raise cd.FetchError("could not read https://api.example.invalid/openapi.json: HTTP 503")
+
+        outcome = cd.check("main", "HEAD", served, set)
+        self.assertEqual(
+            outcome.failed,
+            [
+                (
+                    "contract/api-openapi.json: could not read https://api.example.invalid/openapi.json: "
+                    "HTTP 503; re-run this check later"
+                )
+            ],
+        )
+
+    def test_main_end_to_end(self) -> None:
+        served = self.repo.root.parent / f"{self.repo.root.name}-served.json"
+        served.write_text(json.dumps(SERVED))
+        self.addCleanup(served.unlink)
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write("api-openapi.json", edited(**{"components.schemas.State.enum": ["started", "stopped"]}))
+        self.repo.commit("deployed")
+        run = [sys.executable, str(SCRIPT), "--base", "main", "--head", "HEAD", "--served-spec", str(served)]
+        done = subprocess.run(run, check=False, cwd=self.repo.root, env=ENV, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("matches the deployed API", done.stdout)
+        self.repo.write("api-openapi.json", edited(**{"components.schemas.State.enum": ["started", "paused"]}))
+        self.repo.commit("not deployed")
+        done = subprocess.run(run, check=False, cwd=self.repo.root, env=ENV, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("::error::contract/api-openapi.json: 1 change(s)", done.stdout)
+        self.assertIn("contract-ahead-of-deploy", done.stdout)
+
+
+class MainWithPullRequestTest(unittest.TestCase):
+    """main() with --pr, through a stand-in `gh` on PATH."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        (Path(tmp.name) / "repo").mkdir()
+        self.repo = Repo(Path(tmp.name) / "repo")
+        self.bin = Path(tmp.name) / "bin"
+        self.bin.mkdir()
+        gh = self.bin / "gh"
+        gh.write_text('#!/bin/sh\necho "$*" >> "$FAKE_GH_LOG"\nprintf "%s" "$FAKE_GH_OUT"\nexit "$FAKE_GH_RC"\n')
+        gh.chmod(0o755)
+        self.log = Path(tmp.name) / "gh.log"
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write("toolbox-openapi.json", {"paths": {"/files": {}}})
+        self.repo.commit("hand edit")
+
+    def run_main(self, out: str, rc: int = 0) -> subprocess.CompletedProcess[str]:
+        env = {
+            **ENV,
+            "PATH": f"{self.bin}{os.pathsep}{ENV['PATH']}",
+            "GITHUB_REPOSITORY": "daytona/clients",
+            "FAKE_GH_LOG": str(self.log),
+            "FAKE_GH_OUT": out,
+            "FAKE_GH_RC": str(rc),
+        }
+        args = ["--base=main", "--head=HEAD", "--pr=7", "--pr-author=someone", "--pr-head-repo=daytona/clients"]
+        args += ["--pr-head-ref=feature", f"--pr-head-sha={'a' * 40}"]
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
+            check=False,
+            cwd=self.repo.root,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_override_label(self) -> None:
+        done = self.run_main(json.dumps([{"name": cd.OVERRIDE_LABEL}]))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("::warning::contract/toolbox-openapi.json: changed by hand", done.stdout)
+        self.assertEqual(self.log.read_text(), "api repos/daytona/clients/issues/7/labels?per_page=100\n")
+
+    def test_other_labels(self) -> None:
+        done = self.run_main(json.dumps([{"name": "enhancement"}]))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("::error::contract/toolbox-openapi.json: changed by hand", done.stdout)
+
+    def test_github_failure_is_a_clear_error(self) -> None:
+        done = self.run_main("", rc=1)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("::error::gh api repos/daytona/clients/issues/7/labels failed", done.stdout)
+        self.assertNotIn("Traceback", done.stderr)
+
+
+class ReportTest(unittest.TestCase):
+    def run_report(self, outcome: cd.Outcome, overridden: bool) -> tuple[int, str, str, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                status = cd.report(outcome, overridden, str(summary))
+            return status, out.getvalue(), err.getvalue(), summary.read_text()
+
+    def test_failure(self) -> None:
+        status, out, _, summary = self.run_report(cd.Outcome(failed=["a: one\n  - b: 100%"]), False)
+        self.assertEqual(status, 1)
+        self.assertIn("::error::a: one%0A  - b: 100%25", out)
+        self.assertIn("Re-run this check once the change is deployed", out)
+        self.assertIn("- ❌ a: one\n    - b: 100%", summary)
+
+    def test_override_is_a_visible_warning(self) -> None:
+        status, out, _, summary = self.run_report(cd.Outcome(failed=["a: one"]), True)
+        self.assertEqual(status, 0)
+        self.assertIn("::warning::a: one", out)
+        self.assertIn("::warning::The `contract-ahead-of-deploy` label is set", out)
+        self.assertIn("- ⚠️ a: one", summary)
+
+    def test_pass(self) -> None:
+        status, out, _, summary = self.run_report(cd.Outcome(passed=["a: fine"]), False)
+        self.assertEqual(status, 0)
+        self.assertIn("ok: a: fine", out)
+        self.assertIn("- ✅ a: fine", summary)
+
+
+class BotRefreshTest(unittest.TestCase):
+    def pr(self, last: tuple[str, str] | None = ("daytonaBot", "daytonaBot"), **fields: str) -> cd.PullRequest:
+        values = {
+            "number": "7",
+            "author": "daytonaBot",
+            "head_repo": "daytona/clients",
+            "head_ref": "bot/contract-toolbox",
+            "head_sha": "a" * 40,
+            "repo": "daytona/clients",
+        }
+        values.update(fields)
+        self.calls: list[str] = []
+
+        def gh(endpoint: str) -> Any:
+            self.calls.append(endpoint)
+            if endpoint.startswith("repos/daytona/clients/commits?"):
+                if last is None:
+                    return []
+                return [{"author": {"login": last[0]}, "committer": {"login": last[1]}}]
+            if endpoint.startswith("repos/daytona/clients/issues/7/labels"):
+                return [{"name": "enhancement"}, {"name": cd.OVERRIDE_LABEL}]
+            raise AssertionError(endpoint)
+
+        return cd.PullRequest(gh=gh, **values)
+
+    def test_bot_refresh(self) -> None:
+        pr = self.pr()
+        self.assertEqual(cd.bot_refresh_files(pr), {"contract/toolbox-openapi.json"})
+        self.assertEqual(
+            self.calls, [f"repos/daytona/clients/commits?sha={'a' * 40}&path=contract/toolbox-openapi.json&per_page=1"]
+        )
+
+    def test_not_a_bot_refresh(self) -> None:
+        self.assertEqual(cd.bot_refresh_files(self.pr(author="someone")), set())
+        self.assertEqual(cd.bot_refresh_files(self.pr(head_repo="someone/clients")), set())
+        self.assertEqual(cd.bot_refresh_files(self.pr(head_ref="bot/contract-events")), set())
+        self.assertEqual(cd.bot_refresh_files(self.pr(head_ref="feature")), set())
+        self.assertEqual(cd.bot_refresh_files(self.pr(last=("someone", "someone"))), set())
+        self.assertEqual(cd.bot_refresh_files(self.pr(last=("daytonaBot", "someone"))), set())
+        self.assertEqual(cd.bot_refresh_files(self.pr(last=None)), set())
+
+    def test_labels_are_read_once(self) -> None:
+        pr = self.pr()
+        self.assertIn(cd.OVERRIDE_LABEL, pr.labels())
+        self.assertIn(cd.OVERRIDE_LABEL, pr.labels())
+        self.assertEqual(self.calls, ["repos/daytona/clients/issues/7/labels?per_page=100"])
+
+
+class FakeResponse(io.BytesIO):
+    def __enter__(self) -> FakeResponse:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
+
+
+class FetchTest(unittest.TestCase):
+    def fetch(self, answers: list[Any]) -> tuple[Any, list[float]]:
+        sleeps: list[float] = []
+        opener = mock.Mock()
+
+        def open_(request: Any, timeout: float) -> FakeResponse:
+            self.assertEqual(request.full_url, "https://api.example.invalid/openapi.json")
+            answer = answers.pop(0)
+            if isinstance(answer, BaseException):
+                raise answer
+            return FakeResponse(answer)
+
+        opener.open.side_effect = open_
+        with mock.patch.object(urllib.request, "build_opener", return_value=opener):
+            return cd.fetch_served_spec("https://api.example.invalid/", sleeps.append), sleeps
+
+    def http_error(self, code: int) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError("https://api.example.invalid/openapi.json", code, "x", None, None)  # type: ignore[arg-type]
+
+    def test_retries_server_errors(self) -> None:
+        spec, sleeps = self.fetch([self.http_error(503), urllib.error.URLError("reset"), json.dumps(SERVED).encode()])
+        self.assertEqual(spec, SERVED)
+        self.assertEqual(sleeps, [5, 10])
+
+    def test_gives_up(self) -> None:
+        with self.assertRaisesRegex(cd.FetchError, "could not read .*: HTTP 404"):
+            self.fetch([self.http_error(404)])
+        with self.assertRaisesRegex(cd.FetchError, "could not read .*: HTTP 502"):
+            self.fetch([self.http_error(502)] * 3)
+
+    def test_refuses_bad_documents(self) -> None:
+        with self.assertRaisesRegex(cd.FetchError, "not JSON"):
+            self.fetch([b"<html>"])
+        with self.assertRaisesRegex(cd.FetchError, "not an OpenAPI document"):
+            self.fetch([b"[]"])
+        with mock.patch.object(cd, "MAX_SPEC_BYTES", 10), self.assertRaisesRegex(cd.FetchError, "larger than"):
+            self.fetch([json.dumps(SERVED).encode()])
+
+    def test_https_only(self) -> None:
+        with self.assertRaisesRegex(cd.FetchError, "must be https"):
+            cd.fetch_served_spec("http://api.example.invalid")
+
+
+if __name__ == "__main__":
+    unittest.main()

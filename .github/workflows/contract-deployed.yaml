@@ -1,0 +1,57 @@
+name: Contract deployed
+
+# Contract files carry what the deployed API serves: the automated contract
+# refresh publishes a file only once the deployment runs the build it comes
+# from. This check holds a pull request that changes contract/ to the same
+# rule, so SDK code for an endpoint or field that is not live cannot be merged
+# and released by accident. Logic and rules: scripts/contract_deployed.py.
+#
+# - contract/api-openapi.json: what the change adds must be in the OpenAPI
+#   document the production API publishes (unauthenticated; no secrets).
+# - the other contract files: the deployment publishes nothing to compare
+#   with, so only the automated refresh of that file passes.
+#
+# A failure stays red until the change is deployed (re-run the check then;
+# `CI passed` re-runs itself when it completes) or a maintainer adds the
+# `contract-ahead-of-deploy` label for SDK work prepared ahead of a rollout,
+# which turns it into a warning. Adding or removing a label runs the check
+# again; every run reads the pull request's labels as they are then.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - 'contract/**'
+      - 'scripts/contract_deployed.py'
+      - '.github/workflows/contract-deployed.yaml'
+
+permissions:
+  contents: read # the last commit that changed a file, for a bot refresh
+  pull-requests: read # the pull request's labels
+
+concurrency:
+  group: contract-deployed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract-deployed:
+    name: contract changes are deployed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The pull request's merge commit: its first parent is the base branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Compare the contract change with the deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/contract_deployed.py --base HEAD^1 --head HEAD \
+            --pr="$PR" --pr-author="$PR_AUTHOR" --pr-head-repo="$PR_HEAD_REPO" \
+            --pr-head-ref="$PR_HEAD_REF" --pr-head-sha="$PR_HEAD_SHA"

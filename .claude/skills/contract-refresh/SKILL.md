@@ -76,4 +76,7 @@ new contract files; this skill turns them into a working SDK change.
 - Describe the change in terms of the SDK and CLI surface. Do not reference
   where the contract came from beyond "updated API contract".
 - If the e2e suite fails because the deployment does not serve the new
-  surface yet, keep the PR a draft until it does.
+  surface yet, keep the PR a draft until it does. The `Contract deployed`
+  check fails on the same condition and lists what is missing; re-run it once
+  the change is deployed. Only a maintainer merges ahead of a rollout, with
+  the `contract-ahead-of-deploy` label.

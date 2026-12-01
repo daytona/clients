@@ -156,6 +156,16 @@ the SDK does call fails as stale).
   exposure — unexposed spec is fine. Surface the SDKs already ship does not
   break; if a drift test fails without an SDK change, treat it as a bug and
   flag it.
+- **They carry what is deployed.** The automated contract refresh publishes
+  a file only once production runs the build it comes from. The
+  `Contract deployed` check (`scripts/contract_deployed.py`, counted by
+  `CI passed`) holds every other change to `contract/` to the same rule:
+  what it adds to `api-openapi.json` must be in the OpenAPI document the
+  production API publishes (`/openapi.json`), and the other files, which the
+  deployment does not publish, pass only as the automated refresh. Until the
+  change is deployed the check fails (re-run it then); SDK work prepared
+  ahead of a rollout merges only with the `contract-ahead-of-deploy` label,
+  which turns the failure into a warning.
 - **Vendored wire types are generated from them — never hand-edit those
   either.** `sdk-typescript/src/v2/gen/{toolbox,api}.ts`,
   `sdk-python/src/daytona/v2/_gen/{toolbox,api}/` (pydantic v2 models),
