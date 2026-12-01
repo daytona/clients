@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'cli/**'
+      - 'mcp/**'
       - 'contract/**'
       - 'sdk-python/tests/fixtures/dockerignore-*.json'
       - '.github/workflows/cli-ci.yaml'
   pull_request:
     paths:
       - 'cli/**'
+      - 'mcp/**'
       - 'contract/**'
       - 'sdk-python/tests/fixtures/dockerignore-*.json'
       - '.github/workflows/cli-ci.yaml'

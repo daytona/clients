@@ -2,7 +2,7 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-# Derive the SDK and CLI publish versions from a release version.
+# Derive the SDK, CLI and sandbox-tools module versions from a release version.
 #
 # sdk_publish.yaml publishes one `vX.Y.Z[-pre.N]` version to every target and
 # this script is the one place that turns it into the strings each registry
@@ -22,6 +22,11 @@
 #     go_module=go.daytona.com/sdk/v2
 # --go reads (never executes) the source module declaration and refuses majors
 # below 2 or a mismatched path: sdk-go/v0.* and v1.* would poison the 0.x module.
+#   sdk-version.sh --mcp v2.1.0 mcp/go.mod
+#     mcp=v2.1.0
+#     mcp_tag=mcp/v2.1.0
+#     mcp_module=github.com/daytona/clients/mcp/v2
+# --mcp applies the same major/path checks to the sandbox-tools module.
 #
 # Accepted input: `v`-prefixed or bare `MAJOR.MINOR.PATCH`, optionally followed
 # by `-alpha.N`, `-beta.N` or `-rc.N`; numeric parts without leading zeros (npm
@@ -38,7 +43,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $(basename "$0") [--pep440|--go] <vX.Y.Z[-alpha.N|-beta.N|-rc.N]> [sdk-go/go.mod (--go only)]" >&2
+  echo "usage: $(basename "$0") [--pep440|--go|--mcp] <vX.Y.Z[-alpha.N|-beta.N|-rc.N]> [go.mod (--go/--mcp only)]" >&2
   exit 2
 }
 
@@ -76,10 +81,11 @@ mode=full
 case "${1:-}" in
   --pep440) mode=pep440; shift ;;
   --go) mode=go; shift ;;
+  --mcp) mode=mcp; shift ;;
   -h|--help) usage ;;
   --*) usage ;;
 esac
-if [ "$mode" = go ]; then [ $# -eq 2 ] || usage
+if [ "$mode" = go ] || [ "$mode" = mcp ]; then [ $# -eq 2 ] || usage
 else [ $# -eq 1 ] || usage
 fi
 input="$1"
@@ -95,22 +101,26 @@ if [ "$mode" = pep440 ]; then
 fi
 
 version="$(semver)"
-if [ "$mode" = go ]; then
+if [ "$mode" = go ] || [ "$mode" = mcp ]; then
+  case "$mode" in
+    go) label="Go SDK"; directory=sdk-go; module_base=go.daytona.com/sdk; target=publish_go ;;
+    mcp) label="Sandbox-tools module"; directory=mcp; module_base=github.com/daytona/clients/mcp; target=publish_cli ;;
+  esac
   case "$MAJOR" in
-    0|1) echo "::error::Go SDK releases require major >= 2; sdk-go/v0.* or sdk-go/v1.* would break the 0.x Go module" >&2; exit 1 ;;
+    0|1) echo "::error::${label} releases require major >= 2; ${directory}/v0.* and ${directory}/v1.* are not supported" >&2; exit 1 ;;
   esac
   if [ ! -f "$2" ]; then
-    echo "::error::source_ref has no sdk-go/go.mod; untick publish_go when publishing a source commit from before the Go SDK" >&2
+    echo "::error::source_ref has no ${directory}/go.mod; untick ${target} when publishing a source commit from before the ${label}" >&2
     exit 1
   fi
-  module="go.daytona.com/sdk/v${MAJOR}"
+  module="${module_base}/v${MAJOR}"
   # Require one declaration with exactly this path, allowing a trailing comment;
   # do not run go or source code.
   if ! declared=$(awk '$1 == "module" { sub(/[[:space:]]+\/\/.*/, ""); if (NF != 2) exit 1; print $2 }' "$2") || [ "$declared" != "$module" ]; then
-    echo "::error::source sdk-go/go.mod must declare exactly module ${module} (release major ${MAJOR} must match its /vMAJOR suffix)" >&2
+    echo "::error::source ${directory}/go.mod must declare exactly module ${module} (release major ${MAJOR} must match its /vMAJOR suffix)" >&2
     exit 1
   fi
-  printf 'go=v%s\ngo_tag=sdk-go/v%s\ngo_module=%s\n' "$version" "$version" "$module"
+  printf '%s=v%s\n%s_tag=%s/v%s\n%s_module=%s\n' "$mode" "$version" "$mode" "$directory" "$version" "$mode" "$module"
   exit 0
 fi
 printf 'version=%s\n' "$version"

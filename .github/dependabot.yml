@@ -206,6 +206,20 @@ updates:
     commit-message:
       prefix: "chore(deps)"
 
+  # Shared sandbox tools (2.x).
+  - package-ecosystem: gomod
+    directory: /mcp
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown: {default-days: 7}
+    groups:
+      mcp:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
+
   # ---------------------------------------------------------------------------
   # 0.x line (release/v0) -- maintenance only. Same groups and ignores as the
   # config that lived on release/v0, plus the target branch. These groups take

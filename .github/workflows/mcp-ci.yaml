@@ -1,0 +1,59 @@
+name: MCP CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mcp/**'
+      - '.github/workflows/mcp-ci.yaml'
+  pull_request:
+    paths:
+      - 'mcp/**'
+      - '.github/workflows/mcp-ci.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: MCP build, vet, test, lint, contract
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: mcp/go.mod
+          cache-dependency-path: mcp/go.sum
+      - name: go.mod and go.sum are tidy
+        run: go mod tidy -diff
+      - run: go build ./...
+      - run: go vet ./...
+      - name: Unit tests (race detector, shuffled)
+        run: go test -race -shuffle=on -count=1 ./...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.13.1
+          working-directory: mcp
+      - name: Tool contract remains compatible with the latest release
+        run: |
+          set -euo pipefail
+          latest=$(git -c versionsort.suffix=- tag --list 'mcp/v*' --sort=-version:refname | sed -n '1p')
+          if [ -z "$latest" ]; then
+            echo "::notice::No mcp/v* release tag exists; skipping the released-tool compatibility check"
+            exit 0
+          fi
+          previous=$(mktemp)
+          trap 'rm -f "$previous"' EXIT
+          git show "${latest}:mcp/sandboxtools/testdata/tools.json" > "$previous"
+          go run ./internal/compatcheck "$previous" sandboxtools/testdata/tools.json

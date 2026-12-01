@@ -37,7 +37,7 @@ jobs:
           sparse-checkout: |
             scripts/ax-evals
             .github/workflows
-      - run: node --test scripts/ax-evals/ax-evals.test.js
+      - run: node --test scripts/ax-evals/*.test.js
       - run: python3 scripts/ax-evals/sync.py --dry-run > /dev/null
 
   sync:
