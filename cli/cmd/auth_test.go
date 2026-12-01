@@ -541,7 +541,8 @@ func TestCreatesNeedNoYes(t *testing.T) {
 			t.Fatalf("%v: exit %d: %s", help, code, errb)
 		}
 		if has(out, "destructive and billable") || has(out, "billing changes") ||
-			!has(out, "billing plan set and billing automatic-top-up set") || !has(out, "never asks") {
+			!has(out, "billing plan set and billing automatic-top-up set") || !has(out, "sandbox create-macos") ||
+			!has(out, "--dry-run previews") || !has(out, "creates that buy no Mac reservation") {
 			t.Errorf("%v does not scope confirmation to the commands that ask:\n%s", help, out)
 		}
 	}

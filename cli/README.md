@@ -459,8 +459,10 @@ never prompts:
   update --auto-renew=true`. They prompt at a
   terminal; in non-interactive mode (no terminal, `-o json|yaml`, or `CI`
   set) they refuse unless `--yes` or `DAYTONA_YES=1` is given, before
-  anything reaches the server. Every other command runs without `--yes`,
-  including creates that start billable resources (`sandbox create`,
+  anything reaches the server. The `--dry-run` previews (`member remove
+  --dry-run`, `reservation create --dry-run`) and every other command run
+  without `--yes`, including creates that buy no Mac reservation but start
+  billable resources (`sandbox create`,
   `sandbox create-from-snapshot`, `image create`, …) and the other billing
   writes (`billing balance-notification set`, `billing coupon redeem`,
   `billing contact set`, `billing top-up`, …). `CI` makes the CLI non-interactive but does not
