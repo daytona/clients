@@ -12,9 +12,10 @@ Lists the contract/*.json files that differ between --base and --head, then:
   member, an error code, a changed type or `$ref`) must be present, the same,
   in the OpenAPI document the deployed API publishes at
   <api-url>/openapi.json. The committed contract is a public subset of that
-  document, so only additions are checked, plus one removal: a `required`
-  member dropped from a schema that keeps the property while the deployment
-  still requires it. Wording (`description`, `summary`) is not held to the
+  document, so only additions are checked, plus dropped requirements: a
+  `required` member dropped from a schema that keeps the property, or
+  `required: true` dropped from a parameter or request body that stays,
+  while the deployment still requires it. Wording (`description`, `summary`) is not held to the
   deployment, which rewords it often: added or changed text on a node the
   deployment has is reported as a notice, never a failure, and an empty one
   counts as absent. The few parts the public copy writes itself (`info`, the
@@ -211,29 +212,50 @@ def _at(tree: Any, path: Path) -> Any:
     return tree
 
 
-def kept_property_drops(old: Any, new: Any) -> list[Path]:
-    """The `required` facts the change drops from a schema that keeps the
-    property (a property dropped with its `required` entry is the public
-    subset, not a change)."""
+def _dropped_requirement(path: Path, new_tree: Any) -> str | None:
+    """What a fact the change removes stops requiring, when the thing it
+    required stays in the contract; else None. Two forms: a member of a
+    schema's `required` list whose property the schema keeps (a property
+    dropped together with its entry is the public subset, not a change), and
+    `required: true` on a parameter or request body that stays."""
+    if len(path) >= 2 and path[-2] == "required" and path[-1].startswith("[has "):
+        name = json.loads(path[-1][len("[has ") : -1])
+        properties = _at(new_tree, (*path[:-2], "properties"))
+        if isinstance(properties, dict) and name in properties:
+            return f"{_render(path[:-2])} › required: drops {json.dumps(name)}"
+        return None
+    # A flag set to false instead of dropped is an addition, compared like any
+    # other; a property named `required` (`properties › required`) is no flag.
+    if (
+        path[-1:] == ("required",)
+        and path[-2:-1] != ("properties",)
+        and isinstance(_at(new_tree, path[:-1]), dict)
+        and _at(new_tree, path) is None
+    ):
+        return f"{_render(path[:-1])}: no longer required"
+    return None
+
+
+def kept_requirement_drops(old: Any, new: Any) -> list[tuple[Path, str]]:
+    """The requirements the change drops from things it keeps."""
     new_tree = _normalize(new)
     out = []
-    for path, _ in sorted(facts(old) - facts(new)):
-        if len(path) < 2 or path[-2] != "required" or not path[-1].startswith("[has "):
+    for path, value in sorted(facts(old) - facts(new)):
+        if path[-1:] == ("required",) and value != "true":
             continue
-        properties = _at(new_tree, (*path[:-2], "properties"))
-        if isinstance(properties, dict) and json.loads(path[-1][len("[has ") : -1]) in properties:
-            out.append(path)
+        line = _dropped_requirement(path, new_tree)
+        if line is not None:
+            out.append((path, line))
     return out
 
 
 def dropped_requirements(old: Any, new: Any, served: Any) -> list[str]:
-    """`required` members the change drops from a schema that keeps the
-    property, while the deployment still requires it: the SDK would treat a
-    field the server needs as optional."""
+    """Requirements the change drops while the deployment still has them:
+    the SDK would treat a field or parameter the server needs as optional."""
     served_tree = _normalize(served)
     return [
-        f"{_render(path[:-2])} › required: drops {path[-1][len('[has ') : -1]}, which the deployed API requires"
-        for path in kept_property_drops(old, new)
+        f"{line}, but the deployed API requires it (restore the requirement, or wait until the deployment drops it)"
+        for path, line in kept_requirement_drops(old, new)
         if _at(served_tree, path) is True
     ]
 
@@ -398,7 +420,7 @@ def check(
                 continue
             old = load_at(base, path)
             added = facts(new) - (facts(old) if old is not None else set())
-            drops_required = old is not None and bool(kept_property_drops(old, new))
+            drops_required = old is not None and bool(kept_requirement_drops(old, new))
             if not added and not drops_required:
                 outcome.passed.append(f"{path}: adds nothing the deployment could lack")
                 continue

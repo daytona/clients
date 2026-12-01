@@ -56,8 +56,11 @@ jobs:
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         # The base branch's copy of the script when it has one, so a pull
-        # request cannot relax the check it is held to (its own copy is
-        # tested by Tooling tests).
+        # request cannot relax the check without editing this workflow, which
+        # CODEOWNERS covers (its own copy is tested by Tooling tests). A pull
+        # request that fixes a false failure in the script, or changes its
+        # options together with this step, is still checked by the base copy:
+        # it may need the label or a maintainer to merge it red.
         run: |
           script=scripts/contract_deployed.py
           if git cat-file -e HEAD^1:scripts/contract_deployed.py 2> /dev/null; then

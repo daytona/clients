@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from typing import Any, Self
+from typing import Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -240,7 +240,12 @@ class CompareTest(unittest.TestCase):
         new = edited(**{"components.schemas.Sandbox.required": ["id"]})
         self.assertEqual(
             cd.dropped_requirements(PUBLIC, new, SERVED),
-            ['components › schemas › Sandbox › required: drops "state", which the deployed API requires'],
+            [
+                (
+                    'components › schemas › Sandbox › required: drops "state", but the deployed API requires it '
+                    "(restore the requirement, or wait until the deployment drops it)"
+                )
+            ],
         )
         served = copy.deepcopy(SERVED)
         served["components"]["schemas"]["Sandbox"]["required"] = ["id"]
@@ -250,6 +255,73 @@ class CompareTest(unittest.TestCase):
             **{"components.schemas.Sandbox.required": ["id"], "components.schemas.Sandbox.properties.state": None}
         )
         self.assertEqual(cd.dropped_requirements(PUBLIC, new, SERVED), [])
+
+    def test_other_removals_from_a_schema_are_not_dropped_requirements(self) -> None:
+        # Facts whose last key matches a kept property's name, but that are no
+        # `required` member: a scalar list member, a discriminator.
+        old = edited(
+            **{
+                "components.schemas.S": {
+                    "properties": {"kind": {"type": "string"}, "a": {"type": "string"}},
+                    "discriminator": {"propertyName": "kind"},
+                    "x-order": ["a"],
+                }
+            }
+        )
+        served = copy.deepcopy(SERVED)
+        served["components"]["schemas"]["S"] = {"required": ["a", "kind"]}
+        for dropped in ("x-order", "discriminator"):
+            new = copy.deepcopy(old)
+            del new["components"]["schemas"]["S"][dropped]
+            self.assertEqual(cd.kept_requirement_drops(old, new), [], dropped)
+            self.assertEqual(cd.dropped_requirements(old, new, served), [], dropped)
+        # An object under a key named `required` is not the list.
+        old = edited(**{"components.schemas.S": {"properties": {"a": {}}, "x-meta": {"required": {"a": "b"}}}})
+        new = edited(**{"components.schemas.S": {"properties": {"a": {}}, "x-meta": {"required": {}}}})
+        self.assertEqual(cd.kept_requirement_drops(old, new), [])
+        # A property named `required` (a boolean schema in OpenAPI 3.1) is no flag.
+        old = edited(**{"components.schemas.S": {"properties": {"required": True, "a": {}}}})
+        new = edited(**{"components.schemas.S": {"properties": {"a": {}}}})
+        self.assertEqual(cd.kept_requirement_drops(old, new), [])
+
+    def test_dropped_required_flag_of_a_parameter_or_body(self) -> None:
+        old = copy.deepcopy(PUBLIC)
+        old["paths"]["/sandboxes"]["get"]["parameters"][0]["required"] = True
+        old["paths"]["/sandboxes"]["get"]["requestBody"] = {"required": True, "content": {}}
+        served = copy.deepcopy(SERVED)
+        served["paths"]["/sandboxes"]["get"]["parameters"][0]["required"] = True
+        served["paths"]["/sandboxes"]["get"]["requestBody"] = {"required": True, "content": {}}
+        new = copy.deepcopy(old)
+        del new["paths"]["/sandboxes"]["get"]["parameters"][0]["required"]
+        del new["paths"]["/sandboxes"]["get"]["requestBody"]["required"]
+        suffix = ", but the deployed API requires it (restore the requirement, or wait until the deployment drops it)"
+        self.assertEqual(
+            cd.dropped_requirements(old, new, served),
+            [
+                "paths › /sandboxes › get › parameters › [query parameter cursor]: no longer required" + suffix,
+                "paths › /sandboxes › get › requestBody: no longer required" + suffix,
+            ],
+        )
+        # Not required by the deployment either: fine.
+        self.assertEqual(cd.dropped_requirements(old, new, SERVED), [])
+        # Dropped with the parameter itself: the public subset.
+        gone = copy.deepcopy(new)
+        gone["paths"]["/sandboxes"]["get"]["parameters"] = []
+        del gone["paths"]["/sandboxes"]["get"]["requestBody"]
+        self.assertEqual(cd.kept_requirement_drops(old, gone), [])
+        # Dropping `required: false` changes nothing.
+        optional = copy.deepcopy(old)
+        optional["paths"]["/sandboxes"]["get"]["parameters"][0]["required"] = False
+        optional["paths"]["/sandboxes"]["get"]["requestBody"]["required"] = False
+        self.assertEqual(cd.dropped_requirements(optional, new, served), [])
+        # Set to false: an addition the comparison reports, not a second line.
+        false = copy.deepcopy(old)
+        false["paths"]["/sandboxes"]["get"]["parameters"][0]["required"] = False
+        self.assertEqual(cd.kept_requirement_drops(old, false), [])
+        self.assertEqual(
+            cd.compare(served, cd.facts(false) - cd.facts(old)).missing,
+            ["paths › /sandboxes › get › parameters › [query parameter cursor] › required: false (deployed: true)"],
+        )
 
     def test_removals_add_nothing(self) -> None:
         new = edited(**{"paths./sandboxes": None, "components.schemas.State.enum": []})
@@ -356,7 +428,7 @@ class CheckTest(unittest.TestCase):
         self.repo.commit("drop")
         outcome = self.run_check()
         self.assertEqual(len(outcome.undeployed), 1)
-        self.assertIn('drops "state", which the deployed API requires', outcome.undeployed[0])
+        self.assertIn('drops "state", but the deployed API requires it', outcome.undeployed[0])
 
     def test_reworded_description_passes_with_a_notice(self) -> None:
         self.repo.git("checkout", "-q", "-b", "feature")
@@ -603,7 +675,7 @@ class BotRefreshTest(unittest.TestCase):
 
 
 class FakeResponse(io.BytesIO):
-    def __enter__(self) -> Self:
+    def __enter__(self) -> FakeResponse:  # noqa: PYI034 (typing.Self needs Python 3.11)
         return self
 
     def __exit__(self, *args: object) -> None:
