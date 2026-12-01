@@ -34,8 +34,7 @@ def project_lifecycle_block(
     """Parse a replacement block against its generated request schema."""
     data = expect_object(value)
     model_type = api.UpdatePersistentLifecycleDefaults if persistent else api.UpdateEphemeralLifecycleDefaults
-    input_type = UpdatePersistentLifecycleDefaults if persistent else UpdateEphemeralLifecycleDefaults
-    unknown = data.keys() - input_type.__optional_keys__
+    unknown = data.keys() - model_type.model_fields.keys()
     if unknown:
         raise create_error(
             f"project lifecycle defaults contain unknown fields: {', '.join(sorted(unknown))}",

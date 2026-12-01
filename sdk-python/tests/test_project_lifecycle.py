@@ -67,8 +67,8 @@ async def test_get_uses_login_jwt_when_project_is_selected(override: str | None)
         ({"ephemeral": {}}, {"ephemeral": {}}),
         ({"persistent": {}}, {"persistent": {}}),
         (
-            {"ephemeral": {"timeout_seconds": None}, "persistent": {"on_timeout": "pause"}},
-            {"ephemeral": {"timeout_seconds": None}, "persistent": {"on_timeout": "pause"}},
+            {"ephemeral": {"timeout_seconds": None}, "persistent": {"wake_on_request": False}},
+            {"ephemeral": {"timeout_seconds": None}, "persistent": {"wake_on_request": False}},
         ),
     ],
 )
@@ -188,13 +188,7 @@ def test_response_refuses_missing_effective_fields(field: str) -> None:
 @respx.mock
 @pytest.mark.parametrize(
     "block",
-    [
-        {"typo": True},
-        {"timeout_seconds": "300"},
-        {"wake_on_request": True},
-        {"wake_on_request": False},
-        {"wake_on_request": None},
-    ],
+    [{"wake_on_request": 1}, {"wake_on_request": "true"}, {"typo": True}, {"timeout_seconds": "300"}],
 )
 async def test_update_refuses_invalid_persistent_blocks_before_request(block: JsonObject) -> None:
     # Given an invalid replacement block at the public boundary.

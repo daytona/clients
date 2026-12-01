@@ -41,7 +41,7 @@ type PersistentLifecycleDefaults struct {
 	IdleTimeout *time.Duration
 	// OnIdleTimeout is the inactivity action; empty means unset.
 	OnIdleTimeout LifecycleAction
-	// WakeOnRequest reports whether incoming traffic resumes the sandbox.
+	// WakeOnRequest allows incoming authenticated requests to wake the sandbox.
 	WakeOnRequest bool
 }
 
@@ -77,7 +77,7 @@ type EffectiveLifecyclePolicy struct {
 	IdleTimeout *time.Duration
 	// OnIdleTimeout is the inactivity action; empty means absent.
 	OnIdleTimeout LifecycleAction
-	// WakeOnRequest reports whether incoming traffic resumes the sandbox.
+	// WakeOnRequest allows incoming authenticated requests to wake the sandbox.
 	WakeOnRequest bool
 }
 
@@ -110,8 +110,8 @@ type ProjectLifecyclePolicyUpdate struct {
 }
 
 // PersistentLifecycleDefaultsUpdate replaces a persistent-defaults block.
-// Nil durations and empty actions leave those fields unset, not preserved.
-// Durations must be whole seconds; no duration sentinels apply.
+// Nil durations, empty actions and nil WakeOnRequest leave those fields unset,
+// not preserved. Durations must be whole seconds; no duration sentinels apply.
 type PersistentLifecycleDefaultsUpdate struct {
 	// Timeout is the maximum lifetime; nil inherits the platform default.
 	Timeout *time.Duration
@@ -121,4 +121,6 @@ type PersistentLifecycleDefaultsUpdate struct {
 	IdleTimeout *time.Duration
 	// OnIdleTimeout is stop, pause or delete; empty leaves it unset.
 	OnIdleTimeout LifecycleAction
+	// WakeOnRequest sets wake behavior, including an explicit false.
+	WakeOnRequest *bool
 }

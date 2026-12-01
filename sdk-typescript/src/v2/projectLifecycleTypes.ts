@@ -18,7 +18,6 @@ export interface PersistentLifecycleDefaults extends EphemeralLifecycleDefaults 
   readonly rawOnTimeout?: string
   readonly onIdleTimeout?: ProjectLifecycleAction
   readonly rawOnIdleTimeout?: string
-  /** Whether incoming traffic resumes the sandbox. */
   readonly wakeOnRequest: boolean
 }
 
@@ -59,6 +58,7 @@ export interface UpdateEphemeralLifecycleDefaults {
 export interface UpdatePersistentLifecycleDefaults extends UpdateEphemeralLifecycleDefaults {
   readonly onTimeout?: LifecycleAction | null
   readonly onIdleTimeout?: LifecycleAction | null
+  readonly wakeOnRequest?: boolean | null
 }
 
 export interface GetProjectLifecyclePolicyOptions {

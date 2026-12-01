@@ -64,6 +64,7 @@ type projectLifecycleDefaultsWire struct {
 	OnTimeout          LifecycleAction `json:"on_timeout,omitempty"`
 	IdleTimeoutSeconds *int64          `json:"idle_timeout_seconds,omitempty"`
 	OnIdleTimeout      LifecycleAction `json:"on_idle_timeout,omitempty"`
+	WakeOnRequest      *bool           `json:"wake_on_request,omitempty"`
 }
 
 func projectLifecycleBody(opts *ProjectLifecyclePolicyUpdate) (map[string]*projectLifecycleDefaultsWire, error) {
@@ -103,6 +104,7 @@ func projectLifecycleBody(opts *ProjectLifecyclePolicyUpdate) (map[string]*proje
 			}
 		}
 		wire.OnTimeout, wire.OnIdleTimeout = input.OnTimeout, input.OnIdleTimeout
+		wire.WakeOnRequest = clonePointer(input.WakeOnRequest)
 		body["persistent"] = &wire
 	}
 	return body, nil

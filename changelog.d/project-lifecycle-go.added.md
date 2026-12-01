@@ -1,1 +1,1 @@
-Go SDK: read and replace project lifecycle defaults with login-session authentication, explicit keep/clear/replace block semantics, and effective policies for Linux and macOS. Read the read-only `wake_on_request` field on lifecycle policies and handle snapshots, and match `SANDBOX_WAKING` / `SANDBOX_START_FAILED` with typed code sentinels.
+Go SDK: read and replace project lifecycle defaults with login-session authentication, explicit keep/clear/replace block semantics, and effective policies for Linux and macOS.

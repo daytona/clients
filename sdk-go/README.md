@@ -120,14 +120,29 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
 
 ### Wake on request
 
-`Info().LifecyclePolicy.WakeOnRequest` reports whether incoming traffic resumes
-the sandbox. This field is read-only; `ToJSON()` includes it as
-`lifecyclePolicy.wakeOnRequest`.
+Set `LifecyclePolicyOptions.WakeOnRequest` to a pointer to `true` when creating
+a persistent Linux sandbox (from an image, build or snapshot), or through
+`sandbox.UpdateLifecyclePolicy`. A pointer to `false` disables it; nil leaves
+the setting unchanged on update or unspecified on create. Enabling it is
+refused locally for macOS and ephemeral Linux creates, and for updates to
+handles known to be non-Linux or ephemeral. Updates refresh unknown metadata
+first; snapshot persistence is inherited and checked by the API.
 
-`ErrSandboxWaking` (`SANDBOX_WAKING`, HTTP 503) tells
+Authenticated toolbox, SSH and preview requests start a stopped sandbox or
+resume a paused one. Requests wait up to about 60 seconds while it wakes.
+If it still needs time, `ErrSandboxWaking` (`SANDBOX_WAKING`, HTTP 503) tells
 you to retry the same request. Ordinary toolbox calls do **not** automatically
 retry that response. `ErrSandboxStartFailed` (`SANDBOX_START_FAILED`, HTTP 409)
-reports a failed start.
+reports a failed start. `Info().LifecyclePolicy.WakeOnRequest` reads the setting;
+`ToJSON()` includes it as `lifecyclePolicy.wakeOnRequest`.
+
+```go
+enabled := true
+sandbox, err := client.Create(ctx, "", &daytona.CreateOptions{
+    Persistent: &enabled,
+    LifecyclePolicy: &daytona.LifecyclePolicyOptions{WakeOnRequest: &enabled},
+})
+```
 
 ### Project lifecycle defaults
 
@@ -142,23 +157,19 @@ Results contain `Defaults.Ephemeral` / `Defaults.Persistent` and
 policies. macOS effective policies are platform defaults, not project defaults.
 `TimeoutSource` is `project`, `platform`, `none` or `unknown`; `RawTimeoutSource`
 always retains the server value.
-`Defaults.Persistent.WakeOnRequest` and the effective policies' `WakeOnRequest`
-fields report whether incoming traffic resumes the sandbox and are read-only.
 
 Each patch block is tri-state: nil keeps it, `ClearEphemeral` /
 `ClearPersistent` clears it, and a non-nil block **replaces the whole block**.
 A clear flag cannot accompany its replacement. Missing fields in a replacement
 are unset, not preserved. Budgets use pointers to whole-second `time.Duration`
 values (no sentinels); nil means inherit the lifetime or disable idle cleanup.
-Nil options send an empty patch. For example, set a lifetime budget and action,
-replacing all other persistent defaults:
+Nil options send an empty patch. For example, enable wake-on-request as the
+project's persistent default, replacing all other persistent defaults:
 
 ```go
-timeout := 10 * time.Minute
+enabled := true
 policy, err := client.UpdateProjectLifecyclePolicy(ctx, "", &daytona.ProjectLifecyclePolicyUpdate{
-    Persistent: &daytona.PersistentLifecycleDefaultsUpdate{
-        Timeout: &timeout, OnTimeout: daytona.LifecycleActionPause,
-    },
+    Persistent: &daytona.PersistentLifecycleDefaultsUpdate{WakeOnRequest: &enabled},
 })
 ```
 

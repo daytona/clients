@@ -97,6 +97,7 @@ daytona image create py312 --ref python:3.12
 daytona sandbox create --image py312 --cpu 2 --memory 2048   # CPU in cores (1 core = 2 vCPUs)
 daytona sandbox create                   # no --image: boots the platform default image, where the deployment has one
 daytona sandbox create --persistent      # keep disk on stop/start, memory on pause/resume
+daytona sandbox create --persistent --wake-on-request   # start/resume on authenticated traffic
 daytona sandbox create --image py312 --lifecycle-timeout 2h --on-lifecycle-timeout delete
 daytona image list --platform true       # the platform images every project can boot
 daytona sandbox list
@@ -151,11 +152,18 @@ attached volumes prevent pause and fork (409). A fork inherits persistence;
 `create-from-snapshot` inherits it from the snapshot's source and has no
 `--persistent` override.
 
-Sandbox detail output (`sandbox get`) includes the read-only
-`lifecycle_policy.wake_on_request` field (whether incoming traffic resumes the
-sandbox) in text and in the API's JSON.
+`sandbox create --persistent --wake-on-request` enables automatic start or
+resume when authenticated toolbox, SSH or preview traffic reaches a stopped
+or paused Linux sandbox. `sandbox update <id> --wake-on-request=true|false`
+changes it; `false` is accepted for every sandbox, while `true` requires
+persistent Linux. `sandbox create-from-snapshot <snapshot> --wake-on-request`
+inherits persistence from the source (the API checks it). macOS cannot enable
+it, including through a `--file` lifecycle policy. Sandbox detail output
+(`sandbox get`) includes `lifecycle_policy.wake_on_request` in
+text and in the API's JSON.
 
-HTTP 503 `SANDBOX_WAKING` exits 1 with a hint to retry the same
+The triggering request waits up to about 60 seconds for the sandbox. If it is
+still waking, HTTP 503 `SANDBOX_WAKING` exits 1 with a hint to retry the same
 request; HTTP 409 `SANDBOX_START_FAILED` exits 6 with a hint to inspect the
 sandbox and start it again. The CLI does not automatically replay toolbox
 requests on `SANDBOX_WAKING`, including process submissions.
@@ -686,15 +694,15 @@ A lifecycle or idle timeout is when the action becomes due, not an exact
 time: the platform runs it on its next check, so it can fire somewhat later
 than the configured duration. While a sandbox is stopped, commands that work inside it
 (`sandbox exec`, `sandbox cp`, `sandbox process …`, `sandbox session …`) and its preview URLs answer 409
-`SANDBOX_NOT_RUNNING` (exit code `6`, with a hint to start it), not 404.
+`SANDBOX_NOT_RUNNING` (exit code `6`, with a hint to start it), not 404,
+unless wake-on-request starts it.
 
 ### Project lifecycle defaults
 
 These commands need a `daytona login` session, not an API key. `PROJECT` is
 an optional project ID or name; omitted, the selected `--project` / profile
 project is used. `get` shows configured defaults plus effective policies for
-Linux and macOS, including timeout source, capping and the read-only
-`wake_on_request` field (whether incoming traffic resumes the sandbox).
+Linux and macOS, including timeout source, capping and wake-on-request.
 JSON/YAML retains the API's `policy` and `effective` blocks and future fields.
 macOS uses platform defaults, not the project's defaults.
 
@@ -702,15 +710,18 @@ macOS uses platform defaults, not the project's defaults.
 daytona project lifecycle get
 daytona project lifecycle get lab -o json
 daytona project lifecycle set --ephemeral-timeout 1h --ephemeral-idle-timeout 10m
-daytona project lifecycle set lab --persistent-timeout 2h --persistent-on-timeout pause --persistent-idle-timeout 5m --persistent-on-idle-timeout stop
+daytona project lifecycle set lab --persistent-timeout 2h --persistent-on-timeout pause --persistent-idle-timeout 5m --persistent-on-idle-timeout stop --persistent-wake-on-request=true
+daytona project lifecycle set --persistent-wake-on-request=false
 daytona project lifecycle set --clear-ephemeral --clear-persistent
 ```
 
 **`set` replaces whole blocks, not individual fields.** Only blocks named
 by flags are sent; an omitted block is kept. Within a replaced block,
 omitted fields are unset: the timeout inherits its platform limit, the idle
-timeout is disabled. Include every writable field you want to keep.
-Defaults affect new sandboxes only.
+timeout is disabled, and wake-on-request defaults to false. Include every
+field you want to keep. In particular, setting only
+`--persistent-wake-on-request=false` also unsets that block's timeouts and
+actions. Defaults affect new sandboxes only.
 
 | `project lifecycle set` flag | Example | Meaning |
 |---|---|---|
@@ -720,13 +731,14 @@ Defaults affect new sandboxes only.
 | `--persistent-on-timeout ACTION` | `--persistent-on-timeout pause` | maximum-lifetime action |
 | `--persistent-idle-timeout DURATION` | `--persistent-idle-timeout 5m` | persistent idle timeout |
 | `--persistent-on-idle-timeout ACTION` | `--persistent-on-idle-timeout stop` | idle-timeout action |
+| `--persistent-wake-on-request[=true\|false]` | `--persistent-wake-on-request` | wake new persistent Linux sandboxes on authenticated traffic |
 | `--clear-ephemeral` | `--clear-ephemeral` | send null to clear the ephemeral block |
 | `--clear-persistent` | `--clear-persistent` | send null to clear the persistent block |
 
 Durations must be positive whole-second Go durations, at most 2,147,483,647
 seconds; idle timeouts must be at least `1m`. Actions are `delete`, `stop`,
 or `pause`; the API decides class-specific support. A clear flag cannot
-combine with fields for that same block. A set
+combine with fields for that same block (even a false wake flag). A set
 without any changes is a usage error.
 
 ### JSON output
@@ -887,7 +899,7 @@ too. The bodies use the API's request fields:
 | `sandbox create` | `image`, `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `cpu_arch`, `cpu_type`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `persistent`, `spot`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-from-snapshot` | `snapshot` (the positional argument wins), `name`, `labels`, `ports`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-macos` | `image`, `name`, `cores`, `memory_mib`, `disk_mib`, `persistent`, `reservation`, `auto_renew`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
-| `sandbox update` | `{"labels": {...}, "lifecycle_policy": {...}}` only: `labels` replaces the label set except the label `name`, which is kept unless the new set names it (then it must equal the sandbox name; `--clear-labels` keeps it too), `lifecycle_policy` takes `timeout_seconds`, `on_timeout`, `idle_expiry_seconds` (`-1` clears), `on_idle_timeout`. The CLI sends them as two requests (labels first) |
+| `sandbox update` | `{"labels": {...}, "lifecycle_policy": {...}}` only: `labels` replaces the label set except the label `name`, which is kept unless the new set names it (then it must equal the sandbox name; `--clear-labels` keeps it too), `lifecycle_policy` takes `timeout_seconds`, `on_timeout`, `idle_expiry_seconds` (`-1` clears), `on_idle_timeout`, `wake_on_request` (boolean). The CLI sends them as two requests (labels first) |
 | `snapshot create` | `name` |
 | `image create` | `name` (the positional argument wins), `source` (`{"type": "registry", "ref": "..."}` or `{"type": "named", "name": "..."}`), `region_id`, `cpu_arch`, `idle_expiry_seconds`; a `dockerfile` field is refused (use `image build`) |
 | `image build` | the CLI's own descriptor, all strings: `name` (the positional argument wins), `context` (a local directory or tar file), `dockerfile` (a path inside the context), `region_id`, `cpu_arch`; `--dockerfile` and `--context` win even when given empty (then refused) |

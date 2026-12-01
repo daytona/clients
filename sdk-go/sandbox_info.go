@@ -122,7 +122,7 @@ type PortAssignment struct {
 // LifecyclePolicy is the observed timeout/idle policy. Nil durations mean not
 // reported; a reported zero disables that expiry. Actions are open strings.
 type LifecyclePolicy struct {
-	// WakeOnRequest reports whether incoming traffic resumes the sandbox.
+	// WakeOnRequest allows authenticated requests to start or resume the sandbox.
 	WakeOnRequest bool
 	// Timeout is the lifetime budget; nil is absent and zero disables expiry.
 	Timeout *time.Duration

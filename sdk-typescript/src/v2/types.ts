@@ -390,6 +390,8 @@ export const DISABLED = -1
  * running for some seconds after `timeoutAt` / `idleTimeoutAt`.
  */
 export interface LifecyclePolicyOptions {
+  /** Wake stopped/paused persistent Linux sandboxes on authenticated traffic. */
+  readonly wakeOnRequest?: boolean
   readonly timeoutSeconds?: number
   readonly onTimeout?: LifecycleAction
   readonly idleExpirySeconds?: number
@@ -406,7 +408,6 @@ export interface LifecyclePolicyOptions {
  * server) is passed through as its wire string.
  */
 export interface SandboxLifecycle {
-  /** Whether incoming traffic resumes the sandbox. */
   readonly wakeOnRequest: boolean
   readonly timeoutSeconds?: number
   readonly onTimeout?: string
