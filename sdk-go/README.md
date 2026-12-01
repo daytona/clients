@@ -155,6 +155,12 @@ sandbox, err := client.Create(ctx, "", &daytona.CreateOptions{
     Persistent: &enabled,
     LifecyclePolicy: &daytona.LifecyclePolicyOptions{WakeOnRequest: &enabled},
 })
+if sandbox != nil {
+    defer sandbox.Delete(context.WithoutCancel(ctx), nil)
+}
+if err != nil {
+    return err
+}
 ```
 
 ## Common tasks

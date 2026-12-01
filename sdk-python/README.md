@@ -852,8 +852,8 @@ Enable wake-on-request for persistent Linux sandboxes:
 
 ```python
 sandbox = d.v2.create(persistent=True, lifecycle_policy={"wake_on_request": True})
+enabled = sandbox.lifecycle_policy.wake_on_request  # True
 sandbox.update_lifecycle_policy(wake_on_request=False)
-enabled = sandbox.lifecycle_policy.wake_on_request
 ```
 
 When enabled, authenticated sandbox, SSH and private-preview requests start a stopped

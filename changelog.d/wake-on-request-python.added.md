@@ -1,4 +1,5 @@
-**Python wake-on-request** — Set `wake_on_request` on persistent Linux sandbox
-creation and `update_lifecycle_policy()`, so authenticated traffic starts a
-stopped sandbox or resumes a paused one. Enabling it requires a persistent Linux
-sandbox and is refused locally otherwise; `False` is always accepted.
+**Python wake-on-request** — Set `lifecycle_policy={"wake_on_request": True}`
+on persistent Linux sandbox creation, or `wake_on_request=` in
+`update_lifecycle_policy()`, so authenticated traffic starts a stopped sandbox
+or resumes a paused one. Enabling it requires a persistent Linux sandbox and is
+refused locally otherwise; `False` is always accepted.
