@@ -13,8 +13,9 @@ import (
 var indexJSON []byte
 
 var catalog struct {
-	Operations []Operation       `json:"operations"`
-	Refusals   map[string]string `json:"refusals"`
+	Operations []Operation         `json:"operations"`
+	Refusals   map[string]string   `json:"refusals"`
+	Schemas    map[string]*Schema  `json:"schemas"`
 }
 
 func init() {
@@ -22,6 +23,10 @@ func init() {
 	if err := json.Unmarshal(indexJSON, &catalog); err != nil {
 		panic(err)
 	}
+	if err := resolveResponses(catalog.Operations, catalog.Schemas); err != nil {
+		panic(err)
+	}
+	catalog.Schemas = nil
 }
 
 // Operations returns owned snapshots in stable operation-ID order.

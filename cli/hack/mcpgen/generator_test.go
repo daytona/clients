@@ -31,6 +31,7 @@ func fixtureIndex(t *testing.T) (generatedIndex, string) {
 	require.NoError(t, generate("testdata/contract.json", reviewPath, out))
 	index, err := readJSON[generatedIndex](filepath.Join(out, "index.json"))
 	require.NoError(t, err)
+	require.NoError(t, resolveResponses(index.Operations, index.Schemas))
 	unclassified, err := os.ReadFile(filepath.Join(out, "unclassified.txt"))
 	require.NoError(t, err)
 	return index, string(unclassified)

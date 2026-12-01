@@ -5,6 +5,10 @@ package main
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -17,8 +21,33 @@ type classification struct {
 }
 
 type generatedIndex struct {
-	Operations []Operation       `json:"operations"`
-	Refusals   map[string]string `json:"refusals"`
+	Operations []Operation        `json:"operations"`
+	Refusals   map[string]string  `json:"refusals"`
+	Schemas    map[string]*Schema `json:"schemas,omitempty"`
+}
+
+// shareResponses stores each distinct response schema once, keyed by a hash
+// of its encoding, and points every operation's statuses at those keys.
+func (x *generatedIndex) shareResponses() error {
+	x.Schemas = map[string]*Schema{}
+	for i := range x.Operations {
+		op := &x.Operations[i]
+		if len(op.Responses) == 0 {
+			continue
+		}
+		op.ResponseRefs = make(map[string]string, len(op.Responses))
+		for status, schema := range op.Responses {
+			data, err := json.Marshal(schema)
+			if err != nil {
+				return fmt.Errorf("encode %s response %s: %w", op.ID, status, err)
+			}
+			sum := sha256.Sum256(data)
+			key := hex.EncodeToString(sum[:8])
+			x.Schemas[key] = schema
+			op.ResponseRefs[status] = key
+		}
+	}
+	return nil
 }
 
 type generator struct {

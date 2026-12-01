@@ -4,22 +4,47 @@
 
 package apiindex
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // Operation describes one reviewed API operation.
 type Operation struct {
-	ID          string             `json:"operation"`
-	Method      string             `json:"method"`
-	Path        string             `json:"path"`
-	Summary     string             `json:"summary"`
-	Description string             `json:"description,omitempty"`
-	Tags        []string           `json:"tags,omitempty"`
-	Security    []string           `json:"security"`
-	Class       string             `json:"class"`
-	Policy      string             `json:"policy"`
-	Parameters  []Parameter        `json:"parameters,omitempty"`
-	RequestBody *Schema            `json:"request_body,omitempty"`
-	Responses   map[string]*Schema `json:"responses,omitempty"`
+	ID          string      `json:"operation"`
+	Method      string      `json:"method"`
+	Path        string      `json:"path"`
+	Summary     string      `json:"summary"`
+	Description string      `json:"description,omitempty"`
+	Tags        []string    `json:"tags,omitempty"`
+	Security    []string    `json:"security"`
+	Class       string      `json:"class"`
+	Policy      string      `json:"policy"`
+	Parameters  []Parameter `json:"parameters,omitempty"`
+	RequestBody *Schema     `json:"request_body,omitempty"`
+	// Responses maps a status to its schema. The index file stores each
+	// distinct response schema once and refers to it by key (ResponseRefs),
+	// because most operations share the same error envelopes.
+	Responses    map[string]*Schema `json:"-"`
+	ResponseRefs map[string]string  `json:"responses,omitempty"`
+}
+
+// resolveResponses replaces each operation's response references with the
+// shared schemas they name.
+func resolveResponses(operations []Operation, schemas map[string]*Schema) error {
+	for i := range operations {
+		op := &operations[i]
+		op.Responses = make(map[string]*Schema, len(op.ResponseRefs))
+		for status, key := range op.ResponseRefs {
+			schema, found := schemas[key]
+			if !found {
+				return fmt.Errorf("operation %s: response %s names missing schema %q", op.ID, status, key)
+			}
+			op.Responses[status] = schema
+		}
+		op.ResponseRefs = nil
+	}
+	return nil
 }
 
 // Parameter preserves the wire name and location.

@@ -51,6 +51,9 @@ func generate(contract, classificationPath, out string) error {
 	}
 	g := generator{doc: doc, review: review, unreviewed: map[string]bool{}}
 	index := g.index()
+	if err := index.shareResponses(); err != nil {
+		return err
+	}
 	data, err := json.MarshalIndent(index, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode operation index: %w", err)
