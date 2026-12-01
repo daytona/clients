@@ -62,8 +62,9 @@ func NewRoot(stdout, stderr io.Writer) *cobra.Command {
 		Long: `daytona is the command line for the Daytona platform.
 
 At a terminal it is interactive: tables, pickers and a confirmation before
-destructive actions. When piped, redirected or run with --output json it is a
-strict tool: no prompts, --yes required where a terminal would ask, JSON on stdout,
+the commands --yes lists (deletes, removals, Mac purchases, plan changes).
+When piped, redirected or run with --output json it is a strict tool: no
+prompts, --yes required where a terminal would ask, JSON on stdout,
 diagnostics on stderr, and an error is one JSON object on stderr.
 Authorization is decided by the server; the CLI only presents the credential
 you give it, except that commands that need a login session refuse an API key
@@ -131,7 +132,7 @@ Get started:
 	pf.StringVar(&globals.Org, "org", "", "organization id or name for this call (env DAYTONA_ORG)")
 	pf.StringVar(&globals.Project, "project", "", "project id or name for this call (env DAYTONA_PROJECT)")
 	pf.StringVarP(&globals.Output, "output", "o", "", "output format: table|json|yaml (yml is an alias of yaml; default table at a terminal, json otherwise)")
-	pf.BoolVarP(&globals.Yes, "yes", "y", false, "confirm deletes, removals, revokes, leaving an organization, Mac reservation purchases and renewals, and billing changes, which refuse to run without it when non-interactive (no terminal, -o json|yaml, or CI); other commands, creates included, never ask (env DAYTONA_YES=1)")
+	pf.BoolVarP(&globals.Yes, "yes", "y", false, "confirm the commands that ask first: every delete, remove, revoke and leave command, Mac reservation purchases, reservation renew, reservation update --auto-renew=true, billing plan set and billing automatic-top-up set; non-interactive runs (no terminal, -o json|yaml, or CI) refuse them without it. Every other command, creates and other billing writes included, never asks (env DAYTONA_YES=1)")
 	pf.BoolVarP(&globals.Quiet, "quiet", "q", false, "suppress progress and informational output on stderr")
 	pf.BoolVar(&globals.Debug, "debug", false, "log every request to stderr")
 

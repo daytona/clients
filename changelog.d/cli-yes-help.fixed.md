@@ -1,6 +1,7 @@
 **CLI: `--yes` help names the commands that need it** — the `--yes` flag,
 `config set` and the `DAYTONA_YES` documentation now list the commands that
-ask for confirmation (deletes, removals, revokes, leaving an organization, Mac
-reservation purchases and renewals, billing changes) instead of all
-"destructive and billable actions", and say that other commands, creates
-included, never ask.
+ask for confirmation (every `delete`, `remove`, `revoke` and `leave` command,
+Mac reservation purchases, `reservation renew`, `reservation update
+--auto-renew=true`, `billing plan set` and `billing automatic-top-up set`)
+instead of all "destructive and billable actions", and say that every other
+command, creates and other billing writes included, never asks.

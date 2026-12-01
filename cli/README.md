@@ -459,7 +459,9 @@ never prompts:
   set) they refuse unless `--yes` or `DAYTONA_YES=1` is given, before
   anything reaches the server. Every other command runs without `--yes`,
   including creates that start billable resources (`sandbox create`,
-  `sandbox create-from-snapshot`, `image create`, …). `CI` makes the CLI non-interactive but does not
+  `sandbox create-from-snapshot`, `image create`, …) and the other billing
+  writes (`billing balance-notification set`, `billing coupon redeem`,
+  `billing contact set`, `billing top-up`, …). `CI` makes the CLI non-interactive but does not
   change the output format: at a terminal the default is still a table
   (`--output` still wins), so scripts pass `-o json` explicitly. `daytona config set confirm false`
   turns the terminal prompts off; it never consents off a terminal.

@@ -524,12 +524,24 @@ func TestCreatesNeedNoYes(t *testing.T) {
 		findRequest(t, api, "POST", c.path)
 	}
 
+	// A billing write outside the confirmed set (only plan and automatic
+	// top-up changes and the setting deletes confirm) runs without --yes.
+	orgID := "0000000a-0000-4000-8000-00000000a001"
+	billing := newFakeAPI(t)
+	billing.on("PUT", "/orgs/"+orgID+"/billing/balance-notification", 200, balanceNotificationFixture())
+	_, errb, code := runMgmt(t, billing, cfgDir(t), "--org", orgID, "-o", "json", "billing", "balance-notification", "set", "--threshold-cents", "500")
+	if code != 0 {
+		t.Fatalf("billing balance-notification set: exit %d: %s", code, errb)
+	}
+	findRequest(t, billing, "PUT", "/orgs/"+orgID+"/billing/balance-notification")
+
 	for _, help := range [][]string{{"--help"}, {"config", "set", "--help"}} {
 		out, errb, code := run(t, d, nil, help...)
 		if code != 0 {
 			t.Fatalf("%v: exit %d: %s", help, code, errb)
 		}
-		if has(out, "destructive and billable") || !has(out, "creates included, never ask") {
+		if has(out, "destructive and billable") || has(out, "billing changes") ||
+			!has(out, "billing plan set and billing automatic-top-up set") || !has(out, "never asks") {
 			t.Errorf("%v does not scope confirmation to the commands that ask:\n%s", help, out)
 		}
 	}
