@@ -41,7 +41,7 @@ func (d *Daemon) File(name string) []byte {
 		return nil
 	}
 	if f, exists := d.files[target]; exists {
-		return bytes.Clone(f.data)
+		return append([]byte{}, f.data...)
 	}
 	return nil
 }

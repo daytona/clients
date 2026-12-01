@@ -4,6 +4,7 @@
 package sandboxtest_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,6 +17,32 @@ import (
 	"github.com/daytona/clients/mcp/v2/sandboxtest"
 	"github.com/daytona/clients/mcp/v2/sandboxtools"
 )
+
+func TestInProcessStopsBufferingWhenResponseExceedsLimit(t *testing.T) {
+	// Given
+	d := sandboxtest.New(t)
+	writes := 0
+	d.Handle("GET /large", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		chunk := bytes.Repeat([]byte("x"), 1024)
+		for range 1024 {
+			writes++
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	request, err := http.NewRequestWithContext(t.Context(), "GET", "/large", nil)
+	require.NoError(t, err)
+	// When
+	response, err := d.InProcess().Do(t.Context(), request, 64, sandboxtools.DoOptions{})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, response.Body.Close()) }()
+	body, readErr := io.ReadAll(response.Body)
+	// Then
+	require.ErrorIs(t, readErr, sandboxtools.ErrBodyLimit)
+	require.Len(t, body, 64)
+	require.Equal(t, 1, writes)
+}
 
 func TestInProcess_whenWaitExpiresUsesVirtualTimeAndKeepsProcessRunning(t *testing.T) {
 	// Given

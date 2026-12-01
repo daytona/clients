@@ -61,6 +61,22 @@ func TestReadFileCountsUnknownBinarySize(t *testing.T) {
 	require.Contains(t, fileResultText(t, result), "size_bytes: 9000")
 }
 
+func TestReadFileRejectsTruncatedBinary_whenDeclaredSizeExceedsBody(t *testing.T) {
+	// Given
+	daemon := sandboxtest.New(t)
+	daemon.Handle("GET /files/download", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "10000")
+		w.WriteHeader(http.StatusOK)
+		if _, err := w.Write(make([]byte, 9000)); err != nil {
+			return
+		}
+	})
+	// When
+	result := runFileRead(t, daemon, readFileRequest{Path: "/binary"})
+	// Then
+	require.Equal(t, "INVALID_RESPONSE", result.Code)
+}
+
 func TestReadFileBoundsUnknownBinarySize(t *testing.T) {
 	// Given
 	daemon := sandboxtest.New(t)

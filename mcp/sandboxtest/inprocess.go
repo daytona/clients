@@ -34,7 +34,7 @@ func (d inProcessDaemon) Do(
 		attempt.Body = http.NoBody
 	}
 	defer func() { resultErr = errors.Join(resultErr, attempt.Body.Close()) }()
-	recorder := httptest.NewRecorder()
+	recorder := &boundedRecorder{ResponseRecorder: httptest.NewRecorder(), limit: limit}
 	d.daemon.serveHTTP(recorder, attempt)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, ctxErr
@@ -42,4 +42,33 @@ func (d inProcessDaemon) Do(
 	resp := recorder.Result()
 	resp.Body = sandboxtools.LimitBody(resp.Body, limit)
 	return resp, nil
+}
+
+type boundedRecorder struct {
+	*httptest.ResponseRecorder
+	limit int64
+}
+
+func (w *boundedRecorder) Write(data []byte) (int, error) {
+	remaining := w.limit - int64(w.Body.Len())
+	if remaining < 0 {
+		return 0, sandboxtools.ErrBodyLimit
+	}
+	if int64(len(data)) > remaining {
+		n, err := w.ResponseRecorder.Write(data[:remaining+1])
+		return n, errors.Join(sandboxtools.ErrBodyLimit, err)
+	}
+	return w.ResponseRecorder.Write(data)
+}
+
+func (w *boundedRecorder) WriteString(text string) (int, error) {
+	remaining := w.limit - int64(w.Body.Len())
+	if remaining < 0 {
+		return 0, sandboxtools.ErrBodyLimit
+	}
+	size := len(text)
+	if int64(size) > remaining {
+		size = int(remaining) + 1
+	}
+	return w.Write([]byte(text[:size]))
 }

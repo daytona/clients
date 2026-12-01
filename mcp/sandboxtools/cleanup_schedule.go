@@ -27,6 +27,7 @@ type cleanupEntry struct {
 	timer     *time.Timer
 	cancel    context.CancelFunc
 	opts      DoOptions
+	cleanup   cleanupFunc
 }
 
 type cleanupScheduler struct {
@@ -59,6 +60,8 @@ func (s *State) afterProcessCall(ctx context.Context, env Env, cleanup cleanupFu
 		scheduler.entries[env.SandboxID] = entry
 	}
 	entry.used = scheduler.sequence
+	entry.opts = DoOptions{Quiet: env.Daemon.QuietReads()}
+	entry.cleanup = cleanup
 	if entry.timer != nil {
 		return
 	}
@@ -73,7 +76,7 @@ func (s *State) afterProcessCall(ctx context.Context, env Env, cleanup cleanupFu
 		remaining = max(remaining, time.Millisecond)
 	}
 	if remaining <= 0 {
-		s.launchCleanup(ctx, entry, cleanup)
+		s.launchCleanup(ctx, entry)
 		return
 	}
 	if env.Daemon.QuietReads() {
@@ -81,8 +84,8 @@ func (s *State) afterProcessCall(ctx context.Context, env Env, cleanup cleanupFu
 			scheduler.mu.Lock()
 			defer scheduler.mu.Unlock()
 			entry.timer = nil
-			if !scheduler.closed && scheduler.entries[env.SandboxID] == entry {
-				s.launchCleanup(ctx, entry, cleanup)
+			if !scheduler.closed && entry.opts.Quiet && scheduler.entries[env.SandboxID] == entry {
+				s.launchCleanup(ctx, entry)
 			}
 		})
 	}
@@ -90,13 +93,14 @@ func (s *State) afterProcessCall(ctx context.Context, env Env, cleanup cleanupFu
 
 // launchCleanup is called with the scheduler lock held; the task owns its
 // five-second deadline and is joined by Close.
-func (s *State) launchCleanup(ctx context.Context, entry *cleanupEntry, cleanup cleanupFunc) {
+func (s *State) launchCleanup(ctx context.Context, entry *cleanupEntry) {
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	now := s.now()
 	entry.cancel, entry.last = cancel, &now
+	opts, cleanup := entry.opts, entry.cleanup
 	s.cleanup.running.Go(func() {
 		defer cancel()
-		if err := runCleanup(readCtx, entry.opts, cleanup); err != nil && s.logger != nil {
+		if err := runCleanup(readCtx, opts, cleanup); err != nil && s.logger != nil {
 			reason := "daemon_request"
 			switch {
 			case errors.Is(err, context.Canceled):

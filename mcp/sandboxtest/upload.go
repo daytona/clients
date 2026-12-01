@@ -6,6 +6,7 @@ package sandboxtest
 import (
 	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 )
 
@@ -43,7 +44,7 @@ func readUpload(r *http.Request) (data []byte, uploadErr *failure) {
 	if err != nil {
 		return nil, bad
 	}
-	part, err := reader.NextPart()
+	part, err := nextNamedPart(reader)
 	if err != nil {
 		return nil, bad
 	}
@@ -60,7 +61,7 @@ func readUpload(r *http.Request) (data []byte, uploadErr *failure) {
 	if err != nil || len(payload) > maxRequestBytes {
 		return nil, bad
 	}
-	next, err := reader.NextPart()
+	next, err := nextNamedPart(reader)
 	if err == nil {
 		if closeErr := next.Close(); closeErr != nil {
 			bad.Message = "multipart trailer could not be read"
@@ -71,4 +72,19 @@ func readUpload(r *http.Request) (data []byte, uploadErr *failure) {
 		return nil, bad
 	}
 	return payload, nil
+}
+
+func nextNamedPart(reader *multipart.Reader) (*multipart.Part, error) {
+	for {
+		part, err := reader.NextPart()
+		if err != nil {
+			return nil, err
+		}
+		if part.FormName() != "" {
+			return part, nil
+		}
+		if closeErr := part.Close(); closeErr != nil {
+			return nil, closeErr
+		}
+	}
 }

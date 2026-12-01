@@ -26,6 +26,9 @@ func scanProcessRecord(s *jsonScanner, logs func(*jsonScanner) error) (processRe
 func (r *processRecordScanner) scan(s *jsonScanner, logs func(*jsonScanner) error) error {
 	err := s.object(func(key string) error {
 		if key == "logs" && logs != nil {
+			if s.peek() == 'n' {
+				return s.skip()
+			}
 			return logs(s)
 		}
 		return r.member(s, key)

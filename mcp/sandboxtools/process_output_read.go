@@ -66,6 +66,11 @@ func (o *processOutput) fetchPage(ctx context.Context, c *call, id string) error
 		if !errors.As(err, &guest) || guest.Code != "CURSOR_EXPIRED" {
 			return err
 		}
+		// Opaque daemon cursors cannot order the retention floor against the
+		// saved range end. Report the expired range rather than read past it.
+		if o.cursor.End != nil {
+			return err
+		}
 		if resumeErr := o.resumeExpired(guest.FirstAvailableCursor); resumeErr != nil {
 			return resumeErr
 		}

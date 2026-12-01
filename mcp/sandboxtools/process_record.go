@@ -82,7 +82,7 @@ func validateProcessRecord(p processRecord) error {
 		(p.SessionID != "" && !processRecordIDValid(p.SessionID)) {
 		return &localError{"INVALID_RESPONSE", "process record has an invalid name or session id"}
 	}
-	if !processRecordIntValid(p.PID) || !processRecordIntValid(p.ExitCode) || (p.PID != nil && *p.PID < 0) {
+	if !processRecordIntValid(p.PID) || !processRecordIntValid(p.ExitCode) {
 		return &localError{"INVALID_RESPONSE", "process record has an invalid pid or exit code"}
 	}
 	return nil

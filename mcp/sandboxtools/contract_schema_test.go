@@ -104,6 +104,8 @@ func TestContractPathsRejectControlFormatAndOversizedValues(t *testing.T) {
 				{"newline", "/a\nb", false},
 				{"control", "/a\x00b", false},
 				{"format", "/a\u200db", false},
+				{"line separator", "/a\u2028b", false},
+				{"paragraph separator", "/a\u2029b", false},
 			} {
 				t.Run(tool.Name+"/"+field+"/"+tt.name, func(t *testing.T) {
 					// When

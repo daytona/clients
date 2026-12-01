@@ -26,7 +26,7 @@ type daemonError struct {
 func (e *daemonError) Error() string { return e.displayCode() + ": " + e.Message }
 
 func (e *daemonError) displayCode() string {
-	if e.Code == "" {
+	if e.Code == "" || (e.Source != "" && e.Source != "DAYTONA_DAEMON") {
 		return genericCode(e.Status)
 	}
 	return prefixText(e.Code, 128)
@@ -54,7 +54,9 @@ func readDaemonError(resp *http.Response) error {
 	if failure.Message == "" {
 		failure.Message = http.StatusText(resp.StatusCode)
 	}
-	failure.TraceID = resp.Header.Get("x-daytona-trace-id")
+	if traceID := resp.Header.Get("x-daytona-trace-id"); traceID != "" {
+		failure.TraceID = traceID
+	}
 	return &failure
 }
 

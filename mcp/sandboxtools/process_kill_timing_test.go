@@ -24,6 +24,8 @@ func TestProcessKill_whenPIDAppearsPollsThenSignals(t *testing.T) {
 			h := newKillTest(t)
 			h.transport = h.daemon.InProcess()
 			synctest.Test(t, func(t *testing.T) {
+				// Release results and join cleanup before leaving the clock bubble.
+				defer h.state.Close()
 				id := h.daemon.PutProcess(sandboxtest.Process{State: "starting"})
 				started := time.Now()
 				var reads []time.Duration
@@ -47,6 +49,7 @@ func TestProcessKill_whenPIDAppearsPollsThenSignals(t *testing.T) {
 				defer cancel()
 				// When
 				result := h.run(ctx, killTestInput{ProcessID: id})
+				defer result.Release()
 				// Then
 				wantStatus := "signaled"
 				if terminal {
@@ -72,12 +75,14 @@ func TestProcessKill_whenPIDNeverAppearsHonorsDeadlineReserve(t *testing.T) {
 	h := newKillTest(t)
 	h.transport = h.daemon.InProcess()
 	synctest.Test(t, func(t *testing.T) {
+		defer h.state.Close()
 		id := h.daemon.PutProcess(sandboxtest.Process{State: "starting"})
 		ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 		defer cancel()
 		started := time.Now()
 		// When
 		result := h.run(ctx, killTestInput{ProcessID: id})
+		defer result.Release()
 		// Then
 		require.True(t, result.Tool.IsError)
 		require.Equal(t, "REQUEST_TIMEOUT", result.Code)
@@ -93,6 +98,7 @@ func TestProcessKill_whenPIDPollIsCancelledStopsRequests(t *testing.T) {
 	h := newKillTest(t)
 	h.transport = h.daemon.InProcess()
 	synctest.Test(t, func(t *testing.T) {
+		defer h.state.Close()
 		id := h.daemon.PutProcess(sandboxtest.Process{State: "starting"})
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -105,6 +111,7 @@ func TestProcessKill_whenPIDPollIsCancelledStopsRequests(t *testing.T) {
 		started := time.Now()
 		// When
 		result := h.run(ctx, killTestInput{ProcessID: id})
+		defer result.Release()
 		// Then
 		require.Equal(t, "REQUEST_CANCELLED", result.Code)
 		require.Equal(t, 450*time.Millisecond, time.Since(started))
@@ -120,12 +127,14 @@ func TestProcessKill_whenCodeIgnoresInterruptReportsRunningAfterWait(t *testing.
 		w.WriteHeader(http.StatusNoContent)
 	})
 	synctest.Test(t, func(t *testing.T) {
+		defer h.state.Close()
 		id := h.daemon.PutProcess(sandboxtest.Process{Kind: "code", SessionID: "kernel-1"})
 		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 		defer cancel()
 		started := time.Now()
 		// When
 		result := h.run(ctx, killTestInput{ProcessID: id})
+		defer result.Release()
 		// Then
 		output := h.output(result)
 		require.Equal(t, "running", output.Status)

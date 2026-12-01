@@ -14,7 +14,8 @@ var instructionTemplate = [][]instructionSentence{
 			"windows":    "It runs Windows; paths use Windows syntax.",
 			"windows-exec": "It runs Windows: sandbox_exec runs PowerShell, which may be Windows PowerShell 5.1, " +
 				"where ; and if ($?) chain commands and && does not; paths use Windows syntax, " +
-				"and sandbox_process_kill stops a process tree at once.",
+				"and sandbox_process_kill attempts to stop the process tree at once but reports only the target's " +
+				"observed status, not whether every descendant stopped.",
 		}},
 		{selectID: instructionTools, variants: map[string]string{
 			"both": "Run commands with sandbox_exec and the sandbox_process_* tools, " +

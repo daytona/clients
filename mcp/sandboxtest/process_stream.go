@@ -18,8 +18,9 @@ type streamEnd struct {
 }
 
 type streamError struct {
-	Cursor  string `json:"cursor"`
-	Message string `json:"message"`
+	Cursor               string `json:"cursor"`
+	Message              string `json:"message"`
+	FirstAvailableCursor string `json:"firstAvailableCursor,omitempty"`
 }
 
 func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logOptions) {
@@ -53,6 +54,16 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 			}
 		}
 		snapshot, err = d.readLogs(r.PathValue("id"), options)
+		for err != nil && err.Code == "CURSOR_EXPIRED" {
+			warning := streamError{
+				Cursor: options.cursor, Message: err.Message, FirstAvailableCursor: err.FirstAvailableCursor,
+			}
+			if !writeEvent(w, "warning", encode(d, warning)) {
+				return
+			}
+			options.cursor = err.FirstAvailableCursor
+			snapshot, err = d.readLogs(r.PathValue("id"), options)
+		}
 		if err != nil {
 			writeEvent(w, "error", encode(d, streamError{Cursor: options.cursor, Message: err.Message}))
 			return

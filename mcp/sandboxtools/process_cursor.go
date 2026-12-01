@@ -7,8 +7,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"io"
 	"unicode/utf8"
 )
 
@@ -106,13 +104,8 @@ func decodeLogCursor(value string) (logCursor, error) {
 	if err != nil {
 		return cursor, invalidLogCursor()
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&cursor); err != nil {
-		return cursor, invalidLogCursor()
-	}
-	var extra json.RawMessage
-	if !errors.Is(decoder.Decode(&extra), io.EOF) || !cursor.valid() {
+	scanner := newJSONScanner(bytes.NewReader(raw))
+	if err = cursor.scan(scanner); err != nil || scanner.finish() != nil || !cursor.valid() {
 		return cursor, invalidLogCursor()
 	}
 	return cursor, nil

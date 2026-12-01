@@ -48,7 +48,7 @@ func pathSchema() *jsonschema.Schema {
 		Description: "Absolute path or relative to the working directory; no control or format characters. " +
 			"Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; " +
 			"HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory.",
-		MinLength: jsonschema.Ptr(1), MaxLength: jsonschema.Ptr(4096), Pattern: `^[^\p{Cc}\p{Cf}]+$`,
+		MinLength: jsonschema.Ptr(1), MaxLength: jsonschema.Ptr(4096), Pattern: "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
 	}
 }
 

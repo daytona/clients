@@ -118,18 +118,17 @@ func scanLogFrame(s *jsonScanner) (logFrame, error) {
 				return errJSONSyntax
 			}
 			seen[0] = true
-			raw, scanErr := s.value(96 << 10)
-			if scanErr != nil {
-				return scanErr
-			}
-			if string(raw) == "null" {
+			return scanLogValueLimit(s, &wire.data, 96<<10)
+		case "cursor":
+			if seen[1] {
 				return errJSONSyntax
 			}
-			return json.Unmarshal(raw, &wire.data)
-		case "cursor":
 			seen[1] = true
 			return scanLogValue(s, &wire.cursor)
 		case "channel":
+			if seen[2] {
+				return errJSONSyntax
+			}
 			seen[2] = true
 			return scanLogValue(s, &wire.channel)
 		default:
@@ -174,7 +173,11 @@ func decodeLogData(value string) ([]byte, error) {
 
 // The destination is one scalar wire field, never a domain value.
 func scanLogValue(s *jsonScanner, destination any) error {
-	raw, err := s.value(1024)
+	return scanLogValueLimit(s, destination, 1024)
+}
+
+func scanLogValueLimit(s *jsonScanner, destination any, limit int) error {
+	raw, err := s.value(limit)
 	if err != nil {
 		return err
 	}

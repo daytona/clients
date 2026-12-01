@@ -115,7 +115,18 @@ func validateCommand(p Process) *failure {
 		return &failure{Status: 400, Code: "BAD_REQUEST", Message: "invalid command shape"}
 	}
 	if p.Kind == "code" {
+		if p.User != "" || p.Tag != "" || p.TimeoutMS != nil {
+			return &failure{
+				Status: 400, Code: "UNSUPPORTED_OPERATION", Message: "code does not support user, tag or timeoutMs",
+			}
+		}
 		switch p.Language {
+		case "":
+			if p.SessionID == "" {
+				return &failure{
+					Status: 400, Code: "BAD_REQUEST", Message: "code language is required without sessionId",
+				}
+			}
 		case "python", "typescript", "javascript":
 		default:
 			return &failure{Status: 400, Code: "UNSUPPORTED_OPERATION", Message: "unsupported code language"}

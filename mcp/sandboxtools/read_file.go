@@ -66,15 +66,14 @@ func readFile(ctx context.Context, c *call, raw json.RawMessage) (result Result)
 }
 
 func binaryFileResult(c *call, reader io.Reader, length int64) Result {
-	if length >= 0 {
-		return toolError("BINARY_FILE", fmt.Sprintf("binary file; size_bytes: %d", length))
-	}
 	size, err := io.Copy(io.Discard, reader)
 	switch {
 	case errors.Is(err, ErrBodyLimit):
 		return toolError("BINARY_FILE", fmt.Sprintf("binary file; size_bytes: >%d", size))
 	case err != nil:
 		return c.failure(err)
+	case length >= 0 && size != length:
+		return c.failure(&localError{"INVALID_RESPONSE", "the binary file body does not match its declared size"})
 	default:
 		return toolError("BINARY_FILE", fmt.Sprintf("binary file; size_bytes: %d", size))
 	}

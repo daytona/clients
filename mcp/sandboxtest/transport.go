@@ -51,7 +51,12 @@ func (d *Daemon) prepareRequest(
 		return nil, closeRejected(req, err)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, closeRejected(req, err)
+		code := "REQUEST_CANCELLED"
+		if errors.Is(err, context.DeadlineExceeded) {
+			code = "REQUEST_TIMEOUT"
+		}
+		outcome := &sandboxtools.OutcomeError{Code: code, Message: err.Error(), Delivery: sandboxtools.NotDelivered}
+		return nil, closeRejected(req, errors.Join(outcome, err))
 	}
 	attempt := req.Clone(ctx)
 	if attempt.Method == "" {

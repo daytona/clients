@@ -35,5 +35,7 @@ func (c *call) createExecDirectory(ctx context.Context, cwd string) error {
 		}
 		return &localError{"BAD_REQUEST", "the default working directory could not be created; give an absolute cwd"}
 	}
-	return resp.Body.Close()
+	//nolint:errcheck // The daemon acknowledged directory creation; response cleanup cannot undo that success.
+	defer resp.Body.Close()
+	return nil
 }
