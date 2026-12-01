@@ -21,8 +21,8 @@ type LifecyclePolicyOptions struct {
 	IdleExpiry time.Duration
 	// OnIdleTimeout selects the inactivity action, with OnTimeout's restrictions.
 	OnIdleTimeout LifecycleAction
-	// WakeOnRequest enables authenticated requests to start or resume a stopped
-	// or paused persistent Linux sandbox. Nil omits it; false disables it.
+	// WakeOnRequest lets authenticated toolbox, SSH and private-preview requests
+	// start a stopped or resume a paused persistent Linux sandbox. Nil omits it; false disables it.
 	// Snapshot restores inherit persistence, which is checked by the API.
 	WakeOnRequest *bool
 }

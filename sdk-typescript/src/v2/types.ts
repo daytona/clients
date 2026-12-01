@@ -394,7 +394,8 @@ export const DISABLED = -1
  */
 export interface LifecyclePolicyOptions {
   /**
-   * Start a stopped or resume a paused sandbox on authenticated traffic.
+   * Start a stopped or resume a paused sandbox on authenticated toolbox, SSH and private-preview
+   * requests.
    * `true` requires a persistent Linux sandbox and is rejected locally
    * otherwise; `false` is always accepted.
    */
@@ -415,7 +416,7 @@ export interface LifecyclePolicyOptions {
  * not know yet (a newer server) is passed through as its wire string.
  */
 export interface SandboxLifecycle {
-  /** Whether incoming traffic resumes the sandbox. Set it with `lifecyclePolicy.wakeOnRequest` or `updateLifecyclePolicy()`. */
+  /** Whether incoming authenticated toolbox, SSH and private-preview requests start or resume the sandbox. Set it with `lifecyclePolicy.wakeOnRequest` or `updateLifecyclePolicy()`. */
   readonly wakeOnRequest: boolean
   readonly timeoutSeconds?: number
   readonly onTimeout?: string

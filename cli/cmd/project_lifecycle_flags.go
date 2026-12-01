@@ -29,7 +29,7 @@ func (f *projectLifecycleFlags) register(cmd *cobra.Command) {
 	addSecondsFlag(fs, &f.persistentIdle, "persistent-idle-timeout", "", "replacement persistent idle timeout (at least 1m)")
 	fs.StringVar(&f.onTimeout, "persistent-on-timeout", "", "replacement maximum-lifetime action: delete, stop, pause")
 	fs.StringVar(&f.onIdleTimeout, "persistent-on-idle-timeout", "", "replacement idle action: delete, stop, pause")
-	fs.BoolVar(&f.wakeOnRequest, "persistent-wake-on-request", false, "wake new persistent Linux sandboxes on authenticated traffic; =false turns off")
+	fs.BoolVar(&f.wakeOnRequest, "persistent-wake-on-request", false, "wake new persistent Linux sandboxes on authenticated toolbox, SSH and private-preview requests; =false turns off")
 	fs.BoolVar(&f.clearEphemeral, "clear-ephemeral", false, "clear the entire ephemeral defaults block")
 	fs.BoolVar(&f.clearPersistent, "clear-persistent", false, "clear the entire persistent defaults block")
 }

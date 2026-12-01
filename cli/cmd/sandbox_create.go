@@ -163,7 +163,7 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	}
 	f := cmd.Flags()
 	if !sf.macos {
-		f.BoolVar(&flags.wakeOnRequest, "wake-on-request", false, "start or resume on authenticated traffic (persistent Linux only; snapshots inherit persistence)")
+		f.BoolVar(&flags.wakeOnRequest, "wake-on-request", false, "start or resume on authenticated toolbox, SSH and private-preview requests (persistent Linux only; snapshots inherit persistence)")
 	}
 	f.StringVar(&flags.name, "name", "", "sandbox name")
 	f.StringVar(&flags.idempotencyKey, "idempotency-key", "", "idempotency key")

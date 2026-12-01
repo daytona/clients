@@ -97,7 +97,7 @@ daytona image create py312 --ref python:3.12
 daytona sandbox create --image py312 --cpu 2 --memory 2048   # CPU in cores (1 core = 2 vCPUs)
 daytona sandbox create                   # no --image: boots the platform default image, where the deployment has one
 daytona sandbox create --persistent      # keep disk on stop/start, memory on pause/resume
-daytona sandbox create --persistent --wake-on-request   # start/resume on authenticated traffic
+daytona sandbox create --persistent --wake-on-request   # start/resume on toolbox, SSH or private-preview requests
 daytona sandbox create --image py312 --lifecycle-timeout 2h --on-lifecycle-timeout delete
 daytona image list --platform true       # the platform images every project can boot
 daytona sandbox list
@@ -737,7 +737,7 @@ actions. Defaults affect new sandboxes only.
 | `--persistent-on-timeout ACTION` | `--persistent-on-timeout pause` | maximum-lifetime action |
 | `--persistent-idle-timeout DURATION` | `--persistent-idle-timeout 5m` | persistent idle timeout |
 | `--persistent-on-idle-timeout ACTION` | `--persistent-on-idle-timeout stop` | idle-timeout action |
-| `--persistent-wake-on-request[=true\|false]` | `--persistent-wake-on-request` | wake new persistent Linux sandboxes on authenticated traffic |
+| `--persistent-wake-on-request[=true\|false]` | `--persistent-wake-on-request` | wake new persistent Linux sandboxes on authenticated toolbox, SSH and private-preview requests |
 | `--clear-ephemeral` | `--clear-ephemeral` | send null to clear the ephemeral block |
 | `--clear-persistent` | `--clear-persistent` | send null to clear the persistent block |
 

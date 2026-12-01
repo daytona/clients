@@ -105,7 +105,7 @@ func newSandboxUpdateCommand() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&flags.wakeOnRequest, "wake-on-request", false, "start or resume on authenticated traffic (persistent Linux only); use =false to turn off")
+	f.BoolVar(&flags.wakeOnRequest, "wake-on-request", false, "start or resume on authenticated toolbox, SSH and private-preview requests (persistent Linux only); use =false to turn off")
 	f.StringArrayVar(&flags.labels, "label", nil, "replacement label KEY=VALUE (repeatable)")
 	f.BoolVar(&flags.clearLabels, "clear-labels", false, "remove every label except the name label")
 	addSecondsFlag(f, &flags.lifecycleTTL, "lifecycle-timeout", "", "wall-clock lifetime (Go duration, e.g. 2h) until --on-lifecycle-timeout fires; restarts the countdown from now")

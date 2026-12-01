@@ -590,7 +590,7 @@ class Sandbox:
         cannot be disabled). ``idle_expiry_seconds=DISABLED`` clears the idle pair;
         arming it on a sandbox with no idle policy requires ``on_idle_timeout``.
         ``wake_on_request=True`` enables automatic start/resume on incoming
-        authenticated traffic for persistent Linux only; ``False`` disables it.
+        authenticated toolbox, SSH and private-preview requests for persistent Linux only; ``False`` disables it.
         Setting either action to ``"delete"`` — or touching a pair whose current
         or resulting action is ``"delete"`` — requires the API key to hold
         ``delete:sandboxes`` in addition to ``write:sandboxes``. A sandbox that
