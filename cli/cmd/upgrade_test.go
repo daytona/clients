@@ -132,7 +132,7 @@ func TestUpgradeForwardsEveryArgumentUnchanged(t *testing.T) {
 	require.Equal(t, "tool output\n", stdout)
 	require.Empty(t, stderr)
 	require.Equal(t, []upgradeCall{{binary: "/fake/bin/npx",
-		args: []string{"@daytona/upgrade@2.3.0", root, "--suggest-v2", "--json", "-y", "--strict", "--future-flag"}}}, *calls)
+		args: []string{"@daytona/upgrade@2.0.0-0 - 2.3.0", root, "--suggest-v2", "--json", "-y", "--strict", "--future-flag"}}}, *calls)
 }
 
 func TestUpgradeRunsTheToolOfTheCurrentDirectoryByDefault(t *testing.T) {
@@ -144,7 +144,7 @@ func TestUpgradeRunsTheToolOfTheCurrentDirectoryByDefault(t *testing.T) {
 	_, stderr, code := run(t, cfgDir(t), nil, "upgrade", "--yes")
 
 	require.Equal(t, 0, code, stderr)
-	require.Equal(t, []upgradeCall{{binary: "/fake/bin/uvx", args: []string{"daytona-upgrade@2.0.0-alpha.9", "--yes"}}}, *calls)
+	require.Equal(t, []upgradeCall{{binary: "/fake/bin/uvx", args: []string{"--from", "daytona-upgrade>=2.0.0a0,<=2.0.0-alpha.9", "daytona-upgrade", "--yes"}}}, *calls)
 }
 
 func TestUpgradeRunsTheLatestToolFromADevelopmentBuild(t *testing.T) {
@@ -169,11 +169,11 @@ func TestUpgradeDryPrintsEachCommandBeforeRunning(t *testing.T) {
 	_, stderr, code := run(t, cfgDir(t), nil, "upgrade", root, "--dry")
 
 	require.Equal(t, 0, code, stderr)
-	require.Equal(t, "Command: npx @daytona/upgrade@2.3.0 "+shellJoin([]string{root})+" --dry\n"+
-		"Command: uvx daytona-upgrade@2.3.0 --force "+shellJoin([]string{root})+" --dry\n", stderr)
+	require.Equal(t, "Command: npx '@daytona/upgrade@2.0.0-0 - 2.3.0' "+shellJoin([]string{root})+" --dry\n"+
+		"Command: uvx --from 'daytona-upgrade>=2.0.0,<=2.3.0' daytona-upgrade --force "+shellJoin([]string{root})+" --dry\n", stderr)
 	require.Equal(t, []upgradeCall{
-		{binary: "/fake/bin/npx", args: []string{"@daytona/upgrade@2.3.0", root, "--dry"}},
-		{binary: "/fake/bin/uvx", args: []string{"daytona-upgrade@2.3.0", "--force", root, "--dry"}},
+		{binary: "/fake/bin/npx", args: []string{"@daytona/upgrade@2.0.0-0 - 2.3.0", root, "--dry"}},
+		{binary: "/fake/bin/uvx", args: []string{"--from", "daytona-upgrade>=2.0.0,<=2.3.0", "daytona-upgrade", "--force", root, "--dry"}},
 	}, *calls)
 }
 
@@ -186,7 +186,7 @@ func TestUpgradeMixedProjectKeepsTheCallersForceAndStopsOnARefusal(t *testing.T)
 	calls := fakeUpgradeRunners(t, map[string]bool{"npx": true, "uvx": true})
 	_, stderr, code := run(t, cfgDir(t), nil, "upgrade", root, "--force")
 	require.Equal(t, 0, code, stderr)
-	require.Equal(t, []string{"daytona-upgrade@2.3.0", root, "--force"}, (*calls)[1].args)
+	require.Equal(t, []string{"--from", "daytona-upgrade>=2.0.0,<=2.3.0", "daytona-upgrade", root, "--force"}, (*calls)[1].args)
 
 	calls = fakeUpgradeRunners(t, map[string]bool{"npx": true, "uvx": true}, 2)
 	_, stderr, code = run(t, cfgDir(t), nil, "upgrade", root)
@@ -276,4 +276,70 @@ func TestUpgradeIgnoresTheCLIConfiguration(t *testing.T) {
 func TestShellJoinQuotesOnlyWhatNeedsIt(t *testing.T) {
 	require.Equal(t, `npx @daytona/upgrade@2.3.0 ./app --dry 'my dir' 'it'\''s' ''`,
 		shellJoin([]string{"npx", "@daytona/upgrade@2.3.0", "./app", "--dry", "my dir", "it's", ""}))
+}
+
+// A CLI-only release publishes no tool of its version: each runner resolves
+// the newest tool release of the CLI's major at or below it.
+func TestUpgradeRunsTheNewestToolAtOrBelowTheCLIVersion(t *testing.T) {
+	for _, tc := range []struct{ version, npm, uv string }{
+		{"2.3.1", "@daytona/upgrade@2.0.0-0 - 2.3.1", "daytona-upgrade>=2.0.0,<=2.3.1"},
+		{"v3.0.2", "@daytona/upgrade@3.0.0-0 - 3.0.2", "daytona-upgrade>=3.0.0,<=3.0.2"},
+		{"2.4.0-alpha.2", "@daytona/upgrade@2.0.0-0 - 2.4.0-alpha.2", "daytona-upgrade>=2.0.0,<=2.4.0-alpha.2"},
+		{"3.0.0-rc.1", "@daytona/upgrade@3.0.0-0 - 3.0.0-rc.1", "daytona-upgrade>=3.0.0a0,<=3.0.0-rc.1"},
+	} {
+		setVersion(t, tc.version)
+		require.Equal(t, []string{tc.npm, "."}, upgradeToolArgs(upgradeTypeScript, []string{"."}, false), tc.version)
+		require.Equal(t, []string{"--from", tc.uv, "daytona-upgrade", "."}, upgradeToolArgs(upgradePython, []string{"."}, false), tc.version)
+	}
+	for _, version := range []string{"0.0.0-dev", "unknown", "0.1.0"} {
+		setVersion(t, version)
+		require.Equal(t, []string{"@daytona/upgrade", "."}, upgradeToolArgs(upgradeTypeScript, []string{"."}, false), version)
+		require.Equal(t, []string{"daytona-upgrade", "."}, upgradeToolArgs(upgradePython, []string{"."}, false), version)
+	}
+}
+
+// Global flags reach the command with flag parsing off, wherever they are;
+// they are refused by name, and a credential value is never echoed or run.
+func TestUpgradeRefusesGlobalFlagsWithoutEchoingTheirValues(t *testing.T) {
+	root := writeProject(t, map[string]string{"main.py": "import daytona\n"})
+	calls := fakeUpgradeRunners(t, map[string]bool{"uvx": true})
+	for _, tc := range []struct {
+		args []string
+		flag string
+	}{
+		{[]string{"--api-key=dtn_SECRETVALUE", "upgrade", "--dry", root}, "--api-key"},
+		{[]string{"--api-key", "dtn_SECRETVALUE", "upgrade", root}, "--api-key"},
+		{[]string{"-o", "json", "upgrade", root}, "--output"},
+		{[]string{"upgrade", root, "-ojson"}, "--output"},
+		{[]string{"--profile", "prod", "upgrade", root}, "--profile"},
+		{[]string{"upgrade", "--debug", root}, "--debug"},
+		{[]string{"upgrade", "-yq", root}, "--quiet"},
+	} {
+		stdout, stderr, code := run(t, cfgDir(t), nil, tc.args...)
+		require.Equal(t, cerr.ExitUsage, code, tc.args)
+		require.Contains(t, stderr, tc.flag+" is a global flag of the CLI and does not apply to `daytona upgrade`", tc.args)
+		require.NotContains(t, stdout+stderr, "dtn_SECRETVALUE", tc.args)
+	}
+	require.Empty(t, *calls)
+
+	// --yes is the tool's option too; after `--` everything is the tool's.
+	for _, args := range [][]string{{"--yes", "upgrade", root}, {"upgrade", "-y", root}, {"upgrade", root, "--", "--debug"}} {
+		_, stderr, code := run(t, cfgDir(t), nil, args...)
+		require.Equal(t, 0, code, stderr)
+	}
+	require.Len(t, *calls, 3)
+}
+
+func TestUpgradeRefusesCmdMetacharactersForABatchRunnerOnWindows(t *testing.T) {
+	goos := upgradeGOOS
+	t.Cleanup(func() { upgradeGOOS = goos })
+	upgradeGOOS = "windows"
+	require.NoError(t, checkUpgradeArgs(`C:\node\npx.cmd`, []string{"@daytona/upgrade@2.0.0-0 - 2.3.0", `C:\my app`, "--dry"}))
+	require.NoError(t, checkUpgradeArgs(`C:\uv\uvx.exe`, []string{"--from", "daytona-upgrade>=2.0.0,<=2.3.0", "a&b"}))
+	for _, arg := range []string{"a&b", "a|b", "<x", "%PATH%", "x!", `"`, "a\nb"} {
+		err := checkUpgradeArgs(`C:\node\npx.cmd`, []string{arg})
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), arg)
+	}
+	upgradeGOOS = "linux"
+	require.NoError(t, checkUpgradeArgs("/usr/bin/npx", []string{"a&b"}))
 }
