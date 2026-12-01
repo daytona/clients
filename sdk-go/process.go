@@ -58,7 +58,11 @@ func (s *Processes) start(
 		return nil, err
 	}
 	info, err := parseCreatedProcess(raw)
-	return s.startedHandle(info, body), err
+	handle := s.startedHandle(info, body)
+	if err == nil {
+		handle.observeExecutionTimeout(info.ExecutionTimeout)
+	}
+	return handle, err
 }
 
 func (s *Processes) startedHandle(info *ProcessInfo, body processCreateRequest) *ProcessHandle {

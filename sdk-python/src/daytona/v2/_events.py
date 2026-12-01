@@ -44,7 +44,7 @@ from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES
 from ._core import RequestSpec, expect_object, loads_json, sandbox_state
 from ._read_retry import ReadRetry, retryable_read_error
 from ._transport import AsyncTransport, _request_deadline
-from ._wait import WAIT_FOR_STATE_MIN_INTERVAL_S
+from ._wait import WAIT_FOR_STATE_MAX_INTERVAL_S, WAIT_FOR_STATE_MIN_INTERVAL_S, PollSpacing
 from .errors import (
     AuthenticationError,
     ClientClosedError,
@@ -246,16 +246,25 @@ def _predicate_fallback_wait_state(predicate: _Predicate) -> Optional[str]:
 _EXACT_DELETED_ANSWERS: FrozenSet[str] = frozenset({"destroyed", "error"})
 
 
-def wait_query_key(wire_state: str, terminal_states: Iterable[str]) -> str:
+def wait_query_key(wire_state: str, terminal_states: Iterable[str], observed: Optional[str] = None) -> str:
     """The query parameter that long-polls for ``wire_state`` in a wait that
-    rejects on ``terminal_states``.
+    rejects on ``terminal_states``, given the wire status last ``observed``.
 
     ``deleted`` uses the exact form: the loose ``wait=deleted`` is already met
     by ``deleting``, so a deletion that takes a while to finish would answer
     every poll at once instead of holding it. The exact form answers on
     ``failed`` and ``lost`` too, but on no other state, so a wait that also
-    rejects on another state keeps the loose form and sees it at once."""
+    rejects on another state keeps the loose form and sees it at once.
+
+    ``stopped`` switches to the exact form once the sandbox was seen
+    ``stopping``: the loose ``wait=stopped`` is met by ``stopping`` too, so it
+    would answer every poll of the stop at once. Before that read the loose
+    form stays, so a deletion of a sandbox that has not started stopping is
+    still seen at once; one that starts during the stop is seen when the
+    held poll ends (a ``deleting`` sandbox satisfies only the loose form)."""
     if wire_state == "deleted" and set(terminal_states) <= _EXACT_DELETED_ANSWERS:
+        return "wait_exact"
+    if wire_state == "stopped" and observed == "stopping":
         return "wait_exact"
     return "wait"
 
@@ -908,6 +917,8 @@ class WaitHub:
         deadline = None if (timeout is None or timeout == 0) else _clock.monotonic() + timeout
         wait_wire = _predicate_fallback_wait_state(predicate)
         path = f"/sandboxes/{quote(sandbox_id, safe='')}"
+        spacing = PollSpacing(_FALLBACK_MIN_INTERVAL_S, WAIT_FOR_STATE_MAX_INTERVAL_S)
+        observed: Optional[str] = None
 
         while True:
             remaining = None if deadline is None else deadline - _clock.monotonic()
@@ -925,7 +936,7 @@ class WaitHub:
             )
             params: Dict[str, Union[str, int]] = {}
             if wait_wire is not None:
-                params[wait_query_key(wait_wire, predicate.terminal_states)] = wait_wire
+                params[wait_query_key(wait_wire, predicate.terminal_states, observed)] = wait_wire
                 params["timeout_ms"] = slice_ms
             poll_start = _clock.monotonic()
             data = expect_object(
@@ -949,13 +960,12 @@ class WaitHub:
                 raise SandboxTerminalStateError(
                     sandbox_id, state, raw_state=raw, reason=reason if isinstance(reason, str) else None
                 )
-            elapsed = _clock.monotonic() - poll_start
-            if elapsed < _FALLBACK_MIN_INTERVAL_S:
-                pause = _FALLBACK_MIN_INTERVAL_S - elapsed
-                if deadline is not None:
-                    pause = min(pause, max(0.0, deadline - _clock.monotonic()))
-                if pause > 0:
-                    await _sleep(pause)
+            observed = raw
+            pause = spacing.observe(raw, _clock.monotonic() - poll_start)
+            if deadline is not None:
+                pause = min(pause, max(0.0, deadline - _clock.monotonic()))
+            if pause > 0:
+                await _sleep(pause)
 
     def _find_socket_for_sandbox(self, sandbox_id: str) -> Optional[_SocketState]:
         for sock in self._sockets.values():

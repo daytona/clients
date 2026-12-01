@@ -33,6 +33,7 @@ from test_events import _API_URL as _EVENTS_API_URL
 from test_events import _started_predicate as _events_started_predicate
 from test_events import ticket_mock
 
+from daytona.v2 import _clock
 from daytona.v2._core import RequestSpec, error_from_response
 from daytona.v2._events import WaitHub, WaitOutcome, _run_poll_loop, _TargetPredicate
 from daytona.v2._image_pull import ImagePull
@@ -240,6 +241,19 @@ async def test_a_polling_wait_honours_the_servers_retry_hint() -> None:
     transport = _Scripted([hinted, _sandbox_detail_payload("sbx", "running")])
     await _sandbox(transport).wait(until="started", timeout=20)
     assert _gaps(transport)[0] >= 0.69
+
+
+async def test_a_retried_read_keeps_the_waits_grown_spacing() -> None:
+    # Two unchanged answers grew the spacing to 0.4 s: a failed read is retried
+    # no sooner than that, not after the 0.2 s first back-off.
+    pending = _sandbox_detail_payload("sbx", "pending")
+    transport = _Scripted(
+        [pending, pending, create_error("busy", 503, None, None), _sandbox_detail_payload("sbx", "stopped")]
+    )
+    await _sandbox(transport).wait(until=["stopped", "paused"], timeout=20)
+    gaps = _gaps(transport)
+    assert len(gaps) == 3
+    assert gaps[2] >= 0.39
 
 
 async def test_a_retry_hint_past_the_deadline_ends_the_wait_at_its_deadline() -> None:
@@ -537,18 +551,21 @@ async def test_create_from_build_retries_a_transient_readiness_read(build_timeou
 
 
 class _ProbingHub:
-    """A hub whose early probe fails once, then falls back to polling."""
+    """A hub whose early probes (``polls`` of them) decide nothing, then falls
+    back to polling or runs out of its share."""
 
     enabled = True
 
-    def __init__(self, then_time_out: bool = False) -> None:
+    def __init__(self, then_time_out: bool = False, polls: int = 1) -> None:
         self.then_time_out = then_time_out
+        self.polls = polls
 
     async def wait(self, sandbox_id: str, predicate: object, **kwargs: object) -> WaitOutcome:
         poll = kwargs["sandbox_poll_fn"]
         assert callable(poll)
-        with contextlib.suppress(DaytonaError):
-            await poll()
+        for _ in range(self.polls):
+            with contextlib.suppress(DaytonaError):
+                await poll()
         if self.then_time_out:
             raise RequestTimeoutError(
                 "hub share spent", status_code=408, code="REQUEST_TIMEOUT", source="SDK"
@@ -564,6 +581,53 @@ async def test_a_failed_probe_holds_back_the_fallback_read_by_its_retry_hint() -
     await sandbox.wait(until="started", timeout=20)
     assert sandbox.state == "started"
     assert _gaps(transport)[0] >= 0.59
+
+
+class _PollingHub:
+    """A hub whose events stream is down: it polls with the wait's own read."""
+
+    enabled = True
+
+    async def wait(self, sandbox_id: str, predicate: object, **kwargs: object) -> WaitOutcome:
+        poll = kwargs["sandbox_poll_fn"]
+        assert callable(poll)
+        timeout = kwargs["timeout"]
+        assert timeout is None or isinstance(timeout, (int, float))
+        # As the production hub: the polls end with the wait's share of the budget.
+        deadline = None if not timeout else _clock.monotonic() + timeout
+        retry = kwargs["read_retry"]
+        return await _run_poll_loop(sandbox_id, predicate, deadline=deadline, fn=poll, retry=retry)  # type: ignore[arg-type]
+
+
+async def test_a_failed_hub_poll_is_retried_no_sooner_than_the_waits_spacing() -> None:
+    # Two unchanged answers grew the spacing to 0.4 s: the failed read is
+    # retried no sooner than that, not after the 0.2 s first back-off.
+    pending = _sandbox_detail_payload("sbx", "pending")
+    transport = _Scripted(
+        [pending, pending, create_error("busy", 503, None, None), _sandbox_detail_payload("sbx", "stopped")]
+    )
+    sandbox = _sandbox(transport)
+    sandbox._hub = _PollingHub()  # type: ignore[assignment]
+    await sandbox.wait(until=["stopped", "paused"], timeout=20)
+    gaps = _gaps(transport)
+    assert len(gaps) == 3
+    assert gaps[2] >= 0.39
+
+
+async def test_the_final_reserve_keeps_the_spacing_after_a_failed_hub_poll() -> None:
+    # Two unchanged answers grew the spacing to 0.4 s, and the hub's last poll
+    # failed before its share ran out: the reserve's first read keeps the
+    # spacing after that poll, not only its 0.2 s back-off.
+    pending = _sandbox_detail_payload("sbx", "pending")
+    transport = _Scripted(
+        [pending, pending, create_error("busy", 503, None, None), _sandbox_detail_payload("sbx", "stopped")]
+    )
+    sandbox = _sandbox(transport)
+    sandbox._hub = _ProbingHub(then_time_out=True, polls=3)  # type: ignore[assignment]
+    await sandbox.wait(until=["stopped", "paused"], timeout=20)
+    gaps = _gaps(transport)
+    assert len(gaps) == 3
+    assert gaps[2] >= 0.39
 
 
 async def test_a_failed_probe_that_is_not_retried_is_still_the_timeouts_cause() -> None:

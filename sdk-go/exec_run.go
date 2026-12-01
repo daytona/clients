@@ -49,6 +49,7 @@ func (s *Processes) run(
 	if err != nil {
 		return handle.creationFailureResult(), err
 	}
+	handle.observeExecutionTimeout(info.ExecutionTimeout)
 	page, err := execInlineLogs(raw)
 	if err != nil {
 		return processResult(handle.id, WaitResult{Reason: ProcessReasonUnknown}, nil), err

@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 	"unicode/utf8"
 )
@@ -27,6 +28,11 @@ type ForkOptions struct {
 // requires a persistent sandbox (CreateOptions.Persistent); others return
 // ErrConflict. A running source waits for Started; a paused Linux memory fork waits for Paused; all
 // other forks wait for Stopped. Waiting forks refresh the source before POST.
+// A waiting fork reads its source just before the POST. A source read while
+// it moves (queued, creating or starting toward started, pausing toward
+// paused, stopping toward stopped) counts as the state it moves to, since the
+// API forks it from there; a source read as unknown, error, destroying or
+// destroyed waits for the first of Started, Paused and Stopped.
 // NoWait skips every GET, including the source refresh. Accepted forks return
 // their handle with a nil error when the wait times out, fails a read, or ends
 // in a terminal state; check State() or Info(). If the server accepted the request,
@@ -77,23 +83,37 @@ func (s *Sandbox) Fork(ctx context.Context, opts *ForkOptions) (*Sandbox, error)
 	if budget == NoWait {
 		return fork, nil
 	}
-	wait := forkWait{target: forkWaitTarget(source, options.Memory), budget: budget, memory: options.Memory}
+	wait := forkWait{targets: forkWaitTargets(source, options.Memory), budget: budget, memory: options.Memory}
 	if retried {
 		wait.refreshSource = s
 	}
 	return fork.observeFork(ctx, wait)
 }
 
-func forkWaitTarget(source SandboxInfo, memory *bool) SandboxState {
-	target := SandboxStateStopped
-	switch {
-	case source.State == SandboxStateStarted:
-		target = SandboxStateStarted
-	case source.Class == SandboxClassLinux && source.State == SandboxStatePaused &&
-		(memory == nil || *memory):
-		target = SandboxStatePaused
+// forkWaitTargets returns the states a fork's wait ends on, from its source's
+// last read state. The API forks a source that is started, paused or stopped,
+// and one still moving toward them from the state it moves to, so a read taken
+// during that move (or one that lags it) names the state the fork follows. A
+// fork of a running source lands resting and is then started; a memory fork of
+// a paused Linux source rests paused; every other fork rests stopped. A source
+// state that names none of them waits for the first resting state the fork
+// reaches.
+func forkWaitTargets(source SandboxInfo, memory *bool) []SandboxState {
+	switch source.State {
+	case SandboxStateStarted, SandboxStateQueued, SandboxStateCreating, SandboxStateStarting:
+		return []SandboxState{SandboxStateStarted}
+	case SandboxStatePaused, SandboxStatePausing:
+		if source.Class == SandboxClassLinux && (memory == nil || *memory) {
+			return []SandboxState{SandboxStatePaused}
+		}
+		return []SandboxState{SandboxStateStopped}
+	case SandboxStateStopped, SandboxStateStopping:
+		return []SandboxState{SandboxStateStopped}
+	case SandboxStateDestroying, SandboxStateDestroyed, SandboxStateError, SandboxStateUnknown:
+		return []SandboxState{SandboxStateStarted, SandboxStatePaused, SandboxStateStopped}
+	default:
+		return []SandboxState{SandboxStateStarted, SandboxStatePaused, SandboxStateStopped}
 	}
-	return target
 }
 
 func prepareForkOptions(opts *ForkOptions) (ForkOptions, error) {
@@ -161,7 +181,7 @@ func (s *Sandbox) parseFork(raw JSONValue, source SandboxInfo) (*Sandbox, error)
 }
 
 type forkWait struct {
-	target        SandboxState
+	targets       []SandboxState
 	budget        time.Duration
 	memory        *bool
 	refreshSource *Sandbox
@@ -169,7 +189,7 @@ type forkWait struct {
 
 func (s *Sandbox) observeFork(ctx context.Context, wait forkWait) (*Sandbox, error) {
 	started := time.Now()
-	target, budget := wait.target, wait.budget
+	targets, budget := wait.targets, wait.budget
 	from := s.Info().ForkedFrom
 	// Refreshes need not repeat forked_from; keep the already known provenance.
 	defer func() {
@@ -191,7 +211,7 @@ func (s *Sandbox) observeFork(ctx context.Context, wait forkWait) (*Sandbox, err
 		if err := wait.refreshSource.Refresh(readCtx); err != nil {
 			return s, acceptedWaitError(ctx, err)
 		}
-		target = forkWaitTarget(wait.refreshSource.Info(), wait.memory)
+		targets = forkWaitTargets(wait.refreshSource.Info(), wait.memory)
 	}
 	s.mu.RLock()
 	toolbox := s.toolboxURL
@@ -210,8 +230,8 @@ func (s *Sandbox) observeFork(ctx context.Context, wait forkWait) (*Sandbox, err
 	if budget != WaitForever {
 		remaining -= time.Since(started)
 	}
-	if s.State() != target && (remaining > 0 || budget == WaitForever) {
-		err := s.Wait(ctx, &WaitOptions{Until: []SandboxState{target}, Timeout: remaining})
+	if !slices.Contains(targets, s.State()) && (remaining > 0 || budget == WaitForever) {
+		err := s.Wait(ctx, &WaitOptions{Until: targets, Timeout: remaining})
 		return s, acceptedWaitError(ctx, err)
 	}
 	return s, acceptedWaitError(ctx, nil)

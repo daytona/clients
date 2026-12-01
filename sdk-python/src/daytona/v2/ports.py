@@ -33,7 +33,7 @@ from ._core import (
 from ._gen.api import SandboxPort as PreviewEndpointDto
 from ._pages import iter_pages
 from ._transport import AsyncTransport
-from .errors import create_error
+from .errors import ClientClosedError, create_error
 from .types import ListResult, PreviewEndpoint, PreviewLink, SandboxAccessToken, SignedPreviewLink
 
 # Request header (and its value) that skips the preview warning page. Send it
@@ -213,8 +213,9 @@ class AsyncPortsService:
         returned :class:`~daytona.v2.types.PreviewLink` also carries
         ``expires_at`` when the token's expiry is known. For private
         endpoints, a handle permitted to mint gets a short-lived sandbox
-        access token scoped to exactly this
-        port. Otherwise the preview-url token is passed through unchanged.
+        access token scoped to exactly this port, minted in place of the
+        preview-url route's token. Otherwise, or if minting fails, the
+        preview-url token is passed through unchanged.
         Token contents are not used to infer access permissions.
 
         A port that is not exposed yet is exposed first (privately, as
@@ -239,23 +240,30 @@ class AsyncPortsService:
             resolved = await self.expose(port)
         if resolved.public:
             return PreviewLink(url=resolved.url, token="")
-        payload = expect_daytona_preview_url(
-            await self._require_api().send(RequestSpec("POST", f"{self._port_path(port)}/preview-url"))
-        )
-        token = payload.token
-        expires_at = _preview_token_expiry(token)
+        # Only a token minted through this callback has known port-scoped
+        # provenance; the preview-url contract declares no claim for
+        # recognizing such tokens. When it mints and the endpoint read above
+        # gave the URL, the preview-url route (which mints a token of its own)
+        # is not called.
+        minted: Optional[SandboxAccessToken] = None
         if self._mint_preview_token is not None:
             try:
                 minted = await self._mint_preview_token(port)
-            except Exception:  # any mint failure keeps the route token
-                # The preview-url route above already returned a usable token;
-                # a failed port-scoped mint (a transient 5xx, a just-stopped
-                # sandbox) must not discard it.
+            except ClientClosedError:
+                raise
+            except Exception:  # any other mint failure falls back to the route token
+                # A failed port-scoped mint (a transient 5xx, a just-stopped
+                # sandbox) falls back to the preview-url route's token below.
                 minted = None
-            if minted is not None:
-                token = minted.access_token
-                expires_at = minted.expires_at
-        return PreviewLink(url=payload.url or resolved.url, token=token, expires_at=expires_at)
+            if minted is not None and resolved.url:
+                return PreviewLink(url=resolved.url, token=minted.access_token, expires_at=minted.expires_at)
+        payload = expect_daytona_preview_url(
+            await self._require_api().send(RequestSpec("POST", f"{self._port_path(port)}/preview-url"))
+        )
+        url = payload.url or resolved.url
+        if minted is not None:
+            return PreviewLink(url=url, token=minted.access_token, expires_at=minted.expires_at)
+        return PreviewLink(url=url, token=payload.token, expires_at=_preview_token_expiry(payload.token))
 
     async def signed_preview_link(
         self, port: int, /, *, expires_in_seconds: Optional[int] = None

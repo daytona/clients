@@ -801,8 +801,14 @@ skipping exist only in the TypeScript tool).
   in rounds, and a dropped round is retried within the wait's transport retry
   limit. The process-record read after a `timed_out` round is bounded the same
   way (one round plus slack, never the whole budget or the client's request
-  timeout) and also follows the round that spends the budget, so a process
-  that ended with it is reported. The create request is never retried.
+  timeout) and also follows the round that spends the budget and a round
+  answered after the budget ran out, so a process that ended with that round
+  is reported. It is skipped after any other round that answers a bare
+  `timed_out` (no exit code, no signal) when a record of the process (its
+  create response, the handle's `get()` / `Get`, or an earlier record read)
+  showed no execution timeout: then `timed_out` can only be the expired hold;
+  a record the SDK could not parse shows nothing. The create request is never
+  retried.
 - **Blocking runs refuse `stdin="open"`**; `start()` / `session.start()` send
   `keep_logs` `on_exit_ttl` when none is given; an execution timeout of `0` is
   omitted (no deadline); PTYs get `TERM=xterm-256color` unless `env` sets it.
@@ -1020,7 +1026,21 @@ skipping exist only in the TypeScript tool).
   never labels the other). A wait for `destroyed` whose terminal states are
   only `destroyed` / `error` (`delete()`, `wait(until="destroyed")`) holds
   its long polls with `wait_exact=deleted` (Python `wait_query_key`,
-  TypeScript `waitQueryKey`); the confirming read is a plain read. A
+  TypeScript `waitQueryKey`, Go `sandboxWait.waitQueryKey`); the confirming
+  read is a plain read. A wait for `stopped` alone (`stop()`) holds them with
+  `wait_exact=stopped` once a read or an event showed `stopping`, which the
+  loose form answers at once; before that the loose form stays, so a deletion
+  already under way is seen at once, while one that starts during the stop is
+  seen when the held read ends. Successive reads of a wait (the events
+  fallback, the early probes and the final reserve) start no sooner than the
+  wait's poll spacing (Python and TypeScript `PollSpacing`, Go `pollSpacing`)
+  after the previous one began: 200 ms, doubling up to 2 s while the wire
+  status stays the same and back to 200 ms when it changes, so a polling read
+  the server held longer is followed at once. A read that fails transiently
+  is retried once the longest of the spacing, the read back-off (200 ms
+  doubling to 5 s) and the server's retry hint has passed; a failed early
+  probe instead re-arms on the probes' own schedule (after about 10 s of
+  socket silence, or the retry hint when longer). A
   bounded wait never times out on the events hub alone: the hub gets the
   budget less a final reserve (at most 5 s, at most a quarter of it; Python
   `WAIT_FINAL_READ_RESERVE_S`, TypeScript `WAIT_FINAL_READ_RESERVE_MS`; its
@@ -1102,7 +1122,17 @@ skipping exist only in the TypeScript tool).
   carry the idempotency key because a sandbox may exist), caller
   cancellation, and an unexpected non-SDK error during the wait. The lifecycle methods do not
   pre-check support by class or persistence: the API decides; `fork()` still
-  needs the class, because its wait target depends on it.
+  needs the class, because its wait target depends on it. The target comes
+  from the source read just before the request (Python `_fork_wait_targets`,
+  TypeScript `forkWaitStates`, Go `forkWaitTargets`): `started` for a source
+  read `started`; for a `paused` one, `paused` when the source is Linux and
+  the fork keeps memory (`memory` not false, the default), else `stopped`
+  (macOS, or `memory` false); `stopped` for a `stopped` one. A source read
+  while it moves (`queued` / `creating` / `starting`, `pausing`, `stopping`)
+  counts as the state it moves to, which is the state the API forks it from
+  (a read can lag a transition the API already saw). A source read as
+  `unknown`, `error`, `destroying` or `destroyed` waits for the first of
+  `started`, `paused` and `stopped`.
 - **Public models are SDK-owned and immutable.** Python: frozen,
   keyword-only dataclasses with tuples and timezone-aware datetimes; TS:
   readonly camelCase interfaces and model classes (`Image`, `Snapshot`) with

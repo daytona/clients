@@ -13,7 +13,7 @@ import { ConnectionError, ClientTimeoutError, UnsupportedOperationError } from '
 import {
   base64Encode, frameFromWire, invalidPtyVerbError, invalidStdinVerbError, processFromWire,
   processRecordReadTimeoutMs, processWaitHoldMs, remainingWaitBudgetMs, exactMs, signalWire, streamEvent, terminalDimension, waitResult,
-  WAIT_READ_SLACK_MS, WAIT_TRANSPORT_RETRY_LIMIT,
+  PROCESS_WAIT_ROUND_MS, WAIT_READ_SLACK_MS, WAIT_TRANSPORT_RETRY_LIMIT,
 } from './ProcessWire.js'
 import type { LogFrameWire, LogsWire } from './ProcessWire.js'
 import { assertInternal } from './internal.js'
@@ -59,6 +59,11 @@ export class ProcessHandle {
   public readonly sandboxId: string
   public readonly kind?: ProcessKind
   private readonly transport: HttpTransport
+  // Whether a record of this process showed no execution timeout (its create
+  // response, a `get()`, or a record a wait read): then a `timed_out` wait
+  // round is an expired long poll, never the process's own deadline. The
+  // timeout is fixed at create.
+  private noExecutionTimeout = false
 
   /** @internal */
   constructor(token: Internal, transport: HttpTransport, sandboxId: string, processId: string, kind?: ProcessKind)
@@ -72,6 +77,11 @@ export class ProcessHandle {
     if (kind !== undefined) this.kind = kind
   }
 
+  /** @internal Records the execution timeout a record of this process reported (`undefined`: none). */
+  public observeExecutionTimeout(executionTimeoutSeconds: number | undefined): void {
+    this.noExecutionTimeout = !executionTimeoutSeconds
+  }
+
   /** The handle's JSON-safe identity, for `sandbox.process.connect()`. */
   public toJSON(): ProcessHandleJSON {
     return this.kind === undefined
@@ -81,7 +91,9 @@ export class ProcessHandle {
 
   /** Fetch current process metadata. */
   public async get(): Promise<ProcessInfo> {
-    return processFromWire(await this.transport.get<toolbox.ProcessDto>(`/processes/${pathSegment(this.id, 'process id')}`))
+    const info = processFromWire(await this.transport.get<toolbox.ProcessDto>(`/processes/${pathSegment(this.id, 'process id')}`))
+    this.observeExecutionTimeout(info.executionTimeoutSeconds)
+    return info
   }
 
   /** Read one page of the process log, from `cursor`. */
@@ -155,9 +167,12 @@ export class ProcessHandle {
    * series of requests the sandbox holds for at most 30 seconds each (each
    * read is bounded at 35 seconds), so no single request stays open for the
    * whole budget; a dropped or stalled round is retried within the budget. A
-   * timed-out wait may return a few seconds past the budget: the process
-   * record is read once after the last round, so a process that ended with it
-   * is reported.
+   * round that ends `timed_out` is followed by a read of the process record,
+   * which tells an expired round from the process's own execution timeout,
+   * unless a record already showed that the process has none and the round
+   * answered a bare `timed_out` (no exit code, no signal). A timed-out wait may
+   * return a few seconds past the budget: the process record is read once
+   * after the last round, so a process that ended with it is reported.
    */
   public async wait(options: WaitProcessOptions = {}): Promise<WaitResult> {
     assertKnownOptions('WaitProcessOptions', options, WAIT_OPTION_KEYS)
@@ -179,10 +194,22 @@ export class ProcessHandle {
         const result = waitResult(data)
         if (result.reason !== 'timed_out') return result
         // `timed_out` is either an expired long-poll or a command its own
-        // deadline stopped, and the record says which. It is read after the
-        // round that spends the budget too, so a process that ended with that
-        // round is reported, not `timed_out`. The read is bounded like a
-        // round, never by the whole budget.
+        // deadline stopped, and the record says which. A process with no
+        // execution timeout has no deadline of its own, so a bare `timed_out`
+        // (no exit code, no signal: the expired hold's answer) needs no record.
+        // The record is read after the round that spends the budget too (the
+        // round whose hold is the rest of the budget, or one answered after the
+        // budget ran out), so a process that ended with that round is reported,
+        // not `timed_out`. The read is bounded like a round, never by the whole
+        // budget.
+        if (
+          this.noExecutionTimeout && result.exitCode === undefined && result.signal === undefined
+          && !(remaining !== undefined && remaining <= PROCESS_WAIT_ROUND_MS)
+          && (deadline === undefined || remainingWaitBudgetMs(deadline) > 0)
+        ) {
+          consecutiveTransportFailures = 0
+          continue
+        }
         const record = await this.transport.get<toolbox.ProcessDto>(
           `/processes/${pathSegment(this.id, 'process id')}`,
           { timeout: processRecordReadTimeoutMs(deadline === undefined ? undefined : remainingWaitBudgetMs(deadline)) },
@@ -190,7 +217,9 @@ export class ProcessHandle {
         consecutiveTransportFailures = 0
         // Checked in full, as everywhere a process record is read: a record
         // without `state` is malformed, never "still running".
-        if (processFromWire(record).state === 'terminal') return waitResult(record)
+        const info = processFromWire(record)
+        this.observeExecutionTimeout(info.executionTimeoutSeconds)
+        if (info.state === 'terminal') return waitResult(record)
         if (deadline !== undefined && remainingWaitBudgetMs(deadline) <= 0) return deepFrozen({ reason: 'timed_out' })
       } catch (error) {
         if (!(error instanceof ConnectionError || error instanceof ClientTimeoutError)) throw error

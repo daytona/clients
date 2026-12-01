@@ -65,13 +65,17 @@ func TestPortsPreviewLink_whenScopedMintSucceeds(t *testing.T) {
 	sandbox.auth.mintable = true
 	// When
 	link, err := sandbox.Ports().PreviewLink(t.Context(), 8080)
-	// Then
+	// Then the endpoint's URL is returned with the scoped token, and the preview
+	// route, which would mint a token of its own, is not called.
 	require.NoError(t, err)
 	require.Equal(t, "scoped", link.Token)
-	require.Equal(t, "https://route.invalid", link.URL)
+	require.Equal(t, previewEndpointFixture()["url"], link.URL)
 	require.Equal(t, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), link.ExpiresAt)
-	require.JSONEq(t, `{"operations":[],"ports":[8080]}`, string(fake.requests()[2].Body))
-	require.Equal(t, "Bearer test-key", fake.requests()[2].Header.Get("Authorization"))
+	requests := fake.requests()
+	require.Len(t, requests, 2)
+	require.Equal(t, "/sandboxes/sbx/access-token", requests[1].Path)
+	require.JSONEq(t, `{"operations":[],"ports":[8080]}`, string(requests[1].Body))
+	require.Equal(t, "Bearer test-key", requests[1].Header.Get("Authorization"))
 	require.Equal(t, "caller-token", sandbox.auth.cache.snapshot().token)
 }
 
