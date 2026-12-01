@@ -275,8 +275,7 @@ if errors.As(err, &apiErr) {
 }
 ```
 
-Every `ListAll` (and `SearchAll`, `ListEndpointsAll`, and each page of
-`FindByName`) reads a page again after
+Every `ListAll` (and `SearchAll`, `ListEndpointsAll`) reads a page again after
 a transient failure: a dropped connection, or an HTTP 429 (other than
 `LIMIT_EXCEEDED`), 502, 503 or 504. A page gets at most three reads, and a
 retry waits at least as long as the server's retry hint (`RetryAfter`, from the
@@ -287,6 +286,10 @@ pass it as `Cursor` to the same call to resume with that page, after the items
 already yielded. A context cancelled between pages carries the next page's
 cursor; one cancelled while a page's items are being yielded carries none,
 since that page was partly consumed.
+
+`FindByName` reads each of its pages with the same retry. It has no `Cursor`
+option and returns every match or an error, so retry a failed lookup by
+calling it again.
 
 `Fork`, `CaptureImage` and `CreateSnapshot` retry only
 `ErrSandboxTransitionInProgress` for up to 30 seconds from the first attempt.
