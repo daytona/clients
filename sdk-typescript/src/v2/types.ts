@@ -1099,6 +1099,14 @@ export interface RunOptions extends Omit<ProcessStartOptions, 'keepLogs' | 'stdi
   readonly keepLogs?: RunKeepLogs
   /** Caller wait budget in seconds; omitted or `0` waits until the process ends. Expiry does not kill the process. */
   readonly timeoutSeconds?: number
+  /**
+   * Aborting it ends the call: the in-flight request is cancelled, nothing
+   * more is sent, and the call rejects with the signal's reason (an
+   * `AbortError` for a plain `abort()`). An already aborted signal sends no
+   * request. The process keeps running in the sandbox: to stop it,
+   * `start()` it instead and `kill()` its handle.
+   */
+  readonly signal?: AbortSignal
 }
 
 /** Options of `pty.start()` / `pty.attach()`. */
@@ -1196,6 +1204,8 @@ export interface LogsOptions {
    * `Buffer.from(data, 'base64')` (Node.js) or `atob(data)` decodes.
    */
   readonly encoding?: 'text' | 'base64'
+  /** Aborting it cancels the read; the call rejects with the signal's reason. */
+  readonly signal?: AbortSignal
 }
 
 export interface StreamLogsOptions extends LogsOptions {
@@ -1213,6 +1223,12 @@ export interface KillAllOptions {
 export interface WaitProcessOptions {
   /** Caller wait budget in seconds; omitted or `0` waits until the process ends. */
   readonly timeoutSeconds?: number
+  /**
+   * Aborting it ends the wait: the in-flight request is cancelled and the
+   * call rejects with the signal's reason (an `AbortError` for a plain
+   * `abort()`). The process keeps running; `kill()` stops it.
+   */
+  readonly signal?: AbortSignal
 }
 
 export interface KillOptions {
@@ -1367,6 +1383,15 @@ export interface InterpreterRunOptions {
   readonly env?: Readonly<Record<string, string>>
   /** Caller wait budget in seconds; omitted or `0` waits unbounded. */
   readonly timeoutSeconds?: number
+  /**
+   * Aborting it ends the call: the in-flight request is cancelled, nothing
+   * more is sent, and the call rejects with the signal's reason (an
+   * `AbortError` for a plain `abort()`). An already aborted signal sends no
+   * request. The code keeps running in its kernel: an
+   * interrupt or a deleted context stops it (an isolated run deletes its
+   * context as usual).
+   */
+  readonly signal?: AbortSignal
 }
 
 /** Options of `context.run()`: the context fixes the language and environment. */
@@ -1374,6 +1399,14 @@ export interface InterpreterContextRunOptions {
   readonly cwd?: string
   /** Caller wait budget in seconds; omitted or `0` waits unbounded. */
   readonly timeoutSeconds?: number
+  /**
+   * Aborting it ends the call: the in-flight request is cancelled, nothing
+   * more is sent, and the call rejects with the signal's reason (an
+   * `AbortError` for a plain `abort()`). An already aborted signal sends no
+   * request. The code keeps running in its kernel: an
+   * interrupt or a deleted context stops it.
+   */
+  readonly signal?: AbortSignal
 }
 
 /** An interpreter context's serialized identity (`context.toJSON()`), the same shape the Python SDK writes. */

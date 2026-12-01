@@ -39,7 +39,7 @@ const START_OPTION_KEYS = optionKeys<ProcessStartOptions>()({
 })
 const RUN_OPTION_KEYS = optionKeys<RunOptions>()({
   name: true, tag: true, cwd: true, env: true, user: true, shell: true, login: true, stdin: true,
-  executionTimeoutSeconds: true, keepLogs: true, timeoutSeconds: true,
+  executionTimeoutSeconds: true, keepLogs: true, timeoutSeconds: true, signal: true,
 })
 const CREATE_SESSION_OPTION_KEYS = optionKeys<CreateSessionOptions>()({ tag: true, cwd: true, env: true, shell: true, login: true, name: true })
 const LIST_OPTION_KEYS = optionKeys<ProcessListOptions>()({ state: true, kind: true, sessionId: true, name: true, pid: true, tag: true })
@@ -155,12 +155,14 @@ export class ProcessService {
    *   to write to, so `'open'` is refused; use {@link start} for that.
    * @param options.keepLogs `'on_exit_ttl'` (default) or `'until_cleanup'`;
    *   the output is read back from the log, so `'none'` is refused.
+   * @param options.signal Aborting it cancels the request in flight and
+   *   rejects with the signal's reason; the process keeps running.
    * @returns Output, stdout, stderr, logs and the exit result.
    */
   public async run(command: ProcessCommand, options: RunOptions = {}): Promise<ProcessResult> {
     assertKnownOptions('RunOptions', options, RUN_OPTION_KEYS)
-    const { timeoutSeconds, keepLogs, ...start } = options
-    return runProcess(this.binding(), { ...start, ...commandSpec(command), kind: 'exec' }, { timeoutSeconds, keepLogs })
+    const { timeoutSeconds, keepLogs, signal, ...start } = options
+    return runProcess(this.binding(), { ...start, ...commandSpec(command), kind: 'exec' }, { timeoutSeconds, keepLogs, signal })
   }
 
   /**

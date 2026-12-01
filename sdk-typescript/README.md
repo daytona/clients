@@ -906,6 +906,22 @@ that drops long, quiet connections costs one round, which the wait retries,
 not the whole wait. The request that starts the
 process is never retried: when it fails, the process may already be running.
 
+`run()`, `session.run()`, `ProcessHandle.wait()` and `logs()` take a
+`signal` (an `AbortSignal`). Aborting it ends the call: the request in flight
+is closed, nothing more is sent, and the call rejects with the signal's reason
+(a `DOMException` named `AbortError` for a plain `abort()`). A signal that is
+already aborted sends no request, so the command never starts. Aborting stops
+the SDK, not the process: one that started keeps running in the sandbox until
+it exits or its `executionTimeoutSeconds` stops it. To be able to stop it,
+`start()` it and `kill()` the handle:
+
+```ts
+const controller = new AbortController()
+const handle = await sandbox.process.start('npm test', { executionTimeoutSeconds: 600 })
+controller.signal.addEventListener('abort', () => void handle.kill().catch(() => undefined), { once: true })
+const result = await handle.wait({ signal: controller.signal })
+```
+
 `process.start()` (and `session.start()`) sends `keepLogs: 'on_exit_ttl'`
 unless you pass another value: the sandbox keeps the record and log for a while
 after the process exits; `'until_cleanup'` keeps them until the process is
@@ -1161,7 +1177,12 @@ expiry the SDK interrupts the kernel (like ^C) and waits up to about 10 more
 seconds for the run to stop before returning the interrupted result, so a run
 can take up to about 10 seconds longer than `timeoutSeconds` (up to about 20
 when the sandbox cannot take the interrupt at once and the SDK keeps retrying
-it). Results are split into
+it). `interpreter.run()`, `runCode()` and `context.run()` also take a `signal`
+(an `AbortSignal`): aborting it closes the request in flight and rejects with
+the signal's reason, without interrupting the kernel, so code that started
+keeps running there (a run waiting behind another in the same context leaves
+the queue without starting; an isolated run still deletes its context). Use
+`timeoutSeconds` to have the SDK interrupt the code. Results are split into
 `results[]`, `logs{stdout,stderr}`, `error`, and `process`. That rich result
 shape comes from the interpreter run path itself; reconnecting a serialized
 code-process handle later does not recreate it.
@@ -1235,7 +1256,11 @@ upstream; with `branch` (which must name the checked-out branch, else
 and `password` as given, but the sandbox uses credentials only as a pair: with
 just one of them the git operation runs without credentials.
 
-A timeout ends the SDK's wait, not the operation in the sandbox: a clone that
+`clone()`, `pull()` and `push()` also take a `signal` (an `AbortSignal`):
+aborting it closes the request and rejects with the signal's reason, and an
+already aborted signal sends no request.
+
+A timeout or an abort ends the SDK's wait, not the operation in the sandbox: a clone that
 times out can keep running and leave its destination directory behind, and a
 retry into the same path then fails because the destination is not empty.
 Clone into a new path, or remove the old one first.

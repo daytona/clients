@@ -22,10 +22,11 @@ import type { Internal } from './internal.js'
 import { assertKnownOptions, badRequest, optionKeys, waitDeadline } from './options.js'
 import { deepFrozen } from './frozen.js'
 import { pathSegment } from './pathSegment.js'
+import { abortAware, callSignal, throwIfAborted } from './abort.js'
 
-const LOGS_OPTION_KEYS = optionKeys<LogsOptions>()({ cursor: true, limit: true, encoding: true })
+const LOGS_OPTION_KEYS = optionKeys<LogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
 const STREAM_LOGS_OPTION_KEYS = optionKeys<StreamLogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
-const WAIT_OPTION_KEYS = optionKeys<WaitProcessOptions>()({ timeoutSeconds: true })
+const WAIT_OPTION_KEYS = optionKeys<WaitProcessOptions>()({ timeoutSeconds: true, signal: true })
 const KILL_OPTION_KEYS = optionKeys<KillOptions>()({ signal: true, escalateAfterSeconds: true, escalateTo: true })
 
 interface WebSocketCtor {
@@ -99,8 +100,11 @@ export class ProcessHandle {
   /** Read one page of the process log, from `cursor`. */
   public async logs(options: LogsOptions = {}): Promise<LogPage> {
     assertKnownOptions('LogsOptions', options, LOGS_OPTION_KEYS)
+    const signal = callSignal(options.signal)
+    throwIfAborted(signal)
     const query = encodeQuery({ cursor: options.cursor, limit: options.limit, encoding: options.encoding })
-    const data = await this.transport.get<LogsWire>(`/processes/${pathSegment(this.id, 'process id')}/logs${query}`)
+    const data = await this.transport.get<LogsWire>(`/processes/${pathSegment(this.id, 'process id')}/logs${query}`, signal === undefined ? undefined : { signal })
+      .catch((error: unknown) => { throw abortAware(error, signal) })
     return logPageFromWire(data)
   }
 
@@ -177,8 +181,10 @@ export class ProcessHandle {
   public async wait(options: WaitProcessOptions = {}): Promise<WaitResult> {
     assertKnownOptions('WaitProcessOptions', options, WAIT_OPTION_KEYS)
     const deadline = waitDeadline(options.timeoutSeconds)
+    const signal = callSignal(options.signal)
     let consecutiveTransportFailures = 0
     for (;;) {
+      throwIfAborted(signal)
       const remaining = deadline === undefined ? undefined : remainingWaitBudgetMs(deadline)
       if (remaining !== undefined && remaining <= 0) return deepFrozen({ reason: 'timed_out' })
       // One bounded round: its read ends with the hold plus slack, so a
@@ -187,7 +193,7 @@ export class ProcessHandle {
       try {
         const data = await this.transport.get<toolbox.ExitResult>(
           `/processes/${pathSegment(this.id, 'process id')}/wait${encodeQuery({ timeoutMs: holdMs })}`,
-          { timeout: holdMs + WAIT_READ_SLACK_MS },
+          { timeout: holdMs + WAIT_READ_SLACK_MS, signal },
         )
         // One retried unit: the long-poll plus, on `timed_out`, the record
         // read; the failure streak resets only when both succeed.
@@ -212,7 +218,7 @@ export class ProcessHandle {
         }
         const record = await this.transport.get<toolbox.ProcessDto>(
           `/processes/${pathSegment(this.id, 'process id')}`,
-          { timeout: processRecordReadTimeoutMs(deadline === undefined ? undefined : remainingWaitBudgetMs(deadline)) },
+          { timeout: processRecordReadTimeoutMs(deadline === undefined ? undefined : remainingWaitBudgetMs(deadline)), signal },
         )
         consecutiveTransportFailures = 0
         // Checked in full, as everywhere a process record is read: a record
@@ -222,6 +228,7 @@ export class ProcessHandle {
         if (info.state === 'terminal') return waitResult(record)
         if (deadline !== undefined && remainingWaitBudgetMs(deadline) <= 0) return deepFrozen({ reason: 'timed_out' })
       } catch (error) {
+        throwIfAborted(signal)
         if (!(error instanceof ConnectionError || error instanceof ClientTimeoutError)) throw error
         consecutiveTransportFailures += 1
         if (deadline !== undefined && remainingWaitBudgetMs(deadline) <= 0) return deepFrozen({ reason: 'timed_out' })

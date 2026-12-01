@@ -1066,6 +1066,14 @@ drops long, quiet connections costs one round, which the wait retries, not the
 whole wait. The request that starts the process is never
 retried: when it fails, the process may already be running.
 
+With `AsyncDaytona`, cancelling the task that awaits `run()`, `session.run()`
+or `ProcessHandle.wait()` (`task.cancel()`, `asyncio.timeout()`, a task group)
+ends the call: the request in flight is closed, nothing more is sent, and
+`asyncio.CancelledError` propagates. It stops the SDK, not the process: one
+that started keeps running in the sandbox until it exits or its
+`execution_timeout` stops it. To be able to stop it, `start()` it and `kill()`
+the handle.
+
 `process.start()` (and `session.start()`) sends `keep_logs="on_exit_ttl"`
 unless you pass another value: the sandbox keeps the record and log for a while
 after the process exits; `"until_cleanup"` keeps them until the process is
@@ -1313,7 +1321,11 @@ to rerun. `timeout=` is enforced client-side **(seconds)**: on expiry the SDK
 interrupts the kernel (like ^C) and waits up to about 10 more seconds for the
 run to stop before returning the interrupted result, so a run can take up to
 about 10 seconds longer than `timeout` (up to about 20 when the sandbox cannot
-take the interrupt at once and the SDK keeps retrying it). Results are split into `results[]`, `logs{stdout,stderr}`,
+take the interrupt at once and the SDK keeps retrying it). Cancelling the task
+that awaits a run (`AsyncDaytona`) closes the request in flight without
+interrupting the kernel, so code that started keeps running there; a run
+waiting behind another in the same context leaves the queue without starting.
+Results are split into `results[]`, `logs{stdout,stderr}`,
 `error`, and `process`. That rich result shape comes from the interpreter run
 path itself; reconnecting a serialized code-process handle later does not
 recreate it.
@@ -1383,7 +1395,8 @@ upstream; with `branch=` (which must name the checked-out branch, else
 and `password=` as given, but the sandbox uses credentials only as a pair: with
 just one of them the git operation runs without credentials.
 
-A timeout ends the SDK's wait, not the operation in the sandbox: a clone that
+A timeout, or cancelling the task that awaits the call, ends the SDK's wait,
+not the operation in the sandbox: a clone that
 times out can keep running and leave its destination directory behind, and a
 retry into the same path then fails because the destination is not empty.
 Clone into a new path, or remove the old one first.

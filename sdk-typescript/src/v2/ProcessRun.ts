@@ -16,6 +16,7 @@ import type { ProcessSpec } from './ProcessWire.js'
 import { INTERNAL } from './internal.js'
 import { logPageFromWire } from './toolboxModels.js'
 import { deepFrozen } from './frozen.js'
+import { abortAware, callSignal, throwIfAborted } from './abort.js'
 
 /** Bound toolbox identity shared by ordinary commands and shell-session commands. */
 export interface ProcessBinding {
@@ -26,12 +27,12 @@ export interface ProcessBinding {
 /** Bound snapshots prevent a live process from out-writing the log paginator. */
 export const TIMED_OUT_LOG_PAGE_LIMIT = 8
 
-export async function collectAllLogs(handle: ProcessHandle, options: { maxPages?: number } = {}): Promise<LogFrame[]> {
+export async function collectAllLogs(handle: ProcessHandle, options: { maxPages?: number; signal?: AbortSignal } = {}): Promise<LogFrame[]> {
   const logs: LogFrame[] = []
   let cursor: string | undefined
   for (let pages = 0; ; pages++) {
     if (options.maxPages !== undefined && pages >= options.maxPages) return logs
-    const page = await handle.logs(cursor === undefined ? {} : { cursor })
+    const page = await handle.logs({ cursor, signal: options.signal })
     logs.push(...page.items)
     if (page.eof || !page.nextCursor || page.nextCursor === cursor || page.items.length === 0) return logs
     cursor = page.nextCursor
@@ -43,10 +44,11 @@ export async function startProcess(
   transport: HttpTransport,
   sandboxId: string,
   spec: ProcessSpec,
-  config?: { readonly timeout?: number },
+  config?: { readonly timeout?: number; readonly signal?: AbortSignal },
 ): Promise<ProcessHandle> {
   const body = bodyFor(spec)
   const data = await transport.post<toolbox.ProcessDto>('/processes', body, config)
+    .catch((error: unknown) => { throw abortAware(error, config?.signal) })
   const info = processFromWire(data)
   const handle = new ProcessHandle(INTERNAL, transport, sandboxId, info.id, startedProcessKind(data, body))
   handle.observeExecutionTimeout(info.executionTimeoutSeconds)
@@ -57,11 +59,26 @@ export async function startProcess(
 export async function runProcess(
   binding: ProcessBinding,
   spec: ProcessSpec,
-  options: { readonly timeoutSeconds?: number; readonly keepLogs?: RunKeepLogs },
+  options: { readonly timeoutSeconds?: number; readonly keepLogs?: RunKeepLogs; readonly signal?: unknown },
 ): Promise<ProcessResult> {
   const body = bodyFor({ ...spec, stdin: runStdin(spec.stdin), keepLogs: runKeepLogs(options.keepLogs) })
   // Reject invalid caller budgets locally before issuing any request.
   const requestedTimeout = secondsToMs('timeoutSeconds', options.timeoutSeconds)
+  const signal = callSignal(options.signal)
+  throwIfAborted(signal)
+  try {
+    return await runStarted(binding, body, requestedTimeout, signal)
+  } catch (error) {
+    throw abortAware(error, signal)
+  }
+}
+
+async function runStarted(
+  binding: ProcessBinding,
+  body: toolbox.CreateProcessRequest,
+  requestedTimeout: number | undefined,
+  signal: AbortSignal | undefined,
+): Promise<ProcessResult> {
   // The first request holds for one wait round at most (the budget when it
   // is shorter), so a short command is one round trip; the rest of the wait
   // continues with wait(), in rounds, until the caller's deadline. The start
@@ -72,6 +89,7 @@ export async function runProcess(
   // The HTTP timeout must exceed the requested wait to allow its response.
   const started = await binding.transport.post<toolbox.ProcessDto>(`/processes${query}`, body, {
     timeout: holdMs + WAIT_READ_SLACK_MS,
+    signal,
   })
   // The whole record is checked, as the Python SDK does: a missing `state` is malformed, never "running".
   const startedInfo = processFromWire(started)
@@ -87,11 +105,11 @@ export async function runProcess(
     ? waitResult(started)
     : remainingTimeout !== undefined && remainingTimeout <= 0
     ? { reason: 'timed_out' }
-    : await handle.wait(remainingTimeout === undefined ? {} : { timeoutSeconds: remainingTimeout / 1000 })
+    : await handle.wait(remainingTimeout === undefined ? { signal } : { timeoutSeconds: remainingTimeout / 1000, signal })
   const inline = started.logs === undefined || started.logs === null ? undefined : logPageFromWire(started.logs)
   const logs = settled && inline?.eof
     ? inline.items
-    : await collectAllLogs(handle, result.reason === 'timed_out' ? { maxPages: TIMED_OUT_LOG_PAGE_LIMIT } : {})
+    : await collectAllLogs(handle, result.reason === 'timed_out' ? { maxPages: TIMED_OUT_LOG_PAGE_LIMIT, signal } : { signal })
   const stdout = logs.filter((frame) => frame.channel === 'stdout' || frame.channel === 'pty').map((frame) => frame.data).join('')
   const stderr = logs.filter((frame) => frame.channel === 'stderr').map((frame) => frame.data).join('')
   const output = logs
