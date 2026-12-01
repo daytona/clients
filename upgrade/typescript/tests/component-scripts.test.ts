@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { componentScripts } from '../src/components.js';
+import { componentEdits, componentScripts, componentSources } from '../src/components.js';
 import { contents, invoke, temporaryProject } from './helpers.js';
 import { suggestionMapping } from './suggestion-mapping.js';
 
@@ -63,6 +63,20 @@ describe('component script blocks', () => {
       { extension: '.ts', blocks: ['console.log(1)'] },
       { extension: '.js', blocks: ['console.log(2)'] },
     ]);
+  });
+
+  it('places edits in script blocks and refuses edits that would touch markup', () => {
+    // Given
+    const text = '<p>x</p>\n<script>a()</script>\n<script setup>b()</script>\n';
+    const [source] = componentSources('App.vue', text) ?? [];
+    if (!source) throw new Error('no script source');
+    const first = text.indexOf('a()');
+    const second = text.indexOf('b()');
+    // When / Then: an insertion on a tag line moves into the block on that line.
+    expect(componentEdits(source, [{ start: first - 8, end: first - 8, text: '/* c */' }])).toEqual([{ start: first, end: first, text: '/* c */' }]);
+    expect(componentEdits(source, [{ start: 0, end: 3, text: 'x' }])).toBeUndefined();
+    expect(componentEdits(source, [{ start: first, end: second + 3, text: '' }])).toBeUndefined();
+    expect(componentEdits(source, [{ start: 0, end: 3, text: '' }])).toEqual([]);
   });
 
   it.each([

@@ -35,7 +35,9 @@ another `lang`, scripts nested in Svelte markup) stays byte-for-byte unchanged,
 and a Daytona import there receives an `unsupported-file` item. A component
 whose structure cannot be read (an unterminated tag, comment or block), or whose
 script does not parse, is left unchanged with an `unsupported-file` item for
-each Daytona import line; it does not block the run.
+each Daytona import line; it does not block the run. A planned edit that cannot
+be placed inside a component's script blocks fails the run (exit 1) before any
+file is written.
 Commit or back up your project first; dirty Git trees are refused
 unless you pass `--force`. Read-only modes (`--dry`, `--print`, `--suggest-v2 --json`) skip the Git check and
 write nothing. Outside a Git repository it proceeds with a note.

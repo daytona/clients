@@ -226,7 +226,7 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
     }
   }
   for (const file of failedComponents) items.push({ file: relativePath(options.root, file), line: 0, column: 0, kind: 'unsupported-file',
-    message: 'Cannot apply the planned edits inside this component\'s script blocks; migrate its script manually.' });
+    message: 'Cannot apply the planned edits inside this component\'s script blocks; no files were written. Migrate its script manually, then rerun.' });
   const ignoredPaths = [...ignoredDaytona].map(file => relativePath(options.root, file)).sort();
   const ignoredList = ignoredPaths.slice(0, 5).join(', ') + (ignoredPaths.length > 5 ? ` and ${ignoredPaths.length - 5} more` : '');
   if (ignoredPaths.length) items.push({ file: ignoredPaths[0] ?? '.', line: 0, column: 0, kind: 'fixme',
@@ -265,6 +265,9 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
   const warnings = v0.warnings.length ? { warnings: v0.warnings } : {};
   if (v0.refusal !== undefined) return { changes: [], code: 2, report: { ...base, items, ...warnings, refused: { reason: 'newer-v0', message: v0.refusal } } };
   // A custom API URL (above) refuses with exit 2 before unsupported files exit 1.
+  // Like overlapping edits in an ordinary source, edits that cannot be placed
+  // in a component's script blocks fail the run before anything is written.
+  if (failedComponents.size) return { changes: [], code: 1, report: { ...base, items, ...warnings } };
   if (invalidEditedFiles.length) return { changes: [], code: 1, report: { ...base, items: [...items, ...invalidEditedFiles], ...warnings } };
   if (unsupportedPaths.length || failures.items.length || blockingParseErrors) return { changes: [], code: 1,
     report: { ...base, items, ...warnings, ...(blockingParseErrors ? { nextSteps: ['Fix source parse errors before retrying.'] } : {}) } };
