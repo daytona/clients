@@ -8,6 +8,7 @@ import { isUtf8 } from 'node:buffer';
 import { createInterface } from 'node:readline/promises';
 import { relative } from 'node:path';
 import { Node, SyntaxKind, ts } from 'ts-morph';
+import type { SourceFile } from 'ts-morph';
 import type { Change, Edit, Item, Mapping, Options, Report } from './model.js';
 import { assertNever, UpgradeError } from './model.js';
 import { walk, analysisFiles, ignoredSources, projects, installCommand, relativePath, text } from './discovery.js';
@@ -18,7 +19,7 @@ import { suggest, removeSuggestionLines } from './suggestions.js';
 import { suggestionCommentEdits } from './comment-tokens.js';
 import { ComponentPaths, componentEdits, componentFile, componentSources, editedComponent } from './components.js';
 import type { ComponentSource, Range } from './components.js';
-import { componentMarkupItems } from './component-markup.js';
+import { componentMarkupReview } from './component-markup.js';
 import { Receivers } from './receivers.js';
 import { manifests } from './manifests.js';
 import { dependencyScopeItem } from './dependency-scope.js';
@@ -149,7 +150,7 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
   const sources = new Set(groups.flatMap(group => group.sources.filter(source => !ignored.has(ownerPath(source.getFilePath())))));
   const componentChanges = new Map<ComponentSource, readonly Edit[]>();
   const failedComponents = new Set<string>();
-  let markupReceivers: Receivers | undefined;
+  const markupSources = new Map<string, SourceFile>();
   for (const group of groups) {
     for (const source of group.sources) {
       let unresolved = false;
@@ -195,10 +196,7 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
           found ||= after !== source.getFullText() || edits.length > 0; break;
         default: assertNever(options.mode);
       }
-      if (component && options.mode === 'upgrade') {
-        markupReceivers ??= new Receivers(mapping, workspaceNames);
-        items.push(...componentMarkupItems(source, component, markupReceivers, mapping, options.root));
-      }
+      if (component?.markup) markupSources.set(component.component, source);
       if (component) {
         const moved = after === before && options.mode !== 'remove-suggestions' ? [] : componentEdits(component, edits);
         if (moved === undefined) failedComponents.add(component.component);
@@ -216,8 +214,25 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
       if (unresolved && options.mode !== 'remove-suggestions' && !ignored.has(source.getFilePath())) unresolvedFiles.push(relativePath(options.root, source.getFilePath()));
     }
   }
+  // A component whose markup may reach a moved client member is left unchanged.
+  const markupBlocked = new Set<string>();
+  if (options.mode === 'upgrade' && componentRanges.size) {
+    const receivers = new Receivers(mapping, workspaceNames);
+    for (const file of componentRanges.keys()) {
+      const component = components.find(entry => entry.component === file);
+      if (!component) continue;
+      const source = markupSources.get(file);
+      const review = componentMarkupReview({ file: relativePath(options.root, file), text: component.text, scripts: component.allBlocks,
+        receivers, mapping, ...(source ? { source } : {}) });
+      if (!review.length) continue;
+      items.push(...review);
+      markupBlocked.add(file);
+      failedComponents.delete(file);
+    }
+  }
   const editsByComponent = new Map<string, { readonly text: string; readonly edits: Edit[] }>();
   for (const [component, edits] of componentChanges) {
+    if (markupBlocked.has(component.component)) continue;
     const entry = editsByComponent.get(component.component) ?? { text: component.text, edits: [] };
     entry.edits.push(...edits);
     editsByComponent.set(component.component, entry);

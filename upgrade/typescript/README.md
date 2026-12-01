@@ -33,14 +33,29 @@ template scripts are analyzed on their own. Everything outside those blocks
 (markup, styles, custom blocks, scripts with `src`, a non-JavaScript `type` or
 another `lang`, scripts nested in Svelte markup or `{#if}` / `{#each}` /
 `{#await}` / `{#key}` / `{#snippet}` blocks) stays byte-for-byte unchanged, and
-a Daytona import there receives an `unsupported-file` item. Markup is never
-rewritten: a call such as `{daytona.list()}` or `@click="daytona.create()"` on
-a script binding that is, or may be, a Daytona client receives a `fixme` item
-naming its `.v0` form (Vue and Svelte scripts, and the Astro frontmatter, are
-the bindings markup sees). In a Vue component whose script imports Daytona, a
-template name that no script binding declares (Options API `data`, what
-`setup()` returns) may be a client too, and gets the same item. A component
-whose structure cannot be read (an unterminated tag, comment or block), or whose
+a Daytona import there receives an `unsupported-file` item.
+
+Markup is never rewritten, and the tool cannot prove what a markup expression
+refers to, so a component is migrated only when its markup cannot reach a
+client member SDK 2.x moved to `.v0` (the root client members `create`, `get`,
+`list`, `start`, `stop`, `fork`, `delete`, `volume`, `snapshot`, `secret`,
+`warmPool`, `_experimental_fork`). The markup is
+the text outside every script block and `<style>` element; an access is
+`.member`, `?.member` or `['member']` after a name, `)` or `]`, unless the
+receiver ends in `.v0` or `.v2` (text that merely looks like one counts too).
+A component is left unchanged when its markup has such an access and either
+the component mentions a Daytona SDK package anywhere, or the access starts at
+a script binding (destructured ones included) that the analysis links to a
+Daytona client. In a component that mentions the SDK, the receiver does not
+matter: top-level bindings, destructured props, member chains, Options API
+`data` / `computed`, what `setup()` returns, loop variables and names the tool
+cannot resolve all count. A component that neither mentions the SDK nor has
+such a linked binding (a client passed in as an untyped prop) is not checked,
+as before this release. Such
+a component gets a file-level `unsupported-file` item (line 0) and, at each
+access with a plain receiver (`a`, `a.b`), a `fixme` naming its `.v0` form;
+migrate it, markup included, by hand.
+A component whose structure cannot be read (an unterminated tag, comment or block), or whose
 script does not parse, is left unchanged with an `unsupported-file` item for
 each Daytona import line; it does not block the run. A planned edit that cannot
 be placed inside a component's script blocks fails the run (exit 1) before any

@@ -371,20 +371,46 @@ export class ComponentPaths {
   file(file: string): string { return this.#paths.get(file) ?? file; }
 }
 
+/** One access to a moved client member in component markup. */
+export type MarkupAccess = {
+  readonly offset: number;
+  readonly member: string;
+  /** The receiver when it is a plain name chain (`a`, `a.b`, `a?.b`); undefined for calls, indexing and other forms. */
+  readonly receiver?: string;
+  /** The first name of that chain. */
+  readonly root?: string;
+};
+
 /**
- * Every `name.member` (or `name?.member`) in the component's markup, outside
- * all its script blocks, whose member is one of members.
+ * Every access to one of members in a component's markup: the text outside
+ * all its script blocks and `<style>` elements, as `.member`, `?.member` or
+ * `['member']` after a name, `)` or `]`, unless the receiver ends in `.v0` /
+ * `.v2`. Plain text that looks like such an access counts too.
  */
-export function markupMemberReferences(source: ComponentSource, members: readonly string[]): readonly {
-  readonly offset: number; readonly name: string; readonly member: string;
-}[] {
-  const markup = blankRanges(source.text, source.allBlocks);
-  const result: { offset: number; name: string; member: string }[] = [];
-  for (const match of markup.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\??\.\s*([A-Za-z_$][\w$]*)/g)) {
-    const [, name, member] = match;
-    if (name !== undefined && member !== undefined && members.includes(member)) result.push({ offset: match.index, name, member });
+export function markupAccesses(text: string, scripts: readonly Range[], members: readonly string[]): readonly MarkupAccess[] {
+  let markup = blankRanges(text, scripts);
+  const styles = [...markup.matchAll(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi)].map(match => ({ start: match.index, end: match.index + match[0].length }));
+  markup = blankRanges(markup, styles);
+  const names = members.map(member => member.replace(/[$]/g, '\\$')).join('|');
+  const accesses: MarkupAccess[] = [];
+  const add = (offset: number, receiverEnd: number, member: string): void => {
+    const before = markup.slice(Math.max(0, receiverEnd - 512), receiverEnd);
+    const chain = /(?:[A-Za-z_$][\w$]*\s*(?:\?\.|\.)\s*)*[A-Za-z_$][\w$]*\s*$/.exec(before);
+    const previous = chain ? before.slice(0, chain.index).trimEnd().at(-1) : before.trimEnd().at(-1);
+    if (chain && previous !== '.') {
+      const receiver = chain[0].replace(/\s+/g, '');
+      const segments = receiver.split(/\??\./);
+      if (segments.at(-1) === 'v0' || segments.at(-1) === 'v2') return;
+      accesses.push({ offset: receiverEnd - chain[0].length, member, receiver, root: segments[0] ?? receiver });
+    } else if (chain || previous === ')' || previous === ']') accesses.push({ offset, member });
+  };
+  for (const match of markup.matchAll(new RegExp(`(\\?\\.|\\.)(${names})(?![\\w$])`, 'g'))) {
+    if (match[2] !== undefined) add(match.index, match.index, match[2]);
   }
-  return result;
+  for (const match of markup.matchAll(new RegExp(`\\[\\s*(['"\`])(${names})\\1\\s*\\]`, 'g'))) {
+    if (match[2] !== undefined) add(match.index, match.index, match[2]);
+  }
+  return accesses.sort((a, b) => a.offset - b.offset);
 }
 
 function blankRanges(text: string, ranges: readonly Range[]): string {

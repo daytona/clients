@@ -7,10 +7,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { componentEdits, componentScripts, componentSources } from '../src/components.js';
+import { MARKUP_BLOCKED } from '../src/component-markup.js';
 import { contents, invoke, temporaryProject } from './helpers.js';
 import { suggestionMapping } from './suggestion-mapping.js';
 
 const manifest = '{"type":"module","dependencies":{"@daytonaio/sdk":"0.224.0"}}';
+const imp = "import { Daytona } from '@daytonaio/sdk'";
 const report = (output: string): { readonly items: readonly { readonly file: string; readonly line: number; readonly column: number; readonly kind: string; readonly message: string }[]; readonly changedFiles: readonly string[] } => JSON.parse(output);
 
 function scripts(file: string, text: string): readonly { readonly extension: string; readonly blocks: readonly string[] }[] | undefined {
@@ -246,43 +248,87 @@ describe('component script blocks', () => {
     expect(markup('Page.astro', after)).toEqual(markup('Page.astro', astro));
   });
 
-  it('reports client calls in component markup, which is not migrated', async () => {
+  it('leaves a component unchanged when its markup may call a moved client member, with a file item and per-call items', async () => {
     // Given
     const root = temporaryProject({ 'package.json': manifest,
       'Page.astro': "---\nimport { Daytona } from '@daytonaio/sdk';\nconst daytona = new Daytona();\n---\n<p>{(await daytona.list()).length} sandboxes</p>\n",
       'App.vue': "<script setup>\nimport { Daytona } from '@daytonaio/sdk'\nconst daytona = new Daytona()\n</script>\n<template><button @click=\"daytona.create()\">New</button></template>\n",
       'C.svelte': "<script>\n  import { Daytona } from '@daytonaio/sdk';\n  const daytona = new Daytona();\n</script>\n{#await daytona.list() then items}<p>{items.length}</p>{/await}\n",
       'Named.vue': "<script setup>\nimport { getDaytona } from './client'\nconst daytonaClient = getDaytona()\nconst list = [1]\n</script>\n<template><p>{{ daytonaClient.list() }} {{ list.length }}</p></template>\n",
-      'Opt.vue': "<script>\nimport { Daytona } from '@daytonaio/sdk'\nexport default { data() { return { daytona: new Daytona() } } }\n</script>\n" +
-        '<template><button @click="daytona.list()">List</button></template>\n',
-      'Setup.vue': "<script>\nimport { Daytona } from '@daytonaio/sdk'\nexport default { setup() { const client = new Daytona(); return { client } } }\n</script>\n" +
-        '<template><button @click="client.create()">New</button></template>\n',
-      'Plain.vue': '<script>\nexport default { data() { return { items: new Map() } } }\n</script>\n<template><p>{{ items.get(1) }}</p></template>\n',
+      'Props.vue': "<script setup lang=\"ts\">\nimport type { Daytona } from '@daytonaio/sdk'\nconst props = defineProps<{ client: Daytona }>()\n</script>\n<template><p>{{ props.client.create() }} {{ load().list() }} {{ client['get']('x') }}</p></template>\n",
       'client.ts': 'export function getDaytona(): unknown { return undefined; }\n' });
     const before = contents(root);
     // When
     const result = await invoke(root, ['--json']);
     // Then
     expect(result.code).toBe(0);
-    const fixmes = report(result.output).items.filter(item => item.kind === 'fixme');
-    expect(fixmes).toEqual(expect.arrayContaining([
+    const items = report(result.output).items.filter(item => item.kind === 'fixme' || item.kind === 'unsupported-file');
+    const plausible = (name: string, member: string): string =>
+      `if \`${name}\` is a Daytona client, use \`${name}.v0.${member}(...)\` in this component markup, which is not migrated (SDK 2.x moved client methods to .v0)`;
+    expect(items).toEqual(expect.arrayContaining([
+      ...['Page.astro', 'App.vue', 'C.svelte', 'Named.vue', 'Props.vue'].map(file => ({ file, line: 0, column: 0, kind: 'unsupported-file', message: MARKUP_BLOCKED })),
       { file: 'Page.astro', line: 5, column: 12, kind: 'fixme',
         message: '`daytona.list(...)` in component markup is not migrated; use `daytona.v0.list(...)` (SDK 2.x moved client methods to .v0)' },
       { file: 'App.vue', line: 5, column: 27, kind: 'fixme',
         message: '`daytona.create(...)` in component markup is not migrated; use `daytona.v0.create(...)` (SDK 2.x moved client methods to .v0)' },
       { file: 'C.svelte', line: 5, column: 9, kind: 'fixme',
         message: '`daytona.list(...)` in component markup is not migrated; use `daytona.v0.list(...)` (SDK 2.x moved client methods to .v0)' },
-      { file: 'Named.vue', line: 6, column: 17, kind: 'fixme',
-        message: 'if `daytonaClient` is a Daytona client, use `daytonaClient.v0.list(...)` in this component markup, which is not migrated (SDK 2.x moved client methods to .v0)' },
-      { file: 'Opt.vue', line: 5, column: 27, kind: 'fixme',
-        message: 'if `daytona` is a Daytona client, use `daytona.v0.list(...)` in this component markup, which is not migrated (SDK 2.x moved client methods to .v0)' },
-      { file: 'Setup.vue', line: 5, column: 27, kind: 'fixme',
-        message: 'if `client` is a Daytona client, use `client.v0.create(...)` in this component markup, which is not migrated (SDK 2.x moved client methods to .v0)' },
+      { file: 'Named.vue', line: 6, column: 17, kind: 'fixme', message: plausible('daytonaClient', 'list') },
+      { file: 'Props.vue', line: 5, column: 17, kind: 'fixme', message: plausible('props.client', 'create') },
+      { file: 'Props.vue', line: 5, column: 65, kind: 'fixme', message: plausible('client', 'get') },
     ]));
-    expect(fixmes).toHaveLength(6);
-    for (const file of ['Page.astro', 'App.vue', 'C.svelte']) {
-      expect(markup(file, readFileSync(join(root, file), 'utf8'))).toEqual(markup(file, before[file] ?? ''));
-    }
+    // `load().list()` has no plain receiver: the file item covers it.
+    expect(items.filter(item => item.file === 'Props.vue')).toHaveLength(3);
+    for (const file of ['Page.astro', 'App.vue', 'C.svelte', 'Named.vue', 'Props.vue']) expect(contents(root)[file]).toBe(before[file]);
+    expect(report(result.output).changedFiles).toEqual(['package.json']);
+  });
+
+  // Every form earlier reviews found the markup scan missing: component
+  // instance properties, setup()/data()/computed returns, destructured props,
+  // member chains and loop variables. Each file is left unchanged.
+  it.each(Object.entries({
+    'Opt.vue': `<script>\n${imp}\nexport default {\n  data() { return { daytona: new Daytona() } },\n  methods: { make() { return this.daytona.create() } },\n}\n</script>\n<template><button @click="daytona.list()">List</button></template>\n`,
+    'Setup.vue': `<script>\n${imp}\nexport default {\n  setup() { const client = new Daytona(); return { client } },\n}\n</script>\n<template><button @click="client.list()">List</button></template>\n`,
+    'Computed.vue': `<script>\n${imp}\nexport default { computed: { sdk() { return new Daytona() } } }\n</script>\n<template><p>{{ sdk.get('x') }}</p></template>\n`,
+    'SetupSpread.vue': `<script>\n${imp}\nconst extra = () => ({ api: new Daytona() })\nexport default { setup() { return { ...extra() } } }\n</script>\n<template><p>{{ api.list() }}</p></template>\n`,
+    'TopColl.vue': `<script>\n${imp}\nconst client = 'not a client'\nexport default { setup() { return { client: new Daytona() } } }\n</script>\n<template><p>{{ client.list() }}</p></template>\n`,
+    'Nested.vue': `<script>\nimport { reactive } from 'vue'\n${imp}\nexport default { setup() { const state = reactive({ daytona: new Daytona() }); return { state } } }\n</script>\n<template><p>{{ state.daytona.list() }} {{ $data.d2.list() }}</p></template>\n`,
+    'SetupDestr.vue': `<script setup lang="ts">\nimport type { Daytona } from '@daytonaio/sdk'\nconst { client } = defineProps<{ client: Daytona }>()\n</script>\n<template><p>{{ client.list() }}</p></template>\n`,
+    'SetupDestr2.vue': `<script setup>\n${imp}\nconst { daytona } = { daytona: new Daytona() }\n</script>\n<template><p>{{ daytona.list() }}</p></template>\n`,
+    'VFor.vue': `<script>\n${imp}\nexport default { data() { return { clients: [new Daytona()] } } }\n</script>\n<template><p v-for="c in clients">{{ c.list() }}</p></template>\n`,
+    'Svelte.svelte': `<script>\n  ${imp};\n  let { client } = $props();\n</script>\n<p>{client.list()}</p>\n`,
+    'SvelteDefault.svelte': `<script>\n  ${imp};\n  let { client = new Daytona() } = $props();\n</script>\n<p>{client.list()}</p>\n`,
+    'SvelteTyped.svelte': `<script lang="ts">\n  import type { Daytona } from '@daytonaio/sdk';\n  let { client }: { client: Daytona } = $props();\n</script>\n<p>{client.list()}</p>\n`,
+    'AstroProps.astro': `---\nimport type { Daytona } from '@daytonaio/sdk'\nconst { client } = Astro.props as { client: Daytona }\n---\n<p>{client.list()}</p>\n`,
+    'AstroNew.astro': `---\n${imp}\nconst { daytona } = { daytona: new Daytona() }\n---\n<p>{(await daytona.list()).length}</p>\n`,
+    'AstroChain.astro': `<script>\n${imp}\nnew Daytona()\n</script>\n<p>{Astro.props.client.list()}</p>\n`,
+  }))('leaves %s unchanged and reports it', async (file, text) => {
+    // Given
+    const root = temporaryProject({ 'package.json': manifest, [file]: text });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(root, file), 'utf8')).toBe(text);
+    expect(report(result.output).items).toContainEqual({ file, line: 0, column: 0, kind: 'unsupported-file', message: MARKUP_BLOCKED });
+    // A per-call item at the markup line of the access.
+    const markupLine = text.split('\n').findIndex(line => /\.(?:list|get)\(/.test(line) && !line.includes('this.')) + 1;
+    expect(report(result.output).items).toContainEqual(expect.objectContaining({ file, line: markupLine, kind: 'fixme' }));
+  });
+
+  it('migrates components whose markup reaches no moved client member, or mentions no SDK and no client binding', async () => {
+    // Given
+    const vue = "<script setup>\nimport { Daytona } from '@daytonaio/sdk'\nconst daytona = new Daytona()\nconst sandboxes = await daytona.list()\n</script>\n" +
+      '<template><p :title="daytona.v0.list">{{ sandboxes.length }}</p></template>\n<style>.list { color: red } a.get { x: 1 }</style>\n';
+    const plain = '<script>\nexport default { data() { return { items: new Map() } } }\n</script>\n<template><p>{{ items.get(1) }}</p></template>\n';
+    const root = temporaryProject({ 'package.json': manifest, 'App.vue': vue, 'Plain.vue': plain });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(root, 'App.vue'), 'utf8')).toBe(vue.replace("'@daytonaio/sdk'", "'@daytona/sdk'").replace('await daytona.list()', 'await daytona.v0.list()'));
+    expect(readFileSync(join(root, 'Plain.vue'), 'utf8')).toBe(plain);
+    expect(report(result.output).items.filter(item => item.kind === 'fixme' || item.kind === 'unsupported-file')).toEqual([]);
   });
 
   it('fails the run before writing when an edit cannot be placed in the script blocks', async () => {
