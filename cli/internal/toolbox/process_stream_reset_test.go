@@ -16,6 +16,7 @@ import (
 
 	tbgen "github.com/daytona/clients/cli/gen/toolbox"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,7 +45,11 @@ func (f *resetFixture) serve(w http.ResponseWriter, r *http.Request) {
 		index := len(f.follows)
 		f.follows = append(f.follows, r.URL.Query().Get("cursor"))
 		f.mu.Unlock()
-		require.Less(f.t, index, len(f.streams), "unexpected follow request")
+		if index >= len(f.streams) {
+			f.t.Errorf("unexpected follow request %d", index+1)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		f.streams[index](w)
 	case r.URL.Path == "/processes/proc/logs":
 		f.mu.Lock()
@@ -232,23 +237,48 @@ func TestStreamProcess_whenTheFollowRequestAnswersNotImplemented_doesNotResume(t
 	require.Zero(t, fixture.waits)
 }
 
-func TestStreamProcess_whenCancelledDuringAResumePause_returnsPromptly(t *testing.T) {
-	// Given a follow request answered 503 with a long retry hint.
-	fixture := &resetFixture{t: t, streams: []func(http.ResponseWriter){statusStream(http.StatusServiceUnavailable, "60")}}
-	client := resetClient(t, fixture, false)
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	started := time.Now()
-	// When the caller's context ends during the pause.
-	result, err := client.StreamProcess(ctx, StreamProcessOptions{
-		Request: tbgen.CreateProcessRequest{}, Stdout: io.Discard, Stderr: io.Discard,
-	})
-	// Then the run returns with the process identity, without waiting out the hint.
-	require.Error(t, err)
-	require.Equal(t, "proc", result.Process.Id)
-	require.Less(t, time.Since(started), 5*time.Second)
-	require.Len(t, fixture.follows, 1)
-	require.Zero(t, fixture.waits)
+func TestStreamProcess_whenTheContextEndsDuringAResumePause_reportsItsEnd(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		deadline bool
+		exit     int
+	}{
+		{"cancelled", false, cerr.ExitInterrupted},
+		{"deadline", true, cerr.ExitTimeout},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given a follow request answered 503 with a 60-second retry hint, and
+			// a context that ends during that pause: cancelled once the answer was
+			// sent, or a deadline far longer than the setup and far shorter than the hint.
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if test.deadline {
+				var expire context.CancelFunc
+				ctx, expire = context.WithTimeout(ctx, 3*time.Second)
+				defer expire()
+			}
+			answer := statusStream(http.StatusServiceUnavailable, "60")
+			fixture := &resetFixture{t: t, streams: []func(http.ResponseWriter){func(w http.ResponseWriter) {
+				answer(w)
+				if !test.deadline {
+					time.AfterFunc(100*time.Millisecond, cancel)
+				}
+			}}}
+			client := resetClient(t, fixture, false)
+			started := time.Now()
+			// When the context ends during the pause.
+			result, err := client.StreamProcess(ctx, StreamProcessOptions{
+				Request: tbgen.CreateProcessRequest{}, Stdout: io.Discard, Stderr: io.Discard,
+			})
+			// Then the run reports the context's end, not the stream failure, without waiting out the hint.
+			require.Error(t, err)
+			require.Equal(t, test.exit, cerr.ExitCode(err))
+			require.Equal(t, "proc", result.Process.Id)
+			require.Less(t, time.Since(started), 10*time.Second)
+			require.Len(t, fixture.follows, 1)
+			require.Zero(t, fixture.waits)
+		})
+	}
 }
 
 func TestRetryAfter(t *testing.T) {

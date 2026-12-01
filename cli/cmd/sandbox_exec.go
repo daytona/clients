@@ -179,7 +179,7 @@ func withProcessHint(err error, sandboxID, processID string) error {
 	if err == nil || processID == "" {
 		return err
 	}
-	hint := fmt.Sprintf("the command may still be running: `daytona sandbox process wait %s %s` reports its result and `daytona sandbox process logs %s %s` its output",
+	hint := fmt.Sprintf("the command may still be running: `daytona sandbox process wait %s %s` reports its result and `daytona sandbox process logs %s %s --follow --encoding base64` its output",
 		sandboxID, processID, sandboxID, processID)
 	wrapped := &cerr.Error{Code: cerr.ExitCode(err), Err: err, Hint: hint}
 	var inner *cerr.Error

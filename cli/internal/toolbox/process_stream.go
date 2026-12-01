@@ -17,6 +17,7 @@ import (
 
 	tbgen "github.com/daytona/clients/cli/gen/toolbox"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/cerr"
 )
 
 const inlineWait = time.Second
@@ -210,7 +211,7 @@ func (c *Client) followResuming(ctx context.Context, processID, cursor, encoding
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return tbgen.ExitResult{}, cursor, false, err
+			return tbgen.ExitResult{}, cursor, false, cerr.FromContext(ctx)
 		case <-timer.C:
 		}
 		pause = min(pause*2, processFollowMaxBackoff)

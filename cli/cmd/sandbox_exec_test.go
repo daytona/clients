@@ -262,7 +262,7 @@ func TestToolboxExec_whenTheLogStreamFails_namesTheStartedProcess(t *testing.T) 
 			require.Equal(t, int32(1), follows.Load())
 			require.Contains(t, stderr, "hint: ")
 			require.Contains(t, stderr, "daytona sandbox process wait sbx proc")
-			require.Contains(t, stderr, "daytona sandbox process logs sbx proc")
+			require.Contains(t, stderr, "daytona sandbox process logs sbx proc --follow --encoding base64")
 		})
 	}
 }
