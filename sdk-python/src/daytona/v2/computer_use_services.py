@@ -40,27 +40,29 @@ from .computer_use_core import (
     screenshot_region_params,
 )
 from .computer_use_types import (
-    ComputerUseA11yFindResult,
+    ComputerUseA11yFindResponse,
     ComputerUseA11yNameMatch,
     ComputerUseA11yScope,
-    ComputerUseA11yTree,
+    ComputerUseA11yTreeResponse,
     ComputerUseDisplayInfo,
+    ComputerUseDisplayInfoResponse,
     ComputerUseDisplayWindows,
+    ComputerUseDisplayWindowsResponse,
     ComputerUseKeyboardModifier,
     ComputerUseMouseButton,
     ComputerUsePoint,
-    ComputerUseProcessErrors,
-    ComputerUseProcessLogs,
-    ComputerUseProcessRestartResult,
+    ComputerUseProcessErrorsResponse,
+    ComputerUseProcessLogsResponse,
+    ComputerUseProcessRestartResponse,
     ComputerUseProcessRunningStatus,
     ComputerUseProcessStatus,
     ComputerUseRecording,
-    ComputerUseRecordingList,
+    ComputerUseRecordingsResponse,
     ComputerUseRegion,
-    ComputerUseScreenshot,
     ComputerUseScreenshotFormat,
+    ComputerUseScreenshotResponse,
     ComputerUseScrollDirection,
-    ComputerUseScrollResult,
+    ComputerUseScrollResponse,
 )
 from .errors import PayloadTooLargeError
 from .types import JsonValue
@@ -101,7 +103,7 @@ class AsyncAddonProcessesService:
             )
         )
 
-    async def restart(self, name: str, /) -> ComputerUseProcessRestartResult:
+    async def restart(self, name: str, /) -> ComputerUseProcessRestartResponse:
         return parse_computer_use_process_restart(
             expect_computer_use_process_restart_response(
                 await self._transport.send(
@@ -113,7 +115,7 @@ class AsyncAddonProcessesService:
             )
         )
 
-    async def logs(self, name: str, /) -> ComputerUseProcessLogs:
+    async def logs(self, name: str, /) -> ComputerUseProcessLogsResponse:
         return parse_computer_use_process_logs(
             expect_computer_use_process_logs_response(
                 await self._transport.send(
@@ -125,7 +127,7 @@ class AsyncAddonProcessesService:
             )
         )
 
-    async def errors(self, name: str, /) -> ComputerUseProcessErrors:
+    async def errors(self, name: str, /) -> ComputerUseProcessErrorsResponse:
         return parse_computer_use_process_errors(
             expect_computer_use_process_errors_response(
                 await self._transport.send(
@@ -212,7 +214,7 @@ class AsyncMouseService:
         y: int,
         direction: ComputerUseScrollDirection,
         amount: int | None = None,
-    ) -> ComputerUseScrollResult:
+    ) -> ComputerUseScrollResponse:
         return parse_computer_use_scroll(
             expect_computer_use_scroll_response(
                 await self._transport.send(
@@ -269,7 +271,7 @@ class AsyncScreenService:
         quality: int | None = None,
         scale: float | None = None,
         show_cursor: bool | None = None,
-    ) -> ComputerUseScreenshot:
+    ) -> ComputerUseScreenshotResponse:
         """Capture the screen, or ``region`` of it.
 
         Setting any of ``format``, ``quality`` or ``scale`` returns a compressed image.
@@ -298,7 +300,7 @@ class AsyncDisplayService:
     def __init__(self, _transport: AsyncTransport) -> None:
         self._transport = _transport
 
-    async def info(self) -> ComputerUseDisplayInfo:
+    async def info(self) -> ComputerUseDisplayInfoResponse:
         return ComputerUseDisplayInfo(
             displays=parse_computer_use_displays(
                 expect_computer_use_display_info_response(
@@ -307,7 +309,7 @@ class AsyncDisplayService:
             )
         )
 
-    async def windows(self) -> ComputerUseDisplayWindows:
+    async def windows(self) -> ComputerUseDisplayWindowsResponse:
         return ComputerUseDisplayWindows(
             windows=parse_computer_use_windows(
                 expect_computer_use_display_windows_response(
@@ -327,7 +329,7 @@ class AsyncA11yService:
         scope: ComputerUseA11yScope,
         pid: int | None = None,
         max_depth: int | None = None,
-    ) -> ComputerUseA11yTree:
+    ) -> ComputerUseA11yTreeResponse:
         """Read the accessibility tree, at most 256 levels below the root.
 
         ``max_depth`` is how many levels below the root to return: an integer
@@ -356,7 +358,7 @@ class AsyncA11yService:
         name_match: ComputerUseA11yNameMatch | None = None,
         states: Sequence[str] | None = None,
         limit: int | None = None,
-    ) -> ComputerUseA11yFindResult:
+    ) -> ComputerUseA11yFindResponse:
         body = computer_use_params(
             scope=scope,
             pid=pid,
@@ -449,7 +451,7 @@ class AsyncRecordingService:
             )
         )
 
-    async def list(self) -> ComputerUseRecordingList:
+    async def list(self) -> ComputerUseRecordingsResponse:
         """List the live and retained recordings (one response, not paginated).
 
         Failed recordings stay in the list with ``status`` ``failed``. A
