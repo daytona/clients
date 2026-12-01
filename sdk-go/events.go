@@ -43,7 +43,7 @@ func (c *Client) closeSandboxEvents() {
 }
 
 func (*eventsStateSource) enabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("DAYTONA_SANDBOX_EVENTS"))) {
+	switch strings.ToLower(ambientText(os.Getenv("DAYTONA_SANDBOX_EVENTS"))) {
 	case "0", "false", "off":
 		return false
 	default:

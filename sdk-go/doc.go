@@ -97,8 +97,9 @@
 // # Configuration
 //
 // [New] reads DAYTONA_API_KEY, or DAYTONA_JWT_TOKEN with DAYTONA_PROJECT_ID;
-// options such as [WithAPIKey] take precedence. Environment values are trimmed,
-// and a blank one is unset ([New] returns [ErrAuthentication] when no
+// options such as [WithAPIKey] take precedence. Environment values are trimmed
+// of whitespace and a leading or trailing byte order mark (U+FEFF), and a
+// blank one is unset ([New] returns [ErrAuthentication] when no
 // credential remains). An explicit credential is trimmed of surrounding
 // spaces, tabs, CR and LF. [New] returns [ErrBadRequest], without the value in
 // the message, for an explicit credential that is empty or blank, and for a

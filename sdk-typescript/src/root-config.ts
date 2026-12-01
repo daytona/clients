@@ -6,6 +6,7 @@
 import type { DaytonaConfig } from './types.js'
 import { assertKnownKeys, assertOptionsObject, badRequest, enumerableKeys, optionKeys, snapshotOptions } from './v2/options.js'
 import { SANDBOX_EVENTS_CONFIG_KEYS } from './v2/types.js'
+import { ambientText } from './v2/pyText.js'
 import type { SandboxEventsConfig } from './v2/types.js'
 
 export const V0_API_URL = 'https://app.daytona.io/api'
@@ -21,7 +22,7 @@ export function v0ApiUrl(): string {
   const name = 'DAYTONA_V0_API_URL'
   const value = (globalThis as { readonly process?: { readonly env?: Readonly<Record<string, string | undefined>> } })
     .process?.env?.[name]
-  const trimmed = typeof value === 'string' ? value.trim().replace(/\/+$/, '') : ''
+  const trimmed = typeof value === 'string' ? ambientText(value).replace(/\/+$/, '') : ''
   return trimmed !== '' ? trimmed : V0_API_URL
 }
 

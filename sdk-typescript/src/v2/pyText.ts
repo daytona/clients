@@ -37,6 +37,25 @@ export function strip(value: string): string {
   return value.slice(start, end)
 }
 
+/**
+ * A `DAYTONA_*` environment value with Python's whitespace and U+FEFF (the
+ * byte order mark an editor or a file read can leave in front of a value)
+ * trimmed from both ends, the same set in every SDK; `''` for an unset one.
+ * @internal
+ */
+export function ambientText(value: string | undefined): string {
+  if (value === undefined) return ''
+  let start = 0
+  let end = value.length
+  while (start < end && isAmbientTrim(value, start)) start++
+  while (end > start && isAmbientTrim(value, end - 1)) end--
+  return value.slice(start, end)
+}
+
+function isAmbientTrim(value: string, index: number): boolean {
+  return isSpace(value, index) || value.charCodeAt(index) === 0xfeff
+}
+
 /** Whether `value` holds a UTF-16 surrogate without its pair (it has no UTF-8 form). @internal */
 export function hasLoneSurrogate(value: string): boolean {
   for (let index = 0; index < value.length; index++) {

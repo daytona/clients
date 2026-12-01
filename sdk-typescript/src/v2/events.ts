@@ -29,6 +29,7 @@ import type { SandboxEventsConfig, SandboxState } from './types.js'
 import { MAX_TIMER_DELAY_MS, badRequest, optionalSeconds } from './options.js'
 import { PollSpacing, WAIT_FOR_STATE_MAX_INTERVAL_MS, WAIT_FOR_STATE_MIN_INTERVAL_MS } from './waitConstants.js'
 import { isRetryableReadError, retryAfterMs } from './readRetry.js'
+import { ambientText } from './pyText.js'
 import type { ReadRetry } from './readRetry.js'
 
 // ---------------------------------------------------------------------------
@@ -384,7 +385,7 @@ function chunks<T>(arr: readonly T[], n: number): readonly (readonly T[])[] {
 function eventsDisabledEnv(): boolean {
   const val =
     (typeof process !== 'undefined' ? process.env?.['DAYTONA_SANDBOX_EVENTS'] : undefined) ?? ''
-  return ['0', 'false', 'off'].includes(val.trim().toLowerCase())
+  return ['0', 'false', 'off'].includes(ambientText(val).toLowerCase())
 }
 
 function unrefTimer(t: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>): void {

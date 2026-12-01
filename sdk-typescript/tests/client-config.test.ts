@@ -17,6 +17,7 @@ import { BadRequestError, AuthenticationError, ClientTimeoutError, ConnectionErr
 import { DEFAULT_REQUEST_TIMEOUT_MS, HttpTransport, createHttpClient, createPlatformTokenProvider } from '../src/v2/http'
 import { RENAMED_OPTIONS, assertKnownOptions, optionKeys } from '../src/v2/options'
 import { eventsHubConfig } from '../src/v2/events'
+import { ambientText } from '../src/v2/pyText'
 import { FileSystemService } from '../src/v2/FileSystem'
 import { ImagesService } from '../src/v2/Images'
 import { ImageBuilder } from '../src/v2/Image'
@@ -312,6 +313,48 @@ describe('environment', () => {
   it('rejects an explicitly empty projectId', () => {
     process.env.DAYTONA_PROJECT_ID = 'project-from-env'
     expectBadRequest(() => new DaytonaV2({ apiKey: 'k', projectId: '' }), 'projectId must be a non-empty string')
+  })
+
+  // The characters every SDK trims from both ends of a DAYTONA_* environment
+  // value: Python's whitespace and U+FEFF (Python and Go test the same list).
+  const AMBIENT_TRIM_CODE_POINTS = [
+    0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680,
+    0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
+    0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff,
+  ]
+
+  it('trims exactly the shared set from ambient values', () => {
+    const trimmed: number[] = []
+    for (let code = 0; code <= 0x10ffff; code++) {
+      if (code >= 0xd800 && code <= 0xdfff) continue
+      const char = String.fromCodePoint(code)
+      if (ambientText(`${char}k${char}`) === 'k') trimmed.push(code)
+    }
+    expect(trimmed).toEqual(AMBIENT_TRIM_CODE_POINTS)
+    expect(ambientText(undefined)).toBe('')
+  })
+
+  it.each(['DAYTONA_API_KEY', 'DAYTONA_JWT_TOKEN'])('trims a byte order mark before an ambient %s', (name) => {
+    const previous = process.env.DAYTONA_V2_API_URL
+    delete process.env.DAYTONA_API_KEY
+    delete process.env.DAYTONA_JWT_TOKEN
+    process.env[name] = '\ufeffdtn_key\n'
+    process.env.DAYTONA_PROJECT_ID = '\ufeffproject-1'
+    process.env.DAYTONA_V2_API_URL = '\ufeffhttps://api.example/\n'
+    try {
+      const v2 = new DaytonaV2({})
+      if (name === 'DAYTONA_API_KEY') expect(v2['apiKey']).toBe('dtn_key')
+      else expect(v2['hubIdentityKey']).toMatch(/^jwt:project-1:/)
+      expect(v2['apiUrl']).toBe('https://api.example')
+    } finally {
+      delete process.env[name]
+      if (previous === undefined) delete process.env.DAYTONA_V2_API_URL
+      else process.env.DAYTONA_V2_API_URL = previous
+    }
+  })
+
+  it('refuses a byte order mark in an explicit credential', () => {
+    expectBadRequest(() => new DaytonaV2({ apiKey: '\ufeffdtn_key' }), 'apiKey must be printable ASCII')
   })
 
   it('never reads DAYTONA_API_URL', () => {

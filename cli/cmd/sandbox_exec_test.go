@@ -209,3 +209,80 @@ func TestToolboxExec_lateStdinTerminalIsBenign(t *testing.T) {
 	_, stderr, code := run(t, cfgDir(t), nil, "--api-url", server.URL, "--api-key", "k", "sandbox", "exec", "sbx", "--", "true")
 	require.Equal(t, 3, code, stderr)
 }
+
+func TestToolboxExec_whenTheLogStreamFails_namesTheStartedProcess(t *testing.T) {
+	for _, command := range [][]string{
+		{"sandbox", "exec", "sbx", "--", "sleep", "5"},
+		{"sandbox", "session", "run", "sbx", "shell", "--", "sleep", "5"},
+	} {
+		t.Run(strings.Join(command[:2], " "), func(t *testing.T) {
+			// Given a piped, empty stdin and a started process whose log stream
+			// the toolbox refuses.
+			stdin, err := os.CreateTemp(t.TempDir(), "stdin-*.txt")
+			require.NoError(t, err)
+			require.NoError(t, stdin.Close())
+			stdin, err = os.Open(stdin.Name())
+			require.NoError(t, err)
+			defer stdin.Close()
+			oldStdin := os.Stdin
+			os.Stdin = stdin
+			defer func() { os.Stdin = oldStdin }()
+			var follows atomic.Int32
+			serverURL := ""
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if answerSandboxAccessTokenMint(w, r) {
+					return
+				}
+				switch r.URL.Path {
+				case "/sandboxes/sbx":
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, strings.ReplaceAll(sandboxDetailFixture("sbx", "linux", "running"), "https://toolbox.example", serverURL+"/test-tools"))
+				case "/test-tools/sbx/processes":
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusCreated)
+					_, _ = io.WriteString(w, `{"id":"proc","state":"running","kind":"exec","stdin":"open","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-09-13T00:00:00Z","logs":{"frames":[],"nextCursor":"c1","truncatedHead":false,"eof":false}}`)
+				case "/test-tools/sbx/processes/proc/stdin":
+					w.WriteHeader(http.StatusNoContent)
+				case "/test-tools/sbx/processes/proc/logs":
+					follows.Add(1)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = io.WriteString(w, `{"code":"FORBIDDEN","message":"denied"}`)
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.String())
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			serverURL = server.URL
+			// When the command runs.
+			_, stderr, code := run(t, cfgDir(t), nil, append([]string{"--api-url", server.URL, "--api-key", "k"}, command...)...)
+			// Then the error keeps its exit code, is not retried, and names the process to wait for.
+			require.Equal(t, cerr.ExitForbidden, code, stderr)
+			require.Equal(t, int32(1), follows.Load())
+			require.Contains(t, stderr, "hint: ")
+			require.Contains(t, stderr, "daytona sandbox process wait sbx proc")
+			require.Contains(t, stderr, "daytona sandbox process logs sbx proc --follow --encoding base64")
+		})
+	}
+}
+
+func TestWithProcessHint(t *testing.T) {
+	// Given errors of every shape a failed run can return.
+	plain := io.ErrUnexpectedEOF
+	sourced := cerr.Wrap(127, plain, "start failed").WithSource(cerr.SourceProcess).WithHint("check the command")
+	// When the started process is named.
+	require.NoError(t, withProcessHint(nil, "sbx", "proc"))
+	require.Equal(t, plain, withProcessHint(plain, "sbx", ""))
+	wrappedPlain := withProcessHint(plain, "sbx", "proc")
+	wrappedSourced := withProcessHint(sourced, "sbx", "proc")
+	// Then the message, exit code and source stay, and the hint names the process.
+	require.Equal(t, plain.Error(), wrappedPlain.Error())
+	require.Equal(t, cerr.ExitFailure, cerr.ExitCode(wrappedPlain))
+	require.ErrorIs(t, wrappedPlain, plain)
+	require.Equal(t, "start failed", wrappedSourced.Error())
+	require.Equal(t, 127, cerr.ExitCode(wrappedSourced))
+	details := cerr.DetailsOf(wrappedSourced)
+	require.Equal(t, cerr.SourceProcess, details.Source)
+	require.True(t, strings.HasPrefix(details.Hint, "check the command; the command may still be running"))
+}

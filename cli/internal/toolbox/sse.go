@@ -25,6 +25,13 @@ const (
 	maxSSEEvent = 16 << 20
 )
 
+// sseReadError is a failure reading the stream itself (a reset or cut
+// connection), as opposed to an event the stream delivered.
+type sseReadError struct{ err error }
+
+func (e *sseReadError) Error() string { return "read SSE: " + e.err.Error() }
+func (e *sseReadError) Unwrap() error { return e.err }
+
 func readSSE(r io.Reader, fn func(sseMessage) error) error {
 	reader := bufio.NewReader(r)
 	var block bytes.Buffer
@@ -39,7 +46,7 @@ func readSSE(r io.Reader, fn func(sseMessage) error) error {
 		}
 		one, err := reader.ReadByte()
 		if err != nil && err != io.EOF {
-			return fmt.Errorf("read SSE: %w", err)
+			return &sseReadError{err: err}
 		}
 		if err == io.EOF {
 			if line.Len() > 0 {
@@ -62,7 +69,7 @@ func readSSE(r io.Reader, fn func(sseMessage) error) error {
 					_ = reader.UnreadByte()
 				}
 			} else if nextErr != io.EOF {
-				return fmt.Errorf("read SSE: %w", nextErr)
+				return &sseReadError{err: nextErr}
 			}
 		}
 		trimmed := bytes.TrimRight(line.Bytes(), "\r\n")

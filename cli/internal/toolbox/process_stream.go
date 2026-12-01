@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	tbgen "github.com/daytona/clients/cli/gen/toolbox"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/cerr"
 )
 
 const inlineWait = time.Second
@@ -85,14 +87,20 @@ func (c *Client) StreamProcess(ctx context.Context, opts StreamProcessOptions) (
 	result := resultFromProcess(process)
 	eof := process.Logs != nil && process.Logs.Eof
 	if process.State != tbgen.StateTerminal || !eof {
-		followResult, followCursor, followEOF, err := c.FollowProcessLogs(ctx, process.Id, cursor, encoding, 0, opts.Stdout, opts.Stderr)
-		if err != nil {
-			return created, err
-		}
+		followResult, followCursor, followEOF, err := c.followResuming(ctx, process.Id, cursor, encoding, opts.Stdout, opts.Stderr)
 		cursor = followCursor
-		eof = followEOF
-		if followResult.Reason != nil {
-			result = followResult
+		switch {
+		case err == nil:
+			eof = followEOF
+			if followResult.Reason != nil {
+				result = followResult
+			}
+		case ctx.Err() == nil && followDropped(err):
+			// The stream kept dropping: wait for the process and read the
+			// rest of its log by pages instead.
+			eof = false
+		default:
+			return created, err
 		}
 	}
 	if result.Reason == nil || !eof {
@@ -160,6 +168,73 @@ func ignoreExpectedPumpShutdown(err error) error {
 		return nil
 	}
 	return err
+}
+
+// processFollowResumes bounds the follow requests in a row that fail in
+// transit without delivering an event.
+const processFollowResumes = 3
+
+// processFollowBackoff is the first pause before a follow is resumed; it
+// doubles up to processFollowMaxBackoff. A longer server retry hint wins.
+var (
+	processFollowBackoff    = 200 * time.Millisecond
+	processFollowMaxBackoff = 5 * time.Second
+)
+
+// followResuming follows the process log until eof, resuming from the last
+// cursor when the stream drops (followDropped) after a backoff (or the
+// server's retry hint when longer), at most
+// processFollowResumes times in a row without progress. Every other error,
+// a failed write of the output included, returns at once.
+func (c *Client) followResuming(ctx context.Context, processID, cursor, encoding string, stdout, stderr io.Writer) (tbgen.ExitResult, string, bool, error) {
+	failures := 0
+	pause := processFollowBackoff
+	for {
+		result, next, eof, err := c.FollowProcessLogs(ctx, processID, cursor, encoding, 0, stdout, stderr)
+		if err == nil || ctx.Err() != nil || !followDropped(err) {
+			return result, next, eof, err
+		}
+		if next != cursor {
+			failures, pause = 0, processFollowBackoff
+		}
+		cursor = next
+		failures++
+		if failures > processFollowResumes {
+			return result, cursor, eof, err
+		}
+		wait := pause
+		var daemon *DaemonError
+		if errors.As(err, &daemon) {
+			wait = max(wait, daemon.RetryAfter)
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return tbgen.ExitResult{}, cursor, false, cerr.FromContext(ctx)
+		case <-timer.C:
+		}
+		pause = min(pause*2, processFollowMaxBackoff)
+	}
+}
+
+// followDropped reports whether a follow stream failed in transit rather
+// than with an answer: no response, a body cut or reset before eof, HTTP 429
+// (other than LIMIT_EXCEEDED) or a 5xx other than 501.
+func followDropped(err error) bool {
+	var read *sseReadError
+	if errors.Is(err, ErrProcessLogsStreamEndedEarly) || errors.As(err, &read) {
+		return true
+	}
+	var daemon *DaemonError
+	if errors.As(err, &daemon) {
+		if daemon.Status == http.StatusTooManyRequests {
+			return daemon.Code != api.CodeLimitExceeded
+		}
+		return daemon.Status >= 500 && daemon.Status != http.StatusNotImplemented
+	}
+	var transport *url.Error
+	return errors.As(err, &transport)
 }
 
 func (c *Client) finishProcessLogs(ctx context.Context, processID, cursor, encoding string, stdout, stderr io.Writer, result tbgen.ExitResult, timeout time.Duration) (tbgen.ExitResult, error) {
