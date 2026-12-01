@@ -1,0 +1,14 @@
+upgrade/scripts/publish-channels.test.mjs
+  h_e7759ddd73fa65 51-54,57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "91094518fb645c9ef12cfea4eb80a8c296c1284f",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
