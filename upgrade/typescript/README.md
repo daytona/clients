@@ -77,9 +77,12 @@ the component unchanged.
 
 A Daytona value may also not come *in* from outside the component, since the
 code that provides it may be left on 0.x. Every Daytona binding must come from
-the component itself: a Daytona import, a project module the tool migrates
-too, a construction or call of such a binding, a value read through one, a
-`for … of` over one, or the parameter of a function passed to a call on one.
+the component itself: a Daytona import, an import of a project module this
+run analyzes and may rewrite (not a file in a skipped directory such as
+`build/` or `out/`, a generated, minified or Git-ignored file, or a file
+outside the scanned folder), a construction or call of such a binding, a
+value read through one, a `for … of` over one, or the parameter of a function
+passed to a call on one.
 A Daytona binding from anywhere else leaves the component unchanged even when
 the scripts only call it: props (`defineProps`, `$props()`, `export let`,
 `Astro.props`, Astro's `Props` type), `inject`, `getContext`, stores,
