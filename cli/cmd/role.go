@@ -469,7 +469,11 @@ func roleCandidates(ctx context.Context, mc *mgmtClient, orgID string) (roles []
 	}
 	catalog, catalogErr := getRawWhole[gen.Role](ctx, mc, "/roles", nil, "roles")
 	if catalogErr != nil {
-		return nil, nil, roleLookupError(ctx, catalogErr)
+		if cerr.FromContext(ctx) != nil {
+			return nil, nil, catalogErr
+		}
+		return nil, nil, cerr.Wrap(cerr.ExitCode(catalogErr), catalogErr, "could not read the built-in role catalog to resolve --role (this login may not read the organization's roles): %s", catalogErr.Error()).
+			WithHint("retry, or pass every role by its UUID to skip the lookup")
 	}
 	for _, r := range catalog.Items {
 		roles = append(roles, api.Raw[gen.OrganizationRole]{V: gen.OrganizationRole{Id: r.V.Id, Name: r.V.Name}})

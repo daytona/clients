@@ -269,3 +269,17 @@ func TestRoleFlags_aFailedRoleListReadNamesTheLookup(t *testing.T) {
 	require.NotContains(t, errb, "a resource in another project")
 	require.Zero(t, countRequests(f.requests, http.MethodPatch, "/orgs/"+testOrgA+"/members/"+testUserID))
 }
+
+// When the organization's roles are refused (403) and the built-in catalog
+// read then fails too, the error names the catalog read, not --org.
+func TestRoleFlags_aFailedCatalogFallbackNamesTheCatalog(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET", orgRolesPath(testOrgA), 403, map[string]any{"code": "FORBIDDEN", "message": "missing read:organization", "source": "DAYTONA_API"})
+	f.on("GET", "/roles", 503, map[string]any{"code": "SERVICE_UNAVAILABLE", "message": "try again", "source": "DAYTONA_API"})
+	_, errb, code := runRole(t, f, "invite", "create", "new@example.com", "--role", "developer")
+	require.NotZero(t, code, errb)
+	require.Contains(t, errb, "could not read the built-in role catalog to resolve --role")
+	require.Contains(t, errb, "GET /roles")
+	require.NotContains(t, errb, "check the selected --org")
+	require.Zero(t, countRequests(f.requests, http.MethodPost, "/orgs/"+testOrgA+"/invitations"))
+}
