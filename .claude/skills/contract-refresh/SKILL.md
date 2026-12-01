@@ -77,6 +77,9 @@ new contract files; this skill turns them into a working SDK change.
   where the contract came from beyond "updated API contract".
 - If the e2e suite fails because the deployment does not serve the new
   surface yet, keep the PR a draft until it does. The `Contract deployed`
-  check fails on the same condition and lists what is missing; re-run it once
-  the change is deployed. Only a maintainer merges ahead of a rollout, with
-  the `contract-ahead-of-deploy` label.
+  check fails on the same condition for `api-openapi.json` and lists what is
+  missing; re-run it once the change is deployed. The other contract files
+  fail that check whenever they change outside their automated refresh, and
+  re-running does not help: they need the refresh or the
+  `contract-ahead-of-deploy` label. Only a maintainer adds the label, for
+  example to merge ahead of a rollout.

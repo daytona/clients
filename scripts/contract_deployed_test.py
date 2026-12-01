@@ -451,13 +451,18 @@ class CheckTest(unittest.TestCase):
         os.chdir(self.repo.root)
         self.addCleanup(os.chdir, cwd)
         self.fetches = 0
+        self.bot_bases: list[str] = []
 
     def served(self) -> Any:
         self.fetches += 1
         return SERVED
 
     def run_check(self, bot: set[str] | None = None) -> cd.Outcome:
-        return cd.check("main", "HEAD", self.served, lambda: bot or set())
+        def bot_files(base: str) -> set[str]:
+            self.bot_bases.append(base)
+            return bot or set()
+
+        return cd.check("main", "HEAD", self.served, bot_files)
 
     def test_no_contract_change(self) -> None:
         self.repo.git("checkout", "-q", "-b", "feature")
@@ -552,6 +557,8 @@ class CheckTest(unittest.TestCase):
         outcome = self.run_check(bot={"contract/toolbox-openapi.json"})
         self.assertEqual(len(outcome.failed), 1)
         self.assertIn("sandbox-events-protocol.json", outcome.failed[0])
+        # Asked with the merge base, not the base name.
+        self.assertEqual(set(self.bot_bases), {self.repo.git("rev-parse", "main").strip()})
         self.assertEqual(
             outcome.passed, ["contract/toolbox-openapi.json: the automated contract refresh, published once deployed"]
         )
@@ -570,11 +577,11 @@ class CheckTest(unittest.TestCase):
         self.repo.git("checkout", "-q", "-b", "add")
         self.repo.write("api-openapi.json", PUBLIC)
         self.repo.commit("add it")
-        outcome = cd.check("feature", "HEAD", self.served, set)
+        outcome = cd.check("feature", "HEAD", self.served, lambda _base: set())
         self.assertEqual(outcome.failed, [])
         self.repo.write("api-openapi.json", edited(**{"components.schemas.State.enum": ["paused"]}))
         self.repo.commit("add it, not deployed")
-        outcome = cd.check("feature", "HEAD", self.served, set)
+        outcome = cd.check("feature", "HEAD", self.served, lambda _base: set())
         self.assertEqual(len(outcome.undeployed), 1)
         self.assertIn('[has "paused"]: not deployed', outcome.undeployed[0])
 
@@ -592,7 +599,7 @@ class CheckTest(unittest.TestCase):
         def served() -> Any:
             raise cd.FetchError("could not read https://api.example.invalid/openapi.json: HTTP 503")
 
-        outcome = cd.check("main", "HEAD", served, set)
+        outcome = cd.check("main", "HEAD", served, lambda _base: set())
         self.assertEqual(
             outcome.failed,
             [
@@ -711,7 +718,7 @@ class MainInProcessTest(unittest.TestCase):
         os.environ.pop("GITHUB_STEP_SUMMARY", None)
         self.urls: list[str] = []
         self.gh_calls: list[str] = []
-        self.last_commit = ("daytonaBot", "daytonaBot")
+        self.logins: dict[str, str] = {}  # commit message -> login; the bot by default
 
     def fetch(self, url: str) -> Any:
         self.urls.append(url)
@@ -719,9 +726,10 @@ class MainInProcessTest(unittest.TestCase):
 
     def gh(self, endpoint: str) -> Any:
         self.gh_calls.append(endpoint)
-        if endpoint.startswith("repos/daytona/clients/commits?"):
-            author, committer = self.last_commit
-            return [{"author": {"login": author}, "committer": {"login": committer}}]
+        if endpoint.startswith("repos/daytona/clients/commits/"):
+            message = self.repo.git("log", "-1", "--format=%s", endpoint.rpartition("/")[2]).strip()
+            login = self.logins.get(message, "daytonaBot")
+            return {"author": {"login": login}, "committer": {"login": login}}
         if endpoint.startswith("repos/daytona/clients/issues/7/labels"):
             return []
         raise AssertionError(endpoint)
@@ -742,8 +750,11 @@ class MainInProcessTest(unittest.TestCase):
             f"--pr-author={author}",
             "--pr-head-repo=daytona/clients",
             f"--pr-head-ref={ref}",
-            f"--pr-head-sha={'a' * 40}",
+            f"--pr-head-sha={self.sha('HEAD')}",
         ]
+
+    def sha(self, rev: str) -> str:
+        return self.repo.git("rev-parse", rev).strip()
 
     def test_reads_the_deployment_from_the_api_url(self) -> None:
         self.repo.git("checkout", "-q", "-b", "feature")
@@ -764,11 +775,51 @@ class MainInProcessTest(unittest.TestCase):
         status, out = self.main(*self.pr_args("daytonaBot", "bot/contract-toolbox"))
         self.assertEqual(status, 0, out)
         self.assertIn("ok: contract/toolbox-openapi.json: the automated contract refresh", out)
+        self.assertEqual(self.gh_calls, [f"repos/daytona/clients/commits/{self.sha('HEAD')}"])
+        self.assertEqual(self.urls, [])
+
+    def test_every_commit_that_changes_the_file_must_be_the_bot(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "bot/contract-toolbox")
+        self.repo.write("toolbox-openapi.json", {"paths": {"/by-hand": {}}})
+        self.repo.commit("a person's edit")
+        (self.repo.root / "README.md").write_text("sdk work")
+        self.repo.commit("a person's commit that leaves the file alone")
+        self.repo.write("toolbox-openapi.json", {"paths": {"/by-hand": {}, "/files": {}}})
+        self.repo.commit("bot refresh on top")
+        self.logins = {"a person's edit": "someone", "a person's commit that leaves the file alone": "someone"}
+        status, out = self.main(*self.pr_args("daytonaBot", "bot/contract-toolbox"))
+        self.assertEqual(status, 1, out)
+        self.assertIn("::error::contract/toolbox-openapi.json: changed by hand", out)
+        # Newest first; the earlier edit by a person is found.
+        self.assertEqual(
+            self.gh_calls[:2],
+            [
+                f"repos/daytona/clients/commits/{self.sha('HEAD')}",
+                f"repos/daytona/clients/commits/{self.sha('HEAD~2')}",
+            ],
+        )
+        # Only the commits that change the file count: with the bot's edit
+        # the only one, a person's other commit does not take it out.
+        self.logins = {"a person's commit that leaves the file alone": "someone"}
+        self.gh_calls.clear()
+        status, out = self.main(*self.pr_args("daytonaBot", "bot/contract-toolbox"))
+        self.assertEqual(status, 0, out)
         self.assertEqual(
             self.gh_calls,
-            [f"repos/daytona/clients/commits?sha={'a' * 40}&path=contract/toolbox-openapi.json&per_page=1"],
+            [
+                f"repos/daytona/clients/commits/{self.sha('HEAD')}",
+                f"repos/daytona/clients/commits/{self.sha('HEAD~2')}",
+            ],
         )
-        self.assertEqual(self.urls, [])
+
+    def test_a_shallow_history_is_a_clear_error(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "bot/contract-toolbox")
+        self.repo.write("toolbox-openapi.json", {"paths": {"/files": {}}})
+        self.repo.commit("refresh")
+        with mock.patch.object(cd, "commits_touching", side_effect=cd.HistoryError("the checkout is shallow")):
+            status, out = self.main(*self.pr_args("daytonaBot", "bot/contract-toolbox"))
+        self.assertEqual(status, 1)
+        self.assertIn("::error::the checkout is shallow; re-run this check", out)
 
     def test_bot_provenance_is_read_once(self) -> None:
         # The toolbox refresh branch also touching the proxy catalog: one
@@ -783,10 +834,7 @@ class MainInProcessTest(unittest.TestCase):
         self.assertIn("::error::contract/proxy-errors.json: changed by hand", out)
         self.assertEqual(
             self.gh_calls,
-            [
-                f"repos/daytona/clients/commits?sha={'a' * 40}&path=contract/toolbox-openapi.json&per_page=1",
-                "repos/daytona/clients/issues/7/labels?per_page=100",
-            ],
+            [f"repos/daytona/clients/commits/{self.sha('HEAD')}", "repos/daytona/clients/issues/7/labels?per_page=100"],
         )
 
     def test_pr_needs_the_repository(self) -> None:
@@ -851,65 +899,116 @@ class BulletedTest(unittest.TestCase):
 
 
 class BotRefreshTest(unittest.TestCase):
-    def pr(self, last: tuple[str, str] | None = ("daytonaBot", "daytonaBot"), **fields: str) -> cd.PullRequest:
+    """bot_refresh_files with the commits that change the file given."""
+
+    def pr(self, commits: dict[str, tuple[Any, Any]] | None = None, **fields: str) -> cd.PullRequest:
+        """`commits`: sha -> (author, committer) as GitHub returns them, newest first."""
         values = {
             "number": "7",
             "author": "daytonaBot",
             "head_repo": "daytona/clients",
             "head_ref": "bot/contract-toolbox",
-            "head_sha": "a" * 40,
+            "head_sha": "h" * 40,
             "repo": "daytona/clients",
         }
         values.update(fields)
+        self.commits = {"c1": ({"login": "daytonaBot"}, {"login": "daytonaBot"})} if commits is None else commits
         self.calls: list[str] = []
+        self.touching: list[tuple[str, str, str]] = []
 
         def gh(endpoint: str) -> Any:
             self.calls.append(endpoint)
-            if endpoint.startswith("repos/daytona/clients/commits?"):
-                if last is None:
-                    return []
-                return [{"author": {"login": last[0]}, "committer": {"login": last[1]}}]
+            if endpoint.startswith("repos/daytona/clients/commits/"):
+                author, committer = self.commits[endpoint.rpartition("/")[2]]
+                return {"author": author, "committer": committer}
             if endpoint.startswith("repos/daytona/clients/issues/7/labels"):
                 return [{"name": "enhancement"}, {"name": cd.OVERRIDE_LABEL}]
             raise AssertionError(endpoint)
 
         return cd.PullRequest(gh=gh, **values)
 
+    def refresh(self, pr: cd.PullRequest) -> set[str]:
+        def touching(base: str, head: str, path: str) -> list[str]:
+            self.touching.append((base, head, path))
+            return list(self.commits)
+
+        with mock.patch.object(cd, "commits_touching", touching):
+            return cd.bot_refresh_files(pr, "b" * 40)
+
     def test_bot_refresh(self) -> None:
-        pr = self.pr()
-        self.assertEqual(cd.bot_refresh_files(pr), {"contract/toolbox-openapi.json"})
-        self.assertEqual(
-            self.calls, [f"repos/daytona/clients/commits?sha={'a' * 40}&path=contract/toolbox-openapi.json&per_page=1"]
-        )
+        bot = ({"login": "daytonaBot"}, {"login": "daytonaBot"})
+        pr = self.pr({"c2": bot, "c1": bot})
+        self.assertEqual(self.refresh(pr), {"contract/toolbox-openapi.json"})
+        self.assertEqual(self.touching, [("b" * 40, "h" * 40, "contract/toolbox-openapi.json")])
+        self.assertEqual(self.calls, ["repos/daytona/clients/commits/c2", "repos/daytona/clients/commits/c1"])
+
+    def test_an_earlier_commit_by_a_person(self) -> None:
+        bot = ({"login": "daytonaBot"}, {"login": "daytonaBot"})
+        person = ({"login": "someone"}, {"login": "someone"})
+        self.assertEqual(self.refresh(self.pr({"c2": bot, "c1": person})), set())
 
     def test_not_a_bot_refresh(self) -> None:
-        self.assertEqual(cd.bot_refresh_files(self.pr(author="someone")), set())
-        self.assertEqual(cd.bot_refresh_files(self.pr(head_repo="someone/clients")), set())
-        self.assertEqual(cd.bot_refresh_files(self.pr(head_ref="bot/contract-events")), set())
-        self.assertEqual(cd.bot_refresh_files(self.pr(head_ref="feature")), set())
-        self.assertEqual(cd.bot_refresh_files(self.pr(last=("someone", "someone"))), set())
-        self.assertEqual(cd.bot_refresh_files(self.pr(last=("daytonaBot", "someone"))), set())
-        self.assertEqual(cd.bot_refresh_files(self.pr(last=None)), set())
+        self.assertEqual(self.refresh(self.pr(author="someone")), set())
+        self.assertEqual(self.refresh(self.pr(head_repo="someone/clients")), set())
+        self.assertEqual(self.refresh(self.pr(head_ref="bot/contract-events")), set())
+        self.assertEqual(self.refresh(self.pr(head_ref="feature")), set())
+        self.assertEqual(self.touching, [])
+        self.assertEqual(self.refresh(self.pr({"c1": ({"login": "someone"}, {"login": "someone"})})), set())
+        self.assertEqual(self.refresh(self.pr({"c1": ({"login": "daytonaBot"}, {"login": "someone"})})), set())
+        self.assertEqual(self.refresh(self.pr({"c1": ({"login": "someone"}, {"login": "daytonaBot"})})), set())
+
+    def test_no_commit_is_no_refresh(self) -> None:
+        self.assertEqual(self.refresh(self.pr({})), set())
+        self.assertEqual(self.calls, [])
 
     def test_commit_without_a_github_account(self) -> None:
         # GitHub answers `author: null` for an email no account owns.
-        pr = cd.PullRequest(
-            "7",
-            "daytonaBot",
-            "daytona/clients",
-            "bot/contract-toolbox",
-            "a" * 40,
-            "daytona/clients",
-            lambda _: [{"author": None, "committer": None}],
-        )
-        self.assertEqual(pr.last_commit_logins("contract/toolbox-openapi.json"), ("", ""))
-        self.assertEqual(cd.bot_refresh_files(pr), set())
+        pr = self.pr({"c1": (None, None)})
+        self.assertEqual(pr.commit_logins("c1"), ("", ""))
+        self.assertEqual(self.refresh(pr), set())
 
     def test_labels_are_read_once(self) -> None:
         pr = self.pr()
         self.assertIn(cd.OVERRIDE_LABEL, pr.labels())
         self.assertIn(cd.OVERRIDE_LABEL, pr.labels())
         self.assertEqual(self.calls, ["repos/daytona/clients/issues/7/labels?per_page=100"])
+
+
+class CommitsTouchingTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        (self.tmp / "repo").mkdir()
+        self.repo = Repo(self.tmp / "repo")
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write("toolbox-openapi.json", {"paths": {"/a": {}}})
+        self.repo.commit("one")
+        (self.repo.root / "README.md").write_text("x")
+        self.repo.commit("other file")
+        self.repo.write("toolbox-openapi.json", {"paths": {"/b": {}}})
+        self.repo.commit("two")
+        self.cwd = os.getcwd()
+        self.addCleanup(os.chdir, self.cwd)
+
+    def test_lists_the_commits_that_change_the_file(self) -> None:
+        os.chdir(self.repo.root)
+        main = self.repo.git("rev-parse", "main").strip()
+        expected = [self.repo.git("rev-parse", rev).strip() for rev in ("HEAD", "HEAD~2")]
+        self.assertEqual(cd.commits_touching(main, "HEAD", "contract/toolbox-openapi.json"), expected)
+        self.assertEqual(cd.commits_touching(main, "HEAD", "contract/router-errors.json"), [])
+
+    def test_refuses_a_shallow_history(self) -> None:
+        shallow = self.tmp / "shallow"
+        subprocess.run(
+            ["git", "clone", "-q", "--depth=1", "--branch=feature", self.repo.root.as_uri(), str(shallow)],
+            check=True,
+            env=ENV,
+            capture_output=True,
+        )
+        os.chdir(shallow)
+        with self.assertRaisesRegex(cd.HistoryError, "shallow"):
+            cd.commits_touching("HEAD", "HEAD", "contract/toolbox-openapi.json")
 
 
 class FakeResponse(io.BytesIO):

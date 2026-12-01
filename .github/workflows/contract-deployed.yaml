@@ -45,10 +45,14 @@ jobs:
     timeout-minutes: 10
     steps:
       # The pull request's merge commit: its first parent is the base branch.
+      # The whole history (commits and trees, no file contents up front), so
+      # every commit of the pull request that changes a contract file can be
+      # checked for a bot refresh.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
+          filter: blob:none
       - name: Compare the contract change with the deployment
         env:
           GH_TOKEN: ${{ github.token }}

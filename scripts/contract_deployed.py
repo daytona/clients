@@ -344,18 +344,27 @@ class PullRequest:
             self._labels = [label["name"] for label in found]
         return self._labels
 
-    def last_commit_logins(self, path: str) -> tuple[str, str] | None:
-        """GitHub logins of the author and committer of the last commit that
-        changed `path` at the pull request's head."""
-        found = self.gh(f"repos/{self.repo}/commits?sha={self.head_sha}&path={path}&per_page=1")
-        if not found:
-            return None
-        commit = found[0]
+    def commit_logins(self, sha: str) -> tuple[str, str]:
+        """GitHub logins of a commit's author and committer ("" for an email
+        no account owns)."""
+        commit = self.gh(f"repos/{self.repo}/commits/{sha}")
         return ((commit.get("author") or {}).get("login", ""), (commit.get("committer") or {}).get("login", ""))
 
 
 class GitHubError(Exception):
     pass
+
+
+class HistoryError(Exception):
+    pass
+
+
+def commits_touching(base: str, head: str, path: str) -> list[str]:
+    """The commits after `base` up to `head` that change `path`. Needs the
+    whole history between them: a shallow clone would hide older commits."""
+    if git("rev-parse", "--is-shallow-repository").strip() == "true":
+        raise HistoryError("the checkout is shallow; the bot refresh check needs the pull request's whole history")
+    return git("log", "--format=%H", f"{base}..{head}", "--", path).split()
 
 
 def gh_api(endpoint: str) -> Any:
@@ -365,12 +374,13 @@ def gh_api(endpoint: str) -> Any:
     return json.loads(done.stdout)
 
 
-def bot_refresh_files(pr: PullRequest) -> set[str]:
+def bot_refresh_files(pr: PullRequest, base: str) -> set[str]:
     """The contract file this pull request carries as the automated refresh:
-    opened by the bot account, from its branch in this repository, with the
-    file last changed by a bot commit. A fork cannot open a pull request as
-    the bot, and a person's commit to the file on the bot branch takes it out
-    (a maintainer who wants it in anyway adds OVERRIDE_LABEL). The commit
+    opened by the bot account, from its branch in this repository, with
+    every commit that changes the file since `base` (the merge base) made by
+    the bot. A fork cannot open a pull request as the bot, and a person's
+    commit to the file on the bot branch, earlier or later than the bot's,
+    takes it out (a maintainer who wants it in anyway adds OVERRIDE_LABEL). The commit
     check reads GitHub's mapping of the commit's email to an account, so
     someone with push access could commit under the bot's address; they
     could add the label just as well, so it guards against mistakes, not
@@ -378,7 +388,9 @@ def bot_refresh_files(pr: PullRequest) -> set[str]:
     path = BOT_BRANCH_FILES.get(pr.head_ref)
     if pr.author != BOT_LOGIN or pr.head_repo != pr.repo or path is None:
         return set()
-    if pr.last_commit_logins(path) != (BOT_LOGIN, BOT_LOGIN):
+    commits = commits_touching(base, pr.head_sha, path)
+    # No commit at all cannot be a refresh (and `all` of nothing is true).
+    if not commits or any(pr.commit_logins(sha) != (BOT_LOGIN, BOT_LOGIN) for sha in commits):
         return set()
     return {path}
 
@@ -410,7 +422,7 @@ def check(
     base: str,
     head: str,
     served: Callable[[], Any],
-    bot_files: Callable[[], set[str]],
+    bot_files: Callable[[str], set[str]],
 ) -> Outcome:
     outcome = Outcome()
     base = git("merge-base", base, head).strip()
@@ -445,7 +457,7 @@ def check(
                 continue
             version = spec.get("info", {}).get("version", "unknown")
             outcome.passed.append(f"{path}: every addition is deployed (API version {version})")
-        elif path in bot_files():
+        elif path in bot_files(base):
             outcome.passed.append(f"{path}: the automated contract refresh, published once deployed")
         else:
             outcome.unverifiable.append(f"{path}: changed by hand")
@@ -536,16 +548,16 @@ def main(argv: list[str]) -> int:
             parser.error("--pr needs GITHUB_REPOSITORY")
         pr = PullRequest(args.pr, args.pr_author, args.pr_head_repo, args.pr_head_ref, args.pr_head_sha, repo, gh_api)
 
-    def bot_files() -> set[str]:
+    def bot_files(base: str) -> set[str]:
         # Asked once per changed file other than the API contract; read once.
         if not bot_cache:
-            bot_cache.append(bot_refresh_files(pr) if pr else set())
+            bot_cache.append(bot_refresh_files(pr, base) if pr else set())
         return bot_cache[0]
 
     try:
         outcome = check(args.base, args.head, served, bot_files)
         overridden = bool(outcome.failed) and pr is not None and OVERRIDE_LABEL in pr.labels()
-    except GitHubError as error:
+    except (GitHubError, HistoryError) as error:
         print(_annotate("error", f"{error}; re-run this check"))
         return 1
     return report(outcome, overridden, os.environ.get("GITHUB_STEP_SUMMARY"))
