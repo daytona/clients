@@ -237,8 +237,8 @@ describe('handle timestamps', () => {
 
   it('a lifecycle echo keeps them', async () => {
     await withApi([
-      { status: 200, body: sandboxItem('sbx', 'running', { ...TIMESTAMPS, lifecycle_policy: { idle_expiry_seconds: 60, last_activity_at: '2026-01-02T03:04:05Z' } }) },
-      { status: 200, body: { id: 'sbx', lifecycle_policy: { idle_expiry_seconds: 60, last_activity_at: '2026-01-02T03:10:00.25Z' } } },
+      { status: 200, body: sandboxItem('sbx', 'running', { ...TIMESTAMPS, lifecycle_policy: { idle_expiry_seconds: 60, last_activity_at: '2026-01-02T03:04:05Z', wake_on_request: false } }) },
+      { status: 200, body: { id: 'sbx', lifecycle_policy: { idle_expiry_seconds: 60, last_activity_at: '2026-01-02T03:10:00.25Z', wake_on_request: false } } },
     ], async (client) => {
       const sandbox = await client.v2.get('sbx')
       await sandbox.resetIdleTimer()
