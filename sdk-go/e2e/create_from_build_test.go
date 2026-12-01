@@ -67,8 +67,8 @@ func TestCreateFromBuild(t *testing.T) {
 
 // cleanupBuiltImage deletes the anonymous image CreateFromBuild built. A named
 // image is one the build reused, not one it made: it belongs to another test
-// or run, which may still use it, so it is logged and left in place, as is an
-// image it cannot read (the build's IdleExpiry removes one of its own).
+// or run, which may still use it, so it is logged and left in place. An image
+// it cannot read is left too, and fails the test: it may be this test's own.
 func cleanupBuiltImage(t *testing.T, client *daytona.Client, id string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -77,9 +77,8 @@ func cleanupBuiltImage(t *testing.T, client *daytona.Client, id string) {
 	switch {
 	case errors.Is(err, daytona.ErrNotFound):
 	case err != nil:
-		// Ownership unknown: an anonymous image of this test expires on its own.
-		t.Logf("leaving image %s in place: could not read it to confirm it is this test's: %v", id, err)
-	case image.Name != "":
+		t.Errorf("built image %s left in place: could not read it to confirm it is this test's: %v", id, err)
+	case !image.Anonymous:
 		t.Logf("leaving image %s (%s) in place: not built by this test", id, image.Name)
 	default:
 		cleanupImage(t, client, id)

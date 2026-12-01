@@ -117,8 +117,8 @@ func TestImagesNotFound(t *testing.T) {
 	require.ErrorIs(t, err, daytona.ErrNotFound)
 }
 
-// imageCleanupBudget bounds how long cleanupImage waits for the test's own
-// sandboxes to release its image.
+// imageCleanupBudget bounds how long cleanupImage waits for the image to be
+// released.
 const imageCleanupBudget = time.Minute
 
 // cleanupImage deletes, when the test ends, an image the test created itself.
@@ -141,8 +141,8 @@ func cleanupImage(t *testing.T, client *daytona.Client, name string) {
 			}
 			select {
 			case <-ctx.Done():
-				t.Errorf("delete test image %s: still in use after %s of retries (a sandbox of this test "+
-					"has not finished deleting); left behind: %v", name, imageCleanupBudget, err)
+				t.Errorf("delete test image %s: still referenced (409) after %s of retries; left behind: %v",
+					name, imageCleanupBudget, err)
 				return
 			case <-time.After(time.Second):
 			}
