@@ -383,14 +383,19 @@ export const DISABLED = -1
  * `updateLifecyclePolicy()` never consults them.
  *
  * Rejected before posting when inapplicable to the sandbox class: see
- * `LifecycleAction` for the supported actions.
+ * `LifecycleAction` for the supported actions, and `wakeOnRequest: true`
+ * outside a persistent Linux sandbox.
  *
  * A deadline is the earliest time its action runs, not an exact time: the
  * platform acts on it shortly after it passes, so a sandbox can still be
  * running for some seconds after `timeoutAt` / `idleTimeoutAt`.
  */
 export interface LifecyclePolicyOptions {
-  /** Wake stopped/paused persistent Linux sandboxes on authenticated traffic. */
+  /**
+   * Start a stopped or resume a paused sandbox on authenticated traffic.
+   * `true` requires a persistent Linux sandbox and is rejected locally
+   * otherwise; `false` is always accepted.
+   */
   readonly wakeOnRequest?: boolean
   readonly timeoutSeconds?: number
   readonly onTimeout?: LifecycleAction
