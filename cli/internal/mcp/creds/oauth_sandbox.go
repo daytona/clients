@@ -172,6 +172,7 @@ func (s *hostedSandboxes) dropKey(hash [32]byte) {
 	defer s.mu.Unlock()
 	s.epoch++
 	deleteHostedEntries(s.tokens, func(key hostedSandboxKey, _ SandboxAccess) bool { return key.apiKey == hash })
+	deleteHostedEntries(s.routes, func(key hostedSandboxKey, _ sandboxRoute) bool { return key.apiKey == hash })
 }
 
 func deleteHostedEntries[K comparable, V any](cache *Cache[K, V], matches func(K, V) bool) {

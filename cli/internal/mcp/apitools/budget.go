@@ -148,7 +148,11 @@ func trimmedResponse(out Response, root *responseNode, target responseArray) Res
 	out.NextCursor = cursor
 	if cursor == "" {
 		delete(root.object, "next_cursor")
-		out.Notes = append(append([]string(nil), out.Notes...), fmt.Sprintf("Repeat the call with limit set to %d and the same cursor.", kept))
+		note := "A response item exceeded the output budget; use narrower filters."
+		if kept > 0 {
+			note = fmt.Sprintf("Repeat the call with limit set to %d and the same cursor.", kept)
+		}
+		out.Notes = append(append([]string(nil), out.Notes...), note)
 	} else if root.kind == '{' && root.object["next_cursor"] != nil {
 		encoded, _ := json.Marshal(cursor)
 		root.object["next_cursor"] = &responseNode{kind: '"', scalar: encoded}

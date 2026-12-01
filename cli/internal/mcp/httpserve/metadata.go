@@ -10,6 +10,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -94,7 +96,14 @@ func (m *metadataCache) get(ctx context.Context) ([]byte, error) {
 func (m *metadataCache) fetch(ctx context.Context) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.issuer+"/.well-known/oauth-authorization-server", nil)
+	discovery, err := url.Parse(m.issuer)
+	if err != nil {
+		return nil, errMetadata
+	}
+	const wellKnown = "/.well-known/oauth-authorization-server"
+	discovery.RawPath = wellKnown + strings.TrimSuffix(discovery.EscapedPath(), "/")
+	discovery.Path = wellKnown + strings.TrimSuffix(discovery.Path, "/")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, discovery.String(), nil)
 	if err != nil {
 		return nil, errMetadata
 	}

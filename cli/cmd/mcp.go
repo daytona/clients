@@ -50,7 +50,10 @@ func newMCPCommand() *cobra.Command {
 			}
 			prefixes = append(prefixes, prefix)
 		}
-		profile := creds.NewProfile(a)
+		var profile creds.Credentials
+		if a.CredentialSource != "" {
+			profile = creds.NewProfile(a)
+		}
 		state := sandboxtools.NewState(sandboxtools.StateConfig{})
 		defer state.Close()
 		results := &server.ResultReleases{}

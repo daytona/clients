@@ -4,6 +4,7 @@
 package server
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -15,7 +16,7 @@ import (
 // results registered by a cancelled handler that finishes after ServeHTTP.
 type ResultReleases struct {
 	mu      sync.Mutex
-	pending map[jsonrpc.ID]*pendingResult
+	pending map[jsonrpc.ID][]*pendingResult
 	closed  bool
 }
 
@@ -35,21 +36,17 @@ func (r *ResultReleases) Hold(id jsonrpc.ID, release func()) func() {
 		return pending.release
 	}
 	if r.pending == nil {
-		r.pending = make(map[jsonrpc.ID]*pendingResult)
+		r.pending = make(map[jsonrpc.ID][]*pendingResult)
 	}
-	previous := r.pending[id]
-	// Only one tool result is produced per request. If a client reuses an ID
-	// before its write starts, keep both releases attached to that response.
-	if previous != nil {
-		next := pending.release
-		pending.release = sync.OnceFunc(func() { previous.release(); next() })
-	}
-	r.pending[id] = pending
+	r.pending[id] = append(r.pending[id], pending)
 	r.mu.Unlock()
 	return func() {
 		r.mu.Lock()
-		if r.pending[id] == pending {
+		remaining := slices.DeleteFunc(r.pending[id], func(result *pendingResult) bool { return result == pending })
+		if len(remaining) == 0 {
 			delete(r.pending, id)
+		} else {
+			r.pending[id] = remaining
 		}
 		r.mu.Unlock()
 		pending.release()
@@ -63,7 +60,16 @@ func (r *ResultReleases) take(id jsonrpc.ID) *pendingResult {
 	defer r.mu.Unlock()
 	pending := r.pending[id]
 	delete(r.pending, id)
-	return pending
+	if len(pending) == 0 {
+		return nil
+	}
+	// Response IDs cannot distinguish overlapping reused IDs. Keep each
+	// surviving result held through the write, without chaining abandoners.
+	return &pendingResult{release: func() {
+		for _, result := range pending {
+			result.release()
+		}
+	}}
 }
 
 // Close abandons outstanding responses. It is safe to call concurrently with
@@ -74,7 +80,9 @@ func (r *ResultReleases) Close() {
 	pending := r.pending
 	r.pending = nil
 	r.mu.Unlock()
-	for _, result := range pending {
-		result.release()
+	for _, results := range pending {
+		for _, result := range results {
+			result.release()
+		}
 	}
 }

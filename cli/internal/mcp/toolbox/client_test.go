@@ -115,7 +115,10 @@ func TestDaemonClassifiesProxyAndGuestEnvelopes(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			// Given.
 			body := `{"source":"` + test.source + `","code":"` + test.code + `","message":"answer"}`
-			resp := &http.Response{StatusCode: test.status, Body: io.NopCloser(strings.NewReader(body))}
+			resp := &http.Response{
+				StatusCode: test.status, Body: io.NopCloser(strings.NewReader(body)),
+				Header: http.Header{"Content-Type": []string{"application/json"}},
+			}
 			// When.
 			got, err := classify(resp, 1024)
 			// Then.

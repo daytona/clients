@@ -18,7 +18,7 @@ import (
 func TestProfileRetriesDerivedUnauthorizedExactlyOnce(t *testing.T) {
 	for _, refuseFresh := range []bool{false, true} {
 		t.Run(map[bool]string{false: "renewed", true: "still unauthorized"}[refuseFresh], func(t *testing.T) {
-			// Given: the API rejects an old derived token, before dispatching a write.
+			// Given: the API rejects an old derived token on a read.
 			calls := 0
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				calls++
@@ -48,7 +48,7 @@ func TestProfileRetriesDerivedUnauthorizedExactlyOnce(t *testing.T) {
 			profile := NewProfile(a)
 			// When.
 			err := Do(t.Context(), profile, func(client *api.Client) error {
-				return client.Do(t.Context(), http.MethodPost, "/resource", nil, map[string]string{"name": "value"}, nil)
+				return client.Do(t.Context(), http.MethodGet, "/resource", nil, map[string]string{"name": "value"}, nil)
 			})
 			// Then: a second refusal does not start another credential retry.
 			require.Equal(t, 2, calls)

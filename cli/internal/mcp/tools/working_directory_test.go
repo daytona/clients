@@ -133,6 +133,7 @@ func TestWorkingDirectoryCachingDistinguishesGuestAndProxyFailures(t *testing.T)
 			reads := 0
 			fixture := newDirectoryFixture(t, func(w http.ResponseWriter, _ *http.Request) {
 				reads++
+				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(test.status)
 				_, _ = io.WriteString(w, test.body)
 			})

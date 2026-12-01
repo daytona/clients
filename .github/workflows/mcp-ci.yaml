@@ -5,10 +5,14 @@ on:
     branches: [main]
     paths:
       - 'mcp/**'
+      # The fake daemon is held to the published toolbox contract.
+      - 'contract/toolbox-openapi.json'
       - '.github/workflows/mcp-ci.yaml'
   pull_request:
     paths:
       - 'mcp/**'
+      # The fake daemon is held to the published toolbox contract.
+      - 'contract/toolbox-openapi.json'
       - '.github/workflows/mcp-ci.yaml'
 
 permissions:

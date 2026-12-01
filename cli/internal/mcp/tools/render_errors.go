@@ -67,7 +67,7 @@ func apiErrorText(ae *api.APIError) (code, message, suffix string) {
 		message = "the resource changed since you read it; read it again and use the new etag"
 	case ae.Status == 428:
 		message = "pass if_match"
-	case ae.Status == 409 && ae.Method == http.MethodDelete:
+	case ae.Status == 409 && ae.Method == http.MethodDelete && ae.Code == "SANDBOX_TRANSITION_IN_PROGRESS":
 		suffix = "; retry the delete later"
 	}
 	if ae.TraceID != "" {

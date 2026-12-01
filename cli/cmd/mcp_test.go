@@ -95,42 +95,55 @@ func TestMCPLegacyConfigurationCommandsRefuseToEditFiles(t *testing.T) {
 }
 
 func TestMCPStdioKeepsConfigurationErrorInsideProtocol(t *testing.T) {
-	// Given: pipe transport, so the response is observed before EOF closes it.
-	t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
-	var stderr bytes.Buffer
-	inputReader, inputWriter := io.Pipe()
-	outputReader, outputWriter := io.Pipe()
-	defer inputReader.Close()
-	defer inputWriter.Close()
-	defer outputReader.Close()
-	defer outputWriter.Close()
-	root := NewRoot(outputWriter, &stderr)
-	root.SetIn(inputReader)
-	root.SetArgs([]string{"--api-key", "test", "mcp", "--api-writes", "--sandbox", "s1"})
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- root.ExecuteContext(ctx) }()
-	writeDone := make(chan error, 1)
-	go func() {
-		_, err := io.WriteString(inputWriter, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`+"\n")
-		writeDone <- err
-	}()
-	// When.
-	var result struct {
-		Error struct {
-			Code int `json:"code"`
-		} `json:"error"`
+	for _, scenario := range []struct {
+		name string
+		args []string
+	}{
+		{"incompatible_flags", []string{"--api-key", "test", "mcp", "--api-writes", "--sandbox", "s1"}},
+		{"missing_credentials", []string{"mcp"}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			// Given: pipe transport, so the response is observed before EOF closes it.
+			t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
+			for _, name := range []string{"DAYTONA_API_KEY", "DAYTONA_PROFILE", "DAYTONA_PROJECT", "DAYTONA_ORG"} {
+				t.Setenv(name, "")
+			}
+			var stderr bytes.Buffer
+			inputReader, inputWriter := io.Pipe()
+			outputReader, outputWriter := io.Pipe()
+			defer inputReader.Close()
+			defer inputWriter.Close()
+			defer outputReader.Close()
+			defer outputWriter.Close()
+			root := NewRoot(outputWriter, &stderr)
+			root.SetIn(inputReader)
+			root.SetArgs(scenario.args)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- root.ExecuteContext(ctx) }()
+			writeDone := make(chan error, 1)
+			go func() {
+				_, err := io.WriteString(inputWriter, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`+"\n")
+				writeDone <- err
+			}()
+			// When.
+			var result struct {
+				Error struct {
+					Code int `json:"code"`
+				} `json:"error"`
+			}
+			err := json.NewDecoder(outputReader).Decode(&result)
+			// Then.
+			require.NoError(t, err)
+			require.Equal(t, -31001, result.Error.Code)
+			require.NoError(t, <-writeDone)
+			cancel()
+			inputWriter.Close()
+			<-done
+			require.Empty(t, strings.TrimSpace(stderr.String()))
+		})
 	}
-	err := json.NewDecoder(outputReader).Decode(&result)
-	// Then.
-	require.NoError(t, err)
-	require.Equal(t, -31001, result.Error.Code)
-	require.NoError(t, <-writeDone)
-	cancel()
-	inputWriter.Close()
-	<-done
-	require.Empty(t, strings.TrimSpace(stderr.String()))
 }
 
 func TestMCPRejectsInvalidPrivateDialCIDRBeforeNetwork(t *testing.T) {

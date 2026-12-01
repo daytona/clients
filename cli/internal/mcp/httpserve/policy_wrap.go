@@ -21,8 +21,9 @@ func (p *Policy) Wrap(next http.Handler) http.Handler {
 		origins := r.Header.Values("Origin")
 		if !p.public {
 			if len(origins) != 0 {
-				_, allowed := p.allowedOrigins[r.Header.Get("Origin")]
-				if len(origins) != 1 || !allowed {
+				origin, valid := policyOrigin(r.Header.Get("Origin"))
+				_, allowed := p.allowedOrigins[origin]
+				if len(origins) != 1 || !valid || !allowed {
 					http.Error(w, "Origin is not allowed", http.StatusForbidden)
 					return
 				}

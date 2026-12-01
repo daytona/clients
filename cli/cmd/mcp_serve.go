@@ -96,7 +96,7 @@ func newMCPServeCommand() *cobra.Command {
 
 func mcpServeAPIURL(cmd *cobra.Command) (string, error) {
 	for _, value := range []string{flagValue(cmd.Flags(), "api-url"), os.Getenv("DAYTONA_V2_API_URL")} {
-		if value = strings.TrimSpace(value); value != "" {
+		if value = strings.TrimRight(strings.TrimSpace(value), "/"); value != "" {
 			return value, nil
 		}
 	}
@@ -126,8 +126,10 @@ func mcpServeAPIURL(cmd *cobra.Command) (string, error) {
 	if !found && (explicit || saved.ActiveProfile != "") {
 		return "", cerr.Usage("no profile %q", name)
 	}
-	if found && strings.TrimSpace(profile.APIURL) != "" {
-		return strings.TrimSpace(profile.APIURL), nil
+	if found {
+		if value := strings.TrimRight(strings.TrimSpace(profile.APIURL), "/"); value != "" {
+			return value, nil
+		}
 	}
 	return app.DefaultAPIURL, nil
 }

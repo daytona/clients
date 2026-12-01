@@ -40,7 +40,7 @@ func TestHostedOAuthBatchSharesProviderWithoutMutatingClients(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			if err := client.Do(t.Context(), http.MethodPost, "/probe", nil, struct{}{}, nil); err != nil {
+			if err := client.Do(t.Context(), http.MethodGet, "/probe", nil, nil, nil); err != nil {
 				t.Error(err)
 			}
 		})

@@ -45,6 +45,7 @@ func TestSandboxWriteResumesOnlyAPIPausedSandbox(t *testing.T) {
 					writes++
 					assert.True(t, strings.HasPrefix(req.Header.Get("Authorization"), "Bearer sandbox-"))
 					if writes == 1 {
+						w.Header().Set("Content-Type", "application/json")
 						w.WriteHeader(409)
 						_, _ = io.WriteString(w, `{"source":"DAYTONA_PROXY","code":"SANDBOX_NOT_RUNNING","message":"paused"}`)
 						return
@@ -95,6 +96,7 @@ func TestSandboxWriteNeverReplaysUnknownDelivery(t *testing.T) {
 			if assert.NoError(t, err) {
 				response.Body.Close()
 			}
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(502)
 			_, _ = io.WriteString(w, `{"source":"DAYTONA_PROXY","code":"BAD_GATEWAY","message":"upstream disconnected after delivery"}`)
 		default:
@@ -128,6 +130,7 @@ func TestSandboxWriteRemintsOnceForProxyUnauthorized(t *testing.T) {
 		case "/proxy/s1/files/upload":
 			writes++
 			if writes == 1 {
+				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(401)
 				_, _ = io.WriteString(w, `{"source":"DAYTONA_PROXY","code":"UNAUTHORIZED"}`)
 				return

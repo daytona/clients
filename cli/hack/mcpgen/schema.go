@@ -41,6 +41,12 @@ func (w *schemaWalker) walk(raw *wireSchema, pos schemaPosition) *Schema {
 			return &Schema{Redact: w.response}
 		}
 		resolved := w.walk(target, schemaPosition{name: unescapePointer(name), depth: pos.depth})
+		if raw.Description != "" {
+			resolved.Description = short(raw.Description)
+			if w.response {
+				resolved.Description = raw.Description
+			}
+		}
 		// Reference siblings may strengthen redaction but can never weaken it.
 		resolved.Redact = resolved.Redact || raw.WriteOnly || raw.Format == "password"
 		resolved.WriteOnly = resolved.WriteOnly || raw.WriteOnly

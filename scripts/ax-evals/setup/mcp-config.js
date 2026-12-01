@@ -43,5 +43,7 @@ if (process.argv[2] === '--timeout') {
   config.mcpServers.daytona.timeout = timeout
 }
 fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 })
+fs.chmodSync(configPath, 0o600)
 fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
 fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 })
+fs.chmodSync(settingsPath, 0o600)

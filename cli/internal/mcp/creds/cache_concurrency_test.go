@@ -64,7 +64,7 @@ func TestProfileUnauthorizedLeavesConcurrentRequestIntact(t *testing.T) {
 	<-started
 
 	// When: only the other request receives a 401 and refreshes.
-	err = refused.Do(ctx, http.MethodPost, "/refused", nil, nil, nil)
+	err = refused.Do(ctx, http.MethodGet, "/refused", nil, nil, nil)
 	close(release)
 
 	// Then: the held request keeps its own bearer and completes exactly once.

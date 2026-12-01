@@ -74,3 +74,33 @@ func TestSearchSchema_whenCompositionIncludesNullableValues(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchSchema_whenObjectControlsAdditionalProperties(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		schema *apiindex.Schema
+		valid  bool
+	}{
+		{"closed object", &apiindex.Schema{Type: "object"}, false},
+		{"closed properties", &apiindex.Schema{Properties: map[string]*apiindex.Schema{"name": {Type: "string"}}}, false},
+		{"open object", &apiindex.Schema{Type: "object", Open: true}, true},
+		{"typed map", &apiindex.Schema{Type: "object", AdditionalProperties: &apiindex.Schema{Type: "string"}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given / When
+			raw, err := renderSchema(tc.schema)
+			// Then: standard validators must reject extra fields only on closed objects.
+			require.NoError(t, err)
+			var standard jsonschema.Schema
+			require.NoError(t, json.Unmarshal(raw, &standard))
+			resolved, err := standard.Resolve(nil)
+			require.NoError(t, err)
+			err = resolved.Validate(map[string]any{"extra": "value"})
+			if tc.valid {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
+}

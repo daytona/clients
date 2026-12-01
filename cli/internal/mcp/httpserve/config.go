@@ -5,11 +5,13 @@ package httpserve
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -42,6 +44,10 @@ func resourceURL(policy PolicyConfig) (string, error) {
 		host, port, err := net.SplitHostPort(policy.Listen)
 		if err != nil {
 			return "", ErrConfiguration
+		}
+		number, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || number == 0 {
+			return "", fmt.Errorf("%w: --listen requires a fixed port unless --public-url is set", ErrConfiguration)
 		}
 		if host == "" {
 			host = "127.0.0.1"

@@ -99,6 +99,39 @@ func TestAbandonedResponseDoesNotReleaseReusedRequestID(t *testing.T) {
 	require.Zero(t, fresh.Load())
 }
 
+func TestAbandonReleasesOnlyItsResultWhenRequestIDIsPendingTwice(t *testing.T) {
+	for _, lateFirst := range []bool{false, true} {
+		t.Run(map[bool]string{false: "fresh_result_first", true: "late_result_first"}[lateFirst], func(t *testing.T) {
+			// Given: a cancelled handler and a fresh handler finish with the same ID.
+			releases := &ResultReleases{}
+			defer releases.Close()
+			id, err := jsonrpc.MakeID("reused")
+			require.NoError(t, err)
+			var late, fresh atomic.Int64
+			var abandon func()
+			if lateFirst {
+				abandon = releases.Hold(id, func() { late.Add(1) })
+				releases.Hold(id, func() { fresh.Add(1) })
+			} else {
+				releases.Hold(id, func() { fresh.Add(1) })
+				abandon = releases.Hold(id, func() { late.Add(1) })
+			}
+
+			// When: the cancelled handler discards only its own result.
+			abandon()
+
+			// Then: the fresh result remains held until its response finishes.
+			require.EqualValues(t, 1, late.Load())
+			require.Zero(t, fresh.Load())
+			pending := releases.take(id)
+			require.NotNil(t, pending)
+			pending.release()
+			require.EqualValues(t, 1, fresh.Load())
+			require.EqualValues(t, 1, late.Load())
+		})
+	}
+}
+
 func TestHTTPReturnReleasesLateResults(t *testing.T) {
 	// Given: HTTP returned before a cancelled tool handler finished.
 	releases := &ResultReleases{}

@@ -91,8 +91,9 @@ func (r *Runtime) list(ctx context.Context, _ *mcp.CallToolRequest, in listInput
 		out.NextCursor = *page.NextCursor
 	}
 	resume := ""
+	exactID := sandboxIDQuery(in.Query)
 	for index, item := range page.Sandboxes {
-		if sandboxIDQuery(in.Query) && item.Id != in.Query {
+		if exactID && item.Id != in.Query {
 			continue
 		}
 		itemSummary, err := decodeItem(item)
@@ -104,6 +105,9 @@ func (r *Runtime) list(ctx context.Context, _ *mcp.CallToolRequest, in listInput
 			out.NextCursor = item.Cursor
 		} else {
 			out.NextCursor = value(page.NextCursor)
+		}
+		if exactID {
+			out.NextCursor = ""
 		}
 		body, err := json.Marshal(out)
 		if err != nil {
@@ -120,6 +124,9 @@ func (r *Runtime) list(ctx context.Context, _ *mcp.CallToolRequest, in listInput
 			out.NextCursor = resume
 			break
 		}
+		if exactID {
+			break
+		}
 		resume = item.Cursor
 		if len(out.Sandboxes) == in.Limit && index+1 < len(page.Sandboxes) {
 			if resume == "" {
@@ -127,7 +134,6 @@ func (r *Runtime) list(ctx context.Context, _ *mcp.CallToolRequest, in listInput
 			}
 			break
 		}
-		// Filtering an exact-ID search does not leave unconsumed page items.
 		out.NextCursor = ""
 		if page.NextCursor != nil {
 			out.NextCursor = *page.NextCursor

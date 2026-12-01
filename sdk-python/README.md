@@ -640,7 +640,8 @@ do not enforce it. Use the recommended timeout rather than a short default.
 The helper grants `toolbox:exec` and `toolbox:fs`, selecting all eight sandbox
 tools, and no private preview ports. For a narrower connection, mint with
 `create_access_token(operations=["toolbox:fs"], ports=[])` (the four file
-tools) or `operations=["toolbox:exec"]` (execution and three process tools).
+tools) or `create_access_token(operations=["toolbox:exec"], ports=[])`
+(execution and three process tools).
 Always name those operations, never omit them or grant bare `toolbox` for
 MCP: older platforms must refuse rather than forward the connection.
 

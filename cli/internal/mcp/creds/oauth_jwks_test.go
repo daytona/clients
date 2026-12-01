@@ -48,3 +48,33 @@ func TestHostedOAuthExpiredJWKSCannotBeUsedAfterFailedRefresh(t *testing.T) {
 	require.Zero(t, r.exchangeCalls.Load())
 	require.Equal(t, int32(2), r.jwksCalls.Load())
 }
+
+func TestHostedOAuthReadinessRequiresFreshJWKS(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		elapsed time.Duration
+		refresh bool
+		ready   bool
+	}{
+		{"fresh", time.Hour - time.Second, false, true},
+		{"expired", time.Hour, false, false},
+		{"failed refresh", time.Hour, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given: initial keys were fetched successfully, then time elapsed.
+			r := newOAuthRig(t)
+			require.NoError(t, r.a.Warmup(t.Context()))
+			r.clock.add(tc.elapsed)
+			if tc.refresh {
+				r.jwksStatus.Store(503)
+				require.Error(t, r.a.Warmup(t.Context()))
+			}
+
+			// When.
+			ready := r.a.Ready()
+
+			// Then: readiness reflects usable keys, not only historical success.
+			require.Equal(t, tc.ready, ready)
+		})
+	}
+}

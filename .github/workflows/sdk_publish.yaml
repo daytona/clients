@@ -1095,6 +1095,35 @@ jobs:
           go vet ./...
           go test -count=1 ./...
 
+  build-mcp:
+    name: Build sandbox tools ${{ needs.gate.outputs.mcp }}
+    needs: [gate, registry-check]
+    if: needs.gate.outputs.mcp != ''
+    runs-on: ubuntu-latest
+    permissions: {}
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sdk-src
+          path: /tmp/sdk-src
+      - name: Unpack source snapshot (no git checkout in this job)
+        working-directory: ${{ github.workspace }}
+        run: tar -xzf /tmp/sdk-src/sdk-src.tgz
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: mcp/go.mod
+          cache: false
+      - name: Verify, build, vet and test the sandbox-tools module
+        run: |
+          set -euo pipefail
+          go mod verify
+          go build ./...
+          go vet ./...
+          go test -race -count=1 ./...
+
   build-cli:
     name: Build daytona CLI ${{ needs.gate.outputs.cli }}
     needs: [gate, registry-check]
@@ -1229,7 +1258,7 @@ jobs:
   # after it. The package artifacts are kept 7 days: approve (or re-run) within that.
   publish:
     name: Publish ${{ needs.gate.outputs.tag }}
-    needs: [gate, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go]
+    needs: [gate, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go, build-mcp]
     if: >-
       !cancelled() && needs.gate.result == 'success' && needs.registry-check.result == 'success'
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
@@ -1248,6 +1277,7 @@ jobs:
       upgrade_pypi: ${{ ((steps.upgrade_pypi_wait.outcome == 'failure' || steps.upgrade_pypi_download.outcome == 'failure' || steps.upgrade_pypi_files.outcome == 'failure') && 'failure') || steps.upgrade_pypi_publish.outcome }}
       upgrade_npm: ${{ ((steps.npm_node.outcome == 'failure' || steps.npm_tool.outcome == 'failure' || steps.upgrade_npm_wait.outcome == 'failure' || steps.upgrade_npm_download.outcome == 'failure') && 'failure') || steps.upgrade_npm_publish.outcome }}
       go: ${{ (steps.go_setup.outcome == 'failure' && 'failure') || steps.go_publish.outcome }}
+      mcp: ${{ steps.mcp_publish.outcome }}
       cli: ${{ (steps.cli_download.outcome == 'failure' && 'failure') || steps.cli_release.outcome }}
       homebrew: ${{ steps.homebrew.outcome }}
       latest: ${{ steps.latest.outcome }}
@@ -1339,6 +1369,8 @@ jobs:
           UPGRADE_VERSION: ${{ needs.gate.outputs.upgrade_npm }}
           GO_VERSION: ${{ needs.gate.outputs.go }}
           GO_BUILD: ${{ needs.build-go.result }}
+          MCP_VERSION: ${{ needs.gate.outputs.mcp }}
+          MCP_BUILD: ${{ needs.build-mcp.result }}
           PY_BUILD: ${{ needs.build-python.result }}
           NPM_BUILD: ${{ needs.build-npm.result }}
           CLI_BUILD: ${{ needs.build-cli.result }}
@@ -1357,6 +1389,7 @@ jobs:
           check CLI "$CLI_VERSION" "$CLI_BUILD"
           check daytona-upgrade "$UPGRADE_VERSION" "$UPGRADE_BUILD"
           check Go "$GO_VERSION" "$GO_BUILD"
+          check sandbox-tools "$MCP_VERSION" "$MCP_BUILD"
           [ -n "$PYPI_VERSION$NPM_VERSION$CLI_VERSION$UPGRADE_VERSION$GO_VERSION" ] || { echo "::error::no target requested"; ok=0; }
           [ "$ok" -eq 1 ]
 
@@ -1637,6 +1670,7 @@ jobs:
           echo "Go SDK: \`go get ${GO_MODULE}@${GO_VERSION}\` (tag \`${GO_TAG}\` at \`${SOURCE_SHA}\`); the module proxy is checked by the go-proxy job" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Release (or confirm) the shared sandbox-tools module tag
+        id: mcp_publish
         if: needs.gate.outputs.mcp != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1656,7 +1690,7 @@ jobs:
               -f ref="refs/tags/${MCP_TAG}" -f sha="$SOURCE_SHA" >/dev/null
             echo "created ${MCP_TAG} at ${SOURCE_SHA}"
           fi
-          echo "Sandbox-tools module: \`${MCP_TAG}\` at \`${SOURCE_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Sandbox-tools module: tag \`${MCP_TAG}\` at \`${SOURCE_SHA}\`; the module proxy is checked by the mcp-proxy job" >> "$GITHUB_STEP_SUMMARY"
 
       # ── CLI: GitHub Release + the channel's Homebrew formula ──
       - name: Download the CLI release assets
@@ -1991,9 +2025,47 @@ jobs:
             delay=$(( delay < 60 ? delay * 2 : 60 ))
           done
 
+  mcp-proxy:
+    # Like go-proxy, wait outside publish so a cached 404 holds back no other target.
+    name: Go module proxy serves ${{ needs.gate.outputs.mcp_tag }}
+    needs: [gate, publish]
+    if: >-
+      !cancelled() && needs.gate.outputs.mcp != '' && needs.publish.outputs.mcp == 'success'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Wait for the sandbox-tools module proxy
+        env:
+          MCP_VERSION: ${{ needs.gate.outputs.mcp }}
+          MCP_MODULE: ${{ needs.gate.outputs.mcp_module }}
+        run: |
+          set -euo pipefail
+          url="https://proxy.golang.org/${MCP_MODULE}/@v/${MCP_VERSION}.info"
+          # An early fetch can cache "not found" for up to 30 minutes.
+          deadline=$(( SECONDS + 2100 ))
+          delay=10
+          while :; do
+            code=000
+            if ! code=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/mcp-version.info" -w '%{http_code}' "$url"); then code=000; fi
+            case "$code" in
+              200)
+                jq -e --arg version "$MCP_VERSION" '.Version == $version' "$RUNNER_TEMP/mcp-version.info" >/dev/null \
+                  || { echo "::error::Go proxy returned invalid metadata or a different Version for ${MCP_MODULE}@${MCP_VERSION}"; exit 1; }
+                echo "Go module proxy serves ${MCP_MODULE}@${MCP_VERSION}"
+                echo "Sandbox-tools module proxy: ${url}" >> "$GITHUB_STEP_SUMMARY"
+                break ;;
+              000|404|410|429|5??) ;;
+              *) echo "::error::Go proxy answered HTTP ${code} for ${url}"; exit 1 ;;
+            esac
+            [ "$SECONDS" -lt "$deadline" ] || { echo "::error::Go proxy did not serve ${MCP_MODULE}@${MCP_VERSION} within 35 minutes (last HTTP ${code}). The module tag is complete; re-run this job once the proxy recovers."; exit 1; }
+            echo "Go proxy HTTP ${code}; retrying in ${delay}s"
+            sleep "$delay"
+            delay=$(( delay < 60 ? delay * 2 : 60 ))
+          done
+
   summary:
     name: Publish summary
-    needs: [gate, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go, publish, record-tag, go-proxy]
+    needs: [gate, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go, build-mcp, publish, record-tag, go-proxy, mcp-proxy]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -2026,6 +2098,12 @@ jobs:
           GO_BUILD: ${{ needs.build-go.result }}
           GO_PUBLISH: ${{ needs.publish.outputs.go }}
           GO_PROXY: ${{ needs.go-proxy.result }}
+          MCP_VERSION: ${{ needs.gate.outputs.mcp }}
+          MCP_TAG: ${{ needs.gate.outputs.mcp_tag }}
+          MCP_MODULE: ${{ needs.gate.outputs.mcp_module }}
+          MCP_BUILD: ${{ needs.build-mcp.result }}
+          MCP_PUBLISH: ${{ needs.publish.outputs.mcp }}
+          MCP_PROXY: ${{ needs.mcp-proxy.result }}
           CLI_PUBLISH: ${{ needs.publish.outputs.cli }}
           HOMEBREW_PUBLISH: ${{ needs.publish.outputs.homebrew }}
           LATEST_PIN: ${{ needs.publish.outputs.latest }}
@@ -2101,6 +2179,9 @@ jobs:
             row "CLI \`daytona\`" "$CLI_VERSION" "$(status "$CLI_VERSION" "$CLI_BUILD" "$cli_outcome")" \
                 "${CLI_VERSION:+\`brew install daytonaio/cli/${HOMEBREW_FORMULA}\` · \`install.sh --version ${CLI_VERSION}\`}" \
                 "${CLI_VERSION:+${SERVER}/${REPO}/releases/tag/v${CLI_VERSION}}"
+            row "Sandbox tools \`${MCP_MODULE:-github.com/daytona/clients/mcp/v2}\` (tag \`${MCP_TAG:-—}\`)" "$MCP_VERSION" "$(if [ "$MCP_PUBLISH" = success ] && [ "${MCP_PROXY:-}" = failure ]; then echo ":warning: TAGGED, MODULE PROXY NOT SERVING — re-run the mcp-proxy job"; else status "$MCP_VERSION" "$MCP_BUILD" "$MCP_PUBLISH"; fi)" \
+                "${MCP_VERSION:+\`go get ${MCP_MODULE}@${MCP_VERSION}\`}" \
+                "${MCP_VERSION:+https://proxy.golang.org/${MCP_MODULE}/@v/${MCP_VERSION}.info (proxy: ${MCP_PROXY:-skipped})}"
             row "Migration tool \`daytona-upgrade\` (PyPI)" "$UPGRADE_PYPI" "$(status "$UPGRADE_PYPI" "$UPGRADE_BUILD" "$UPGRADE_PYPI_PUBLISH")" \
                 "${UPGRADE_PYPI:+\`uvx daytona-upgrade@${UPGRADE_PYPI}\`}" \
                 "${UPGRADE_PYPI:+https://pypi.org/project/daytona-upgrade/${UPGRADE_PYPI}/}"
@@ -2116,7 +2197,7 @@ jobs:
             echo
             echo "Nothing was committed; the versions above were stamped into the runner's checkout only. Registries refuse re-uploads — to finish a half-landed run, re-run the failed publish job, or re-dispatch the same version from the same commit with \`force_republish=true\` (already-published targets are skipped)."
           } >> "$GITHUB_STEP_SUMMARY"
-          for r in "$GATE_RESULT" "$REGISTRY_RESULT" "$PY_BUILD" "$NPM_BUILD" "$CLI_BUILD" "$UPGRADE_BUILD" "$GO_BUILD" "$PUBLISH_RESULT" "$TAG_RESULT" "${GO_PROXY:-}"; do
+          for r in "$GATE_RESULT" "$REGISTRY_RESULT" "$PY_BUILD" "$NPM_BUILD" "$CLI_BUILD" "$UPGRADE_BUILD" "$GO_BUILD" "$MCP_BUILD" "$PUBLISH_RESULT" "$TAG_RESULT" "${GO_PROXY:-}" "${MCP_PROXY:-}"; do
             case "$r" in failure|cancelled) exit 1;; esac
           done
           exit 0

@@ -56,24 +56,36 @@ func TestSearchListResumesBudgetOmittedItems(t *testing.T) {
 }
 
 func TestSearchExactIDDoesNotInventNextPage(t *testing.T) {
-	// Given: search also matches the ID in another sandbox's name.
-	id := "123e4567-e89b-12d3-a456-426614174000"
-	runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
-		assert.Equal(t, id, req.URL.Query().Get("q"))
-		assert.NoError(t, json.NewEncoder(w).Encode(gen.SandboxSearchPage{Sandboxes: []gen.SandboxListItem{
-			{Id: id, Class: "linux", Status: "running", Cursor: "c1"},
-			{Id: "different", Name: id, Class: "linux", Status: "running", Cursor: "c2"},
-		}, Total: 2, TotalRelation: "eq"}))
-	})
-	client, definitions := projectClient(t, runtime)
-	// When.
-	result := callProject(t, client, definitions["sandbox_list"], map[string]any{"query": id})
-	// Then: filtering is not truncation and does not create a continuation.
-	require.False(t, result.IsError)
-	out := projectOutput[listOutput](t, result.StructuredContent)
-	require.Len(t, out.Sandboxes, 1)
-	require.Equal(t, id, out.Sandboxes[0].ID)
-	require.Empty(t, out.NextCursor)
+	for _, test := range []struct {
+		name  string
+		limit int
+		next  string
+	}{
+		{"no upstream continuation", 20, ""},
+		{"upstream continuation", 20, "next-page"},
+		{"single item limit", 1, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given: search also matches the ID in another sandbox's name.
+			id := "123e4567-e89b-12d3-a456-426614174000"
+			runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+				assert.Equal(t, id, req.URL.Query().Get("q"))
+				assert.NoError(t, json.NewEncoder(w).Encode(gen.SandboxSearchPage{Sandboxes: []gen.SandboxListItem{
+					{Id: id, Class: "linux", Status: "running", Cursor: "c1"},
+					{Id: "different", Name: id, Class: "linux", Status: "running", Cursor: "c2"},
+				}, Total: 2, TotalRelation: "eq", NextCursor: &test.next}))
+			})
+			client, definitions := projectClient(t, runtime)
+			// When.
+			result := callProject(t, client, definitions["sandbox_list"], map[string]any{"query": id, "limit": test.limit})
+			// Then: filtering is not truncation and does not create a continuation.
+			require.False(t, result.IsError)
+			out := projectOutput[listOutput](t, result.StructuredContent)
+			require.Len(t, out.Sandboxes, 1)
+			require.Equal(t, id, out.Sandboxes[0].ID)
+			require.Empty(t, out.NextCursor)
+		})
+	}
 }
 
 func TestSearchRefusesUnresumableTruncation(t *testing.T) {

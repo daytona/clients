@@ -69,8 +69,9 @@ func oauthHTTP(transport http.RoundTripper) *http.Client {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-// oauthRetryTransport owns the only API retry, on a 401 before dispatch.
-// Each request keeps its own bearer even while another request refreshes.
+// oauthRetryTransport retries read-only API requests once on a 401.
+// Each request keeps its own bearer even while another request refreshes;
+// write requests are never replayed.
 type oauthRetryTransport struct {
 	provider *OAuth
 	next     http.RoundTripper
@@ -92,7 +93,7 @@ func (t oauthRetryTransport) RoundTrip(req *http.Request) (*http.Response, error
 	if err != nil || response.StatusCode != http.StatusUnauthorized {
 		return response, err
 	}
-	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+	if !readOnlyRequest(req) || req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
 		return response, nil
 	}
 	rejected := strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")

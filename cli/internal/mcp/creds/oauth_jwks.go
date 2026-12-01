@@ -22,14 +22,13 @@ type oauthJWKS struct {
 	keys        map[string]*rsa.PublicKey
 	until       time.Time
 	nextAttempt time.Time
-	loaded      bool
 	flights     authFlights[struct{}]
 }
 
 func (j *oauthJWKS) ready() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.loaded
+	return len(j.keys) > 0 && j.auth.options.Now().Before(j.until)
 }
 
 func (j *oauthJWKS) warmup(ctx context.Context) error {
@@ -79,11 +78,16 @@ func (j *oauthJWKS) refresh(ctx context.Context, kid string) error {
 		j.mu.Unlock()
 		keys, err := j.fetch(ctx)
 		if err != nil {
+			if ctx.Err() != nil {
+				j.mu.Lock()
+				j.nextAttempt = time.Time{}
+				j.mu.Unlock()
+			}
 			return struct{}{}, err
 		}
 		j.mu.Lock()
 		defer j.mu.Unlock()
-		j.keys, j.until, j.loaded = keys, j.auth.options.Now().Add(time.Hour), true
+		j.keys, j.until = keys, j.auth.options.Now().Add(time.Hour)
 		return struct{}{}, nil
 	})
 	return err

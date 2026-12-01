@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -38,12 +39,14 @@ func (o *oauthAuthority) projectToken(ctx context.Context, credential *OAuth) (*
 		key.project, _ = o.defaults.Get(key.identity)
 	}
 	cached, hit := o.projects.Get(key)
+	hit = hit && cached.origin == exchange
 	o.auth.observe("project_token", hit)
 	if hit {
 		return cached, nil
 	}
 	// A JSON tuple cannot collide when a client ID or subject contains separators.
-	encoded, err := json.Marshal([]string{key.identity.subject, key.identity.client, key.identity.organization, key.project})
+	encoded, err := json.Marshal([]string{key.identity.subject, key.identity.client, key.identity.organization, key.project,
+		fmt.Sprintf("%p", exchange)})
 	if err != nil {
 		return nil, authUnavailable()
 	}
@@ -51,7 +54,7 @@ func (o *oauthAuthority) projectToken(ctx context.Context, credential *OAuth) (*
 		if key.project == "" {
 			key.project, _ = o.defaults.Get(key.identity)
 		}
-		if cached, ok := o.projects.Get(key); ok {
+		if cached, ok := o.projects.Get(key); ok && cached.origin == exchange {
 			return cached, nil
 		}
 		result, err := o.mintProject(ctx, credential, exchange)
@@ -101,7 +104,7 @@ func (o *oauthAuthority) mintProject(ctx context.Context, credential *OAuth, exc
 	// This token came directly from the API over its configured transport.
 	// Its claims determine cache scheduling and the resolved project only.
 	parts := strings.Split(wire.AccessToken, ".")
-	if len(parts) != 3 || len(wire.AccessToken) > 32<<10 || wire.ExpiresIn <= 0 ||
+	if len(parts) != 3 || len(wire.AccessToken) > 32<<10 || api.CredentialProblem(wire.AccessToken) != "" || wire.ExpiresIn <= 0 ||
 		wire.ExpiresIn > int64((1<<63-1)/time.Second) || !strings.EqualFold(wire.TokenType, "Bearer") || wire.IssuedTokenType != accessType {
 		return nil, authUnavailable()
 	}

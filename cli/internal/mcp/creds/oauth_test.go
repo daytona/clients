@@ -96,7 +96,7 @@ func TestHostedOAuthRetriesOnlyOneDerivedAPIFailure(t *testing.T) {
 			r.probeRejects.Store(rejections)
 			// When.
 			err = Do(t.Context(), provider, func(client *api.Client) error {
-				return client.Do(t.Context(), http.MethodPost, "/probe", nil, struct{}{}, nil)
+				return client.Do(t.Context(), http.MethodGet, "/probe", nil, nil, nil)
 			})
 			// Then.
 			if rejections == 1 {

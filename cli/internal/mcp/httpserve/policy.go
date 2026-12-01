@@ -67,18 +67,11 @@ func NewPolicy(cfg PolicyConfig) (*Policy, error) {
 		}
 	}
 	for _, origin := range cfg.AllowedOrigins {
-		u, err := url.Parse(origin)
-		if origin != "null" && (err != nil || u.Host == "" ||
-			(u.Scheme != "http" && u.Scheme != "https") || u.User != nil ||
-			u.Path != "" || u.RawQuery != "" || u.ForceQuery || strings.Contains(origin, "#")) {
+		canonical, ok := policyOrigin(origin)
+		if !ok {
 			return nil, &ConfigurationError{"allowed-origin", "must be an HTTP(S) origin or null"}
 		}
-		if origin != "null" {
-			if _, ok := policyHost(u.Host); !ok {
-				return nil, &ConfigurationError{"allowed-origin", "must have a valid host"}
-			}
-		}
-		p.allowedOrigins[origin] = struct{}{}
+		p.allowedOrigins[canonical] = struct{}{}
 	}
 	for i, prefix := range p.trustedProxies {
 		if !prefix.IsValid() {

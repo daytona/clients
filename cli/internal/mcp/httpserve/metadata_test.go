@@ -8,12 +8,37 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestAuthorizationMetadataUsesIssuerWellKnownPath(t *testing.T) {
+	for _, path := range []string{"", "/", "/tenant", "/tenant/", "/tenant%2Fname"} {
+		t.Run(path, func(t *testing.T) {
+			// Given.
+			var issuer string
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.URL.EscapedPath() != "/.well-known/oauth-authorization-server"+strings.TrimSuffix(path, "/") {
+					http.NotFound(w, req)
+					return
+				}
+				fmt.Fprintf(w, `{"issuer":%q}`, issuer)
+			}))
+			defer upstream.Close()
+			issuer = upstream.URL + path
+			cache := &metadataCache{issuer: issuer, client: upstream.Client(), now: time.Now, observe: newMetrics().cache}
+			// When.
+			body, err := cache.get(t.Context())
+			// Then.
+			require.NoError(t, err)
+			require.JSONEq(t, fmt.Sprintf(`{"issuer":%q}`, issuer), string(body))
+		})
+	}
+}
 
 func TestMetadataCallerCancellationDoesNotPoisonOtherRequests(t *testing.T) {
 	// Given.

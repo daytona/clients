@@ -172,14 +172,17 @@ func (h *Handler) Close() {
 }
 
 func (h *Handler) warmup(ctx context.Context) {
+	if h.config.OAuth.Issuer == "" {
+		return
+	}
 	for {
-		if err := h.auth.Warmup(ctx); err == nil {
-			return
+		if err := h.auth.Warmup(ctx); err != nil && ctx.Err() == nil {
+			h.config.Logger.ErrorContext(ctx, "mcp authorization keys unavailable")
 		}
 		if ctx.Err() != nil {
 			return
 		}
-		h.config.Logger.ErrorContext(ctx, "mcp authorization keys unavailable")
+		// Warmup reuses fresh keys; keep checking so idle instances refresh at TTL.
 		timer := time.NewTimer(30 * time.Second)
 		select {
 		case <-ctx.Done():

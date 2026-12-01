@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -122,7 +123,7 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 
 func authURL(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+	if err != nil || !validAuthority(u) || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return false
 	}
 	if u.Scheme == "https" {
@@ -135,8 +136,19 @@ func authURL(raw string) bool {
 // Explicit API destinations retain the CLI's support for self-hosted HTTP.
 func apiURL(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" &&
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && validAuthority(u) &&
 		u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == ""
+}
+
+func validAuthority(u *url.URL) bool {
+	if u.Hostname() == "" {
+		return false
+	}
+	if u.Port() == "" {
+		return !strings.HasSuffix(u.Host, ":")
+	}
+	port, err := strconv.ParseUint(u.Port(), 10, 16)
+	return err == nil && port > 0
 }
 
 // Authenticate classifies a request's bearer. API keys ignore the requested

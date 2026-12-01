@@ -118,6 +118,7 @@ test('MCP-only hook accepts Daytona tools and rejects all alternative execution 
   // Given names from the allowed server, another server, and built-in tools.
   const cases = [
     ['mcp__daytona__sandbox_exec', 0], ['mcp__daytona__daytona_api_read', 0],
+    ['mcp__daytona__Sandbox.Exec-v2', 0], ['mcp__daytona__', 2],
     ['Bash', 2], ['Agent', 2], ['Read', 2], ['WebFetch', 2],
     ['mcp__other__sandbox_exec', 2], ['mcp__daytona_evil__sandbox_exec', 2], ['UnknownFutureTool', 2],
   ]
@@ -134,6 +135,9 @@ test('configuration activates the restrictive hook and loads MCP tools without s
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-mcp-config-'))
   t.after(() => fs.rmSync(home, { recursive: true, force: true }))
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ onboarding: true, mcpServers: { other: {} } }))
+  fs.chmodSync(path.join(home, '.claude.json'), 0o644)
+  fs.mkdirSync(path.join(home, '.claude'))
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ env: { EXISTING: 'preserved' } }), { mode: 0o644 })
   // When installing the MCP-only configuration for the long-build task.
   execFileSync(process.execPath, [path.join(setup, 'mcp-config.js'), '--timeout', '10000'], { env: { ...process.env, HOME: home } })
   // Then only Daytona is registered, built-ins are denied, and the hook is active.
@@ -145,7 +149,10 @@ test('configuration activates the restrictive hook and loads MCP tools without s
   for (const tool of ['Bash', 'Read', 'Write', 'Agent', 'WebFetch', 'ToolSearch']) assert.ok(settings.permissions.deny.includes(tool))
   assert.equal(settings.hooks.PreToolUse[0].matcher, '.*')
   assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, 'node /opt/daytona-mcp/mcp-only.js')
-  assert.deepEqual(settings.env, { ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '120000', MCP_TOOL_TIMEOUT: '10000' })
+  assert.deepEqual(settings.env, { EXISTING: 'preserved', ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '120000', MCP_TOOL_TIMEOUT: '10000' })
+  for (const file of ['.claude.json', '.claude/settings.json']) {
+    assert.equal(fs.statSync(path.join(home, file)).mode & 0o777, 0o600)
+  }
 })
 
 for (const [mode, serverStatus] of [['project', 0], ['sandbox', 0], ['csv', 0], ['sandbox', 7]]) {
@@ -160,8 +167,9 @@ set -euo pipefail
 printf '%s\\n' "$*" >> "$AX_CALLS"
 case "$1 \${2:-}" in
   "sandbox create") touch "$AX_OWNED"; printf '{"id":"sb_eval"}\\n' ;;
+  "sandbox wait") touch "$AX_OWNED.ready" ;;
   "sandbox cp") cat > "$AX_UPLOAD"; echo "upload complete" ;;
-  "sandbox exec") echo "directory created" ;;
+  "sandbox exec") test -f "$AX_OWNED.ready"; echo "directory created" ;;
   "sandbox delete")
     [[ " $* " == *" --yes "* ]] || exit 2
     rm "$AX_OWNED"

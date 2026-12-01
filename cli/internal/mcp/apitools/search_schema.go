@@ -94,6 +94,8 @@ func projectSchema(schema *apiindex.Schema) (*searchSchema, error) {
 		}
 	} else if schema.Open {
 		result.AdditionalProperties = json.RawMessage("true")
+	} else if schema.Type == "object" || len(schema.Properties) > 0 {
+		result.AdditionalProperties = json.RawMessage("false")
 	}
 	for _, pair := range []struct {
 		source []*apiindex.Schema

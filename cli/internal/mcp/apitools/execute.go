@@ -57,6 +57,9 @@ func (e executor) prepare(ctx context.Context, in executionInput) (apiRequest, e
 	if err != nil {
 		return apiRequest{}, err
 	}
+	if op.RequestBodyRequired && len(in.write.Body) == 0 {
+		return apiRequest{}, invalid("body is required for this operation")
+	}
 	params, err := parseParameters(op, in.ReadInput)
 	if err != nil {
 		return apiRequest{}, err

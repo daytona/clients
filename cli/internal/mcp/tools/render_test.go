@@ -25,7 +25,7 @@ func TestProjectErrorMapping(t *testing.T) {
 		{"unauthorized", "UNAUTHORIZED", &api.APIError{Status: 401}, []string{"daytona login", "OAuth"}},
 		{"permission body", "FORBIDDEN", &api.APIError{Status: 403, Body: map[string]any{"permission": "write:sandboxes"}}, []string{"write:sandboxes"}},
 		{"sandbox missing", "NOT_FOUND", &api.APIError{Status: 404, Path: "/sandboxes/s1"}, []string{"s1", "sandbox_list"}},
-		{"delete conflict", "CONFLICT", &api.APIError{Status: 409, Method: http.MethodDelete, Message: "fork in progress"}, []string{"fork in progress", "retry"}},
+		{"delete transition", "SANDBOX_TRANSITION_IN_PROGRESS", &api.APIError{Status: 409, Code: "SANDBOX_TRANSITION_IN_PROGRESS", Method: http.MethodDelete, Message: "fork in progress"}, []string{"fork in progress", "retry"}},
 		{"sandbox limit", "LIMIT_EXCEEDED", &api.APIError{Status: 429, Code: "LIMIT_EXCEEDED", Body: map[string]any{"limit": "max_sandboxes"}}, []string{"max_sandboxes", "sandbox_list", "sandbox_delete"}},
 		{"image limit", "LIMIT_EXCEEDED", &api.APIError{Status: 429, Code: "LIMIT_EXCEEDED", Body: map[string]any{"limit": "max_images"}}, []string{"max_images", "images"}},
 		{"other limit", "LIMIT_EXCEEDED", &api.APIError{Status: 429, Code: "LIMIT_EXCEEDED", Body: map[string]any{"limit": "max_volumes"}}, []string{"max_volumes", "admin"}},

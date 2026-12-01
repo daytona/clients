@@ -5,9 +5,12 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
+	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/mcp/creds"
 	"github.com/daytona/clients/cli/internal/mcp/tools"
 	"github.com/daytona/clients/mcp/v2/sandboxtools"
@@ -53,8 +56,13 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 					if opts.Transport == Stdio {
 						hint = "pass --project <project id>"
 					}
+					failure := "could not be resolved"
+					var apiErr *api.APIError
+					if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+						failure = "was not found"
+					}
 					return nil, &jsonrpc.Error{Code: ConfigurationErrorCode,
-						Message: fmt.Sprintf("sandbox %s was not found in project %s (%s); if it is in another project, %s: %v", opts.Sandbox, project.Name, project.ID, hint, err)}
+						Message: fmt.Sprintf("sandbox %s %s in project %s (%s); if it is in another project, %s: %v", opts.Sandbox, failure, project.Name, project.ID, hint, err)}
 				}
 				os := sandboxtools.OSUnknown
 				switch resolved.Detail.Class {

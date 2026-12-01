@@ -178,6 +178,10 @@ func TestBudgetOmitsOneOversizedArrayItem(t *testing.T) {
 	require.JSONEq(t, `[]`, string(out.Body))
 	require.Equal(t, 1, out.OmittedItems)
 	require.True(t, out.Truncated)
+	require.NotEmpty(t, out.Notes)
+	for _, note := range out.Notes {
+		require.NotContains(t, note, "limit set to 0")
+	}
 }
 
 func TestBudgetTrimsLargestArrayBySerializedCharacterSize(t *testing.T) {

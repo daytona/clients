@@ -110,6 +110,7 @@ func (g *generator) index() generatedIndex {
 					continue
 				}
 				op.RequestBody = requestWalker.walk(media.Schema, schemaPosition{name: raw.ID + ".request"})
+				op.RequestBodyRequired = body.Required
 			}
 			if raw.ID == "create_macos_sandbox" && op.RequestBody != nil {
 				op.RequestBody.Required = slices.Clone(op.RequestBody.Required)

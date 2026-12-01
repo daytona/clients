@@ -70,8 +70,9 @@ type wireParameter struct {
 
 // Request bodies and responses share the content field.
 type wireBody struct {
-	Ref     string               `json:"$ref"`
-	Content map[string]mediaType `json:"content"`
+	Ref      string               `json:"$ref"`
+	Required bool                 `json:"required"`
+	Content  map[string]mediaType `json:"content"`
 }
 
 type mediaType struct {

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -42,7 +43,8 @@ func classify(resp *http.Response, limit int64) (*http.Response, error) {
 		TraceID           string   `json:"trace_id"`
 		RetryAfterSeconds *float64 `json:"retry_after_seconds"`
 	}
-	parsed := json.Unmarshal(prefix, &envelope) == nil
+	media, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	parsed := mediaErr == nil && strings.EqualFold(media, "application/json") && json.Unmarshal(prefix, &envelope) == nil
 	delivery := sandboxtools.DeliveryUnknown
 	outcome := parsed && envelope.Source == "DAYTONA_PROXY"
 	if outcome {

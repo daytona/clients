@@ -1279,24 +1279,23 @@ renewal. `ttlSeconds` must be a positive whole number at most 3600; omission
 uses the deployment's default. Revoking the parent API key does not immediately
 revoke a bearer already issued: it remains usable until its expiry.
 
-The helper calls `createAccessToken()` with exactly
-`operations: ['toolbox:exec', 'toolbox:fs']` and `ports: []`. It grants eight tools:
+The helper grants eight tools:
 `sandbox_exec`, `sandbox_process_list`, `sandbox_process_logs`,
 `sandbox_process_kill`, `sandbox_read_file`, `sandbox_write_file`,
 `sandbox_edit_file`, and `sandbox_list_files`. It cannot mint preview, upload,
 or download links; your backend creates those with its own credentials.
-For narrower access, mint a token with `createAccessToken()` naming only
-`toolbox:exec` (the four process tools) or `toolbox:fs` (the four file tools),
-and `ports: []`. Never omit `operations` or use the bare `toolbox` wildcard
-for MCP. File-only access is not an isolation boundary inside the guest:
+For narrower access, configure `sandbox.createAccessToken()` with the public
+[`CreateAccessTokenOptions`](https://github.com/daytona/clients/blob/main/sdk-typescript/src/v2/types.ts#L731)
+type, exported from `@daytona/sdk/v2`. Choose only the process or file operations
+you need and disable private-preview access. File-only access is not an isolation boundary inside the guest:
 an agent can write a script another process later runs.
 
 Endpoint creation mints credentials only; it neither probes availability nor
 resumes the sandbox. Resume a paused sandbox with your backend's credentials
 before handing it to an agent, or enable wake-on-request where supported.
-Organization regions use their regional endpoint. The platform's regional
-proxy must serve `/mcp` and have Sandbox MCP enabled; otherwise connecting
-can return 403 or 404. Updating this SDK alone cannot enable it.
+Organization regions use their regional endpoint. Sandbox MCP must be enabled
+on the deployment; otherwise connecting can return 403 or 404.
+Updating this SDK alone cannot enable it.
 
 ### Ports, computer use
 

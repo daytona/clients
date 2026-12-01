@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -90,6 +91,42 @@ func TestModernStdioRetainsSDKBatchRejection(t *testing.T) {
 
 	// Then: the native connection rejects the batch rather than answering it.
 	require.Error(t, decoder.Decode(&response))
+}
+
+func TestStdioWireLimitIncludesRequestEnvelope(t *testing.T) {
+	for _, size := range []int{1 << 20, 4 << 20} {
+		t.Run(map[int]string{1 << 20: "one_MiB_payload", 4 << 20: "four_MiB_payload"}[size], func(t *testing.T) {
+			// Given: the transport bounds the whole request, not only its payload.
+			releases := &ResultReleases{}
+			defer releases.Close()
+			s := mcp.NewServer(&mcp.Implementation{Name: "limit-test", Version: "1"}, nil)
+			s.AddTool(&mcp.Tool{Name: "accept", InputSchema: map[string]string{"type": "object"}},
+				func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+					return &mcp.CallToolResult{}, nil
+				})
+			in, out := connectStdio(t, s, releases)
+			_, err := io.WriteString(in, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`+"\n")
+			require.NoError(t, err)
+			decoder := json.NewDecoder(out)
+			var response json.RawMessage
+			require.NoError(t, decoder.Decode(&response))
+			_, err = io.WriteString(in, `{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
+			require.NoError(t, err)
+
+			// When: send a complete request containing the payload.
+			_, writeErr := io.WriteString(in, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"accept","arguments":{"content":"`+strings.Repeat("x", size)+`"}}}`+"\n")
+			readErr := decoder.Decode(&response)
+
+			// Then: a one-MiB payload fits; four MiB plus its envelope is refused.
+			if size == 1<<20 {
+				require.NoError(t, writeErr)
+				require.NoError(t, readErr)
+				require.Contains(t, string(response), `"result"`)
+			} else {
+				require.Error(t, readErr)
+			}
+		})
+	}
 }
 
 func TestResponseIDsPreserveNumericPrecisionAndIgnoreNotifications(t *testing.T) {

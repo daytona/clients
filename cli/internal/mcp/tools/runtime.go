@@ -107,12 +107,21 @@ func (r *Runtime) LifetimeMaximum(ctx context.Context) (int64, error) {
 	if org == "" {
 		return 0, nil
 	}
-	var limits gen.OrganizationLimits
+	// Preserve presence for the required fields this call consumes: the
+	// generated scalar would conflate missing/null max_seconds with zero.
+	var limits struct {
+		SandboxTimeout *struct {
+			MaxSeconds *int64 `json:"max_seconds"`
+		} `json:"sandbox_timeout"`
+	}
 	err = c.Do(ctx, http.MethodGet, "/orgs/"+url.PathEscape(org)+"/limits", nil, nil, &limits)
 	if err != nil {
 		return 0, err
 	}
-	value := limits.SandboxTimeout.MaxSeconds
+	if limits.SandboxTimeout == nil || limits.SandboxTimeout.MaxSeconds == nil {
+		return 0, invalid("organization limits response omitted sandbox_timeout.max_seconds")
+	}
+	value := *limits.SandboxTimeout.MaxSeconds
 	r.Limits.Set(org, value, time.Now().Add(10*time.Minute))
 	return value, nil
 }
@@ -131,6 +140,8 @@ func (r *Runtime) sandboxID(id string) string {
 
 func (r *Runtime) forgetSandbox(id string) {
 	r.Credentials.ForgetSandbox(id)
+	directoryCacheMu.Lock()
+	defer directoryCacheMu.Unlock()
 	r.Workdirs.Delete(id)
 }
 

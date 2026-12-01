@@ -11,17 +11,18 @@ import (
 
 // Operation describes one reviewed API operation.
 type Operation struct {
-	ID          string      `json:"operation"`
-	Method      string      `json:"method"`
-	Path        string      `json:"path"`
-	Summary     string      `json:"summary"`
-	Description string      `json:"description,omitempty"`
-	Tags        []string    `json:"tags,omitempty"`
-	Security    []string    `json:"security"`
-	Class       string      `json:"class"`
-	Policy      string      `json:"policy"`
-	Parameters  []Parameter `json:"parameters,omitempty"`
-	RequestBody *Schema     `json:"request_body,omitempty"`
+	ID                  string      `json:"operation"`
+	Method              string      `json:"method"`
+	Path                string      `json:"path"`
+	Summary             string      `json:"summary"`
+	Description         string      `json:"description,omitempty"`
+	Tags                []string    `json:"tags,omitempty"`
+	Security            []string    `json:"security"`
+	Class               string      `json:"class"`
+	Policy              string      `json:"policy"`
+	Parameters          []Parameter `json:"parameters,omitempty"`
+	RequestBody         *Schema     `json:"request_body,omitempty"`
+	RequestBodyRequired bool        `json:"request_body_required,omitempty"`
 	// Responses maps a status to its schema. The index file stores each
 	// distinct response schema once and refers to it by key (ResponseRefs),
 	// because most operations share the same error envelopes.

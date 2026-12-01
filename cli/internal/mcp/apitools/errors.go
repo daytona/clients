@@ -7,11 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/daytona/clients/cli/internal/api"
@@ -118,9 +120,11 @@ func errorResult(err error) *mcp.CallToolResult {
 			if upstream != nil && upstream.retryAfter != "" {
 				if n, err := strconv.ParseFloat(upstream.retryAfter, 64); err == nil && n >= 0 {
 					message = "Daytona is busy; retry after " + upstream.retryAfter + " seconds"
+				} else if date, err := http.ParseTime(upstream.retryAfter); err == nil {
+					message = fmt.Sprintf("Daytona is busy; retry after %.0f seconds", max(0, time.Until(date).Seconds()))
 				}
 			}
-		case ae.Status == 409 && ae.Method == http.MethodDelete:
+		case ae.Status == 409 && ae.Method == http.MethodDelete && ae.Code == "SANDBOX_TRANSITION_IN_PROGRESS":
 			message += "; retry the delete later"
 		}
 	case errors.As(err, &coded):

@@ -10,8 +10,8 @@ import (
 	"github.com/daytona/clients/cli/internal/api"
 )
 
-// profileTransport owns the one authentication retry. It never changes the API
-// client's bearer or one-shot flags, and never retries an ambiguous delivery.
+// profileTransport owns the one read-only authentication retry. It never
+// changes the API client's bearer or one-shot flags and never replays writes.
 type profileTransport struct {
 	profile *Profile
 	next    http.RoundTripper
@@ -22,7 +22,7 @@ func (t profileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil || response.StatusCode != http.StatusUnauthorized || t.profile.Kind() == KindAPIKey {
 		return response, err
 	}
-	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+	if !readOnlyRequest(req) || req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
 		return response, nil
 	}
 	rejected := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
@@ -50,6 +50,15 @@ func (t profileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	response.Body.Close()
 	retry.Header.Set("Authorization", "Bearer "+fresh.Credential)
 	return t.next.RoundTrip(retry)
+}
+
+func readOnlyRequest(req *http.Request) bool {
+	switch req.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	default:
+		return false
+	}
 }
 
 // retriesUnauthorized marks a transport that already retries a rejected

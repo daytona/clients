@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 	"unicode/utf8"
 
 	"github.com/daytona/clients/cli/internal/api"
@@ -38,7 +40,7 @@ func TestErrorResult_whenAPIRejectsOperation(t *testing.T) {
 		{429, "RATE_LIMITED", "/images", "slow down", "retry after 7 seconds"},
 		{429, "OVERLOADED", "/images", "busy", "retry after 7 seconds"},
 		{503, "SERVICE_UNAVAILABLE", "/images", "busy", "retry after 7 seconds"},
-		{409, "CONFLICT", "/images/id", "fork is in progress", "retry the delete later"},
+		{409, "SANDBOX_TRANSITION_IN_PROGRESS", "/sandboxes/id", "transition is in progress", "retry the delete later"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.code+tc.path, func(t *testing.T) {
@@ -139,4 +141,56 @@ func TestUpstreamError_whenBodyIsNotJSON(t *testing.T) {
 	var ae *api.APIError
 	require.True(t, errors.As(err, &ae))
 	require.Equal(t, "Bad Gateway", ae.Message)
+}
+
+func TestErrorResult_whenRetryAfterIsHTTPDate(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		delay time.Duration
+		want  string
+	}{
+		{"future", 7 * time.Second, "retry after 7 seconds"},
+		{"past", -time.Second, "retry after 0 seconds"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given
+				err := &upstreamFailure{apiError: &api.APIError{Status: 429, Code: "RATE_LIMITED"},
+					retryAfter: time.Now().Add(tc.delay).Format(http.TimeFormat)}
+				// When
+				result := errorResult(err)
+				// Then: callers receive the actual remaining retry delay.
+				text, ok := result.Content[0].(*mcp.TextContent)
+				require.True(t, ok)
+				require.Contains(t, text.Text, tc.want)
+			})
+		})
+	}
+}
+
+func TestErrorResult_whenDeleteConflicts(t *testing.T) {
+	for _, tc := range []struct {
+		code  string
+		retry bool
+	}{
+		{"CONFLICT", false},
+		{"SANDBOX_TRANSITION_IN_PROGRESS", true},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			// Given
+			err := &api.APIError{Status: http.StatusConflict, Method: http.MethodDelete,
+				Path: "/sandboxes/id", Code: tc.code, Message: "delete refused"}
+			// When
+			result := errorResult(err)
+			// Then: only a transient transition conflict recommends repeating a delete.
+			require.Equal(t, tc.code, result.Meta["com.daytona/error_code"])
+			text, ok := result.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+			if tc.retry {
+				require.Contains(t, text.Text, "retry the delete later")
+			} else {
+				require.NotContains(t, text.Text, "retry")
+			}
+		})
+	}
 }

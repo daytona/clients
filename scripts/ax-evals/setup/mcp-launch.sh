@@ -50,6 +50,7 @@ case "$mode" in
     if [ "$mode" = sandbox ]; then
       args+=(--sandbox "$owned")
     else
+      "$binary" sandbox wait "$owned" --for running --timeout 5m >&2
       "$binary" sandbox exec "$owned" -- mkdir -p /tmp/ax-eval >&2
       printf 'region,quantity,unit_price\nEast,2,10\nWest,3,15\nEast,5,5\nWest,1,15\n' |
         "$binary" sandbox cp - "$owned:/tmp/ax-eval/sales.csv" >&2

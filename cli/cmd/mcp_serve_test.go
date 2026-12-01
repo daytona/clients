@@ -38,7 +38,7 @@ func TestMCPServeRejectsIncompleteHostedOAuthConfiguration(t *testing.T) {
 		t.Setenv(variable, "")
 	}
 	root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
-	root.SetArgs([]string{"mcp", "serve", "--listen", "127.0.0.1:0"})
+	root.SetArgs([]string{"mcp", "serve", "--listen", "127.0.0.1:0", "--public-url", "https://mcp.example/mcp"})
 	// When.
 	err := root.ExecuteContext(t.Context())
 	// Then.
@@ -69,7 +69,7 @@ func TestMCPServeNeedsNoWritableLocalConfiguration(t *testing.T) {
 	t.Setenv("DAYTONA_MCP_OAUTH_ISSUER", "https://auth.example")
 	t.Setenv("DAYTONA_MCP_RELAY_SECRET", "")
 	root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
-	root.SetArgs([]string{"mcp", "serve", "--listen", "127.0.0.1:0"})
+	root.SetArgs([]string{"mcp", "serve", "--listen", "127.0.0.1:0", "--public-url", "https://mcp.example/mcp"})
 	// When.
 	err := root.ExecuteContext(t.Context())
 	// Then: reached hosted configuration without touching local state.
@@ -83,6 +83,12 @@ func TestMCPServeAPIURLPreservesPrecedenceWithoutReadingCredentials(t *testing.T
 		{"environment", "", "https://env.example", "https://profile.example", "https://env.example"},
 		{"profile", "", "", "https://profile.example", "https://profile.example"},
 		{"default", "", "", "", app.DefaultAPIURL},
+		{"trim flag", "  https://flag.example/// ", "https://env.example", "https://profile.example", "https://flag.example"},
+		{"trim environment", "", " https://env.example/// ", "https://profile.example", "https://env.example"},
+		{"trim profile", "", "", "https://profile.example///", "https://profile.example"},
+		{"slash flag falls through", " /// ", "https://env.example", "https://profile.example", "https://env.example"},
+		{"slash environment falls through", "", " /// ", "https://profile.example", "https://profile.example"},
+		{"all slash falls back", "///", "///", "///", app.DefaultAPIURL},
 	} {
 		t.Run(input.name, func(t *testing.T) {
 			// Given: the credential path cannot be read as a credential file.

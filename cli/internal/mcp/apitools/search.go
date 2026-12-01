@@ -17,14 +17,15 @@ import (
 )
 
 type SearchOperation struct {
-	Operation   string            `json:"operation"`
-	Method      string            `json:"method"`
-	Path        string            `json:"path"`
-	Summary     string            `json:"summary"`
-	Tool        string            `json:"tool"`
-	Available   bool              `json:"available"`
-	Parameters  []SearchParameter `json:"parameters"`
-	RequestBody json.RawMessage   `json:"request_body,omitempty"`
+	Operation           string            `json:"operation"`
+	Method              string            `json:"method"`
+	Path                string            `json:"path"`
+	Summary             string            `json:"summary"`
+	Tool                string            `json:"tool"`
+	Available           bool              `json:"available"`
+	Parameters          []SearchParameter `json:"parameters"`
+	RequestBody         json.RawMessage   `json:"request_body,omitempty"`
+	RequestBodyRequired bool              `json:"request_body_required,omitempty"`
 }
 
 type SearchParameter struct {
@@ -86,7 +87,8 @@ func (e executor) search(_ context.Context, _ *mcp.CallToolRequest, in SearchInp
 		name := "daytona_api_" + op.Class
 		candidate := SearchOperation{Operation: op.ID, Method: op.Method, Path: op.Path,
 			Summary: op.Summary, Tool: name, Available: op.Class == "read" || e.deps.WritesEnabled(),
-			Parameters: []SearchParameter{}}
+			RequestBodyRequired: op.RequestBodyRequired,
+			Parameters:          []SearchParameter{}}
 		if op.RequestBody != nil {
 			var err error
 			candidate.RequestBody, err = renderSchema(op.RequestBody)

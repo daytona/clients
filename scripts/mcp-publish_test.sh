@@ -23,7 +23,38 @@ extract 'Refuse a version the registry already has (unless force_republish)' "$t
 extract 'Release (or confirm) the shared sandbox-tools module tag' "$tmp/publish"
 extract 'Snapshot SDK sources' "$tmp/snapshot"
 extract 'Derive registry versions and the release channel (branch rule + gate)' "$tmp/derive"
+extract 'Every requested target was built' "$tmp/built"
+extract 'Verify, build, vet and test the sandbox-tools module' "$tmp/build"
+extract 'Wait for the sandbox-tools module proxy' "$tmp/proxy"
+extract 'Write run summary' "$tmp/summarize"
 printf 'bash %q && bash %q\n' "$tmp/registry" "$tmp/publish" > "$tmp/checked"
+
+# Read the real job graph, not a separately modeled dependency chain.
+job() {
+  awk -v job="$1" '
+    $0 == "  " job ":" { active=1; next }
+    active && /^  [^ ]/ { exit }
+    active { print }
+  ' .github/workflows/sdk_publish.yaml
+}
+job build-mcp | grep -qF 'needs: [gate, registry-check]' || fail 'MCP build bypasses preflight'
+job build-mcp | grep -qF "if: needs.gate.outputs.mcp != ''" || fail 'historical releases require MCP'
+job build-mcp | grep -qF 'working-directory: mcp' || fail 'build tests the wrong module'
+job build-mcp | grep -qF 'go-version-file: mcp/go.mod' || fail 'build uses the wrong Go version'
+job build-mcp | grep -qF 'name: sdk-src' || fail 'build does not use pinned source'
+job publish | grep 'needs: \[' | grep -qw build-mcp || fail 'publish does not depend on MCP build'
+# shellcheck disable=SC2016 # GitHub expressions are literal workflow text.
+job publish | grep -F 'mcp: ${{ steps.mcp_publish.outcome }}' > /dev/null || fail 'MCP tag outcome missing'
+job mcp-proxy | grep -qF 'needs: [gate, publish]' || fail 'proxy does not wait for publication'
+job mcp-proxy | grep -qF "needs.publish.outputs.mcp == 'success'" || fail 'proxy ignores tag outcome'
+for dependency in build-mcp mcp-proxy; do
+  job summary | grep 'needs: \[' | grep -qw "$dependency" || fail "summary omits $dependency"
+done
+# shellcheck disable=SC2016 # GitHub expressions are literal workflow text.
+for binding in 'MCP_BUILD: ${{ needs.build-mcp.result }}' 'MCP_PROXY: ${{ needs.mcp-proxy.result }}' \
+  'MCP_PUBLISH: ${{ needs.publish.outputs.mcp }}'; do
+  job summary | grep -qF "$binding" || fail "summary omits $binding"
+done
 
 # The fake transport implements immutable refs, including annotated-tag peeling.
 cat > "$tmp/bin/gh" <<'SH'
@@ -56,9 +87,25 @@ while [ $# -gt 0 ]; do
     *) shift ;;
   esac
 done
+code=$PROXY_CODE
+if [ "$code" = retry ]; then
+  if [ -f "$RUNNER_TEMP/retried" ]; then code=200
+  else touch "$RUNNER_TEMP/retried"; code=404
+  fi
+fi
 printf '%s' "$PROXY_BODY" > "$out"
-printf '%s' "$PROXY_CODE"
+printf '%s' "$code"
 exit "${CURL_EXIT:-0}"
+SH
+cat > "$tmp/bin/go" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'go %s\n' "$*" >> "$CALLS"
+[ "$*" != "${GO_FAIL:-}" ]
+SH
+cat > "$tmp/bin/sleep" <<'SH'
+#!/usr/bin/env bash
+echo sleep >> "$CALLS"
 SH
 # Record snapshot inputs instead of creating a release archive.
 cat > "$tmp/bin/tar" <<'SH'
@@ -92,6 +139,8 @@ export GITHUB_STEP_SUMMARY="$tmp/summary" CALLS="$tmp/calls"
 
 run_case() {
   : > "$CALLS"
+  : > "$GITHUB_STEP_SUMMARY"
+  rm -f "$tmp/retried"
   local rc=0
   bash "$2" > "$tmp/output" 2>&1 || rc=$?
   case "$1" in
@@ -201,4 +250,29 @@ printf 'module github.com/daytona/clients/mcp/v3\n' > "$tmp/source/mcp/go.mod"
 (cd "$tmp/source"; run_case failure "$tmp/derive")
 # Then: malformed source cannot emit a module release.
 grep -qF 'release major 2 must match' "$tmp/output" || fail 'MCP gate major check missing'
+
+# Run the actual build shell with a failing compiler/test double.
+export GO_FAIL=""
+run_case success "$tmp/build"
+for GO_FAIL in 'mod verify' 'build ./...' 'vet ./...' 'test -race -count=1 ./...'; do
+  grep -qxF "go $GO_FAIL" "$CALLS" || fail "build omits go $GO_FAIL"
+done
+for GO_FAIL in 'mod verify' 'build ./...' 'vet ./...' 'test -race -count=1 ./...'; do
+  export GO_FAIL
+  run_case failure "$tmp/build"
+done
+export PYPI_VERSION="" NPM_VERSION="" CLI_VERSION=2.1.0 UPGRADE_VERSION="" GO_VERSION=""
+export PY_BUILD=skipped NPM_BUILD=skipped CLI_BUILD=success UPGRADE_BUILD=skipped GO_BUILD=skipped
+export MCP_VERSION=v2.1.0
+for MCP_BUILD in success skipped failure cancelled; do
+  export MCP_BUILD
+  want=failure
+  if [ "$MCP_BUILD" = success ]; then want=success; fi
+  run_case "$want" "$tmp/built"
+done
+export MCP_VERSION="" MCP_BUILD=skipped
+run_case success "$tmp/built"
+echo 'mcp-publish: build dependency and failure guards passed'
+
+source scripts/mcp-publish-proxy-cases.sh
 echo 'mcp-publish: all workflow shell tests passed'
