@@ -385,7 +385,11 @@ async def test_a_lifecycle_echo_keeps_the_handle_timestamps_verbatim() -> None:
             json=_sandbox(
                 "sbx",
                 **_TIMESTAMPS,
-                lifecycle_policy={"idle_expiry_seconds": 60, "last_activity_at": "2026-01-02T03:04:05Z"},
+                lifecycle_policy={
+                    "idle_expiry_seconds": 60,
+                    "last_activity_at": "2026-01-02T03:04:05Z",
+                    "wake_on_request": False,
+                },
             ),
         )
     )
@@ -397,6 +401,7 @@ async def test_a_lifecycle_echo_keeps_the_handle_timestamps_verbatim() -> None:
                 "lifecycle_policy": {
                     "idle_expiry_seconds": 60,
                     "last_activity_at": "2026-01-02T03:10:00.25Z",
+                    "wake_on_request": False,
                 },
             },
         )
