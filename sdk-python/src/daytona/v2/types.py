@@ -569,6 +569,8 @@ class _SandboxInfo:
     reservation_id: Optional[str] = None
     user: Optional[str] = None
     error: Optional[str] = None
+    ssh_gateway_host: Optional[str] = None
+    ssh_gateway_port: Optional[int] = None
     #: The server's timestamp strings, verbatim, keyed by their
     #: ``SandboxHandleJSON`` name (``createdAt``, ``updatedAt``, ``startedAt``,
     #: ``stoppedAt``, ``spotEvictedAt``, ``timeoutAt``, ``idleTimeoutAt``,

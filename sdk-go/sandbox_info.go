@@ -51,6 +51,16 @@ type SandboxInfo struct {
 	ReservationID string
 	// ImageBuildID identifies the associated image build.
 	ImageBuildID string
+	// SSHGatewayHost is the SSH gateway host for the sandbox's region as of
+	// the last read, or empty when not reported: Get and Refresh report it,
+	// list and search items may omit it, and a create or fork handle no read
+	// has filled has none. Connect as the user
+	// "<sandbox id>#<token>" with a token from CreateAccessToken granting
+	// "ssh". It is not part of ToJSON.
+	SSHGatewayHost string
+	// SSHGatewayPort is the SSH gateway port as of the last read, or zero when
+	// not reported (a reported 0 is no port either).
+	SSHGatewayPort int
 	// CreatedAt is the creation timestamp, or zero when absent (a create or
 	// fork handle no read has filled).
 	CreatedAt     time.Time

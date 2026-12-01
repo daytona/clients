@@ -194,6 +194,11 @@ used up a finite wait; otherwise its wait reads only as every wait does
 fork wait decided by a target event adds no read. Call `sandbox.Refresh(ctx)`
 before reading `Info().Resources`, labels or other detail fields when no read
 has reported them.
+`Info().SSHGatewayHost` / `SSHGatewayPort` name the SSH gateway of the
+sandbox's region (reported by `Get` and `Refresh`; list and search items may
+omit them, leaving them empty and zero): connect with
+`ssh -p <port> '<sandbox id>#<token>@<host>'` and a token from
+`CreateAccessToken` granting `ssh`.
 
 **Files.** Paths are inside the sandbox.
 

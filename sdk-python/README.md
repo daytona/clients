@@ -548,7 +548,10 @@ Every fetched sandbox exposes its metadata, read-only:
 `disk` / `disk_max` (GiB, exactly the API's MiB / 1024), `sandbox_class` / `raw_sandbox_class`, `region`,
 `persistent`, `spot`, `spot_evicted_at`,
 `lifecycle_policy`, `forked_from`, `user`, `error`, and the `created_at` / `updated_at` /
-`started_at` / `stopped_at` timestamps (aware `datetime`s; network policy is read through `get_network_policy()`).
+`started_at` / `stopped_at` timestamps (aware `datetime`s; network policy is read through `get_network_policy()`),
+and `ssh_gateway_host` / `ssh_gateway_port`, the SSH gateway of the sandbox's region (reported by
+`get()` / `refresh_data()`; list and search items may omit it): connect with
+`ssh -p <port> '<sandbox id>#<token>@<host>'` and a token from `create_access_token(operations=["ssh"])`.
 Update it with methods such as `set_labels()` and reload it with
 `refresh_data()`. A handle from `create*()` holds only what the create response
 carries (id, name, state, image, reservation and, when reported, the lifecycle

@@ -53,6 +53,10 @@ func parseSandbox(data json.RawMessage) (sandboxObservation, error) {
 	return result, nil
 }
 
+// isPythonSpace is Python's str.isspace set: the ambient trim set without
+// the byte order mark.
+func isPythonSpace(r rune) bool { return r != '\uFEFF' && isAmbientTrim(r) }
+
 func sandboxStrings(object jsonObject, result *sandboxObservation) error {
 	fields := []struct {
 		name     string
@@ -70,6 +74,7 @@ func sandboxStrings(object jsonObject, result *sandboxObservation) error {
 		{"reservation_id", &result.info.ReservationID, false},
 		{"image_build_id", &result.info.ImageBuildID, false},
 		{"toolbox_proxy_url", &result.toolboxURL, false},
+		{"ssh_gateway_host", &result.info.SSHGatewayHost, false},
 	}
 	for _, entry := range fields {
 		value, err := field[string](object, entry.name, entry.required)
@@ -78,6 +83,19 @@ func sandboxStrings(object jsonObject, result *sandboxObservation) error {
 		}
 		*entry.target = value
 	}
+	// A blank host is no host, as an absent one (Python's whitespace set, as
+	// the other SDKs read it). Port 0 is no port, as the CLI reads it.
+	if strings.TrimFunc(result.info.SSHGatewayHost, isPythonSpace) == "" {
+		result.info.SSHGatewayHost = ""
+	}
+	port, err := integerField(object, "ssh_gateway_port", false)
+	if err != nil {
+		return err
+	}
+	if port < 0 {
+		return badRequest("response field ssh_gateway_port is negative")
+	}
+	result.info.SSHGatewayPort = int(port)
 	known := &result.info.jsonKnown
 	known.name = true
 	known.error = present(object["error"])
