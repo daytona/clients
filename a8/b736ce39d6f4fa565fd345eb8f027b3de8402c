@@ -1,0 +1,19 @@
+upgrade/typescript/README.md
+  s_6423f285a2e300::t_3f44955ce5fe33 53-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8b736ce39d6f4fa565fd345eb8f027b3de8402c",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
