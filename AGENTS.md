@@ -167,9 +167,10 @@ the SDK does call fails as stale).
     pass, and differences in wording only are notices. An addition that is
     not deployed fails until it is (re-run the check then).
   - The other files, which production does not publish: they pass only as
-    the automated refresh of that file, where every commit on the bot branch
-    that changes the file is the bot's (the sandbox events protocol has no
-    refresh). Re-running does not clear a hand change to them, nor a rebase
+    the automated refresh of that file: a pull request from the bot's own
+    branch in this repository, where the bot is both author and committer of
+    every commit on that branch that changes the file (the sandbox events
+    protocol has no refresh). Re-running does not clear a hand change to them, nor a rebase
     or a merge that changes the file (a person commits it); a fresh bot run
     or the label does.
 
