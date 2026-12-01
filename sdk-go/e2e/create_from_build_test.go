@@ -20,12 +20,16 @@ func TestCreateFromBuild(t *testing.T) {
 	// Given a tiny Python image build and a labelled sandbox.
 	client := newBuildClient(t)
 	ctx := testContext(t)
-	builder := daytona.NewImageBuilder(smokeImage()).PipInstall("six==1.17.0")
+	name := uniqueName(t, "gosdk-e2e-build-create")
+	// An anonymous build reuses any image of identical content in the project,
+	// a named one included, so a fixed recipe could hand this test an image that
+	// another run owns and still uses. The ENV layer makes the image its own.
+	builder := daytona.NewImageBuilder(smokeImage()).PipInstall("six==1.17.0").Env("GOSDK_E2E_BUILD", name)
 
 	// When building and booting with separate readiness and create budgets.
 	sandbox, err := client.CreateFromBuild(ctx, builder, &daytona.CreateFromBuildOptions{
 		CreateOptions: daytona.CreateOptions{
-			Name: uniqueName(t, "gosdk-e2e-build-create"), Labels: map[string]string{labelKey: labelValue},
+			Name: name, Labels: map[string]string{labelKey: labelValue},
 			Wait: time.Minute,
 		},
 		BuildTimeout: 4 * time.Minute, IdleExpiry: time.Hour,
@@ -33,7 +37,7 @@ func TestCreateFromBuild(t *testing.T) {
 	if sandbox != nil {
 		// Cleanup registration is LIFO: delete the sandbox before its image.
 		if image := sandbox.Info().Image; image != nil {
-			cleanupImage(t, client, image.ID)
+			cleanupBuiltImage(t, client, image.ID)
 		}
 		t.Cleanup(func() {
 			cleanupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -43,7 +47,7 @@ func TestCreateFromBuild(t *testing.T) {
 	} else {
 		var failure *daytona.ImageBuildFailedError
 		if errors.As(err, &failure) {
-			cleanupImage(t, client, failure.ImageID)
+			cleanupBuiltImage(t, client, failure.ImageID)
 		}
 	}
 	require.NoError(t, err)
@@ -59,4 +63,19 @@ func TestCreateFromBuild(t *testing.T) {
 		require.NotNil(t, result.ExitCode)
 		require.Zero(t, *result.ExitCode)
 	})
+}
+
+// cleanupBuiltImage deletes the anonymous image CreateFromBuild built. A named
+// image is one the build reused, not one it made: it belongs to another test
+// or run, which may still use it, so it is logged and left in place.
+func cleanupBuiltImage(t *testing.T, client *daytona.Client, id string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	image, err := client.Images().Get(ctx, id, nil)
+	if err == nil && image.Name != "" {
+		t.Logf("leaving image %s (%s) in place: not built by this test", id, image.Name)
+		return
+	}
+	cleanupImage(t, client, id)
 }
