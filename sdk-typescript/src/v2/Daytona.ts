@@ -404,7 +404,10 @@ export class Daytona {
   public async pause(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).pause(options) }
   public async resume(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).resume(options) }
   public async restart(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).restart(options) }
-  /** Delete and wait for completion. */
+  /**
+   * Delete and wait for completion. Deleting the sandbox's image or snapshot
+   * right afterwards may still be refused with 409 for a while; see `Sandbox.delete()`.
+   */
   public async delete(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).delete(options) }
 
   private resolveWithHub(sandbox: Sandbox | string): Sandbox {

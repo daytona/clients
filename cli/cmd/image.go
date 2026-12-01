@@ -69,7 +69,7 @@ func newImageDeleteCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "delete <id-or-name>",
 		Short: "Delete an image",
-		Long:  "Delete an image by id or name; the acknowledgement repeats the reference as given.\nWhile the only sandboxes still using it are being deleted (409 SANDBOX_TRANSITION_IN_PROGRESS), the delete is retried for up to 30 seconds; any other conflict fails at once.\nExample:\n  daytona image delete <id-or-name> --yes",
+		Long:  "Delete an image by id or name; the acknowledgement repeats the reference as given.\nA 409 SANDBOX_TRANSITION_IN_PROGRESS (the only sandboxes still using it are being deleted) is retried for up to 30 seconds; a plain 409 CONFLICT fails at once.\nExample:\n  daytona image delete <id-or-name> --yes",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())

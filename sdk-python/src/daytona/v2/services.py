@@ -402,9 +402,12 @@ class AsyncImagesService:
         """Delete an image by id or name.
 
         While the only sandboxes still using the image are being deleted, the
-        API answers ``SANDBOX_TRANSITION_IN_PROGRESS``; the delete retries that
-        code for up to 30 seconds, honouring its retry hint. Any other conflict
-        (a live sandbox still uses the image) raises :class:`ConflictError`.
+        API refuses with 409 ``SANDBOX_TRANSITION_IN_PROGRESS``, which this
+        method retries for up to 30 seconds (honouring its retry hint), or, on
+        an API that does not send that code for deletes yet, a plain
+        ``CONFLICT``. A plain ``CONFLICT``, which is also the answer while a
+        live sandbox still uses the image, raises :class:`ConflictError` at
+        once; right after deleting a sandbox, retry it after a moment.
         """
         await send_with_transition_retry(
             self._transport, RequestSpec("DELETE", f"/images/{_path(image_id, 'image_id')}")
@@ -802,10 +805,13 @@ class AsyncSnapshotsService:
         """Delete a snapshot by id or name.
 
         While the only sandboxes still referencing the snapshot are being
-        deleted, the API answers ``SANDBOX_TRANSITION_IN_PROGRESS``; the delete
-        retries that code for up to 30 seconds, honouring its retry hint. Any
-        other conflict (a live sandbox still references it) raises
-        :class:`ConflictError`.
+        deleted, the API refuses with 409 ``SANDBOX_TRANSITION_IN_PROGRESS``,
+        which this method retries for up to 30 seconds (honouring its retry
+        hint), or, on an API that does not send that code for deletes yet, a
+        plain ``CONFLICT``. A plain ``CONFLICT``, which is also the answer
+        while a live sandbox still references the snapshot, raises
+        :class:`ConflictError` at once; right after deleting a sandbox, retry
+        it after a moment.
         """
         await send_with_transition_retry(
             self._transport, RequestSpec("DELETE", f"/snapshots/{_path(snapshot_id, 'snapshot_id')}")

@@ -12,8 +12,8 @@ import (
 // retrySandboxTransition retries only a definitive transition refusal, never a
 // transport failure or an ordinary conflict: a fork, image capture or snapshot
 // creation whose source sandbox is still transitioning, or an image or
-// snapshot delete while the only sandboxes still referencing it are being
-// deleted. The request's own timeout and the
+// snapshot delete the API refuses with that code because the only sandboxes
+// still referencing it are being deleted. The request's own timeout and the
 // caller's context still bound each attempt; the retry window bounds admission
 // of further attempts, not an already admitted request.
 func (c *Client) retrySandboxTransition(ctx context.Context, request apiRequest) (bool, error) {

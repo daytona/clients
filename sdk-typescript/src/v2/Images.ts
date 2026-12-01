@@ -383,10 +383,12 @@ export class ImagesService {
 
   /**
    * Delete an image by id or name. While the only sandboxes still using it
-   * are being deleted, the API answers `SANDBOX_TRANSITION_IN_PROGRESS` (409);
-   * the delete retries that code for up to 30 seconds, honouring its retry
-   * hint. Any other conflict (a live sandbox still using it) throws
-   * `ConflictError`.
+   * are being deleted, the API refuses with 409 `SANDBOX_TRANSITION_IN_PROGRESS`,
+   * which this method retries for up to 30 seconds (honouring its retry hint),
+   * or, on an API that does not send that code for deletes yet, a plain
+   * `CONFLICT`. A plain `CONFLICT`, which is also the answer while a live
+   * sandbox still using the image, throws `ConflictError` at once; right after
+   * deleting a sandbox, retry it after a moment.
    */
   public async delete(imageId: string): Promise<void> {
     const path = `/images/${pathSegment(imageId, 'imageId')}`

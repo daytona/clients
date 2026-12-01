@@ -118,9 +118,11 @@ func (s *Images) Get(ctx context.Context, id string, opts *GetArtifactOptions) (
 
 // Delete deletes an image by ID or name. A missing image returns ErrNotFound.
 // While the only sandboxes still using the image are being deleted, the API
-// answers CodeSandboxTransitionInProgress; Delete retries that code for up to
-// 30 seconds, honouring its retry hint. Any other conflict (a live sandbox
-// still uses the image) returns ErrConflict.
+// refuses with CodeSandboxTransitionInProgress, which Delete retries for up to
+// 30 seconds (honouring its retry hint), or, on an API that does not send that
+// code for deletes yet, a plain ErrConflict. A plain ErrConflict, which is also
+// the answer while a live sandbox still uses the image, returns at once; right
+// after Sandbox.Delete, retry it after a moment.
 func (s *Images) Delete(ctx context.Context, id string) error {
 	segment, err := pathSegment(id)
 	if err != nil {

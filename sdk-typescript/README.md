@@ -1479,9 +1479,11 @@ This applies to a fork's source still starting, stopping or pausing; image captu
 still starting (Linux, Windows) or stopping (macOS); and memory snapshot creation
 still starting.
 `images.delete()` and `snapshots.delete()` retry the same code, for up to 30
-seconds, while the only sandboxes still referencing the artifact are being
-deleted (common right after deleting a sandbox); a plain `CONFLICT` (a live
-sandbox still uses it) is thrown at once.
+seconds, when the API sends it because the only sandboxes still referencing
+the artifact are being deleted (common right after deleting a sandbox). An API
+that does not send that code for deletes yet answers a plain `CONFLICT` there,
+as it does while a live sandbox still uses the artifact; a plain `CONFLICT` is
+thrown at once, so retry it after a moment right after deleting a sandbox.
 Fork's readiness wait budget starts after acceptance, independently of retries.
 
 `await sandbox.delete()` and `await daytona.v2.delete(sandbox)` wait until the

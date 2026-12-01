@@ -4,8 +4,10 @@
 """Retry a request the API refused only because a sandbox is transitioning.
 
 Used by fork, image capture and snapshot creation (the source sandbox is
-still starting, stopping or pausing) and by image and snapshot deletion (the
-only sandboxes still referencing the artifact are being deleted).
+still starting, stopping or pausing) and by image and snapshot deletion (when
+the API sends that code because the only sandboxes still referencing the
+artifact are being deleted). Every other refusal, a plain ``CONFLICT``
+included, is raised at once.
 """
 
 from typing import Final

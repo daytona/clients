@@ -1071,8 +1071,10 @@ export class Sandbox {
    * `error` state throws {@link SandboxTerminalStateError}; one the events hub
    * reports is confirmed with one read first, while the wait has budget left
    * and unless it already came from a full read.
-   * `images.delete()` and `snapshots.delete()` right afterwards retry for up
-   * to 30 seconds while the platform still releases the artifact.
+   * Deleting the sandbox's image or snapshot right afterwards may still be
+   * refused with 409 for a while: `images.delete()` and `snapshots.delete()`
+   * retry it when the API answers `SANDBOX_TRANSITION_IN_PROGRESS`, and throw a
+   * plain `CONFLICT` at once.
    */
   public async delete(options: LifecycleWaitOptions = {}): Promise<void> {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)

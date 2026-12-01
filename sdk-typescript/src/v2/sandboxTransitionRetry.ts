@@ -13,8 +13,10 @@ interface TransitionRetryOptions {
 /**
  * Retry only a request refused with `SANDBOX_TRANSITION_IN_PROGRESS`: fork,
  * image capture and snapshot creation while the source sandbox is still
- * transitioning, and image or snapshot deletion while the only sandboxes still
- * referencing the artifact are being deleted. An accepted request is never replayed.
+ * transitioning, and image or snapshot deletion when the API sends that code
+ * because the only sandboxes still referencing the artifact are being deleted.
+ * Every other refusal, a plain `CONFLICT` included, is thrown at once. An
+ * accepted request is never replayed.
  */
 export async function retrySandboxTransition<T>(
   attempt: () => Promise<T>,

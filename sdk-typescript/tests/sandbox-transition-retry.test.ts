@@ -195,7 +195,9 @@ describe('sandbox transition retry', () => {
       const result = service.delete('artifact')
       for (let refused = 1; refused <= 2; refused++) {
         while (failures < refused) await new Promise((resolve) => setImmediate(resolve))
-        await jest.advanceTimersByTimeAsync(2000)
+        await jest.advanceTimersByTimeAsync(1999)
+        expect(api.requests).toHaveLength(refused)
+        await jest.advanceTimersByTimeAsync(1)
       }
       // Then the same delete is repeated until it succeeds.
       await expect(result).resolves.toBeUndefined()
