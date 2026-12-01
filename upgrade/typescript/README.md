@@ -60,10 +60,20 @@ must be one of:
   initializes a plain variable or destructuring (which become Daytona
   bindings), or is used only where a primitive comes out: an `if` / `while` /
   `for` / `?:` condition, `!`, `typeof`, a comparison or arithmetic operator,
-  or a template literal (`if ((await daytona.list()).length > 0)`);
-- an argument, directly or inside an object or array literal, of a call on a
-  Daytona binding (`daytona.delete(sandbox)`, `daytona.create({ image })`);
+  or an untagged template literal (`if ((await daytona.list()).length > 0)`);
+- an argument, directly or inside an object or array literal, of a method
+  call on a *proven* Daytona binding: a direct Daytona import, or a binding
+  the receiver analysis proves is a client (`daytona.delete(sandbox)`,
+  `daytona.create({ image })`, `Image.base(name)`), unless the argument is
+  itself a client (`new Daytona()`, or a value proven or plausibly one);
 - the right operand of `instanceof`.
+
+A binding tracked only because a client is plausible (its name or value flow,
+such as `daytonaStore` or `useNuxtApp()`) or because of its type (typed
+props) is held to these rules but never trusted: a value passed to one of its
+methods (`daytonaStore.setClient(new Daytona())`,
+`daytonaStore.$patch({ client })`, `props.registry.set(key, client)`) leaves
+the component unchanged.
 
 Anything else leaves the component unchanged: an alias (`const d = daytona`),
 an argument to any other function (props helpers, `provide`, `setContext`,

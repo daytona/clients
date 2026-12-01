@@ -295,7 +295,7 @@ describe('component script blocks', () => {
     'NuxtMarkup.vue': [`<script setup>\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = useNuxtApp().$daytona\n</script>\n<template><button @click="daytona.create({ image })">x</button></template>\n`, 'daytona', 'is referenced outside the script blocks'],
     'Nuxt.vue': [`<script setup>\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = useNuxtApp().$daytona\nconst all = await daytona.list()\n</script>\n<template><button @click="daytona.delete(all[0])">x</button></template>\n`, 'daytona', 'is referenced outside the script blocks'],
     'LocalsMarkup.astro': [`---\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = Astro.locals.daytona\n---\n<p>{(await daytona.list()).length}</p>\n`, 'daytona', 'is referenced outside the script blocks'],
-    'Locals.astro': [`---\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = Astro.locals.daytona\nconst sb = await daytona.create({ image })\n---\n<p>{(await daytona.list()).length}</p>\n`, 'daytona', 'is referenced outside the script blocks'],
+    'Locals.astro': [`---\n${img}\nconst image = Image.base('python:3.12')\nconst daytona = Astro.locals.daytona\nconst sb = await daytona.create({ image })\n---\n<p>{(await daytona.list()).length}</p>\n`, 'image', 'is stored in an object'],
     // Markup the tool cannot read.
     // Values read through members of a Daytona value are Daytona values too:
     // results, and clients read from a container named like one.
@@ -305,6 +305,15 @@ describe('component script blocks', () => {
     'AstroChain.astro': [`---\n${img}\nconst image = Image.base('python:3.12')\nconst daytonaLocals = Astro.locals\nconst daytona = daytonaLocals.daytona\n---\n<p>{(await daytona.list()).length}</p>\n`, 'daytona', 'is referenced outside the script blocks'],
     'NsAlias.vue': [`<script setup>\nimport * as sdk from '@daytonaio/sdk'\nconst D = sdk.Daytona\nawait new D().list()\n</script>\n<template><button @click="new D().delete(x)">x</button></template>\n`, 'D', 'is referenced outside the script blocks'],
     'Callback.vue': [`<script setup>\n${imp}\nimport { ref } from 'vue'\nconst d = new Daytona()\nconst last = ref()\n;(await d.list()).forEach(s => { last.value = s })\n</script>\n<template><p>x</p></template>\n`, 's', 'is assigned'],
+    // A client handed to a container, or a value to a method of a binding that
+    // is only plausibly a client: never trusted.
+    'SetClient.vue': [`<script setup>\n${imp}\nconst daytonaStore = useDaytonaStore()\ndaytonaStore.setClient(new Daytona())\n</script>\n<template><p>x</p></template>\n`, 'Daytona', 'is passed as an argument'],
+    'SetClientVar.vue': [`<script setup>\n${imp}\nconst daytona = new Daytona()\nconst daytonaStore = useDaytonaStore()\ndaytonaStore.setClient(daytona)\n</script>\n<template><p>x</p></template>\n`, 'daytona', 'is passed as an argument'],
+    'Patch.vue': [`<script setup>\n${imp}\nconst daytonaStore = useDaytonaStore()\ndaytonaStore.$patch({ client: new Daytona() })\n</script>\n<template><p>x</p></template>\n`, 'Daytona', 'is stored in an object'],
+    'NuxtProvide.vue': [`<script setup>\n${imp}\nconst daytonaApp = useNuxtApp()\ndaytonaApp.provide('sdk', new Daytona())\n</script>\n<template><p>x</p></template>\n`, 'Daytona', 'is passed as an argument'],
+    'PropsMap.vue': [`<script setup lang="ts">\n${imp}\nconst props = defineProps<{ registry: Map<string, Daytona> }>()\nprops.registry.set('main', new Daytona())\n</script>\n<template><p>x</p></template>\n`, 'Daytona', 'is passed as an argument'],
+    'ClientToClient.vue': [`<script setup>\n${imp}\nconst d = new Daytona()\nd.create(new Daytona())\n</script>\n<template><p>x</p></template>\n`, 'Daytona', 'is passed as an argument'],
+    'Tagged.vue': [`<script setup>\n${imp}\nconst daytona = new Daytona()\nconst pick = (_s, v) => v\nconst c = pick\`\${daytona}\`\nawait daytona.list()\n</script>\n<template><p>x</p></template>\n`, 'daytona', 'is used as a value'],
     'SelfClose.vue': [`<template src="./ext.html" />\n<script setup>\n${imp}\nconst daytona = new Daytona()\nawait daytona.list()\n</script>\n`, '<template src="./ext.html">', 'loads the markup from a file the tool does not read'],
     'UpperSrc.vue': [`<TEMPLATE SRC=./ext.html></TEMPLATE>\n<script setup>\n${imp}\nconst daytona = new Daytona()\nawait daytona.list()\n</script>\n`, '<template src="./ext.html">', 'loads the markup from a file the tool does not read'],
     'NestedSrc.svelte': [`<script>\n  ${imp};\n  const daytona = new Daytona();\n  daytona.list();\n</script>\n<template src='./ext.html' />\n`, '<template src>', 'loads the markup from a file the tool does not read'],
@@ -338,6 +347,19 @@ describe('component script blocks', () => {
     expect(report(result.output).items).toContainEqual(expect.objectContaining({ file: 'Nuxt.vue', line: 5, kind: 'fixme',
       message: expect.stringContaining('daytona.v0.list(...)') }));
     expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
+  });
+
+  it('migrates values passed to methods of a proven client or a Daytona import', async () => {
+    // Given
+    const vue = `<script setup lang="ts">\n${imp}\n${img}\nconst daytona = new Daytona()\nconst image = Image.base('python:3.12')\n` +
+      "const sandbox = await daytona.create({ image })\nawait daytona.delete(sandbox)\n</script>\n<template><p>x</p></template>\n";
+    const root = temporaryProject({ 'package.json': manifest, 'App.vue': vue });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
+    expect(contents(root)['App.vue']).toContain('await daytona.v0.create({ image })\nawait daytona.v0.delete(sandbox)');
   });
 
   it('names the position of the escaping use', async () => {

@@ -22,11 +22,18 @@ import type { Receivers } from './receivers.js';
 // (`new Daytona()`) or with any value read through a member of one
 // (`await daytona.create()`, `daytonaStore.client`, `Astro.locals.daytona`):
 // the tool cannot tell a 0.x result from a client, so every derived value is
-// held to the same rule. A value may also be passed to a call on a Daytona
-// binding (`daytona.delete(sandbox)`, `daytona.create({ image })`), whose
-// function arguments' parameters become Daytona bindings, and used where only
-// a primitive comes out (a condition, `!`, a comparison or arithmetic, a
-// template literal).
+// held to the same rule. A value may also be used where only a primitive comes
+// out (a condition, `!`, a comparison or arithmetic, an untagged template
+// literal), and passed, when it is not itself a client, to a method of a
+// proven Daytona binding (`daytona.delete(sandbox)`, `daytona.create({ image
+// })`, `Image.base(name)`); the parameters of functions passed to such calls
+// become Daytona bindings.
+//
+// Every allowance that trusts what a binding is relies only on proven ones: a
+// direct Daytona import, or a binding the receiver analysis proves is a
+// client. A binding tracked because its name or value flow makes a client
+// plausible (`daytonaStore`, `useNuxtApp()`) or because of its type (typed
+// props) is held to the rule but never trusted.
 
 export type Escape = { readonly name: string; readonly offset: number; readonly reason: string };
 
@@ -86,8 +93,21 @@ function sinkReason(sink: Node, value: Node): string {
   return 'is used as a value';
 }
 
-/** Whether value sits, directly or inside object and array literals, among the arguments of a call on a Daytona binding. */
-function daytonaCallArgument(value: Node, tracked: (node: Node) => boolean): { readonly call: Node } | undefined {
+/** What an allowance may trust about a node. */
+type Trust = {
+  /** A direct Daytona import or a binding the receiver analysis proves is a client. */
+  readonly proven: (node: Node) => boolean;
+  /** A value that is, or may be, a client: a construction of a Daytona import, or a proven or plausible client. */
+  readonly client: (node: Node) => boolean;
+};
+
+/**
+ * Whether value sits, directly or inside object and array literals, among the
+ * arguments of a method call on a proven Daytona binding, and is not itself a
+ * client (a client handed to a method could be stored and read elsewhere).
+ */
+function daytonaCallArgument(value: Node, trust: Trust): { readonly call: Node } | undefined {
+  if (trust.client(value)) return undefined;
   let node = value;
   for (;;) {
     const parent = node.getParent();
@@ -101,7 +121,7 @@ function daytonaCallArgument(value: Node, tracked: (node: Node) => boolean): { r
       let callee: Node | undefined = parent.getExpression();
       while (callee && (Node.isPropertyAccessExpression(callee) || Node.isElementAccessExpression(callee) || Node.isCallExpression(callee) ||
         Node.isAwaitExpression(callee) || Node.isParenthesizedExpression(callee) || Node.isNonNullExpression(callee))) callee = callee.getExpression();
-      return callee && Node.isIdentifier(callee) && callee !== parent.getExpression() && tracked(callee) ? { call: parent } : undefined;
+      return callee && Node.isIdentifier(callee) && callee !== parent.getExpression() && trust.proven(callee) ? { call: parent } : undefined;
     }
     return undefined;
   }
@@ -114,7 +134,9 @@ const primitiveOperators = new Set([SyntaxKind.LessThanToken, SyntaxKind.Greater
 
 /** Whether a sink turns the value into a primitive or a branch, never handing the value itself on. */
 function primitiveSink(sink: Node, value: Node): boolean {
-  if (Node.isExpressionStatement(sink) || Node.isVoidExpression(sink) || Node.isTypeOfExpression(sink) || Node.isTemplateSpan(sink)) return true;
+  if (Node.isExpressionStatement(sink) || Node.isVoidExpression(sink) || Node.isTypeOfExpression(sink)) return true;
+  // A tag function receives the value itself.
+  if (Node.isTemplateSpan(sink)) return !Node.isTaggedTemplateExpression(sink.getParent()?.getParent());
   if (Node.isPrefixUnaryExpression(sink)) return sink.getOperatorToken() === SyntaxKind.ExclamationToken;
   if (Node.isBinaryExpression(sink)) return primitiveOperators.has(sink.getOperatorToken().getKind());
   if (Node.isIfStatement(sink) || Node.isWhileStatement(sink) || Node.isDoStatement(sink)) return sink.getExpression() === value;
@@ -124,10 +146,10 @@ function primitiveSink(sink: Node, value: Node): boolean {
 }
 
 /** Where one reference to a Daytona binding sits. */
-function classify(id: Identifier, tracked: (node: Node) => boolean): Classified {
+function classify(id: Identifier, trust: Trust): Classified {
   const parent = id.getParent();
   if (Node.isShorthandPropertyAssignment(parent)) {
-    const argument = daytonaCallArgument(parent, tracked);
+    const argument = trust.client(id) ? undefined : daytonaCallArgument(parent, trust);
     return argument ? callbackParameters(argument.call) : { escape: 'is stored in an object' };
   }
   if (Node.isExportSpecifier(parent)) return { escape: 'is exported' };
@@ -178,7 +200,7 @@ function classify(id: Identifier, tracked: (node: Node) => boolean): Classified 
     if (!derived) return { escape: 'is aliased' };
     return result({ track: boundNames(sink) });
   }
-  const argument = daytonaCallArgument(value, tracked);
+  const argument = daytonaCallArgument(value, trust);
   if (argument) return result(callbackParameters(argument.call));
   return { escape: sinkReason(sink, value) };
 }
@@ -229,6 +251,8 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
       if (!declaration.isTypeOnly() && !(Node.isImportSpecifier(specifier) && specifier.isTypeOnly())) valueImports.push(name);
     }
   }
+  // Only direct Daytona imports are trusted; everything seeded below is held to the rule but never trusted.
+  const importSymbols = new Set([...tracked.keys()]);
   for (const declaration of source.getImportDeclarations()) {
     const clause = declaration.getImportClause();
     for (const name of [clause?.getDefaultImport(), clause?.getNamespaceImport(),
@@ -241,9 +265,27 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
     ...source.getDescendantsOfKind(SyntaxKind.Parameter)]) {
     for (const name of boundNames(declaration)) if (receivers.client(name) || receivers.plausible(name)) track(name);
   }
-  const isTracked = (node: Node): boolean => {
+  const unwrap = (start: Node): Node => {
+    let node = start;
+    while (Node.isAwaitExpression(node) || Node.isParenthesizedExpression(node) || Node.isNonNullExpression(node) ||
+      Node.isAsExpression(node) || Node.isSatisfiesExpression(node) || Node.isTypeAssertion(node)) node = node.getExpression();
+    return node;
+  };
+  const isImport = (node: Node): boolean => {
     const symbol = Node.isIdentifier(node) ? symbolOf(node) : undefined;
-    return symbol !== undefined && tracked.has(symbol);
+    return symbol !== undefined && importSymbols.has(symbol);
+  };
+  const trust: Trust = {
+    proven: node => isImport(node) || receivers.client(node),
+    client: start => {
+      const node = unwrap(start);
+      if (Node.isNewExpression(node)) {
+        let callee: Node = node.getExpression();
+        while (Node.isPropertyAccessExpression(callee) || Node.isElementAccessExpression(callee)) callee = callee.getExpression();
+        if (isImport(callee)) return true;
+      }
+      return receivers.client(node) || receivers.plausible(node);
+    },
   };
   const identifiers = source.getDescendantsOfKind(SyntaxKind.Identifier);
   const used = new Set<ts.Symbol>();
@@ -264,7 +306,7 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
           : symbolOf(id);
       if (!symbol || !tracked.has(symbol)) continue;
       used.add(symbol);
-      const result = classify(id, isTracked);
+      const result = classify(id, trust);
       results.set(id, result);
       if (!('escape' in result)) {
         changed = true;

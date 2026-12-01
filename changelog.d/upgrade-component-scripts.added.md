@@ -7,5 +7,5 @@ outside a migrated block still gets an `unsupported-file` item. Markup is not
 rewritten, so a component is migrated only when its Daytona imports, clients
 and the values read from them provably stay inside its script blocks; one that
 uses them in markup (a sandbox list, `sandbox.id`), hands them on (props,
-`provide`, `setContext`, exports, …) or loads its markup from another file is
-left unchanged and reported.
+`provide`, `setContext`, stores, exports, …) or loads its markup from another
+file is left unchanged and reported.
