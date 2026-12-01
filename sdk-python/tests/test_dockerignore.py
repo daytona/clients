@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -198,6 +199,14 @@ class TestMatching:
         dockerignore_path.write_text(f"*.log\n{rule}\n", encoding="utf-8")
 
         with pytest.raises(DaytonaValidationError, match=rf"\.dockerignore:2: invalid pattern"):
+            _ = DockerIgnore.load(str(dockerignore_path))
+
+    @pytest.mark.parametrize("name", ["constructor", "^constructor", "toString", "^foo"])
+    def test_unknown_class_name_is_unsupported(self, tmp_path: Path, name: str):
+        dockerignore_path = tmp_path / ".dockerignore"
+        dockerignore_path.write_text(f"[[:{name}:]]\n", encoding="utf-8")
+
+        with pytest.raises(DaytonaValidationError, match=re.escape(f"unsupported character class [:{name}:]")):
             _ = DockerIgnore.load(str(dockerignore_path))
 
     def test_unicode_class_is_unsupported(self, tmp_path: Path):

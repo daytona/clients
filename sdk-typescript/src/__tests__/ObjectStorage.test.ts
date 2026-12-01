@@ -11,8 +11,13 @@ const mockUploadDone = jest.fn()
 const mockTarCreate = jest.fn()
 const mockDynamicImport = jest.fn()
 const uploads: MockUpload[] = []
-const GOLDEN_ROOT_HASH = 'c8dd421eca42330431318066a98b1153'
-const GOLDEN_DIR_HASH = '74d2595da3cedde7ba0de66e3429a55e'
+// Hashes the SDK computed before .dockerignore support for the fixtures of the golden test below
+const GOLDEN_HASHES = [
+  '66e1b82af06e0567962615bceeedc4da',
+  'ce255c90ac3eb6a223d68579a7d76aac',
+  'a2e4822a98337283e39f7b60acf85ec9',
+  '6d7ebb381566e01e2c68f9858601f7c1',
+]
 
 class MockS3Client {
   public readonly config: Record<string, unknown>
@@ -503,20 +508,37 @@ describe('ObjectStorage', () => {
       }
     })
 
-    it('keeps the hash of a context without a .dockerignore', async () => {
-      const context = pathe.join(tempDir, 'golden')
-      await fs.promises.mkdir(pathe.join(context, 'src', 'empty'), { recursive: true })
-      await fs.promises.writeFile(pathe.join(context, 'src', 'app.py'), 'print(1)\n')
-      await fs.promises.writeFile(pathe.join(context, 'README.md'), '# app\n')
+    it('keeps the hash of a context without a .dockerignore, whatever order the filesystem lists entries in', async () => {
+      // Every directory holds at most one entry, so the legacy hash, which follows the filesystem's
+      // listing order, is the same on every filesystem
+      const nested = pathe.join(tempDir, 'golden')
+      await fs.promises.mkdir(pathe.join(nested, 'src', 'lib'), { recursive: true })
+      await fs.promises.writeFile(pathe.join(nested, 'src', 'lib', 'app.py'), 'print(1)\n')
+      const withEmptyDir = pathe.join(tempDir, 'golden-empty')
+      await fs.promises.mkdir(pathe.join(withEmptyDir, 'empty'), { recursive: true })
       const storage = await makeStorage()
-      const runtime = storage as unknown as Runtime & { folderExistsInS3: () => Promise<boolean> }
+      const runtime = storage as unknown as { folderExistsInS3: () => Promise<boolean> }
       runtime.folderExistsInS3 = jest.fn().mockResolvedValue(true)
 
-      // Values computed by the SDK before .dockerignore support; existing cached contexts use them
-      await expect(storage.upload(context, 'org-1', '', pathe.join(context, '.dockerignore'))).resolves.toBe(
-        GOLDEN_ROOT_HASH,
-      )
-      await expect(storage.upload(context, 'org-1', 'golden', undefined)).resolves.toBe(GOLDEN_DIR_HASH)
+      for (const listing of ['as listed', 'reversed']) {
+        mockDynamicImport.mockImplementation(async (moduleName: string) => {
+          if (moduleName !== 'fs') throw new Error(`Unexpected module: ${moduleName}`)
+          if (listing === 'as listed') return originalFs
+          return {
+            ...originalFs,
+            readdirSync: (...args: Parameters<typeof fs.readdirSync>) => [...fs.readdirSync(...args)].reverse(),
+          }
+        })
+
+        // Existing cached contexts use these values
+        const hashes = [
+          await storage.upload(nested, 'org-1', '', pathe.join(nested, '.dockerignore')),
+          await storage.upload(nested, 'org-1', 'golden', undefined),
+          await storage.upload(withEmptyDir, 'org-1', '', pathe.join(withEmptyDir, '.dockerignore')),
+          await storage.upload(withEmptyDir, 'org-1', 'golden-empty', undefined),
+        ]
+        expect([listing, hashes]).toEqual([listing, GOLDEN_HASHES])
+      }
     })
 
     it('fails the upload on a pattern Docker rejects', async () => {

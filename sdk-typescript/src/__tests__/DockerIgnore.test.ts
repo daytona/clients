@@ -223,6 +223,14 @@ describe('DockerIgnore', () => {
       expect(() => DockerIgnore.load(fs, dockerignorePath)).toThrow(/\.dockerignore:2: invalid pattern/)
     })
 
+    it('rejects a class name that is not a POSIX class, prototype names included', () => {
+      for (const name of ['constructor', '^constructor', 'toString', '^foo']) {
+        expect(() => parseDockerIgnore(`[[:${name}:]]\n`, '.dockerignore')).toThrow(
+          `unsupported character class [:${name}:]`,
+        )
+      }
+    })
+
     it('rejects Unicode classes', () => {
       expect(() => parseDockerIgnore('\\p{Lu}*\n', '.dockerignore')).toThrow(/unsupported escape \\p/)
     })
