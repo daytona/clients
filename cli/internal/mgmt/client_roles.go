@@ -33,7 +33,7 @@ type OrgRoles struct {
 func ListOrgRoles(ctx context.Context, c *api.Client, orgID string) (*OrgRoles, error) {
 	path := orgRolesPath(orgID)
 	var body json.RawMessage
-	if err := c.Do(ctx, http.MethodGet, path, nil, nil, &body); err != nil {
+	if err := do(ctx, c, http.MethodGet, path, nil, nil, &body); err != nil {
 		return nil, err
 	}
 	page, err := api.DecodePage[gen.OrganizationRole](body, "roles")
@@ -51,7 +51,7 @@ func ListOrgRoles(ctx context.Context, c *api.Client, orgID string) (*OrgRoles, 
 
 func GetOrgRole(ctx context.Context, c *api.Client, orgID, roleID string) (*api.Raw[gen.OrganizationRole], error) {
 	var resp api.Raw[gen.OrganizationRole]
-	if err := c.Do(ctx, http.MethodGet, orgRolePath(orgID, roleID), nil, nil, &resp); err != nil {
+	if err := do(ctx, c, http.MethodGet, orgRolePath(orgID, roleID), nil, nil, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -59,7 +59,7 @@ func GetOrgRole(ctx context.Context, c *api.Client, orgID, roleID string) (*api.
 
 func CreateOrgRole(ctx context.Context, c *api.Client, orgID string, req gen.CreateOrganizationRoleRequest) (*api.Raw[gen.OrganizationRole], error) {
 	var resp api.Raw[gen.OrganizationRole]
-	if err := c.Do(ctx, http.MethodPost, orgRolesPath(orgID), nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, orgRolesPath(orgID), nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -67,7 +67,7 @@ func CreateOrgRole(ctx context.Context, c *api.Client, orgID string, req gen.Cre
 
 func UpdateOrgRole(ctx context.Context, c *api.Client, orgID, roleID string, req gen.UpdateOrganizationRoleRequest) (*api.Raw[gen.OrganizationRoleUpdate], error) {
 	var resp api.Raw[gen.OrganizationRoleUpdate]
-	if err := c.Do(ctx, http.MethodPatch, orgRolePath(orgID, roleID), nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPatch, orgRolePath(orgID, roleID), nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -75,12 +75,12 @@ func UpdateOrgRole(ctx context.Context, c *api.Client, orgID, roleID string, req
 
 func PreviewOrgRoleUpdate(ctx context.Context, c *api.Client, orgID, roleID string, req gen.PreviewOrganizationRoleUpdateRequest) (*api.Raw[gen.RoleChangeImpact], error) {
 	var resp api.Raw[gen.RoleChangeImpact]
-	if err := c.Do(ctx, http.MethodPost, orgRolePath(orgID, roleID)+"/update-preview", nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, orgRolePath(orgID, roleID)+"/update-preview", nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
 
 func DeleteOrgRole(ctx context.Context, c *api.Client, orgID, roleID string) error {
-	return c.Do(ctx, http.MethodDelete, orgRolePath(orgID, roleID), nil, nil, nil)
+	return do(ctx, c, http.MethodDelete, orgRolePath(orgID, roleID), nil, nil, nil)
 }

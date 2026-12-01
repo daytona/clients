@@ -27,7 +27,7 @@ func OrgRegionsPage(ctx context.Context, c *api.Client, orgID, cursor string, li
 
 func GetOrgRegion(ctx context.Context, c *api.Client, orgID, regionID string) (*api.Raw[gen.OrganizationRegion], error) {
 	var resp api.Raw[gen.OrganizationRegion]
-	if err := c.Do(ctx, http.MethodGet, orgRegionPath(orgID, regionID), nil, nil, &resp); err != nil {
+	if err := do(ctx, c, http.MethodGet, orgRegionPath(orgID, regionID), nil, nil, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -35,7 +35,7 @@ func GetOrgRegion(ctx context.Context, c *api.Client, orgID, regionID string) (*
 
 func CreateOrgRegion(ctx context.Context, c *api.Client, orgID string, req gen.CreateOrganizationRegionRequest) (*api.Raw[gen.OrganizationRegion], error) {
 	var resp api.Raw[gen.OrganizationRegion]
-	if err := c.Do(ctx, http.MethodPost, orgRegionsPath(orgID), nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, orgRegionsPath(orgID), nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -46,19 +46,19 @@ func CreateOrgRegion(ctx context.Context, c *api.Client, orgID string, req gen.C
 // generated request type cannot express.
 func UpdateOrgRegion(ctx context.Context, c *api.Client, orgID, regionID string, body map[string]any) (*api.Raw[gen.OrganizationRegion], error) {
 	var resp api.Raw[gen.OrganizationRegion]
-	if err := c.Do(ctx, http.MethodPatch, orgRegionPath(orgID, regionID), nil, body, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPatch, orgRegionPath(orgID, regionID), nil, body, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
 
 func DeleteOrgRegion(ctx context.Context, c *api.Client, orgID, regionID string) error {
-	return c.Do(ctx, http.MethodDelete, orgRegionPath(orgID, regionID), nil, nil, nil)
+	return do(ctx, c, http.MethodDelete, orgRegionPath(orgID, regionID), nil, nil, nil)
 }
 
 func GetOrgRegionInstallation(ctx context.Context, c *api.Client, orgID, regionID string) (*api.Raw[gen.RegionInstallation], error) {
 	var resp api.Raw[gen.RegionInstallation]
-	if err := c.Do(ctx, http.MethodGet, orgRegionPath(orgID, regionID)+"/installation", nil, nil, &resp); err != nil {
+	if err := do(ctx, c, http.MethodGet, orgRegionPath(orgID, regionID)+"/installation", nil, nil, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -72,14 +72,14 @@ func RegistrationTokensPage(ctx context.Context, c *api.Client, orgID, regionID,
 
 func CreateRegistrationToken(ctx context.Context, c *api.Client, orgID, regionID string, req gen.CreateRegionRegistrationTokenRequest) (*api.Raw[gen.RegistrationTokenWithToken], error) {
 	var resp api.Raw[gen.RegistrationTokenWithToken]
-	if err := c.Do(ctx, http.MethodPost, orgRegionPath(orgID, regionID)+"/registration-tokens", nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, orgRegionPath(orgID, regionID)+"/registration-tokens", nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
 
 func DeleteRegistrationToken(ctx context.Context, c *api.Client, orgID, regionID, tokenID string) error {
-	return c.Do(ctx, http.MethodDelete, orgRegionPath(orgID, regionID)+"/registration-tokens/"+url.PathEscape(tokenID), nil, nil, nil)
+	return do(ctx, c, http.MethodDelete, orgRegionPath(orgID, regionID)+"/registration-tokens/"+url.PathEscape(tokenID), nil, nil, nil)
 }
 
 // ProxyTokensPage reads one page of a region's live proxy tokens. The API
@@ -90,7 +90,7 @@ func ProxyTokensPage(ctx context.Context, c *api.Client, orgID, regionID, cursor
 
 func CreateProxyToken(ctx context.Context, c *api.Client, orgID, regionID string, req gen.CreateRegionProxyTokenRequest) (*api.Raw[gen.RegionProxyTokenWithToken], error) {
 	var resp api.Raw[gen.RegionProxyTokenWithToken]
-	if err := c.Do(ctx, http.MethodPost, orgRegionPath(orgID, regionID)+"/proxy-tokens", nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, orgRegionPath(orgID, regionID)+"/proxy-tokens", nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -98,14 +98,14 @@ func CreateProxyToken(ctx context.Context, c *api.Client, orgID, regionID string
 
 func RotateProxyToken(ctx context.Context, c *api.Client, orgID, regionID, tokenID string, req gen.RotateRegionProxyTokenRequest) (*api.Raw[gen.RegionProxyTokenWithToken], error) {
 	var resp api.Raw[gen.RegionProxyTokenWithToken]
-	if err := c.Do(ctx, http.MethodPost, orgRegionPath(orgID, regionID)+"/proxy-tokens/"+url.PathEscape(tokenID)+"/rotation", nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, orgRegionPath(orgID, regionID)+"/proxy-tokens/"+url.PathEscape(tokenID)+"/rotation", nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
 
 func DeleteProxyToken(ctx context.Context, c *api.Client, orgID, regionID, tokenID string) error {
-	return c.Do(ctx, http.MethodDelete, orgRegionPath(orgID, regionID)+"/proxy-tokens/"+url.PathEscape(tokenID), nil, nil, nil)
+	return do(ctx, c, http.MethodDelete, orgRegionPath(orgID, regionID)+"/proxy-tokens/"+url.PathEscape(tokenID), nil, nil, nil)
 }
 
 // RegionRunnersPage reads one page of a region's runners.
@@ -119,14 +119,14 @@ func regionRunnerPath(orgID, regionID, runnerID string) string {
 
 func GetRegionRunner(ctx context.Context, c *api.Client, orgID, regionID, runnerID string) (*api.Raw[gen.OrganizationRunner], error) {
 	var resp api.Raw[gen.OrganizationRunner]
-	if err := c.Do(ctx, http.MethodGet, regionRunnerPath(orgID, regionID, runnerID), nil, nil, &resp); err != nil {
+	if err := do(ctx, c, http.MethodGet, regionRunnerPath(orgID, regionID, runnerID), nil, nil, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
 
 func DeleteRegionRunner(ctx context.Context, c *api.Client, orgID, regionID, runnerID string) error {
-	return c.Do(ctx, http.MethodDelete, regionRunnerPath(orgID, regionID, runnerID), nil, nil, nil)
+	return do(ctx, c, http.MethodDelete, regionRunnerPath(orgID, regionID, runnerID), nil, nil, nil)
 }
 
 // SetRegionRunnerCordon cordons (true) or uncordons (false) a runner.
@@ -136,7 +136,7 @@ func SetRegionRunnerCordon(ctx context.Context, c *api.Client, orgID, regionID, 
 		action = "/cordon"
 	}
 	var resp api.Raw[gen.OrganizationRunner]
-	if err := c.Do(ctx, http.MethodPost, regionRunnerPath(orgID, regionID, runnerID)+action, nil, nil, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, regionRunnerPath(orgID, regionID, runnerID)+action, nil, nil, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil

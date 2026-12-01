@@ -408,9 +408,12 @@ func looksLikeRoleUUID(ref string) bool {
 
 // resolveRoleRefs turns the values of a --role flag into role ids: each is a
 // role id (a built-in role's slug or a custom role's UUID) or the name of a
-// role of the organization. Only values that are not UUIDs need the role
-// list, read once; when the login may not read it (403), the values are sent
-// as given and the server decides, as before names were resolved.
+// role of the organization. A value is never sent unresolved: only UUIDs pass
+// through without a lookup, and the others are matched against the role list,
+// read once. When the login may not read the organization's roles (403), the
+// built-in catalog (GET /roles) is read instead, so built-in slugs and names
+// still resolve; a value it does not know is refused (exit 4), since it may
+// name a custom role that only its UUID can reach.
 func resolveRoleRefs(ctx context.Context, mc *mgmtClient, orgID string, refs []string) ([]string, error) {
 	needLookup := false
 	for _, ref := range refs {
@@ -422,30 +425,24 @@ func resolveRoleRefs(ctx context.Context, mc *mgmtClient, orgID string, refs []s
 	if !needLookup {
 		return refs, nil
 	}
-	roles, err := mgmt.ListOrgRoles(ctx, mc, orgID)
+	candidates, forbidden, err := roleCandidates(ctx, mc, orgID)
 	if err != nil {
-		var apiErr *api.APIError
-		if errors.As(err, &apiErr) && apiErr.Status == http.StatusForbidden {
-			return refs, nil
-		}
-		if cerr.FromContext(ctx) != nil {
-			return nil, err
-		}
-		return nil, cerr.Wrap(cerr.ExitCode(err), err, "could not read the organization's roles to resolve --role: %s", err.Error()).
-			WithHint("a --role value other than a UUID is resolved against the organization's roles: retry, or check the selected --org")
+		return nil, err
 	}
 	out := make([]string, 0, len(refs))
 	seen := map[string]bool{}
 	for _, ref := range refs {
 		id := strings.TrimSpace(ref)
 		if !looksLikeRoleUUID(ref) {
-			role, matchErr := matchOrgRole(roles.Roles, ref)
-			if matchErr != nil {
-				hint := "see `daytona role list --custom`"
-				if matchErr.ambiguous {
-					hint = "pass the role id instead"
-				}
-				return nil, cerr.Usage("--role: %s", matchErr.msg).WithHint("%s", hint)
+			role, matchErr := matchOrgRole(candidates, ref)
+			switch {
+			case matchErr != nil && matchErr.ambiguous:
+				return nil, cerr.Usage("--role: %s", matchErr.msg).WithHint("pass the role id instead")
+			case matchErr != nil && forbidden != nil:
+				return nil, cerr.Wrap(cerr.ExitForbidden, forbidden, "--role %q is not a built-in role, and this login may not read the organization's custom roles to resolve it (403)", strings.TrimSpace(ref)).
+					WithHint("pass a custom role by its UUID, or use a login with read:organization")
+			case matchErr != nil:
+				return nil, cerr.Usage("--role: %s", matchErr.msg).WithHint("see `daytona role list --custom`")
 			}
 			id = role.V.Id
 		}
@@ -455,4 +452,35 @@ func resolveRoleRefs(ctx context.Context, mc *mgmtClient, orgID string, refs []s
 		}
 	}
 	return out, nil
+}
+
+// roleCandidates is the role list --role values resolve against: the
+// organization's roles, or, when reading them is refused (403), the built-in
+// catalog with that refusal returned as forbidden. Any other failure is an
+// error naming the lookup.
+func roleCandidates(ctx context.Context, mc *mgmtClient, orgID string) (roles []api.Raw[gen.OrganizationRole], forbidden error, err error) {
+	org, err := mgmt.ListOrgRoles(ctx, mc, orgID)
+	if err == nil {
+		return org.Roles, nil, nil
+	}
+	var apiErr *api.APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusForbidden {
+		return nil, nil, roleLookupError(ctx, err)
+	}
+	catalog, catalogErr := getRawWhole[gen.Role](ctx, mc, "/roles", nil, "roles")
+	if catalogErr != nil {
+		return nil, nil, roleLookupError(ctx, catalogErr)
+	}
+	for _, r := range catalog.Items {
+		roles = append(roles, api.Raw[gen.OrganizationRole]{V: gen.OrganizationRole{Id: r.V.Id, Name: r.V.Name}})
+	}
+	return roles, err, nil
+}
+
+func roleLookupError(ctx context.Context, err error) error {
+	if cerr.FromContext(ctx) != nil {
+		return err
+	}
+	return cerr.Wrap(cerr.ExitCode(err), err, "could not read the organization's roles to resolve --role: %s", err.Error()).
+		WithHint("a --role value other than a UUID is resolved against the organization's roles: retry, or check the selected --org")
 }

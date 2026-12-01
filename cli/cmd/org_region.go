@@ -554,7 +554,7 @@ func newProxyTokenRotateCmd() *cobra.Command {
 		Short: "Replace a proxy token with a new one",
 		Long: "Create a successor for a proxy token. The successor's secret is printed once, here: store it now. " +
 			"The replaced token keeps working for --overlap (0 to 24h; default 0, it stops at once), so the proxy can switch over. " +
-			"With no overlap the rotation ends the replaced token at once, so it asks first (--yes off a terminal). " +
+			"With no or a zero overlap the rotation ends the replaced token at once, so it asks first (--yes or DAYTONA_YES=1 off a terminal). " +
 			"Pass the successor's --expires or --no-expiry.\n" +
 			orgRegionCredentialHelp + "\nExample:\n  daytona org region proxy-token rotate <region-id> <token-id> --expires 720h --overlap 1h",
 		Args: cobra.ExactArgs(2),

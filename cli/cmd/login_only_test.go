@@ -291,6 +291,7 @@ func TestLoginOnlyCommandsCallLoginOnlyRoutes(t *testing.T) {
 			case "get", "post", "put", "patch", "delete":
 				regionOps++
 				require.Contains(t, schemes(path, method), "org_key", "%s %s", strings.ToUpper(method), path)
+				require.Contains(t, schemes(path, method), "user_jwt", "%s %s", strings.ToUpper(method), path)
 			}
 		}
 	}

@@ -436,8 +436,13 @@ a usage error (exit 2) before the change is sent. Ids are matched before
 names, so a custom role whose name is also a built-in role's slug (in any
 case) or a UUID, or whose name contains a comma, is passed by its id. A
 `--role` value that is not a UUID (a built-in slug included) needs one read
-of the organization's roles first; a failed read stops the command before
-the change is sent. The role commands need a `daytona login` session.
+of the organization's roles first, and is never sent unresolved. When the
+login may not read them (403), the built-in catalog is read instead: built-in
+slugs and names still resolve, and any other value is refused (exit 4) before
+the change is sent, so pass a custom role by its UUID. Any other failed read
+stops the command before the change is sent too. `role get`, `create`,
+`update`, `delete` and `role list --custom` need a `daytona login` session;
+`role list` also takes an API key.
 
 ### Organization regions
 
@@ -459,7 +464,8 @@ A registration or proxy token's secret is printed once, by the `create` or
 `rotate` that makes it (`Token (shown once): …` in a table, `token` in JSON
 and YAML); the API never returns it again and the `list` commands never print
 it. Deleting a region, a token or a runner asks first (`--yes` off a
-terminal), and so does a `proxy-token rotate` with no `--overlap`: the
+terminal, or pass `--yes` / `DAYTONA_YES=1`), and so does a `proxy-token
+rotate` with no or a zero `--overlap` (the default is `0s`): the
 replaced token stops working at once, unless `--overlap` keeps it working
 while the proxy switches over. An organization API key works with `--org`;
 a project API key is refused (401).
@@ -530,8 +536,8 @@ never prompts:
 - Only these commands ask for confirmation: `delete`, `remove`, `revoke`,
   `leave`, billing setting deletes, `billing plan set`, `billing
   automatic-top-up set`, Mac purchases, `reservation renew`, `reservation
-  update --auto-renew=true` and `org region proxy-token rotate` with no
-  `--overlap` (the old token stops at once). They prompt at a
+  update --auto-renew=true` and `org region proxy-token rotate` with no or a
+  zero `--overlap` (the default, `0s`: the old token stops at once). They prompt at a
   terminal; in non-interactive mode (no terminal, `-o json|yaml`, or `CI`
   set) they refuse unless `--yes` or `DAYTONA_YES=1` is given, before
   anything reaches the server. The `--dry-run` previews (`member remove

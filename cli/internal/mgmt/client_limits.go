@@ -23,7 +23,7 @@ type OrgLimits struct {
 
 func GetOrgLimits(ctx context.Context, c *api.Client, orgID string) (*OrgLimits, error) {
 	var raw json.RawMessage
-	if err := c.Do(ctx, http.MethodGet, "/orgs/"+url.PathEscape(orgID)+"/limits", nil, nil, &raw); err != nil {
+	if err := do(ctx, c, http.MethodGet, "/orgs/"+url.PathEscape(orgID)+"/limits", nil, nil, &raw); err != nil {
 		return nil, err
 	}
 	out := &OrgLimits{}
@@ -43,7 +43,7 @@ func GetOrgLimits(ctx context.Context, c *api.Client, orgID string) (*OrgLimits,
 // including the organization it acts in.
 func CurrentProjectKey(ctx context.Context, c *api.Client) (*gen.ProjectApiKeyWithContext, error) {
 	var resp gen.ProjectApiKeyWithContext
-	if err := c.Do(ctx, http.MethodGet, "/api-keys/current", nil, nil, &resp); err != nil {
+	if err := do(ctx, c, http.MethodGet, "/api-keys/current", nil, nil, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil

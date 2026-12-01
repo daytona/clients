@@ -3,7 +3,10 @@
 
 package cmd
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 func organizationFixture(id, name string, personal bool) map[string]any {
 	return map[string]any{
@@ -42,8 +45,10 @@ func customRoleFixture(id, name string) map[string]any {
 }
 
 // orgRolesFixture is GET /orgs/{org_id}/roles with the built-in roles the
-// tests name, then the given custom roles.
+// tests name, then the given custom roles by name, as the API orders them.
 func orgRolesFixture(custom ...map[string]any) map[string]any {
+	custom = slices.Clone(custom)
+	slices.SortStableFunc(custom, func(a, b map[string]any) int { return strings.Compare(a["name"].(string), b["name"].(string)) })
 	roles := []map[string]any{}
 	for _, id := range []string{"admin", "maintainer", "developer", "auditor", "billing"} {
 		roles = append(roles, builtInRoleFixture(id, strings.ToUpper(id[:1])+id[1:]))

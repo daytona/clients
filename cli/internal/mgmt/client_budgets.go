@@ -21,7 +21,7 @@ func projectBudgetPath(projectID string) string {
 // means the project was not found (a caller without access gets 403).
 func GetProjectBudget(ctx context.Context, c *api.Client, projectID string) (*api.Raw[gen.ProjectBudget], error) {
 	var resp api.Raw[gen.ProjectBudget]
-	if err := c.Do(ctx, http.MethodGet, projectBudgetPath(projectID), nil, nil, &resp); err != nil {
+	if err := do(ctx, c, http.MethodGet, projectBudgetPath(projectID), nil, nil, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -31,7 +31,7 @@ func GetProjectBudget(ctx context.Context, c *api.Client, projectID string) (*ap
 // /projects/{id}/budget.
 func SetProjectBudget(ctx context.Context, c *api.Client, projectID string, monthlyLimitCents int64) (*api.Raw[gen.ProjectBudget], error) {
 	var resp api.Raw[gen.ProjectBudget]
-	if err := c.Do(ctx, http.MethodPut, projectBudgetPath(projectID), nil, gen.SetProjectBudgetRequest{MonthlyLimitCents: monthlyLimitCents}, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPut, projectBudgetPath(projectID), nil, gen.SetProjectBudgetRequest{MonthlyLimitCents: monthlyLimitCents}, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -39,5 +39,5 @@ func SetProjectBudget(ctx context.Context, c *api.Client, projectID string, mont
 
 // RemoveProjectBudget deletes the budget with DELETE /projects/{id}/budget.
 func RemoveProjectBudget(ctx context.Context, c *api.Client, projectID string) error {
-	return c.Do(ctx, http.MethodDelete, projectBudgetPath(projectID), nil, nil, nil)
+	return do(ctx, c, http.MethodDelete, projectBudgetPath(projectID), nil, nil, nil)
 }

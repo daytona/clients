@@ -350,6 +350,7 @@ func TestOrgRegionCommandsSendOnlyToOrgKeyOperations(t *testing.T) {
 			route, _, err := apiRouter.FindRoute(req)
 			require.NoError(t, err, "%s: %s %s is not in the contract", path, r.Method, r.Path)
 			require.Contains(t, schemes(route.Path, strings.ToLower(r.Method)), "org_key", "%s sends %s %s, which refuses an organization API key", path, r.Method, route.Path)
+			require.Contains(t, schemes(route.Path, strings.ToLower(r.Method)), "user_jwt", "%s sends %s %s, which refuses a login session", path, r.Method, route.Path)
 		}
 	}
 }
@@ -362,4 +363,16 @@ func TestOrgRegion401HintNamesTheOrganizationKey(t *testing.T) {
 	require.Equal(t, cerr.ExitAuth, code, errb)
 	require.Contains(t, errb, "organization API key")
 	require.Contains(t, errb, "a project API key is not accepted here")
+}
+
+// A "." or ".." id is refused before any request: the server or a proxy
+// could resolve it to another route.
+func TestOrgRegion_refusesDotSegments(t *testing.T) {
+	for _, args := range [][]string{{"get", ".."}, {"get", "."}, {"runner", "get", testOrgRegionID, ".."}, {"--yes", "proxy-token", "delete", "..", testProxyTokenID}} {
+		f := newFakeAPI(t)
+		_, errb, code := runOrgRegion(t, f, "json", args...)
+		require.Equal(t, cerr.ExitUsage, code, "%v: %s", args, errb)
+		require.Contains(t, errb, "must not be blank")
+		require.Empty(t, f.requests)
+	}
 }

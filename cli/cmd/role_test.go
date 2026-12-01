@@ -223,12 +223,28 @@ func TestRoleFlags_lookUpTheRoleListOnlyWhenNeeded(t *testing.T) {
 	require.Equal(t, 0, code, errb)
 	require.Zero(t, countRequests(f.requests, http.MethodGet, orgRolesPath(testOrgA)))
 
-	f = newFakeAPI(t)
+}
+
+// When the login may not read the organization's roles (403), built-in
+// slugs and names resolve from the catalog, and any other value is refused:
+// a name is never sent unresolved.
+func TestRoleFlags_aForbiddenRoleListFallsBackToTheBuiltInCatalog(t *testing.T) {
+	invitation := invitationFixture("11111111-1111-1111-1111-111111111111", testOrgA, "new@example.com")
+	f := newFakeAPI(t)
 	f.on("POST", "/orgs/"+testOrgA+"/invitations", 201, invitation)
 	f.on("GET", orgRolesPath(testOrgA), 403, map[string]any{"code": "FORBIDDEN", "message": "missing read:organization", "source": "DAYTONA_API"})
-	_, errb, code = runRole(t, f, "invite", "create", "new@example.com", "--role", "developer")
+	f.on("GET", "/roles", 200, map[string]any{"roles": []map[string]any{{"id": "developer", "name": "Developer", "description": "Dev", "permissions": []string{"read:sandboxes"}}}})
+
+	_, errb, code := runRole(t, f, "invite", "create", "new@example.com", "--role", "Developer", "--role", testCustomRoleID)
 	require.Equal(t, 0, code, errb)
-	require.Equal(t, []any{"developer"}, findRequest(t, f, http.MethodPost, "/orgs/"+testOrgA+"/invitations").Body["roles"])
+	require.Equal(t, []any{"developer", testCustomRoleID}, findRequest(t, f, http.MethodPost, "/orgs/"+testOrgA+"/invitations").Body["roles"])
+
+	posts := countRequests(f.requests, http.MethodPost, "/orgs/"+testOrgA+"/invitations")
+	_, errb, code = runRole(t, f, "invite", "create", "new@example.com", "--role", "Data Science")
+	require.Equal(t, cerr.ExitForbidden, code, errb)
+	require.Contains(t, errb, `--role "Data Science" is not a built-in role`)
+	require.Contains(t, errb, "pass a custom role by its UUID")
+	require.Equal(t, posts, countRequests(f.requests, http.MethodPost, "/orgs/"+testOrgA+"/invitations"), "no write is sent")
 }
 
 func TestServiceAccountUpdate_acceptsACustomRoleName(t *testing.T) {
