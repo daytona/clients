@@ -190,7 +190,8 @@ a broad area and return 400 when the selected region is too broad.
 `--api-url` or `DAYTONA_V2_API_URL` says otherwise) and
 prints that API's version, build SHA, and build time, with a warning when the
 CLI and API versions are on different major versions or more than one minor
-version apart. A pre-release API version such as `2.0.0-alpha.6` warns only
+version apart. A well-formed SemVer pre-release API version such as
+`2.0.0-alpha.6` warns only
 when it is on another major or more than one minor ahead of the CLI, since a
 pre-release can trail every stable release of its major. If the API cannot be reached within two seconds, the
 command still exits 0 and prints the CLI version plus a short diagnostic note.

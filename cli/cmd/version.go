@@ -157,7 +157,7 @@ func versionSkewWarning(cliVersion, apiVersion string) string {
 	// A pre-release API version (2.0.0-alpha.N) can trail every stable
 	// release on its major, so only a pre-release more than one minor ahead
 	// of the CLI is skew.
-	if isPreRelease(apiVersion) && apiMinor <= cliMinor+1 {
+	if isPreRelease(apiVersion) && hasCanonicalCore(apiVersion) && apiMinor <= cliMinor+1 {
 		return ""
 	}
 	if absInt(cliMinor-apiMinor) > 1 {
@@ -215,6 +215,28 @@ func isPreRelease(version string) bool {
 		}
 		for _, r := range id {
 			if !(r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// hasCanonicalCore reports whether version's MAJOR.MINOR.PATCH are SemVer
+// numbers: digits only, without leading zeros.
+func hasCanonicalCore(version string) bool {
+	core, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(version), "v"), "+")
+	core, _, _ = strings.Cut(core, "-")
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" || len(p) > 1 && p[0] == '0' {
+			return false
+		}
+		for _, r := range p {
+			if r < '0' || r > '9' {
 				return false
 			}
 		}
