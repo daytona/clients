@@ -9,8 +9,39 @@ import * as crypto from 'crypto'
 import * as pathe from 'pathe'
 import { DaytonaNotFoundError } from './errors/DaytonaError'
 import { DockerIgnore, iterContextEntries } from './utils/DockerIgnore'
+import type { DockerIgnoreFs } from './utils/DockerIgnore'
 import { dynamicImport } from './utils/Import'
 import { WithInstrumentation } from './utils/otel.decorator'
+
+/**
+ * The entries of a source the rules keep, as `[local path, archive path]`, named and ordered as the
+ * tar packer names and orders them when it recurses from the (normalized) archive base path: a
+ * directory's entries after all entries of the level above. An archive of them that excludes
+ * nothing is therefore unchanged, and the hash and the archive use the same names.
+ */
+function keptArchiveEntries(
+  fs: DockerIgnoreFs,
+  sourcePath: string,
+  archiveBasePath: string,
+  dockerignore: DockerIgnore,
+): Array<readonly [string, string]> {
+  const kept = Array.from(
+    iterContextEntries(fs, pathe.resolve(sourcePath), pathe.normalize(archiveBasePath), dockerignore),
+  )
+  // Every kept entry's parent directory is kept too, so it is placed below its parent
+  const children = new Map<string, Array<readonly [string, string]>>()
+  for (const entry of kept.slice(1)) {
+    const parent = pathe.dirname(entry[0])
+    const siblings = children.get(parent)
+    if (siblings) siblings.push(entry)
+    else children.set(parent, [entry])
+  }
+  const ordered = kept.slice(0, 1)
+  for (let index = 0; index < ordered.length; index++) {
+    for (const child of children.get(ordered[index][0]) ?? []) ordered.push(child)
+  }
+  return ordered.length === kept.length ? ordered : kept
+}
 
 /**
  * Configuration for the ObjectStorage class.
@@ -121,8 +152,8 @@ export class ObjectStorage {
     md5Hasher.update(archiveBasePath)
 
     if (dockerignore) {
-      // Hash exactly the entries the archive holds
-      for (const [localPath, archivePath] of iterContextEntries(fs, absPathStr, archiveBasePath, dockerignore)) {
+      // Hash exactly the entries the archive holds, under the names it holds them
+      for (const [localPath, archivePath] of keptArchiveEntries(fs, absPathStr, archiveBasePath, dockerignore)) {
         const stat = fs.lstatSync(localPath)
         if (stat.isSymbolicLink()) {
           md5Hasher.update(`l\0${archivePath}\0${fs.readlinkSync(localPath)}\0`)
@@ -248,23 +279,9 @@ export class ObjectStorage {
     let tarStream
     if (dockerignore) {
       const fs = await dynamicImport('fs', importErrorPrefix)
-      // The kept entries, named and ordered as the packer names and orders them when it recurses from
-      // the base path (a directory's entries after all entries of the level above), so an archive
-      // that excludes nothing is unchanged. Every kept entry's parent directory is kept too.
-      const kept = Array.from(iterContextEntries(fs, sourcePath, normalizedArchiveBasePath, dockerignore))
-      const children = new Map<string, Array<readonly [string, string]>>()
-      for (const entry of kept.slice(1)) {
-        const parent = pathe.dirname(entry[0])
-        const siblings = children.get(parent)
-        if (siblings) siblings.push(entry)
-        else children.set(parent, [entry])
-      }
-      let ordered = kept.slice(0, 1)
-      for (let index = 0; index < ordered.length; index++) {
-        for (const child of children.get(ordered[index][0]) ?? []) ordered.push(child)
-      }
-      if (ordered.length !== kept.length) ordered = kept
-      const entries = ordered.map(([, archivePath]) => archivePath)
+      const entries = keptArchiveEntries(fs, sourcePath, archiveBasePath, dockerignore).map(
+        ([, archivePath]) => archivePath,
+      )
       const options = { cwd: basePrefix, portable: true, gzip: false, noDirRecurse: true }
       if (entries.length > 0) {
         tarStream = tar.create(options, entries)

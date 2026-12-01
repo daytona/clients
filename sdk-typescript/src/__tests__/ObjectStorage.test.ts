@@ -11,6 +11,8 @@ const mockUploadDone = jest.fn()
 const mockTarCreate = jest.fn()
 const mockDynamicImport = jest.fn()
 const uploads: MockUpload[] = []
+const GOLDEN_ROOT_HASH = 'c8dd421eca42330431318066a98b1153'
+const GOLDEN_DIR_HASH = '74d2595da3cedde7ba0de66e3429a55e'
 
 class MockS3Client {
   public readonly config: Record<string, unknown>
@@ -464,6 +466,57 @@ describe('ObjectStorage', () => {
       }
 
       expect(archives).toEqual({ 'app.py': ['app.py'], 'test_app.py': [] })
+    })
+
+    it('hashes the entries under the names the archive holds them, for every form of the base path', async () => {
+      useRealTar()
+      const context = await makeContext()
+      await fs.promises.writeFile(pathe.join(context, '.dockerignore'), '*.log\n')
+      const dockerignore = await load(pathe.join(context, '.dockerignore'))
+      const storage = await makeStorage()
+      const runtime = storage as unknown as Runtime
+      const crypto = require('crypto') as typeof import('crypto')
+      const realCreateHash = crypto.createHash
+
+      for (const base of ['', '.', 'env', 'env/']) {
+        const hashed: string[] = []
+        const spy = jest.spyOn(crypto, 'createHash').mockImplementation((algorithm: string) => {
+          const hash = realCreateHash(algorithm)
+          const update = hash.update.bind(hash)
+          hash.update = ((data: string | Buffer) => {
+            const match = typeof data === 'string' ? /^[dfl]\0([^\0]*)\0/.exec(data) : null
+            if (match) hashed.push(match[1])
+            return update(data)
+          }) as typeof hash.update
+          return hash
+        })
+        try {
+          await runtime.computeHashForPathMd5(context, base, dockerignore)
+        } finally {
+          spy.mockRestore()
+        }
+        await runtime.uploadAsTar('org/hash/context.tar', context, base, dockerignore)
+        const archived = await archiveNames(await uploadedArchive())
+
+        expect(hashed.length).toBeGreaterThan(0)
+        expect(hashed.map((name) => name.replace(/\/$/, ''))).toEqual(archived.map((name) => name.replace(/\/$/, '')))
+      }
+    })
+
+    it('keeps the hash of a context without a .dockerignore', async () => {
+      const context = pathe.join(tempDir, 'golden')
+      await fs.promises.mkdir(pathe.join(context, 'src', 'empty'), { recursive: true })
+      await fs.promises.writeFile(pathe.join(context, 'src', 'app.py'), 'print(1)\n')
+      await fs.promises.writeFile(pathe.join(context, 'README.md'), '# app\n')
+      const storage = await makeStorage()
+      const runtime = storage as unknown as Runtime & { folderExistsInS3: () => Promise<boolean> }
+      runtime.folderExistsInS3 = jest.fn().mockResolvedValue(true)
+
+      // Values computed by the SDK before .dockerignore support; existing cached contexts use them
+      await expect(storage.upload(context, 'org-1', '', pathe.join(context, '.dockerignore'))).resolves.toBe(
+        GOLDEN_ROOT_HASH,
+      )
+      await expect(storage.upload(context, 'org-1', 'golden', undefined)).resolves.toBe(GOLDEN_DIR_HASH)
     })
 
     it('fails the upload on a pattern Docker rejects', async () => {
