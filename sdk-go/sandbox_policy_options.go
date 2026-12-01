@@ -21,6 +21,10 @@ type LifecyclePolicyOptions struct {
 	IdleExpiry time.Duration
 	// OnIdleTimeout selects the inactivity action, with OnTimeout's restrictions.
 	OnIdleTimeout LifecycleAction
+	// WakeOnRequest lets authenticated toolbox, SSH and private-preview requests
+	// start a stopped or resume a paused persistent Linux sandbox. Nil omits it; false disables it.
+	// Snapshot restores inherit persistence, which is checked by the API.
+	WakeOnRequest *bool
 }
 
 type lifecyclePolicyWire struct {
@@ -28,13 +32,17 @@ type lifecyclePolicyWire struct {
 	OnTimeout         LifecycleAction `json:"on_timeout,omitempty"`
 	IdleExpirySeconds *int64          `json:"idle_expiry_seconds,omitempty"`
 	OnIdleTimeout     LifecycleAction `json:"on_idle_timeout,omitempty"`
+	WakeOnRequest     *bool           `json:"wake_on_request,omitempty"`
 }
 
 func lifecyclePolicyBody(opts *LifecyclePolicyOptions, creating bool) (*lifecyclePolicyWire, error) {
 	if opts == nil || *opts == (LifecyclePolicyOptions{}) {
 		return nil, nil //nolint:nilnil // An empty policy is omitted on creation.
 	}
-	body := &lifecyclePolicyWire{OnTimeout: opts.OnTimeout, OnIdleTimeout: opts.OnIdleTimeout}
+	body := &lifecyclePolicyWire{
+		OnTimeout: opts.OnTimeout, OnIdleTimeout: opts.OnIdleTimeout,
+		WakeOnRequest: clonePointer(opts.WakeOnRequest),
+	}
 	var err error
 	body.TimeoutSeconds, err = lifecyclePolicySeconds("Timeout", opts.Timeout)
 	if err != nil {
@@ -78,6 +86,9 @@ func lifecyclePolicyClassSupport(opts *LifecyclePolicyOptions, info SandboxInfo)
 	if opts == nil {
 		return nil
 	}
+	if lifecycleWakeOnRequest(opts) && !supportsPersistentLinux(info) {
+		return badRequest("WakeOnRequest requires a persistent Linux sandbox")
+	}
 	for _, action := range []LifecycleAction{opts.OnTimeout, opts.OnIdleTimeout} {
 		switch action {
 		case "", LifecycleActionDelete:
@@ -86,7 +97,7 @@ func lifecyclePolicyClassSupport(opts *LifecyclePolicyOptions, info SandboxInfo)
 				return badRequest("lifecycle policy stop requires a persistent, non-GPU sandbox")
 			}
 		case LifecycleActionPause:
-			if info.Class != SandboxClassLinux || (info.Persistent != nil && !*info.Persistent) {
+			if !supportsPersistentLinux(info) {
 				return badRequest("lifecycle policy pause requires a persistent Linux sandbox")
 			}
 		default:
@@ -94,4 +105,13 @@ func lifecyclePolicyClassSupport(opts *LifecyclePolicyOptions, info SandboxInfo)
 		}
 	}
 	return nil
+}
+
+func lifecycleWakeOnRequest(opts *LifecyclePolicyOptions) bool {
+	return opts.WakeOnRequest != nil && *opts.WakeOnRequest
+}
+
+func supportsPersistentLinux(info SandboxInfo) bool {
+	// Snapshot creates inherit persistence; only known ephemeral values refuse it.
+	return info.Class == SandboxClassLinux && (info.Persistent == nil || *info.Persistent)
 }

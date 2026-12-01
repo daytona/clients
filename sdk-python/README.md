@@ -848,15 +848,26 @@ everywhere, `stop` for persistent non-GPU sandboxes, and `pause` for persistent 
 A policy deadline (`timeout_at`, `idle_timeout_at`) is the earliest time its
 action runs, not an exact time: the platform acts shortly after it passes.
 
-The read-only `lifecycle_policy.wake_on_request` reports whether incoming
-traffic resumes the sandbox; `lifecycle_policy` is `None` when the handle has
-no policy. When a policy is present, `to_json()` carries it in the
-`SandboxHandleJSON`'s `SandboxLifecycleJSON` (both exported from `daytona.v2`).
+Enable wake-on-request for persistent Linux sandboxes:
 
-`SandboxWakingError` (`SANDBOX_WAKING`, 503) means the sandbox is still
+```python
+sandbox = d.v2.create(persistent=True, lifecycle_policy={"wake_on_request": True})
+policy = sandbox.update_lifecycle_policy(wake_on_request=False)
+enabled = policy.wake_on_request  # False
+```
+
+When enabled, authenticated toolbox, SSH and private-preview requests start a
+stopped sandbox or resume a paused one. The request waits up to about 60 seconds for
+it to come up. `SandboxWakingError` (`SANDBOX_WAKING`, 503) means it is still
 waking: retry the same request. Ordinary sandbox calls are not automatically
 retried for this error. `SandboxStartFailedError` (`SANDBOX_START_FAILED`, 409)
-means the start failed.
+means the start failed. Enabling wake-on-request on a create or with
+`update_lifecycle_policy()` is refused locally when the sandbox is known not to
+be persistent Linux; a snapshot restore inherits the snapshot's persistence,
+which the API checks. `False` is accepted for any sandbox.
+`lifecycle_policy` is `None` when the handle has no policy; when present,
+`to_json()` carries the value in the `SandboxHandleJSON`'s
+`SandboxLifecycleJSON` (both exported from `daytona.v2`).
 
 `create_from_snapshot()` inherits the snapshot's
 configuration and takes no resources, CPU selectors, environment, volumes,

@@ -24,6 +24,7 @@ type sandboxUpdateFlags struct {
 	onLifecycleTTL string
 	idleTimeout    secondsFlag
 	onIdleTimeout  string
+	wakeOnRequest  bool
 }
 
 // sandboxUpdateFileKeys are the only top-level keys of `sandbox update -f`:
@@ -31,7 +32,7 @@ type sandboxUpdateFlags struct {
 // requests, not either wire body.
 var sandboxUpdateFileKeys = []string{"labels", "lifecycle_policy"}
 
-var sandboxLifecycleFlagNames = []string{"lifecycle-timeout", "on-lifecycle-timeout", "idle-timeout", "on-idle-timeout"}
+var sandboxLifecycleFlagNames = []string{"lifecycle-timeout", "on-lifecycle-timeout", "idle-timeout", "on-idle-timeout", "wake-on-request"}
 
 func newSandboxUpdateCommand() *cobra.Command {
 	flags := &sandboxUpdateFlags{}
@@ -41,7 +42,7 @@ func newSandboxUpdateCommand() *cobra.Command {
 		Long: "Update sandbox labels or lifecycle policy. Labels are replaced, not merged, except the name label:\n" +
 			"labels.name (stamped by a named create) is kept unless the new set names it, and then it must match the sandbox name.\n" +
 			"--file takes {\"labels\": {...}, \"lifecycle_policy\": {...}}; any other top-level key is rejected.\n" +
-			"Examples:\n  daytona sandbox update <id> --label env=dev\n  daytona sandbox update <id> --idle-timeout 30m --on-idle-timeout delete\n  daytona sandbox update <id> --idle-timeout off",
+			"Examples:\n  daytona sandbox update <id> --label env=dev\n  daytona sandbox update <id> --idle-timeout 30m --on-idle-timeout delete\n  daytona sandbox update <id> --idle-timeout off\n  daytona sandbox update <id> --wake-on-request=false",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
@@ -104,6 +105,7 @@ func newSandboxUpdateCommand() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
+	f.BoolVar(&flags.wakeOnRequest, "wake-on-request", false, "start or resume on authenticated toolbox, SSH and private-preview requests (persistent Linux only); use =false to turn off")
 	f.StringArrayVar(&flags.labels, "label", nil, "replacement label KEY=VALUE (repeatable)")
 	f.BoolVar(&flags.clearLabels, "clear-labels", false, "remove every label except the name label")
 	addSecondsFlag(f, &flags.lifecycleTTL, "lifecycle-timeout", "", "wall-clock lifetime (Go duration, e.g. 2h) until --on-lifecycle-timeout fires; restarts the countdown from now")
@@ -164,10 +166,11 @@ func buildSandboxLifecycleBody(cmd *cobra.Command, fileBody input.Body, flags sa
 	workload.SetIfChanged(body, cmd.Flags(), "on-lifecycle-timeout", "on_timeout", flags.onLifecycleTTL)
 	workload.SetIfChanged(body, cmd.Flags(), "idle-timeout", "idle_expiry_seconds", flags.idleTimeout.seconds)
 	workload.SetIfChanged(body, cmd.Flags(), "on-idle-timeout", "on_idle_timeout", flags.onIdleTimeout)
-	if err := input.RejectNulls(body, "timeout_seconds", "on_timeout", "idle_expiry_seconds", "on_idle_timeout"); err != nil {
+	workload.SetIfChanged(body, cmd.Flags(), "wake-on-request", "wake_on_request", flags.wakeOnRequest)
+	if err := input.RejectNulls(body, "timeout_seconds", "on_timeout", "idle_expiry_seconds", "on_idle_timeout", "wake_on_request"); err != nil {
 		return gen.UpdateSandboxLifecyclePolicyRequest{}, err
 	}
-	return decodeSandboxLifecycleBody(body)
+	return workload.DecodeBody[gen.UpdateSandboxLifecyclePolicyRequest](body)
 }
 
 // rejectUnknownKeys refuses a top-level key outside allowed. Keys match

@@ -582,12 +582,15 @@ class Sandbox:
         on_timeout: Optional[LifecycleAction] = None,
         idle_expiry_seconds: Optional[int] = None,
         on_idle_timeout: Optional[LifecycleAction] = None,
+        wake_on_request: Optional[bool] = None,
     ) -> SandboxLifecycle:
         """Update this sandbox's lifecycle policy; omitted knobs stay unchanged.
 
         ``timeout_seconds`` re-anchors the deadline from now (``>= 1``; the timeout
         cannot be disabled). ``idle_expiry_seconds=DISABLED`` clears the idle pair;
         arming it on a sandbox with no idle policy requires ``on_idle_timeout``.
+        ``wake_on_request=True`` enables automatic start/resume on incoming
+        authenticated toolbox, SSH and private-preview requests for persistent Linux only; ``False`` disables it.
         Setting either action to ``"delete"`` — or touching a pair whose current
         or resulting action is ``"delete"`` — requires the API key to hold
         ``delete:sandboxes`` in addition to ``write:sandboxes``. A sandbox that
@@ -599,6 +602,7 @@ class Sandbox:
                 on_timeout=on_timeout,
                 idle_expiry_seconds=idle_expiry_seconds,
                 on_idle_timeout=on_idle_timeout,
+                wake_on_request=wake_on_request,
             )
         )
 

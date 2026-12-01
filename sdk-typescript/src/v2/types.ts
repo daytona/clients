@@ -385,13 +385,21 @@ export const DISABLED = -1
  * `updateLifecyclePolicy()` never consults them.
  *
  * Rejected before posting when inapplicable to the sandbox class: see
- * `LifecycleAction` for the supported actions.
+ * `LifecycleAction` for the supported actions, and `wakeOnRequest: true`
+ * outside a persistent Linux sandbox.
  *
  * A deadline is the earliest time its action runs, not an exact time: the
  * platform acts on it shortly after it passes, so a sandbox can still be
  * running for some seconds after `timeoutAt` / `idleTimeoutAt`.
  */
 export interface LifecyclePolicyOptions {
+  /**
+   * Start a stopped or resume a paused sandbox on authenticated toolbox, SSH and private-preview
+   * requests.
+   * `true` requires a persistent Linux sandbox and is rejected locally
+   * otherwise; `false` is always accepted.
+   */
+  readonly wakeOnRequest?: boolean
   readonly timeoutSeconds?: number
   readonly onTimeout?: LifecycleAction
   readonly idleExpirySeconds?: number
@@ -403,12 +411,12 @@ export interface LifecyclePolicyOptions {
  *
  * `timeoutSeconds` is the re-arm budget in seconds; `timeoutAt` is the
  * current absolute deadline it derives.
- * `wakeOnRequest`, `timeoutAt`, `idleTimeoutAt`, `lastActivityAt` and
- * `lastActivitySource` are server-derived and read-only. An action the SDK does
+ * `timeoutAt`, `idleTimeoutAt`, `lastActivityAt` and `lastActivitySource`
+ * are server-derived and read-only. An action the SDK does
  * not know yet (a newer server) is passed through as its wire string.
  */
 export interface SandboxLifecycle {
-  /** Whether incoming traffic resumes the sandbox. Read-only; setting it is rejected. */
+  /** Whether incoming authenticated toolbox, SSH and private-preview requests start or resume the sandbox. Set it with `lifecyclePolicy.wakeOnRequest` or `updateLifecyclePolicy()`. */
   readonly wakeOnRequest: boolean
   readonly timeoutSeconds?: number
   readonly onTimeout?: string

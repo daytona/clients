@@ -43,7 +43,7 @@ func newProjectLifecycleCmd() *cobra.Command {
 			"An omitted timeout inherits the platform limit; an omitted idle timeout disables it.\n" +
 			"Actions take delete, stop or pause; class-specific support is decided by the API.",
 		Args: cobra.MaximumNArgs(1),
-		Example: "  daytona project lifecycle set --persistent-timeout 2h --persistent-on-timeout pause\n" +
+		Example: "  daytona project lifecycle set --persistent-timeout 2h --persistent-on-timeout pause --persistent-wake-on-request\n" +
 			"  daytona project lifecycle set lab --ephemeral-timeout 1h --ephemeral-idle-timeout 10m\n" +
 			"  daytona project lifecycle set --clear-persistent",
 		RunE: func(cmd *cobra.Command, args []string) error {

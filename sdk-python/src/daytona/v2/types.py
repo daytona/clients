@@ -302,6 +302,8 @@ class LifecyclePolicyOptions(TypedDict, total=False):
     sending the request. ``delete`` is available everywhere; ``stop`` requires
     persistence and is unavailable on GPU sandboxes. ``pause`` requires a
     persistent Linux sandbox. Pause macOS explicitly with :meth:`daytona.v2.Sandbox.pause`.
+    ``wake_on_request=True`` requires persistent Linux; incoming authenticated toolbox, SSH and private-preview
+    requests start a stopped or resume a paused sandbox. ``False`` disables it.
 
     A deadline is the earliest time its action runs, not an exact time: the
     platform acts on it shortly after it passes, so a sandbox can still be
@@ -312,6 +314,7 @@ class LifecyclePolicyOptions(TypedDict, total=False):
     on_timeout: LifecycleAction
     idle_expiry_seconds: int
     on_idle_timeout: LifecycleAction
+    wake_on_request: bool
 
 
 @dataclass(frozen=True, init=False)
@@ -1047,8 +1050,9 @@ class SandboxLifecycle:
     ``timeout_at``, ``idle_timeout_at``, ``last_activity_at`` and
     ``last_activity_source`` are server-derived and read-only. An action the
     SDK does not know yet (a newer server) is passed through as its wire
-    string. The read-only ``wake_on_request`` reports whether incoming traffic
-    resumes the sandbox.
+    string. ``wake_on_request`` reports whether incoming authenticated toolbox, SSH and private-preview
+    requests start or resume the sandbox; set it with
+    ``update_lifecycle_policy(wake_on_request=...)``.
     """
 
     wake_on_request: bool

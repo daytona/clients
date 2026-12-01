@@ -71,7 +71,7 @@ type SandboxArtifactJSON struct {
 // SandboxLifecycleJSON is the shared camelCase lifecycle snapshot. Durations
 // are seconds, not nanoseconds. Timestamp strings preserve server formatting.
 type SandboxLifecycleJSON struct {
-	// WakeOnRequest reports whether incoming traffic resumes the sandbox.
+	// WakeOnRequest allows authenticated requests to start or resume the sandbox.
 	WakeOnRequest bool `json:"wakeOnRequest"`
 	// TimeoutSeconds is the lifetime budget; zero disables expiry.
 	TimeoutSeconds *int64 `json:"timeoutSeconds,omitempty"`
