@@ -120,7 +120,11 @@ class DaytonaNotFoundError(DaytonaError):
 
 
 class DaytonaAuthenticationError(DaytonaError):
-    """Error for when authentication fails (HTTP 401).
+    """Error for when a Daytona service does not accept the request's credentials (HTTP 401).
+
+    Usually the API key or token is missing, invalid or expired. A 401 can also have other
+    causes: the Analytics API behind ``Sandbox.get_metrics()`` also answers 401 for a deleted
+    Sandbox or a rate-limited access check (see that method).
 
     Example:
         ```python
