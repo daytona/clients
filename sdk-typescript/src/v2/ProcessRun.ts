@@ -48,7 +48,6 @@ export async function startProcess(
 ): Promise<ProcessHandle> {
   const body = bodyFor(spec)
   const data = await transport.post<toolbox.ProcessDto>('/processes', body, config)
-    .catch((error: unknown) => { throw abortAware(error, config?.signal) })
   const info = processFromWire(data)
   const handle = new ProcessHandle(INTERNAL, transport, sandboxId, info.id, startedProcessKind(data, body))
   handle.observeExecutionTimeout(info.executionTimeoutSeconds)
@@ -59,17 +58,17 @@ export async function startProcess(
 export async function runProcess(
   binding: ProcessBinding,
   spec: ProcessSpec,
-  options: { readonly timeoutSeconds?: number; readonly keepLogs?: RunKeepLogs; readonly signal?: unknown },
+  options: { readonly timeoutSeconds?: number; readonly keepLogs?: RunKeepLogs; readonly signal?: unknown; readonly what: string },
 ): Promise<ProcessResult> {
   const body = bodyFor({ ...spec, stdin: runStdin(spec.stdin), keepLogs: runKeepLogs(options.keepLogs) })
   // Reject invalid caller budgets locally before issuing any request.
   const requestedTimeout = secondsToMs('timeoutSeconds', options.timeoutSeconds)
   const signal = callSignal(options.signal)
-  throwIfAborted(signal)
+  throwIfAborted(signal, options.what)
   try {
     return await runStarted(binding, body, requestedTimeout, signal)
   } catch (error) {
-    throw abortAware(error, signal)
+    throw abortAware(error, signal, options.what)
   }
 }
 

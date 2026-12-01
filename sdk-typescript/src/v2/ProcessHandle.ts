@@ -101,10 +101,10 @@ export class ProcessHandle {
   public async logs(options: LogsOptions = {}): Promise<LogPage> {
     assertKnownOptions('LogsOptions', options, LOGS_OPTION_KEYS)
     const signal = callSignal(options.signal)
-    throwIfAborted(signal)
+    throwIfAborted(signal, 'process log read')
     const query = encodeQuery({ cursor: options.cursor, limit: options.limit, encoding: options.encoding })
     const data = await this.transport.get<LogsWire>(`/processes/${pathSegment(this.id, 'process id')}/logs${query}`, signal === undefined ? undefined : { signal })
-      .catch((error: unknown) => { throw abortAware(error, signal) })
+      .catch((error: unknown) => { throw abortAware(error, signal, 'process log read') })
     return logPageFromWire(data)
   }
 
@@ -116,30 +116,27 @@ export class ProcessHandle {
    * typed error for its code. The server ends the stream with `eof`, so an
    * iteration that ends normally has the whole log; a stream cut short, or one
    * that ends without `eof`, throws `ConnectionError`: resume with
-   * `streamLogs({ cursor })` from the last event's cursor.
+   * `streamLogs({ cursor })` from the last event's cursor. Aborting `signal`
+   * ends the stream with the runtime's `AbortError`, as `fetch` does (unlike
+   * the cancellation error of the other calls that take a signal).
    */
   public async *streamLogs(options: StreamLogsOptions = {}): AsyncIterable<StreamLogEvent> {
     assertKnownOptions('StreamLogsOptions', options, STREAM_LOGS_OPTION_KEYS)
     const signal = callSignal(options.signal)
-    throwIfAborted(signal)
     const query = encodeQuery({ cursor: options.cursor, limit: options.limit, encoding: options.encoding, follow: true })
     const headers: Record<string, string> = { Accept: 'text/event-stream' }
     if (options.cursor) headers['Last-Event-ID'] = options.cursor
-    try {
-      const response = await this.transport.fetch(`/processes/${pathSegment(this.id, 'process id')}/logs${query}`, { headers, signal })
-      // Every event is bounded by the client's maxResponseBytes as its bytes
-      // arrive, so no single event (a huge or never-terminated one) is unbounded.
-      const limit = this.transport.maxResponseBytes
-      for await (const message of sseMessages(response, { limit: () => (limit > 0 ? limit : undefined), tooLarge: () => streamEventTooLarge('process log stream', limit) })) {
-        const event = streamEvent(message)
-        if (event === undefined) continue
-        yield event
-        // The log is complete: nothing after eof is read (leaving the loop
-        // cancels the body).
-        if (event.type === 'eof') return
-      }
-    } catch (error) {
-      throw abortAware(error, signal)
+    const response = await this.transport.fetch(`/processes/${pathSegment(this.id, 'process id')}/logs${query}`, { headers, signal })
+    // Every event is bounded by the client's maxResponseBytes as its bytes
+    // arrive, so no single event (a huge or never-terminated one) is unbounded.
+    const limit = this.transport.maxResponseBytes
+    for await (const message of sseMessages(response, { limit: () => (limit > 0 ? limit : undefined), tooLarge: () => streamEventTooLarge('process log stream', limit) })) {
+      const event = streamEvent(message)
+      if (event === undefined) continue
+      yield event
+      // The log is complete: nothing after eof is read (leaving the loop
+      // cancels the body).
+      if (event.type === 'eof') return
     }
     // The server ends a followed log with eof (or an error event); a body that
     // ends without one was cut short, like a watch stream that ends.
@@ -190,7 +187,7 @@ export class ProcessHandle {
     const signal = callSignal(options.signal)
     let consecutiveTransportFailures = 0
     for (;;) {
-      throwIfAborted(signal)
+      throwIfAborted(signal, 'process wait')
       const remaining = deadline === undefined ? undefined : remainingWaitBudgetMs(deadline)
       if (remaining !== undefined && remaining <= 0) return deepFrozen({ reason: 'timed_out' })
       // One bounded round: its read ends with the hold plus slack, so a
@@ -234,7 +231,7 @@ export class ProcessHandle {
         if (info.state === 'terminal') return waitResult(record)
         if (deadline !== undefined && remainingWaitBudgetMs(deadline) <= 0) return deepFrozen({ reason: 'timed_out' })
       } catch (error) {
-        throwIfAborted(signal)
+        throwIfAborted(signal, 'process wait')
         if (!(error instanceof ConnectionError || error instanceof ClientTimeoutError)) throw error
         consecutiveTransportFailures += 1
         if (deadline !== undefined && remainingWaitBudgetMs(deadline) <= 0) return deepFrozen({ reason: 'timed_out' })

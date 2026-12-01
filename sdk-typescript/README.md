@@ -906,12 +906,15 @@ that drops long, quiet connections costs one round, which the wait retries,
 not the whole wait. The request that starts the
 process is never retried: when it fails, the process may already be running.
 
-`run()`, `session.run()`, `ProcessHandle.wait()`, `logs()` and `streamLogs()` take a
-`signal` (an `AbortSignal`). Aborting it ends the call: the request in flight
-is closed, nothing more is sent, and the call rejects with the signal's reason
-(a `DOMException` named `AbortError` for a plain `abort()`; a reason that is
-not an `Error` becomes an `AbortError`). A signal that is
-already aborted sends no request, so the command never starts. Aborting stops
+`run()`, `session.run()`, `ProcessHandle.wait()` and `logs()` take a `signal`
+(an `AbortSignal`). Aborting it ends the call: the request in flight is closed,
+nothing more is sent, and the call rejects with the SDK's cancellation error,
+a `DaytonaError` with `statusCode` 499, `code` `'REQUEST_CANCELLED'` and
+`source` `'SDK'` (the code `TransferCancelledError` also carries), whose
+`cause` is the signal's reason. A signal that is already aborted sends no
+request, so the command never starts. `streamLogs()` also takes a `signal`;
+aborting it ends the stream with the runtime's `AbortError`, as `fetch` does.
+Aborting stops
 the SDK, not the process: one that started keeps running in the sandbox until
 it exits or its `executionTimeoutSeconds` stops it. To be able to stop it,
 `start()` it and `kill()` the handle:
@@ -1180,10 +1183,13 @@ can take up to about 10 seconds longer than `timeoutSeconds` (up to about 20
 when the sandbox cannot take the interrupt at once and the SDK keeps retrying
 it). `interpreter.run()`, `runCode()` and `context.run()` also take a `signal`
 (an `AbortSignal`): aborting it closes the request in flight and rejects with
-the signal's reason, without interrupting the kernel, so code that started
-keeps running there (a run waiting behind another in the same context leaves
-the queue without starting; an isolated run still deletes its context). Use
-`timeoutSeconds` to have the SDK interrupt the code. Results are split into
+the cancellation error (499, `REQUEST_CANCELLED`, see
+[Processes](#processes)), without interrupting the kernel, so code that started
+keeps running there. A run waiting behind another in the same context leaves
+the queue without starting; an isolated run still deletes its context before
+it rejects; and once `timeoutSeconds` has expired, the SDK's interrupt request
+finishes before the call rejects. Use `timeoutSeconds` to have the SDK
+interrupt the code. Results are split into
 `results[]`, `logs{stdout,stderr}`, `error`, and `process`. That rich result
 shape comes from the interpreter run path itself; reconnecting a serialized
 code-process handle later does not recreate it.
@@ -1258,8 +1264,9 @@ and `password` as given, but the sandbox uses credentials only as a pair: with
 just one of them the git operation runs without credentials.
 
 `clone()`, `pull()` and `push()` also take a `signal` (an `AbortSignal`):
-aborting it closes the request and rejects with the signal's reason, and an
-already aborted signal sends no request.
+aborting it closes the request and rejects with the cancellation error (499,
+`REQUEST_CANCELLED`, see [Processes](#processes)), and an already aborted
+signal sends no request.
 
 A timeout or an abort ends the SDK's wait, not the operation in the sandbox: a clone that
 times out can keep running and leave its destination directory behind, and a
@@ -1572,7 +1579,11 @@ vocabularies: a code this release does not know is kept as sent and the error
 is the class for its HTTP status; the `codes` namespace lists the known codes
 per source (`codes.API_ERROR_CODES`, `codes.CODE_STATUS`,
 `codes.isKnownErrorCode`, …). The SDK never follows an HTTP redirect: a 3xx
-response throws `DaytonaError` with its `statusCode` (source `SDK`). The standard errors' constructors take the
+response throws `DaytonaError` with its `statusCode` (source `SDK`). A call
+cancelled through its `signal` throws `DaytonaError` with `statusCode` 499 and
+`code` `'REQUEST_CANCELLED'` (source `SDK`, the signal's reason as `cause`);
+for a file transfer it is `TransferCancelledError`, which carries the same
+code, so `error.code === 'REQUEST_CANCELLED'` matches both. The standard errors' constructors take the
 message plus an `ErrorOptions` object (`statusCode`, `code`, `source`,
 `traceId`, `cause`, …), so tests can build the errors your code handles. A few
 specialised errors build their own message from what identifies them instead:

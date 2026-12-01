@@ -64,10 +64,11 @@ export interface SessionRunOptions extends Omit<SessionStartOptions, 'keepLogs' 
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the call: the in-flight request is cancelled, nothing
-   * more is sent, and the call rejects with the signal's reason (an
-   * `AbortError` for a plain `abort()`). An already aborted signal sends no
-   * request. The command keeps running in the session: `start()` it instead
-   * and `kill({ signal: 'INT' })` its handle to interrupt it.
+   * more is sent, and the call rejects with the cancellation error
+   * (`REQUEST_CANCELLED`, 499, with the signal's reason as `cause`). An
+   * already aborted signal sends no request. The command keeps running in the
+   * session: `start()` it instead and `kill({ signal: 'INT' })` its handle to
+   * interrupt it.
    */
   readonly signal?: AbortSignal
 }
@@ -115,7 +116,7 @@ export class Session {
   public async run(command: string, options: SessionRunOptions = {}): Promise<ProcessResult> {
     assertKnownOptions('SessionRunOptions', options, SESSION_RUN_OPTION_KEYS)
     const { timeoutSeconds, keepLogs, signal, ...start } = options
-    return runProcess(this.binding, { ...start, cmd: shellCommand(command), kind: 'exec', sessionId: this.id }, { timeoutSeconds, keepLogs, signal })
+    return runProcess(this.binding, { ...start, cmd: shellCommand(command), kind: 'exec', sessionId: this.id }, { timeoutSeconds, keepLogs, signal, what: 'session run' })
   }
 
   /** Queue a command and return its handle without waiting for completion. */

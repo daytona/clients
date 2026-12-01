@@ -156,13 +156,14 @@ export class ProcessService {
    * @param options.keepLogs `'on_exit_ttl'` (default) or `'until_cleanup'`;
    *   the output is read back from the log, so `'none'` is refused.
    * @param options.signal Aborting it cancels the request in flight and
-   *   rejects with the signal's reason; the process keeps running.
+   *   rejects with the cancellation error (`REQUEST_CANCELLED`, 499); the
+   *   process keeps running.
    * @returns Output, stdout, stderr, logs and the exit result.
    */
   public async run(command: ProcessCommand, options: RunOptions = {}): Promise<ProcessResult> {
     assertKnownOptions('RunOptions', options, RUN_OPTION_KEYS)
     const { timeoutSeconds, keepLogs, signal, ...start } = options
-    return runProcess(this.binding(), { ...start, ...commandSpec(command), kind: 'exec' }, { timeoutSeconds, keepLogs, signal })
+    return runProcess(this.binding(), { ...start, ...commandSpec(command), kind: 'exec' }, { timeoutSeconds, keepLogs, signal, what: 'process run' })
   }
 
   /**

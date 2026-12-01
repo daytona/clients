@@ -30,8 +30,8 @@ export interface CloneOptions {
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the call: the request is cancelled and the call rejects
-   * with the signal's reason (an `AbortError` for a plain `abort()`); an
-   * already aborted signal sends no request. A clone the sandbox already
+   * with the cancellation error (`REQUEST_CANCELLED`, 499, with the signal's
+   * reason as `cause`); an already aborted signal sends no request. A clone the sandbox already
    * started may still finish there.
    */
   readonly signal?: AbortSignal
@@ -57,8 +57,8 @@ export interface CredentialOptions {
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the call: the request is cancelled and the call rejects
-   * with the signal's reason (an `AbortError` for a plain `abort()`); an
-   * already aborted signal sends no request. A pull or push the sandbox already
+   * with the cancellation error (`REQUEST_CANCELLED`, 499, with the signal's
+   * reason as `cause`); an already aborted signal sends no request. A pull or push the sandbox already
    * started may still finish there.
    */
   readonly signal?: AbortSignal
@@ -140,9 +140,9 @@ export class GitService {
       username: options.username,
       password: options.password,
     }
-    const signal = remoteSignal(options.signal)
+    const signal = remoteSignal(options.signal, 'git clone')
     await this.transport.post<void>('/git/clone', body, timeoutConfig(options.timeoutSeconds, signal))
-      .catch((error: unknown) => { throw abortAware(error, signal) })
+      .catch((error: unknown) => { throw abortAware(error, signal, 'git clone') })
   }
 
   public async init(path: string, options: InitOptions = {}): Promise<void> {
@@ -228,9 +228,9 @@ export class GitService {
       branch: options.branch,
       remote: options.remote,
     }
-    const signal = remoteSignal(options.signal)
+    const signal = remoteSignal(options.signal, 'git pull')
     await this.transport.post<void>('/git/pull', body, timeoutConfig(options.timeoutSeconds, signal))
-      .catch((error: unknown) => { throw abortAware(error, signal) })
+      .catch((error: unknown) => { throw abortAware(error, signal, 'git pull') })
   }
 
   /** Push to the configured or named remote. */
@@ -244,9 +244,9 @@ export class GitService {
       remote: options.remote,
       setUpstream: optionalBoolean(options.setUpstream, 'setUpstream') === true ? true : undefined,
     }
-    const signal = remoteSignal(options.signal)
+    const signal = remoteSignal(options.signal, 'git push')
     await this.transport.post<void>('/git/push', body, timeoutConfig(options.timeoutSeconds, signal))
-      .catch((error: unknown) => { throw abortAware(error, signal) })
+      .catch((error: unknown) => { throw abortAware(error, signal, 'git push') })
   }
 
   /** The config value, or undefined when the key is not set. */
@@ -337,14 +337,14 @@ function validateCloneDepth(depth: number | undefined): number | undefined {
   return depth
 }
 
-/** The request budget of a remote git operation, in axios milliseconds. */
 /** A remote call's `signal`, checked; an already aborted one throws before any request. */
-function remoteSignal(signal: unknown): AbortSignal | undefined {
+function remoteSignal(signal: unknown, what: string): AbortSignal | undefined {
   const checked = callSignal(signal)
-  throwIfAborted(checked)
+  throwIfAborted(checked, what)
   return checked
 }
 
+/** The request budget of a remote git operation, in axios milliseconds, with the caller's signal. */
 function timeoutConfig(timeoutSeconds: number | undefined, signal: AbortSignal | undefined): { readonly timeout: number; readonly signal?: AbortSignal } {
   if (timeoutSeconds === undefined) return { timeout: GIT_REMOTE_TIMEOUT_SECONDS * 1000, signal }
   if (typeof timeoutSeconds !== 'number' || !Number.isFinite(timeoutSeconds) || timeoutSeconds < 0) {

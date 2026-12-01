@@ -5,12 +5,13 @@
 
 /**
  * The caller `signal` of commands, code runs and git remote calls (internal).
- * An aborted call rejects with the signal's reason when it is an `Error` (a
- * plain `abort()` gives a `DOMException` named `AbortError`), and with an
- * `AbortError` for any other reason, so a rejection is always an `Error`, as
- * in the transport's own abort handling.
+ * An aborted call rejects with the SDK's cancellation error: `DaytonaError`
+ * with `statusCode` 499, `code` `REQUEST_CANCELLED`, `source` `SDK` (the code
+ * and status of `TransferCancelledError`), with the signal's reason as its
+ * `cause`.
  */
 
+import { createDaytonaError, type DaytonaError } from './errors/DaytonaError.js'
 import { badRequest } from './options.js'
 
 /** Whether `value` is an `AbortSignal`, including one from another realm. */
@@ -27,17 +28,20 @@ export function callSignal(signal: unknown): AbortSignal | undefined {
   return signal
 }
 
-/** What an aborted call rejects with: the signal's reason, or an `AbortError`. */
-export function abortReason(signal: AbortSignal): Error {
-  const reason: unknown = signal.reason
-  return reason instanceof Error ? reason : new DOMException('This operation was aborted', 'AbortError')
+/** The error an aborted `what` (e.g. `'process run'`) rejects with. */
+export function cancelledError(signal: AbortSignal, what: string): DaytonaError {
+  return createDaytonaError(`${what} cancelled`, 499, 'REQUEST_CANCELLED', 'SDK', { cause: signal.reason })
 }
 
-export function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) throw abortReason(signal)
+export function throwIfAborted(signal: AbortSignal | undefined, what: string): void {
+  if (signal?.aborted) throw cancelledError(signal, what)
 }
 
-/** `error`, or the abort reason once `signal` has aborted (an aborted request fails with a transport error). */
-export function abortAware(error: unknown, signal: AbortSignal | undefined): unknown {
-  return signal?.aborted ? abortReason(signal) : error
+/**
+ * `error`, or `what`'s cancellation error once `signal` has aborted: an
+ * aborted request fails with a transport error, and a step of the call (a
+ * wait inside a run) with its own cancellation error.
+ */
+export function abortAware(error: unknown, signal: AbortSignal | undefined, what: string): unknown {
+  return signal?.aborted ? cancelledError(signal, what) : error
 }

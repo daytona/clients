@@ -27,7 +27,7 @@ import { assertKnownOptions, badRequest, optionKeys } from './options.js'
 import { deepFrozen } from './frozen.js'
 import { pathSegment } from './pathSegment.js'
 import { nestedDeeperThan } from './jsonDepth.js'
-import { abortAware, abortReason, callSignal, throwIfAborted } from './abort.js'
+import { abortAware, callSignal, cancelledError, throwIfAborted } from './abort.js'
 
 const RUN_OPTION_KEYS = optionKeys<InterpreterRunOptions>()({
   language: true, context: true, isolated: true, cwd: true, env: true, timeoutSeconds: true, signal: true,
@@ -103,7 +103,7 @@ class ContextExecutionQueue {
           if (waiter.timer) clearTimeout(waiter.timer)
           this.removeWaiter(waiter)
           this.maybeEvict()
-          reject(abortReason(signal))
+          reject(cancelledError(signal, 'interpreter run'))
         }
         signal.addEventListener('abort', waiter.onAbort, { once: true })
       }
@@ -249,7 +249,7 @@ async function waitOrInterrupt(
   const interruptDeadline = Date.now() + INTERRUPT_GRACE_MS
   let interrupted = false
   while (!interrupted && Date.now() < interruptDeadline) {
-    throwIfAborted(signal)
+    throwIfAborted(signal, 'interpreter run')
     try {
       await handle.kill({ signal: 'INT' })
       interrupted = true
@@ -452,11 +452,11 @@ export class InterpreterContext {
     interpreterCode(code)
     const timeoutMs = secondsToMs('timeoutSeconds', options.timeoutSeconds)
     const signal = callSignal(options.signal)
-    throwIfAborted(signal)
+    throwIfAborted(signal, 'interpreter run')
     try {
       return await this.#runMs(code, options.cwd, timeoutMs, signal)
     } catch (error) {
-      throw abortAware(error, signal)
+      throw abortAware(error, signal, 'interpreter run')
     }
   }
 
@@ -666,11 +666,11 @@ export class InterpreterService {
     if (options.isolated && options.context !== undefined) {
       throw badRequest('isolated runs cannot also target an explicit interpreter context')
     }
-    throwIfAborted(signal)
+    throwIfAborted(signal, 'interpreter run')
     try {
       return await this.runChecked(code, options, timeoutMs, signal)
     } catch (error) {
-      throw abortAware(error, signal)
+      throw abortAware(error, signal, 'interpreter run')
     }
   }
 

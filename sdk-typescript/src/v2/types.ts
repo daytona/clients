@@ -1101,10 +1101,10 @@ export interface RunOptions extends Omit<ProcessStartOptions, 'keepLogs' | 'stdi
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the call: the in-flight request is cancelled, nothing
-   * more is sent, and the call rejects with the signal's reason (an
-   * `AbortError` for a plain `abort()`). An already aborted signal sends no
-   * request. The process keeps running in the sandbox: to stop it,
-   * `start()` it instead and `kill()` its handle.
+   * more is sent, and the call rejects with the cancellation error
+   * (`REQUEST_CANCELLED`, 499, with the signal's reason as `cause`). An
+   * already aborted signal sends no request. The process keeps running in the
+   * sandbox: to stop it, `start()` it instead and `kill()` its handle.
    */
   readonly signal?: AbortSignal
 }
@@ -1204,11 +1204,16 @@ export interface LogsOptions {
    * `Buffer.from(data, 'base64')` (Node.js) or `atob(data)` decodes.
    */
   readonly encoding?: 'text' | 'base64'
-  /** Aborting it cancels the read; the call rejects with the signal's reason. */
+  /**
+   * Aborting it cancels the read; the call rejects with the cancellation
+   * error (`DaytonaError`, 499, `REQUEST_CANCELLED`, the signal's reason as
+   * `cause`).
+   */
   readonly signal?: AbortSignal
 }
 
 export interface StreamLogsOptions extends LogsOptions {
+  /** Aborting it ends the stream with the runtime's `AbortError`, as `fetch` does. */
   readonly signal?: AbortSignal
 }
 
@@ -1225,8 +1230,9 @@ export interface WaitProcessOptions {
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the wait: the in-flight request is cancelled and the
-   * call rejects with the signal's reason (an `AbortError` for a plain
-   * `abort()`). The process keeps running; `kill()` stops it.
+   * call rejects with the cancellation error (`REQUEST_CANCELLED`, 499,
+   * with the signal's reason as `cause`). The process keeps running;
+   * `kill()` stops it.
    */
   readonly signal?: AbortSignal
 }
@@ -1384,12 +1390,14 @@ export interface InterpreterRunOptions {
   /** Caller wait budget in seconds; omitted or `0` waits unbounded. */
   readonly timeoutSeconds?: number
   /**
-   * Aborting it ends the call: the in-flight request is cancelled, nothing
-   * more is sent, and the call rejects with the signal's reason (an
-   * `AbortError` for a plain `abort()`). An already aborted signal sends no
-   * request. The code keeps running in its kernel: an
-   * interrupt or a deleted context stops it (an isolated run deletes its
-   * context as usual).
+   * Aborting it ends the call: the in-flight request is cancelled and the
+   * call rejects with the cancellation error (`REQUEST_CANCELLED`, 499, with
+   * the signal's reason as `cause`). An already aborted signal sends no
+   * request, and a run waiting behind another in its context leaves the
+   * queue. The code keeps running in its kernel: an interrupt or a deleted
+   * context stops it. An isolated run still deletes its context before it
+   * rejects, and once `timeoutSeconds` has expired the SDK's interrupt
+   * request is not cut short by an abort.
    */
   readonly signal?: AbortSignal
 }
@@ -1401,10 +1409,10 @@ export interface InterpreterContextRunOptions {
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the call: the in-flight request is cancelled, nothing
-   * more is sent, and the call rejects with the signal's reason (an
-   * `AbortError` for a plain `abort()`). An already aborted signal sends no
-   * request. The code keeps running in its kernel: an
-   * interrupt or a deleted context stops it.
+   * more is sent, and the call rejects with the cancellation error
+   * (`REQUEST_CANCELLED`, 499, with the signal's reason as `cause`). An
+   * already aborted signal sends no request. The code keeps running in its
+   * kernel: an interrupt or a deleted context stops it.
    */
   readonly signal?: AbortSignal
 }
