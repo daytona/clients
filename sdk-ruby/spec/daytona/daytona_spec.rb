@@ -815,8 +815,7 @@ RSpec.describe Daytona::Daytona do
           expect(poll_timeouts).to eq([0.5, 5.0])
         end
 
-        it 'raises the request error when the API client times out under NO_TIMEOUT' do
-          daytona.api_client.config.timeout = 2
+        it 'raises a timed out request as the request error under NO_TIMEOUT' do
           allow(sandbox_api).to receive(:get_sandbox).with('sb-1')
                                                      .and_raise(DaytonaApiClient::ApiError.new('Connection timed out'))
 
