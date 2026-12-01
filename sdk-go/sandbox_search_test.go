@@ -160,3 +160,55 @@ func TestFindByName_whenMatchesSpanPages(t *testing.T) {
 		require.Equal(t, "100", request.Query.Get("limit"))
 	}
 }
+
+func TestFindByName_whenAPageFailsTransiently_readsItAgain(t *testing.T) {
+	// Given: the second page fails once with a gateway error.
+	pauses := recordPageRetryPauses(t)
+	var failed atomic.Bool
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/search": func(w http.ResponseWriter, r *http.Request) {
+		cursor := r.URL.Query().Get("cursor")
+		if cursor == "p2" && failed.CompareAndSwap(false, true) {
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		id, next := "first", "p2"
+		if cursor == "p2" {
+			id, next = "second", ""
+		}
+		writeJSON(t, w, map[string]any{
+			"sandboxes": []any{sandboxFixture(id)}, "total": 2, "total_relation": "eq", "next_cursor": next,
+		})
+	}})
+	client := newTestClient(t, fake.Server)
+	// When
+	items, err := client.FindByName(t.Context(), "my-name", nil)
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, []string{"first", "second"}, []string{items[0].ID(), items[1].ID()})
+	requests := fake.requests()
+	cursors := make([]string, 0, len(requests))
+	for _, request := range requests {
+		cursors = append(cursors, request.Query.Get("cursor"))
+	}
+	require.Equal(t, []string{"", "p2", "p2"}, cursors)
+	require.Len(t, *pauses, 1)
+}
+
+func TestFindByName_whenAPageKeepsFailing_returnsTheErrorAfterThreeReads(t *testing.T) {
+	// Given
+	pauses := recordPageRetryPauses(t)
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/search": func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusGatewayTimeout)
+	}})
+	client := newTestClient(t, fake.Server)
+	// When
+	_, err := client.FindByName(t.Context(), "my-name", nil)
+	// Then
+	var detail *Error
+	require.ErrorAs(t, err, &detail)
+	require.Equal(t, http.StatusGatewayTimeout, detail.StatusCode)
+	require.Len(t, fake.requests(), 3)
+	require.Len(t, *pauses, 2)
+}

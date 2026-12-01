@@ -18,6 +18,8 @@ import respx
 
 from daytona import AsyncDaytona, Daytona, DaytonaConfig
 from daytona.v2 import BadRequestError, InternalServerError, _pages
+from daytona.v2._gen.api import Sandbox as SandboxModel
+from daytona.v2._gen.api import SandboxListItem as SandboxListItemModel
 from daytona.v2._sync.daytona import Daytona as _SyncV2
 from daytona.v2.daytona import AsyncDaytona as _AsyncV2
 from daytona.v2.errors import DaytonaError
@@ -431,3 +433,45 @@ def test_search_iter_takes_exactly_the_parameters_search_takes(client: type) -> 
     for name, parameter in search.items():
         assert (walk[name].kind, walk[name].default) == (parameter.kind, parameter.default), name
         assert str(walk[name].annotation) == str(parameter.annotation), name
+
+
+@pytest.mark.parametrize("field", ["created_at", "updated_at", "started_at", "stopped_at"])
+@pytest.mark.parametrize("read", ["get", "list", "search"])
+@respx.mock
+@pytest.mark.anyio
+async def test_a_malformed_timestamp_is_refused_naming_its_field(field: str, read: str) -> None:
+    # Never read as an absent value: the response breaks the contract.
+    bad = _sandbox("sbx", **{field: "yesterday"})
+    respx.get(f"{_BASE}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=bad))
+    respx.get(f"{_BASE}/sandboxes/search").mock(return_value=_page(bad))
+    async with _client() as root:
+        with pytest.raises(BadRequestError, match=field) as raised:
+            if read == "get":
+                await root.v2.get("sbx")
+            elif read == "list":
+                await root.v2.list()
+            else:
+                await root.v2.search(q="sbx")
+    assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")
+
+
+@pytest.mark.parametrize("model", [SandboxModel, SandboxListItemModel], ids=["Sandbox", "SandboxListItem"])
+def test_a_handle_from_a_generated_model_keeps_its_timestamps(model: type) -> None:
+    # A generated model's to_dict() carries datetime values, not the wire strings.
+    from daytona.v2.sandbox import AsyncSandbox
+
+    payload = _sandbox("sbx", **_TIMESTAMPS, cursor="c-sbx")
+    sandbox = AsyncSandbox._from_api(model.from_dict(payload), None, None)
+
+    assert sandbox.created_at == datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=timezone.utc)
+    assert sandbox.updated_at == datetime(2026, 1, 2, 3, 0, tzinfo=timezone.utc)
+    assert sandbox.started_at == _at("2026-01-02T03:05:00Z")
+    assert sandbox.stopped_at == _at("2026-01-01T23:59:59.500000Z")
+    assert {
+        key: sandbox.to_json().get(key) for key in ("createdAt", "updatedAt", "startedAt", "stoppedAt")
+    } == {
+        "createdAt": "2026-01-02T03:04:05.123456Z",
+        "updatedAt": "2026-01-02T03:00:00Z",
+        "startedAt": "2026-01-02T03:05:00Z",
+        "stoppedAt": "2026-01-01T23:59:59.500000Z",
+    }

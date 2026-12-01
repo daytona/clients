@@ -163,7 +163,8 @@ func (c *Client) FindByName(ctx context.Context, name string, opts *FindByNameOp
 		}
 		return &Page[*Sandbox]{Items: handles, NextCursor: page.cursor}, nil
 	}
-	for sandbox, iterErr := range walkPages(ctx, "", fetch) {
+	// Each page read gets ListAll's retry of a transient failure.
+	for sandbox, iterErr := range paginate(ctx, "", fetch) {
 		if iterErr != nil {
 			return nil, iterErr
 		}

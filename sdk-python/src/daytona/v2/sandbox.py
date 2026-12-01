@@ -641,7 +641,7 @@ class AsyncSandbox:
         credential goes.
         """
         data: Mapping[str, JsonValue] = (
-            sandbox_data.to_dict()
+            _model_wire(sandbox_data)
             if isinstance(sandbox_data, (SandboxDto, SandboxListItem))
             else sandbox_data
         )
@@ -2659,6 +2659,18 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
             **(_lifecycle_wire_timestamps(lifecycle) if isinstance(lifecycle, dict) else {}),
         },
     )
+
+
+def _model_wire(model: SandboxDto | SandboxListItem) -> Dict[str, JsonValue]:
+    """A generated sandbox model as wire data: its ``to_dict()``, whose
+    timestamps are ``datetime`` values, with the handle's own timestamps
+    rendered back to RFC 3339 strings as a response body carries them."""
+    data: Dict[str, object] = model.to_dict()
+    for _, wire in _HANDLE_TIMESTAMPS:
+        value = data.get(wire)
+        if isinstance(value, datetime):
+            data[wire] = rfc3339(value)
+    return data
 
 
 # The handle's own timestamps (outside the lifecycle policy), as

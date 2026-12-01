@@ -275,7 +275,8 @@ if errors.As(err, &apiErr) {
 }
 ```
 
-Every `ListAll` (and `SearchAll`, `ListEndpointsAll`) reads a page again after
+Every `ListAll` (and `SearchAll`, `ListEndpointsAll`, and each page of
+`FindByName`) reads a page again after
 a transient failure: a dropped connection, or an HTTP 429 (other than
 `LIMIT_EXCEEDED`), 502, 503 or 504. A page gets at most three reads, and a
 retry waits at least as long as the server's retry hint (`RetryAfter`, from the
