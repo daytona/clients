@@ -239,6 +239,55 @@ export class DaytonaRecordingStillActiveError extends DaytonaConflictError {}
 /** ffmpeg is not available for recording (code `RECORDING_FFMPEG_NOT_FOUND`). */
 export class DaytonaRecordingFfmpegNotFoundError extends DaytonaServiceUnavailableError {}
 
+// Bundlers that minify rename classes, and the constructor reads
+// `new.target.name`, so each class gets its name as a literal here. A user
+// subclass keeps its own name.
+for (const [name, errorClass] of [
+  ['DaytonaError', DaytonaError],
+  ['DaytonaBadRequestError', DaytonaBadRequestError],
+  ['DaytonaAuthenticationError', DaytonaAuthenticationError],
+  ['DaytonaForbiddenError', DaytonaForbiddenError],
+  ['DaytonaNotFoundError', DaytonaNotFoundError],
+  ['DaytonaTimeoutError', DaytonaTimeoutError],
+  ['DaytonaConflictError', DaytonaConflictError],
+  ['DaytonaGoneError', DaytonaGoneError],
+  ['DaytonaUnprocessableEntityError', DaytonaUnprocessableEntityError],
+  ['DaytonaRateLimitError', DaytonaRateLimitError],
+  ['DaytonaInternalServerError', DaytonaInternalServerError],
+  ['DaytonaBadGatewayError', DaytonaBadGatewayError],
+  ['DaytonaServiceUnavailableError', DaytonaServiceUnavailableError],
+  ['DaytonaValidationError', DaytonaValidationError],
+  ['DaytonaAuthorizationError', DaytonaAuthorizationError],
+  ['DaytonaInvalidArgumentError', DaytonaInvalidArgumentError],
+  ['DaytonaConnectionError', DaytonaConnectionError],
+  ['DaytonaConnectionTimeoutError', DaytonaConnectionTimeoutError],
+  ['DaytonaQueueTimeoutError', DaytonaQueueTimeoutError],
+  ['DaytonaSpotEvictedError', DaytonaSpotEvictedError],
+  ['DaytonaGitAuthFailedError', DaytonaGitAuthFailedError],
+  ['DaytonaGitRepoNotFoundError', DaytonaGitRepoNotFoundError],
+  ['DaytonaGitBranchNotFoundError', DaytonaGitBranchNotFoundError],
+  ['DaytonaGitBranchExistsError', DaytonaGitBranchExistsError],
+  ['DaytonaGitPushRejectedError', DaytonaGitPushRejectedError],
+  ['DaytonaGitDirtyWorktreeError', DaytonaGitDirtyWorktreeError],
+  ['DaytonaGitMergeConflictError', DaytonaGitMergeConflictError],
+  ['DaytonaGitTransportFailedError', DaytonaGitTransportFailedError],
+  ['DaytonaGitRemoteRejectedError', DaytonaGitRemoteRejectedError],
+  ['DaytonaFileNotFoundError', DaytonaFileNotFoundError],
+  ['DaytonaFileAccessDeniedError', DaytonaFileAccessDeniedError],
+  ['DaytonaInvalidFilePathError', DaytonaInvalidFilePathError],
+  ['DaytonaFileReadFailedError', DaytonaFileReadFailedError],
+  ['DaytonaLspServerNotInitializedError', DaytonaLspServerNotInitializedError],
+  ['DaytonaProcessExecutionTimeoutError', DaytonaProcessExecutionTimeoutError],
+  ['DaytonaProcessNotFoundError', DaytonaProcessNotFoundError],
+  ['DaytonaSessionEndedError', DaytonaSessionEndedError],
+  ['DaytonaCommandAlreadyCompletedError', DaytonaCommandAlreadyCompletedError],
+  ['DaytonaA11yUnavailableError', DaytonaA11yUnavailableError],
+  ['DaytonaRecordingStillActiveError', DaytonaRecordingStillActiveError],
+  ['DaytonaRecordingFfmpegNotFoundError', DaytonaRecordingFfmpegNotFoundError],
+] as const) {
+  Object.defineProperty(errorClass, 'name', { value: name, configurable: true })
+}
+
 /**
  * (source, code) → precise DaytonaError subclass. Lookup runs before the
  * HTTP status code fallback, so a domain code wins over the status default.
