@@ -453,7 +453,7 @@ make asynchronous callback work cancellation-aware when needed.
   policy), and never send or return secret values.
 - **`Sandbox`** — a serializable handle with `fork()`, `wait()` and
   the `process`, `fs`, `git`, `interpreter`, `pty`, `ports`, `volumes`,
-  `docker` and `computerUse` namespaces. Sandbox handles do not need explicit
+  `docker`, `mcp` and `computerUse` namespaces. Sandbox handles do not need explicit
   disposal. `autoDelete` defaults to `false`; pass `autoDelete: true` to a
   create, `get()` or `fork()` call to delete the sandbox on `await using` scope exit
   (explicit resource management: Node 24+, or TypeScript 5.2+ downlevelling;
@@ -466,6 +466,8 @@ make asynchronous callback work cancellation-aware when needed.
   The read-only `sandbox.accessToken` getter is the sandbox-scoped bearer the
   handle currently authenticates with: from create, a caller override, or a
   minted token. It is `undefined` until known and is never serialized.
+  To hand one sandbox to an agent framework, use
+  [`sandbox.mcp.endpoint()`](#sandbox-mcp-for-agent-frameworks).
   Sandbox metadata is read-only: use methods such as `setLabels()` to update it
   and `refreshData()` to reload it. Sandboxes expose `labels`, `cpu`, `cpuMax` (cores; 1 core =
   2 vCPUs; a macOS core is one Mac CPU), `memory`,
@@ -1239,6 +1241,62 @@ A timeout ends the SDK's wait, not the operation in the sandbox: a clone that
 times out can keep running and leave its destination directory behind, and a
 retry into the same path then fails because the destination is not empty.
 Clone into a new path, or remove the old one first.
+
+### Sandbox MCP for agent frameworks
+
+Most interactive clients should use the Daytona MCP. The Sandbox MCP is for
+code that gives an agent access to one sandbox:
+
+```ts
+const endpoint = await sandbox.mcp.endpoint({ ttlSeconds: 900 })
+// Give these directly to your framework's Streamable HTTP MCP client:
+const connection = {
+  url: endpoint.url,
+  headers: endpoint.headers,
+}
+const timeoutSeconds = endpoint.recommendedTimeoutSeconds // 660
+const requireApprovalFor = [
+  'sandbox_exec',
+  'sandbox_process_kill',
+  'sandbox_write_file',
+  'sandbox_edit_file',
+]
+```
+
+Configure the framework to use `connection`, a 660-second call timeout, and
+approval for **every** tool in `requireApprovalFor`. Tool annotations alone
+do not enforce approval; unattended agents may deliberately relax this policy.
+A longer client timeout does not force the server to wait longer: long commands
+can return a `process_id` to read or stop later. Frameworks must namespace
+tools when connecting several sandboxes, because their tool names match.
+
+The immutable endpoint contains `url`, bearer `headers`, RFC 3339 `expiresAt`,
+and `recommendedTimeoutSeconds`. `console.log` and `util.inspect` redact the
+headers; JSON serialization keeps them, so a client configuration built from
+the endpoint carries the bearer. Keep them private and never log the JSON.
+Call `endpoint()` again before `expiresAt` for longer runs; there is no automatic
+renewal. `ttlSeconds` must be a positive whole number at most 3600; omission
+uses the deployment's default. Revoking the parent API key does not immediately
+revoke a bearer already issued: it remains usable until its expiry.
+
+The helper calls `createAccessToken()` with exactly
+`operations: ['toolbox:exec', 'toolbox:fs']` and `ports: []`. It grants eight tools:
+`sandbox_exec`, `sandbox_process_list`, `sandbox_process_logs`,
+`sandbox_process_kill`, `sandbox_read_file`, `sandbox_write_file`,
+`sandbox_edit_file`, and `sandbox_list_files`. It cannot mint preview, upload,
+or download links; your backend creates those with its own credentials.
+For narrower access, mint a token with `createAccessToken()` naming only
+`toolbox:exec` (the four process tools) or `toolbox:fs` (the four file tools),
+and `ports: []`. Never omit `operations` or use the bare `toolbox` wildcard
+for MCP. File-only access is not an isolation boundary inside the guest:
+an agent can write a script another process later runs.
+
+Endpoint creation mints credentials only; it neither probes availability nor
+resumes the sandbox. Resume a paused sandbox with your backend's credentials
+before handing it to an agent, or enable wake-on-request where supported.
+Organization regions use their regional endpoint. The platform's regional
+proxy must serve `/mcp` and have Sandbox MCP enabled; otherwise connecting
+can return 403 or 404. Updating this SDK alone cannot enable it.
 
 ### Ports, computer use
 

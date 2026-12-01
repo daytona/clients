@@ -606,6 +606,51 @@ inherited by processes, PTYs and sessions started afterwards. Running processes
 keep their current environment, and `unset` removes only values previously set
 through `update_env()`, not image-level environment entries.
 
+### Sandbox MCP for agent frameworks
+
+Hand an agent an MCP connection limited to one sandbox, not your project API
+key. On the sync client call `sandbox.mcp.endpoint(ttl_seconds=900)`; on the
+async client await the same call. It returns `daytona.v2.McpEndpoint` with
+`url`, bearer `headers`, `expires_at`, and `recommended_timeout_seconds` (660).
+Do not log or share the headers.
+
+```python
+from agents.mcp import MCPServerStreamableHttp
+
+endpoint = await sandbox.mcp.endpoint(ttl_seconds=900)
+server = MCPServerStreamableHttp(
+    name="Sandbox MCP",
+    params={"url": endpoint.url, "headers": dict(endpoint.headers)},
+    client_session_timeout_seconds=endpoint.recommended_timeout_seconds,
+    require_approval={
+        "always": {
+            "tool_names": [
+                "sandbox_exec",
+                "sandbox_process_kill",
+                "sandbox_write_file",
+                "sandbox_edit_file",
+            ]
+        }
+    },
+)
+```
+
+Set your framework's tool-approval policy explicitly; tool annotations alone
+do not enforce it. Use the recommended timeout rather than a short default.
+The helper grants `toolbox:exec` and `toolbox:fs`, selecting all eight sandbox
+tools, and no private preview ports. For a narrower connection, mint with
+`create_access_token(operations=["toolbox:fs"], ports=[])` (the four file
+tools) or `operations=["toolbox:exec"]` (execution and three process tools).
+Always name those operations, never omit them or grant bare `toolbox` for
+MCP: older platforms must refuse rather than forward the connection.
+
+Lifetimes must be positive whole seconds, at most 3,600; omission uses the
+deployment's default, normally one hour. Ask for a new endpoint before
+`expires_at` for a longer run: a token cannot refresh itself. The regional
+Sandbox MCP needs a platform release serving `/mcp`; an older release answers
+403 or 404. Resume a paused sandbox with your own credential before handing
+it to the agent, unless it is configured to wake on request.
+
 ### Secret search
 
 `d.v2.secrets.search(...)` searches secret metadata (never values). Filter with

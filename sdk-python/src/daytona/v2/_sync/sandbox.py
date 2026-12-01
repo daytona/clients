@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from .filesystem import FileSystemService
     from .git import GitService
     from .interpreter import InterpreterService
+    from .mcp import SandboxMcpService
     from .ports import PortsService
     from .process import ProcessService, PtyService
     from .sandbox_volumes import SandboxVolumesService
@@ -765,6 +766,13 @@ class Sandbox:
     def mac_boot_mode(self) -> Optional[MacBootMode]:
         """macOS only: how the sandbox resumed, as reported by the API, or None."""
         return self._impl.mac_boot_mode
+
+    @property
+    def mcp(self) -> SandboxMcpService:
+        """Sandbox MCP connections for agent frameworks."""
+        from .mcp import SandboxMcpService
+
+        return SandboxMcpService(self._bridge.call_sync(lambda: self._impl.mcp), self._bridge)
 
     @property
     def memory(self) -> Optional[float]:

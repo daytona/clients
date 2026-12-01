@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 ROOT_EXPORTS = [
+    "AsyncSandboxMcpService",
+    "SandboxMcpService",
+    "McpEndpoint",
     "PullVolumeResult",
     "PullVolumeStatus",
     "AsyncSandboxVolumesService",
