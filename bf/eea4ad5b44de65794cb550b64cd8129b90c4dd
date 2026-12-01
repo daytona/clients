@@ -1,0 +1,35 @@
+changelog.d/cli-upgrade-command.added.md
+  s_6423f285a2e300::t_c1c537e4376cd4 3-5
+cli/README.md
+  s_ec64bf73fb8b7a::t_455b6dc98b61c7 454-455,465-483
+cli/cmd/upgrade.go
+  s_6423f285a2e300::t_72b5903b6c4b4c 43-45,47-48,53-62,72-75,103-109,113-121,170,176-179,203-205,213-214,270-281,283,286-290,292,294,296-297,299,301-302,304,307-321,342-345,349,351,356,358,360,363-367,369-373,375,385,403-410,421,423-424,435,438,441,448,470-474
+cli/cmd/upgrade_test.go
+  s_6423f285a2e300::t_7dfff776194f65 90,93-94,96-115,122,135,138,141,156,308-311,370-427
+docs/RELEASING.md
+  s_6423f285a2e300::t_c513647ea6557c 220-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bfeea4ad5b44de65794cb550b64cd8129b90c4dd",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_ec64bf73fb8b7a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd00308affe09CrHXHpKu3ydS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
