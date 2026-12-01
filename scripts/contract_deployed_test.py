@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -149,15 +149,72 @@ class CompareTest(unittest.TestCase):
             missing(new),
             ['components › schemas › Sandbox › properties › id › type: "integer" (deployed: "string")'],
         )
-        new = edited(**{"components.schemas.Sandbox.properties.id.description": "Changed by hand."})
+
+    def test_wording_is_a_notice_on_a_deployed_node(self) -> None:
+        new = edited(**{"components.schemas.Sandbox.properties.id.description": "Reworded."})
         self.assertEqual(
-            missing(new),
-            [
-                (
-                    "components › schemas › Sandbox › properties › id › description: "
-                    '"Changed by hand." (deployed: "The sandbox ID.")'
-                )
-            ],
+            cd.compare(SERVED, cd.facts(new) - cd.facts(PUBLIC)),
+            cd.Comparison(
+                missing=[],
+                reworded=[
+                    (
+                        'components › schemas › Sandbox › properties › id › description: "Reworded." '
+                        '(deployed: "The sandbox ID.")'
+                    )
+                ],
+            ),
+        )
+        # Text where the deployment has none, on a node it has: a notice too.
+        new = edited(**{"components.schemas.State.description": "The state."})
+        self.assertEqual(
+            cd.compare(SERVED, cd.facts(new) - cd.facts(PUBLIC)),
+            cd.Comparison(
+                missing=[], reworded=['components › schemas › State › description: "The state." (deployed: none)']
+            ),
+        )
+
+    def test_wording_does_not_excuse_a_new_node(self) -> None:
+        new = edited(**{"components.schemas.Sandbox.properties.labels": {"description": "Labels."}})
+        self.assertEqual(
+            cd.compare(SERVED, cd.facts(new) - cd.facts(PUBLIC)),
+            cd.Comparison(missing=["components › schemas › Sandbox › properties › labels: not deployed"]),
+        )
+
+    def test_a_property_named_description_is_structure(self) -> None:
+        for schema in ({"type": "string"}, {}):
+            new = edited(**{"components.schemas.Sandbox.properties.description": schema})
+            self.assertEqual(
+                cd.compare(SERVED, cd.facts(new) - cd.facts(PUBLIC)),
+                cd.Comparison(missing=["components › schemas › Sandbox › properties › description: not deployed"]),
+            )
+
+    def test_an_added_empty_object_is_checked(self) -> None:
+        new = copy.deepcopy(PUBLIC)
+        new["paths"]["/sandboxes"]["get"]["security"].append({})
+        self.assertEqual(missing(new), ["paths › /sandboxes › get › security › [security (none)]: not deployed"])
+        served = copy.deepcopy(SERVED)
+        served["paths"]["/sandboxes"]["get"]["security"].append({})
+        self.assertEqual(missing(new, served=served), [])
+
+    def test_items_sharing_a_key_keep_their_own_facts(self) -> None:
+        old = edited(**{"components.schemas.U": {"oneOf": []}})
+        served = copy.deepcopy(SERVED)
+        served["components"]["schemas"]["U"] = {
+            "oneOf": [{"$ref": "#/components/schemas/State", "description": "first"}]
+        }
+        new = edited(
+            **{
+                "components.schemas.U": {
+                    "oneOf": [
+                        {"$ref": "#/components/schemas/State", "description": "first"},
+                        {"$ref": "#/components/schemas/State", "nullable": True},
+                    ]
+                }
+            }
+        )
+        self.assertEqual(
+            missing(new, old=old, served=served),
+            ["components › schemas › U › oneOf › [$ref #/components/schemas/State]': not deployed"],
         )
 
     def test_required_member_is_checked(self) -> None:
@@ -177,7 +234,22 @@ class CompareTest(unittest.TestCase):
 
     def test_blanked_description_counts_as_removed(self) -> None:
         old = edited(**{"components.schemas.Sandbox.properties.id.description": "The sandbox ID."})
-        self.assertEqual(missing(PUBLIC, old=old), [])
+        self.assertEqual(cd.compare(SERVED, cd.facts(PUBLIC) - cd.facts(old)), cd.Comparison())
+
+    def test_dropped_requirement_of_a_kept_property(self) -> None:
+        new = edited(**{"components.schemas.Sandbox.required": ["id"]})
+        self.assertEqual(
+            cd.dropped_requirements(PUBLIC, new, SERVED),
+            ['components › schemas › Sandbox › required: drops "state", which the deployed API requires'],
+        )
+        served = copy.deepcopy(SERVED)
+        served["components"]["schemas"]["Sandbox"]["required"] = ["id"]
+        self.assertEqual(cd.dropped_requirements(PUBLIC, new, served), [])
+        # Dropped together with the property: the public subset.
+        new = edited(
+            **{"components.schemas.Sandbox.required": ["id"], "components.schemas.Sandbox.properties.state": None}
+        )
+        self.assertEqual(cd.dropped_requirements(PUBLIC, new, SERVED), [])
 
     def test_removals_add_nothing(self) -> None:
         new = edited(**{"paths./sandboxes": None, "components.schemas.State.enum": []})
@@ -255,16 +327,48 @@ class CheckTest(unittest.TestCase):
         self.repo.commit("add paused")
         outcome = self.run_check()
         self.assertEqual(len(outcome.failed), 1)
-        self.assertIn("1 change(s) the deployed API does not serve yet", outcome.failed[0])
+        self.assertIn("1 change(s) the deployed API does not serve", outcome.failed[0])
         self.assertIn('State › enum › [has "paused"]: not deployed', outcome.failed[0])
 
     def test_removal_passes_without_reading_the_deployment(self) -> None:
         self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write(
+            "api-openapi.json",
+            edited(
+                **{
+                    "components.schemas.Sandbox.type": None,
+                    "components.schemas.Sandbox.required": ["id"],
+                    "components.schemas.Sandbox.properties.state": None,
+                }
+            ),
+        )
+        self.repo.commit("drop")
+        outcome = self.run_check()
+        self.assertEqual(
+            (outcome.passed, outcome.failed),
+            (["contract/api-openapi.json: adds nothing the deployment could lack"], []),
+        )
+        self.assertEqual(self.fetches, 0)
+
+    def test_dropped_requirement_fails(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
         self.repo.write("api-openapi.json", edited(**{"components.schemas.Sandbox.required": ["id"]}))
         self.repo.commit("drop")
         outcome = self.run_check()
+        self.assertEqual(len(outcome.undeployed), 1)
+        self.assertIn('drops "state", which the deployed API requires', outcome.undeployed[0])
+
+    def test_reworded_description_passes_with_a_notice(self) -> None:
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write(
+            "api-openapi.json", edited(**{"components.schemas.Sandbox.properties.id.description": "Reworded."})
+        )
+        self.repo.commit("reword")
+        outcome = self.run_check()
         self.assertEqual(outcome.failed, [])
-        self.assertEqual(self.fetches, 0)
+        self.assertEqual(len(outcome.notices), 1)
+        self.assertIn("1 text(s) worded differently from the deployment", outcome.notices[0])
+        self.assertEqual(outcome.passed, ["contract/api-openapi.json: every addition is deployed (API version 2.0.0)"])
 
     def test_only_the_branch_own_changes_count(self) -> None:
         self.repo.git("checkout", "-q", "-b", "feature")
@@ -287,8 +391,8 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(
             outcome.failed,
             [
-                "contract/sandbox-events-protocol.json: changed by hand; the deployment publishes no spec to verify it against",
-                "contract/toolbox-openapi.json: changed by hand; the deployment publishes no spec to verify it against",
+                "contract/sandbox-events-protocol.json: changed by hand",
+                "contract/toolbox-openapi.json: changed by hand",
             ],
         )
         outcome = self.run_check(bot={"contract/toolbox-openapi.json"})
@@ -397,6 +501,8 @@ class MainWithPullRequestTest(unittest.TestCase):
         done = self.run_main(json.dumps([{"name": "enhancement"}]))
         self.assertEqual(done.returncode, 1)
         self.assertIn("::error::contract/toolbox-openapi.json: changed by hand", done.stdout)
+        self.assertIn("re-running does not help", done.stdout)
+        self.assertNotIn("Re-run this check once", done.stdout)
 
     def test_github_failure_is_a_clear_error(self) -> None:
         done = self.run_main("", rc=1)
@@ -415,14 +521,27 @@ class ReportTest(unittest.TestCase):
             return status, out.getvalue(), err.getvalue(), summary.read_text()
 
     def test_failure(self) -> None:
-        status, out, _, summary = self.run_report(cd.Outcome(failed=["a: one\n  - b: 100%"]), False)
+        status, out, _, summary = self.run_report(cd.Outcome(undeployed=["a: one\n  - b: 100%"]), False)
         self.assertEqual(status, 1)
         self.assertIn("::error::a: one%0A  - b: 100%25", out)
         self.assertIn("Re-run this check once the change is deployed", out)
+        self.assertNotIn("re-running does not help", out)
         self.assertIn("- ❌ a: one\n    - b: 100%", summary)
 
+    def test_both_kinds_of_failure_get_their_guidance(self) -> None:
+        status, out, _, _ = self.run_report(cd.Outcome(undeployed=["a"], unverifiable=["b"]), False)
+        self.assertEqual(status, 1)
+        self.assertIn("Re-run this check once the change is deployed", out)
+        self.assertIn("re-running does not help", out)
+
+    def test_notice(self) -> None:
+        status, out, _, summary = self.run_report(cd.Outcome(passed=["a"], notices=["n: one\n  - x"]), False)
+        self.assertEqual(status, 0)
+        self.assertIn("::notice::n: one%0A  - x", out)
+        self.assertIn("- ℹ️ n: one\n    - x", summary)
+
     def test_override_is_a_visible_warning(self) -> None:
-        status, out, _, summary = self.run_report(cd.Outcome(failed=["a: one"]), True)
+        status, out, _, summary = self.run_report(cd.Outcome(unverifiable=["a: one"]), True)
         self.assertEqual(status, 0)
         self.assertIn("::warning::a: one", out)
         self.assertIn("::warning::The `contract-ahead-of-deploy` label is set", out)
@@ -484,7 +603,7 @@ class BotRefreshTest(unittest.TestCase):
 
 
 class FakeResponse(io.BytesIO):
-    def __enter__(self) -> FakeResponse:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *args: object) -> None:

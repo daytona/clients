@@ -7,13 +7,17 @@ Usage: contract_deployed.py --base REV --head REV [options]
 
 Lists the contract/*.json files that differ between --base and --head, then:
 
-- contract/api-openapi.json: everything the change adds (an operation, a
-  parameter, a schema, a property, an enum value, an error code, a changed
-  type or description) must be present, the same, in the OpenAPI document the
-  deployed API publishes at <api-url>/openapi.json. The committed contract is
-  a public subset of that document, so only additions are checked: a removal
-  (an empty description or summary included) is never ahead of the
-  deployment. The few parts the public copy writes itself (`info`, the
+- contract/api-openapi.json: every structural thing the change adds (an
+  operation, a parameter, a schema, a property, an enum value, a `required`
+  member, an error code, a changed type or `$ref`) must be present, the same,
+  in the OpenAPI document the deployed API publishes at
+  <api-url>/openapi.json. The committed contract is a public subset of that
+  document, so only additions are checked, plus one removal: a `required`
+  member dropped from a schema that keeps the property while the deployment
+  still requires it. Wording (`description`, `summary`) is not held to the
+  deployment, which rewords it often: added or changed text on a node the
+  deployment has is reported as a notice, never a failure, and an empty one
+  counts as absent. The few parts the public copy writes itself (`info`, the
   top-level `servers`, `x-provenance`, the `x-daytona-open-enum` /
   `x-daytona-exact-enum` tags) are not compared. Lists of objects are matched
   by `$ref`, parameter name, tag name, security scheme or server URL where
@@ -22,11 +26,12 @@ Lists the contract/*.json files that differ between --base and --head, then:
 - every other contract file (the toolbox spec, the proxy and router error
   catalogs, the sandbox events protocol): the deployment publishes nothing to
   compare it with, so a change passes only as the automated contract refresh
-  for that file (see `bot_refresh_files`).
+  for that file (see `bot_refresh_files`; the events protocol has none).
 
 A change that does not pass fails the check unless the pull request carries
-the OVERRIDE_LABEL label, which turns the failure into a visible warning, for
-SDK work prepared ahead of a rollout.
+the OVERRIDE_LABEL label, which turns the failure into a visible warning: for
+SDK work prepared ahead of a rollout, or a file a maintainer has confirmed by
+other means.
 
 Options:
   --api-url URL        the deployed API (default: DEFAULT_API_URL)
@@ -72,9 +77,9 @@ BOT_BRANCH_FILES = {
 # Parts of the public contract that its renderer writes rather than copies.
 IGNORED_TOP_LEVEL = frozenset({"info", "servers", "x-provenance"})
 IGNORED_KEYS = frozenset({"x-daytona-open-enum", "x-daytona-exact-enum"})
-# An empty description or summary documents nothing: it counts as absent, so
-# the public copy may blank one the deployment still serves.
-BLANKABLE_TEXT = frozenset({"description", "summary"})
+# Documentation text: not held to the deployment's wording. An empty one
+# documents nothing and counts as absent, so the public copy may blank one.
+TEXT_KEYS = frozenset({"description", "summary"})
 
 MAX_SPEC_BYTES = 64 * 1024 * 1024
 FETCH_ATTEMPTS = 3
@@ -114,7 +119,7 @@ def _normalize(node: Any, parent: str = "", top: bool = True) -> Any:
             for key, value in node.items()
             if key not in IGNORED_KEYS
             and not (top and key in IGNORED_TOP_LEVEL)
-            and not (key in BLANKABLE_TEXT and value == "")
+            and not (key in TEXT_KEYS and value == "")
         }
     if isinstance(node, list):
         if all(not isinstance(item, (dict, list)) for item in node):
@@ -148,20 +153,37 @@ def _render(path: Path) -> str:
     return " › ".join(path)
 
 
-def missing_from(served: Any, added: Iterable[Fact]) -> list[str]:
-    """One line per place where `served` lacks or differs from an added fact,
-    reported at the first node the deployment does not have."""
+def _is_text(path: Path) -> bool:
+    """A documentation string, not a property that happens to be named
+    `description` (`properties › description`)."""
+    return bool(path) and path[-1] in TEXT_KEYS and (len(path) < 2 or path[-2] != "properties")
+
+
+@dataclass
+class Comparison:
+    missing: list[str] = field(default_factory=list)
+    reworded: list[str] = field(default_factory=list)
+
+
+def compare(served: Any, added: Iterable[Fact]) -> Comparison:
+    """Where `served` lacks or differs from an added fact, one line each,
+    reported at the first node the deployment does not have. Text on a node
+    the deployment has goes to `reworded`, everything else to `missing`."""
     tree = _normalize(served)
-    found: dict[str, None] = {}
+    missing: dict[str, None] = {}
+    reworded: dict[str, None] = {}
     for path, value in sorted(added):
         node = tree
-        line = None
+        have = None
         for depth, key in enumerate(path):
             if not isinstance(node, dict) or key not in node:
-                line = f"{_render(path[: depth + 1])}: not deployed"
+                if depth == len(path) - 1 and _is_text(path):
+                    have = "none"
+                else:
+                    missing.setdefault(f"{_render(path[: depth + 1])}: not deployed", None)
                 break
             node = node[key]
-        if line is None:
+        else:
             if isinstance(node, dict):
                 if value == "{}":
                     continue  # an empty object or list: a subset of any
@@ -170,9 +192,50 @@ def missing_from(served: Any, added: Iterable[Fact]) -> list[str]:
                 have = json.dumps(node, sort_keys=True)
                 if have == value:
                     continue
-            line = f"{_render(path)}: {value} (deployed: {have})"
-        found.setdefault(line, None)
-    return list(found)
+        if have is None:
+            continue
+        line = f"{_render(path)}: {value} (deployed: {have})"
+        (reworded if _is_text(path) else missing).setdefault(line, None)
+    return Comparison(list(missing), list(reworded))
+
+
+def missing_from(served: Any, added: Iterable[Fact]) -> list[str]:
+    return compare(served, added).missing
+
+
+def _at(tree: Any, path: Path) -> Any:
+    for key in path:
+        if not isinstance(tree, dict) or key not in tree:
+            return None
+        tree = tree[key]
+    return tree
+
+
+def kept_property_drops(old: Any, new: Any) -> list[Path]:
+    """The `required` facts the change drops from a schema that keeps the
+    property (a property dropped with its `required` entry is the public
+    subset, not a change)."""
+    new_tree = _normalize(new)
+    out = []
+    for path, _ in sorted(facts(old) - facts(new)):
+        if len(path) < 2 or path[-2] != "required" or not path[-1].startswith("[has "):
+            continue
+        properties = _at(new_tree, (*path[:-2], "properties"))
+        if isinstance(properties, dict) and json.loads(path[-1][len("[has ") : -1]) in properties:
+            out.append(path)
+    return out
+
+
+def dropped_requirements(old: Any, new: Any, served: Any) -> list[str]:
+    """`required` members the change drops from a schema that keeps the
+    property, while the deployment still requires it: the SDK would treat a
+    field the server needs as optional."""
+    served_tree = _normalize(served)
+    return [
+        f"{_render(path[:-2])} › required: drops {path[-1][len('[has ') : -1]}, which the deployed API requires"
+        for path in kept_property_drops(old, new)
+        if _at(served_tree, path) is True
+    ]
 
 
 # --- inputs ------------------------------------------------------------------
@@ -283,7 +346,11 @@ def bot_refresh_files(pr: PullRequest) -> set[str]:
     opened by the bot account, from its branch in this repository, with the
     file last changed by a bot commit. A fork cannot open a pull request as
     the bot, and a person's commit to the file on the bot branch takes it out
-    (a maintainer who wants it in anyway adds OVERRIDE_LABEL)."""
+    (a maintainer who wants it in anyway adds OVERRIDE_LABEL). The commit
+    check reads GitHub's mapping of the commit's email to an account, so
+    someone with push access could commit under the bot's address; they
+    could add the label just as well, so it guards against mistakes, not
+    against them."""
     path = BOT_BRANCH_FILES.get(pr.head_ref)
     if pr.author != BOT_LOGIN or pr.head_repo != pr.repo or path is None:
         return set()
@@ -298,7 +365,21 @@ def bot_refresh_files(pr: PullRequest) -> set[str]:
 @dataclass
 class Outcome:
     passed: list[str] = field(default_factory=list)
-    failed: list[str] = field(default_factory=list)
+    notices: list[str] = field(default_factory=list)
+    # Not served yet: a re-run passes once the deployment catches up.
+    undeployed: list[str] = field(default_factory=list)
+    # Nothing to verify against: only the bot refresh or the label passes.
+    unverifiable: list[str] = field(default_factory=list)
+
+    @property
+    def failed(self) -> list[str]:
+        return self.undeployed + self.unverifiable
+
+
+def _bulleted(lines: list[str]) -> str:
+    shown = "\n".join(f"  - {line}" for line in lines[:MAX_REPORTED])
+    more = f"\n  … and {len(lines) - MAX_REPORTED} more" if len(lines) > MAX_REPORTED else ""
+    return shown + more
 
 
 def check(
@@ -313,32 +394,37 @@ def check(
         if path == API_CONTRACT:
             new = load_at(head, path)
             if new is None:
-                outcome.failed.append(f"{path}: deleted")
+                outcome.unverifiable.append(f"{path}: deleted")
                 continue
             old = load_at(base, path)
             added = facts(new) - (facts(old) if old is not None else set())
-            if not added:
+            drops_required = old is not None and bool(kept_property_drops(old, new))
+            if not added and not drops_required:
                 outcome.passed.append(f"{path}: adds nothing the deployment could lack")
                 continue
             try:
                 spec = served()
             except FetchError as error:
-                outcome.failed.append(f"{path}: {error}; re-run this check later")
+                outcome.undeployed.append(f"{path}: {error}; re-run this check later")
                 continue
-            missing = missing_from(spec, added)
-            if not missing:
-                version = spec.get("info", {}).get("version", "unknown")
-                outcome.passed.append(f"{path}: every addition is deployed (API version {version})")
+            result = compare(spec, added)
+            missing = result.missing + (dropped_requirements(old, new, spec) if old is not None else [])
+            if result.reworded:
+                outcome.notices.append(
+                    f"{path}: {len(result.reworded)} text(s) worded differently from the deployment "
+                    f"(not a failure: the deployment rewords its documentation):\n{_bulleted(result.reworded)}"
+                )
+            if missing:
+                outcome.undeployed.append(
+                    f"{path}: {len(missing)} change(s) the deployed API does not serve:\n{_bulleted(missing)}"
+                )
                 continue
-            shown = "\n".join(f"  - {line}" for line in missing[:MAX_REPORTED])
-            more = f"\n  … and {len(missing) - MAX_REPORTED} more" if len(missing) > MAX_REPORTED else ""
-            outcome.failed.append(
-                f"{path}: {len(missing)} change(s) the deployed API does not serve yet:\n{shown}{more}"
-            )
+            version = spec.get("info", {}).get("version", "unknown")
+            outcome.passed.append(f"{path}: every addition is deployed (API version {version})")
         elif path in bot_files():
             outcome.passed.append(f"{path}: the automated contract refresh, published once deployed")
         else:
-            outcome.failed.append(f"{path}: changed by hand; the deployment publishes no spec to verify it against")
+            outcome.unverifiable.append(f"{path}: changed by hand")
     return outcome
 
 
@@ -346,11 +432,31 @@ def _annotate(level: str, text: str) -> str:
     return f"::{level}::" + text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
+UNDEPLOYED_NOTE = (
+    "Contract files carry what the deployed API serves. Re-run this check once the change is deployed; "
+    "where the deployment already serves it differently (`deployed: …`), update the contract to match. "
+    f"For SDK work prepared ahead of a rollout, a maintainer can add the `{OVERRIDE_LABEL}` label to "
+    "merge it anyway."
+)
+UNVERIFIABLE_NOTE = (
+    "The deployment publishes no document to check these files against, so re-running does not help: "
+    "they pass only as the automated contract refresh of that file (the sandbox events protocol has "
+    f"none), or with the `{OVERRIDE_LABEL}` label once a maintainer has confirmed the change is deployed "
+    "or is fine to merge ahead of it."
+)
+OVERRIDE_NOTE = (
+    f"The `{OVERRIDE_LABEL}` label is set: these contract changes are merged without the deployment confirming them."
+)
+
+
 def report(outcome: Outcome, overridden: bool, summary_path: str | None) -> int:
     for line in outcome.passed:
         print(f"ok: {line}")
+    for line in outcome.notices:
+        print(_annotate("notice", line))
     lines = ["## Contract deployed", ""]
     lines += [f"- ✅ {line}" for line in outcome.passed]
+    lines += ["- ℹ️ " + line.replace("\n", "\n  ") for line in outcome.notices]
     if not outcome.failed:
         print("The contract change matches the deployed API.")
         status = 0
@@ -360,21 +466,17 @@ def report(outcome: Outcome, overridden: bool, summary_path: str | None) -> int:
             print(_annotate(level, line))
         lines += [f"- {'⚠️' if overridden else '❌'} " + line.replace("\n", "\n  ") for line in outcome.failed]
         if overridden:
-            note = (
-                f"The `{OVERRIDE_LABEL}` label is set: this contract change is merged ahead of the "
-                "deployment, and the SDK code that uses it fails against the API until it ships."
-            )
-            print(_annotate("warning", note))
+            notes = [OVERRIDE_NOTE]
+            print(_annotate("warning", OVERRIDE_NOTE))
             status = 0
         else:
-            note = (
-                "Contract files carry what the deployed API serves. Re-run this check once the "
-                "change is deployed, or, for SDK work prepared ahead of a rollout, add the "
-                f"`{OVERRIDE_LABEL}` label to merge it anyway."
+            notes = ([UNDEPLOYED_NOTE] if outcome.undeployed else []) + (
+                [UNVERIFIABLE_NOTE] if outcome.unverifiable else []
             )
-            print(note)
+            for note in notes:
+                print(note)
             status = 1
-        lines += ["", note]
+        lines += ["", *notes]
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as summary:
             summary.write("\n".join(lines) + "\n")

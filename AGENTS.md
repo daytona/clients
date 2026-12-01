@@ -161,11 +161,14 @@ the SDK does call fails as stale).
   `Contract deployed` check (`scripts/contract_deployed.py`, counted by
   `CI passed`) holds every other change to `contract/` to the same rule:
   what it adds to `api-openapi.json` must be in the OpenAPI document the
-  production API publishes (`/openapi.json`), and the other files, which the
-  deployment does not publish, pass only as the automated refresh. Until the
-  change is deployed the check fails (re-run it then); SDK work prepared
-  ahead of a rollout merges only with the `contract-ahead-of-deploy` label,
-  which turns the failure into a warning.
+  production API publishes (`/openapi.json`); differences in wording only
+  are notices. The other files, which the deployment does not publish, pass
+  only as the automated refresh of that file (the sandbox events protocol
+  has none), so a hand change to them always needs the label. An API change
+  fails until it is deployed (re-run the check then). The
+  `contract-ahead-of-deploy` label, set by a maintainer, turns any failure
+  into a warning: for SDK work prepared ahead of a rollout, or a file
+  confirmed by other means.
 - **Vendored wire types are generated from them — never hand-edit those
   either.** `sdk-typescript/src/v2/gen/{toolbox,api}.ts`,
   `sdk-python/src/daytona/v2/_gen/{toolbox,api}/` (pydantic v2 models),

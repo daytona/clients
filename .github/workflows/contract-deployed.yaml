@@ -8,13 +8,17 @@ name: Contract deployed
 #
 # - contract/api-openapi.json: what the change adds must be in the OpenAPI
 #   document the production API publishes (unauthenticated; no secrets).
+#   Differences in wording only (descriptions, summaries) are notices: the
+#   deployment rewords its documentation often.
 # - the other contract files: the deployment publishes nothing to compare
-#   with, so only the automated refresh of that file passes.
+#   with, so only the automated refresh of that file passes (the sandbox
+#   events protocol has none).
 #
-# A failure stays red until the change is deployed (re-run the check then;
-# `CI passed` re-runs itself when it completes) or a maintainer adds the
-# `contract-ahead-of-deploy` label for SDK work prepared ahead of a rollout,
-# which turns it into a warning. Adding or removing a label runs the check
+# An API change that is not deployed stays red until it is (re-run the check
+# then; `CI passed` re-runs itself when it completes). A maintainer can add
+# the `contract-ahead-of-deploy` label, which turns any failure into a
+# warning: for SDK work prepared ahead of a rollout, or a file other than the
+# API contract confirmed by other means. Adding or removing a label runs the check
 # again; every run reads the pull request's labels as they are then.
 on:
   pull_request:
@@ -51,7 +55,15 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # The base branch's copy of the script when it has one, so a pull
+        # request cannot relax the check it is held to (its own copy is
+        # tested by Tooling tests).
         run: |
-          python3 scripts/contract_deployed.py --base HEAD^1 --head HEAD \
+          script=scripts/contract_deployed.py
+          if git cat-file -e HEAD^1:scripts/contract_deployed.py 2> /dev/null; then
+            script="$RUNNER_TEMP/contract_deployed.py"
+            git show HEAD^1:scripts/contract_deployed.py > "$script"
+          fi
+          python3 "$script" --base HEAD^1 --head HEAD \
             --pr="$PR" --pr-author="$PR_AUTHOR" --pr-head-repo="$PR_HEAD_REPO" \
             --pr-head-ref="$PR_HEAD_REF" --pr-head-sha="$PR_HEAD_SHA"

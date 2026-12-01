@@ -32,6 +32,8 @@
 # Secret scanning
 /scripts/secret-scan.sh                    @MDzaja
 /scripts/secret-scan_test.sh               @MDzaja
+/scripts/contract_deployed.py              @MDzaja
+/scripts/contract_deployed_test.py         @MDzaja
 /.gitleaks.toml                            @MDzaja
 /.githooks/                                @MDzaja
 
