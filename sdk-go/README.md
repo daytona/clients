@@ -140,8 +140,8 @@ persistent, and updates to handles known to be non-Linux or ephemeral (updates
 refresh unknown metadata first). A snapshot restore inherits the snapshot's
 persistence, which the SDK cannot see, so the API checks that case.
 
-Authenticated toolbox, SSH and private-preview requests start a stopped sandbox or
-resume a paused one. Requests wait up to about 60 seconds while it wakes.
+With `WakeOnRequest` enabled, authenticated toolbox, SSH and private-preview
+requests start a stopped sandbox or resume a paused one. Requests wait up to about 60 seconds while it wakes.
 If it still needs time, `ErrSandboxWaking` (`SANDBOX_WAKING`, HTTP 503) tells
 you to retry the same request. Ordinary toolbox calls do **not** automatically
 retry that response. `ErrSandboxStartFailed` (`SANDBOX_START_FAILED`, HTTP 409)
