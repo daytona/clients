@@ -141,6 +141,18 @@ async def test_volume_create_sends_the_bucket_options(
             {"size_gib": 10, "bucket": BucketOptions(name="b", role_arn="arn")},
             "size_gib applies to disk volumes only; a bucket volume has no size",
         ),
+        (
+            {"size_gib": 10, "type": "bucket"},
+            "size_gib applies to disk volumes only; a bucket volume has no size",
+        ),
+        (
+            {"bucket": BucketOptions(name="b", access_key_secret=" ", secret_key_secret="S")},
+            "bucket.access_key_secret must be a non-empty string",
+        ),
+        (
+            {"bucket": BucketOptions(name="b", role_arn="arn", secret_key_secret=" ")},
+            "bucket.secret_key_secret must be a non-empty string",
+        ),
     ],
 )
 async def test_volume_create_refuses_bad_bucket_options_before_any_request(

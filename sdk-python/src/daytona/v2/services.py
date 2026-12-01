@@ -1005,7 +1005,7 @@ class AsyncVolumesService:
         bucket_body = _bucket_body(bucket, type) if bucket is not None else None
         if bucket_body is not None:
             type = "bucket"
-        if size_gib is not None and bucket_body is not None:
+        if size_gib is not None and type == "bucket":
             raise create_error(
                 "size_gib applies to disk volumes only; a bucket volume has no size",
                 400,
@@ -1585,7 +1585,12 @@ class AsyncRegistriesService:
             yield item
 
     async def get(self, host: str, /) -> Registry:
-        """Fetch one registry credential's metadata (never its password)."""
+        """Fetch one registry credential's metadata (never its password).
+
+        Daytona Cloud does not serve this read yet: until it does, it raises
+        :class:`NotFoundError` even for a credential that exists; use
+        :meth:`list` or :meth:`iter` there.
+        """
         return expect_registry(
             await self._transport.send(RequestSpec("GET", f"/registries/{_path(host, 'host')}"))
         )

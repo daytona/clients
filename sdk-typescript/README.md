@@ -390,7 +390,10 @@ make asynchronous callback work cancellation-aware when needed.
   `region`, `prefix` and `pathStyle`; a role ARN with the secret names, one
   secret name alone, or `sizeGib` with a bucket throws `BadRequestError`
   before any request. The dashboard and `daytona volume create NAME --type
-  bucket --bucket BUCKET_NAME ...` create the same volume.
+  bucket --bucket BUCKET_NAME --access-key-secret ACCESS_KEY_SECRET
+  --secret-key-secret SECRET_KEY_SECRET` (both values name project secrets;
+  `--role-arn ROLE_ARN` replaces the two for an AWS bucket) create the same
+  volume.
 - **Registry credentials** — `registries.set(host, { username, kind,
   password, description })` stores a private registry's credentials for image
   pulls and builds; `list()`, `iter()` and `get(host)` return metadata only,
@@ -398,7 +401,10 @@ make asynchronous callback work cancellation-aware when needed.
   `set()` replaces the whole credential in one request, so it takes everything
   each time: `kind` is required (`basic`, `ghcr`, `gcr`, `ecr`, or `ecr_role`,
   whose username is an IAM role ARN and which needs no password), and an
-  omitted `description` leaves the credential without one.
+  omitted `description` leaves the credential without one. Daytona Cloud does
+  not serve the single-credential read yet: until it does, `get(host)` throws
+  `NotFoundError` even for a credential that exists, so find one with
+  `list()` or `iter()` instead.
 - **Sandbox search** — `list({ cursor, limit })` returns one page without
   filters; `iter({ cursor, limit })` traverses those pages. Where the
   deployment serves search, lists (sandboxes, images and snapshots) read it

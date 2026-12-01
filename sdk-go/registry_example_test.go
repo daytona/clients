@@ -56,4 +56,7 @@ func ExampleVolumes_Create_bucket() {
 		log.Fatal(err)
 	}
 	log.Print(volume.ID, volume.Type)
+	if deleteErr := client.Volumes().Delete(context.Background(), volume.ID, &daytona.DeleteVolumeOptions{IDOnly: true}); deleteErr != nil {
+		log.Print(deleteErr)
+	}
 }

@@ -309,7 +309,9 @@ _, err = client.Registries().Set(ctx, "ghcr.io", &daytona.SetRegistryOptions{
 `Set` replaces the whole credential in one request, so `Kind` is required
 (`RegistryKindBasic` for a plain username and password) and a nil
 `Description` leaves the credential without one. `RegistryKindECRRole` takes
-an IAM role ARN as `Username` and no password. `SetRegistryOptions` redacts
+an IAM role ARN as `Username` and no password. Daytona Cloud does not serve
+the single-credential read yet: until it does, `Get` returns `ErrNotFound` even
+for a credential that exists, so find one with `List` or `ListAll` instead. `SetRegistryOptions` redacts
 the password under `fmt`, `log/slog` and `encoding/json`.
 
 **Bucket volumes.** To mount an S3 bucket you own, create a bucket volume for

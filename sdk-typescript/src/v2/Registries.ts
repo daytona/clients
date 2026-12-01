@@ -111,7 +111,12 @@ export class RegistriesService {
     yield* iterPages((cursor) => this.list({ ...options, cursor }), options.cursor)
   }
 
-  /** Gets one registry credential's metadata (never its password). */
+  /**
+   * Gets one registry credential's metadata (never its password). Daytona
+   * Cloud does not serve this read yet: until it does, it throws
+   * `NotFoundError` even for a credential that exists; use `list()` or
+   * `iter()` there.
+   */
   public async get(host: string): Promise<Registry> {
     const { data } = await this.api.get<api.Registry>(`/registries/${pathSegment(host, 'host')}`)
     return mapRegistry(data)

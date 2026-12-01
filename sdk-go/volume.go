@@ -264,6 +264,35 @@ func (v *Volumes) Create(ctx context.Context, name string, opts *CreateVolumeOpt
 	if opts != nil {
 		options = *opts
 	}
+	bucket, err := checkCreateVolumeOptions(&options)
+	if err != nil {
+		return nil, err
+	}
+	body := struct {
+		Name    string      `json:"name"`
+		Type    VolumeType  `json:"type,omitempty"`
+		SizeGiB int64       `json:"size_gib,omitempty"`
+		Bucket  *bucketWire `json:"bucket,omitempty"`
+	}{name, options.Type, options.SizeGiB, bucket}
+	var raw JSONValue
+	if requestErr := v.client.api().do(ctx, apiRequest{
+		Method: http.MethodPost, Path: "/volumes", Body: body, Result: &raw,
+	}); requestErr != nil {
+		return nil, requestErr
+	}
+	result, err := parseVolume(raw)
+	if err != nil {
+		return nil, err
+	}
+	if builderTrim(result.ID) == "" {
+		return nil, badRequest("volume response is missing its id")
+	}
+	return &result, nil
+}
+
+// checkCreateVolumeOptions refuses invalid create options before any request
+// and returns the wire bucket; a bucket makes the type bucket.
+func checkCreateVolumeOptions(options *CreateVolumeOptions) (*bucketWire, error) {
 	switch options.Type {
 	case "", VolumeTypeDisk, VolumeTypeBucket:
 	case VolumeTypeUnknown:
@@ -278,33 +307,15 @@ func (v *Volumes) Create(ctx context.Context, name string, opts *CreateVolumeOpt
 			return nil, err
 		}
 		options.Type = VolumeTypeBucket
-		if options.SizeGiB != 0 {
-			return nil, badRequest("SizeGiB applies to disk volumes only; a bucket volume has no size")
-		}
+	}
+	// The API refuses a size on any bucket volume, managed or customer-owned.
+	if options.Type == VolumeTypeBucket && options.SizeGiB != 0 {
+		return nil, badRequest("SizeGiB applies to disk volumes only; a bucket volume has no size")
 	}
 	if options.SizeGiB < 0 || options.SizeGiB > math.MaxInt32 {
 		return nil, badRequest("SizeGiB must be a positive integer up to 2147483647, or zero for default")
 	}
-	body := struct {
-		Name    string      `json:"name"`
-		Type    VolumeType  `json:"type,omitempty"`
-		SizeGiB int64       `json:"size_gib,omitempty"`
-		Bucket  *bucketWire `json:"bucket,omitempty"`
-	}{name, options.Type, options.SizeGiB, bucket}
-	var raw JSONValue
-	if err := v.client.api().do(ctx, apiRequest{
-		Method: http.MethodPost, Path: "/volumes", Body: body, Result: &raw,
-	}); err != nil {
-		return nil, err
-	}
-	result, err := parseVolume(raw)
-	if err != nil {
-		return nil, err
-	}
-	if builderTrim(result.ID) == "" {
-		return nil, badRequest("volume response is missing its id")
-	}
-	return &result, nil
+	return bucket, nil
 }
 
 // Delete requests deletion by ID or name and returns when accepted, without

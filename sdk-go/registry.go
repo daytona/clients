@@ -134,7 +134,9 @@ func (r *Registries) ListAll(ctx context.Context, opts *ListRegistriesOptions) i
 }
 
 // Get fetches one registry credential's metadata by host, never its password.
-// ErrNotFound means no credential exists for the host.
+// ErrNotFound means no credential exists for the host, except on Daytona
+// Cloud, which does not serve this read yet: until it does, Get returns
+// ErrNotFound even for a credential that exists; use List or ListAll there.
 func (r *Registries) Get(ctx context.Context, host string) (*Registry, error) {
 	segment, err := pathSegment(host)
 	if err != nil {

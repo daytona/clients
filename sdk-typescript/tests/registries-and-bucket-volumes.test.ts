@@ -66,6 +66,9 @@ describe('volumes.create with bucket options', () => {
     [{ bucket: 'b' }, 'BucketOptions must be an options object, got a string'],
     [{ type: 'disk', bucket: { name: 'b', roleArn: 'arn' } }, 'bucket options need type bucket'],
     [{ sizeGib: 10, bucket: { name: 'b', roleArn: 'arn' } }, noSize],
+    [{ sizeGib: 10, type: 'bucket' }, noSize],
+    [{ bucket: { name: 'b', accessKeySecret: ' ', secretKeySecret: 'S' } }, 'bucket.accessKeySecret must be a non-empty string'],
+    [{ bucket: { name: 'b', roleArn: 'arn', secretKeySecret: ' ' } }, 'bucket.secretKeySecret must be a non-empty string'],
   ])('refuses %j before any request', async (options, message) => {
     // Given
     const adapter = jest.fn()

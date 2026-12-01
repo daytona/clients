@@ -643,6 +643,10 @@ request, so it takes everything each time: `kind` is required (`basic`,
 which needs no password), and an omitted `description` leaves the credential
 without one.
 
+Daytona Cloud does not serve the single-credential read yet: until it does,
+`get(host)` raises `NotFoundError` even for a credential that exists, so find
+one with `list()` or `iter()` instead.
+
 ### Volumes
 
 Manage volumes with `d.v2.volumes.list()`, `iter()`, `get()`, `create()` and
@@ -711,8 +715,11 @@ bucket = d.v2.volumes.create(
 `path_style`. A role ARN together with the secret names, one secret name
 alone, or `size_gib` with a bucket raises `BadRequestError` before any
 request. The dashboard and `daytona volume create NAME --type bucket --bucket
-BUCKET_NAME ...` create the same volume. `VolumeMount(..., read_only=True)` is
-supported for bucket volumes; disk volumes reject it.
+BUCKET_NAME --access-key-secret ACCESS_KEY_SECRET --secret-key-secret
+SECRET_KEY_SECRET` (both values name project secrets; `--role-arn ROLE_ARN`
+replaces the two for an AWS bucket) create the same volume.
+`VolumeMount(..., read_only=True)` is supported for bucket volumes; disk
+volumes reject it.
 
 `create_macos(..., volumes=[...])` accepts disk volumes read-write. A macOS
 sandbox with volumes cannot use `persistent=True`; bucket volumes and

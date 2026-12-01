@@ -71,6 +71,9 @@ func TestVolumesCreate_whenBucketOptionsAreInvalid(t *testing.T) {
 		{"invalid UTF-8", CreateVolumeOptions{Bucket: &BucketOptions{Name: "b", RoleARN: "arn", Region: "\xff"}}, "Bucket.Region must be a UTF-8 string"},
 		{"disk type", CreateVolumeOptions{Type: VolumeTypeDisk, Bucket: &BucketOptions{Name: "b", RoleARN: "arn"}}, "Bucket options need Type bucket"},
 		{"size", CreateVolumeOptions{SizeGiB: 10, Bucket: &BucketOptions{Name: "b", RoleARN: "arn"}}, "SizeGiB applies to disk volumes only; a bucket volume has no size"},
+		{"managed bucket size", CreateVolumeOptions{Type: VolumeTypeBucket, SizeGiB: 10}, "SizeGiB applies to disk volumes only; a bucket volume has no size"},
+		{"blank access key secret", CreateVolumeOptions{Bucket: &BucketOptions{Name: "b", AccessKeySecret: " ", SecretKeySecret: "S"}}, "Bucket.AccessKeySecret must be a non-empty string"},
+		{"role and blank secret key secret", CreateVolumeOptions{Bucket: &BucketOptions{Name: "b", RoleARN: "arn", SecretKeySecret: " "}}, "Bucket.SecretKeySecret must be a non-empty string"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			// Given

@@ -257,7 +257,7 @@ export class VolumesService {
     const givenBucket = options.bucket ?? undefined
     const bucket = givenBucket === undefined ? undefined : bucketBody(givenBucket, options.type)
     const type = bucket === undefined ? options.type : 'bucket'
-    if (options.sizeGib !== undefined && bucket !== undefined) throw badRequest('sizeGib applies to disk volumes only; a bucket volume has no size')
+    if (options.sizeGib !== undefined && type === 'bucket') throw badRequest('sizeGib applies to disk volumes only; a bucket volume has no size')
     // The contract's int32.
     if (options.sizeGib !== undefined && (!Number.isInteger(options.sizeGib) || options.sizeGib <= 0 || options.sizeGib > MAX_INT32)) {
       throw badRequest(`sizeGib must be a positive integer up to ${MAX_INT32}`)

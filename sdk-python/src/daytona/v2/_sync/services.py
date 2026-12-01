@@ -605,7 +605,12 @@ class RegistriesService:
         return self._bridge.call(lambda: self._impl.delete(host))
 
     def get(self, host: str, /) -> Registry:
-        """Fetch one registry credential's metadata (never its password)."""
+        """Fetch one registry credential's metadata (never its password).
+
+        Daytona Cloud does not serve this read yet: until it does, it raises
+        :class:`NotFoundError` even for a credential that exists; use
+        :meth:`list` or :meth:`iter` there.
+        """
         return self._bridge.call(lambda: self._impl.get(host))
 
     def iter(self, *, cursor: Optional[str] = None, limit: Optional[int] = None) -> Iterator[Registry]:
