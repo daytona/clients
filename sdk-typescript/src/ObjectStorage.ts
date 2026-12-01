@@ -265,15 +265,14 @@ export class ObjectStorage {
       }
       if (ordered.length !== kept.length) ordered = kept
       const entries = ordered.map(([, archivePath]) => archivePath)
-      tarStream = tar.create(
-        {
-          cwd: basePrefix,
-          portable: true,
-          gzip: false,
-          noDirRecurse: true,
-        },
-        entries,
-      )
+      const options = { cwd: basePrefix, portable: true, gzip: false, noDirRecurse: true }
+      if (entries.length > 0) {
+        tarStream = tar.create(options, entries)
+      } else {
+        // The rules exclude the whole source: upload an empty archive, as Docker sends nothing for it
+        tarStream = new tar.Pack(options)
+        tarStream.end()
+      }
     } else {
       tarStream = tar.create(
         {

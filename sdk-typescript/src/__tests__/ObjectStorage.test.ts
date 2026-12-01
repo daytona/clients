@@ -54,6 +54,12 @@ jest.mock('@aws-sdk/lib-storage', () => ({
 
 jest.mock('../utils/Import', () => ({
   dynamicImport: (...args: unknown[]) => mockDynamicImport(...args),
+  dynamicRequire: (moduleName: string) =>
+    ({
+      fs: jest.requireActual('fs'),
+      tinyglobby: jest.requireActual('tinyglobby'),
+      'expand-tilde': jest.requireActual('expand-tilde'),
+    })[moduleName],
 }))
 
 describe('ObjectStorage', () => {
@@ -417,6 +423,47 @@ describe('ObjectStorage', () => {
       expect(await hash()).toBe(first)
       await fs.promises.writeFile(pathe.join(context, 'src', 'app.py'), 'print(2)')
       expect(await hash()).not.toBe(first)
+    })
+
+    it('uploads an empty archive for a source the rules exclude entirely', async () => {
+      useRealTar()
+      const context = await makeContext()
+      const dockerignorePath = pathe.join(context, '.dockerignore')
+      await fs.promises.writeFile(dockerignorePath, '.venv\n*.log\n')
+      const storage = await makeStorage()
+      const runtime = storage as unknown as { folderExistsInS3: () => Promise<boolean> }
+      runtime.folderExistsInS3 = jest.fn().mockResolvedValue(false)
+
+      for (const [source, base] of [
+        [pathe.join(context, '.venv'), '.venv'],
+        [pathe.join(context, 'debug.log'), 'debug.log'],
+      ]) {
+        await expect(storage.upload(source, 'org-1', base, dockerignorePath)).resolves.toHaveLength(32)
+        expect(await archiveNames(await uploadedArchive())).toEqual([])
+      }
+    })
+
+    it('uploads every match of a COPY glob when the rules exclude some of them', async () => {
+      useRealTar()
+      const { Image } = await import('../Image')
+      const context = await makeContext()
+      await fs.promises.writeFile(pathe.join(context, 'app.py'), 'print(1)')
+      await fs.promises.writeFile(pathe.join(context, 'test_app.py'), 'assert True')
+      await fs.promises.writeFile(pathe.join(context, '.dockerignore'), 'test_*.py\n')
+      await fs.promises.writeFile(pathe.join(context, 'Dockerfile'), 'FROM python:3.12\nCOPY *.py /app/\n')
+      const storage = await makeStorage()
+      const runtime = storage as unknown as { folderExistsInS3: () => Promise<boolean> }
+      runtime.folderExistsInS3 = jest.fn().mockResolvedValue(false)
+
+      const contexts = Image.fromDockerfile(pathe.join(context, 'Dockerfile')).contextList
+      expect(contexts.map((c) => c.archivePath).sort()).toEqual(['app.py', 'test_app.py'])
+      const archives: Record<string, string[]> = {}
+      for (const c of contexts) {
+        await storage.upload(c.sourcePath, 'org-1', c.archivePath, c.dockerignorePath)
+        archives[c.archivePath] = await archiveNames(await uploadedArchive())
+      }
+
+      expect(archives).toEqual({ 'app.py': ['app.py'], 'test_app.py': [] })
     })
 
     it('fails the upload on a pattern Docker rejects', async () => {
