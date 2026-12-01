@@ -218,12 +218,11 @@ def _dropped_requirement(path: Path, new_tree: Any) -> str | None:
     schema's `required` list whose property the schema keeps (a property
     dropped together with its entry is the public subset, not a change), and
     `required: true` on a parameter or request body that stays."""
-    if len(path) >= 2 and path[-2] == "required" and path[-1].startswith("[has "):
+    if path[-2:-1] == ("required",) and path[-1].startswith("[has "):
         name = json.loads(path[-1][len("[has ") : -1])
         properties = _at(new_tree, (*path[:-2], "properties"))
         if isinstance(properties, dict) and name in properties:
             return f"{_render(path[:-2])} › required: drops {json.dumps(name)}"
-        return None
     # A flag set to false instead of dropped is an addition, compared like any
     # other; a property named `required` (`properties › required`) is no flag.
     if (

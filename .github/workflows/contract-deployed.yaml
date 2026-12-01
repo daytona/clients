@@ -7,8 +7,10 @@ name: Contract deployed
 # and released by accident. Logic and rules: scripts/contract_deployed.py.
 #
 # - contract/api-openapi.json: what the change adds must be in the OpenAPI
-#   document the production API publishes (unauthenticated; no secrets).
-#   Differences in wording only (descriptions, summaries) are notices: the
+#   document the production API publishes (unauthenticated; no secrets), and
+#   it may not drop a requirement (a `required` member of a kept property,
+#   `required: true` on a kept parameter or request body) the deployment
+#   still has. Differences in wording only (descriptions, summaries) are notices: the
 #   deployment rewords its documentation often.
 # - the other contract files: the deployment publishes nothing to compare
 #   with, so only the automated refresh of that file passes (the sandbox
@@ -18,8 +20,8 @@ name: Contract deployed
 # then; `CI passed` re-runs itself when it completes). A maintainer can add
 # the `contract-ahead-of-deploy` label, which turns any failure into a
 # warning: for SDK work prepared ahead of a rollout, or a file other than the
-# API contract confirmed by other means. Adding or removing a label runs the check
-# again; every run reads the pull request's labels as they are then.
+# API contract confirmed by other means. Adding or removing a label runs the
+# check again; every run reads the pull request's labels as they are then.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]

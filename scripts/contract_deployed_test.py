@@ -284,6 +284,13 @@ class CompareTest(unittest.TestCase):
         new = edited(**{"components.schemas.S": {"properties": {"a": {}}}})
         self.assertEqual(cd.kept_requirement_drops(old, new), [])
 
+    def test_top_level_scalars_are_not_dropped_requirements(self) -> None:
+        # One-key paths: a changed `openapi` version, a deleted top-level scalar.
+        old = edited(**{"x-note": "a"})
+        for new in (edited(**{"openapi": "3.1.1", "x-note": "a"}), PUBLIC):
+            self.assertEqual(cd.kept_requirement_drops(old, new), [])
+            self.assertEqual(cd.dropped_requirements(old, new, SERVED), [])
+
     def test_dropped_required_flag_of_a_parameter_or_body(self) -> None:
         old = copy.deepcopy(PUBLIC)
         old["paths"]["/sandboxes"]["get"]["parameters"][0]["required"] = True
