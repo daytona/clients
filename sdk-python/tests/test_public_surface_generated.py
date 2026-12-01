@@ -264,7 +264,9 @@ def test_the_public_codes_module_is_walked() -> None:
     assert _generated_on_the_public_surface([("codes", codes)]) == set()
 
 
-def _unexported_names_on_the_public_surface() -> set[str]:
+def _unexported_names_on_the_public_surface(
+    exports: Optional[Iterable[tuple[str, object]]] = None,
+) -> set[str]:
     """Names of public SDK classes, as a public signature writes them, that no entry point exports.
 
     Every SDK class reachable from the entry points is visited, and each SDK
@@ -277,7 +279,7 @@ def _unexported_names_on_the_public_surface() -> set[str]:
     """
     from daytona.v2._exports import HIDDEN_CLIENTS
 
-    exported = dict(_public_exports())
+    exported = dict(_public_exports() if exports is None else exports)
     found: set[str] = set()
     queue: list[type] = [value for value in exported.values() if isinstance(value, type)]
     seen: set[type] = set()
@@ -340,3 +342,14 @@ def _unexported_names_on_the_public_surface() -> set[str]:
 
 def test_public_signatures_name_classes_by_their_exported_names() -> None:
     assert sorted(_unexported_names_on_the_public_surface()) == []
+
+
+def test_the_exported_names_guard_walks_method_returns() -> None:
+    # With one export withheld, the walk reports the methods annotated with it.
+    withheld = "ComputerUseScreenshotResponse"
+    exports = [(name, value) for name, value in _public_exports() if name != withheld]
+    assert len(exports) == len(list(_public_exports())) - 1
+    assert _unexported_names_on_the_public_surface(exports) == {
+        f"AsyncScreenService.screenshot: {withheld}",
+        f"ScreenService.screenshot: {withheld}",
+    }
