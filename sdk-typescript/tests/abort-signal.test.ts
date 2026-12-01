@@ -86,16 +86,27 @@ async function abortAfterRequests(controller: AbortController, count: number, re
   controller.abort(reason)
 }
 
-/** The call rejects with `what`'s cancellation error, whose cause is the signal's reason. */
+/** Every transport here times a request out after 10 s: an abort must end a call well before that. */
+const ABORT_BOUND_MS = 3_000
+
+/**
+ * The call rejects with `what`'s cancellation error, whose cause is the
+ * signal's reason, within {@link ABORT_BOUND_MS} of being awaited here (the
+ * abort lands at most about 2 s later). A request that ignored the signal
+ * would end only at the transport's 10 s timeout, which `abortAware` would
+ * also turn into the cancellation error, so the bound is what tells them apart.
+ */
 async function expectAborted(call: Promise<unknown>, what: string, reason?: unknown): Promise<number> {
   const startedAt = Date.now()
   const error = await call.then(() => undefined, (failure: unknown) => failure)
+  const elapsed = Date.now() - startedAt
+  expect(elapsed).toBeLessThan(ABORT_BOUND_MS)
   expect(error).toBeInstanceOf(DaytonaError)
   expect(error).toMatchObject({ message: `${what} cancelled`, statusCode: 499, code: 'REQUEST_CANCELLED', source: 'SDK' })
   const cause = (error as DaytonaError).cause
   if (reason === undefined) expect(cause).toMatchObject({ name: 'AbortError' })
   else expect(cause).toBe(reason)
-  return Date.now() - startedAt
+  return elapsed
 }
 
 /** Answer by method and path; `undefined` holds the request. */
@@ -114,7 +125,7 @@ describe('signal', () => {
     const controller = new AbortController()
     const call = processes().run('sleep 100', { signal: controller.signal })
     void abortAfterRequests(controller, 1)
-    expect(await expectAborted(call, 'process run')).toBeLessThan(5_000)
+    await expectAborted(call, 'process run')
     await seen[0].closedEarly
     expect(seen.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /processes'])
   })
@@ -271,6 +282,24 @@ describe('signal', () => {
       void abortAfterRequests(controller, 1)
       await expectAborted(pending, what)
       await seen[0].closedEarly
+    }
+  })
+
+  it('closes git requests that have their own timeoutSeconds, finite or none', async () => {
+    const git = new GitService(INTERNAL, transport())
+    for (const timeoutSeconds of [5, 0]) {
+      for (const [call, what] of [
+        [(signal: AbortSignal) => git.clone('https://example.invalid/r.git', { path: '/r', timeoutSeconds, signal }), 'git clone'],
+        [(signal: AbortSignal) => git.pull('/r', { timeoutSeconds, signal }), 'git pull'],
+        [(signal: AbortSignal) => git.push('/r', { timeoutSeconds, signal }), 'git push'],
+      ] as const) {
+        seen = []
+        const controller = new AbortController()
+        const pending = call(controller.signal)
+        void abortAfterRequests(controller, 1)
+        await expectAborted(pending, what)
+        await seen[0].closedEarly
+      }
     }
   })
 
