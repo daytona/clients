@@ -33,11 +33,12 @@ func init() {
 			Use: "set <key> <value>",
 			// The value is checked below, with a message naming true|false.
 			Annotations: map[string]string{annotationFreeTextFrom: "1"},
-			Short:       "Change a setting (confirm true|false — prompts before destructive verbs)",
+			Short:       "Change a setting (confirm true|false — prompts before deletes, purchases and billing changes)",
 			Long: "Change a setting.\n\n" +
-				"confirm true|false: whether destructive and billable commands ask for confirmation at a terminal.\n" +
-				"It affects prompts only: off a terminal (and with --output json or yaml) those commands always\n" +
-				"need --yes or DAYTONA_YES=1.",
+				"confirm true|false: whether the commands that confirm (deletes, removals, revokes, leaving an\n" +
+				"organization, Mac reservation purchases and renewals, billing changes) ask at a terminal.\n" +
+				"It affects prompts only: in non-interactive mode (no terminal, --output json or yaml, or CI)\n" +
+				"those commands always need --yes or DAYTONA_YES=1. Other commands, creates included, never ask.",
 			Args: cobra.ExactArgs(2),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				a := FromContext(cmd.Context())

@@ -451,13 +451,15 @@ never prompts:
   `--output` always wins. Payload goes to stdout, diagnostics to stderr.
   Format names are case-sensitive: `table`, `json`, `yaml`, and `yml` (an
   alias for `yaml`). Other spellings are refused (exit 2).
-- Destructive and billable commands (`delete`, `remove`, `revoke`, `leave`,
-  billing setting deletes, `billing plan set`, `billing automatic-top-up
-  set`, Mac purchases, `reservation renew`, `reservation update
-  --auto-renew=true`) prompt at a
+- Only these commands ask for confirmation: `delete`, `remove`, `revoke`,
+  `leave`, billing setting deletes, `billing plan set`, `billing
+  automatic-top-up set`, Mac purchases, `reservation renew` and `reservation
+  update --auto-renew=true`. They prompt at a
   terminal; in non-interactive mode (no terminal, `-o json|yaml`, or `CI`
   set) they refuse unless `--yes` or `DAYTONA_YES=1` is given, before
-  anything reaches the server. `CI` makes the CLI non-interactive but does not
+  anything reaches the server. Every other command runs without `--yes`,
+  including creates that start billable resources (`sandbox create`,
+  `sandbox create-from-snapshot`, `image create`, …). `CI` makes the CLI non-interactive but does not
   change the output format: at a terminal the default is still a table
   (`--output` still wins), so scripts pass `-o json` explicitly. `daytona config set confirm false`
   turns the terminal prompts off; it never consents off a terminal.
@@ -960,7 +962,7 @@ token.
 | `DAYTONA_API_KEY` | credential, below `--api-key`; blank counts as unset |
 | `DAYTONA_PROFILE` | profile, below `--profile`; it must exist (`profile`, `config`, `version`, `help`, `docs` and completion still run when it does not) |
 | `DAYTONA_ORG`, `DAYTONA_PROJECT` | organization and project for this call (ID or name), below `--org` / `--project` |
-| `DAYTONA_YES` | `1` or `true` confirms destructive and billable commands, like `--yes` |
+| `DAYTONA_YES` | `1` or `true` confirms the commands that ask for confirmation (listed under [Scripts and agents](#scripts-and-agents)), like `--yes` |
 | `DAYTONA_V2_API_URL` | another API, for test environments only; below `--api-url`, above the profile's saved URL |
 | `DAYTONA_CONFIG_DIR` | configuration directory (default `$XDG_CONFIG_HOME/daytona`, else `~/.config/daytona`) |
 | `DAYTONA_OIDC_CLIENT_ID` | the OIDC client a browser or device login uses |
