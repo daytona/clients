@@ -195,6 +195,31 @@ func TestVersion_printsSkewWarningWhenAPIVersionIsTooFarAhead(t *testing.T) {
 	}
 }
 
+func TestVersion_noSkewWarningAgainstPreReleaseAPI(t *testing.T) {
+	prevVersion := app.Version
+	app.Version = "2.4.1"
+	t.Cleanup(func() { app.Version = prevVersion })
+
+	api := newFakeAPI(t)
+	api.on("GET", "/config", 200, versionConfigFixture(api.srv.URL, "2.0.0-alpha.6", "0123456789abcdef0123456789abcdef01234567", "2026-10-02T14:03:11Z"))
+
+	stdout, stderr, code := run(t, cfgDir(t), nil, "--api-url", api.srv.URL, "-o", "table", "version")
+	if code != 0 || stderr != "" {
+		t.Fatalf("code=%d stderr=%q", code, stderr)
+	}
+	if !has(stdout, "Version: 2.0.0-alpha.6") || has(stdout, "Warning:") {
+		t.Fatalf("stdout=%q", stdout)
+	}
+
+	jsonStdout, jsonStderr, jsonCode := run(t, cfgDir(t), nil, "--api-url", api.srv.URL, "-o", "json", "version")
+	if jsonCode != 0 || jsonStderr != "" {
+		t.Fatalf("json code=%d stderr=%q", jsonCode, jsonStderr)
+	}
+	if got := mustJSON(t, jsonStdout); got["api_version"] != "2.0.0-alpha.6" || got["skew_warning"] != nil {
+		t.Fatalf("unexpected json: %#v", got)
+	}
+}
+
 func TestVersionSkewWarning(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -208,6 +233,11 @@ func TestVersionSkewWarning(t *testing.T) {
 		{name: "two minors apart", cliVersion: "2.3.0", apiVersion: "2.5.0", want: "more than one minor"},
 		{name: "different major", cliVersion: "2.3.0", apiVersion: "3.0.0", want: "different major"},
 		{name: "pre-release ignored", cliVersion: "2.0.0-alpha.3", apiVersion: "2.0.0-alpha.9", want: ""},
+		{name: "stable CLI against a pre-release API", cliVersion: "2.4.1", apiVersion: "2.0.0-alpha.6", want: ""},
+		{name: "pre-release API with build metadata", cliVersion: "2.4.1", apiVersion: "2.0.0-rc.1+abc", want: ""},
+		{name: "stable API with build metadata", cliVersion: "2.3.0", apiVersion: "2.5.0+abc", want: "more than one minor"},
+		{name: "pre-release API on another major", cliVersion: "2.4.1", apiVersion: "3.0.0-alpha.1", want: "different major"},
+		{name: "pre-release CLI against a stable API", cliVersion: "2.0.0-alpha.1", apiVersion: "2.2.0", want: "more than one minor"},
 		{name: "unknown sentinel ignored", cliVersion: "2.3.0", apiVersion: "0.0.0-dev", want: ""},
 		{name: "non semver ignored", cliVersion: "2.3.0", apiVersion: "unknown", want: ""},
 	}

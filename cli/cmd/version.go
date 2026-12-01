@@ -154,6 +154,11 @@ func versionSkewWarning(cliVersion, apiVersion string) string {
 	if cliMajor != apiMajor {
 		return fmt.Sprintf("CLI version %s and API version %s are on different major versions", cliVersion, apiVersion)
 	}
+	// A pre-release API version (2.0.0-alpha.N) names no release on the
+	// minor line, so its minor says nothing about which CLI releases it serves.
+	if isPreRelease(apiVersion) {
+		return ""
+	}
 	if absInt(cliMinor-apiMinor) > 1 {
 		return fmt.Sprintf("CLI version %s and API version %s differ by more than one minor version", cliVersion, apiVersion)
 	}
@@ -165,7 +170,8 @@ func parseMajorMinor(version string) (int, int, bool) {
 	if trimmed == "" {
 		return 0, 0, false
 	}
-	core, _, _ := strings.Cut(trimmed, "-")
+	core, _, _ := strings.Cut(trimmed, "+")
+	core, _, _ = strings.Cut(core, "-")
 	parts := strings.Split(core, ".")
 	if len(parts) != 3 {
 		return 0, 0, false
@@ -182,6 +188,11 @@ func parseMajorMinor(version string) (int, int, bool) {
 		return 0, 0, false
 	}
 	return major, minor, true
+}
+
+func isPreRelease(version string) bool {
+	core, _, _ := strings.Cut(strings.TrimSpace(version), "+")
+	return strings.Contains(core, "-")
 }
 
 func isUnknownVersion(version string) bool {
