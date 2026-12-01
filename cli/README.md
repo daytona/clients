@@ -447,6 +447,7 @@ intermediate `stopped` state. A fork of a paused or stopped source waits for
 | `registry` | `set`, `list`, `get`, `delete` |
 | `billing` | `wallet`, `balances`, `usage`, `usage-periods`, `payment-methods`, `charges`, `invoices`, `invoice pdf`, `invoice payment-session`, `top-up`, `portal-session`, `payment-method-session`, `automatic-top-up get/set/delete`, `balance-notification get/set/delete`, `coupon redeem`, `plan get/list/set`, `contact get/set`, `profile` |
 | `audit` | `list` |
+| `upgrade` | run the migration tool that moves a project's SDK 0.x code to SDK 2.x (below) |
 | `version`, `docs`, `completion` | the CLI's and the API's versions, the reference, shell completion scripts |
 
 Flags every command takes: `--api-url`, `--api-key`, `--profile`, `--org`,
@@ -457,6 +458,19 @@ commands that use them; any other command rejects them as unknown flags
 search`, `image list`, `image create`, `image build`, `reservation create`,
 `cpu-type list` and `mac-model list`. A renamed flag's old spelling is
 refused with a hint that names the new one.
+
+`daytona upgrade [path] [options...]` runs the SDK migration tool for the
+project at `path` (default: the current directory): `npx @daytona/upgrade` for
+TypeScript and JavaScript, `uvx daytona-upgrade` for Python, at the CLI's own
+version. The language comes from a `package.json` or Python manifest that names
+the Daytona SDK, or from a source file that imports it (else from any Node or
+Python project file); a project with both runs the TypeScript tool and then the
+Python tool. Every argument is passed to the tool unchanged (`--dry`,
+`--suggest-v2`, `--json`, …; see
+[`upgrade/MIGRATION.md`](../upgrade/MIGRATION.md)), and `--dry` also prints the
+command on stderr. It needs `npx` or `uvx` on `PATH` (exit 2 when missing),
+reads no CLI configuration or credential and sends no request to the Daytona
+API; the CLI's global flags do not apply to it.
 
 `daytona completion bash|zsh|fish|powershell` prints a completion script.
 Completion is local: it offers the values of flags and arguments with a
@@ -858,8 +872,8 @@ without any changes is a usage error.
   `{"error": {"exit_code": 4, "code": "FORBIDDEN", "message": "…", "source": "DAYTONA_API", "trace_id": "…", "hint": "…"}}`.
   `code`, `source` and `trace_id` come from the server when it sent them and
   are omitted otherwise, so a server error is never attributed to the CLI; a
-  local error has `source` `CLI`, and a passed-through exit status `PROCESS`
-  or `SSH`. A partial list (exit 7) has no `code` or `source` of its own: each
+  local error has `source` `CLI`, and a passed-through exit status `PROCESS`,
+  `SSH` or `UPGRADE`. A partial list (exit 7) has no `code` or `source` of its own: each
   failed region's `status`, `code`, `source` and `trace_id` are in the list's
   `errors`, and the message names each region with its status and code. Both `code` and `source` are
   open vocabularies. With table output errors are an `error:` line and an
@@ -881,16 +895,17 @@ without any changes is a usage error.
 | `130` | interrupted (Ctrl-C), or a confirmation prompt answered no |
 | `143` | terminated (SIGTERM) |
 
-Commands that run something in the sandbox pass its status through, as a
-shell does, so any number, including those above, can also come from the
-remote side. With JSON or YAML output such an exit still prints the error
-object on stderr, whose `source` (`PROCESS` or `SSH`) tells a passed-through
+Commands that run something in the sandbox, or another local program, pass
+its status through, as a shell does, so any number, including those above,
+can also come from the remote side or that program. With JSON or YAML output such an exit still prints the error
+object on stderr, whose `source` (`PROCESS`, `SSH` or `UPGRADE`) tells a passed-through
 status apart from the CLI's own:
 
 | Command | Exit status |
 |---|---|
 | `sandbox exec`, `session run`, `process wait`, `process logs --follow`, `process attach` | the process's exit code; for `sandbox exec`, a command that cannot be started → `127`; a process ended by a signal → `128` + its number for `HUP`, `INT`, `QUIT`, `ILL`, `TRAP`, `ABRT`, `FPE`, `KILL`, `SEGV`, `PIPE`, `ALRM`, `TERM`, `XCPU`, `XFSZ`, `VTALRM`, `PROF` and `WINCH`, whose numbers are the same on Linux and macOS (`SIGINT` → `130`, `SIGKILL` → `137`, `SIGTERM` → `143`); any other signal → `1`; its own timeout → `8`; `lost` / `failed` → its code, else `1` |
 | `sandbox ssh` | the `ssh` client's exit status |
+| `upgrade` | the migration tool's exit status (`0` done, `1` failed or `--strict` items left, `2` refused); for a project with both languages, the higher of the two |
 | `sandbox cp` | the remote `tar`'s exit status when the in-sandbox side of the copy fails |
 
 ### Request bodies (`--file`)

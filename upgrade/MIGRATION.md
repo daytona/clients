@@ -47,6 +47,9 @@ uvx daytona-upgrade  # Python
 Each tool release migrates to the SDK release of the same version. The commands above
 run the latest stable release; to migrate to another SDK release, run the tool release
 of that version, e.g. `npx @daytona/upgrade@X.Y.Z` or `uvx daytona-upgrade@X.Y.Z`.
+With the `daytona` CLI installed, `daytona upgrade [path] [options...]` runs the tool
+that matches the project (both, for a project with both languages) at the CLI's version
+and passes every option through.
 
 The tools update dependencies and proven client calls. Review each
 `FIXME(daytona-upgrade)` item before running the result.
