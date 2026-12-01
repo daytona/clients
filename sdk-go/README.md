@@ -132,8 +132,9 @@ sandboxes, and `nil` omits the filter.
 ### Wake on request
 
 `Info().LifecyclePolicy.WakeOnRequest` reports whether incoming traffic resumes
-the sandbox. This field is read-only; `ToJSON()` includes it as
-`lifecyclePolicy.wakeOnRequest`.
+the sandbox; `Info().LifecyclePolicy` is nil when the handle has no policy, so
+check it first. This field is read-only; `ToJSON()` includes it as
+`lifecyclePolicy.wakeOnRequest` when a policy is present.
 
 `ErrSandboxWaking` (`SANDBOX_WAKING`, HTTP 503) tells
 you to retry the same request. Ordinary toolbox calls do **not** automatically
