@@ -139,15 +139,15 @@ refused locally for macOS and ephemeral Linux creates, and for updates to
 handles known to be non-Linux or ephemeral. Updates refresh unknown metadata
 first; snapshot persistence is inherited and checked by the API.
 
-Authenticated toolbox, SSH and preview requests start a stopped sandbox or
+Authenticated toolbox, SSH and private-preview requests start a stopped sandbox or
 resume a paused one. Requests wait up to about 60 seconds while it wakes.
 If it still needs time, `ErrSandboxWaking` (`SANDBOX_WAKING`, HTTP 503) tells
 you to retry the same request. Ordinary toolbox calls do **not** automatically
 retry that response. `ErrSandboxStartFailed` (`SANDBOX_START_FAILED`, HTTP 409)
 reports a failed start. `Info().LifecyclePolicy.WakeOnRequest` reads the setting
 (`Info().LifecyclePolicy` is nil when the handle has no policy, so check it
-first); `ToJSON()` includes it as `lifecyclePolicy.wakeOnRequest` when a policy
-is present.
+first); `ToJSON()` carries it in `SandboxHandleJSON.LifecyclePolicy` (a
+`SandboxLifecycleJSON`) when a policy is present.
 
 ```go
 enabled := true

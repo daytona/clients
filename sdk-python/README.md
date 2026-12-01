@@ -856,16 +856,16 @@ sandbox.update_lifecycle_policy(wake_on_request=False)
 enabled = sandbox.lifecycle_policy.wake_on_request
 ```
 
-When enabled, authenticated sandbox, SSH and preview requests start a stopped
+When enabled, authenticated sandbox, SSH and private-preview requests start a stopped
 sandbox or resume a paused one. The request waits up to about 60 seconds for
 it to come up. `SandboxWakingError` (`SANDBOX_WAKING`, 503) means it is still
 waking: retry the same request. Ordinary sandbox calls are not automatically
 retried for this error. `SandboxStartFailedError` (`SANDBOX_START_FAILED`, 409)
-means the start failed. Enabling wake-on-request on an ephemeral Linux or macOS
-create is refused locally; `False` is accepted for either. The reported
-`lifecycle_policy.wake_on_request` is also in `to_json()` as
-`lifecyclePolicy.wakeOnRequest`; `lifecycle_policy` is `None` (and the
-`lifecyclePolicy` key omitted) when the handle has no policy.
+means the start failed. Enabling wake-on-request is refused locally unless the
+create is persistent Linux; `False` is accepted for any sandbox.
+`lifecycle_policy` is `None` when the handle has no policy; when present,
+`to_json()` carries the value in the `SandboxHandleJSON`'s
+`SandboxLifecycleJSON` (both exported from `daytona.v2`).
 
 `create_from_snapshot()` inherits the snapshot's
 configuration and takes no resources, CPU selectors, environment, volumes,

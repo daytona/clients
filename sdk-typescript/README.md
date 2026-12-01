@@ -1358,15 +1358,16 @@ accept a `persistent` option.
 Set `lifecyclePolicy: { wakeOnRequest: true }` when creating persistent Linux
 sandboxes (including snapshot restores), or use
 `await sandbox.updateLifecyclePolicy({ wakeOnRequest: true })`. Authenticated
-toolbox, SSH and preview requests then start stopped sandboxes or resume paused
+toolbox, SSH and private-preview requests then start stopped sandboxes or resume paused
 ones, waiting up to about 60 seconds. If waking is still in progress,
 `SandboxWakingError` (`SANDBOX_WAKING`, 503) means retry the same request;
 ordinary toolbox calls are **not automatically retried**. A failed start raises
 `SandboxStartFailedError` (`SANDBOX_START_FAILED`, 409). `false` disables waking
 and is accepted for every class; `true` requires persistent Linux.
-Read the observed value on `sandbox.lifecyclePolicy?.wakeOnRequest` or in
-`sandbox.toJSON().lifecyclePolicy?.wakeOnRequest` (`lifecyclePolicy` is
-`undefined` when the handle has no policy).
+Read the observed value on `sandbox.lifecyclePolicy?.wakeOnRequest`
+(`lifecyclePolicy` is `undefined` when the handle has no policy);
+`sandbox.toJSON()` carries it in the `SandboxHandleJSON`'s
+`SandboxLifecycleJSON` (both exported from `@daytona/sdk/v2`).
 
 ### Restarting a sandbox
 
