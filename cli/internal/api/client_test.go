@@ -207,7 +207,9 @@ func TestOnUnauthorizedIsToldTheRefusedCredential_afterEachRearm(t *testing.T) {
 
 type baseTransport struct{ base string }
 
-func (baseTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, errors.New("unused") }
+func (baseTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("unused")
+}
 
 func TestWithBaseURL_rebindsTransportOnlyWhenAFactoryIsSet(t *testing.T) {
 	// Given: a client without and one with a per-base transport factory.
@@ -235,4 +237,3 @@ func TestWithBaseURL_rebindsTransportOnlyWhenAFactoryIsSet(t *testing.T) {
 		t.Fatalf("original client changed: %+v", bound.HTTP)
 	}
 }
-

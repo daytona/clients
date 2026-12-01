@@ -14,9 +14,9 @@ import (
 var indexJSON []byte
 
 var catalog struct {
-	Operations []Operation         `json:"operations"`
-	Refusals   map[string]string   `json:"refusals"`
-	Schemas    map[string]*Schema  `json:"schemas"`
+	Operations []Operation        `json:"operations"`
+	Refusals   map[string]string  `json:"refusals"`
+	Schemas    map[string]*Schema `json:"schemas"`
 }
 
 func init() {
