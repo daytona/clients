@@ -47,7 +47,9 @@ type AssertExact<T extends true> = T
  * stays open. In Node an idle socket does not keep the process alive, so a
  * script that never calls `daytona.close()` still exits; a runtime where the
  * socket cannot be released that way (no `ws` package) closes it after
- * 10 seconds instead. `0` keeps the socket open until `close()`.
+ * 10 seconds instead. `0` keeps the socket open until `close()`. Many
+ * processes that share one credential can set `idleCloseSeconds` to stay under
+ * the server's per-credential socket limit.
  */
 export interface SandboxEventsConfig {
   /** Enable WebSocket-based waiting; default `true`. */

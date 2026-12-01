@@ -573,8 +573,13 @@ export class Sandbox {
       const sandbox = await this.api.get<api.Sandbox>(`/sandboxes/${strictUriEncode(this.id)}`, requestConfig).then((response) => response.data)
       assertSandboxResponse(sandbox)
       const observed = metadataFromSandbox(sandbox)
-      // Persistence is immutable; an omitted optional field does not erase it.
-      this.observed = { ...observed, persistent: observed.persistent ?? this.observed.persistent }
+      // A read that omits persistence or the fork origin keeps the value the
+      // handle already knows; one that names a value replaces it.
+      this.observed = {
+        ...observed,
+        persistent: observed.persistent ?? this.observed.persistent,
+        forkedFrom: observed.forkedFrom || this.observed.forkedFrom,
+      }
       this.refreshToolbox(sandbox)
     } catch (error) {
       // An earlier slice/transport timer and an API HTTP 408 remain request
