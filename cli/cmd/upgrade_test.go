@@ -432,7 +432,7 @@ func TestUpgradePassesYesToNpxOnly(t *testing.T) {
 		require.Equal(t, "--yes", upgradeToolArgs(upgradeTypeScript, args, false)[0], args)
 		require.Equal(t, "--from", upgradeToolArgs(upgradePython, args, false)[0], args)
 	}
-	for _, args := range [][]string{{"."}, {".", "--", "--yes"}} {
+	for _, args := range [][]string{{"."}, {".", "--", "--yes"}, {".", "-xyz"}, {"-yes"}, {"--yes=false"}} {
 		require.Equal(t, "@daytona/upgrade@2.0.0-0 - 2.3.0", upgradeToolArgs(upgradeTypeScript, args, false)[0], args)
 	}
 }

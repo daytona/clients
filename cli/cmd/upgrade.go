@@ -358,10 +358,11 @@ func upgradeCLIVersion() (version string, major int, pre, ok bool) {
 	return v, major, pre, true
 }
 
-// upgradeYes reports whether the caller passed the tool's -y / --yes.
+// upgradeYes reports whether the caller passed the tool's -y / --yes, spelled
+// exactly: another short option that contains a y does not change npx.
 func upgradeYes(args []string) bool {
 	for _, arg := range upgradeOptions(args) {
-		if arg == "--yes" || strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.Contains(arg[1:], "y") {
+		if arg == "-y" || arg == "--yes" {
 			return true
 		}
 	}
