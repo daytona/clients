@@ -13,8 +13,6 @@ included, is raised at once.
 
 from typing import Final
 
-from anyio import sleep
-
 from . import _clock, _codes
 from ._core import RequestSpec, TransportPayload
 from ._transport import AsyncTransport
@@ -38,7 +36,8 @@ async def send_with_transition_retry(api: AsyncTransport, spec: RequestSpec) -> 
             # waiting for: the refusal raises at once.
             if deadline - _clock.monotonic() <= delay:
                 raise
-            await sleep(delay)
+            # The client's close ends the pause at once with ClientClosedError.
+            await api.retry_sleep(delay)
             # A late wake-up past the window admits no further attempt.
             if _clock.monotonic() >= deadline:
                 raise

@@ -159,7 +159,7 @@ rests stopped.
 `image capture` retries a Linux or Windows sandbox still starting, or a macOS
 sandbox still stopping. `snapshot create` retries a sandbox still starting.
 These submissions retry for up to 30 seconds before the POST is accepted.
-This window limits new retries; an admitted POST keeps its normal request timeout.
+This window limits new retries; an admitted request keeps its normal request timeout.
 Only `SANDBOX_TRANSITION_IN_PROGRESS` is retried, not other conflicts.
 The normal readiness wait starts after acceptance.
 `image delete` and `snapshot delete` retry the same code, for up to 30

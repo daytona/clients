@@ -1529,7 +1529,7 @@ a paused or stopped source waits for `stopped`, within the same wait budget.
 
 `fork()`, `capture_image()` and `create_snapshot()` retry only
 `SANDBOX_TRANSITION_IN_PROGRESS`, for up to 30 seconds from their first submission.
-This window limits new retries; an admitted POST keeps its normal request timeout.
+This window limits new retries; an admitted request keeps its normal request timeout.
 This applies to a fork's source still starting, stopping or pausing; image capture
 still starting (Linux, Windows) or stopping (macOS); and memory snapshot creation
 still starting.

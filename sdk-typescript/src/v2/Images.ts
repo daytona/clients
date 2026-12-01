@@ -387,7 +387,7 @@ export class ImagesService {
    * which this method retries for up to 30 seconds (honouring its retry hint),
    * or, on an API that does not send that code for deletes yet, a plain
    * `CONFLICT`. A plain `CONFLICT`, which is also the answer while a live
-   * sandbox still using the image, throws `ConflictError` at once; right after
+   * sandbox still uses the image, throws `ConflictError` at once; right after
    * deleting a sandbox, retry it after a moment.
    */
   public async delete(imageId: string): Promise<void> {

@@ -128,7 +128,7 @@ right after deleting a sandbox). An API that does not send that code for
 deletes yet answers a plain `ErrConflict` there, which is returned at once
 like any other conflict.
 Other conflicts are returned immediately.
-The window limits new retries; an admitted POST keeps its normal request timeout.
+The window limits new retries; an admitted request keeps its normal request timeout.
 
 `Search` / `SearchAll` accept `SearchSandboxesOptions.Persistent`: a pointer to
 `true` selects persistent sandboxes, a pointer to `false` selects ephemeral

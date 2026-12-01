@@ -12,10 +12,10 @@ import pytest
 from _handles import lazy_sandbox
 from network_policy_test_server import FakeApi, PlannedResponse
 from test_client_lifecycle_contract import _detail
-from test_transition_retry import Clock
+from test_transition_retry import Clock, patch_pause
 
 from daytona import AsyncDaytona, Daytona, DaytonaConfig
-from daytona.v2 import SandboxEventsConfig, _clock, _transition_retry
+from daytona.v2 import SandboxEventsConfig, _clock
 
 
 @pytest.mark.anyio
@@ -30,7 +30,7 @@ async def test_fork_wait_follows_source_after_retry(
     # Given a source settling during submission backoff and a fork still pending.
     clock = Clock()
     monkeypatch.setattr(_clock, "monotonic", clock.monotonic)
-    monkeypatch.setattr(_transition_retry, "sleep", clock.sleep)
+    patch_pause(monkeypatch, clock.sleep)
     responses = [
         PlannedResponse(200, _detail("src", initial)),
         PlannedResponse(409, {"code": "SANDBOX_TRANSITION_IN_PROGRESS", "source": "DAYTONA_API"}),
