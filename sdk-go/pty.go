@@ -63,7 +63,10 @@ func (s *PTY) Start(ctx context.Context, command string, opts *PTYOptions) (*Pro
 
 // Create starts a terminal and attaches to it. The connection delivers the
 // terminal's output from its start, including what it wrote before the
-// connection opened. The context bounds the returned connection's lifetime.
+// connection opened. With KeepLogs ProcessKeepLogsNone the sandbox drops the
+// log when the process ends, so the output of one that ends before the
+// connection opens is not delivered. The context bounds the returned
+// connection's lifetime.
 // If an accepted create record is malformed or attaching fails, Create attempts to delete the
 // process with a separate, at-most-five-second cleanup budget and returns the
 // original error.

@@ -299,8 +299,10 @@ export class PtyService {
   /**
    * Start a PTY and connect to its terminal. The connection delivers the
    * terminal's output from its start, including what it wrote before the
-   * connection opened. If the connection fails, the SDK attempts to delete
-   * the PTY (best effort).
+   * connection opened. With `keepLogs: 'none'` the sandbox drops the log when
+   * the process ends, so the output of one that ends before the connection
+   * opens is not delivered. If the connection fails, the SDK attempts to
+   * delete the PTY (best effort).
    */
   public async attach(command?: string, options: PtyStartOptions = {}): Promise<Readonly<{ handle: ProcessHandle; connection: PtyDuplex }>> {
     const handle = await this.start(command, options)

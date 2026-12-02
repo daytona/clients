@@ -997,7 +997,9 @@ terminal (80×24 when `terminal` is omitted; `cols` and `rows` are 1 to 65535, a
 `TERM` is `xterm-256color` unless `env` sets it; `stdin` defaults to `'open'`,
 `keepLogs` to `'until_cleanup'`); `pty.attach()` takes the same options and also
 connects to it, delivering the terminal's output from its start (what it wrote
-before the connection opened included). `handle.attach()` connects to a running
+before the connection opened included; with `keepLogs: 'none'` the sandbox
+drops the log when the process ends, so the output of one that ends before the
+connection opens is not delivered). `handle.attach()` connects to a running
 PTY with live output only; `handle.attach({ cursor })` first replays the output
 after a log cursor (from `logs()` or `streamLogs()`). The connection's
 `readable` ends when the terminal closes and throws `ConnectionError` when the
