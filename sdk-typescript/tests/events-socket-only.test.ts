@@ -405,6 +405,12 @@ describe('the client constants', () => {
     // The confirming reads' collection window, and the two retry jitters.
     expect(confirm).toContain(`fall due within a ${CONFIRM_RULES.windowMs} ms collection window`)
     expect(confirm).toContain('at most fallback.batch_max_ids ids')
+    // A burst's cost is a lower bound: the confirming batches are cut at the
+    // query-string limit too.
+    expect(confirm).toContain(
+      "costs at least ceil(N / batch_max_ids) requests per round per endpoint, not N, and more when the ids' " +
+        `encoded length reaches the ${CLIENT_RULES.batchMaxQueryBytes.toLocaleString('en-US')}-byte query-string limit first`,
+    )
     const spread = Math.round(CONFIRM_RULES.batchJitterMax * 100)
     const mintRefused = (contract.client_rules as unknown as Record<string, string>)['mint_refused']!
     expect(mintRefused).toContain(`the Retry-After lengthened by a random 0-${spread}%`)
@@ -1816,6 +1822,32 @@ describe('review round 5', () => {
       for (const id of ids) ws.inject({ type: 'event', id, status: 'running', version: 2 })
       const results = await Promise.all(waits)
       expect(results.every((result) => result.state === 'started')).toBe(true)
+    } finally {
+      await h.detach()
+    }
+  }, 20_000)
+
+  it('splits a confirming batch whose ids pass the byte limit', async () => {
+    // 100 long region-tagged ids report failed at once: fewer than 200, but
+    // their encoded length passes the id budget, so the confirming reads take
+    // two requests, each under the query-string limit.
+    const api = fakeApi(() => 'running')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const ids = Array.from({ length: 100 }, (_, index) => `${'x'.repeat(140)}${String(index).padStart(3, '0')}-regiona`)
+    try {
+      const waits = ids.map((id) => h.wait(id, started(), { timeout: 0, reader: api.instance }))
+      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= 100)
+      for (const id of ids) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      const results = await Promise.all(waits)
+      expect(results.every((result) => result.state === 'started')).toBe(true)
+      expect(api.singleReads).toEqual([])
+      expect(api.batches).toHaveLength(2)
+      expect(api.batches.flatMap((batch) => String(batch['ids']).split(',')).sort()).toEqual([...ids].sort())
+      for (const batch of api.batches) {
+        const query = new URLSearchParams(Object.entries(batch).map(([key, value]) => [key, String(value)])).toString()
+        expect(Buffer.byteLength(query)).toBeLessThan(CLIENT_RULES.batchMaxQueryBytes)
+      }
     } finally {
       await h.detach()
     }

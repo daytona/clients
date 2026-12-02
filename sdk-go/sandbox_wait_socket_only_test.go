@@ -633,6 +633,11 @@ func TestSocketOnly_theClientConstantsFollowTheContract(t *testing.T) {
 	// The confirming reads' collection window, and the two retry jitters.
 	require.Contains(t, confirm, fmt.Sprintf("fall due within a %d ms collection window", confirmWindow.Milliseconds()))
 	require.Contains(t, confirm, "at most fallback.batch_max_ids ids")
+	// A burst's cost is a lower bound: the confirming batches are cut at the
+	// query-string limit too.
+	require.Contains(t, confirm, fmt.Sprintf("costs at least ceil(N / batch_max_ids) requests per round per endpoint, "+
+		"not N, and more when the ids' encoded length reaches the %d,%03d-byte query-string limit first",
+		batchMaxQueryBytes/1000, batchMaxQueryBytes%1000))
 	var mintRefused string
 	require.NoError(t, json.Unmarshal(contract.ClientRules["mint_refused"], &mintRefused))
 	require.Contains(t, mintRefused, fmt.Sprintf("the Retry-After lengthened by a random 0-%d%%", 2*pct))
@@ -1597,4 +1602,56 @@ func TestSocketOnly_aBatchedConfirmationDecidesEachIDAsItsPlainReadWould(t *test
 	single, batches, _, _ := api.counts()
 	require.Zero(t, single)
 	require.Equal(t, 1, batches)
+}
+
+func TestSocketOnly_aConfirmingBatchWhoseIDsPassTheByteLimitIsSplit(t *testing.T) {
+	// Given: 100 long region-tagged ids on a working socket: fewer than 200,
+	// but their encoded length passes the id budget.
+	// Snapshots show booting; the reads that confirm a report show running.
+	api := newSocketOnlyAPI(t, func(string) string { return "running" })
+	api.answer = func(string) string { return "booting" }
+	client := api.client(t, api.server(), true)
+	client.confirmBatches().window = 300 * time.Millisecond
+	ids := make([]string, 100)
+	for index := range ids {
+		ids[index] = fmt.Sprintf("%s%03d-region-a", strings.Repeat("x", 140), index)
+	}
+	done := make(chan error, len(ids))
+	for _, id := range ids {
+		sandbox, err := client.lifecycleSandbox(id)
+		require.NoError(t, err)
+		go func() { done <- sandbox.Wait(context.Background(), &WaitOptions{Timeout: WaitForever}) }()
+	}
+	require.Eventually(t, func() bool {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		subscribed := 0
+		for _, frame := range api.subscribes {
+			subscribed += len(frame)
+		}
+		return subscribed >= len(ids)
+	}, 10*time.Second, 5*time.Millisecond)
+	// When: the socket reports every one failed at once.
+	for _, id := range ids {
+		api.frames <- `{"type":"event","id":"` + id + `","status":"failed","version":100000}`
+	}
+	for range ids {
+		require.NoError(t, <-done)
+	}
+	// Then: the confirming reads take two requests, each under the API's
+	// query-string limit, and no plain read.
+	single, _, _, _ := api.counts()
+	require.Zero(t, single)
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	require.Len(t, api.batches, 2)
+	read := make([]string, 0, len(ids))
+	for index, batch := range api.batches {
+		read = append(read, strings.Split(batch["ids"][0], ",")...)
+		require.Less(t, len(api.rawQueries[index]), batchMaxQueryBytes)
+	}
+	slices.Sort(read)
+	expected := slices.Clone(ids)
+	slices.Sort(expected)
+	require.Equal(t, expected, read)
 }

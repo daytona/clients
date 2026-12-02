@@ -1169,7 +1169,8 @@ skipping exist only in the TypeScript tool).
   registers while its query's batch is on the wire joins that batch: once
   1 s has passed since the request began (at once if it has), the request is
   cancelled and re-issued with the newcomers, so staggered waits still share
-  one held request per 200 ids and query (Python `_BatchSlot.joined` /
+  one held request per batch (at most 200 ids and 11,000 encoded id bytes)
+  and query (Python `_BatchSlot.joined` /
   `_read_round`, TypeScript `raceJoin`, Go `batchSlot.joined` /
   `readJoinable`); idle batches of one query also merge before their next
   round. Answers are matched to waits by identity, not spelling: the API

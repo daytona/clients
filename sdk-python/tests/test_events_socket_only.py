@@ -498,6 +498,12 @@ def test_the_client_constants_follow_the_contract() -> None:
     window_ms = round(events_module._CONFIRM_WINDOW_S * 1000)
     assert f"fall due within a {window_ms} ms collection window" in rules["confirm"]
     assert "at most fallback.batch_max_ids ids" in rules["confirm"]
+    # A burst's cost is a lower bound: the confirming batches are cut at the
+    # query-string limit too.
+    assert (
+        "costs at least ceil(N / batch_max_ids) requests per round per endpoint, not N, and more when the ids'"
+        f" encoded length reaches the {events_module._BATCH_MAX_QUERY_BYTES:,}-byte query-string limit first"
+    ) in rules["confirm"]
     spread = round(2 * events_module._RECONCILE_JITTER * 100)
     assert f"the Retry-After lengthened by a random 0-{spread}%" in rules["mint_refused"]
     assert "the backoff resets only when a socket opens" in rules["mint_refused"]
@@ -2724,4 +2730,38 @@ async def test_a_final_check_read_that_becomes_the_batched_reads_holds_again() -
     finally:
         hub._waiters.clear()
         waiter.future.cancel()
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_confirming_batch_whose_ids_pass_the_byte_limit_is_split(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 100 long region-tagged ids report `failed` at once: fewer than 200, but
+    # their encoded length passes the id budget, so the confirming reads take
+    # two requests, each under the query-string limit.
+    monkeypatch.setattr(events_module, "_CONFIRM_WINDOW_S", 2.0)
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    ws = fc.prepare()
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "running")
+    ids = [f"{'x' * 140}{index:03d}-region-a" for index in range(100)]
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks = [asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=0)) for sandbox_id in ids]
+            await _until(lambda: sum(len(frame) for frame in _subscribed(ws)) >= 100)
+            for sandbox_id in ids:
+                ws.inject({"type": "event", "id": sandbox_id, "status": "failed", "version": 1})
+            results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=10)
+        assert all(result.state == "started" for result in results)
+        assert api.single_reads == []
+        assert len(api.batches) == 2
+        assert sorted(i for b in api.batches for i in b["ids"][0].split(",")) == sorted(ids)
+        for batch in api.batches:
+            query = "&".join(f"{key}={value[0]}" for key, value in batch.items())
+            assert len(query.encode()) < events_module._BATCH_MAX_QUERY_BYTES
+    finally:
         await hub._close_hub()
