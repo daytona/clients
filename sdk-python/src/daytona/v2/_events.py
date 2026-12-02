@@ -2054,8 +2054,8 @@ class WaitHub:
             sandbox_state(raw), raw, error if isinstance(error, str) and error else None, detail=detail
         )
         waiter.last_raw = raw
-        if waiter.observe is not None:
-            waiter.observe(outcome)
+        if not self._observe(waiter, outcome):
+            return
         verdict = _evaluate(waiter.predicate, outcome.state, waiter.sandbox_id)
         if verdict != "keep":
             self._settle(waiter, outcome, verdict)
@@ -2076,6 +2076,20 @@ class WaitHub:
             # once a stop was seen ``stopping``).
             self._stop_reading(waiter)
             self._place(waiter, query)
+
+    def _observe(self, waiter: _Waiter, outcome: WaitOutcome) -> bool:
+        """Hand a shared observation to one wait's handle. A handle that
+        cannot take it (a field that breaks the contract, or an unexpected
+        error) fails only that wait, with that error, so the shared delivery
+        goes on for the others; whether the wait is still waiting."""
+        if waiter.observe is None:
+            return True
+        try:
+            waiter.observe(outcome)
+        except Exception as error:  # handed to that wait's caller
+            self._fail_waiter(waiter, error)
+            return False
+        return True
 
     def _fail_waiter(self, waiter: _Waiter, error: BaseException) -> None:
         if waiter.future.done():
@@ -2565,14 +2579,14 @@ class WaitHub:
         for w in list(waiters):
             if not replay:
                 w.last_raw = outcome.raw_state or w.last_raw
-                if w.observe is not None:
-                    w.observe(outcome)
+                if not self._observe(w, outcome):
+                    continue
             verdict = _evaluate(w.predicate, outcome.state, sandbox_id)
             if w.confirm_since is not None and answered is not None and answered >= w.confirm_since:
                 # The snapshot of a subscribe sent since the confirmation began.
                 w.confirm_since = None
-                if replay and verdict != "keep" and w.observe is not None:
-                    w.observe(outcome)
+                if replay and verdict != "keep" and not self._observe(w, outcome):
+                    continue
                 if verdict == "reject":
                     report = True
                 else:
@@ -2932,8 +2946,8 @@ class WaitHub:
         refuted = False
         for w in waiters:
             confirm.judged.append(w)
-            if w.observe is not None:
-                w.observe(outcome)
+            if not self._observe(w, outcome):
+                continue
             if _evaluate(w.predicate, report.state, sandbox_id) != "reject":
                 # The report was no terminal state for this wait: only a
                 # target the read shows decides it.

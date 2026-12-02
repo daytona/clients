@@ -3875,3 +3875,74 @@ async def test_a_confirming_read_ends_when_the_hub_closes(phase: str) -> None:
             await asyncio.wait_for(waiting, timeout=1)
         await asyncio.sleep(0.05)
         assert len(started_reads) == (1 if phase == "request" else 0)
+
+
+_BAD_TOOLBOX_URL = {"toolbox_proxy_url": "https://{sandbox_id}.invalid"}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("timeout", [0, 5])
+async def test_a_batch_item_the_handle_cannot_take_fails_only_its_own_wait(
+    monkeypatch: pytest.MonkeyPatch, timeout: float
+) -> None:
+    # One batch answers two waits: one item carries a field that breaks the
+    # contract (the handle refuses it), the other is already running. The bad
+    # one fails alone with that error; delivery goes on, so the good one
+    # resolves, bounded or not.
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    client = _client(monkeypatch, FakeConnector())
+    api = _Api(lambda _sid: "running")
+    api.extra = lambda sid: dict(_BAD_TOOLBOX_URL) if sid == "bad-region-a" else {}
+    tasks: List[asyncio.Task[None]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks = [
+                asyncio.create_task(lazy_sandbox(client, sid).wait(timeout=timeout))
+                for sid in ("bad-region-a", "good-region-a")
+            ]
+            results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=4)
+        assert isinstance(results[0], BadRequestError)
+        assert not isinstance(results[1], BaseException)
+        assert len(api.batches) == 1
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("ids", [["bad-region-a"], ["bad-region-a", "good-region-a"]])
+async def test_a_confirming_read_the_handle_cannot_take_fails_only_its_own_wait(
+    monkeypatch: pytest.MonkeyPatch, ids: List[str]
+) -> None:
+    # Unbounded waits see failed@1; the confirming read of the bad sandbox
+    # carries a field that breaks the contract, the good one shows running.
+    # The bad wait fails with that error (it does not hang), and the good one
+    # resolves.
+    monkeypatch.delenv("DAYTONA_SANDBOX_EVENTS", raising=False)
+    connector = FakeConnector()
+    ws = connector.prepare()
+    client = _client(monkeypatch, connector)
+    api = _Api(lambda _sid: "running")
+    api.extra = lambda sid: dict(_BAD_TOOLBOX_URL) if sid == "bad-region-a" else {}
+    tasks: List[asyncio.Task[None]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            hub = client._acquire_hub()
+            assert hub is not None
+            hub._final_check_reserve_s = 0
+            tasks = [asyncio.create_task(lazy_sandbox(client, sid).wait(timeout=0)) for sid in ids]
+            await _until(lambda: sum(map(len, _subscribed(ws))) >= len(ids))
+            for sid in ids:
+                ws.inject({"type": "event", "id": sid, "status": "failed", "version": 1})
+            results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=4)
+        assert isinstance(results[0], BadRequestError), results
+        assert not any(isinstance(result, BaseException) for result in results[1:]), results
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await client.close()
