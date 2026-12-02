@@ -641,11 +641,18 @@ server = MCPServerStreamableHttp(
 
 Set your framework's tool-approval policy explicitly; tool annotations alone
 do not enforce it. Use the recommended timeout rather than a short default.
+For `sandbox_exec` or `sandbox_process_logs` waits longer than 45 seconds,
+also send an MCP progress token (`_meta.progressToken`) with the tool call and
+set `wait_seconds` to the desired wait. Without a progress token, the server
+keeps its 45-second call deadline whatever the client's timeout; a long
+command then returns a `process_id` to read or stop later.
 The helper grants `toolbox:exec` and `toolbox:fs`, selecting all eight sandbox
 tools, and no private preview ports. For a narrower connection, mint with
 `create_access_token(operations=["toolbox:fs"], ports=[])` (the four file
 tools) or `create_access_token(operations=["toolbox:exec"], ports=[])`
-(execution and three process tools).
+(execution and three process tools). File-only access is not an isolation
+boundary inside the guest: an agent can write a script another process later
+runs.
 Always name those operations, never omit them or grant bare `toolbox` for
 MCP: older platforms must refuse rather than forward the connection.
 
