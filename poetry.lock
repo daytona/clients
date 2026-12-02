@@ -1097,7 +1097,7 @@ opentelemetry-api = ">=1.27.0,<2.0.0"
 opentelemetry-exporter-otlp-proto-http = ">=1.27.0,<2.0.0"
 opentelemetry-instrumentation-aiohttp-client = ">=0.59b0"
 opentelemetry-sdk = ">=1.27.0,<2.0.0"
-pydantic = ">=2.4.2,<3.0.0"
+pydantic = ">=2.8.0,<3.0.0"
 python-dotenv = ">=1.0.0,<2.0.0"
 python-multipart = ">=0.0.31,<0.1.0"
 python-socketio = {version = ">=5.0.0,<6.0.0", extras = ["asyncio-client", "client"]}
@@ -1121,7 +1121,7 @@ files = []
 develop = true
 
 [package.dependencies]
-pydantic = ">=2.14.3"
+pydantic = ">=2.8.0"
 python-dateutil = ">=2.9.0.post0"
 typing-extensions = ">=4.16.0"
 urllib3 = ">=2.8.0,<3.0.0"
@@ -1143,7 +1143,7 @@ develop = true
 [package.dependencies]
 aiohttp = ">=3.14.5"
 aiohttp-retry = ">=2.9.1"
-pydantic = ">=2.14.3"
+pydantic = ">=2.8.0"
 python-dateutil = ">=2.9.0.post0"
 typing-extensions = ">=4.16.0"
 
@@ -1162,7 +1162,7 @@ files = []
 develop = true
 
 [package.dependencies]
-pydantic = ">=2.14.3"
+pydantic = ">=2.8.0"
 python-dateutil = ">=2.9.0.post0"
 typing-extensions = ">=4.16.0"
 urllib3 = ">=2.8.0,<3.0.0"
@@ -1184,7 +1184,7 @@ develop = true
 [package.dependencies]
 aiohttp = ">=3.14.5"
 aiohttp-retry = ">=2.9.1"
-pydantic = ">=2.14.3"
+pydantic = ">=2.8.0"
 python-dateutil = ">=2.9.0.post0"
 typing-extensions = ">=4.16.0"
 
@@ -1203,7 +1203,7 @@ files = []
 develop = true
 
 [package.dependencies]
-pydantic = ">=2.14.3"
+pydantic = ">=2.8.0"
 python-dateutil = ">=2.9.0.post0"
 typing-extensions = ">=4.16.0"
 urllib3 = ">=2.8.0,<3.0.0"
@@ -1225,7 +1225,7 @@ develop = true
 [package.dependencies]
 aiohttp = ">=3.14.5"
 aiohttp-retry = ">=2.9.1"
-pydantic = ">=2.14.3"
+pydantic = ">=2.8.0"
 python-dateutil = ">=2.9.0.post0"
 typing-extensions = ">=4.16.0"
 

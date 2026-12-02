@@ -58,12 +58,13 @@ tornado = ">=4.2, <5"
 pem = ">= 19.3.0"
 pycryptodome = ">= 3.9.0"
 {{/hasHttpSignatureMethods}}
-pydantic = ">= 2.14.3"
+pydantic = ">= 2.8.0"
 typing-extensions = ">= 4.16.0"
 {{#lazyImports}}
 lazy-imports = ">= 1, < 2"
 {{/lazyImports}}
 {{/poetry1}}
+{{! Dependency floors are the oldest releases the 0.x SDK test suite passes on (pydantic 2.8.0), not the newest: these clients install next to the user's own dependencies. Do not raise them to the latest release. }}
 {{^poetry1}}
 requires-python = ">=3.10"
 
@@ -86,7 +87,7 @@ dependencies = [
   "pem (>=19.3.0)",
   "pycryptodome (>=3.9.0)",
 {{/hasHttpSignatureMethods}}
-  "pydantic (>=2.14.3)",
+  "pydantic (>=2.8.0)",
   "typing-extensions (>=4.16.0)",
 {{#lazyImports}}
   "lazy-imports (>=1,<2)"
