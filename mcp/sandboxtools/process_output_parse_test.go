@@ -351,3 +351,23 @@ func TestProcessLogs_whenWaitAnswersAreLargeChargesThem(t *testing.T) {
 		require.LessOrEqual(t, daemon.consumed, int64(logParseLimit+parseSlack*4))
 	})
 }
+
+func TestProcessWait_whenAnAnswerExceedsWhatIsLeftStopsWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: 100 KiB of the output budget left, and a 200 KiB wait answer.
+		daemon := &hostileDaemon{waitPad: 200 << 10}
+		state := NewState(StateConfig{})
+		defer state.Close()
+		c := &call{state: state, env: Env{SandboxID: "sandbox", Daemon: daemon, Grant: Grant{Exec: true}, OS: OSLinux}}
+		output, err := newProcessOutput("")
+		require.NoError(t, err)
+		output.parsedBytes = output.parseCeiling() - 100<<10
+		// When
+		ended, err := c.waitRoundOnce(t.Context(), "record", &processWait{requested: time.Second}, output)
+		// Then: the wait stops cleanly within the budget, leaving the rest to
+		// the output read.
+		require.NoError(t, err)
+		require.True(t, ended)
+		require.LessOrEqual(t, output.parsedBytes, output.parseCeiling()+parseSlack)
+	})
+}

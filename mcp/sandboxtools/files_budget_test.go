@@ -104,3 +104,20 @@ func TestEditFile_whenMatchCountIsNotOneWritesNothing(t *testing.T) {
 		})
 	}
 }
+
+func TestListFiles_whenAnEntryIsLongOnTheWireListsIt(t *testing.T) {
+	// Given: an entry whose path is about 24 KiB once JSON-escaped.
+	daemon := sandboxtest.New(t)
+	daemon.PutFile("/app/"+strings.Repeat("<", 4000), []byte("file"))
+	// When
+	result := runFile(t, daemon, "sandbox_list_files", map[string]string{"path": "/app"})
+	// Then
+	require.False(t, result.Tool.IsError)
+	data, err := json.Marshal(result.Tool.StructuredContent)
+	require.NoError(t, err)
+	var output struct {
+		Entries []json.RawMessage `json:"entries"`
+	}
+	require.NoError(t, json.Unmarshal(data, &output))
+	require.Len(t, output.Entries, 1)
+}

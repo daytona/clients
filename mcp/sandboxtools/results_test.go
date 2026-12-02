@@ -87,6 +87,7 @@ func TestClipError_neverEndsInsideACredential(t *testing.T) {
 		"one long run":              {strings.Repeat("x", 80) + token, ""},
 		"cut between words":         {strings.Repeat("word ", 40), strings.Repeat("word ", 20)},
 		"short value":               {"daemon failed", "daemon failed"},
+		"credential with colons":    {strings.Repeat("ab ", 30) + "key:abc%" + token, strings.Repeat("ab ", 30)},
 		"multibyte before the run":  {strings.Repeat("é", 95) + token, strings.Repeat("é", 95)},
 	} {
 		t.Run(name, func(t *testing.T) {

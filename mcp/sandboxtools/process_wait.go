@@ -79,6 +79,11 @@ func (c *call) waitRoundOnce(
 		err = scanner.finish()
 	}
 	if err != nil {
+		if output != nil && errors.Is(err, ErrBodyLimit) {
+			// The answer is larger than what is left of the budget: stop
+			// waiting, and leave the rest of the budget to the output.
+			return true, nil
+		}
 		return false, fmt.Errorf("read process wait: %w", err)
 	}
 	if len(raw) == 0 || raw[0] != '{' {

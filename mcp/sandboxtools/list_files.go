@@ -94,7 +94,9 @@ func (c *call) directory(ctx context.Context, path string, depth int) (result di
 	entries := make(entryHeap, 0, 500)
 	count := 0
 	err = scanner.array(func() error {
-		raw, scanErr := scanner.value(8 << 10)
+		// One entry holds a path and, for a link, its target, each up to 4 KiB
+		// and six times that when every byte is JSON-escaped.
+		raw, scanErr := scanner.value(64 << 10)
 		if scanErr != nil {
 			return scanErr
 		}
