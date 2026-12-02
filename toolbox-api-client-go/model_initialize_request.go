@@ -19,6 +19,13 @@ var _ MappedNullable = &InitializeRequest{}
 
 // InitializeRequest struct for InitializeRequest
 type InitializeRequest struct {
+	ExtraLabels *string `json:"extraLabels,omitempty"`
+	OrganizationId *string `json:"organizationId,omitempty"`
+	OtelEndpoint *string `json:"otelEndpoint,omitempty"`
+	RegionId *string `json:"regionId,omitempty"`
+	SandboxId *string `json:"sandboxId,omitempty"`
+	ServiceName *string `json:"serviceName,omitempty"`
+	Snapshot *string `json:"snapshot,omitempty"`
 	Token *string `json:"token,omitempty"`
 	AdditionalProperties map[string]interface{}
 }
@@ -40,6 +47,230 @@ func NewInitializeRequest() *InitializeRequest {
 func NewInitializeRequestWithDefaults() *InitializeRequest {
 	this := InitializeRequest{}
 	return &this
+}
+
+// GetExtraLabels returns the ExtraLabels field value if set, zero value otherwise.
+func (o *InitializeRequest) GetExtraLabels() string {
+	if o == nil || IsNil(o.ExtraLabels) {
+		var ret string
+		return ret
+	}
+	return *o.ExtraLabels
+}
+
+// GetExtraLabelsOk returns a tuple with the ExtraLabels field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *InitializeRequest) GetExtraLabelsOk() (*string, bool) {
+	if o == nil || IsNil(o.ExtraLabels) {
+		return nil, false
+	}
+	return o.ExtraLabels, true
+}
+
+// HasExtraLabels returns a boolean if a field has been set.
+func (o *InitializeRequest) HasExtraLabels() bool {
+	if o != nil && !IsNil(o.ExtraLabels) {
+		return true
+	}
+
+	return false
+}
+
+// SetExtraLabels gets a reference to the given string and assigns it to the ExtraLabels field.
+func (o *InitializeRequest) SetExtraLabels(v string) {
+	o.ExtraLabels = &v
+}
+
+// GetOrganizationId returns the OrganizationId field value if set, zero value otherwise.
+func (o *InitializeRequest) GetOrganizationId() string {
+	if o == nil || IsNil(o.OrganizationId) {
+		var ret string
+		return ret
+	}
+	return *o.OrganizationId
+}
+
+// GetOrganizationIdOk returns a tuple with the OrganizationId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *InitializeRequest) GetOrganizationIdOk() (*string, bool) {
+	if o == nil || IsNil(o.OrganizationId) {
+		return nil, false
+	}
+	return o.OrganizationId, true
+}
+
+// HasOrganizationId returns a boolean if a field has been set.
+func (o *InitializeRequest) HasOrganizationId() bool {
+	if o != nil && !IsNil(o.OrganizationId) {
+		return true
+	}
+
+	return false
+}
+
+// SetOrganizationId gets a reference to the given string and assigns it to the OrganizationId field.
+func (o *InitializeRequest) SetOrganizationId(v string) {
+	o.OrganizationId = &v
+}
+
+// GetOtelEndpoint returns the OtelEndpoint field value if set, zero value otherwise.
+func (o *InitializeRequest) GetOtelEndpoint() string {
+	if o == nil || IsNil(o.OtelEndpoint) {
+		var ret string
+		return ret
+	}
+	return *o.OtelEndpoint
+}
+
+// GetOtelEndpointOk returns a tuple with the OtelEndpoint field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *InitializeRequest) GetOtelEndpointOk() (*string, bool) {
+	if o == nil || IsNil(o.OtelEndpoint) {
+		return nil, false
+	}
+	return o.OtelEndpoint, true
+}
+
+// HasOtelEndpoint returns a boolean if a field has been set.
+func (o *InitializeRequest) HasOtelEndpoint() bool {
+	if o != nil && !IsNil(o.OtelEndpoint) {
+		return true
+	}
+
+	return false
+}
+
+// SetOtelEndpoint gets a reference to the given string and assigns it to the OtelEndpoint field.
+func (o *InitializeRequest) SetOtelEndpoint(v string) {
+	o.OtelEndpoint = &v
+}
+
+// GetRegionId returns the RegionId field value if set, zero value otherwise.
+func (o *InitializeRequest) GetRegionId() string {
+	if o == nil || IsNil(o.RegionId) {
+		var ret string
+		return ret
+	}
+	return *o.RegionId
+}
+
+// GetRegionIdOk returns a tuple with the RegionId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *InitializeRequest) GetRegionIdOk() (*string, bool) {
+	if o == nil || IsNil(o.RegionId) {
+		return nil, false
+	}
+	return o.RegionId, true
+}
+
+// HasRegionId returns a boolean if a field has been set.
+func (o *InitializeRequest) HasRegionId() bool {
+	if o != nil && !IsNil(o.RegionId) {
+		return true
+	}
+
+	return false
+}
+
+// SetRegionId gets a reference to the given string and assigns it to the RegionId field.
+func (o *InitializeRequest) SetRegionId(v string) {
+	o.RegionId = &v
+}
+
+// GetSandboxId returns the SandboxId field value if set, zero value otherwise.
+func (o *InitializeRequest) GetSandboxId() string {
+	if o == nil || IsNil(o.SandboxId) {
+		var ret string
+		return ret
+	}
+	return *o.SandboxId
+}
+
+// GetSandboxIdOk returns a tuple with the SandboxId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *InitializeRequest) GetSandboxIdOk() (*string, bool) {
+	if o == nil || IsNil(o.SandboxId) {
+		return nil, false
+	}
+	return o.SandboxId, true
+}
+
+// HasSandboxId returns a boolean if a field has been set.
+func (o *InitializeRequest) HasSandboxId() bool {
+	if o != nil && !IsNil(o.SandboxId) {
+		return true
+	}
+
+	return false
+}
+
+// SetSandboxId gets a reference to the given string and assigns it to the SandboxId field.
+func (o *InitializeRequest) SetSandboxId(v string) {
+	o.SandboxId = &v
+}
+
+// GetServiceName returns the ServiceName field value if set, zero value otherwise.
+func (o *InitializeRequest) GetServiceName() string {
+	if o == nil || IsNil(o.ServiceName) {
+		var ret string
+		return ret
+	}
+	return *o.ServiceName
+}
+
+// GetServiceNameOk returns a tuple with the ServiceName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *InitializeRequest) GetServiceNameOk() (*string, bool) {
+	if o == nil || IsNil(o.ServiceName) {
+		return nil, false
+	}
+	return o.ServiceName, true
+}
+
+// HasServiceName returns a boolean if a field has been set.
+func (o *InitializeRequest) HasServiceName() bool {
+	if o != nil && !IsNil(o.ServiceName) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceName gets a reference to the given string and assigns it to the ServiceName field.
+func (o *InitializeRequest) SetServiceName(v string) {
+	o.ServiceName = &v
+}
+
+// GetSnapshot returns the Snapshot field value if set, zero value otherwise.
+func (o *InitializeRequest) GetSnapshot() string {
+	if o == nil || IsNil(o.Snapshot) {
+		var ret string
+		return ret
+	}
+	return *o.Snapshot
+}
+
+// GetSnapshotOk returns a tuple with the Snapshot field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *InitializeRequest) GetSnapshotOk() (*string, bool) {
+	if o == nil || IsNil(o.Snapshot) {
+		return nil, false
+	}
+	return o.Snapshot, true
+}
+
+// HasSnapshot returns a boolean if a field has been set.
+func (o *InitializeRequest) HasSnapshot() bool {
+	if o != nil && !IsNil(o.Snapshot) {
+		return true
+	}
+
+	return false
+}
+
+// SetSnapshot gets a reference to the given string and assigns it to the Snapshot field.
+func (o *InitializeRequest) SetSnapshot(v string) {
+	o.Snapshot = &v
 }
 
 // GetToken returns the Token field value if set, zero value otherwise.
@@ -84,6 +315,27 @@ func (o InitializeRequest) MarshalJSON() ([]byte, error) {
 
 func (o InitializeRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.ExtraLabels) {
+		toSerialize["extraLabels"] = o.ExtraLabels
+	}
+	if !IsNil(o.OrganizationId) {
+		toSerialize["organizationId"] = o.OrganizationId
+	}
+	if !IsNil(o.OtelEndpoint) {
+		toSerialize["otelEndpoint"] = o.OtelEndpoint
+	}
+	if !IsNil(o.RegionId) {
+		toSerialize["regionId"] = o.RegionId
+	}
+	if !IsNil(o.SandboxId) {
+		toSerialize["sandboxId"] = o.SandboxId
+	}
+	if !IsNil(o.ServiceName) {
+		toSerialize["serviceName"] = o.ServiceName
+	}
+	if !IsNil(o.Snapshot) {
+		toSerialize["snapshot"] = o.Snapshot
+	}
 	if !IsNil(o.Token) {
 		toSerialize["token"] = o.Token
 	}
@@ -109,6 +361,13 @@ func (o *InitializeRequest) UnmarshalJSON(data []byte) (err error) {
 	additionalProperties := make(map[string]interface{})
 
 	if err = json.Unmarshal(data, &additionalProperties); err == nil {
+		delete(additionalProperties, "extraLabels")
+		delete(additionalProperties, "organizationId")
+		delete(additionalProperties, "otelEndpoint")
+		delete(additionalProperties, "regionId")
+		delete(additionalProperties, "sandboxId")
+		delete(additionalProperties, "serviceName")
+		delete(additionalProperties, "snapshot")
 		delete(additionalProperties, "token")
 		o.AdditionalProperties = additionalProperties
 	}

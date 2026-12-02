@@ -67,7 +67,11 @@ module Daytona
     # HTTP 400 — request was rejected as malformed or invalid.
     class BadRequestError < Error; end
 
-    # HTTP 401 — authentication failed or credentials missing.
+    # HTTP 401 — a Daytona service did not accept the request's credentials.
+    # Usually the API key or token is missing, invalid or expired. A 401 can also
+    # have other causes: when the deployment runs a dedicated Analytics API, the one
+    # behind Sandbox#get_metrics also answers 401 for a deleted Sandbox or a
+    # rate-limited access check (see that method).
     class AuthenticationError < Error; end
 
     # HTTP 403 — caller is authenticated but not allowed.

@@ -47,6 +47,7 @@ class DaemonErrorCode(str, Enum):
     CodeA11yUnavailable = 'A11Y_UNAVAILABLE'
     CodeRecordingStillActive = 'RECORDING_STILL_ACTIVE'
     CodeRecordingFfmpegNotFound = 'RECORDING_FFMPEG_NOT_FOUND'
+    CodeRecordingCaptureFailed = 'RECORDING_CAPTURE_FAILED'
     CodeBadRequest = 'BAD_REQUEST'
     CodeInvalidRequestBody = 'INVALID_REQUEST_BODY'
     CodeUnauthorized = 'UNAUTHORIZED'

@@ -19,7 +19,7 @@ import java.util.Map;
  * } catch (DaytonaNotFoundException e) {
  *     // sandbox does not exist
  * } catch (DaytonaAuthenticationException e) {
- *     // invalid API key
+ *     // credentials not accepted (usually a missing, invalid or expired API key)
  * } catch (DaytonaException e) {
  *     // other SDK error
  * }

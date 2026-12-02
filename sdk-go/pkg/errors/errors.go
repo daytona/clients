@@ -173,7 +173,13 @@ func NewDaytonaConnectionError(message string) *DaytonaError {
 
 var (
 	// HTTP status-class sentinels. Names follow HTTP terminology.
-	ErrBadRequest          = &DaytonaError{StatusCode: http.StatusBadRequest}
+	ErrBadRequest = &DaytonaError{StatusCode: http.StatusBadRequest}
+	// ErrAuthentication matches HTTP 401: a Daytona service did not accept the
+	// request's credentials. Usually the API key or token is missing, invalid
+	// or expired. A 401 can also have other causes: when the deployment runs a
+	// dedicated Analytics API, the one behind Sandbox.GetMetrics also answers
+	// 401 for a deleted sandbox or a rate-limited access check (see that
+	// method).
 	ErrAuthentication      = &DaytonaError{StatusCode: http.StatusUnauthorized}
 	ErrForbidden           = &DaytonaError{StatusCode: http.StatusForbidden}
 	ErrNotFound            = &DaytonaError{StatusCode: http.StatusNotFound}

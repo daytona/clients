@@ -770,6 +770,9 @@ class RecordingService:
     def start(self, label: str | None = None, request_timeout: float | None = None) -> Recording:
         """Starts a new screen recording session.
 
+        Returns once the screen is being captured. A recording whose capture fails after it
+        started is reported with ``status`` ``failed`` by ``stop()``, ``get()`` and ``list()``.
+
         Args:
             label (str | None): Optional custom label for the recording.
             request_timeout (float | None): Optional client-side request timeout in seconds. Client-side
@@ -779,6 +782,11 @@ class RecordingService:
 
         Returns:
             Recording: Recording start response.
+
+        Raises:
+            DaytonaConflictError: With ``code`` ``RECORDING_CAPTURE_FAILED`` (HTTP 409) when the
+                screen cannot be captured, for example with no X display or no active Windows
+                console session. The message carries the underlying error.
 
         Example:
             ```python
@@ -796,6 +804,13 @@ class RecordingService:
     def stop(self, recording_id: str, request_timeout: float | None = None) -> Recording:
         """Stops an active screen recording session.
 
+        A successful return does not mean the file is usable: check ``status`` first. Only a
+        ``completed`` recording has a usable file at ``file_path``. ``failed`` means the
+        recording did not complete cleanly (ffmpeg ended on its own, exited with an error or
+        had to be killed), and its file may be partial or unplayable. Treat any other value as
+        not usable. Older sandbox daemons raise a not-found error instead when the recording's
+        capture had already ended on its own.
+
         Args:
             recording_id (str): The ID of the recording to stop.
             request_timeout (float | None): Optional client-side request timeout in seconds. Client-side
@@ -809,8 +824,11 @@ class RecordingService:
         Example:
             ```python
             result = sandbox.computer_use.recording.stop(recording.id)
-            print(f"Recording stopped: {result.duration_seconds} seconds")
-            print(f"Saved to: {result.file_path}")
+            if result.status == "completed":
+                print(f"Recording stopped: {result.duration_seconds} seconds")
+                print(f"Saved to: {result.file_path}")
+            else:
+                print(f"Recording {result.id} ended with status {result.status}")
             ```
         """
         request = StopRecordingRequest(id=recording_id)
@@ -820,6 +838,10 @@ class RecordingService:
     @with_instrumentation()
     def list(self, request_timeout: float | None = None) -> ListRecordingsResponse:
         """Lists all recordings (active and completed).
+
+        A recording that did not complete cleanly stays in the list with ``status``
+        ``failed``. A recording with ``status`` ``recording`` is still live. Check a
+        recording's ``status`` as described on ``stop()`` before using its file.
 
         Args:
             request_timeout (float | None): Optional client-side request timeout in seconds. Client-side
@@ -844,6 +866,10 @@ class RecordingService:
     @with_instrumentation()
     def get(self, recording_id: str, request_timeout: float | None = None) -> Recording:
         """Gets details of a specific recording by ID.
+
+        While ``status`` is ``recording`` the recording is live, so do not use its file yet. A
+        recording whose capture failed is still returned, with ``status`` ``failed``. Check a
+        recording's ``status`` as described on ``stop()`` before using its file.
 
         Args:
             recording_id (str): The ID of the recording to retrieve.
