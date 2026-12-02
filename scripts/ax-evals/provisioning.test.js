@@ -10,7 +10,12 @@ const config = require('./evals.json')
 
 for (const selection of [null, '', 'all', 'mcp', 'mcp-cleanup']) {
   test(`planner isolates unprovisioned evals for selection ${JSON.stringify(selection)}`, async () => {
-    // Given: existing surfaces have IDs; new MCP surfaces are not provisioned.
+    // Given: the other surfaces have IDs and the MCP surfaces, in this copy of
+    // the configuration, have none.
+    const unprovisioned = {
+      ...config,
+      promptIds: Object.fromEntries(Object.entries(config.promptIds).filter(([name]) => !name.startsWith('mcp'))),
+    }
     const outputs = {}
     const core = {
       setOutput: (key, value) => { outputs[key] = value },
@@ -36,7 +41,7 @@ for (const selection of [null, '', 'all', 'mcp', 'mcp-cleanup']) {
       payload: { sender: { login: 'dev' }, pull_request: { number: 1 }, inputs: { pr: '1', evals: selection } },
     }
     // When.
-    await plan({ github, context, core, config })
+    await plan({ github, context, core, config: unprovisioned })
     // Then: broad runs keep existing tasks, explicit MCP selections fail.
     if (selection === 'mcp' || selection === 'mcp-cleanup') {
       assert.equal(outputs.matrix, '[]')
@@ -83,6 +88,30 @@ print(json.dumps({"code": code, "calls": calls}))
     assert.deepEqual(result.calls, only ? [] : ['update_prompt_config', 'update_prompt'])
   })
 }
+
+test('every prompt sends only checks with text', () => {
+  // Given every eval, including a surface that turns off a default check with null.
+  const script = `
+import importlib.util, json
+spec = importlib.util.spec_from_file_location("ax_sync", ${JSON.stringify(path.join(__dirname, 'sync.py'))})
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+config = json.loads(module.CONFIG.read_text())
+checks = {name: module.prompt_fields(config, name)[1]["checks"] for name in module.eval_names(config)}
+print(json.dumps(checks))
+`
+  // When composing the prompts sync.py sends.
+  const checks = JSON.parse(execFileSync('python3', ['-c', script], { encoding: 'utf8' }))
+  // Then Firegoat receives no null check (it refuses one for a custom check), and the
+  // one-sandbox surface, whose launcher deletes the sandbox, leaves that check out.
+  for (const [name, map] of Object.entries(checks)) {
+    for (const [check, text] of Object.entries(map)) {
+      assert.equal(typeof text, 'string', `${name}: check ${check}`)
+    }
+  }
+  assert.equal('sandbox-deleted' in checks['mcp-sandbox-long-build'], false)
+  assert.equal(typeof checks['mcp-long-build']['sandbox-deleted'], 'string')
+})
 
 test('legacy setup commands retain their original shell composition', () => {
   // Given the same source scripts used before adding task-specific MCP setup.

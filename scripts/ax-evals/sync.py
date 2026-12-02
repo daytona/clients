@@ -155,9 +155,13 @@ def prompt_fields(config: EvalConfig, name: str) -> tuple[JsonObject, JsonObject
     task_setup = task.get("setup")
     if task_setup:
         setup += "\n" + (ROOT / "setup" / task_setup).read_text()
+    checks = {**defaults["checks"], **surface.get("checks", {}), **task["checks"], "surface": surface["surfaceCheck"]}
     prompt_config: JsonObject = {
         "setupCommand": setup,
-        "checks": {**defaults["checks"], **surface.get("checks", {}), **task["checks"], "surface": surface["surfaceCheck"]},
+        # A null in evals.json turns off one of these checks for a surface or a
+        # task. Firegoat takes null only for its own built-in checks, so a check
+        # of ours that is turned off is left out instead.
+        "checks": {name: text for name, text in checks.items() if text is not None},
         "harnessModel": defaults["harnessModel"],
         "scaffold": "blank",
         "frequency": "none",

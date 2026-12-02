@@ -88,7 +88,9 @@ test('sync resolves hyphenated surfaces and composes task-specific setup', () =>
   }))
   // Then machine-consumed checks and the complete setup are present.
   assert.equal(prompt.eval, name)
-  assert.equal(prompt.checks['sandbox-deleted'], null)
+  // The launcher deletes the sandbox, so the default check is left out (Firegoat
+  // refuses a null for a check of ours).
+  assert.equal('sandbox-deleted' in prompt.checks, false)
   for (const key of ['client-timeout', 'running-recovery', 'finished-recovery', 'exactly-once', 'surface']) {
     assert.equal(typeof prompt.checks[key], 'string')
   }
