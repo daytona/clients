@@ -21,19 +21,19 @@ import type { SandboxEventsConfig } from './v2/types.js'
  * never routes with it and only warns once when it names a non-Cloud URL.
  */
 export type DaytonaConfig = {
-  readonly apiKey?: string
-  readonly jwtToken?: string
+  readonly apiKey?: string | null
+  readonly jwtToken?: string | null
   /** v0 only: scopes a JWT to an organization. */
-  readonly organizationId?: string
+  readonly organizationId?: string | null
   /**
    * The v0 client's default region (`v2` takes a per-create `region`).
    * @deprecated Applies only to the v0 namespace. Pass `target` per v0 sandbox
    * create (`d.v0.create({ target })`) or `regionId` per v0 snapshot create
    * instead. Setting it still works and emits a runtime deprecation warning.
    */
-  readonly target?: string
+  readonly target?: string | null
   /** v2 only: scopes a JWT to a project. */
-  readonly projectId?: string
+  readonly projectId?: string | null
   /**
    * v2 only: the total time one ordinary request may take, in seconds
    * (default 60; `0`, or a value above 2,147,483.647 (about 24.8 days), means
@@ -42,7 +42,7 @@ export type DaytonaConfig = {
    * transfers have no total bound but fail once no bytes move for this long
    * (with `0`, transfers are not bounded at all).
    */
-  readonly requestTimeoutSeconds?: number
+  readonly requestTimeoutSeconds?: number | null
   /**
    * v2 only: the cap on a response body the SDK holds in memory whole, in
    * bytes (an integer up to `Number.MAX_SAFE_INTEGER`; `undefined` or `null` keep the 1 GiB default, `0` means no limit, and any other value (negative, fractional, boolean, string, too large) is a `BadRequestError`). See the v2
@@ -50,13 +50,13 @@ export type DaytonaConfig = {
    */
   readonly maxResponseBytes?: number | null
   /** Both namespaces. */
-  readonly otelEnabled?: boolean
+  readonly otelEnabled?: boolean | null
   /** v2 only. */
-  readonly otelApi?: OtelApiLike
+  readonly otelApi?: OtelApiLike | null
   /** v2 only (v0 at the pinned release has no pool-size setting). */
-  readonly connectionPoolMaxsize?: number
+  readonly connectionPoolMaxsize?: number | null
   /** v2 only: share the sandbox-state events hub with matching clients (default `true`). */
-  readonly sharedHub?: boolean
+  readonly sharedHub?: boolean | null
   /** v2 only: sandbox-state events hub settings (`SandboxEventsConfig` from `@daytona/sdk/v2`). */
-  readonly events?: SandboxEventsConfig
+  readonly events?: SandboxEventsConfig | null
 }

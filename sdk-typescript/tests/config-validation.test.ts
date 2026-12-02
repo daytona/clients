@@ -7,7 +7,9 @@
 // booleans, and get()'s toolbox URL override is an http(s) URL. The Python
 // twin is sdk-python/tests/test_config_validation.py.
 
-import { Daytona, setV0ModuleLoaderForTests } from '../src/Daytona'
+import { Daytona, resetTargetDeprecationWarningForTests, setV0ModuleLoaderForTests } from '../src/Daytona'
+import { clientConnectionConfig as resolveClientConfig } from '../src/v2/clientConfig'
+import { eventsHubConfig } from '../src/v2/events'
 import type { DaytonaConfig } from '../src/index'
 import { clientAt } from './helpers/client'
 import { startFakeApi } from './networkPolicyTestServer'
@@ -149,5 +151,50 @@ describe('the toolbox URL override rule shared with Python and Go', () => {
 
   it.each(SAME_RULE_ACCEPTED)('accepts %j', (url) => {
     expect(() => assertToolboxOverrideUrl(url, 'toolboxUrl')).not.toThrow()
+  })
+})
+
+// #569: `null` for an optional config field means unset, as Python reads
+// `None`. Inside `events`, `reconcileIntervalSeconds: null` disables the
+// timer, as Python's `reconcile_interval=None` does.
+describe('null config fields', () => {
+  const OPTIONAL_FIELDS = ['jwtToken', 'projectId', 'requestTimeoutSeconds', 'maxResponseBytes', 'otelEnabled', 'otelApi', 'connectionPoolMaxsize', 'sharedHub', 'events'] as const
+
+  it.each(OPTIONAL_FIELDS)('reads %s: null as unset in the v2 client config', (field) => {
+    const unset = resolveClientConfig({ apiKey: 'key' })
+    const withNull = resolveClientConfig({ apiKey: 'key', [field]: null })
+    expect(withNull).toEqual(unset)
+  })
+
+  it('reads apiKey: null as unset, so DAYTONA_API_KEY applies', () => {
+    const saved = process.env['DAYTONA_API_KEY']
+    process.env['DAYTONA_API_KEY'] = 'ambient-key'
+    try {
+      expect(resolveClientConfig({ apiKey: null }).apiKey).toBe('ambient-key')
+    } finally {
+      if (saved === undefined) delete process.env['DAYTONA_API_KEY']
+      else process.env['DAYTONA_API_KEY'] = saved
+    }
+  })
+
+  it('builds the root and v2 clients with every optional field null, without the target warning', async () => {
+    resetTargetDeprecationWarningForTests()
+    const emit = jest.spyOn(process, 'emitWarning').mockImplementation(() => undefined)
+    try {
+      const root = new Daytona({
+        apiKey: 'key', jwtToken: null, organizationId: null, target: null, projectId: null, requestTimeoutSeconds: null, maxResponseBytes: null,
+        otelEnabled: null, otelApi: null, connectionPoolMaxsize: null, sharedHub: null, events: null,
+      })
+      expect(root.v2).toBeDefined()
+      expect(emit).not.toHaveBeenCalled()
+      await root.close()
+    } finally {
+      emit.mockRestore()
+    }
+  })
+
+  it('reads null events settings as Python reads None', () => {
+    expect(eventsHubConfig({ enabled: null, reconcileIntervalSeconds: null, idleCloseSeconds: null })).toEqual({ enabled: undefined, reconcileIntervalMs: 0, idleCloseMs: undefined })
+    expect(eventsHubConfig({})).toEqual({ enabled: undefined, reconcileIntervalMs: undefined, idleCloseMs: undefined })
   })
 })

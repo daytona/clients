@@ -112,7 +112,9 @@ function refuseUrlFields(config: DaytonaConfig, fields: Record<string, unknown> 
  * Every enumerable key (own or inherited) must be a known one; each known key
  * is read exactly once, through prototypes and Proxy get traps, and the nested
  * `events` object is copied the same way, so later changes to the caller's
- * objects never reach the client. Invalid configuration is a `BadRequestError`.
+ * objects never reach the client. A `null` field is unset, as Python reads
+ * `None` (the copy leaves it out); inside `events` it is read by the events
+ * hub (`eventsHubConfig`). Invalid configuration is a `BadRequestError`.
  */
 export function snapshotConfig(config: DaytonaConfig): DaytonaConfig {
   assertOptionsObject('DaytonaConfig', config)
@@ -121,7 +123,7 @@ export function snapshotConfig(config: DaytonaConfig): DaytonaConfig {
   const fields: Record<string, unknown> = {}
   for (const key of Object.keys(ROOT_CONFIG_ROUTING)) {
     const value: unknown = Reflect.get(config, key)
-    if (value !== undefined) fields[key] = value
+    if (value !== undefined && value !== null) fields[key] = value
   }
   // A getter may add a URL while the config is read; check again.
   refuseUrlFields(config, fields)

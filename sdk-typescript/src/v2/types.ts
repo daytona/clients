@@ -53,20 +53,20 @@ type AssertExact<T extends true> = T
  */
 export interface SandboxEventsConfig {
   /** Enable WebSocket-based waiting; default `true`. */
-  readonly enabled?: boolean
+  readonly enabled?: boolean | null
   /**
    * Reconcile timer interval in seconds; default 60; `0` disables. A negative
    * or non-finite value is a `BadRequestError`; values above about 24 days
    * clamp to that maximum.
    */
-  readonly reconcileIntervalSeconds?: number
+  readonly reconcileIntervalSeconds?: number | null
   /**
    * Close an idle events socket after this many seconds. Default: never,
    * except 10 seconds where an idle socket would keep the process alive.
    * `0` = never. A negative or non-finite value is a `BadRequestError`;
    * values above about 24 days clamp to that maximum.
    */
-  readonly idleCloseSeconds?: number
+  readonly idleCloseSeconds?: number | null
 }
 
 /** The known keys of {@link SandboxEventsConfig}. */
@@ -83,11 +83,11 @@ export const SANDBOX_EVENTS_CONFIG_KEYS = optionKeys<SandboxEventsConfig>()({
  */
 export interface DaytonaConfig {
   /** Bearer API key for API and sandbox requests. */
-  readonly apiKey?: string
+  readonly apiKey?: string | null
   /** Signed-in OIDC JWT exchanged lazily for a short-lived project token. */
-  readonly jwtToken?: string
+  readonly jwtToken?: string | null
   /** Project id required with `jwtToken`; scopes the exchanged platform token. */
-  readonly projectId?: string
+  readonly projectId?: string | null
   /**
    * The total time one ordinary request may take, in seconds (default 60;
    * `0`, or a value above 2,147,483.647 (about 24.8 days), means no limit).
@@ -96,7 +96,7 @@ export interface DaytonaConfig {
    * no total bound but fail once no bytes move for this long (with `0`,
    * transfers are not bounded at all).
    */
-  readonly requestTimeoutSeconds?: number
+  readonly requestTimeoutSeconds?: number | null
   /**
    * The cap on a response body the SDK holds in memory whole, in bytes:
    * an integer up to `Number.MAX_SAFE_INTEGER`; `undefined` or `null` keep the 1 GiB default, `0` means no limit, and any other value (negative, fractional, boolean, string, too large) is a `BadRequestError`. A success response over it is refused with
@@ -106,23 +106,23 @@ export interface DaytonaConfig {
    */
   readonly maxResponseBytes?: number | null
   /** Emit OpenTelemetry spans around SDK HTTP requests when the optional API package is installed. */
-  readonly otelEnabled?: boolean
+  readonly otelEnabled?: boolean | null
   /**
    * Your application's `@opentelemetry/api` module (`import * as otel from
    * '@opentelemetry/api'`). Optional in Node, where the SDK resolves the
    * optional peer itself; required for `otelEnabled` in bundled browser apps.
    */
-  readonly otelApi?: OtelApiLike
+  readonly otelApi?: OtelApiLike | null
   /** Node-only keep-alive socket pool size for axios-backed HTTP requests. */
-  readonly connectionPoolMaxsize?: number
+  readonly connectionPoolMaxsize?: number | null
   /**
    * When `true` (default) all `Daytona` instances with matching connection
    * settings (API URL, credential identity, request timeout, response body
    * cap) and events settings share one `WaitHub`. When `false` each instance gets its own private hub.
    */
-  readonly sharedHub?: boolean
+  readonly sharedHub?: boolean | null
   /** Customise the sandbox-state events hub. `undefined` uses the defaults. */
-  readonly events?: SandboxEventsConfig
+  readonly events?: SandboxEventsConfig | null
 }
 
 /** The known keys of the v2 {@link DaytonaConfig}. */
