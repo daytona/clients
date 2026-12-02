@@ -44,7 +44,7 @@ func TestFollowLogsRecoversWhenRetentionAdvances(t *testing.T) {
 	require.Contains(t, body, "event: warning\n")
 	require.Contains(t, body, `"firstAvailableCursor":"`+floor+`"`)
 	require.Contains(t, body, `"data":"retained"`)
-	require.Contains(t, body, "event: eof\ndata: {\"cursor\":\""+last+"\"}")
+	require.Contains(t, body, "event: eof\nid: "+last+"\ndata: {\"cursor\":\""+last+"\"}")
 	require.NotContains(t, body, "event: error\n")
 }
 

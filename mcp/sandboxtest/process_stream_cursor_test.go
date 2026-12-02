@@ -31,7 +31,9 @@ func TestFreshLogFollowCursorResumesWithoutSkippingFrames(t *testing.T) {
 			var initial struct {
 				Cursor string `json:"cursor"`
 			}
-			_, data, found := strings.Cut(string(response.body), "event: state\ndata: ")
+			_, event, found := strings.Cut(string(response.body), "event: state\n")
+			require.True(t, found)
+			_, data, found := strings.Cut(event, "\ndata: ")
 			require.True(t, found)
 			line, _, _ := strings.Cut(data, "\n")
 			require.NoError(t, json.Unmarshal([]byte(line), &initial))

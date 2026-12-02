@@ -90,6 +90,26 @@ func TestTerminalLogFollowEmitsFramesAndEOF(t *testing.T) {
 	require.Contains(t, string(response.body), "event: eof\n")
 }
 
+func TestLogFollow_whenReconnectedWithLastEventIDResumesAfterIt(t *testing.T) {
+	// Given: a stream whose events carry the cursor to resume after.
+	d := sandboxtest.New(t)
+	id := d.PutProcess(sandboxtest.Process{})
+	first := d.AppendLog(id, sandboxtest.LogFrame{Data: []byte("first")})
+	d.AppendLog(id, sandboxtest.LogFrame{Data: []byte("second")})
+	d.FinishProcess(id, sandboxtest.ExitResult{})
+	stream := exchange(t, d, httptest.NewRequestWithContext(t.Context(), "GET", "/processes/"+id+"/logs?follow=true", nil))
+	require.Contains(t, string(stream.body), "event: log\nid: "+first+"\ndata: ")
+	reconnect := httptest.NewRequestWithContext(t.Context(), "GET", "/processes/"+id+"/logs?follow=true", nil)
+	reconnect.Header.Set("Last-Event-ID", first)
+	// When
+	resumed := exchange(t, d, reconnect)
+	// Then: only what followed the first frame is sent again.
+	require.Equal(t, http.StatusOK, resumed.status)
+	require.NotContains(t, string(resumed.body), `"data":"first"`)
+	require.Contains(t, string(resumed.body), `"data":"second"`)
+	require.Contains(t, string(resumed.body), "event: eof\nid: ")
+}
+
 func TestLogPages_whenLimitIsZeroReturnEmptyPage(t *testing.T) {
 	// Given
 	d := sandboxtest.New(t)
