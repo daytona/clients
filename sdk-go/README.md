@@ -455,6 +455,52 @@ The caller's context always applies, including to unbounded waits.
 | `WithRequestTimeout`, `WithMaxResponseBytes`, `WithHTTPClient`, `WithLogger`, `WithSandboxEvents` | | transport tuning |
 
 For tracing, pass an instrumented client: `daytona.WithHTTPClient(&http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)})`.
+That traces the SDK's own requests in your program; it has no effect on code
+running in a sandbox (next section).
+
+## Telemetry from code in a sandbox
+
+A Linux sandbox exports its own OpenTelemetry signals with no setup: a span for
+each request into the sandbox (file, process and git calls, for example), the
+output of its processes as log records, and CPU, memory and disk metrics.
+They are what your organization receives when it forwards sandbox telemetry
+to its own OpenTelemetry endpoint.
+
+Code you run in the sandbox does not export by itself: a current sandbox
+sets no `OTEL_EXPORTER_OTLP_*` variable for it (older sandboxes can, see the
+last point below). `DAYTONA_OTEL_ENDPOINT`, which every
+process in the sandbox sees, is the sandbox's endpoint for OpenTelemetry
+data. To send a program's own traces, logs and metrics there, opt in for
+that program by pointing its OpenTelemetry SDK at it:
+
+```go
+res, err := sandbox.Exec(ctx, `OTEL_EXPORTER_OTLP_ENDPOINT="$DAYTONA_OTEL_ENDPOINT" `+
+	`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf ./app`, nil)
+```
+
+- The endpoint accepts OTLP over HTTP with uncompressed protobuf bodies only:
+  no gRPC, no JSON, no gzip. Turn compression off if your exporter is
+  configured to compress (`OTEL_EXPORTER_OTLP_COMPRESSION=none`).
+- What your program exports travels with the sandbox's own signals, so
+  organization telemetry forwarding (set up for the organization in the
+  Daytona dashboard's settings) delivers it too. The platform labels
+  everything it receives with the sandbox and its organization, replacing
+  the service name and any sandbox or organization identity your program
+  sets.
+- When `DAYTONA_OTEL_ENDPOINT` is unset or empty, a current sandbox exports
+  no telemetry and there is nothing to opt into. macOS sandboxes never set it
+  and export no telemetry.
+- Sandboxes used to get `OTEL_EXPORTER_OTLP_ENDPOINT` and
+  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process, and a sandbox whose
+  memory state predates that change can still set them: one booted before
+  it, one resumed from a pause taken before it, or one created (`CreateFromSnapshot`)
+  or forked from a memory snapshot captured before it. Check with `env` in
+  the sandbox. A program you opt in sets both variables itself, as above, so
+  it is unaffected; to keep another program from exporting, unset them for
+  it (`env -u OTEL_EXPORTER_OTLP_ENDPOINT -u OTEL_EXPORTER_OTLP_PROTOCOL …`).
+  Booting the sandbox fresh, by stopping and starting it or with
+  `Restart`, or capturing the snapshot again, should leave them unset; check
+  with `env` afterwards.
 
 ## Versions and the 0.x SDK
 

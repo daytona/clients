@@ -19,6 +19,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
+from daytona.v2._gen.api.models.outbound_proxy import OutboundProxy
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -37,9 +38,10 @@ class NetworkPolicyRules(BaseModel):
     allow_cidrs: List[StrictStr] = Field(description="IPv4 addresses and CIDR ranges allowed by the policy.")
     allow_domains: Optional[List[StrictStr]] = Field(default=None, description="Domain names allowed by the policy, or null when domain filtering is not configured.")
     block_all: StrictBool = Field(description="Whether traffic is denied unless an allow rule matches.")
-    version: StrictInt = Field(description="Policy format version.")
+    outbound_proxy: Optional[OutboundProxy] = None
+    version: StrictInt = Field(description="Policy format version: `3` when `outbound_proxy` is set, else `2`.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["allow_cidrs", "allow_domains", "block_all", "version"]
+    __properties: ClassVar[List[str]] = ["allow_cidrs", "allow_domains", "block_all", "outbound_proxy", "version"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -84,6 +86,9 @@ class NetworkPolicyRules(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of outbound_proxy
+        if self.outbound_proxy:
+            _dict['outbound_proxy'] = self.outbound_proxy.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -109,6 +114,7 @@ class NetworkPolicyRules(BaseModel):
             "allow_cidrs": obj.get("allow_cidrs"),
             **({"allow_domains": obj["allow_domains"]} if "allow_domains" in obj else {}),
             "block_all": obj.get("block_all"),
+            **({"outbound_proxy": OutboundProxy.from_dict(obj["outbound_proxy"]) if obj["outbound_proxy"] is not None else None} if "outbound_proxy" in obj else {}),
             "version": obj.get("version")
         })
         # store additional fields in additional_properties

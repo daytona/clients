@@ -17,10 +17,8 @@ import pprint
 import re  # noqa: F401
 import json
 
-from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
-from typing import Any, ClassVar, Dict, List
-from daytona.v2._gen.api.models.usage_resources import UsageResources
+from typing import Any, ClassVar, Dict, List, Optional
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -32,15 +30,14 @@ def _json_default(value: object) -> str:
     if callable(isoformat):
         return str(isoformat())
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
-class UsageReportEntry(BaseModel):
+class OutboundProxy(BaseModel):
     """
-    Usage for one sandbox and interval.
+    The forward proxy a network policy sends egress through.
     """ # noqa: E501
-    interval_start_at: datetime = Field(description="Start of the aggregation interval.")
-    resources: UsageResources
-    sandbox_id: StrictStr = Field(description="The sandbox ID.")
+    credentials_secret: Optional[StrictStr] = Field(default=None, description="Name of the project secret that holds the proxy credentials, or omitted when the proxy is used without credentials.")
+    url: StrictStr = Field(description="The proxy URL in normalized form: `<scheme>://<host>:<port>`, with the host lowercased, an IPv6 address in brackets, and the scheme's default port filled in.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["interval_start_at", "resources", "sandbox_id"]
+    __properties: ClassVar[List[str]] = ["credentials_secret", "url"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -62,7 +59,7 @@ class UsageReportEntry(BaseModel):
 
     @classmethod
     def from_json(cls, json_str: str) -> Optional[Self]:
-        """Create an instance of UsageReportEntry from a JSON string"""
+        """Create an instance of OutboundProxy from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
     def to_dict(self) -> Dict[str, Any]:
@@ -85,9 +82,6 @@ class UsageReportEntry(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
-        # override the default output from pydantic by calling `to_dict()` of resources
-        if self.resources:
-            _dict['resources'] = self.resources.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -97,7 +91,7 @@ class UsageReportEntry(BaseModel):
 
     @classmethod
     def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
-        """Create an instance of UsageReportEntry from a dict"""
+        """Create an instance of OutboundProxy from a dict"""
         if obj is None:
             return None
 
@@ -105,9 +99,8 @@ class UsageReportEntry(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
-            "interval_start_at": obj.get("interval_start_at"),
-            "resources": UsageResources.from_dict(obj["resources"]) if obj.get("resources") is not None else None,
-            "sandbox_id": obj.get("sandbox_id")
+            **({"credentials_secret": obj["credentials_secret"]} if "credentials_secret" in obj else {}),
+            "url": obj.get("url")
         })
         # store additional fields in additional_properties
         for _key in obj.keys():

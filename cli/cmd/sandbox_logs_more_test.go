@@ -61,22 +61,11 @@ func TestSandboxLogs_linuxNonEntrypointRoute(t *testing.T) {
 	require.Contains(t, stdout, "regular logs")
 }
 
-func TestSandboxUsage_historyRoute(t *testing.T) {
-	stdout, _, err := runCLI(t, []string{"sandbox", "usage", "11111111-1111-1111-1111-111111111111", "--history"}, []expectedRequest{
-		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")},
-		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111/usage/history", status: 200, response: fixtureJSON(usageHistoryFixture("11111111-1111-1111-1111-111111111111"))},
-	})
-	require.NoError(t, err)
-	out := requireJSONStdout(t, stdout)
-	require.NotNil(t, out["periods"])
-}
-
-func TestSandboxUsage_historyRejectsNonLinux(t *testing.T) {
-	_, _, err := runCLI(t, []string{"sandbox", "usage", "22222222-2222-2222-2222-222222222222", "--history"}, []expectedRequest{
-		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "running")},
-	})
+func TestSandboxUsage_historyFlagIsGone(t *testing.T) {
+	_, _, err := runCLI(t, []string{"sandbox", "usage", "11111111-1111-1111-1111-111111111111", "--history"}, nil)
 	require.Error(t, err)
-	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+	require.Contains(t, err.Error(), "--history")
 }
 
 func TestSandboxUsage_macosRoute(t *testing.T) {

@@ -34,7 +34,7 @@ class UpdatePreviewWarningRequest(BaseModel):
     """
     Turns the preview warning page off or on. Unknown fields are rejected.
     """ # noqa: E501
-    disabled: StrictBool = Field(description="`true` turns the preview warning page off for every sandbox preview of the organization (needs the `preview_warning_opt_out` entitlement where enforcement is on); `false` turns it back on.")
+    disabled: StrictBool = Field(description="`true` turns the preview warning page off for every sandbox preview of the organization (needs the `preview_warning_opt_out` entitlement); `false` turns it back on.")
     __properties: ClassVar[List[str]] = ["disabled"]
 
     model_config = ConfigDict(
