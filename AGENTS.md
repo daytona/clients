@@ -1049,7 +1049,9 @@ skipping exist only in the TypeScript tool).
   Confirming reads (first reads and back-off re-reads alike) that fall due
   within a 20 ms collection window for ids of one socket, through one client,
   go out as one unheld `GET /sandboxes/batch-wait?ids=…` (at most 200 ids and
-  11,000 encoded id bytes per request), which the API answers at once from
+  11,000 encoded id bytes per request; a sandbox counts once whatever the
+  spellings its waits use, and the answer reaches every spelling by
+  identity), which the API answers at once from
   the same view as the single read; a window holding one id uses the plain
   `GET /sandboxes/{id}`, which also refreshes every detail field.
   The answer decides each id as its plain read would: its item, or, when the
