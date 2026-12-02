@@ -336,10 +336,15 @@ public void updateSecrets(Map<String, String> secrets)
 Replaces the set of vault secrets mounted in this Sandbox.
 
 Each key is an environment variable name and each value is the name of an existing
-organization Secret. Pass an empty map to detach all secrets. Attached, detached, and
-rotated secrets take effect for outbound requests within seconds. New environment
-variables are only visible to processes spawned after the update; a Sandbox created
-without secrets must be restarted for newly attached secrets to work.
+organization Secret. Pass an empty map to detach all secrets.
+
+The Sandbox receives placeholders, substituted only in HTTPS request headers to allowed
+hosts. See `SecretService` for supported transports and host restrictions. Provision
+Secrets from a trusted host or the dashboard before mounting their names.
+
+Attached, detached, and rotated secrets take effect for supported requests within seconds.
+New environment variables are only visible to processes spawned after the update; a Sandbox
+created without secrets must be restarted for newly attached secrets to work.
 
 **Parameters**:
 

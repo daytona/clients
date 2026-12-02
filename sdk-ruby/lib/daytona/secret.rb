@@ -4,6 +4,13 @@
 # frozen_string_literal: true
 
 module Daytona
+  # Organization-scoped Secret metadata. Sandbox environment variables hold opaque placeholders,
+  # not the plaintext value. Substitution applies only to HTTPS request headers to allowed hosts.
+  # Send the literal placeholder; supported HTTP Basic authentication is the exception to this requirement.
+  #
+  # Substitution does not apply to bodies, query strings, SSH, native database or raw TCP traffic,
+  # WebSocket messages, local signing, or inbound verification. Prefer exact provider hostnames.
+  # Allowed hosts do not limit API actions or charges.
   class Secret
     # @return [String]
     attr_reader :id
@@ -15,7 +22,7 @@ module Daytona
     attr_reader :description
 
     # @return [String] Opaque placeholder token injected as the env var value in Sandboxes. The
-    #   placeholder is resolved to the real plaintext value only for the secret's allowed hosts.
+    #   placeholder is substituted only in HTTPS request headers to the secret's allowed hosts.
     attr_reader :placeholder
 
     # @return [Array<String>] Allowed hosts this secret may be sent to. Accepts exact hostnames

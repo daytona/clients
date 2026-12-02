@@ -868,7 +868,11 @@ async def update_secrets(secrets: dict[str, str]) -> None
 
 Updates the set of vault secrets mounted in the Sandbox, replacing the previously mounted set.
 
-Attached, detached and rotated secrets take effect for outbound requests within seconds.
+The Sandbox receives placeholders, substituted only in HTTPS request headers to allowed
+hosts. See ``Secret`` for supported transports and host restrictions. Provision Secrets
+from a trusted host or the dashboard before mounting their names.
+
+Attached, detached and rotated secrets take effect for supported requests within seconds.
 New environment variables only become visible to processes spawned after the update, and a
 Sandbox created without any secrets must be restarted for newly attached secrets to work.
 

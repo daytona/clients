@@ -15,8 +15,13 @@ class Secret(SecretDto):
 
     The plaintext ``value`` is write-only and is never returned by the API. When a Secret is
     referenced from a Sandbox, the injected environment variable holds the opaque ``placeholder``
-    token, not the real value. The real value is substituted transparently on outbound requests
-    to the Secret's allowed ``hosts``.
+    token, not the real value. Substitution applies only to HTTPS request headers sent to
+    allowed ``hosts``. Send the literal placeholder; supported HTTP Basic authentication
+    is the exception to the literal-placeholder requirement.
+
+    Substitution does not apply to bodies, query strings, SSH, native database or raw TCP
+    traffic, WebSocket messages, local signing, or inbound verification. Prefer exact provider
+    hostnames. Allowed hosts do not limit API actions or charges.
 
     Attributes:
         id (str): Unique identifier for the Secret.
@@ -46,6 +51,9 @@ class ListSecretsResponse(ListSecretsResponseDto):
 
 class CreateSecretParams(BaseModel):
     """Parameters for creating a new Secret.
+
+    Provision Secrets from a trusted host or the dashboard. Keep Daytona client credentials
+    on the trusted host, not in the Sandbox. See ``Secret`` for supported transports.
 
     Attributes:
         name (str): Name of the Secret. Must match ``^[a-zA-Z_][a-zA-Z0-9_-]*$`` and be unique

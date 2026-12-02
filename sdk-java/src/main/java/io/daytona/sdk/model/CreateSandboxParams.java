@@ -241,8 +241,10 @@ public class CreateSandboxParams {
      *
      * <p>Each map entry maps an environment variable name to the name of an existing
      * organization-scoped Secret. The env var is set to the Secret's opaque placeholder; the real
-     * value is substituted transparently on outbound requests to the Secret's allowed hosts. Every
-     * referenced Secret name must already exist in the organization.
+     * value is substituted only in HTTPS request headers to allowed hosts. Provision Secrets from
+     * a trusted host or the dashboard before mounting their names. Keep Daytona client credentials
+     * on that host, not in the Sandbox. See {@link io.daytona.sdk.SecretService} for supported
+     * transports and host restrictions.
      *
      * @param secrets map of environment variable name to existing organization Secret name
      */

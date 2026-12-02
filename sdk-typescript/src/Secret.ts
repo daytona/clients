@@ -17,8 +17,13 @@ import { WithInstrumentation } from './utils/otel.decorator'
  *
  * The plaintext `value` is write-only and is never returned by the API. When a Secret is
  * referenced from a Sandbox, the injected environment variable holds the opaque
- * {@link Secret.placeholder} token, not the real value. The real value is substituted
- * transparently on outbound requests to the Secret's allowed {@link Secret.hosts}.
+ * {@link Secret.placeholder} token, not the real value. Substitution applies only to HTTPS
+ * request headers sent to allowed {@link Secret.hosts}. Send the literal placeholder;
+ * supported HTTP Basic authentication is the exception to the literal-placeholder requirement.
+ *
+ * Substitution does not apply to bodies, query strings, SSH, native database or raw TCP traffic,
+ * WebSocket messages, local signing, or inbound verification. Prefer exact provider hostnames.
+ * Allowed hosts do not limit API actions or charges.
  *
  * @property {string} id - Unique identifier for the Secret
  * @property {string} name - Name of the Secret (unique within the organization)
@@ -32,6 +37,9 @@ export type Secret = SecretModel & { __brand: 'Secret' }
 
 /**
  * Parameters for creating a new Secret.
+ *
+ * Provision Secrets from a trusted host or the dashboard. Keep Daytona client credentials
+ * on the trusted host, not in the Sandbox. See {@link Secret} for supported transports.
  *
  * @interface
  * @property {string} name - Name of the Secret. Must match `^[a-zA-Z_][a-zA-Z0-9_-]*$` and be
@@ -96,10 +104,12 @@ export interface ListSecretsResponse extends Omit<ListSecretsResponseDto, 'items
 /**
  * Service for managing organization-scoped Daytona Secrets.
  *
- * This service provides methods to create, list, get, update, and delete Secrets. Secrets can be
- * mounted into Sandboxes as environment variables by referencing them via the `secrets` field on
- * the create-sandbox parameters. The Sandbox only ever sees the Secret's opaque placeholder; the
- * real value is substituted at the network egress layer for the Secret's allowed hosts.
+ * This service provides methods to create, list, get, update, and delete Secrets.
+ * Provision Secrets from a trusted host or the dashboard, and keep Daytona client credentials
+ * on the trusted host, not in the Sandbox. Mount existing organization Secret names through
+ * the create-sandbox `secrets` field. The Sandbox receives opaque placeholders, substituted
+ * only in HTTPS request headers to allowed hosts. See {@link Secret} for supported transports
+ * and host restrictions.
  *
  * @class
  */
@@ -197,7 +207,7 @@ export class SecretService {
    * const daytona = new Daytona();
    * const secret = await daytona.secret.update("secret-id", {
    *   value: "sk-ant-new-value",
-   *   hosts: ["api.anthropic.com", "*.anthropic.com"],
+   *   hosts: ["api.anthropic.com"],
    * });
    */
   @WithInstrumentation()

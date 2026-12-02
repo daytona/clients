@@ -10,6 +10,9 @@ import java.util.List;
 @JsonIgnoreProperties(ignoreUnknown = true)
 /**
  * Parameters for creating a new organization-scoped Secret.
+ *
+ * <p>Provision Secrets from a trusted host or the dashboard. Keep Daytona client credentials on
+ * that host, not in the Sandbox. See {@link io.daytona.sdk.SecretService} for supported transports.
  */
 public class CreateSecretParams {
     private String name;
@@ -64,6 +67,7 @@ public class CreateSecretParams {
      *
      * <p>Each entry is a hostname ({@code api.example.com}) or a {@code *.} wildcard
      * ({@code *.example.com}); ports are not supported. Omit to leave the Secret unrestricted.
+     * Prefer exact provider hostnames; allowed hosts do not limit API actions or charges.
      *
      * @return allowed hosts, or {@code null}
      */

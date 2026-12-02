@@ -1120,7 +1120,11 @@ Each key is an environment variable name and each value is the name of an existi
 organization Secret to mount under that name. The provided map replaces the previously
 mounted set — pass an empty object to detach all secrets.
 
-Attached, detached, or rotated secrets take effect for outbound requests within seconds.
+The Sandbox receives placeholders, substituted only in HTTPS request headers to allowed
+hosts. See Secret for supported transports and host restrictions. Provision Secrets
+from a trusted host or the dashboard before mounting their names.
+
+Attached, detached, or rotated secrets take effect for supported requests within seconds.
 However, newly attached env vars only become visible to processes spawned after the update;
 already-running processes keep their environment. A Sandbox created without any secrets
 must be restarted for newly attached secrets to work.
@@ -1138,8 +1142,11 @@ must be restarted for newly attached secrets to work.
 **Example:**
 
 ```ts
-// Mount two secrets
-await sandbox.updateSecrets({ API_KEY: 'my-api-key', DB_PASSWORD: 'prod-db-password' });
+// Mount existing Secrets for HTTPS-header authentication
+await sandbox.updateSecrets({
+  ANTHROPIC_API_KEY: 'anthropic-prod',
+  OPENAI_API_KEY: 'openai-prod',
+});
 // Detach all secrets
 await sandbox.updateSecrets({});
 ```

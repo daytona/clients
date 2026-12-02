@@ -18,11 +18,16 @@ import java.util.List;
 /**
  * Service for managing organization-scoped Daytona Secrets.
  *
- * <p>Secrets can be created, listed, retrieved, updated, and deleted, and referenced when creating a
- * Sandbox via the {@code secrets} field on the create-sandbox parameters. The plaintext {@code value}
- * is write-only and is never returned by the API; the Sandbox only ever sees the Secret's opaque
- * placeholder, and the real value is substituted at the network egress layer for the Secret's allowed
- * hosts.
+ * <p>Secrets can be created, listed, retrieved, updated, and deleted. Provision Secrets from a trusted
+ * host or the dashboard, and keep Daytona client credentials on that host, not in the Sandbox.
+ * Mount existing organization Secret names through the create-sandbox {@code secrets} field.
+ * The plaintext {@code value} is write-only and is never returned by the API.
+ * The Sandbox receives opaque placeholders, substituted only in HTTPS request headers to allowed hosts.
+ * Send the literal placeholder; supported HTTP Basic authentication is the exception to this requirement.
+ *
+ * <p>Substitution does not apply to bodies, query strings, SSH, native database or raw TCP traffic,
+ * WebSocket messages, local signing, or inbound verification. Prefer exact provider hostnames.
+ * Allowed hosts do not limit API actions or charges.
  */
 public class SecretService {
     private final SecretApi secretApi;

@@ -2181,7 +2181,11 @@ func (s *Sandbox) doUpdateNetworkSettings(ctx context.Context, settings apiclien
 // [types.SandboxBaseParams]). Pass an empty map to detach all secrets; a nil
 // map is rejected so an uninitialized map can't detach them by accident.
 //
-// Attached, detached, and rotated secrets take effect for outbound requests
+// The sandbox receives placeholders, substituted only in HTTPS request headers
+// to allowed hosts; see [types.Secret] for supported transports and restrictions.
+// Provision secrets from a trusted host or the dashboard before mounting them.
+//
+// Attached, detached, and rotated secrets take effect for supported requests
 // within seconds. New environment variables only become visible to processes
 // spawned after the update, and a sandbox created without any secrets must be
 // restarted before newly attached secrets work.

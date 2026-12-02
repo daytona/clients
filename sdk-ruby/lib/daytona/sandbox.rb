@@ -333,10 +333,13 @@ module Daytona
     end
 
     # Replaces the set of organization vault secrets mounted in the Sandbox. Pass an empty
-    # hash to detach all secrets. Rotated, attached or detached secrets take effect for
-    # outbound requests within seconds. New environment variables are only visible to
-    # processes spawned after the update; a Sandbox created without any secrets must be
-    # restarted for newly attached secrets to work.
+    # hash to detach all secrets. The Sandbox receives placeholders, substituted only in HTTPS
+    # request headers to allowed hosts. See {Daytona::Secret} for supported transports and restrictions.
+    # Provision Secrets from a trusted host or the dashboard before mounting their names.
+    #
+    # Rotated, attached or detached secrets take effect for supported requests within seconds.
+    # New environment variables are only visible to processes spawned after the update; a Sandbox
+    # created without any secrets must be restarted for newly attached secrets to work.
     #
     # @param secrets [Hash<String, String>] Mapping of environment variable name to
     #   organization vault secret name
@@ -344,7 +347,7 @@ module Daytona
     # @raise [Daytona::Sdk::Error]
     #
     # @example
-    #   sandbox.update_secrets({ 'API_KEY' => 'my-vault-secret' })
+    #   sandbox.update_secrets({ 'ANTHROPIC_API_KEY' => 'anthropic-prod' })
     def update_secrets(secrets)
       body = DaytonaApiClient::UpdateSandboxSecrets.new(
         secrets: secrets.map { |env_var, secret_name| { env_var.to_s => secret_name.to_s } }
