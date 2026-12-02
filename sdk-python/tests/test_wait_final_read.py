@@ -236,9 +236,8 @@ async def test_a_silent_socket_after_the_final_check_reads_once_in_a_batch(
         await asyncio.wait_for(handle.wait(until="started", timeout=2), timeout=5)
     assert handle.state == "started"
     assert [(spec.method, spec.path) for spec in api.specs] == [("GET", "/sandboxes/batch-wait")]
-    assert api.specs[0].params["wait"] == "running"
-    # Held no longer than the budget left (about 0.3 s of the 2 s).
-    assert 0 < int(api.specs[0].params["timeout_ms"]) <= 400
+    # Unheld: the sandbox as it is now, with no target and no hold.
+    assert not {"wait", "wait_exact", "timeout_ms"} & set(api.specs[0].params)
 
 
 async def test_a_failed_final_read_keeps_the_wait_timeout(monkeypatch: pytest.MonkeyPatch) -> None:

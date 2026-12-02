@@ -954,36 +954,80 @@ func base58Encode(raw []byte) string {
 }
 
 func TestSocketOnly_aReconnectInsideTheFinalChecksWindowDoesNotSkipItsRead(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		// Given: the socket goes silent; just after the final check's
-		// re-subscribe it is replaced (opened again, LastFrameAt now), and the
-		// new socket is silent too.
-		began := time.Now()
-		reads := 0
-		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
-			reads++
-			writeJSON(t, w, sandboxFixture("sbx"))
+	for _, test := range []struct {
+		name         string
+		move         bool
+		resubscribes int
+	}{
+		// The socket is replaced in the same session: it subscribes the id
+		// again and stays silent.
+		{"a reconnect", false, 1},
+		// Routing moves the watch to another session, which then delivers
+		// the answer to a subscribe it sent before the move for its own
+		// watches (sent after this wait's re-subscribe): that answers none of
+		// this wait's requests, so the check starts over there.
+		{"a move", true, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: the socket goes silent; just after the final check's
+				// re-subscribe (at 7.5 s of a 10 s budget) its socket is
+				// replaced (opened again, LastFrameAt now).
+				began := time.Now()
+				var reads atomic.Int32
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					reads.Add(1)
+					writeJSON(t, w, sandboxFixture("sbx"))
+				})
+				var opened atomic.Pointer[time.Time]
+				var moves atomic.Uint64
+				var sent atomic.Pointer[time.Time]
+				source := &waitTestSource{events: make(chan stateObservation, 4)}
+				source.frameStamp = func() events.FrameStamp {
+					stamp := events.FrameStamp{LastFrameAt: began, LastReceivedAt: began}
+					if at := opened.Load(); at != nil {
+						stamp.LastFrameAt = *at
+					}
+					return stamp
+				}
+				source.sentAt = func() time.Time {
+					if at := sent.Load(); at != nil {
+						return *at
+					}
+					return began
+				}
+				source.moves = moves.Load
+				source.onResubscribe = func() {
+					now := time.Now()
+					sent.Store(&now)
+					if len(source.resubscribes()) != 1 {
+						return
+					}
+					time.AfterFunc(10*time.Millisecond, func() {
+						reopened := time.Now()
+						opened.Store(&reopened)
+						// The new socket subscribes the id again.
+						sent.Store(&reopened)
+						if test.move {
+							moves.Add(1)
+							source.events <- stateObservation{
+								State: SandboxStateStarting, RawState: "booting", Version: 2,
+								Answered: now.Add(5 * time.Millisecond),
+							}
+						}
+					})
+				}
+				sandbox.client.stateSource = source
+				// When
+				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
+				// Then: opening a socket is no frame, and the other session's
+				// own answer is not this wait's: the one read happens.
+				require.NoError(t, err)
+				require.Equal(t, int32(1), reads.Load())
+				require.Len(t, source.resubscribes(), test.resubscribes)
+			})
 		})
-		var opened atomic.Pointer[time.Time]
-		source := &waitTestSource{events: make(chan stateObservation)}
-		source.frameStamp = func() events.FrameStamp {
-			stamp := events.FrameStamp{LastFrameAt: began, LastReceivedAt: began}
-			if at := opened.Load(); at != nil {
-				stamp.LastFrameAt = *at
-			}
-			return stamp
-		}
-		source.onResubscribe = func() {
-			now := time.Now().Add(time.Millisecond)
-			opened.Store(&now)
-		}
-		sandbox.client.stateSource = source
-		// When
-		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
-		// Then: opening a socket is no frame: the one read happens.
-		require.NoError(t, err)
-		require.Equal(t, 1, reads)
-	})
+	}
 }
 
 func TestSocketOnly_aMalformedItemFailsOnlyItsOwnWait(t *testing.T) {

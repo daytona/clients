@@ -1541,7 +1541,7 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   that sandbox's own answer (a snapshot, or a not-found) does not arrive
   within min(10 s, half the budget then left), counted from when that request
   went out, or the stream refuses the request (`LIMIT`), the sandbox is read
-  once, in a batch; other sandboxes' frames and pongs do not count, and
+  once, as it is now, in a batch; other sandboxes' frames and pongs do not count, and
   neither does a snapshot repeating a refuted report. That read is never
   retried: a transient
   failure leaves the wait to time out with it as the cause, and so does an

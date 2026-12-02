@@ -2444,7 +2444,9 @@ async def test_the_final_check_reads_unless_its_own_id_answers_the_re_subscribe(
         ws.inject({"type": "pong"})
 
     api, _resubscribed, _read = await _final_check_scene(other_frames, timeout=1.0, pong_deadline=0.05)
+    # One read of the sandbox as it is now: no hold and no target.
     assert len(api.batches) == 1
+    assert set(api.batches[0]) == {"ids"}
 
 
 @pytest.mark.anyio
@@ -2695,3 +2697,31 @@ def test_a_limit_refusal_survives_the_socket_closing() -> None:
     refused = sock.limited_at["abc-region-a"]
     hub._invalidate_socket_cache(sock)
     assert sock.limited_at.get("abc-region-a") == refused
+
+
+@pytest.mark.anyio
+async def test_a_final_check_read_that_becomes_the_batched_reads_holds_again() -> None:
+    # The final check's one read is unheld; when the socket then stops
+    # deciding, the same waiter's batched reads hold for its target.
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    loop = asyncio.get_running_loop()
+    waiter = events_module._Waiter(
+        sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future(), registered_at=0.0
+    )
+    waiter.read_query = lambda: ("wait", "running")
+    hub._waiters["abc-region-a"] = [waiter]
+    hub._place = lambda w, query: setattr(
+        w, "read_slot", events_module._BatchSlot(key=(0, "e", query), reader=None, interval=1.0)
+    )  # type: ignore[method-assign,assignment,arg-type]
+    hub._stop_reading = lambda w: setattr(w, "read_slot", None)  # type: ignore[method-assign]
+    try:
+        hub._read_waiter(waiter, once=True)
+        assert waiter.read_slot is not None and waiter.read_slot.key[2] is None
+        hub._read_waiter(waiter)
+        assert waiter.read_slot is not None and waiter.read_slot.key[2] == ("wait", "running")
+        assert not waiter.read_once
+    finally:
+        hub._waiters.clear()
+        waiter.future.cancel()
+        await hub._close_hub()

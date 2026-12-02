@@ -1724,15 +1724,26 @@ export class WaitHub {
   // Batched reads (client_rules.fallback)
   // ------------------------------------------------------------------
 
-  /** Read `waiter` with the batched reads until it is decided (or for one read with `once`). */
+  /**
+   * Read `waiter` with the batched reads until it is decided (or for one read
+   * with `once`: the final check's, unheld, of the sandbox as it is now).
+   */
   private readWaiter(waiter: Waiter, once = false): void {
     if (waiter.slot !== undefined) {
-      if (!once) waiter.readOnce = false
+      if (!once && waiter.readOnce) {
+        // The one read becomes the waiter's batched reads: they hold.
+        waiter.readOnce = false
+        const query = waiter.readQuery()
+        if (JSON.stringify(waiter.slot.query ?? null) !== JSON.stringify(query ?? null)) {
+          this.stopReading(waiter)
+          this.place(waiter, query)
+        }
+      }
       return
     }
     if (waiter.settled || this.closed) return
     waiter.readOnce = once
-    this.place(waiter, waiter.readQuery())
+    this.place(waiter, once ? undefined : waiter.readQuery())
   }
 
   private place(waiter: Waiter, query: ReadQuery): void {

@@ -261,12 +261,14 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   only a snapshot whose `Update.Answered` (the send time of the subscribe it
   answers, `entry.sentAt` in the hub, paired oldest first) is no earlier than
   the confirmation decides. The final check re-subscribes at min(15s,
-  budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one batched read
+  budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one unheld
+  batched read (`waitObserver.unheld`: no target, the sandbox as it is now)
   only if the id's own answer to it, a snapshot (`Update.Answered` no
   earlier than the re-subscribe) or the id's own `NOT_FOUND` (which decides
   the wait itself), does not arrive within min(the 10s pong deadline, half
-  the budget left) of the re-subscribe going out; only a `LIMIT` for the id
-  meanwhile reads at once (`finalCheckSchedule`; `WatchLiveness.SentAt`;
+  the budget left) of the re-subscribe going out, or that snapshot repeats a
+  refuted report (`repeatedAt`); only a `LIMIT` for the id meanwhile reads
+  at once (`finalCheckSchedule`; `WatchLiveness.SentAt`;
   `WatchLiveness.Limited`, which a reconnect keeps while it clears the
   socket's per-id cooldown; `finalAnswered`). Other ids' frames and pongs do
   not count, and a move to another session (`WatchLiveness.Moves`) starts the
@@ -283,7 +285,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `wait` / `wait_exact`, status) query (`batchQuery`; the endpoint is the
   learned `X-Daytona-Cell` value, else the region tag; an id whose last read
   the held query answers at once moves to the unheld query,
-  `answeredAtOnce`), answers matched by `sandboxIdentity`, an id omitted
+  `answeredAtOnce`), answers matched by `sandboxIdentity` and handed to each
+  wait in order (`deliver` queues a result the wait has not taken yet in
+  `batchMember.backlog`, never overwriting it, so a round that answered the
+  target reaches the wait even when the next round answers first), an id omitted
   under `X-Daytona-Cells-Failed` (or next to an item that names no id, or an
   unrequested id that decodes to no identity) read again next round, a
   malformed item that names its id failing only its own wait (an item naming

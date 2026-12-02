@@ -47,9 +47,11 @@ type waitObserver struct {
 	watch sandboxWatch
 	retry *waitReadRetry
 	// member reads the sandbox in batches while set; once ends it after one
-	// answer (the final check's read).
+	// answer (the final check's read), which is unheld: it reads the sandbox
+	// as it is now (unheld mirrors once for the batch reader's goroutine).
 	member *batchMember
 	once   bool
+	unheld atomic.Bool
 	// changes is closed when the watch's session starts or stops reading.
 	changes <-chan struct{}
 	// confirmSince is when a reported state began to be confirmed: only a
@@ -146,12 +148,14 @@ func (o *waitObserver) startReading(ctx context.Context, once bool) {
 	if o.member != nil {
 		if !once {
 			o.once = false
+			o.unheld.Store(false)
 		}
 		return
 	}
 	o.once = once
+	o.unheld.Store(once)
 	o.member = o.w.sandbox.client.batches().join(ctx, o.w.sandbox.id, func() batchQuery {
-		return o.w.batchQuery(&o.batchRaw)
+		return o.w.batchQuery(&o.batchRaw, o.unheld.Load())
 	}, o.w.deadline)
 }
 
@@ -159,6 +163,7 @@ func (o *waitObserver) stopReading() {
 	if o.member != nil {
 		o.w.sandbox.client.batches().leave(o.member)
 		o.member, o.once = nil, false
+		o.unheld.Store(false)
 	}
 }
 
@@ -221,6 +226,7 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 		o.checkLimited(ctx)
 		return false, nil
 	case result := <-results:
+		o.member.next()
 		if stopped := w.ended(ctx); stopped != nil {
 			return true, stopped
 		}
@@ -579,8 +585,12 @@ func (o *waitObserver) readAfterTarget(ctx context.Context) (bool, error) {
 
 // batchQuery is what this wait's batched reads hold for: its one target's wire
 // status, or nothing for several targets.
-func (w *sandboxWait) batchQuery(batchRaw *atomic.Pointer[string]) batchQuery {
+func (w *sandboxWait) batchQuery(batchRaw *atomic.Pointer[string], unheld bool) batchQuery {
 	query := batchQuery{endpoint: w.sandbox.client.sandboxEndpoint(w.sandbox.id, w.region)}
+	if unheld {
+		// The final check's one read: the sandbox as it is now.
+		return query
+	}
 	targets := slices.Compact(slices.Sorted(slices.Values(w.states)))
 	if len(targets) != 1 {
 		return query

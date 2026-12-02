@@ -69,7 +69,13 @@ type batchMember struct {
 	id       string
 	query    func() batchQuery
 	deadline time.Time
+	// results holds the oldest result the wait has not taken; backlog, the
+	// later ones, in order (next moves one up). No result is dropped unread:
+	// a round answering the target must reach the wait even when the next
+	// round answers before the wait looks.
 	results  chan batchResult
+	backlogM sync.Mutex
+	backlog  []batchResult
 	slot     *batchSlot
 	lastRead time.Time
 }
@@ -558,11 +564,32 @@ func (slot *batchSlot) answered(result batchAnswer, members []*batchMember) {
 }
 
 func deliver(member *batchMember, result batchResult) {
+	member.backlogM.Lock()
+	defer member.backlogM.Unlock()
+	if len(member.backlog) == 0 {
+		select {
+		case member.results <- result:
+			return
+		default:
+		}
+	}
+	member.backlog = append(member.backlog, result)
+}
+
+// next moves the oldest backlogged result into results, once the wait has
+// taken the one before it.
+func (member *batchMember) next() {
+	member.backlogM.Lock()
+	defer member.backlogM.Unlock()
+	if len(member.backlog) == 0 {
+		return
+	}
 	select {
-	case <-member.results:
+	case member.results <- member.backlog[0]:
+		member.backlog[0] = batchResult{}
+		member.backlog = member.backlog[1:]
 	default:
 	}
-	member.results <- result
 }
 
 // batchAnswer is one batch-wait answer: the sandboxes it carries, by identity

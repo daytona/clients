@@ -799,7 +799,8 @@ describe('review round', () => {
       ws.inject({ type: 'event', id: 'other-regiona', status: 'running', version: 1 })
       ws.inject({ type: 'pong' })
     }, 1_000, 50)
-    expect(api.batches).toHaveLength(1)
+    // One read of the sandbox as it is now: no hold and no target.
+    expect(api.batches).toEqual([{ ids: 'abc-regiona' }])
   })
 
   it('skips the final check read when its own id answers', async () => {
@@ -2015,4 +2016,29 @@ describe('review round 5', () => {
       await h.detach()
     }
   }, 15_000)
+
+  it('holds again when a final check read becomes the batched reads', () => {
+    // The final check's one read is unheld; when the socket then stops
+    // deciding, the same waiter's batched reads hold for its target.
+    const api = fakeApi(() => 'booting')
+    const h = hub(api, [])
+    const placed: unknown[] = []
+    const inner = h as unknown as {
+      place: (waiter: { slot?: { query: unknown } }, query: unknown) => void
+      stopReading: (waiter: { slot?: unknown }) => void
+      readWaiter: (waiter: unknown, once?: boolean) => void
+    }
+    inner.place = (waiter, query) => {
+      placed.push(query)
+      waiter.slot = { query }
+    }
+    inner.stopReading = (waiter) => {
+      waiter.slot = undefined
+    }
+    const waiter = { settled: false, readOnce: false, slot: undefined, readQuery: () => ['wait', 'running'] }
+    inner.readWaiter(waiter, true)
+    inner.readWaiter(waiter)
+    expect(placed).toEqual([undefined, ['wait', 'running']])
+    expect(waiter.readOnce).toBe(false)
+  })
 })

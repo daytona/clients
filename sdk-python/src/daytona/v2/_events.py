@@ -1448,13 +1448,20 @@ class WaitHub:
 
     def _read_waiter(self, waiter: _Waiter, *, once: bool = False) -> None:
         """Read ``waiter`` with the batched reads, until it is decided (or for
-        one read with ``once``). A waiter already read keeps its batch."""
-        if waiter.read_slot is not None or waiter.future.done() or self._closed:
-            if waiter.read_slot is not None and not once:
+        one read with ``once``: the final check's, unheld, of the sandbox as
+        it is now). A waiter already read keeps its batch."""
+        slot = waiter.read_slot
+        if slot is not None or waiter.future.done() or self._closed:
+            if slot is not None and not once and waiter.read_once:
+                # The one read becomes the waiter's batched reads: they hold.
                 waiter.read_once = False
+                query = waiter.read_query()
+                if slot.key[2] != query:
+                    self._stop_reading(waiter)
+                    self._place(waiter, query)
             return
         waiter.read_once = once
-        self._place(waiter, waiter.read_query())
+        self._place(waiter, None if once else waiter.read_query())
 
     def _place(self, waiter: _Waiter, query: ReadQuery) -> None:
         cost = len(quote(waiter.sandbox_id, safe="")) + 3

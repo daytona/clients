@@ -36,6 +36,7 @@ from daytona.v2 import (
     SandboxTerminalStateError,
     Secret,
 )
+from daytona.v2 import _events as events_module
 from daytona.v2._body_limit import DEFAULT_MAX_RESPONSE_BYTES
 from daytona.v2._core import RequestSpec
 from daytona.v2._events import WaitOutcome
@@ -520,15 +521,20 @@ async def test_a_transient_read_failure_in_a_create_or_fork_wait_is_retried(fail
 
 
 @pytest.mark.anyio
-async def test_a_read_that_keeps_failing_returns_the_create_handle_when_the_budget_ends() -> None:
+async def test_a_read_that_keeps_failing_returns_the_create_handle_when_the_budget_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Batch rounds 50 ms apart: the 1 s budget admits several retries.
+    monkeypatch.setattr(events_module, "_BATCH_MIN_INTERVAL_S", 0.05)
+    monkeypatch.setattr(events_module, "_BATCH_MAX_INTERVAL_S", 0.05)
     failure = create_error("busy", 503, "SERVICE_UNAVAILABLE", "DAYTONA_API")
     client = _client()
     api = _RepeatingApi([{"id": "sbx", "status": "pending", "wait_cap_seconds": 0}, failure])
     client._api = api  # type: ignore[assignment]
     sandbox = await client.create("python:3.12", wait_seconds=1)
     assert (sandbox.id, sandbox.state) == ("sbx", "creating")
-    # Retried until the budget ran out, a batched read at most once a second.
-    assert 1 <= sum(spec.method == "GET" for spec in api.specs) <= 2
+    # The failed read was retried (more than one read) until the budget ran out.
+    assert sum(spec.method == "GET" for spec in api.specs) >= 2
 
 
 @pytest.mark.anyio

@@ -101,9 +101,10 @@ func (w *sandboxWait) confirmRead(ctx context.Context) (stateObservation, error)
 		batcher.leave(fetch)
 		return stateObservation{}, closedError()
 	case <-expired:
-		// The budget ran out before the read answered: it was not had.
+		// The budget ran out before the read answered: it was not had. A
+		// budget that is the caller's context deadline is the caller's error.
 		batcher.leave(fetch)
-		return stateObservation{}, waitTimeout(nil)
+		return stateObservation{}, w.expiredAt(ctx, w.deadline)
 	}
 	switch {
 	case fetch.solo:

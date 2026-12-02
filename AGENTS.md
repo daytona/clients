@@ -1096,11 +1096,14 @@ skipping exist only in the TypeScript tool).
   re-subscribe) does not arrive within min(the pong deadline 10 s, half the
   budget left), counted from when the re-subscribe went out (Python
   `_subscribe_sent`, TypeScript `whenSubscribeSent`, Go
-  `WatchLiveness.SentAt`), or the id is refused with `LIMIT` meanwhile (it
+  `WatchLiveness.SentAt`), or that answer is a snapshot repeating a refuted
+  report (it counts as no frame), or the id is refused with `LIMIT` meanwhile (it
   then reads at once: Python / TypeScript `limited_at` / `limitedAt`, Go
   `WatchLiveness.Limited`; a reconnect keeps the refusal for the waits that
   have not handled it, while it clears the socket's per-id cooldown), is the sandbox read once, through the batched
-  reads, inside the budget, judged by the socket that holds the id then
+  reads, inside the budget, unheld (no target and no `timeout_ms`: the
+  sandbox as it is now; Python / TypeScript `read_once` / `readOnce` places
+  it in the unheld batch, Go `waitObserver.unheld`), judged by the socket that holds the id then
   (Python `final_check_schedule`, TypeScript
   `finalCheckSchedule`, Go `finalCheckSchedule`). Another id's frame, a pong
   and a socket opening do not count (Python / TypeScript `answered_at` /
@@ -1246,7 +1249,8 @@ skipping exist only in the TypeScript tool).
   `read_after_target`, TypeScript `readAfterTarget`, Go
   `sandboxWait.readAfterMacOSTarget`), whose boot mode and reservation change
   and are in neither a frame nor a batch-wait item: one plain HTTP read
-  follows the target report (a batched read's included) while
+  (`GET /sandboxes/{id}`, never batched) follows the target report, whether
+  a frame or a batched read reported it, while
   budget remains (none after `destroyed`). The class is checked when the
   report arrives, so a handle built from an id alone (a by-id `resume()`)
   reads only when a read during the wait reported it macOS. Once the target

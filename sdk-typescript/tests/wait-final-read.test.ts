@@ -192,10 +192,10 @@ it('reads once in a batch when the socket stays silent after the final check', a
   await timed(h, () => sandbox.wait({ until: 'started', timeoutSeconds: 2 }))
   expect(sandbox.state).toBe('started')
   expect(h.gets).toHaveLength(1)
-  expect(h.gets[0]?.['wait']).toBe('running')
-  // Held no longer than the budget left (about 0.3 s of the 2 s).
-  expect(Number(h.gets[0]?.['timeout_ms'])).toBeGreaterThan(0)
-  expect(Number(h.gets[0]?.['timeout_ms'])).toBeLessThanOrEqual(400)
+  // Unheld: the sandbox as it is now, with no target and no hold.
+  expect(h.gets[0]?.['wait']).toBeUndefined()
+  expect(h.gets[0]?.['wait_exact']).toBeUndefined()
+  expect(h.gets[0]?.['timeout_ms']).toBeUndefined()
 })
 
 it('keeps the wait timeout when the final read fails', async () => {

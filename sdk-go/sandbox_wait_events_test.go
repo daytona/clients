@@ -1209,3 +1209,154 @@ func TestConfirmRead_aCancellationReadyWithTheBatchResultWins(t *testing.T) {
 		})
 	}
 }
+
+func TestWait_aBatchedTargetTheWaitHasNotTakenYetIsNotOverwritten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a wait reading in batches; a terminal frame makes it confirm
+		// with a slow read, during which one round answers the target and the
+		// next a later stop.
+		var rounds atomic.Int32
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			item := sandboxFixture("sbx")
+			if r.URL.Path != "/sandboxes/batch-wait" {
+				time.Sleep(5 * time.Second)
+				item["status"] = "booting"
+				writeJSON(t, w, item)
+				return
+			}
+			switch rounds.Add(1) {
+			case 1:
+				item["status"] = "booting"
+			case 2:
+				item["status"] = "running"
+			default:
+				item["status"] = "stopping"
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+		})
+		source := &waitTestSource{events: make(chan stateObservation, 1)}
+		source.setReading(true)
+		sandbox.client.stateSource = source
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 20 * time.Second}) }()
+		synctest.Wait()
+		require.Equal(t, int32(1), rounds.Load())
+		// When
+		source.events <- stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+		// Then: the target the second round answered ends the wait.
+		require.NoError(t, <-done)
+		require.Equal(t, SandboxStateStarted, sandbox.State())
+	})
+}
+
+func TestConfirmRead_runningOutOfTheCallersDeadlineIsTheCallersError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a wait bounded by the caller's context deadline, whose
+		// confirming read shares a batch that is still unanswered when that
+		// deadline passes (the read's own timer may see it before the
+		// context's does).
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			time.Sleep(10 * time.Second)
+			one, two := sandboxFixture("sbx"), sandboxFixture("sbxtwo")
+			writeJSON(t, w, map[string]any{"sandboxes": []any{one, two}})
+		})
+		other, err := sandbox.client.lifecycleSandbox("sbxtwo")
+		require.NoError(t, err)
+		first, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		second, err := other.newWait([]SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		first.deadline, first.contextDeadline = time.Now().Add(time.Second), true
+		results := make(chan error, 1)
+		go func() {
+			_, readErr := second.confirmRead(t.Context())
+			results <- readErr
+		}()
+		// When
+		_, err = first.confirmRead(t.Context())
+		// Then: the caller's deadline, as the plain read reports it.
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.NoError(t, <-results)
+	})
+}
+
+func TestWait_theFinalChecksReadIsUnheld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a bounded wait on an open socket whose final check gets no
+		// answer.
+		began := time.Now()
+		var reads []string
+		var at []time.Duration
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			reads = append(reads, r.URL.RawQuery)
+			at = append(at, time.Since(began))
+			item := sandboxFixture("sbx")
+			item["status"] = "booting"
+			writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+		})
+		sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation, 1), lastFrame: time.Now}
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+		// Then: its one read asks for the sandbox as it is now, with no hold
+		// and no target, and the wait runs out its budget on the socket.
+		require.ErrorIs(t, err, ErrRequestTimeout)
+		require.Equal(t, []string{"ids=sbx"}, reads)
+		require.Equal(t, []time.Duration{52500 * time.Millisecond}, at)
+	})
+}
+
+func TestWait_aMoveDiscardsOnlyTheFinalCheckAnswerNotTheReportedState(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		frame stateObservation
+		reads int
+		err   error
+	}{
+		// A target the left session reported is a real report: it ends the
+		// wait, as it would from any socket.
+		{"a target", stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2}, 0, nil},
+		// A terminal state is confirmed by one read whatever its session.
+		{"a terminal state", stateObservation{State: SandboxStateError, RawState: "failed", Version: 2}, 1, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: the final check re-subscribed at 45 s; at 46 s routing
+				// moves the watch, and a frame the left session sent (answering
+				// a subscribe from before the re-subscribe) reaches it.
+				began := time.Now()
+				var reads atomic.Int32
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					reads.Add(1)
+					writeJSON(t, w, sandboxFixture("sbx"))
+				})
+				var moves atomic.Uint64
+				source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+				source.sentAt = func() time.Time {
+					if resubscribed := source.resubscribes(); len(resubscribed) > 0 {
+						return resubscribed[len(resubscribed)-1]
+					}
+					return began
+				}
+				source.moves = moves.Load
+				source.onResubscribe = func() {
+					if len(source.resubscribes()) != 1 {
+						return
+					}
+					time.AfterFunc(time.Second, func() {
+						moves.Add(1)
+						frame := test.frame
+						frame.Answered = time.Now().Add(-2 * time.Second)
+						source.events <- frame
+					})
+				}
+				sandbox.client.stateSource = source
+				// When
+				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+				// Then
+				require.NoError(t, err)
+				require.Equal(t, SandboxStateStarted, sandbox.State())
+				require.Equal(t, int32(test.reads), reads.Load())
+			})
+		})
+	}
+}
