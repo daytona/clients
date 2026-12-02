@@ -353,7 +353,7 @@ func TestSocketOnly_aLiveTerminalEventIsConfirmedByOneRead(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Given: the socket reports failed; the read that confirms it shows
-			// test.read (the runner may push a provisional terminal state).
+			// test.read (a terminal report may be provisional).
 			// The snapshots say booting; only the confirming read is
 			// answered with test.read (status is then called with mu held).
 			api := newSocketOnlyAPI(t, func(string) string { return test.read })

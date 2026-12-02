@@ -536,9 +536,9 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 	case target:
 		return o.decide(ctx, event, target, terminal)
 	case terminal:
-		// A terminal report, live or held, destroyed included: the runner may
-		// push one that is provisional, and a fresh snapshot shows the same,
-		// so one read of the sandbox confirms it.
+		// A terminal report, live or held, destroyed included, may be
+		// provisional even when a fresh snapshot repeats it, so one read of
+		// the sandbox confirms it.
 		return o.confirmTerminal(ctx, event)
 	default:
 		return o.decide(ctx, event, target, terminal)

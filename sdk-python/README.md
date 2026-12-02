@@ -1544,8 +1544,10 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
 `create*()` and `fork()`) follows these rules; the rest of this README points here.
 
 - **A target state** the sandbox events stream reports ends the wait with no
-  further request. `start()` / `resume()` of a macOS sandbox then read it once,
-  while budget remains, for its boot mode and reservation. That read can
+  further request. `start()` / `resume()` of a sandbox the handle knows is macOS when
+  the target arrives then read it once, while budget remains, for its boot
+  mode and reservation (`resume()` on a handle built from an id alone knows
+  the class only when a read during the wait reported it). That read can
   change the outcome: when it shows another state, a terminal state no lag
   can show (`destroyed`, `error`, or `destroying`) raises
   `SandboxTerminalStateError`, and any other state (a read behind the event, or a later

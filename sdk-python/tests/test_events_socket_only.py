@@ -253,8 +253,8 @@ async def test_the_final_check_snapshot_settles_a_transition_the_socket_missed(
 async def test_a_live_terminal_event_is_confirmed_by_one_read(
     monkeypatch: pytest.MonkeyPatch, read: str, outcome: str
 ) -> None:
-    # The runner may push a terminal state that is provisional, and a fresh
-    # snapshot shows the same: one read of the sandbox confirms it. A terminal
+    # A terminal report may be provisional even when a fresh snapshot repeats
+    # it: one read of the sandbox confirms it. A terminal
     # state the read shows raises, a target returns, any other state waits on
     # the socket (which then decides).
     fc = FakeConnector()
@@ -1311,7 +1311,7 @@ def test_subscribe_frames_stay_under_the_frame_byte_limit() -> None:
 async def test_a_live_destroyed_event_is_confirmed_by_one_read(
     monkeypatch: pytest.MonkeyPatch, read: Optional[str], raised: Optional[str]
 ) -> None:
-    # A runner's terminal report is provisional until the platform commits it,
+    # A terminal report is provisional until the platform commits it,
     # `destroyed` included: one read decides (a 404 confirms it too).
     fc = FakeConnector()
     client = _client(monkeypatch, fc)
@@ -1346,7 +1346,8 @@ async def test_a_live_destroyed_event_is_confirmed_by_one_read(
 @pytest.mark.parametrize(("held", "read"), [("deleted", "running"), ("failed", "running")])
 async def test_a_held_terminal_state_is_confirmed_by_one_read(held: str, read: str) -> None:
     # A held terminal state that is not the target, `destroyed` included, may
-    # be a runner's provisional report: one plain read decides.
+    # be provisional even when a fresh snapshot repeats it: one plain read
+    # decides.
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
     hub._final_check_reserve_s = 0

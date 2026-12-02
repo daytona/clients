@@ -1401,9 +1401,9 @@ class WaitHub:
                     waiter.confirm_since = start
                     self._enqueue_subscribe_ids(sock, [sandbox_id])
                 elif verdict == "reject":
-                    # A held terminal state, `destroyed` included, may be a
-                    # runner's provisional report: one read decides (none for
-                    # a report a read already refuted).
+                    # A held terminal state, `destroyed` included, may be
+                    # provisional even when a fresh snapshot repeats it: one
+                    # read decides (none for a report a read already refuted).
                     self._report_terminal(sock, sandbox_id, outcome, sock.versions.get(sandbox_id, -1))
             # The newest waiter's start: a fresh wait (a start() next to an old
             # background wait, say) gets the young schedule, not the old wait's.

@@ -1565,9 +1565,9 @@ export class WaitHub {
           waiter.confirmSince = start
           this.enqueueSubscribeIds(sock, [sandboxId])
         } else if (verdict === 'reject') {
-          // A held terminal state, `destroyed` included, may be a runner's
-          // provisional report: one read decides (none for a report a read
-          // already refuted).
+          // A held terminal state, `destroyed` included, may be provisional
+          // even when a fresh snapshot repeats it: one read decides (none for
+          // a report a read already refuted).
           this.reportTerminal(sock, sandboxId, outcome, sock.versions.get(sandboxId) ?? -1)
         }
       }
