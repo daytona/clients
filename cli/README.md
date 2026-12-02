@@ -414,6 +414,62 @@ reservation ends.
 intermediate `stopped` state. A fork of a paused or stopped source waits for
 `stopped`. `--timeout` bounds the wait; `--no-wait` returns once accepted.
 
+### Custom roles
+
+`role list` prints the built-in role catalog; `role list --custom` prints the
+selected organization's roles, built-in then custom, with their kind. A custom
+role grants the project and organization permissions you give it:
+
+```bash
+daytona role create --name "Sandbox operator" --project-permission read:sandboxes,write:sandboxes
+daytona role update "Sandbox operator" --project-permission read:sandboxes --dry-run   # who it affects, which keys it revokes
+daytona member update user@example.com --role "Sandbox operator"
+daytona invite create new@example.com --role developer --role "Sandbox operator"
+daytona role delete "Sandbox operator" --yes
+```
+
+`role get`, `update` and `delete` and every `--role` flag (`member update`,
+`invite create`, `service-account create` / `update`) take a role's id (a
+built-in role's slug, a custom role's UUID) or its name; a name is matched
+case-insensitively when it is not exact, and an unknown or ambiguous name is
+a usage error (exit 2) before the change is sent. Ids are matched before
+names, so a custom role whose name is also a built-in role's slug (in any
+case) or a UUID, or whose name contains a comma, is passed by its id. A
+`--role` value that is not a UUID (a built-in slug included) needs one read
+of the organization's roles first, and is never sent unresolved. When the
+login may not read them (403), the built-in catalog is read instead: built-in
+slugs and names still resolve, and any other value is refused (exit 4) before
+the change is sent, so pass a custom role by its UUID. Any other failed read
+stops the command before the change is sent too. `role get`, `create`,
+`update`, `delete` and `role list --custom` need a `daytona login` session;
+`role list` also takes an API key.
+
+### Organization regions
+
+`org region` manages the regions an organization runs on its own
+infrastructure, and their runners. It takes a login session or an
+organization API key (with `--org`).
+
+```bash
+daytona org region create --name factory-1 --parent us
+daytona org region installation <region-id>      # chart, images and addresses an installation needs
+daytona org region registration-token create <region-id> --name rack-1 --expires-in 24h --max-uses 10
+daytona org region proxy-token create <region-id> --name edge --expires 720h
+daytona org region proxy-token rotate <region-id> <token-id> --expires 720h --overlap 1h
+daytona org region runner list <region-id>
+daytona org region runner cordon <region-id> <runner-id>   # no new sandboxes; running ones stay
+```
+
+A registration or proxy token's secret is printed once, by the `create` or
+`rotate` that makes it (`Token (shown once): …` in a table, `token` in JSON
+and YAML); the API never returns it again and the `list` commands never print
+it. Deleting a region, a token or a runner asks first (`--yes` off a
+terminal, or pass `--yes` / `DAYTONA_YES=1`), and so does a `proxy-token
+rotate` with no or a zero `--overlap` (the default is `0s`): the
+replaced token stops working at once, unless `--overlap` keeps it working
+while the proxy switches over. An organization API key works with `--org`;
+a project API key is refused (401).
+
 ### Telemetry from code in a sandbox
 
 A Linux sandbox exports its own OpenTelemetry signals with no setup: a span for
@@ -485,11 +541,12 @@ The CLI itself sends no telemetry of its own.
 | `reservation` | `create`, `get`, `list`, `renew`, `update` |
 | `region`, `cpu-type`, `mac-model` | `list` |
 | `org` | `list`, `get`, `limits`, `use`, `create`, `update`, `delete`, `leave` |
+| `org region` | `list`, `get`, `create`, `update`, `delete`, `installation`; `registration-token list/create/delete`; `proxy-token list/create/rotate/delete`; `runner list/get/delete/cordon/uncordon` |
 | `project` | `list`, `get`, `use`, `create`, `update`, `delete`; `budget get`, `budget set`, `budget remove`; `member list`, `member add`, `member remove`; `service-account list`, `service-account add`, `service-account remove` |
 | `project lifecycle` | `get [PROJECT]`, `set [PROJECT]` (login session only) |
 | `member` | `list`, `update`, `remove` |
 | `invite` | `create`, `list`, `revoke`, `get`, `accept`, `decline` |
-| `role` | `list` |
+| `role` | `list` (`--custom`), `get`, `create`, `update` (`--dry-run`), `delete` |
 | `key`, `org-key` | `mint`, `list`, `revoke` |
 | `service-account` | `create`, `list`, `get`, `update`, `delete` |
 | `secret` | `set`, `list`, `get`, `delete` |
@@ -527,8 +584,9 @@ never prompts:
   alias for `yaml`). Other spellings are refused (exit 2).
 - Only these commands ask for confirmation: `delete`, `remove`, `revoke`,
   `leave`, billing setting deletes, `billing plan set`, `billing
-  automatic-top-up set`, Mac purchases, `reservation renew` and `reservation
-  update --auto-renew=true`. They prompt at a
+  automatic-top-up set`, Mac purchases, `reservation renew`, `reservation
+  update --auto-renew=true` and `org region proxy-token rotate` with no or a
+  zero `--overlap` (the default, `0s`: the old token stops at once). They prompt at a
   terminal; in non-interactive mode (no terminal, `-o json|yaml`, or `CI`
   set) they refuse unless `--yes` or `DAYTONA_YES=1` is given, before
   anything reaches the server. The `--dry-run` previews (`member remove
@@ -847,7 +905,8 @@ without any changes is a usage error.
   before waiting for approval with JSON/YAML output or non-terminal stdout
   (even with `-o table`); `profile list` rows (`credential` omitted when
   empty); `config get` / `config path`; `reservation create
-  --dry-run`; `region list` items, which are the API's region objects with
+  --dry-run`; `role list --custom`, which adds `max_custom_roles` to the list
+  envelope; `region list` items, which are the API's region objects with
   `price_multiplier` added; and acknowledgements (below). They omit what they
   do not know rather than print empty values.
 - A command with no resource to print acknowledges with the identifier under
@@ -856,7 +915,9 @@ without any changes is a usage error.
   - `ref`: `image`, `snapshot`, `volume delete` (`deleted`): they take an id
     or a name, send it as given in one request, and repeat it (`volume
     delete` prints the API's operation when it returns one);
-  - `id`: `org`, `project delete` (`deleted`), `key` /
+  - `id`: `org`, `project delete`, `role delete`, `org region delete`,
+    `org region registration-token` / `proxy-token` / `runner delete`
+    (`deleted`), `key` /
     `org-key` / `invite revoke` (`revoked`), `service-account delete`
     (`archived`), `project service-account remove` (`removed`), `org leave`
     (`left`), `sandbox session delete` (`deleted`, the session's stable id);
@@ -979,7 +1040,8 @@ integer seconds, as the API stores them.
 The CLI sends whatever credential you give it and lets the server decide what
 it may do, with one exception: the commands whose API routes admit only a login
 session — `billing`, `invite`, `key`, `member`, `org-key`, `project`,
-`service-account`, and `org` except `org limits` — refuse a static credential
+`service-account`, `org` except `org limits` and `org region`, and `role`
+except `role list` (`role list --custom` included) — refuse a static credential
 (`--api-key`, `DAYTONA_API_KEY`, `login --token`) before choosing an
 organization or sending a request (exit 3; a credential saved for another API
 URL is refused first, exit 2, as below), because the server would answer

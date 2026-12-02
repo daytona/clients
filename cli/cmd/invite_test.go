@@ -130,6 +130,7 @@ func TestInviteAndRoleCommands_JSON(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	f.on("GET", "/roles", 200, map[string]any{"roles": []map[string]any{{"id": "developer", "name": "Developer", "description": "Dev", "permissions": []string{"read:members"}}}})
+	f.on("GET", "/orgs/0000000a-0000-4000-8000-00000000a001/roles", 200, orgRolesFixture())
 
 	out, _, code := runMgmt(t, f, d, "--org", "0000000a-0000-4000-8000-00000000a001", "invite", "create", "new@example.com", "--role", "developer")
 	if code != 0 || mustJSON(t, out)["id"] != "11111111-1111-1111-1111-111111111111" {
