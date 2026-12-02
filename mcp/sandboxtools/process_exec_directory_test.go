@@ -4,7 +4,9 @@
 package sandboxtools_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"testing"
 
@@ -155,4 +157,32 @@ func TestExec_whenCreateDeliveryIsUnknownNeverRetries(t *testing.T) {
 	requests := fixture.daemon.Requests()
 	require.Len(t, requests, 2)
 	require.Equal(t, http.MethodPost, requests[1].Method)
+}
+
+func TestExec_whenSandboxIsStartingRunsWithoutWorkingDirectory(t *testing.T) {
+	// Given: the quiet metadata read reports the sandbox as not running yet,
+	// as on a proxy whose sandbox is still starting; the create request waits.
+	fixture := newExecFixture(t)
+	created := make(chan string, 1)
+	fixture.daemon.SetOutcome(func(req *http.Request) *sandboxtools.OutcomeError {
+		switch {
+		case req.Method == http.MethodGet && req.URL.Path == "/info":
+			return &sandboxtools.OutcomeError{Status: 409, Code: "SANDBOX_NOT_RUNNING", Delivery: sandboxtools.NotDelivered}
+		case req.Method == http.MethodPost && req.URL.Path == "/processes":
+			body, err := io.ReadAll(req.Body)
+			require.NoError(t, err)
+			req.Body = io.NopCloser(bytes.NewReader(body))
+			var process struct {
+				Cwd string `json:"cwd"`
+			}
+			require.NoError(t, json.Unmarshal(body, &process))
+			created <- process.Cwd
+		}
+		return nil
+	})
+	// When
+	result := fixture.run(t.Context(), execToolInput{Command: "pwd"})
+	// Then: the command runs in the daemon's default directory.
+	require.False(t, result.Tool.IsError, fileResultText(t, result))
+	require.Empty(t, <-created)
 }

@@ -17,6 +17,7 @@ type processOutput struct {
 	page          logPage
 	pageReady     bool
 	readBytes     int
+	parsedBytes   int64 // page JSON parsed, bounded by logParseLimit
 	truncatedHead bool
 	stopped       bool
 	rangeComplete bool

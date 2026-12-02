@@ -95,9 +95,12 @@ func (input execInput) prepare(ctx context.Context, c *call) (execCreate, sandbo
 		}
 	}
 	info := c.state.sandboxInfo(ctx, c.env)
-	if info.err != nil {
-		return execCreate{}, info, info.err
+	if err := ctx.Err(); err != nil {
+		return execCreate{}, info, err
 	}
+	// A failed read, such as the quiet read of a sandbox still starting, only
+	// means there is no working directory: the daemon's default applies, and
+	// the create request below waits for, or wakes, the sandbox.
 	cwd := info.directory
 	if path != "" {
 		var err error

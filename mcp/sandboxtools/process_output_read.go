@@ -100,6 +100,10 @@ func (o *processOutput) requestPage(ctx context.Context, c *call, id string) (er
 	if err == nil {
 		err = scanner.finish()
 	}
+	o.parsedBytes += scanner.offset
+	if err == nil && o.parsedBytes >= logParseLimit {
+		err = errOutputStop
+	}
 	o.stopAtLimit(err)
 	return err
 }

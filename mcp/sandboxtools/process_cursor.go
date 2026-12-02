@@ -12,8 +12,12 @@ import (
 const (
 	logPageLimit = 12 << 20
 	logReadLimit = 8 << 20
-	logHalf      = 16 << 10
-	cursorLimit  = 8192
+	// logParseLimit bounds the page JSON one call parses, so output in tiny
+	// frames cannot cost the server tens of seconds of parsing per call.
+	// Output in ordinary frames reaches logReadLimit well within it.
+	logParseLimit = 32 << 20
+	logHalf       = 16 << 10
+	cursorLimit   = 8192
 )
 
 type logChannel uint8

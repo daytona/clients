@@ -146,3 +146,18 @@ func TestWorkingDirectory_whenPOSIXNameLooksLikeWindowsPath(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkingDirectory_whenSandboxIsStartingAsksForAnAbsolutePath(t *testing.T) {
+	// Given: the quiet metadata read reports the sandbox as not running yet.
+	daemon := infoDaemon{quiet: true, read: func(context.Context, DoOptions) (*http.Response, error) {
+		return nil, &OutcomeError{Status: 409, Code: "SANDBOX_NOT_RUNNING", Delivery: NotDelivered}
+	}}
+	c := call{state: NewState(StateConfig{}), env: Env{OS: OSLinux, Daemon: daemon}}
+	// When
+	_, err := c.resolvePath(t.Context(), guestPath("file"))
+	// Then: there is no working directory, not a sandbox failure.
+	var local *localError
+	require.ErrorAs(t, err, &local)
+	require.Equal(t, "BAD_REQUEST", local.code)
+	require.Contains(t, local.message, "give an absolute path")
+}

@@ -45,12 +45,17 @@ func (c *call) resolvePath(ctx context.Context, value guestPath) (string, error)
 		return string(value), nil
 	}
 	info := c.state.sandboxInfo(ctx, c.env)
-	if info.err != nil {
-		return "", info.err
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
+	// A failed read means there is no working directory, as for a sandbox
+	// still starting; an absolute path waits for the sandbox like any call.
 	base := info.directory
 	if base == "" {
-		return "", &localError{"BAD_REQUEST", "the working directory is unavailable; give an absolute path"}
+		return "", &localError{
+			"BAD_REQUEST",
+			"the working directory is unavailable, for example while the sandbox starts; give an absolute path",
+		}
 	}
 	if c.env.OS == OSWindows {
 		return joinWindowsPath(base, string(value)), nil

@@ -48,7 +48,7 @@ func (o *processOutput) resolveTail(ctx context.Context, c *call, id string) err
 	checkpoint := o.window.checkpoint
 	replay := &processOutput{
 		cursor: checkpoint.cursor, sequence: checkpoint.sequence,
-		replay: &outputReplay{window: &o.window}, readBytes: o.readBytes,
+		replay: &outputReplay{window: &o.window}, readBytes: o.readBytes, parsedBytes: o.parsedBytes,
 	}
 	replay.cursor.Mode, replay.cursor.End = "next", nil
 	for waitBudget(ctx, time.Hour) > 0 {
