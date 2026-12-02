@@ -5,13 +5,13 @@
 
 import { encodeQuery, HttpTransport, sseMessages, streamEventTooLarge } from './http.js'
 import type {
-  KillOptions, LogPage, LogsOptions, ProcessHandleJSON, ProcessInfo, ProcessKind, StreamLogEvent, StreamLogsOptions,
+  KillOptions, LogPage, LogsOptions, ProcessHandleJSON, ProcessInfo, ProcessKind, PtyAttachOptions, StreamLogEvent, StreamLogsOptions,
   WaitProcessOptions, WaitResult,
 } from './types.js'
 import type * as toolbox from './gen/toolbox-types.js'
-import { ConnectionError, ClientTimeoutError, UnsupportedOperationError } from './errors/DaytonaError.js'
+import { ConnectionError, ClientTimeoutError, DaytonaError, UnsupportedOperationError } from './errors/DaytonaError.js'
 import {
-  base64Encode, frameFromWire, invalidPtyVerbError, invalidStdinVerbError, processFromWire,
+  base64Encode, frameFromWire, invalidPtyVerbError, logFrameBytes, invalidStdinVerbError, processFromWire,
   processRecordReadTimeoutMs, processWaitHoldMs, remainingWaitBudgetMs, exactMs, signalWire, streamEvent, terminalDimension, waitResult,
   PROCESS_WAIT_ROUND_MS, WAIT_READ_SLACK_MS, WAIT_TRANSPORT_RETRY_LIMIT,
 } from './ProcessWire.js'
@@ -22,12 +22,14 @@ import type { Internal } from './internal.js'
 import { assertKnownOptions, badRequest, optionKeys, waitDeadline } from './options.js'
 import { deepFrozen } from './frozen.js'
 import { pathSegment } from './pathSegment.js'
+import { queryText } from './pageParams.js'
 import { abortAware, callSignal, throwIfAborted } from './abort.js'
 
 const LOGS_OPTION_KEYS = optionKeys<LogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
 const STREAM_LOGS_OPTION_KEYS = optionKeys<StreamLogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
 const WAIT_OPTION_KEYS = optionKeys<WaitProcessOptions>()({ timeoutSeconds: true, signal: true })
 const KILL_OPTION_KEYS = optionKeys<KillOptions>()({ signal: true, escalateAfterSeconds: true, escalateTo: true })
+const ATTACH_OPTION_KEYS = optionKeys<PtyAttachOptions>()({ cursor: true })
 
 interface WebSocketCtor {
   new (url: string, protocols?: string | string[]): WebSocketLike
@@ -40,7 +42,7 @@ interface WebSocketLike {
   addEventListener(type: 'open', listener: () => void): void
   addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void
   addEventListener(type: 'error', listener: (event: unknown) => void): void
-  addEventListener(type: 'close', listener: () => void): void
+  addEventListener(type: 'close', listener: (event: { code?: number; reason?: string }) => void): void
 }
 /** A live connection to a PTY's terminal (`handle.attach()`). `close()` disconnects; it does not stop the process. */
 export interface PtyDuplex {
@@ -272,62 +274,165 @@ export class ProcessHandle {
     await this.transport.delete<void>(`/processes/${pathSegment(this.id, 'process id')}`)
   }
 
-  /** Connect to a PTY's terminal. */
-  public async attach(): Promise<PtyDuplex> {
+  /**
+   * Connect to a PTY's terminal. Without `cursor` the connection carries live
+   * output only; with one, the output written after it is replayed first.
+   * The connection's `readable` ends when the terminal closes, and throws
+   * `ConnectionError` when the connection is lost or the sandbox refuses
+   * `cursor`. A refused connection rejects with the process's own error
+   * where the sandbox reports one (`NotFoundError` for a process that does
+   * not exist), else `ConnectionError`.
+   */
+  public async attach(options: PtyAttachOptions = {}): Promise<PtyDuplex> {
     if (this.kind !== undefined && this.kind !== 'pty') throw invalidPtyVerbError('attach', this.kind)
+    assertKnownOptions('PtyAttachOptions', options, ATTACH_OPTION_KEYS)
+    const { cursor } = options
+    if (cursor !== undefined && (typeof cursor !== 'string' || cursor === '')) throw badRequest('cursor must be a non-empty string')
+    return this.openTerminal(cursor === undefined ? undefined : queryText(cursor, 'cursor'), [])
+  }
+
+  /**
+   * @internal `pty.attach()`: replays the terminal from its first output.
+   * The cursor is opaque, so it comes from a first-page log read, whose
+   * frames are delivered before the connection's.
+   */
+  public async attachFromStart(): Promise<PtyDuplex> {
+    const page = await this.logs({ encoding: 'base64' })
+    return this.openTerminal(page.nextCursor, page.items.map((frame) => logFrameBytes(frame.data)))
+  }
+
+  private async openTerminal(cursor: string | undefined, initial: readonly Uint8Array[]): Promise<PtyDuplex> {
     const ctor = (globalThis as { WebSocket?: WebSocketCtor }).WebSocket
     if (!ctor) throw new UnsupportedOperationError('WebSocket is not available in this runtime', { statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
     const url = new URL(`${this.transport.baseUrl}/processes/${pathSegment(this.id, 'process id')}/attach`)
     const token = await this.transport.resolveToken()
     if (token) url.searchParams.set('daytona_token', token)
+    if (cursor !== undefined) url.searchParams.set('cursor', cursor)
     const wsUrl = url.toString().replace(/^http:/, 'ws:').replace(/^https:/, 'wss:')
     const socket = new ctor(wsUrl)
     socket.binaryType = 'arraybuffer'
     await new Promise<void>((resolve, reject) => {
-      let opened = false
+      let settled = false
+      const refuse = (failure: ConnectionError): void => {
+        if (settled) return
+        settled = true
+        socket.close()
+        void this.attachFailure(failure).then(reject)
+      }
       socket.addEventListener('open', () => {
-        opened = true
+        if (settled) return
+        settled = true
         resolve()
       })
-      socket.addEventListener('error', () => {
-        if (opened) return
-        socket.close()
-        reject(new ConnectionError('WebSocket attach failed'))
-      })
+      socket.addEventListener('error', () => refuse(new ConnectionError('WebSocket attach failed')))
       // A socket that closes before it opens must not leave attach() pending.
-      socket.addEventListener('close', () => {
-        if (!opened) reject(new ConnectionError('WebSocket closed before the attach completed'))
-      })
+      socket.addEventListener('close', () => refuse(new ConnectionError('WebSocket closed before the attach completed')))
     })
-    const queue: Uint8Array[] = []
-    const waiters: Array<(value: IteratorResult<Uint8Array>) => void> = []
-    let closed = false
-    socket.addEventListener('message', (event) => {
-      const bytes = bytesFromMessage(event.data)
-      const waiter = waiters.shift()
-      if (waiter) waiter({ value: bytes, done: false })
-      else queue.push(bytes)
-    })
-    socket.addEventListener('close', () => {
-      closed = true
-      for (const waiter of waiters.splice(0)) waiter({ value: new Uint8Array(), done: true })
-    })
-    return {
-      readable: {
-        [Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
-          return {
-            next: () => {
-              const value = queue.shift()
-              if (value) return Promise.resolve({ value, done: false })
-              if (closed) return Promise.resolve({ value: new Uint8Array(), done: true })
-              return new Promise((resolve) => waiters.push(resolve))
-            },
-          }
-        },
-      },
-      write: (data) => socket.send(typeof data === 'string' ? data : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)),
-      close: () => socket.close(),
+    return terminalConnection(socket, initial, cursor === undefined ? undefined : () => this.logTail(cursor))
+  }
+
+  /**
+   * Why an attach was refused. A WebSocket hides the handshake's status (a
+   * browser reports none), so the process is read once, on this failure path
+   * only: its own error (404 `PROCESS_NOT_FOUND`, 401, 403) or a kind that
+   * cannot attach explains it; otherwise the connection error stands.
+   */
+  private async attachFailure(failure: ConnectionError): Promise<Error> {
+    let info: ProcessInfo
+    try {
+      info = await this.get()
+    } catch (error) {
+      const refusal = error instanceof DaytonaError && error.source !== 'SDK' && error.statusCode !== undefined
+        && error.statusCode >= 400 && error.statusCode < 500
+      return refusal ? error : failure
     }
+    return info.kind !== 'pty' && info.kind !== 'unknown' ? invalidPtyVerbError('attach', info.kind) : failure
+  }
+
+  /**
+   * The log after `cursor`, for a replaying connection the sandbox closed
+   * before sending anything: a process that ended before the connection
+   * opened gets no replay over it, so its last output is read from the log.
+   */
+  private async logTail(cursor: string): Promise<Uint8Array[]> {
+    const chunks: Uint8Array[] = []
+    let next = cursor
+    for (;;) {
+      const page = await this.logs({ cursor: next, encoding: 'base64' })
+      for (const frame of page.items) chunks.push(logFrameBytes(frame.data))
+      if (page.eof || page.items.length === 0 || page.nextCursor === next) return chunks
+      next = page.nextCursor
+    }
+  }
+}
+
+/** Close codes that end a terminal connection normally: a normal close, going away, and a close frame with no status. */
+const NORMAL_CLOSE_CODES: ReadonlySet<number> = new Set([1000, 1001, 1005])
+
+function closeError(code: number | undefined, reason: string | undefined): ConnectionError {
+  const status = code === undefined ? 'WebSocket closed' : `WebSocket close ${code}`
+  return new ConnectionError(reason ? `the terminal connection closed: ${reason} (${status})` : `the terminal connection closed (${status})`)
+}
+
+function terminalConnection(
+  socket: WebSocketLike, initial: readonly Uint8Array[], readTail: (() => Promise<Uint8Array[]>) | undefined,
+): PtyDuplex {
+  const queue: Uint8Array[] = initial.filter((chunk) => chunk.byteLength > 0)
+  const waiters: Array<{ resolve: (value: IteratorResult<Uint8Array>) => void; reject: (error: unknown) => void }> = []
+  let received = false
+  let closedLocally = false
+  let ended = false
+  let failure: Error | undefined
+  const deliver = (bytes: Uint8Array): void => {
+    const waiter = waiters.shift()
+    if (waiter) waiter.resolve({ value: bytes, done: false })
+    else queue.push(bytes)
+  }
+  const end = (error?: Error): void => {
+    ended = true
+    const pending = waiters.splice(0)
+    // The error is thrown once: to the reads waiting now, else to the next one.
+    failure = pending.length === 0 ? error : undefined
+    for (const waiter of pending) {
+      if (error === undefined) waiter.resolve({ value: new Uint8Array(), done: true })
+      else waiter.reject(error)
+    }
+  }
+  socket.addEventListener('message', (event) => {
+    received = true
+    deliver(bytesFromMessage(event.data))
+  })
+  socket.addEventListener('close', (event) => {
+    if (closedLocally) return end()
+    if (event.code !== undefined && !NORMAL_CLOSE_CODES.has(event.code)) return end(closeError(event.code, event.reason))
+    if (readTail === undefined || received) return end()
+    readTail().then((chunks) => {
+      for (const chunk of chunks) if (chunk.byteLength > 0) deliver(chunk)
+      end()
+    }, (error: unknown) => end(error instanceof Error ? error : closeError(event.code, event.reason)))
+  })
+  return {
+    readable: {
+      [Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
+        return {
+          next: () => {
+            const value = queue.shift()
+            if (value) return Promise.resolve({ value, done: false })
+            if (ended) {
+              const error = failure
+              failure = undefined
+              return error === undefined ? Promise.resolve({ value: new Uint8Array(), done: true }) : Promise.reject(error)
+            }
+            return new Promise((resolve, reject) => waiters.push({ resolve, reject }))
+          },
+        }
+      },
+    },
+    write: (data) => socket.send(typeof data === 'string' ? data : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)),
+    close: () => {
+      closedLocally = true
+      socket.close()
+    },
   }
 }
 

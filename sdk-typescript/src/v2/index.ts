@@ -282,6 +282,7 @@ export type {
   ProcessStartOptions,
   ProcessCommand,
   PtyStartOptions,
+  PtyAttachOptions,
   RunKeepLogs,
   RunOptions,
   ProcessResult,

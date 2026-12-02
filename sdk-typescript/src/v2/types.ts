@@ -1133,6 +1133,17 @@ export interface PtyStartOptions {
   readonly tag?: string
 }
 
+/** Options of `handle.attach()`. */
+export interface PtyAttachOptions {
+  /**
+   * Replay the terminal's output written after this log cursor (from
+   * `logs()` or `streamLogs()`) before live output. Omitted: live output
+   * only. A cursor the sandbox no longer has, or does not accept, ends the
+   * connection with `ConnectionError`.
+   */
+  readonly cursor?: string
+}
+
 export type StdinMode = 'closed' | 'open'
 
 /** `process.run()` result: how the process ended plus its collected output. */

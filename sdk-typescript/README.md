@@ -996,7 +996,14 @@ shell, login, stdin, executionTimeoutSeconds, keepLogs })` starts an interactive
 terminal (80×24 when `terminal` is omitted; `cols` and `rows` are 1 to 65535, and a Windows sandbox refuses more than 32767;
 `TERM` is `xterm-256color` unless `env` sets it; `stdin` defaults to `'open'`,
 `keepLogs` to `'until_cleanup'`); `pty.attach()` takes the same options and also
-connects to it. `pty.list()` is the PTY-only view of
+connects to it, delivering the terminal's output from its start (what it wrote
+before the connection opened included). `handle.attach()` connects to a running
+PTY with live output only; `handle.attach({ cursor })` first replays the output
+after a log cursor (from `logs()` or `streamLogs()`). The connection's
+`readable` ends when the terminal closes and throws `ConnectionError` when the
+connection is lost or the cursor is refused; a refused connection rejects with
+the process's own error where there is one (`ProcessNotFoundError` for a
+process that does not exist). `pty.list()` is the PTY-only view of
 `process.list({ kind: 'pty' })`, and `pty.delete(id)` kills then cleans up that
 PTY record.
 

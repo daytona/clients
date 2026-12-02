@@ -6057,7 +6057,7 @@ describe('toolbox service request shaping', () => {
     await new ProcessService(INTERNAL, transport.object, 'sbx').start('echo hi', { executionTimeoutSeconds: 0.005, keepLogs: 'none' })
     expect(transport.post.mock.calls[0]?.[1]).toMatchObject({ shellCommand: 'echo hi', timeoutMs: 5, keepLogs: 'none' })
 
-    const attachSpy = jest.spyOn(ProcessHandle.prototype, 'attach').mockRejectedValueOnce(new Error('ws failed'))
+    const attachSpy = jest.spyOn(ProcessHandle.prototype, 'attachFromStart').mockRejectedValueOnce(new Error('ws failed'))
     try {
       const pty = new PtyService(INTERNAL, new ProcessService(INTERNAL, transport.object, 'sbx'), transport.object)
       await expect(pty.attach()).rejects.toThrow('ws failed')
@@ -6071,7 +6071,7 @@ describe('toolbox service request shaping', () => {
     const transport = transportStub()
     transport.post.mockResolvedValue(createdWire({ id: 'p', kind: 'pty' }))
     const connection = { kind: 'duplex' } as unknown as Awaited<ReturnType<ProcessHandle['attach']>>
-    const attachSpy = jest.spyOn(ProcessHandle.prototype, 'attach').mockResolvedValueOnce(connection)
+    const attachSpy = jest.spyOn(ProcessHandle.prototype, 'attachFromStart').mockResolvedValueOnce(connection)
     try {
       const pty = new PtyService(INTERNAL, new ProcessService(INTERNAL, transport.object, 'sbx'), transport.object)
       const attached = await pty.attach()

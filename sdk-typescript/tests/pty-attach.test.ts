@@ -1,0 +1,322 @@
+/*
+ * Copyright Daytona Platforms Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { INTERNAL } from '../src/v2/internal'
+import { HttpTransport } from '../src/v2/http'
+import { createDaytonaError } from '../src/v2/errors/DaytonaError'
+import {
+  BadRequestError, ConnectionError, ProcessNotFoundError, ProcessService, PtyService, UnsupportedOperationError,
+} from '../src/v2/index'
+import type { PtyDuplex } from '../src/v2/index'
+
+type Listener = (event?: unknown) => void
+
+/** A WebSocket the test drives: `accept()` opens it, `serverClose()` closes it from the sandbox's side. */
+class FakeSocket {
+  public static readonly created: FakeSocket[] = []
+  public binaryType = 'blob'
+  public readyState = 0
+  public readonly sent: unknown[] = []
+  public closedByClient = false
+  private readonly listeners: Record<string, Listener[]> = {}
+  constructor(public readonly url: string) {
+    FakeSocket.created.push(this)
+  }
+  public addEventListener(type: string, listener: Listener): void {
+    ;(this.listeners[type] ??= []).push(listener)
+  }
+  public send(data: unknown): void {
+    this.sent.push(data)
+  }
+  public close(): void {
+    if (this.closedByClient) return
+    this.closedByClient = true
+    queueMicrotask(() => this.emit('close', { code: 1005, reason: '' }))
+  }
+  public emit(type: string, event?: unknown): void {
+    for (const listener of this.listeners[type] ?? []) listener(event)
+  }
+  public accept(): void {
+    this.readyState = 1
+    this.emit('open')
+  }
+  public message(text: string): void {
+    this.emit('message', { data: new TextEncoder().encode(text).buffer })
+  }
+  public serverClose(code: number, reason = ''): void {
+    this.emit('close', { code, reason })
+  }
+}
+
+const decoder = new TextDecoder()
+
+async function readAll(connection: PtyDuplex): Promise<string> {
+  let text = ''
+  for await (const chunk of connection.readable) text += decoder.decode(chunk, { stream: true })
+  return text
+}
+
+function page(nextCursor: string, eof: boolean, ...chunks: string[]): Record<string, unknown> {
+  return {
+    frames: chunks.map((chunk, index) => ({
+      cursor: `${nextCursor}-${index}`, channel: 'pty', timestamp: 1, data: Buffer.from(chunk).toString('base64'),
+    })),
+    nextCursor, truncatedHead: false, eof,
+  }
+}
+
+function ptyRecord(kind = 'pty'): Record<string, unknown> {
+  return {
+    id: 'p', kind, state: 'running', cwd: '/', stdin: 'open', keepLogs: 'until_cleanup',
+    createdAt: '2026-01-01T00:00:00Z', truncatedHead: false,
+  }
+}
+
+async function nextSocket(): Promise<FakeSocket> {
+  for (let i = 0; i < 50; i += 1) {
+    const socket = FakeSocket.created.at(-1)
+    if (socket !== undefined) return socket
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  throw new Error('no socket was opened')
+}
+
+describe('PTY attach', () => {
+  let originalWebSocket: unknown
+  let transport: HttpTransport
+  let get: jest.SpyInstance
+  let post: jest.SpyInstance
+  let remove: jest.SpyInstance
+
+  beforeEach(() => {
+    FakeSocket.created.length = 0
+    originalWebSocket = Reflect.get(globalThis, 'WebSocket')
+    Reflect.set(globalThis, 'WebSocket', FakeSocket)
+    transport = new HttpTransport('http://toolbox.invalid/sbx')
+    jest.spyOn(transport, 'resolveToken').mockResolvedValue('token')
+    get = jest.spyOn(transport, 'get')
+    post = jest.spyOn(transport, 'post').mockResolvedValue(ptyRecord())
+    remove = jest.spyOn(transport, 'delete').mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    if (originalWebSocket === undefined) Reflect.deleteProperty(globalThis, 'WebSocket')
+    else Reflect.set(globalThis, 'WebSocket', originalWebSocket)
+    jest.restoreAllMocks()
+  })
+
+  const process = (): ProcessService => new ProcessService(INTERNAL, transport, 'sbx')
+  const pty = (): PtyService => new PtyService(INTERNAL, process(), transport)
+
+  it('replays the output a started PTY wrote before its connection opened', async () => {
+    // Given
+    get.mockResolvedValueOnce(page('c 1', false, 'early ', 'prompt$ '))
+    // When
+    const pending = pty().attach('bash')
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    socket.message('live')
+    socket.serverClose(1005)
+    // Then
+    await expect(readAll(connection)).resolves.toBe('early prompt$ live')
+    expect(get.mock.calls.map((call) => call[0])).toEqual(['/processes/p/logs?encoding=base64'])
+    expect(new URL(socket.url).searchParams.get('cursor')).toBe('c 1')
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the log after the cursor when the process ended before the connection opened', async () => {
+    // Given: the sandbox closes at once, with no replay, for a process that already ended.
+    get.mockResolvedValueOnce(page('c1', false, 'first '))
+      .mockResolvedValueOnce(page('c2', false, 'second '))
+      .mockResolvedValueOnce(page('c3', true, 'last'))
+    // When
+    const pending = pty().attach('echo first second last')
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    socket.serverClose(1005)
+    // Then
+    await expect(readAll(connection)).resolves.toBe('first second last')
+    expect(get.mock.calls.map((call) => call[0])).toEqual([
+      '/processes/p/logs?encoding=base64',
+      '/processes/p/logs?cursor=c1&encoding=base64',
+      '/processes/p/logs?cursor=c2&encoding=base64',
+    ])
+  })
+
+  it('reads no log for a replaying connection that delivered output', async () => {
+    // Given
+    get.mockResolvedValueOnce(page('c1', false))
+    const pending = pty().attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    // When
+    socket.message('$ ')
+    socket.serverClose(1000)
+    // Then
+    await expect(readAll(connection)).resolves.toBe('$ ')
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('deletes the PTY when the first log page is malformed', async () => {
+    // Given
+    get.mockResolvedValueOnce({ ...page('c1', false), frames: [{ cursor: 'c0', channel: 'pty', timestamp: 1, data: 'not base64!' }] })
+    // When / Then
+    await expect(pty().attach()).rejects.toBeInstanceOf(BadRequestError)
+    expect(remove).toHaveBeenCalledWith('/processes/p')
+    expect(FakeSocket.created).toHaveLength(0)
+  })
+
+  it('attaches live only, with no request, when no cursor is given', async () => {
+    // Given
+    const pending = process().connect('p').attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const connection = await pending
+    // When
+    socket.serverClose(1005)
+    // Then
+    await expect(readAll(connection)).resolves.toBe('')
+    expect(new URL(socket.url).searchParams.has('cursor')).toBe(false)
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('sends the caller\'s cursor', async () => {
+    // Given
+    const pending = process().connect('p').attach({ cursor: 'c9' })
+    const socket = await nextSocket()
+    socket.accept()
+    const connection = await pending
+    // When
+    socket.message('replayed')
+    socket.serverClose(1005)
+    // Then
+    await expect(readAll(connection)).resolves.toBe('replayed')
+    expect(new URL(socket.url).searchParams.get('cursor')).toBe('c9')
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['an empty cursor', { cursor: '' }],
+    ['a cursor that is not a string', { cursor: 5 }],
+    ['a lone surrogate', { cursor: '\ud800' }],
+    ['an unknown option', { cursr: 'c1' }],
+  ])('refuses %s before connecting', async (_name, options) => {
+    await expect(process().connect('p').attach(options as never)).rejects.toBeInstanceOf(BadRequestError)
+    expect(FakeSocket.created).toHaveLength(0)
+  })
+
+  it.each([
+    [1008, 'invalid cursor'],
+    [1006, ''],
+    [1011, 'internal error'],
+  ])('ends the readable with ConnectionError on close %d', async (code, reason) => {
+    // Given
+    const pending = process().connect('p').attach({ cursor: 'c1' })
+    const socket = await nextSocket()
+    socket.accept()
+    const connection = await pending
+    // When
+    socket.message('partial')
+    socket.serverClose(code, reason)
+    // Then
+    const iterator = connection.readable[Symbol.asyncIterator]()
+    await expect(iterator.next()).resolves.toMatchObject({ done: false })
+    const failure = iterator.next()
+    await expect(failure).rejects.toBeInstanceOf(ConnectionError)
+    await expect(failure).rejects.toThrow(`WebSocket close ${code}`)
+    if (reason) await expect(failure).rejects.toThrow(reason)
+    await expect(iterator.next()).resolves.toMatchObject({ done: true })
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('rejects a read that is already waiting when the connection is lost', async () => {
+    // Given
+    const pending = process().connect('p').attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const connection = await pending
+    const read = connection.readable[Symbol.asyncIterator]().next()
+    // When
+    socket.serverClose(1006)
+    // Then
+    await expect(read).rejects.toBeInstanceOf(ConnectionError)
+  })
+
+  it('ends normally when the caller closes the connection', async () => {
+    // Given
+    const pending = process().connect('p').attach({ cursor: 'c1' })
+    const socket = await nextSocket()
+    socket.accept()
+    const connection = await pending
+    // When
+    connection.close()
+    // Then
+    await expect(readAll(connection)).resolves.toBe('')
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  describe('a refused connection', () => {
+    async function refused(event: 'error' | 'close'): Promise<unknown> {
+      const pending = process().connect('p').attach().catch((error: unknown) => error)
+      const socket = await nextSocket()
+      socket.emit(event, { code: 1006, reason: '' })
+      return pending
+    }
+
+    it.each(['error', 'close'] as const)('raises the process\'s own error after %s', async (event) => {
+      // Given
+      get.mockRejectedValueOnce(createDaytonaError('process not found', 404, 'PROCESS_NOT_FOUND', 'DAYTONA_DAEMON'))
+      // When
+      const error = await refused(event)
+      // Then
+      expect(error).toBeInstanceOf(ProcessNotFoundError)
+      expect(get.mock.calls.map((call) => call[0])).toEqual(['/processes/p'])
+    })
+
+    it('raises UnsupportedOperationError for a process that is not a PTY', async () => {
+      get.mockResolvedValueOnce(ptyRecord('session'))
+      await expect(refused('error')).resolves.toBeInstanceOf(UnsupportedOperationError)
+    })
+
+    it('keeps the ConnectionError when the process is a PTY', async () => {
+      get.mockResolvedValueOnce(ptyRecord())
+      await expect(refused('error')).resolves.toBeInstanceOf(ConnectionError)
+    })
+
+    it('keeps the ConnectionError when the process cannot be read either', async () => {
+      get.mockRejectedValueOnce(new ConnectionError('offline'))
+      const error = await refused('close')
+      expect(error).toBeInstanceOf(ConnectionError)
+      expect((error as Error).message).toBe('WebSocket closed before the attach completed')
+    })
+
+    it('keeps the ConnectionError when reading the process fails with a server error', async () => {
+      get.mockRejectedValueOnce(createDaytonaError('unavailable', 503, 'SERVICE_UNAVAILABLE', 'DAYTONA_PROXY'))
+      await expect(refused('error')).resolves.toBeInstanceOf(ConnectionError)
+    })
+
+    it('reads the process once when both error and close fire', async () => {
+      get.mockResolvedValueOnce(ptyRecord())
+      const pending = process().connect('p').attach().catch((error: unknown) => error)
+      const socket = await nextSocket()
+      socket.emit('error')
+      socket.emit('close', { code: 1006, reason: '' })
+      await expect(pending).resolves.toBeInstanceOf(ConnectionError)
+      expect(get).toHaveBeenCalledTimes(1)
+    })
+
+    it('deletes a started PTY whose connection is refused', async () => {
+      get.mockResolvedValueOnce(page('c1', false)).mockResolvedValueOnce(ptyRecord())
+      const pending = pty().attach().catch((error: unknown) => error)
+      const socket = await nextSocket()
+      socket.emit('error')
+      await expect(pending).resolves.toBeInstanceOf(ConnectionError)
+      expect(remove).toHaveBeenCalledWith('/processes/p')
+    })
+  })
+})
