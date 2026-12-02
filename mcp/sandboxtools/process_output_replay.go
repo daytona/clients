@@ -52,7 +52,8 @@ func (o *processOutput) resolveTail(ctx context.Context, c *call, id string) err
 	}
 	replay.cursor.Mode, replay.cursor.End = "next", nil
 	for waitBudget(ctx, time.Hour) > 0 {
-		before := replay.sequence
+		// Frames without output advance the cursor but not the sequence.
+		before, at := replay.sequence, replay.cursor.Position
 		err := replay.requestPage(ctx, c, id)
 		if replay.replay.resolved {
 			return nil
@@ -68,7 +69,7 @@ func (o *processOutput) resolveTail(ctx context.Context, c *call, id string) err
 			return nil
 		case err != nil:
 			return err
-		case before == replay.sequence:
+		case before == replay.sequence && at == replay.cursor.Position:
 			o.discardTail()
 			return nil
 		}

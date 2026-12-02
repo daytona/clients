@@ -87,9 +87,10 @@ func (d *Daemon) readLogs(id string, options logOptions) (logSnapshot, *failure)
 		}
 	}
 	selection := options
-	if selection.cursor == "" {
-		selection.cursor = base64.RawURLEncoding.EncodeToString([]byte(entry.record.ID + ":0"))
-	}
+	// Answer the position in its own encoding, as the daemon does, never as
+	// the request spelled it: the decoder accepts line breaks, which would
+	// otherwise reach an event stream's id field.
+	selection.cursor = base64.RawURLEncoding.EncodeToString([]byte(entry.record.ID + ":" + strconv.Itoa(start)))
 	selection.start = start
 	selection.urlSafeBase64 = d.urlSafeLogBase64
 	return logSnapshot{

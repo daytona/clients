@@ -110,6 +110,22 @@ func TestLogFollow_whenReconnectedWithLastEventIDResumesAfterIt(t *testing.T) {
 	require.Contains(t, string(resumed.body), "event: eof\nid: ")
 }
 
+func TestLogFollow_whenCursorIsSpelledWithLineBreaksAnswersTheDaemonsSpelling(t *testing.T) {
+	// Given: a cursor the decoder accepts with a line break inside it.
+	d := sandboxtest.New(t)
+	id := d.PutProcess(sandboxtest.Process{})
+	cursor := d.AppendLog(id, sandboxtest.LogFrame{Data: []byte("output")})
+	d.FinishProcess(id, sandboxtest.ExitResult{})
+	spelled := cursor[:4] + "\r\n" + cursor[4:]
+	// When
+	response := exchange(t, d, httptest.NewRequestWithContext(t.Context(), "GET",
+		"/processes/"+id+"/logs?follow=true&cursor="+url.QueryEscape(spelled), nil))
+	// Then: every event carries the cursor as the daemon spells it.
+	require.Equal(t, http.StatusOK, response.status)
+	require.NotContains(t, string(response.body), "\r")
+	require.Contains(t, string(response.body), "event: eof\nid: "+cursor+"\n")
+}
+
 func TestLogPages_whenLimitIsZeroReturnEmptyPage(t *testing.T) {
 	// Given
 	d := sandboxtest.New(t)

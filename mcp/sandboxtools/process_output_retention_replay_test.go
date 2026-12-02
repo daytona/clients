@@ -61,6 +61,31 @@ func TestProcessOutput_whenCompactReplayReadsLargeOutputKeepsTail(t *testing.T) 
 	require.NotEmpty(t, outputHeader(text, "omitted_cursor"))
 }
 
+func TestProcessOutput_whenReplayPageHasOnlyEmptyFramesKeepsTail(t *testing.T) {
+	// Given: the replay meets a page of frames without output, whose cursors
+	// still advance, before it reaches the tail.
+	daemon := sandboxtest.New(t)
+	id := daemon.PutProcess(sandboxtest.Process{})
+	daemon.AppendLog(id, sandboxtest.LogFrame{Data: []byte(strings.Repeat("h", 16<<10))})
+	for i := range 300 {
+		channel := "stdout"
+		if i%2 != 0 {
+			channel = "stderr"
+		}
+		daemon.AppendLog(id, sandboxtest.LogFrame{Channel: channel, Data: []byte("x")})
+	}
+	for range 10000 {
+		daemon.AppendLog(id, sandboxtest.LogFrame{Data: []byte{}})
+	}
+	for range 80 {
+		daemon.AppendLog(id, sandboxtest.LogFrame{Data: []byte(strings.Repeat("t", 64<<10))})
+	}
+	// When
+	text := readProcessOutput(t, daemon, outputQuery{ProcessID: id})
+	// Then
+	require.True(t, strings.HasSuffix(outputSections(t, text)[0], strings.Repeat("t", 16<<10)))
+}
+
 func TestProcessOutput_whenCompactionStartsNearReadLimitKeepsTail(t *testing.T) {
 	// Given
 	daemon := sandboxtest.New(t)
