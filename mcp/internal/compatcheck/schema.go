@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 type schemaComparison struct {
@@ -85,7 +86,16 @@ func (comparison schemaComparison) compareKeyword(
 	case "items", "additionalProperties", "unevaluatedProperties", "additionalItems",
 		"unevaluatedItems", "contains", "then", "else", "propertyNames", "contentSchema":
 		return comparison.compareOptionalSchemas(a, b, location)
-	case "allOf", "anyOf", "oneOf", "prefixItems":
+	case "oneOf":
+		// A value must match exactly one alternative, so relaxing one can make
+		// a value match two and be refused: a change is reported either way.
+		forward, err := comparison.compareSchemaLists(a, b, location, true)
+		if err != nil || len(forward) > 0 {
+			return forward, err
+		}
+		reverse, err := comparison.compareSchemaLists(b, a, location, true)
+		return neutral(reverse), err
+	case "allOf", "anyOf", "prefixItems":
 		return comparison.compareSchemaLists(a, b, location, key != "prefixItems")
 	default:
 		return compareConstraint(a, b, location), nil
@@ -108,7 +118,19 @@ func (comparison schemaComparison) compareBothWays(base, current json.RawMessage
 	if err != nil || len(forward) > 0 {
 		return forward, err
 	}
-	return comparison.compareOptionalSchemas(current, base, path)
+	reverse, err := comparison.compareOptionalSchemas(current, base, path)
+	return neutral(reverse), err
+}
+
+// neutral rewords the findings of a comparison run from current to base: their
+// messages describe the change backwards, so only their places are kept.
+func neutral(differences []string) []string {
+	for i, difference := range differences {
+		if cut := strings.LastIndex(difference, ": "); cut >= 0 {
+			differences[i] = difference[:cut] + ": constraint changed"
+		}
+	}
+	return differences
 }
 
 func compareConstraint(base, current json.RawMessage, path string) []string {

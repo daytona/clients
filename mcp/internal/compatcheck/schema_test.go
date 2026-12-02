@@ -51,6 +51,9 @@ func TestCompareSchemasChecksExistingInputsRecursively(t *testing.T) {
 		{"bound widened", `{"maximum":100}`, `{"maximum":200}`, true},
 		{"enum changed", `{"enum":["a","b"]}`, `{"enum":["a"]}`, true},
 		{"enum reordered", `{"enum":["all","running"]}`, `{"enum":["running","all"]}`, false},
+		{"oneOf alternative relaxed", `{"oneOf":[{"required":["a"]},{"required":["b"]}]}`, `{"oneOf":[{},{"required":["b"]}]}`, true},
+		{"oneOf alternative tightened", `{"oneOf":[{},{"required":["b"]}]}`, `{"oneOf":[{"required":["a"]},{"required":["b"]}]}`, true},
+		{"anyOf alternative relaxed", `{"anyOf":[{"required":["a"]},{"required":["b"]}]}`, `{"anyOf":[{},{"required":["b"]}]}`, false},
 		{"negated required relaxed", `{"not":{"required":["a","b"]}}`, `{"not":{"required":["a"]}}`, true},
 		{"negated required tightened", `{"not":{"required":["a"]}}`, `{"not":{"required":["a","b"]}}`, true},
 		{"negated description", `{"not":{"enum":["."],"description":"old"}}`, `{"not":{"enum":["."],"description":"new"}}`, false},
@@ -130,4 +133,16 @@ func TestCompareSchemasRejectsMalformedKeywords(t *testing.T) {
 			require.ErrorIs(t, err, errInvalidContract)
 		})
 	}
+}
+
+func TestCompareSchemasWordsAChangeFoundInReverseNeutrally(t *testing.T) {
+	// Given: a negated requirement that was relaxed, which only the reverse
+	// pass finds.
+	base := json.RawMessage(`{"not":{"required":["a","b"]}}`)
+	current := json.RawMessage(`{"not":{"required":["a"]}}`)
+	// When
+	changes, err := compareSchemas(base, current, "$")
+	// Then: the place is named, without the backwards "became required".
+	require.NoError(t, err)
+	require.Equal(t, []string{"$.not.required.b: constraint changed"}, changes)
 }
