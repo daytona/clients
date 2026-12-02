@@ -1240,7 +1240,24 @@
                       },
                       {
                         "type": "object",
-                        "description": "How the platform accesses an external bucket: either both secret names, or\n`role_arn` alone."
+                        "description": "How the platform accesses an external bucket: either both secret names, or\n`role_arn` alone.",
+                        "properties": {
+                          "access_key_secret": {
+                            "type": "string",
+                            "description": "The project secret containing the access key.",
+                            "nullable": true
+                          },
+                          "role_arn": {
+                            "type": "string",
+                            "description": "An IAM role in your AWS account that the platform assumes, with your\norganization ID as its `ExternalId`. Replaces the secret names; AWS\nbuckets only.",
+                            "nullable": true
+                          },
+                          "secret_key_secret": {
+                            "type": "string",
+                            "description": "The project secret containing the secret key.",
+                            "nullable": true
+                          }
+                        }
                       }
                     ]
                   },

@@ -42,6 +42,9 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 				identity = extra.Header.Get("User-Agent")
 			}
 			ctx = creds.WithClientIdentity(ctx, identity)
+			// Every credential this request uses is recorded here, so error
+			// text from upstream cannot carry one back to the client.
+			ctx = creds.WithTokenRedaction(ctx, "")
 			instructions := Instructions
 			if opts.Sandbox != "" && (method == "initialize" || method == "server/discover") {
 				resolveCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
@@ -61,8 +64,8 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 					if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
 						failure = "was not found"
 					}
-					return nil, &jsonrpc.Error{Code: ConfigurationErrorCode,
-						Message: fmt.Sprintf("sandbox %s %s in project %s (%s); if it is in another project, %s: %v", opts.Sandbox, failure, project.Name, project.ID, hint, err)}
+					return nil, &jsonrpc.Error{Code: ConfigurationErrorCode, Message: creds.RedactTokens(ctx,
+						fmt.Sprintf("sandbox %s %s in project %s (%s); if it is in another project, %s: %v", opts.Sandbox, failure, project.Name, project.ID, hint, err))}
 				}
 				os := sandboxtools.OSUnknown
 				switch resolved.Detail.Class {
@@ -84,8 +87,13 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 			if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
 				result = discoveryTools(list)
 			}
-			if opts.Sandbox != "" {
-				if call, ok := result.(*mcp.CallToolResult); ok && call.IsError {
+			if call, ok := result.(*mcp.CallToolResult); ok && call.IsError {
+				for _, content := range call.Content {
+					if text, ok := content.(*mcp.TextContent); ok {
+						text.Text = creds.RedactTokens(ctx, text.Text)
+					}
+				}
+				if opts.Sandbox != "" {
 					result = tools.OneSandboxResult(call)
 				}
 			}

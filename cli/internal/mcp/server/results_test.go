@@ -39,7 +39,7 @@ func TestImageSlotStaysHeldUntilResponseWriteFinishes(t *testing.T) {
 			releases.Hold(id, result.Release)
 		}
 		wire := newBlockedConnection()
-		writer := &resultWriter{WriteCloser: wire, results: releases}
+		writer := &resultWriter{WriteCloser: wire, results: releases, calls: newOpenCalls()}
 		done := make(chan error, 1)
 		go func() { _, err := writer.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`)); done <- err }()
 		<-wire.entered
@@ -70,7 +70,7 @@ func TestResultReleaseWhenResponseWriteFails(t *testing.T) {
 	wire := newBlockedConnection()
 	wire.err = io.ErrClosedPipe
 	wire.unblock()
-	writer := &resultWriter{WriteCloser: wire, results: releases}
+	writer := &resultWriter{WriteCloser: wire, results: releases, calls: newOpenCalls()}
 
 	// When.
 	_, err = writer.Write([]byte(`{"jsonrpc":"2.0","id":"request","result":{}}`))
@@ -155,7 +155,7 @@ func TestConnectionCloseReleasesOutstandingResults(t *testing.T) {
 	require.NoError(t, err)
 	var released atomic.Int64
 	releases.Hold(id, func() { released.Add(1) })
-	writer := &resultWriter{WriteCloser: newBlockedConnection(), results: releases}
+	writer := &resultWriter{WriteCloser: newBlockedConnection(), results: releases, calls: newOpenCalls()}
 
 	// When.
 	require.NoError(t, writer.Close())

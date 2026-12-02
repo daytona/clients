@@ -35,3 +35,35 @@ func TestBudgetKeepsLargestPrefixWhenCursorSizesVary(t *testing.T) {
 	require.Equal(t, "short", out.NextCursor)
 	require.True(t, fitsResponse(out))
 }
+
+func TestBudgetKeepsLargestPrefixOfManySmallItems(t *testing.T) {
+	// Given: a page of thousands of small items, far over the budget.
+	items := make([]budgetPageItem, 12000)
+	for i := range items {
+		items[i] = budgetPageItem{Name: "item", Cursor: "c" + strings.Repeat("0", i%7)}
+	}
+	body, err := json.Marshal(struct {
+		Items []budgetPageItem `json:"items"`
+		Next  string           `json:"next_cursor"`
+	}{items, "end"})
+	require.NoError(t, err)
+	// When.
+	out := filteredFixture(t, string(body), pagedResponseSchema(true))
+	// Then: it fits, and keeping one more item would not.
+	var page struct {
+		Items []budgetPageItem `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(out.Body, &page))
+	require.True(t, fitsResponse(out))
+	kept := len(page.Items)
+	require.Equal(t, items[:kept], page.Items)
+	require.Equal(t, 12000-kept, out.OmittedItems)
+	bigger, err := json.Marshal(struct {
+		Items []budgetPageItem `json:"items"`
+		Next  string           `json:"next_cursor"`
+	}{items[:kept+1], items[kept].Cursor})
+	require.NoError(t, err)
+	larger := out
+	larger.Body, larger.NextCursor, larger.OmittedItems = bigger, items[kept].Cursor, out.OmittedItems-1
+	require.False(t, fitsResponse(larger))
+}

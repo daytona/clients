@@ -27,7 +27,7 @@ func TestDaemonRefusesPrivateAddressOverBothTransports(t *testing.T) {
 			defer server.Close()
 			pool := NewPool(t.Context(), Config{Stdio: stdio})
 			defer pool.CloseIdleConnections()
-			daemon, err := pool.Daemon(creds.SandboxAccess{URL: server.URL, Token: "sandbox"})
+			daemon, err := pool.Daemon(creds.SandboxAccess{URL: server.URL, Token: "sandbox-credential-fixture"})
 			require.NoError(t, err)
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/info", nil)
 			require.NoError(t, err)

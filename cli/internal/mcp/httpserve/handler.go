@@ -41,6 +41,7 @@ type Handler struct {
 	workdirs  *creds.Cache[string, tools.WorkingDirectory]
 	challenge string
 	dispatch  chan struct{}
+	admission credentialAdmission
 	close     sync.Once
 }
 

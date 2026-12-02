@@ -57,6 +57,11 @@ Or download the binary from the
 `PATH`: `daytona-linux-<amd64|arm64>`, `daytona-darwin-<amd64|arm64>`, or
 `daytona-windows-<amd64|arm64>.exe`; `SHA256SUMS` lists every asset.
 
+To build from source, clone the repository and run `go build -o daytona .` in
+`cli/`. The CLI builds the sandbox tools module from `../mcp` in the same
+checkout, so `go install github.com/daytona/clients/cli@<version>` does not
+work.
+
 ## Sign in
 
 ```sh

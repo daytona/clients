@@ -53,16 +53,15 @@ func TestHostedOAuthExpiredJWKSHasBoundedGraceAfterFailedRefresh(t *testing.T) {
 	authStatus(t, err, 503)
 }
 
-func TestHostedOAuthReadinessRequiresFreshJWKS(t *testing.T) {
+func TestHostedOAuthReadinessFollowsTheFirstKeyFetch(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		elapsed time.Duration
 		refresh bool
-		ready   bool
 	}{
-		{"fresh", time.Hour - time.Second, false, true},
-		{"expired", time.Hour, false, false},
-		{"failed refresh", time.Hour, true, false},
+		{"fresh", time.Hour - time.Second, false},
+		{"expired", time.Hour, false},
+		{"failed refresh", time.Hour + 6*time.Minute, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given: initial keys were fetched successfully, then time elapsed.
@@ -77,8 +76,13 @@ func TestHostedOAuthReadinessRequiresFreshJWKS(t *testing.T) {
 			// When.
 			ready := r.a.Ready()
 
-			// Then: readiness reflects usable keys, not only historical success.
-			require.Equal(t, tc.ready, ready)
+			// Then: the pod stays in service; a key-set outage fails only
+			// OAuth requests, which every replica would fail alike.
+			require.True(t, ready)
+			if tc.refresh {
+				_, _, err := r.a.Authenticate(t.Context(), AuthenticationRequest{Bearer: r.clientToken(nil)})
+				authStatus(t, err, 503)
+			}
 		})
 	}
 }

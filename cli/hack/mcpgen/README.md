@@ -65,7 +65,8 @@ cannot mutate the shared index. `apiindex.Refusal` describes exclusions.
 
 The model's JSON tags use snake_case: this is an internal index, not a JSON
 Schema document. Search presentation converts `additional_properties`,
-`any_of`, `one_of`, `all_of` and `write_only` to standard JSON Schema names.
+`any_of`, `one_of` and `all_of` to standard JSON Schema names. Internal
+`write_only` and redaction flags guide filtering and are intentionally omitted.
 Header metadata preserves wire names; search presents required `If-Match`
 as `if_match` without changing the execution metadata.
 

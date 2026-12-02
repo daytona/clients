@@ -136,6 +136,28 @@ func TestRequestSchemaStopsAtDepthFour(t *testing.T) {
 	leaf := root.Properties["level1"].Properties["level2"].Properties["level3"].Properties["level4"]
 	require.Equal(t, "object", leaf.Type)
 	require.Empty(t, leaf.Properties)
+	// The unlisted object is not presented as one that takes no fields.
+	require.True(t, leaf.Open)
+}
+
+func TestRequestAlternativesDoNotDeepenTheSchema(t *testing.T) {
+	// Given: optional objects written as a null-or-object alternative.
+	object := func(properties map[string]*wireSchema) *wireSchema {
+		return &wireSchema{Type: json.RawMessage(`"object"`), Properties: properties}
+	}
+	optional := func(properties map[string]*wireSchema) *wireSchema {
+		return &wireSchema{OneOf: []*wireSchema{{Type: json.RawMessage(`"null"`)}, object(properties)}}
+	}
+	raw := object(map[string]*wireSchema{"bucket": optional(map[string]*wireSchema{
+		"credentials": optional(map[string]*wireSchema{"secret": {Type: json.RawMessage(`"string"`)}}),
+	})})
+	g := generator{unreviewed: map[string]bool{}}
+	walker := g.walker(false)
+	// When
+	schema := walker.walk(raw, schemaPosition{name: "Request"})
+	// Then: two levels of properties stay listed.
+	credentials := schema.Properties["bucket"].OneOf[1].Properties["credentials"].OneOf[1]
+	require.Equal(t, "string", credentials.Properties["secret"].Type)
 }
 
 func TestGenerationIsDeterministicAndCurrent(t *testing.T) {

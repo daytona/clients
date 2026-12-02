@@ -39,7 +39,7 @@ func (tr *warmupTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	}, nil
 }
 
-func TestWarmupRefreshesIdleReadinessAfterTTL(t *testing.T) {
+func TestWarmupRefreshesIdleKeysAfterTTL(t *testing.T) {
 	for _, failRefresh := range []bool{false, true} {
 		t.Run(fmt.Sprintf("refresh_failure=%t", failRefresh), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -65,15 +65,11 @@ func TestWarmupRefreshesIdleReadinessAfterTTL(t *testing.T) {
 				require.Equal(t, int32(1), transport.calls.Load(), "fresh keys must not be fetched again")
 				time.Sleep(time.Second)
 				synctest.Wait()
-				// Then: a refresh occurs, with failure removing readiness until retry.
+				// Then: a refresh occurs; a failed one leaves the pod in service.
 				require.Equal(t, int32(2), transport.calls.Load())
 				recorder := httptest.NewRecorder()
 				handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-				status := http.StatusOK
-				if failRefresh {
-					status = http.StatusServiceUnavailable
-				}
-				require.Equal(t, status, recorder.Code)
+				require.Equal(t, http.StatusOK, recorder.Code)
 				time.Sleep(29 * time.Second)
 				synctest.Wait()
 				require.Equal(t, int32(2), transport.calls.Load(), "failed refresh must respect backoff")

@@ -109,7 +109,8 @@ func (d *Daemon) Do(ctx context.Context, req *http.Request, limit int64, opts sa
 	target.Path = strings.TrimRight(target.Path, "/") + req.URL.Path
 	target.RawPath = strings.TrimRight(d.base.EscapedPath(), "/") + req.URL.EscapedPath()
 	target.RawQuery = req.URL.RawQuery
-	out := req.Clone(ctx)
+	callCtx := creds.WithTokenRedaction(ctx, d.token)
+	out := req.Clone(callCtx)
 	out.URL = &target
 	out.RequestURI = ""
 	out.Host = ""
@@ -150,14 +151,14 @@ func (d *Daemon) Do(ctx context.Context, req *http.Request, limit int64, opts sa
 	// it is conservatively unknown, even when no complete request was written.
 	var connected atomic.Bool
 	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
-	out = out.WithContext(httptrace.WithClientTrace(context.WithValue(ctx, dialPolicyKey{}, policy), trace))
+	out = out.WithContext(httptrace.WithClientTrace(context.WithValue(callCtx, dialPolicyKey{}, policy), trace))
 	resp, err := d.pool.client.Do(out)
 	if err != nil {
 		delivery := sandboxtools.DeliveryUnknown
 		if !connected.Load() {
 			delivery = sandboxtools.NotDelivered
 		}
-		return nil, &sandboxtools.OutcomeError{Code: "CONNECTION_FAILED", Message: err.Error(), Delivery: delivery}
+		return nil, &sandboxtools.OutcomeError{Code: "CONNECTION_FAILED", Message: creds.RedactTokens(callCtx, err.Error()), Delivery: delivery}
 	}
-	return classify(resp, limit)
+	return classify(callCtx, resp, limit)
 }

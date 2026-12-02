@@ -10,7 +10,7 @@ for PROXY_CODE in 200 retry; do
   export PROXY_CODE
   run_case success "$tmp/proxy"
   grep -qF "https://proxy.golang.org/$MCP_MODULE/@v/$MCP_VERSION.info" "$CALLS" || fail 'wrong module proxy URL'
-  grep -qF 'Sandbox-tools module proxy:' "$GITHUB_STEP_SUMMARY" || fail 'proxy visibility not reported'
+  grep -qxF "Sandbox-tools module proxy: https://proxy.golang.org/$MCP_MODULE/@v/$MCP_VERSION.info" "$GITHUB_STEP_SUMMARY" || fail 'proxy visibility URL not reported'
   if [ "$PROXY_CODE" = retry ]; then grep -qx sleep "$CALLS" || fail 'proxy did not retry'; fi
 done
 export PROXY_CODE=200
@@ -28,13 +28,24 @@ done
 sed -E 's/deadline=\$\(\( SECONDS \+ [0-9]+ \)\)/deadline=$(( SECONDS - 1 ))/' "$tmp/proxy" > "$tmp/expired"
 grep -qF 'SECONDS - 1' "$tmp/expired" || fail 'proxy deadline was not expired'
 export PROXY_BODY='{"Version":"v2.1.0"}'
-for PROXY_CODE in 404 410 429 500 403; do
+for PROXY_CODE in 404 410 429 500; do
   export PROXY_CODE
   run_case failure "$tmp/expired"
 done
 export PROXY_CODE=200 CURL_EXIT=18
 run_case failure "$tmp/expired"
 export CURL_EXIT=0
+
+# Given: a terminal status while the normal workflow deadline is still live.
+# Fail fast if a regression sends this case into the retry loop.
+# shellcheck disable=SC2016 # CALLS is expanded by the child shell, not this writer.
+printf '#!/usr/bin/env bash\necho sleep >> "$CALLS"\nexit 1\n' > "$tmp/bin/sleep"
+export PROXY_CODE=403
+# When.
+run_case failure "$tmp/proxy"
+# Then: terminal failures never wait or make a second request.
+! grep -qx sleep "$CALLS" || fail 'terminal proxy status retried'
+[ "$(wc -l < "$CALLS")" -eq 1 ] || fail 'terminal proxy status made multiple requests'
 
 # Supply empty defaults for the actual summary step's environment bindings.
 while read -r variable; do export "$variable="; done < <(

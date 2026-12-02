@@ -5,6 +5,7 @@ package toolbox
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"mime"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daytona/clients/cli/internal/mcp/creds"
 	"github.com/daytona/clients/mcp/v2/sandboxtools"
 )
 
@@ -21,13 +23,13 @@ type replayBody struct {
 	io.Closer
 }
 
-func classify(resp *http.Response, limit int64) (*http.Response, error) {
+func classify(ctx context.Context, resp *http.Response, limit int64) (*http.Response, error) {
 	if resp.StatusCode < 400 {
 		resp.Body = sandboxtools.LimitBody(resp.Body, limit)
 		return resp, nil
 	}
 	// Error inspection is bounded independently of large file/log route limits.
-	prefix, err := io.ReadAll(io.LimitReader(resp.Body, min(limit+1, 64<<10)))
+	prefix, err := io.ReadAll(io.LimitReader(resp.Body, min(limit, (64<<10)-1)+1))
 	if err != nil {
 		resp.Body.Close()
 		return nil, err
@@ -88,6 +90,9 @@ func classify(resp *http.Response, limit int64) (*http.Response, error) {
 		if trace == "" {
 			trace = envelope.TraceID
 		}
+		trace = creds.RedactTokens(ctx, trace)
+		envelope.Message = creds.RedactTokens(ctx, envelope.Message)
+		envelope.Code = creds.RedactTokens(ctx, envelope.Code)
 		traceRunes := []rune(trace)
 		if len(traceRunes) > 256 {
 			trace = string(traceRunes[:256])

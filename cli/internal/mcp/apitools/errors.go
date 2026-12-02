@@ -122,7 +122,7 @@ func errorResult(err error) *mcp.CallToolResult {
 		case ae.Code == "OVERLOADED" || ae.Code == "RATE_LIMITED" || ae.Code == "SERVICE_UNAVAILABLE" || ae.Status == 429:
 			message = "Daytona is busy; retry shortly"
 			if upstream != nil && upstream.retryAfter != "" {
-				if n, err := strconv.ParseFloat(upstream.retryAfter, 64); err == nil && n >= 0 {
+				if n, err := strconv.ParseFloat(upstream.retryAfter, 64); err == nil && n >= 0 && !math.IsInf(n, 0) {
 					message = "Daytona is busy; retry after " + upstream.retryAfter + " seconds"
 				} else if date, err := http.ParseTime(upstream.retryAfter); err == nil {
 					message = fmt.Sprintf("Daytona is busy; retry after %.0f seconds", max(0, time.Until(date).Seconds()))

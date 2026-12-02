@@ -1,0 +1,67 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package server
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+
+	"github.com/daytona/clients/cli/internal/mcp/creds"
+)
+
+// echoingAPI answers every request with an error that repeats its bearer.
+func echoingAPI(t *testing.T) *httptest.Server {
+	t.Helper()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = fmt.Fprintf(w, `{"source":"DAYTONA_API","code":"INTERNAL","message":%q}`, "saw "+req.Header.Get("Authorization"))
+	}))
+	t.Cleanup(upstream.Close)
+	return upstream
+}
+
+func TestToolErrorsDoNotEchoTheCredential(t *testing.T) {
+	// Given: an API that repeats the bearer in its error text.
+	upstream := echoingAPI(t)
+	releases := &ResultReleases{}
+	defer releases.Close()
+	session := modeClient(t, New(Options{Credentials: modeProfile(t, upstream.URL), Transport: Stdio,
+		Project: creds.Project{ID: "project-a", Name: "Project A"}, Results: releases}))
+	// When.
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "sandbox_list", Arguments: map[string]any{}})
+	// Then.
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	text := result.Content[0].(*mcp.TextContent).Text
+	require.Contains(t, text, "[redacted]")
+	require.NotContains(t, text, "Bearer test")
+}
+
+func TestOneSandboxConnectionErrorDoesNotEchoTheCredential(t *testing.T) {
+	// Given: the sandbox lookup fails with an error that repeats the bearer.
+	upstream := echoingAPI(t)
+	releases := &ResultReleases{}
+	defer releases.Close()
+	s := New(Options{Credentials: modeProfile(t, upstream.URL), Transport: Stdio,
+		Project: creds.Project{ID: "project-a", Name: "Project A"}, Sandbox: "s1", Results: releases})
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := s.Connect(t.Context(), st, nil)
+	require.NoError(t, err)
+	defer ss.Close()
+	// When.
+	_, err = mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), ct, nil)
+	// Then.
+	var rpc *jsonrpc.Error
+	require.ErrorAs(t, err, &rpc)
+	require.True(t, strings.Contains(rpc.Message, "[redacted]"), rpc.Message)
+	require.NotContains(t, rpc.Message, "Bearer test")
+}

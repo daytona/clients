@@ -19,15 +19,16 @@ type schemaWalker struct {
 }
 
 type schemaPosition struct {
-	name  string
-	depth int
+	name       string
+	depth      int
+	references int
 }
 
 func (w *schemaWalker) walk(raw *wireSchema, pos schemaPosition) *Schema {
 	if raw == nil {
 		return nil
 	}
-	if w.active[raw] || pos.depth > 128 {
+	if w.active[raw] || pos.depth > 128 || pos.references > 128 {
 		// A recursive or excessive subtree is opaque, never permissive.
 		return &Schema{Redact: w.response}
 	}
@@ -40,7 +41,7 @@ func (w *schemaWalker) walk(raw *wireSchema, pos schemaPosition) *Schema {
 			w.unreviewed["schema "+pos.name+": unresolved "+raw.Ref] = true
 			return &Schema{Redact: w.response}
 		}
-		resolved := w.walk(target, schemaPosition{name: unescapePointer(name), depth: pos.depth})
+		resolved := w.walk(target, schemaPosition{name: unescapePointer(name), depth: pos.depth, references: pos.references + 1})
 		if raw.Description != "" {
 			resolved.Description = short(raw.Description)
 			if w.response {
@@ -57,8 +58,9 @@ func (w *schemaWalker) walk(raw *wireSchema, pos schemaPosition) *Schema {
 			resolved.Default = raw.Default
 		}
 		siblings := constraints(raw)
+		siblings.Enum = raw.Enum
 		// Reference siblings are conjunctive, not overrides of target bounds.
-		if hasBounds(siblings) {
+		if hasBounds(siblings) || len(siblings.Enum) > 0 {
 			resolved.AllOf = append(resolved.AllOf, siblings)
 		}
 		return resolved
@@ -76,6 +78,9 @@ func (w *schemaWalker) walk(raw *wireSchema, pos schemaPosition) *Schema {
 		out.AllOf = append(out.AllOf, &Schema{AnyOf: typeAlternatives})
 	}
 	if !w.response && pos.depth >= 4 {
+		// Deeper request fields are not listed. The object stays open, so the
+		// fields it takes are not presented as refused.
+		out.Open = out.Type == "object" || len(raw.Properties) > 0
 		return out
 	}
 	if len(raw.Properties) > 0 {
@@ -102,14 +107,16 @@ func (w *schemaWalker) walk(raw *wireSchema, pos schemaPosition) *Schema {
 	}
 	next := schemaPosition{name: pos.name, depth: pos.depth + 1}
 	out.Items = w.walk(raw.Items, next)
+	// Alternatives describe this same value, so they do not nest it deeper.
+	same := schemaPosition{name: pos.name, depth: pos.depth, references: pos.references}
 	for _, branch := range raw.AnyOf {
-		out.AnyOf = append(out.AnyOf, w.walk(branch, next))
+		out.AnyOf = append(out.AnyOf, w.walk(branch, same))
 	}
 	for _, branch := range raw.OneOf {
-		out.OneOf = append(out.OneOf, w.walk(branch, next))
+		out.OneOf = append(out.OneOf, w.walk(branch, same))
 	}
 	for _, branch := range raw.AllOf {
-		out.AllOf = append(out.AllOf, w.walk(branch, next))
+		out.AllOf = append(out.AllOf, w.walk(branch, same))
 	}
 	switch string(raw.AdditionalProperties) {
 	case "true":

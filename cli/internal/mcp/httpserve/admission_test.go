@@ -5,9 +5,11 @@ package httpserve
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -30,32 +32,47 @@ func (b *waitingBody) Read([]byte) (int, error) {
 
 func (*waitingBody) Close() error { return nil }
 
-func TestPredispatchAdmissionBoundsConcurrentDecoding(t *testing.T) {
-	// Given: valid authenticated requests hold every decoding slot.
-	handler := testHandler(t, http.HandlerFunc(keyAPI))
-	started, done := make(chan struct{}, 64), make(chan struct{}, 64)
-	finish := make(chan struct{})
-	release := sync.OnceFunc(func() { close(finish) })
-	defer release()
-	for range 64 {
-		go func() {
-			defer func() { done <- struct{}{} }()
-			request := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28").WithContext(t.Context())
-			request.Body, request.ContentLength = &waitingBody{started: started, finish: finish}, -1
-			handler.ServeHTTP(httptest.NewRecorder(), request)
-		}()
+// holdDecoding starts count requests for each credential whose bodies wait
+// until finish closes, and returns once all of them are decoding.
+func holdDecoding(t *testing.T, handler *Handler, credentials []string, count int, finish <-chan struct{}, done chan<- struct{}) {
+	t.Helper()
+	started := make(chan struct{}, len(credentials)*count)
+	for _, credential := range credentials {
+		for range count {
+			go func() {
+				defer func() { done <- struct{}{} }()
+				request := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28").WithContext(t.Context())
+				request.Body, request.ContentLength = &waitingBody{started: started, finish: finish}, -1
+				request.Header.Set("Authorization", "Bearer "+credential)
+				handler.ServeHTTP(httptest.NewRecorder(), request)
+			}()
+		}
 	}
 	timeout := time.NewTimer(10 * time.Second)
 	defer timeout.Stop()
-	for range 64 {
+	for range len(credentials) * count {
 		select {
 		case <-started:
 		case <-timeout.C:
 			t.Fatal("requests did not reach decoding")
 		}
 	}
+}
+
+func TestPredispatchAdmissionBoundsConcurrentDecoding(t *testing.T) {
+	// Given: eight credentials' valid requests hold every decoding slot.
+	handler := testHandler(t, http.HandlerFunc(keyAPI))
+	done := make(chan struct{}, 64)
+	finish := make(chan struct{})
+	release := sync.OnceFunc(func() { close(finish) })
+	defer release()
+	var credentials []string
+	for i := range 8 {
+		credentials = append(credentials, "dtn_holder"+strconv.Itoa(i))
+	}
+	holdDecoding(t, handler, credentials, 8, finish, done)
 	recorder := httptest.NewRecorder()
-	// When.
+	// When: a ninth credential arrives.
 	handler.ServeHTTP(recorder, protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28"))
 	release()
 	for range 64 {
@@ -64,6 +81,31 @@ func TestPredispatchAdmissionBoundsConcurrentDecoding(t *testing.T) {
 	// Then.
 	require.Equal(t, http.StatusTooManyRequests, recorder.Code)
 	require.Equal(t, "1", recorder.Header().Get("Retry-After"))
+}
+
+func TestPredispatchAdmissionBoundsOneCredentialsSlowBodies(t *testing.T) {
+	// Given: one credential holds eight requests whose bodies arrive slowly.
+	handler := testHandler(t, http.HandlerFunc(keyAPI))
+	done := make(chan struct{}, 8)
+	finish := make(chan struct{})
+	release := sync.OnceFunc(func() { close(finish) })
+	defer release()
+	holdDecoding(t, handler, []string{"dtn_slow"}, 8, finish, done)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	flooded := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28").WithContext(ctx)
+	flooded.Header.Set("Authorization", "Bearer dtn_slow")
+	floodedRecorder, otherRecorder := httptest.NewRecorder(), httptest.NewRecorder()
+	// When: the same credential sends a ninth, and another credential its first.
+	handler.ServeHTTP(floodedRecorder, flooded)
+	handler.ServeHTTP(otherRecorder, protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28"))
+	release()
+	for range 8 {
+		<-done
+	}
+	// Then: only the slow credential waits, and gives up within its context.
+	require.Equal(t, http.StatusTooManyRequests, floodedRecorder.Code)
+	require.Equal(t, http.StatusOK, otherRecorder.Code)
 }
 
 func TestUnknownLengthBodyIsBoundedDuringProtocolDecode(t *testing.T) {

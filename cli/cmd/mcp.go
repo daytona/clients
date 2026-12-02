@@ -6,7 +6,6 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"net/netip"
 
 	"github.com/daytona/clients/mcp/v2/sandboxtools"
 	"github.com/spf13/cobra"
@@ -43,13 +42,9 @@ func newMCPCommand() *cobra.Command {
 	var privateRanges []string
 	run := func(cmd *cobra.Command, _ []string) error {
 		a := FromContext(cmd.Context())
-		prefixes := make([]netip.Prefix, 0, len(privateRanges))
-		for _, raw := range privateRanges {
-			prefix, err := netip.ParsePrefix(raw)
-			if err != nil {
-				return cerr.Usage("--allow-private-dial requires a CIDR: %s", raw)
-			}
-			prefixes = append(prefixes, prefix.Masked())
+		prefixes, err := mcpPrivateDial(privateRanges)
+		if err != nil {
+			return err
 		}
 		var profile creds.Credentials
 		if a.CredentialSource != "" {
@@ -89,6 +84,7 @@ func newMCPCommand() *cobra.Command {
 	cmd.AddCommand(start)
 	for _, name := range []string{"init", "config"} {
 		cmd.AddCommand(&cobra.Command{Use: name, Short: "Show MCP setup guidance", Args: cobra.ArbitraryArgs,
+			Annotations: map[string]string{annotationRunsWithoutConfig: "true"},
 			RunE: func(*cobra.Command, []string) error {
 				return cerr.Usage("client configuration is not edited by daytona mcp; " + mcpSetup)
 			}})

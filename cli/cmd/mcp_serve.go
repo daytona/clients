@@ -50,13 +50,16 @@ func newMCPServeCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(listen) == "" {
+				return cerr.Usage("--listen must not be blank")
+			}
 			trusted, err := mcpPrefixes(proxies)
 			if err != nil {
 				return cerr.Usage("--trusted-proxy requires a CIDR")
 			}
-			allowed, err := mcpPrefixes(private)
+			allowed, err := mcpPrivateDial(private)
 			if err != nil {
-				return cerr.Usage("--allow-private-dial requires a CIDR")
+				return err
 			}
 			apiURL, err := mcpServeAPIURL(cmd)
 			if err != nil {
@@ -136,6 +139,23 @@ func mcpServeAPIURL(cmd *cobra.Command) (string, error) {
 		}
 	}
 	return app.DefaultAPIURL, nil
+}
+
+// mcpPrivateDial parses --allow-private-dial. A /0 would admit every address
+// of its family, public ones included and without TLS, so it is refused.
+func mcpPrivateDial(raw []string) ([]netip.Prefix, error) {
+	result := make([]netip.Prefix, 0, len(raw))
+	for _, value := range raw {
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil {
+			return nil, cerr.Usage("--allow-private-dial requires a CIDR: %s", value)
+		}
+		if prefix.Bits() == 0 {
+			return nil, cerr.Usage("--allow-private-dial %s would admit every address; list the private ranges instead", value)
+		}
+		result = append(result, prefix.Masked())
+	}
+	return result, nil
 }
 
 func mcpPrefixes(raw []string) ([]netip.Prefix, error) {

@@ -76,7 +76,7 @@ func parseParameters(op apiindex.Operation, in ReadInput) (parameters, error) {
 }
 
 func safeSegment(text string) bool {
-	return text != "" && text != "." && text != ".." &&
+	return strings.TrimSpace(text) != "" && text != "." && text != ".." &&
 		!strings.ContainsAny(text, "%?#") && !strings.ContainsFunc(text, unicode.IsControl)
 }
 

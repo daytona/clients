@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sort"
 	"unicode/utf8"
 )
 
@@ -25,10 +26,16 @@ func fitResponse(out Response) (Response, error) {
 		}
 		for target := largestResponseArray(root, schemaSet{out.schema}); target.node != nil; target = largestResponseArray(root, schemaSet{out.schema}) {
 			items := target.node.array
+			// A prefix fits only if its own encoding does, and that encoding
+			// grows with every item, so bisection bounds the candidates.
+			longest := sort.Search(len(items), func(keep int) bool {
+				prefix := responseNode{kind: '[', array: items[:keep+1]}
+				return utf8.RuneCount(prefix.appendJSON(nil)) > responseCharacterLimit
+			})
 			// Opaque cursor lengths can make smaller prefixes larger on the
 			// wire. Inspect prefixes in descending order rather than assuming
 			// response size is monotonic.
-			for keep := len(items) - 1; keep >= 0; keep-- {
+			for keep := min(longest, len(items)-1); keep >= 0; keep-- {
 				target.node.array = items[:keep]
 				candidate := trimmedResponse(out, root, target)
 				if fitsResponse(candidate) {

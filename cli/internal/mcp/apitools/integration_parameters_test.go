@@ -14,7 +14,7 @@ import (
 )
 
 func TestRuntimeRefusesUnsafePathParametersBeforeDependencies(t *testing.T) {
-	for _, value := range []string{"", ".", "..", "a%b", "a?b", "a#b", "a\nb", "a\x7fb"} {
+	for _, value := range []string{"", " ", "   ", "\u00a0\u2003", ".", "..", "a%b", "a?b", "a#b", "a\nb", "a\x7fb"} {
 		t.Run(url.QueryEscape(value), func(t *testing.T) {
 			// Given
 			deps := &runtimeDeps{kind: "api_key"}

@@ -37,13 +37,22 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 		h.reject(w, &creds.AuthenticationError{Status: http.StatusUnauthorized})
 		return
 	}
-	// Bound authentication plus protocol decoding, before tool-level admission.
-	// Unknown-length bodies are still capped by the SDK's MaxBytesReader.
-	releaseAdmission := sync.OnceFunc(func() { <-h.dispatch })
+	// Bound authentication plus protocol decoding, before tool-level admission:
+	// 64 requests per process, 8 of them per credential. Unknown-length bodies
+	// are still capped by the SDK's MaxBytesReader.
+	key := sha256.Sum256([]byte(bearer))
+	releaseCredential, admitted := h.admission.acquire(request.Context(), key)
+	if !admitted {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "server is busy; retry", http.StatusTooManyRequests)
+		return
+	}
+	releaseAdmission := sync.OnceFunc(func() { <-h.dispatch; releaseCredential() })
 	select {
 	case h.dispatch <- struct{}{}:
 		defer releaseAdmission()
 	default:
+		releaseCredential()
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "server is busy; retry", http.StatusTooManyRequests)
 		return
@@ -89,7 +98,7 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 		callerText = caller.String()
 	}
 	subject := callIdentity{
-		key: sha256.Sum256([]byte(bearer)), user: identity.ID, client: identity.ClientID,
+		key: key, user: identity.ID, client: identity.ClientID,
 		caller: callerText, sandbox: options.Sandbox, userAgent: request.UserAgent(), received: received,
 	}
 	instance := server.New(opts)

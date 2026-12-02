@@ -120,7 +120,7 @@ func TestDaemonClassifiesProxyAndGuestEnvelopes(t *testing.T) {
 				Header: http.Header{"Content-Type": []string{"application/json"}},
 			}
 			// When.
-			got, err := classify(resp, 1024)
+			got, err := classify(t.Context(), resp, 1024)
 			// Then.
 			if test.outcome {
 				var outcome *sandboxtools.OutcomeError

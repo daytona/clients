@@ -147,18 +147,28 @@ func TestMCPStdioKeepsConfigurationErrorInsideProtocol(t *testing.T) {
 }
 
 func TestMCPRejectsInvalidPrivateDialCIDRBeforeNetwork(t *testing.T) {
-	// Given.
-	t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
-	requested := false
-	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requested = true }))
-	defer upstream.Close()
-	var stdout, stderr bytes.Buffer
-	root := NewRoot(&stdout, &stderr)
-	root.SetArgs([]string{"--api-url", upstream.URL, "--api-key", "k", "mcp", "--allow-private-dial", "invalid"})
-	// When.
-	err := root.ExecuteContext(t.Context())
-	// Then.
-	require.Error(t, err)
-	require.False(t, requested)
-	require.Empty(t, stdout.String())
+	for _, value := range []string{"invalid", "0.0.0.0/0", "::/0"} {
+		for _, command := range [][]string{{"mcp"}, {"mcp", "serve"}} {
+			t.Run(strings.Join(command, " ")+" "+value, func(t *testing.T) {
+				// Given.
+				t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
+				requested := false
+				upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requested = true }))
+				defer upstream.Close()
+				var stdout, stderr bytes.Buffer
+				root := NewRoot(&stdout, &stderr)
+				args := append([]string{"--api-url", upstream.URL}, command...)
+				if len(command) == 1 {
+					args = append([]string{"--api-key", "k"}, args...) // serve takes no local credential
+				}
+				root.SetArgs(append(args, "--allow-private-dial", value))
+				// When.
+				err := root.ExecuteContext(t.Context())
+				// Then.
+				require.ErrorContains(t, err, "--allow-private-dial")
+				require.False(t, requested)
+				require.Empty(t, stdout.String())
+			})
+		}
+	}
 }

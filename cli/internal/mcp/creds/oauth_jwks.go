@@ -26,10 +26,13 @@ type oauthJWKS struct {
 	flights     authFlights[struct{}]
 }
 
+// ready reports whether a key set was ever fetched. An outage of the key set
+// affects every replica alike, so it fails OAuth requests one by one (key)
+// and leaves the pods in service for API-key callers, who never need it.
 func (j *oauthJWKS) ready() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return len(j.keys) > 0 && j.auth.options.Now().Before(j.until)
+	return len(j.keys) > 0
 }
 
 func (j *oauthJWKS) warmup(ctx context.Context) error {
