@@ -8473,6 +8473,9 @@ def test_sandbox_terminal_state_error_names_its_operation() -> None:
     ("call", "responses"),
     [
         ("start", [_sandbox_detail_payload("sbx", "stopped"), {}]),
+        # A stop still settling, and a start another caller sent (joined).
+        ("start", [_sandbox_detail_payload("sbx", "stopping")]),
+        ("start", [_sandbox_detail_payload("sbx", "starting")]),
         ("stop", [{}]),
         ("pause", [{}]),
         ("resume", [{}]),
