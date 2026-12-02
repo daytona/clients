@@ -591,3 +591,46 @@ func TestEndedRequestKeepsANewerRequestsCallerEntry(t *testing.T) {
 	// bytes keep being counted in one place.
 	require.Same(t, entry, receipts.callers[netip.MustParsePrefix("192.0.2.50/32")])
 }
+
+func TestWithinValuesCountsJSONValuesOutsideStrings(t *testing.T) {
+	split := func(text string, at int) *blockBody {
+		return &blockBody{blocks: [][]byte{[]byte(text[:at]), []byte(text[at:])}, size: int64(len(text))}
+	}
+	for _, tc := range []struct {
+		name   string
+		body   *blockBody
+		limit  int
+		within bool
+	}{
+		{"scalar", split(`1`, 0), 1, true},
+		{"array at the limit", split(`[1,2,3]`, 3), 4, true},
+		{"array past the limit", split(`[1,2,3]`, 3), 3, false},
+		{"commas and brackets inside strings", split(`{"a":"[,{,],}"}`, 7), 2, true},
+		{"escaped quote keeps the string open", split(`["a\",[,]",1]`, 4), 3, true},
+		{"escape split across blocks", split(`["a\",[,]",1]`, 5), 3, true},
+		{"after an escaped backslash the string ends", split(`["\\",1,2]`, 4), 3, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// When / Then
+			require.Equal(t, tc.within, tc.body.withinValues(tc.limit))
+		})
+	}
+}
+
+func TestBodyWithMoreValuesThanToolCallsUseIsRefusedBeforeDecoding(t *testing.T) {
+	// Given: a valid key and a tool call whose arguments hold more values than
+	// the limit, well within 4 MiB.
+	handler := testHandler(t, http.HandlerFunc(keyAPI))
+	values := strings.TrimSuffix(strings.Repeat("0,", requestValueLimit), ",")
+	request := protocolRequest("https://mcp.example/mcp", "tools/call", "2026-07-28")
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sandbox_list","arguments":{"status":[` + values + `]}}}`
+	request.Body, request.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
+	recorder := httptest.NewRecorder()
+	// When.
+	handler.ServeHTTP(recorder, request)
+	// Then: refused as too large, and the body's bytes are returned.
+	require.Equal(t, http.StatusRequestEntityTooLarge, recorder.Code)
+	require.Contains(t, recorder.Body.String(), "JSON values")
+	require.Zero(t, handler.receipts.bytes)
+	require.Empty(t, handler.receipts.callers)
+}

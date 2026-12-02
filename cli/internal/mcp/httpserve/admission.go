@@ -201,6 +201,45 @@ func readBody(body io.Reader, declared int64, charge *bodyCharge) (*blockBody, e
 	return result, nil
 }
 
+// requestValueLimit bounds the JSON values a request body may hold. The MCP
+// SDK decodes a tool call's arguments into maps and slices, and copies them to
+// validate them: 4 MiB of tiny values holds about 90 MiB, where 4 MiB of one
+// string holds about 17 MiB, so the body budgets alone would not bound a
+// call's memory. A tool call holds a few hundred values at most.
+const requestValueLimit = 1 << 14
+
+// withinValues reports whether the body holds at most limit JSON values,
+// counted from above for valid JSON: one for the text, one per opening
+// bracket and one per comma outside strings. Invalid JSON is left to the
+// decoder, which refuses it before it allocates.
+func (b *blockBody) withinValues(limit int) bool {
+	count, quoted, escaped := 1, false, false
+	for _, block := range b.blocks {
+		for _, c := range block {
+			if quoted {
+				switch {
+				case escaped:
+					escaped = false
+				case c == '\\':
+					escaped = true
+				case c == '"':
+					quoted = false
+				}
+				continue
+			}
+			switch c {
+			case '"':
+				quoted = true
+			case '{', '[', ',':
+				if count++; count > limit {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 // fill reads until block is full or body fails; io.EOF is the body's end.
 func fill(body io.Reader, block []byte) (int, error) {
 	n := 0

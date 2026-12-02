@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -195,6 +196,11 @@ func (h *Handler) receive(w http.ResponseWriter, request *http.Request, caller n
 		default:
 			http.Error(w, "request body could not be read", http.StatusBadRequest)
 		}
+		return nil, false
+	}
+	if !body.withinValues(requestValueLimit) {
+		charge.release()
+		http.Error(w, fmt.Sprintf("request body holds more than %d JSON values", requestValueLimit), http.StatusRequestEntityTooLarge)
 		return nil, false
 	}
 	request.Body, request.ContentLength = body, body.size
