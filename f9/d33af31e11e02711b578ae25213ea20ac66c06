@@ -1,0 +1,25 @@
+sdk-python/src/daytona/v2/mcp.py
+  s_bef885029ff638::t_e30022f133f27f 68-75
+sdk-python/tests/test_mcp.py
+  s_bef885029ff638::t_29188786eb16a4 172-190
+sdk-typescript/src/v2/SandboxMcp.ts
+  s_bef885029ff638::t_61a495c7b1c3d3 61-64
+sdk-typescript/tests/sandbox-mcp.test.ts
+  s_bef885029ff638::t_43d59a2d24126e 139-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f9d33af31e11e02711b578ae25213ea20ac66c06",
+  "prompts": {},
+  "sessions": {
+    "s_bef885029ff638": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcb7126bbffeZHmtFSKEBxP6Wz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
