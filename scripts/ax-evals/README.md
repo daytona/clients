@@ -12,16 +12,20 @@ in the stored Firegoat setup command. The shared preamble clones the exact
 commit selected by the workflow; the existing CLI setup builds its `daytona`
 binary. Only that binary comes from the checkout under test.
 
-Both MCP surfaces register a stdio server running `/opt/daytona-mcp/launch.sh`
-in the project's `.mcp.json` (`/app`) and in `~/.claude.json`. The harness
-points Claude Code's user configuration elsewhere (`CLAUDE_CONFIG_DIR`), so the
-server's approval and the restrictions go to Claude Code's managed settings
-(`/etc/claude-code/managed-settings.json`), which it reads in any case: they
-deny built-in shell, file, network and delegation tools, and a `PreToolUse`
-hook rejects **every** tool name outside `mcp__daytona__*`, including future
+Both MCP surfaces configure Claude Code in the project the agent starts in
+(`/app`). The harness points Claude Code's user configuration elsewhere
+(`CLAUDE_CONFIG_DIR`), and the session that grades the run must keep its own
+tools, so everything restrictive is the project's: `.mcp.json` runs
+`/opt/daytona-mcp/launch.sh`, and `.claude/settings.json` denies built-in
+shell, file, network and delegation tools and adds a `PreToolUse` hook that
+rejects **every** tool name outside `mcp__daytona__*`, including future
 built-ins and other MCP servers. `ENABLE_TOOL_SEARCH=false` loads all tools
-upfront without a search tool. These settings are for the disposable eval
-environment, not a developer's machine.
+upfront without a search tool. A `claude -p` or SDK session applies a
+project's server, hooks, deny rules and `env` without workspace trust, but not
+its approvals or allow rules: Claude Code's managed settings
+(`/etc/claude-code/managed-settings.json`) approve the server and permit its
+tools, which does nothing in a session without the server. These settings are
+for the disposable eval environment, not a developer's machine.
 
 Firegoat setup cannot read prompt credentials: it runs before the agent's
 environment is installed. The launcher therefore provisions its fixture on

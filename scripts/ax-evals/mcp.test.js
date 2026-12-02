@@ -132,43 +132,54 @@ test('MCP-only hook accepts Daytona tools and rejects all alternative execution 
   assert.deepEqual(statuses, cases.map(([, status]) => status))
 })
 
-test('configuration activates the restrictive hook and loads MCP tools without search', (t) => {
-  // Given existing user, project and managed configuration with unrelated
+test('configuration restricts the project, grants in managed settings and leaves the user configuration alone', (t) => {
+  // Given existing project, managed and user configuration with unrelated
   // harness settings.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-mcp-config-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const home = path.join(root, 'home')
   const project = path.join(root, 'app')
   const managed = path.join(root, 'etc', 'managed-settings.json')
-  for (const dir of [home, project, path.dirname(managed)]) fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ onboarding: true, mcpServers: { other: {} } }), { mode: 0o644 })
+  for (const dir of [home, path.join(project, '.claude'), path.dirname(managed)]) fs.mkdirSync(dir, { recursive: true })
+  const user = JSON.stringify({ onboarding: true, mcpServers: { other: {} } })
+  fs.writeFileSync(path.join(home, '.claude.json'), user)
   fs.writeFileSync(path.join(project, '.mcp.json'), JSON.stringify({ mcpServers: { harness: { command: 'harness' } } }))
   const harnessHook = { matcher: 'Bash', hooks: [{ type: 'command', command: 'harness-hook' }] }
-  fs.writeFileSync(managed, JSON.stringify({ env: { EXISTING: 'preserved' }, hooks: { PreToolUse: [harnessHook] } }))
+  fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({
+    env: { EXISTING: 'preserved' }, hooks: { PreToolUse: [harnessHook] }, permissions: { deny: ['Bash'] },
+  }))
+  fs.writeFileSync(managed, JSON.stringify({ enabledMcpjsonServers: ['harness'], permissions: { allow: ['Read(/logs/**)'] } }))
   // When installing the MCP-only configuration for the long-build task, twice.
   const env = { ...process.env, HOME: home, DAYTONA_AX_PROJECT: project, DAYTONA_AX_MANAGED_SETTINGS: managed }
   for (let i = 0; i < 2; i++) {
     execFileSync(process.execPath, [path.join(setup, 'mcp-config.cjs'), '--timeout', '10000'], { env })
   }
-  // Then the server is registered in the project and for the user, and the
-  // managed settings approve it, deny built-ins and activate the hook.
-  const daytona = { type: 'stdio', command: '/opt/daytona-mcp/launch.sh', args: [], timeout: 10000 }
-  const user = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'))
-  const projectConfig = JSON.parse(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8'))
-  const settings = JSON.parse(fs.readFileSync(managed, 'utf8'))
-  assert.equal(user.onboarding, true)
-  assert.deepEqual(user.mcpServers, { other: {}, daytona })
-  assert.deepEqual(projectConfig.mcpServers, { harness: { command: 'harness' }, daytona })
-  assert.deepEqual(settings.enabledMcpjsonServers, ['daytona'])
-  assert.deepEqual(settings.permissions.allow, ['mcp__daytona__*'])
+  // Then the project registers the server, denies built-ins, activates the hook
+  // and sets the environment; managed settings only approve the server and
+  // permit its tools; the user configuration is untouched.
+  const servers = JSON.parse(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8'))
+  const settings = JSON.parse(fs.readFileSync(path.join(project, '.claude', 'settings.json'), 'utf8'))
+  const grants = JSON.parse(fs.readFileSync(managed, 'utf8'))
+  assert.deepEqual(servers.mcpServers, {
+    harness: { command: 'harness' },
+    daytona: { type: 'stdio', command: '/opt/daytona-mcp/launch.sh', args: [], timeout: 10000 },
+  })
   for (const tool of ['Bash', 'Read', 'Write', 'Agent', 'WebFetch', 'ToolSearch']) assert.ok(settings.permissions.deny.includes(tool))
+  assert.equal(settings.permissions.deny.filter((tool) => tool === 'Bash').length, 1)
+  assert.equal(settings.permissions.allow, undefined)
   assert.deepEqual(settings.hooks.PreToolUse, [harnessHook, {
     matcher: '.*', hooks: [{ type: 'command', command: 'node /opt/daytona-mcp/mcp-only.cjs' }],
   }])
   assert.equal(settings.disableClaudeAiConnectors, true)
   assert.deepEqual(settings.env, { EXISTING: 'preserved', ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '120000', MCP_TOOL_TIMEOUT: '10000' })
-  assert.equal(fs.statSync(path.join(home, '.claude.json')).mode & 0o777, 0o600)
-  for (const file of [path.join(project, '.mcp.json'), managed]) assert.equal(fs.statSync(file).mode & 0o777, 0o644)
+  assert.deepEqual(grants, {
+    enabledMcpjsonServers: ['harness', 'daytona'],
+    permissions: { allow: ['Read(/logs/**)', 'mcp__daytona__*'] },
+  })
+  assert.equal(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'), user)
+  for (const file of [path.join(project, '.mcp.json'), path.join(project, '.claude', 'settings.json'), managed]) {
+    assert.equal(fs.statSync(file).mode & 0o777, 0o644)
+  }
 })
 
 test('configuration accepts an empty managed settings file', (t) => {
@@ -182,8 +193,10 @@ test('configuration accepts an empty managed settings file', (t) => {
     env: { ...process.env, HOME: root, DAYTONA_AX_PROJECT: path.join(root, 'app'), DAYTONA_AX_MANAGED_SETTINGS: managed },
   })
   // Then.
-  const settings = JSON.parse(fs.readFileSync(managed, 'utf8'))
-  assert.deepEqual(settings.enabledMcpjsonServers, ['daytona'])
+  assert.deepEqual(JSON.parse(fs.readFileSync(managed, 'utf8')), {
+    enabledMcpjsonServers: ['daytona'], permissions: { allow: ['mcp__daytona__*'] },
+  })
+  const settings = JSON.parse(fs.readFileSync(path.join(root, 'app', '.claude', 'settings.json'), 'utf8'))
   assert.equal(settings.env.MCP_TOOL_TIMEOUT, undefined)
 })
 
@@ -210,6 +223,7 @@ test('the installed helpers run under a parent package.json of type module', (t)
   // allows a Daytona tool.
   assert.equal(configured.status, 0, configured.stderr)
   assert.ok(fs.existsSync(path.join(home, 'managed-settings.json')))
+  assert.ok(fs.existsSync(path.join(home, 'app', '.claude', 'settings.json')))
   assert.equal(allowed.status, 0, allowed.stderr)
 })
 
