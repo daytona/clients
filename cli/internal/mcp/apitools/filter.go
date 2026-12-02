@@ -4,6 +4,7 @@
 package apitools
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/daytona/clients/cli/gen/mcp/apiindex"
@@ -198,7 +199,9 @@ func schemaTypeMatches(n *responseNode, schema *apiindex.Schema) bool {
 		return n.kind == '['
 	case "string":
 		return n.kind == '"'
-	case "integer", "number":
+	case "integer":
+		return n.kind == '0' && integralNumber(string(n.scalar))
+	case "number":
 		return n.kind == '0'
 	case "boolean":
 		return n.kind == 'b'
@@ -216,4 +219,22 @@ func schemaTypeMatches(n *responseNode, schema *apiindex.Schema) bool {
 	default:
 		return false
 	}
+}
+
+// integralNumber reports whether a JSON number has no nonzero digit below the
+// units place, as JSON Schema's integer requires (1.0 and 1e2 are integers).
+// It reads the text, so an extreme exponent costs nothing; one that does not
+// fit an int64 is not an integer here.
+func integralNumber(raw string) bool {
+	mantissa, exponent := raw, int64(0)
+	if i := strings.IndexAny(raw, "eE"); i >= 0 {
+		e, err := strconv.ParseInt(raw[i+1:], 10, 64)
+		if err != nil {
+			return false
+		}
+		mantissa, exponent = raw[:i], e
+	}
+	whole, fraction, _ := strings.Cut(strings.TrimPrefix(mantissa, "-"), ".")
+	significant := strings.TrimRight(whole+fraction, "0")
+	return significant == "" || int64(len(significant)) <= int64(len(whole))+exponent
 }

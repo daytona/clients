@@ -115,6 +115,27 @@ func TestFilterKeepsAResponseWhoseOpenEnumValueIsNew(t *testing.T) {
 	require.Equal(t, 1, out.OmittedProperties)
 }
 
+func TestFilterKeepsOnlyIntegralNumbersInIntegerFields(t *testing.T) {
+	// Given
+	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"count": {Type: "integer"}, "ratio": {Type: "number"},
+	}}
+	for input, want := range map[string]string{
+		`{"count":3,"ratio":1.5}`:     `{"count":3,"ratio":1.5}`,
+		`{"count":3.0,"ratio":1}`:     `{"count":3.0,"ratio":1}`,
+		`{"count":15e-1,"ratio":2}`:   `{"count":null,"ratio":2}`,
+		`{"count":1.5,"ratio":2}`:     `{"count":null,"ratio":2}`,
+		`{"count":-1.50e1,"ratio":0}`: `{"count":-1.50e1,"ratio":0}`,
+	} {
+		t.Run(input, func(t *testing.T) {
+			// When
+			out := filteredFixture(t, input, schema)
+			// Then: a fractional value is no integer, as with any other type.
+			require.JSONEq(t, want, string(out.Body))
+		})
+	}
+}
+
 func TestFilterRedactionWinsForAmbiguousUnion(t *testing.T) {
 	// Given
 	schema := &apiindex.Schema{AnyOf: []*apiindex.Schema{
