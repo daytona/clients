@@ -2,17 +2,7 @@
   "source": "DAYTONA_PROXY",
   "codes": [
     {
-      "code": "SANDBOX_WAKING",
-      "status": 503,
-      "extras": []
-    },
-    {
       "code": "SANDBOX_NOT_RUNNING",
-      "status": 409,
-      "extras": []
-    },
-    {
-      "code": "SANDBOX_START_FAILED",
       "status": 409,
       "extras": []
     }
