@@ -553,16 +553,47 @@ The CLI itself sends no telemetry of its own.
 | `registry` | `set`, `list`, `get`, `delete` |
 | `billing` | `wallet`, `balances`, `usage`, `usage-periods`, `payment-methods`, `charges`, `invoices`, `invoice pdf`, `invoice payment-session`, `top-up`, `portal-session`, `payment-method-session`, `automatic-top-up get/set/delete`, `balance-notification get/set/delete`, `coupon redeem`, `plan get/list/set`, `contact get/set`, `profile` |
 | `audit` | `list` |
+| `upgrade` | run the migration tool that moves a project's SDK 0.x code to SDK 2.x (below) |
 | `version`, `docs`, `completion` | the CLI's and the API's versions, the reference, shell completion scripts |
 
 Flags every command takes: `--api-url`, `--api-key`, `--profile`, `--org`,
-`--project`, `-o/--output`, `-y/--yes`, `-q/--quiet`, `--debug`.
+`--project`, `-o/--output`, `-y/--yes`, `-q/--quiet`, `--debug`
+(`upgrade` refuses all but `-y/--yes`; see below).
 `--file/-f`, `--no-wait`, `--timeout` and `--region` exist only on the
 commands that use them; any other command rejects them as unknown flags
 (exit 2). `--region` is on `sandbox create*`, `sandbox list`, `sandbox
 search`, `image list`, `image create`, `image build`, `reservation create`,
 `cpu-type list` and `mac-model list`. A renamed flag's old spelling is
 refused with a hint that names the new one.
+
+`daytona upgrade [path] [options...]` runs the SDK migration tool for the
+project at `path` (default: the current directory): `npx @daytona/upgrade` for
+TypeScript and JavaScript, `uvx daytona-upgrade` for Python. A release CLI
+runs the newest tool release of its major at or below its version (a CLI-only
+release publishes no tool of its own version); a pre-release CLI
+(`X.Y.Z-alpha.N`) runs the newest pre-release of `X.Y.Z` at or below its
+version, and when none is published the runner fails and the error names
+`npx @daytona/upgrade` / `uvx daytona-upgrade` for the latest release; a
+development build runs the latest release. The language comes from a
+`package.json` or Python manifest that requires the Daytona SDK, or from a
+source file or notebook that imports it (else from any Node or Python project
+file); `node_modules`, `.git`, virtual environments, caches and build output
+are not searched. A project with both runs the TypeScript tool and then the
+Python tool. When the SDK selected both, a refusal (exit 2) of the first stops
+there, and after a first run that succeeded (and so checked the Git tree) the
+second gets `--force`. After any other exit of the first (its runner may have
+failed before starting it), or when no SDK reference selected the tools, the
+second checks the Git tree itself and refuses changes the first left
+uncommitted; without an SDK reference the first's refusal does not stop it.
+Every argument is passed to the tool unchanged
+(`--dry`, `--suggest-v2`, `--json`, …; see
+[`upgrade/MIGRATION.md`](../upgrade/MIGRATION.md)); `-h` / `--help` print the
+command's help, `--yes` also tells `npx` not to ask before installing the
+tool, and `--dry` also prints each command on stderr. It needs `npx` or `uvx`
+on `PATH` (exit 2 when missing),
+reads no CLI configuration or credential and sends no request to the Daytona
+API. The CLI's global flags are refused (exit 2, naming the flag, never its
+value), except `-y` / `--yes`, which is also the tool's option.
 
 `daytona completion bash|zsh|fish|powershell` prints a completion script.
 Completion is local: it offers the values of flags and arguments with a
@@ -968,8 +999,8 @@ without any changes is a usage error.
   `{"error": {"exit_code": 4, "code": "FORBIDDEN", "message": "…", "source": "DAYTONA_API", "trace_id": "…", "hint": "…"}}`.
   `code`, `source` and `trace_id` come from the server when it sent them and
   are omitted otherwise, so a server error is never attributed to the CLI; a
-  local error has `source` `CLI`, and a passed-through exit status `PROCESS`
-  or `SSH`. A partial list (exit 7) has no `code` or `source` of its own: each
+  local error has `source` `CLI`, and a passed-through exit status `PROCESS`,
+  `SSH` or `UPGRADE`. A partial list (exit 7) has no `code` or `source` of its own: each
   failed region's `status`, `code`, `source` and `trace_id` are in the list's
   `errors`, and the message names each region with its status and code. Both `code` and `source` are
   open vocabularies. With table output errors are an `error:` line and an
@@ -991,16 +1022,17 @@ without any changes is a usage error.
 | `130` | interrupted (Ctrl-C), or a confirmation prompt answered no |
 | `143` | terminated (SIGTERM) |
 
-Commands that run something in the sandbox pass its status through, as a
-shell does, so any number, including those above, can also come from the
-remote side. With JSON or YAML output such an exit still prints the error
-object on stderr, whose `source` (`PROCESS` or `SSH`) tells a passed-through
+Commands that run something in the sandbox, or another local program, pass
+its status through, as a shell does, so any number, including those above,
+can also come from the remote side or that program. With JSON or YAML output such an exit still prints the error
+object on stderr, whose `source` (`PROCESS`, `SSH` or `UPGRADE`) tells a passed-through
 status apart from the CLI's own:
 
 | Command | Exit status |
 |---|---|
 | `sandbox exec`, `session run`, `process wait`, `process logs --follow`, `process attach` | the process's exit code; for `sandbox exec`, a command that cannot be started → `127`; a process ended by a signal → `128` + its number for `HUP`, `INT`, `QUIT`, `ILL`, `TRAP`, `ABRT`, `FPE`, `KILL`, `SEGV`, `PIPE`, `ALRM`, `TERM`, `XCPU`, `XFSZ`, `VTALRM`, `PROF` and `WINCH`, whose numbers are the same on Linux and macOS (`SIGINT` → `130`, `SIGKILL` → `137`, `SIGTERM` → `143`); any other signal → `1`; its own timeout → `8`; `lost` / `failed` → its code, else `1` |
 | `sandbox ssh` | the `ssh` client's exit status |
+| `upgrade` | the migration tool's exit status (`0` done, `1` failed or `--strict` items left, `2` refused); for a project with both languages, the higher of the two |
 | `sandbox cp` | the remote `tar`'s exit status when the in-sandbox side of the copy fails |
 
 ### Request bodies (`--file`)

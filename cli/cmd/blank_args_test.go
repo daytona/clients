@@ -102,7 +102,7 @@ func TestPositionalPlaceholdersAreKnown(t *testing.T) {
 		"<snapshot-name-or-snap_id>": true, "<starter|team|enterprise>": true, "<amount-cents>": true,
 		"<region-id>": true, "<token-id>": true, "<runner-id>": true, "<role>": true,
 	}
-	freeText := map[string]string{"daytona sandbox search": "<query>", "daytona config set": "<value>"}
+	freeText := map[string]string{"daytona sandbox search": "<query>", "daytona config set": "<value>", "daytona upgrade": "<path>"}
 	placeholder := regexp.MustCompile(`^(<[^<>]+>|\[[^\[\]]+\]|[A-Z][A-Z_]*)$`)
 	var unknown, annotated []string
 	for _, c := range leafCommands() {
@@ -129,7 +129,7 @@ func TestPositionalPlaceholdersAreKnown(t *testing.T) {
 		}
 	}
 	sort.Strings(annotated)
-	require.Equal(t, []string{"daytona config set <value>", "daytona sandbox search <query>"}, annotated)
+	require.Equal(t, []string{"daytona config set <value>", "daytona sandbox search <query>", "daytona upgrade <path>"}, annotated)
 	require.Empty(t, unknown, "new placeholders: add them to refused, or mark the command with annotationFreeTextFrom")
 }
 
