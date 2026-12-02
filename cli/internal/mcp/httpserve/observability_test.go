@@ -6,6 +6,7 @@ package httpserve
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -201,5 +202,24 @@ func TestMetricsUsesPrometheusHistogramAndFixedLabels(t *testing.T) {
 		`daytona_mcp_cache_requests_total{cache="api_key",result="hit"} 1`,
 	} {
 		require.True(t, strings.Contains(recorder.Body.String(), line), line)
+	}
+}
+
+func TestCallOutcomeTellsATimeoutFromACancellation(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err           error
+		outcome, code string
+	}{
+		"deadline":         {context.DeadlineExceeded, "error", "REQUEST_TIMEOUT"},
+		"wrapped deadline": {fmt.Errorf("call: %w", context.DeadlineExceeded), "error", "REQUEST_TIMEOUT"},
+		"cancelled":        {context.Canceled, "cancelled", "REQUEST_CANCELLED"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When.
+			outcome, code := callOutcome(nil, tc.err)
+			// Then.
+			require.Equal(t, tc.outcome, outcome)
+			require.Equal(t, tc.code, code)
+		})
 	}
 }

@@ -118,7 +118,10 @@ func (o *callObserver) middleware(identity callIdentity) mcp.Middleware {
 
 func callOutcome(result mcp.Result, err error) (string, string) {
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return "error", "REQUEST_TIMEOUT"
+		}
+		if errors.Is(err, context.Canceled) {
 			return "cancelled", "REQUEST_CANCELLED"
 		}
 		var rpc *jsonrpc.Error
