@@ -337,24 +337,6 @@ volume, err := client.Volumes().Create(ctx, "corp-data", &daytona.CreateVolumeOp
 two secret names; giving both, one secret name alone, or `SizeGiB` with a
 bucket returns `ErrBadRequest` before any request.
 
-**Secret attachments.** Attach an existing project secret under a different
-environment variable:
-
-```go
-sandbox, err := client.Create(ctx, "", &daytona.CreateOptions{
-	SecretAttachments: []daytona.SandboxSecretAttachment{
-		{Name: "workspace_github", Env: "GITHUB_TOKEN"},
-	},
-})
-```
-
-Use either `Secrets` (plain names) or `SecretAttachments`, not both.
-`sandbox.ReplaceSecretAttachments(ctx, attachments, &daytona.IfMatchOptions{IfMatch: etag})`
-replaces the complete set. An empty `Env` keeps an existing binding during
-replacement; a nil or empty slice detaches every secret.
-Aliased attachments require server support; a deployment can reject them
-even when the SDK accepts the input.
-
 ## Errors
 
 Every error an SDK call returns is, or wraps, a `*daytona.Error`. Match a

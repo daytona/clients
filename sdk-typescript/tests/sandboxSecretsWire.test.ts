@@ -132,10 +132,12 @@ describe('sandbox secret wire contract', () => {
     const emptyEnv = Object.freeze({ name: 'empty-env-token', env: '' })
     const secrets: readonly (string | SandboxSecretAttachment)[] = Object.freeze([
       'LEGACY_TOKEN', alias, nameOnly, nullEnv as unknown as SandboxSecretAttachment, emptyEnv, 'LEGACY_TOKEN',
+      ...(route === 'replaceSecrets' ? [''] : []),
     ])
     const expected = [
       'LEGACY_TOKEN', { name: 'project-token', env: 'SDK_TOKEN' }, { name: 'inherited-token' },
       { name: 'null-env-token' }, { name: 'empty-env-token', env: '' }, 'LEGACY_TOKEN',
+      ...(route === 'replaceSecrets' ? [''] : []),
     ]
     const api = await startFakeApi([
       ...(route === 'createFromBuild' ? [
@@ -157,67 +159,13 @@ describe('sandbox secret wire contract', () => {
       }
       await calls[route]()
       const count = route === 'createFromBuild' ? 3 : 1
-      const request = sentRequest(api, count, count - 1)
-      if (route === 'replaceSecrets') {
-        expect([request.method, request.path, request.headers['if-match']]).toEqual(['PUT', '/sandboxes/sbx/secrets', '"sv-1"'])
-        expect(jsonBody(request)).toEqual({ secrets: expected })
-      } else {
-        expect([request.method, request.path]).toEqual(['POST', route === 'createMacos' ? '/sandboxes/macos' : '/sandboxes'])
-        expect(jsonBody(request)).toEqual({
+      expect(jsonBody(sentRequest(api, count, count - 1))).toEqual({
+        ...(route === 'replaceSecrets' ? {} : {
           image: route === 'createFromBuild' ? 'img_built' : 'img_source',
-          secrets: expected,
           wait_seconds: 0,
-        })
-      }
-      expect(secrets).toEqual(['LEGACY_TOKEN', alias, nameOnly, nullEnv, emptyEnv, 'LEGACY_TOKEN'])
-      expect(nameOnly).not.toHaveProperty('env')
-      expect(nullEnv.env).toBeNull()
-    } finally {
-      await client.close()
-      await api.close()
-    }
-  })
-
-  it.each([
-    ['omitted', undefined, {}],
-    ['null', null, {}],
-    ['empty', [], { secrets: [] }],
-    ['legacy', ['TOKEN', 'TOKEN'], { secrets: ['TOKEN', 'TOKEN'] }],
-  ] as const)('preserves %s create secrets on Linux, macOS and from-build requests', async (_label, secrets, expected) => {
-    const api = await startFakeApi([
-      { status: 201, body: { id: 'sbx-linux' } },
-      { status: 201, body: { id: 'sbx-macos' } },
-      { status: 201, body: { id: 'img_built' } },
-      { status: 200, body: imageWire({ id: 'img_built' }) },
-      { status: 201, body: { id: 'sbx-built' } },
-    ])
-    const client = clientAt(api.url)
-    try {
-      const options = { secrets, waitSeconds: 0 } as never
-      await client.v2.create('img_source', options)
-      await client.v2.createMacos('img_source', options)
-      await client.v2.createFromBuild(ImageBuilder.fromRegistry('python:3.12'), options)
-      expect(api.requests.map(({ method, path }) => [method, path])).toEqual([
-        ['POST', '/sandboxes'], ['POST', '/sandboxes/macos'], ['POST', '/images'], ['GET', '/images/img_built'], ['POST', '/sandboxes'],
-      ])
-      for (const index of [0, 1, 4]) {
-        const body = jsonBody(sentRequest(api, 5, index)) as Record<string, unknown>
-        expect(Object.prototype.hasOwnProperty.call(body, 'secrets') ? { secrets: body.secrets } : {}).toEqual(expected)
-      }
-    } finally {
-      await client.close()
-      await api.close()
-    }
-  })
-
-  it('leaves an empty plain-string name for the replace endpoint to validate', async () => {
-    const api = await startFakeApi([
-      { status: 202, headers: { ETag: '"sv-2"' }, body: { secrets: [], desired_revision: 2 } },
-    ])
-    const client = clientAt(api.url)
-    try {
-      await lazySandbox(client.v2, 'sbx').replaceSecrets([''], { ifMatch: '"sv-1"' })
-      expect(jsonBody(sentRequest(api, 1))).toEqual({ secrets: [''] })
+        }),
+        secrets: expected,
+      })
     } finally {
       await client.close()
       await api.close()

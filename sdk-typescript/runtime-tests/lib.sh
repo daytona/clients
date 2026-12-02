@@ -25,9 +25,9 @@ require_binary() {
 install_sdk() {
   rm -rf node_modules package-lock.json
   if node -e "const p=require('./package.json');process.exit(p.dependencies||p.devDependencies?0:1)"; then
-    npm install --silent
+    npm install
   fi
-  npm install --silent "$SDK_TARBALL"
+  npm install "$SDK_TARBALL"
 }
 
 # A build-context directory for the local-file image checks (runtime-checks.mjs

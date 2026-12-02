@@ -425,6 +425,9 @@ def test_sdk_built_classes_take_only_private_constructor_parameters() -> None:
 @pytest.mark.parametrize(
     ("option", "value", "message"),
     [
+        ("secrets", "s1", "sandbox secrets must be an array of names or attachments"),
+        ("secrets", ["s1", 2], "sandbox secrets must contain names or attachments"),
+        ("secrets", [""], "sandbox secret names must not be empty"),
         ("ports", [{"port": 80}], "ports must be a list of PortMapping"),
         ("ports", "80", "ports must be a list of PortMapping"),
         ("volumes", [{"volume_id": "v", "mount_path": "/m"}], "volumes must be a list of VolumeMount"),

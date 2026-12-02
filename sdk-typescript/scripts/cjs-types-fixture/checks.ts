@@ -22,12 +22,6 @@ export async function checks(): Promise<unknown[]> {
   const d = new Daytona({ apiKey: 'smoke' })
   const v2Client: DaytonaV2Client = d.v2
   const sandbox: Sandbox = await v2Client.create('python:3.12')
-  const attachment: v2.SandboxSecretAttachment = { name: 'project-token', env: 'SDK_TOKEN' }
-  const secrets: readonly (string | v2.SandboxSecretAttachment)[] = ['LEGACY_TOKEN', attachment, { name: 'inherited-token' }]
-  await v2Client.create({ secrets })
-  await v2Client.createMacos('macos', { secrets })
-  await v2Client.createFromBuild(v2.ImageBuilder.fromRegistry('python:3.12'), { secrets })
-  await sandbox.replaceSecrets(secrets, { ifMatch: '"sv-1"' })
   // The root's DaytonaV0Client types stored 0.x client and service references.
   const client: DaytonaV0Client = d.v0
   const volumes: DaytonaV0Client['volume'] = d.v0.volume

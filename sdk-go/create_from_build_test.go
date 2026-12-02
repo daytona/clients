@@ -42,7 +42,10 @@ func TestCreateFromBuild_whenImageBecomesReady(t *testing.T) {
 			Name: "build-and-boot", Region: "us", CPUArch: CPUArchARM64, Wait: 73 * time.Second,
 			Env: map[string]string{"APP": "demo"}, Resources: &Resources{CPU: 2, MemoryGiB: 1},
 			User: "app", CPUType: "shared", Persistent: &persistent,
-			SecretAttachments: []SandboxSecretAttachment{{Name: "SERVICE_KEY", Env: "BUILD_TOKEN"}},
+			SecretAttachments: []SandboxSecretAttachment{
+				{Name: "SERVICE_KEY", Env: "BUILD_TOKEN"}, {Name: "PLAIN"},
+				{Name: "SERVICE_KEY", Env: "SECOND_TOKEN"},
+			},
 		},
 		IdleExpiry: 2 * time.Minute, BuildTimeout: 11 * time.Second,
 	}
@@ -78,7 +81,8 @@ func TestCreateFromBuild_whenImageBecomesReady(t *testing.T) {
 	require.JSONEq(t, `{"image":"img-build","name":"build-and-boot","labels":{"name":"build-and-boot"},
 		"region_id":"us","cpu_arch":"arm64","wait_seconds":73,
 		"env":{"APP":"demo"},"cpu":2,"memory_mib":1024,"user":"app","cpu_type":"shared","persistent":true,
-		"secrets":[{"name":"SERVICE_KEY","env":"BUILD_TOKEN"}]}`, string(requests[3].Body))
+		"secrets":[{"name":"SERVICE_KEY","env":"BUILD_TOKEN"},{"name":"PLAIN"},
+			{"name":"SERVICE_KEY","env":"SECOND_TOKEN"}]}`, string(requests[3].Body))
 	require.Equal(t, "us", requests[3].Header.Get("X-Daytona-Region"))
 	require.Equal(t, "name:build-and-boot", requests[3].Header.Get("Idempotency-Key"))
 }

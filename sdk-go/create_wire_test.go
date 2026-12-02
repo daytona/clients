@@ -6,6 +6,7 @@ package daytona
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -161,4 +162,77 @@ func TestCreate_whenExplicitEmptyCollectionsAreGiven(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"wait_seconds":0,"ports":[],"volumes":[],
 		"secrets":[],"env":{},"labels":{},"network_policy":{}}`, string(fake.requests()[0].Body))
+}
+
+func TestCreateSecretAttachments(t *testing.T) {
+	for _, creator := range []struct {
+		name string
+		path string
+		call func(*Client, []SandboxSecretAttachment) (*Sandbox, error)
+	}{
+		{"linux", "/sandboxes", func(c *Client, attachments []SandboxSecretAttachment) (*Sandbox, error) {
+			return c.Create(t.Context(), "base", &CreateOptions{Wait: NoWait, SecretAttachments: attachments})
+		}},
+		{"macos", "/sandboxes/macos", func(c *Client, attachments []SandboxSecretAttachment) (*Sandbox, error) {
+			return c.CreateMacOS(t.Context(), "base", &CreateMacOSOptions{Wait: NoWait, SecretAttachments: attachments})
+		}},
+	} {
+		t.Run(creator.name, func(t *testing.T) {
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST " + creator.path: jsonHandler(t, map[string]string{"id": "sbx", "status": "running"}),
+			})
+			client := newTestClient(t, fake.Server)
+			attachments := []SandboxSecretAttachment{
+				{Name: "SERVICE_KEY", Env: "APP_TOKEN"}, {Name: "PLAIN"},
+				{Name: "SERVICE_KEY", Env: "SECOND_TOKEN"},
+			}
+			original := slices.Clone(attachments)
+
+			_, err := creator.call(client, attachments)
+
+			require.NoError(t, err)
+			requests := fake.requests()
+			require.Len(t, requests, 1)
+			require.JSONEq(t, `{"image":"base","wait_seconds":0,"secrets":[
+				{"name":"SERVICE_KEY","env":"APP_TOKEN"},{"name":"PLAIN"},
+				{"name":"SERVICE_KEY","env":"SECOND_TOKEN"}]}`, string(requests[0].Body))
+			require.Equal(t, original, attachments)
+		})
+	}
+}
+
+func TestSecretAttachmentsRejectInvalidCreateInputsBeforeRequest(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		opts CreateOptions
+	}{
+		{"conflicting fields", CreateOptions{Secrets: []string{}, SecretAttachments: []SandboxSecretAttachment{}}},
+		{"empty name", CreateOptions{SecretAttachments: []SandboxSecretAttachment{{Name: ""}}}},
+		{"invalid name UTF8", CreateOptions{SecretAttachments: []SandboxSecretAttachment{{Name: "never-echo\xff"}}}},
+		{"invalid env UTF8", CreateOptions{SecretAttachments: []SandboxSecretAttachment{{Name: "KEY", Env: "never-echo\xff"}}}},
+	} {
+		for name, call := range map[string]func(*Client) (*Sandbox, error){
+			"linux": func(c *Client) (*Sandbox, error) { return c.Create(t.Context(), "base", &test.opts) },
+			"macos": func(c *Client) (*Sandbox, error) {
+				return c.CreateMacOS(t.Context(), "base", &CreateMacOSOptions{
+					Secrets: test.opts.Secrets, SecretAttachments: test.opts.SecretAttachments,
+				})
+			},
+			"from build": func(c *Client) (*Sandbox, error) {
+				return c.CreateFromBuild(t.Context(), NewImageBuilder("alpine"), &CreateFromBuildOptions{CreateOptions: test.opts})
+			},
+		} {
+			t.Run(name+"/"+test.name, func(t *testing.T) {
+				fake := newFakeServer(t, nil)
+				sandbox, err := call(newTestClient(t, fake.Server))
+				require.Nil(t, sandbox)
+				require.ErrorIs(t, err, ErrBadRequest)
+				var detail *Error
+				require.ErrorAs(t, err, &detail)
+				require.Equal(t, SourceSDK, detail.Source)
+				require.NotContains(t, detail.Message, "never-echo")
+				require.Empty(t, fake.requests())
+			})
+		}
+	}
 }

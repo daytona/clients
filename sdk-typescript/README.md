@@ -574,22 +574,6 @@ environment inherited by processes, PTYs and sessions started afterwards.
 Running processes are unchanged; `unset` removes only values previously set
 through `updateEnv()`, not image-defined environment variables.
 
-### Secret attachments
-
-Attach an existing project secret under a different environment variable:
-
-```ts
-const sandbox = await daytona.v2.create({
-  secrets: [{ name: 'workspace_github', env: 'GITHUB_TOKEN' }],
-})
-```
-
-`secrets` accepts plain names and `SandboxSecretAttachment` objects together.
-`sandbox.replaceSecrets(...)` accepts the same forms. Omitting `env` on
-replacement keeps an existing binding; an empty array detaches every secret.
-Aliased attachments require server support; a deployment can reject them
-even when the SDK accepts the input.
-
 ### Secret search
 
 `daytona.v2.secrets.search(options)` searches secret metadata (never values).
