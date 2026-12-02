@@ -3039,7 +3039,7 @@ describe('review round 5', () => {
     }
   })
 
-  it.each([[1, 256], [2, 3]] as const)('counts sandboxes, not spellings, in a confirming read (%d sandboxes, %d spellings each)', async (sandboxes, spellings) => {
+  it.each([[1, 256, 0], [2, 3, 0], [1, 8, 30]] as const)('counts sandboxes, not spellings, in a confirming read (%d sandboxes, %d spellings each, %d ms apart)', async (sandboxes, spellings, gapMs) => {
     // Waits on several case spellings of each sandbox see one terminal report
     // per spelling: the confirming read carries each sandbox once (a lone one
     // as a plain read), and its answer reaches every spelling. The reports
@@ -3067,7 +3067,12 @@ describe('review round 5', () => {
       await until(() => ws.subscribed().flat().length >= ids.length)
       ws.inject({ type: 'event', id: ids[0]!, status: 'failed', version: 1 })
       await until(() => sock().refuted.size === 1)
-      for (const id of ids.slice(1)) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      // With a gap, each report arrives longer than a collection window after
+      // the one before (frames handled slowly): still one read in all.
+      for (const id of ids.slice(1)) {
+        if (gapMs > 0) await new Promise((r) => setTimeout(r, gapMs))
+        ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      }
       await until(() => sock().refuted.size === sandboxes)
       await until(() => [...sock().confirms.values()].reduce((sum, confirm) => sum + confirm.judged.size, 0) === ids.length)
       // One read for the first report; one more for the other sandboxes'

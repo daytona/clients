@@ -4020,14 +4020,18 @@ async def test_braced_and_urn_uuid_spellings_carry_no_region_tag(spelling: str) 
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(("sandboxes", "spellings"), [(1, 256), (2, 3)])
-async def test_confirming_reads_count_sandboxes_not_spellings(sandboxes: int, spellings: int) -> None:
+@pytest.mark.parametrize(("sandboxes", "spellings", "gap"), [(1, 256, 0.0), (2, 3, 0.0), (1, 8, 0.03)])
+async def test_confirming_reads_count_sandboxes_not_spellings(
+    sandboxes: int, spellings: int, gap: float
+) -> None:
     # Waits on several case spellings of each sandbox see one terminal report
     # per spelling: the confirming read carries each sandbox once (a lone one
     # as a plain read), and its answer reaches every spelling. The reports
     # after the first arrive after its collection window (and its read)
     # ended: they share the stored read of the sandbox's report, whatever the
-    # spelling, instead of starting reads of their own.
+    # spelling, instead of starting reads of their own. With a gap, each
+    # report arrives longer than a collection window after the one before
+    # (frames handled slowly): still one read in all.
     def spell(sandbox: int, index: int) -> str:
         hex_text = f"{'abcdef' * 5}a{sandbox}"
         return "".join(c.upper() if i < 8 and index & (1 << i) else c for i, c in enumerate(hex_text))
@@ -4060,6 +4064,7 @@ async def test_confirming_reads_count_sandboxes_not_spellings(sandboxes: int, sp
             sock = next(iter(hub._sockets.values()))
             await _until(lambda: len(sock.refuted) == 1)
             for sid in ids[1:]:
+                await asyncio.sleep(gap)
                 ws.inject({"type": "event", "id": sid, "status": "failed", "version": 1})
             await _until(lambda: len(sock.refuted) == sandboxes)
             await _until(lambda: sum(len(confirm.judged) for confirm in sock.confirms.values()) == len(ids))
