@@ -1,0 +1,23 @@
+changelog.d/pty-attach-replay.fixed.md
+  s_b57125d64fafb3::t_78059c39ee06f8 4-7
+changelog.d/pty-attach-refused.fixed.md
+  s_b57125d64fafb3::t_78059c39ee06f8 3-5
+changelog.d/pty-attach-go-eof.fixed.md
+  s_b57125d64fafb3::t_78059c39ee06f8 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e52b48bfc405f6c9d92bdb74ee030019679cf707",
+  "prompts": {},
+  "sessions": {
+    "s_b57125d64fafb3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3853ffe6oHkTASOzg8aMz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
