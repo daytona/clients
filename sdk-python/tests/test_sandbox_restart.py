@@ -12,6 +12,7 @@ sandbox_restart_test.go.
 from __future__ import annotations
 
 import asyncio
+import functools
 from typing import Callable
 
 import httpx
@@ -35,7 +36,12 @@ from daytona.v2._core import RequestSpec
 from daytona.v2._events import _TargetPredicate
 from daytona.v2._sync import Daytona
 from daytona.v2.daytona import AsyncDaytona
-from daytona.v2.sandbox import _JOINED_START_TERMINAL_STATES, _RESTART_START_STATES, AsyncSandbox
+from daytona.v2.sandbox import (
+    _JOINED_START_TERMINAL_STATES,
+    _RESTART_LEFT_STARTED_STATES,
+    _RESTART_START_STATES,
+    AsyncSandbox,
+)
 from daytona.v2.types import DaytonaConfig
 
 _API_URL = "https://api.test"
@@ -514,8 +520,27 @@ async def test_restart_confirms_a_live_terminal_event_with_one_read(
             await drain()
             sandbox = lazy_sandbox(client, sandbox_id)
             restart = asyncio.create_task(sandbox.restart(timeout=20))
-            for version, status in enumerate(("stopping", "booting", "stopped"), start=2):
-                await asyncio.sleep(0.02)
+            hub = client._acquire_hub()
+            assert hub is not None
+
+            def step_waiting(states: frozenset[str]) -> bool:
+                # The restart's step waiting for exactly `states` is registered
+                # (the background wait targets `destroyed` only).
+                return any(
+                    w.predicate.states == states and not w.future.done()
+                    for w in hub._waiters.get(sandbox_id, [])
+                )
+
+            # Each event goes out once the step it belongs to is waiting, so it
+            # is received live (a step that registers after an event finds it
+            # held, which a restart step only takes from a fresh snapshot).
+            steps = (
+                (frozenset(_RESTART_LEFT_STARTED_STATES), "stopping"),
+                (frozenset(_RESTART_START_STATES), "booting"),
+                (frozenset({"started"}), "stopped"),
+            )
+            for version, (step, status) in enumerate(steps, start=2):
+                await asyncio.wait_for(_until(functools.partial(step_waiting, step)), timeout=5)
                 ws.inject(
                     {"type": "event", "id": sandbox_id, "status": status, "version": version, "error": None}
                 )
