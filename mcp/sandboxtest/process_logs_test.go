@@ -4,16 +4,20 @@
 package sandboxtest_test
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/daytona/clients/mcp/v2/sandboxtest"
+	"github.com/daytona/clients/mcp/v2/sandboxtools"
 )
 
 type logsPage struct {
@@ -124,6 +128,24 @@ func TestLogFollow_whenCursorIsSpelledWithLineBreaksAnswersTheDaemonsSpelling(t 
 	require.Equal(t, http.StatusOK, response.status)
 	require.NotContains(t, string(response.body), "\r")
 	require.Contains(t, string(response.body), "event: eof\nid: "+cursor+"\n")
+}
+
+func TestLogFollow_whenRunningProcessHasNoOutputOpensTheStream(t *testing.T) {
+	// Given: a running process that has written nothing.
+	d := sandboxtest.New(t)
+	id := d.PutProcess(sandboxtest.Process{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	// When
+	response, err := d.Do(ctx, httptest.NewRequestWithContext(ctx, "GET", "/processes/"+id+"/logs?follow=true", nil),
+		4<<20, sandboxtools.DoOptions{})
+	// Then: the stream is open before any event, and closes when cancelled.
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	require.Equal(t, "text/event-stream", response.Header.Get("Content-Type"))
+	cancel()
+	_, _ = io.Copy(io.Discard, response.Body)
+	require.NoError(t, response.Body.Close())
 }
 
 func TestLogPages_whenLimitIsZeroReturnEmptyPage(t *testing.T) {

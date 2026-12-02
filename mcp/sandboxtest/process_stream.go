@@ -37,6 +37,11 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 	}
 	d.afterLogPage(r.PathValue("id"))
 	d.write(w, r, response{status: 200, media: "text/event-stream"})
+	// Send the headers now: a running process may have no output yet, and the
+	// client must see the stream open, and be able to cancel it, meanwhile.
+	if http.NewResponseController(w).Flush() != nil {
+		return
+	}
 	for {
 		if !d.writeSnapshot(w, snapshot) {
 			return
