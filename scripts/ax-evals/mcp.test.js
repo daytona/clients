@@ -97,6 +97,11 @@ test('sync resolves hyphenated surfaces and composes task-specific setup', () =>
   execFileSync('bash', ['-n'], { input: prompt.setupCommand })
   assert.ok(prompt.setupCommand.includes('node /opt/daytona-mcp/mcp-config.cjs --timeout 10000'))
   assert.ok(prompt.setupCommand.includes('cat > /opt/daytona-mcp/mcp-only.cjs'))
+  // The grading session, another user, can traverse the directory and read the helpers.
+  assert.ok(prompt.setupCommand.includes('chmod 0755 /opt/daytona-mcp\n'))
+  for (const file of config.surfaces['mcp-sandbox'].setupFiles) {
+    assert.ok(prompt.setupCommand.includes(`chmod 0644 /opt/daytona-mcp/${file}\n`), file)
+  }
   assert.ok(!prompt.setupCommand.includes('source /opt/clients/scripts/ax-evals/'))
 })
 

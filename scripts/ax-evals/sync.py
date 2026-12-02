@@ -146,10 +146,14 @@ def prompt_fields(config: EvalConfig, name: str) -> tuple[JsonObject, JsonObject
     setup = (ROOT / "setup" / "_common.sh").read_text()
     setup_files = surface.get("setupFiles", [])
     if setup_files:
+        # The grading session, another user, runs the hook and reads its
+        # record here, whatever the setup's umask.
         setup += '$SUDO mkdir -p /opt/daytona-mcp\n$SUDO chown "$(id -u):$(id -g)" /opt/daytona-mcp\n'
+        setup += "chmod 0755 /opt/daytona-mcp\n"
         for filename in setup_files:
             content = (ROOT / "setup" / filename).read_text()
             setup += f"\ncat > /opt/daytona-mcp/{filename} <<'AX_EVAL_SETUP_FILE'\n{content}\nAX_EVAL_SETUP_FILE\n"
+            setup += f"chmod 0644 /opt/daytona-mcp/{filename}\n"
     for filename in surface.get("setupScripts", [f"{surface_name}.sh"]):
         setup += "\n" + (ROOT / "setup" / filename).read_text()
     task_setup = task.get("setup")

@@ -117,6 +117,20 @@ test('MCP-only hook makes its record readable by other users whatever the umask'
   assert.equal(fs.statSync(path.join(state, 'agent-session')).mode & 0o777, 0o644)
 })
 
+test('MCP-only hook lets WaitForMcpServers through without recording its session', (t) => {
+  // Given a session that only waits for the server before any tool call.
+  const state = stateDir(t)
+  // When it waits, and then the agent and that session call tools.
+  const waited = call(state, 'grader', 'WaitForMcpServers')
+  const recordedAfterWait = fs.existsSync(path.join(state, 'agent-session'))
+  const statuses = [call(state, 'agent', 'Bash'), call(state, 'grader', 'Read')]
+  // Then the wait passes and records nothing, so the agent's first tool call
+  // makes it the restricted session.
+  assert.equal(waited, 0)
+  assert.equal(recordedAfterWait, false)
+  assert.deepEqual(statuses, [2, 0])
+})
+
 test('MCP-only hook records one session when several call tools at once', async (t) => {
   // Given ten sessions whose first tool calls race.
   const state = stateDir(t)

@@ -62,6 +62,8 @@ process.stdin.on('end', () => {
     process.exitCode = 2
     return
   }
+  // Waiting for the server is no tool use: it records no session.
+  if (name === 'WaitForMcpServers') return
   let agent
   try {
     agent = agentSession(session)
@@ -70,7 +72,7 @@ process.stdin.on('end', () => {
     process.exitCode = 2
     return
   }
-  if (!agent || name === 'WaitForMcpServers') return
+  if (!agent) return
   if (typeof name === 'string' && /^mcp__daytona__[A-Za-z0-9_.-]+$/.test(name)) return
   process.stderr.write('This evaluation permits only tools from the Daytona MCP server.\n')
   process.exitCode = 2
