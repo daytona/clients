@@ -854,6 +854,29 @@ class Sandbox:
         return self._impl.spot_evicted_at
 
     @property
+    def ssh_gateway_host(self) -> Optional[str]:
+        """The host of the SSH gateway for the sandbox's region, as of the
+        handle's last read; ``None`` until a read reports it. The detail read
+        (:meth:`refresh_data`, :meth:`Daytona.get`) reports it; list and search
+        items may omit it, and a ``create*()`` or ``fork()`` handle whose wait
+        read nothing carries none: call :meth:`refresh_data`. Not part of
+        :meth:`to_json`.
+
+        Connect as the user ``<sandbox id>#<token>``, with a token from
+        ``create_access_token(operations=["ssh"])``:
+        ``ssh -p <ssh_gateway_port> '<sandbox id>#<token>@<ssh_gateway_host>'``.
+        """
+        return self._impl.ssh_gateway_host
+
+    @property
+    def ssh_gateway_port(self) -> Optional[int]:
+        """The port of the SSH gateway for the sandbox's region, as of the
+        handle's last read; ``None`` until a read reports it (see
+        :attr:`ssh_gateway_host`). A reported ``0`` is no port, ``None``.
+        """
+        return self._impl.ssh_gateway_port
+
+    @property
     def started_at(self) -> Optional[datetime]:
         """When the sandbox most recently started, as of the handle's last read.
 
