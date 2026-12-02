@@ -114,10 +114,15 @@ func (f *FileSystem) downloadResponse(ctx context.Context, path string, opts *Do
 // success. Failure leaves an existing destination
 // intact and removes staging. Existing permissions are preserved; new files use
 // mode 0600, avoiding process-global umask changes. Streams have no size cap.
-// Invalid Timeout returns ErrBadRequest before any request.
+// A localPath that is a directory, and an invalid Timeout, return ErrBadRequest
+// before any request.
 func (f *FileSystem) DownloadFile(ctx context.Context, remotePath, localPath string, opts *DownloadOptions) (
 	failure error,
 ) {
+	mode, exists, err := downloadDestination(localPath)
+	if err != nil {
+		return err
+	}
 	staging, err := os.CreateTemp(filepath.Dir(localPath), ".daytona-dl-*")
 	if err != nil {
 		return wrapError(err, "create download staging file")
@@ -146,14 +151,10 @@ func (f *FileSystem) DownloadFile(ctx context.Context, remotePath, localPath str
 	if failure != nil {
 		return failure
 	}
-	info, statErr := os.Stat(localPath)
-	switch {
-	case statErr == nil:
-		if modeErr := staging.Chmod(info.Mode().Perm()); modeErr != nil {
+	if exists {
+		if modeErr := staging.Chmod(mode); modeErr != nil {
 			return wrapError(modeErr, "preserve download destination permissions")
 		}
-	case !errors.Is(statErr, os.ErrNotExist):
-		return wrapError(statErr, "stat download destination")
 	}
 	open = false
 	if closeErr := staging.Close(); closeErr != nil {
@@ -167,4 +168,26 @@ func (f *FileSystem) DownloadFile(ctx context.Context, remotePath, localPath str
 	}
 	committed = true
 	return nil
+}
+
+// downloadDestination reads localPath once, before any request: a directory is
+// refused (the rename could not replace it), and an existing destination (a
+// symbolic link's target) gives the downloaded file its permissions. exists is
+// false for a missing destination.
+func downloadDestination(localPath string) (mode os.FileMode, exists bool, err error) {
+	info, err := os.Lstat(localPath)
+	if err == nil && info.IsDir() {
+		return 0, false, badRequest("localPath must not be a directory")
+	}
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		info, err = os.Stat(localPath)
+	}
+	switch {
+	case err == nil:
+		return info.Mode().Perm(), true, nil
+	case errors.Is(err, os.ErrNotExist):
+		return 0, false, nil
+	default:
+		return 0, false, wrapError(err, "stat download destination")
+	}
 }

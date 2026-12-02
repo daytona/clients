@@ -30,6 +30,20 @@ def connection_error(error: httpx.HTTPError) -> ConnectionError:
     return ConnectionError(str(error))
 
 
+def stream_failure(error: Exception, message: str) -> Exception:
+    """``error`` as a stream reader reports it: a ``ConnectionError`` the
+    transport raised for a body the HTTP client could not finish reading (a
+    cut chunked body, a reset socket) becomes ``ConnectionError(message)``,
+    with the HTTP client's error as its cause; any other error is unchanged."""
+    cause = error.__cause__
+    if not isinstance(error, ConnectionError) or not isinstance(cause, httpx.HTTPError):
+        return error
+    failure = ConnectionError(message)
+    failure.__cause__ = cause
+    failure.__suppress_context__ = True
+    return failure
+
+
 def redact_header_text(error: BaseException) -> None:
     """Redact quoted header names and values from ``error`` and every
     exception it chains to (``__cause__`` and ``__context__``)."""

@@ -75,7 +75,8 @@ class FileSystemService:
 
         Writes to a unique temporary file in the destination directory and
         renames it over ``local_path`` on success; on an error or a
-        cancellation that temporary file is removed. ``on_progress(bytes,
+        cancellation that temporary file is removed. A ``local_path`` that is
+        a directory raises ``BadRequestError`` before any request. ``on_progress(bytes,
         total)`` reports progress (``total`` from ``Content-Length`` when the
         sandbox sends it); ``cancel`` is any object with ``is_set()`` and
         raises ``TransferCancelledError``: a ``threading.Event`` stops a
@@ -217,8 +218,10 @@ class FileSystemService:
     def read_text(self, path: str, /, *, max_response_bytes: Optional[int] = None) -> str:
         r"""Read a UTF-8 text file (see :meth:`read_bytes` for its bounds).
 
-        Decoding is strict (invalid UTF-8 raises ``UnicodeDecodeError``) and a
-        leading byte-order mark is kept as ``\ufeff``.
+        Decoding is strict: content that is not valid UTF-8 raises
+        ``BadRequestError`` naming the path, with the decoder's
+        ``UnicodeDecodeError`` as its cause (read it with :meth:`read_bytes`
+        instead). A leading byte-order mark is kept as ``\ufeff``.
         """
         return self._bridge.call(lambda: self._impl.read_text(path, max_response_bytes=max_response_bytes))
 

@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
 
+import httpx
 import pytest
 
 from daytona.v2._core import RequestSpec
@@ -332,7 +333,8 @@ async def test_concurrent_closes_of_one_response_stream_share_one_release(base: 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     ("case", "message"),
-    [("eof", "filesystem watch stream ended unexpectedly"), ("truncated", None)],
+    # The HTTP client's own text ("peer closed connection ...") is the cause, never the message.
+    [("eof", "filesystem watch stream ended unexpectedly"), ("truncated", "filesystem watch stream failed")],
 )
 async def test_a_watch_whose_stream_drops_ends_with_a_connection_error(
     base: str, case: str, message: Optional[str]
@@ -346,8 +348,25 @@ async def test_a_watch_whose_stream_drops_ends_with_a_connection_error(
 
     assert isinstance(error, ConnectionError)
     assert error.source == "SDK"
-    if message is not None:
-        assert str(error) == message
+    assert str(error) == message
+    if case == "truncated":
+        assert isinstance(error.__cause__, httpx.HTTPError)
+
+
+@pytest.mark.anyio
+async def test_a_log_stream_cut_short_raises_a_connection_error_in_the_sdks_words(base: str) -> None:
+    from daytona.v2.process import AsyncProcessService
+
+    transport = AsyncTransport(f"{base}/truncated")
+    try:
+        with pytest.raises(ConnectionError) as caught:
+            async for _event in AsyncProcessService("sbx", transport).connect("p").stream_logs():
+                pass
+    finally:
+        await transport.close()
+    assert str(caught.value) == "process log stream failed; resume from the last event's cursor"
+    assert caught.value.source == "SDK"
+    assert isinstance(caught.value.__cause__, httpx.HTTPError)
 
 
 def _refused_url() -> str:

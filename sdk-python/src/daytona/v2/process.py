@@ -41,6 +41,7 @@ from ._core import (
     wait_spec,
 )
 from ._transport import AsyncTransport
+from ._transport_errors import stream_failure
 from .errors import ClientTimeoutError, ConnectionError, DaytonaError, UnsupportedOperationError, create_error
 from .session import AsyncSession
 from .session import _require_id as _require_session_id
@@ -152,6 +153,10 @@ def _started_process_kind(reported: ProcessReportedKind, requested: ProcessKind)
 # returned with a ``timed_out`` result is bounded instead of chasing the tail.
 # Same value as the TS SDK's TIMED_OUT_LOG_PAGE_LIMIT.
 TIMED_OUT_LOG_PAGE_LIMIT = 8
+# A followed log the server ends without eof, and one the HTTP client could
+# not finish reading: both resume from the last event's cursor.
+_LOG_STREAM_ENDED = "process log stream ended before eof; resume from the last event's cursor"
+_LOG_STREAM_FAILED = "process log stream failed; resume from the last event's cursor"
 
 
 async def _all_logs(handle: AsyncProcessHandle, *, max_pages: Optional[int] = None) -> List[LogFrame]:
@@ -409,22 +414,30 @@ class AsyncProcessHandle:
         # Every event is bounded by the client's max_response_bytes as its bytes
         # arrive, so no single event (a huge or never-terminated one) is unbounded.
         event_limit = transport.max_response_bytes
-        async for event, data, message_id, _size in parse_sse_events_bounded(
-            transport.stream_bytes(
-                logs_spec(self.id, cursor=cursor, limit=limit, encoding=encoding, follow=True)
-            ),
-            limit=lambda _completed: event_limit or None,
-            too_large=lambda _completed: stream_event_too_large("process log stream", event_limit),
-        ):
-            parsed = _stream_log_event(event, data, message_id)
-            if parsed is not None:
-                yield parsed
-                if parsed.type == "eof":
-                    # The log is complete: nothing after eof is read.
-                    return
+        try:
+            async for event, data, message_id, _size in parse_sse_events_bounded(
+                transport.stream_bytes(
+                    logs_spec(self.id, cursor=cursor, limit=limit, encoding=encoding, follow=True)
+                ),
+                limit=lambda _completed: event_limit or None,
+                too_large=lambda _completed: stream_event_too_large("process log stream", event_limit),
+            ):
+                parsed = _stream_log_event(event, data, message_id)
+                if parsed is not None:
+                    yield parsed
+                    if parsed.type == "eof":
+                        # The log is complete: nothing after eof is read.
+                        return
+        except ConnectionError as error:
+            # A body the HTTP client could not finish reading is reported in
+            # the SDK's words, with the client's error as the cause.
+            failure = stream_failure(error, _LOG_STREAM_FAILED)
+            if failure is error:
+                raise
+            raise failure from error.__cause__
         # The server ends a followed log with eof (or an error event); a body
         # that ends without one was cut short, like a watch stream that ends.
-        raise ConnectionError("process log stream ended before eof; resume from the last event's cursor")
+        raise ConnectionError(_LOG_STREAM_ENDED)
 
     async def write_stdin(self, data: Union[str, bytes], /) -> None:
         """Write to the stdin of an exec or PTY process created with stdin='open'."""

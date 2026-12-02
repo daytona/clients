@@ -211,7 +211,7 @@ func (s processLogStream) consume(ctx context.Context, yield func(ProcessLogEven
 			if errors.Is(err, io.EOF) {
 				return false, wrapError(transportError(ctx, io.ErrUnexpectedEOF), "process log stream ended before eof")
 			}
-			return false, transportError(ctx, err)
+			return false, processLogReadError(ctx, err)
 		}
 		event, err := parseProcessLogEvent(message, s.encoding)
 		if err != nil {
@@ -315,4 +315,27 @@ func processStreamError(object jsonObject) error {
 	}
 	code := optionalErrorString(object, "code")
 	return &Error{Message: message, Code: code, Source: source}
+}
+
+// processLogReadError is a failed read of a process log stream, reported by
+// streamReadFailure; cancellation, the client's own timeout and the SDK's own
+// errors keep their meaning.
+func processLogReadError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return transportError(ctx, err)
+	}
+	return streamReadFailure(transportError(ctx, err), "process log stream failed; resume from the last event's cursor")
+}
+
+// streamReadFailure reports a stream body that cannot be read to its end (a cut
+// chunked body, a reset socket), which the transport reports as ErrConnection
+// in the HTTP stack's words, as ErrConnection with the given message and the HTTP
+// stack's error wrapped. Any other error is returned unchanged.
+func streamReadFailure(err error, message string) error {
+	var sdkError *Error
+	if !errors.As(err, &sdkError) || sdkError.category != ErrConnection || sdkError.Code != "" ||
+		sdkError.StatusCode != 0 || sdkError.Err == nil || sdkError.Message != sdkError.Err.Error() {
+		return err
+	}
+	return &Error{Source: "SDK", Message: message, Err: sdkError.Err, category: ErrConnection}
 }

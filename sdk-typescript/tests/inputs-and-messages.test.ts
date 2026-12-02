@@ -90,6 +90,43 @@ describe('transfer inputs (#575)', () => {
     await refused(() => fs.uploadFile(dir, '/tmp/dest'), 'localPath must be a regular file')
     for (const request of requests) expect(request).not.toHaveBeenCalled()
   })
+
+  // #570: a directory destination used to stream the whole file, then fail the
+  // final rename with an error naming the staging file.
+  it('refuses to download onto a local directory before any request', async () => {
+    const { fs, requests } = fileSystem()
+    await refused(() => fs.downloadFile('/tmp/src', dir), 'localPath must not be a directory')
+    for (const request of requests) expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('file reads and removals (#570)', () => {
+  afterEach(() => { jest.restoreAllMocks() })
+
+  it('throws BadRequestError naming the path for text that is not UTF-8, with the decoder error as its cause', async () => {
+    const transport = new HttpTransport('https://toolbox.invalid', 'token')
+    jest.spyOn(transport, 'get').mockResolvedValue(new Uint8Array([0x61, 0xff]).buffer as never)
+    const fs = new FileSystemService(INTERNAL, transport)
+    const error: unknown = await fs.readText('/tmp/data.bin').then(() => undefined, (caught: unknown) => caught)
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error).toMatchObject({ message: 'file /tmp/data.bin is not valid UTF-8; use readBytes() for its bytes', statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+    expect((error as { cause?: unknown }).cause).toMatchObject({ name: 'TypeError' })
+  })
+
+  it('refuses a non-boolean recursive before any request and reads null as omitted', async () => {
+    const transport = new HttpTransport('https://toolbox.invalid', 'token')
+    const remove = jest.spyOn(transport, 'delete').mockResolvedValue(undefined as never)
+    const fs = new FileSystemService(INTERNAL, transport)
+    await refused(() => fs.remove('/tmp/x', { recursive: 'yes' as never }), 'recursive must be a boolean')
+    await refused(() => fs.remove('/tmp/x', { recursive: 1 as never }), 'recursive must be a boolean')
+    expect(remove).not.toHaveBeenCalled()
+    await fs.remove('/tmp/x', { recursive: null as never })
+    await fs.remove('/tmp/x', { recursive: true })
+    expect(remove.mock.calls.map((call) => (call[1] as { params?: unknown }).params)).toEqual([
+      { path: '/tmp/x', recursive: null },
+      { path: '/tmp/x', recursive: true },
+    ])
+  })
 })
 
 describe('screenshot region (#575)', () => {

@@ -1281,7 +1281,10 @@ as the sandbox user and return a `FileSearchResult`, a `ListResult` whose
 walks, directories and the root included, with `*` and `?` only (no
 character classes or braces); `list(path, depth=...)` accepts a depth of 1 to
 32. `read_text()`
-decodes strictly as UTF-8 and keeps a leading byte-order mark.
+decodes strictly as UTF-8 and keeps a leading byte-order mark; content that is
+not valid UTF-8 raises `BadRequestError` naming the path (the decoder's
+`UnicodeDecodeError` is its `__cause__`), so read such a file with
+`read_bytes()`.
 
 `move(source, destination, timeout=None)` moves or renames a file or
 directory. `timeout=` **(seconds; `0`, or a value above 2,147,483.647 (about
@@ -1346,7 +1349,8 @@ the transfer waits on the network (on CPython 3.10 to 3.15; elsewhere, and for
 `asyncio.Event` included, is checked every 50 ms while the transfer waits. `download_file()`
 streams to a unique temp file in the destination directory, renames it on
 success, reports progress with `Content-Length` when the server sends it, and
-removes that temp file on error or cancellation. `write_bytes()`,
+removes that temp file on error or cancellation; a `local_path` that is a
+directory raises `BadRequestError` before the transfer starts. `write_bytes()`,
 `write_text()`, and `write_many()` also accept `atomic=True`. Only with
 `atomic=True`, on a filesystem that cannot rename atomically, do
 `write_bytes()` / `write_text()` / `upload_file()` raise
@@ -1602,7 +1606,10 @@ lifecycle state. `until` also accepts a list of states. The default is
 `destroyed`, `error`) reached first raises `SandboxTerminalStateError`, with
 the observed public state as `error.state` and the wire status as
 `error.raw_state`. When the server explains that state, the explanation is
-`error.reason` and ends the error message.
+`error.reason` and ends the error message. `error.operation` names the call
+whose wait ended (`"start"`, `"stop"`, `"pause"`, `"resume"`, `"restart"`,
+`"delete"` or `"wait"`), and the message reads
+`pause did not complete: sandbox <id> is started`.
 
 Every wait that reads the server (sandbox waits, `docker.wait_until_ready()`,
 `images.get()` / `snapshots.get()` with `wait="ready"` and a positive
@@ -1751,7 +1758,7 @@ The standard errors' constructors take the message plus keyword-only fields
 (`status_code`, `code`, `source`, `trace_id`, …), so tests can build the
 errors your code handles. A few specialised errors build their own message
 from positional identity arguments instead:
-`SandboxTerminalStateError(sandbox_id, state, *, raw_state=None, reason=None)`,
+`SandboxTerminalStateError(sandbox_id, state, *, raw_state=None, reason=None, operation=None)`,
 `SandboxCreateRequestTimeoutError(idempotency_key)`,
 `SandboxCreateConnectionError(idempotency_key, detail)`,
 `DockerWaitTimeoutError(status)` (`status` may be `None`) and

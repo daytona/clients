@@ -47,6 +47,7 @@ interface NodeFileHandle {
 
 interface NodeFsPromisesModule {
   stat(path: string): Promise<{ readonly size: number; readonly mode: number; isFile(): boolean }>
+  lstat(path: string): Promise<{ readonly mode: number; isDirectory(): boolean; isSymbolicLink(): boolean }>
   open(path: string, flags: string, mode?: number): Promise<NodeFileHandle>
   rename(oldPath: string, newPath: string): Promise<void>
   unlink(path: string): Promise<void>
@@ -86,6 +87,7 @@ async function nodeTransfers(methodName: 'downloadFile' | 'uploadFile'): Promise
     fs: { createReadStream: fs.createReadStream, constants: fs.constants },
     fsPromises: {
       stat: fsPromises.stat,
+      lstat: fsPromises.lstat,
       open: fsPromises.open,
       rename: fsPromises.rename,
       unlink: fsPromises.unlink,
@@ -186,9 +188,16 @@ async function removePartialFile(fsPromises: NodeFsPromisesModule, partPath: str
   }
 }
 
+/**
+ * The permission bits of an existing destination (a symbolic link's target),
+ * or `undefined` for a new one. A directory is refused with `BadRequestError`
+ * before any request: the rename could not replace it.
+ */
 async function existingDestinationMode(fsPromises: NodeFsPromisesModule, path: string): Promise<number | undefined> {
   try {
-    return (await fsPromises.stat(path)).mode & 0o777
+    const entry = await fsPromises.lstat(path)
+    if (entry.isDirectory()) throw badRequest('localPath must not be a directory')
+    return (entry.isSymbolicLink() ? await fsPromises.stat(path) : entry).mode & 0o777
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
       return undefined

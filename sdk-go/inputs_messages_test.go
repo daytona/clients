@@ -5,6 +5,8 @@ package daytona
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -142,6 +144,26 @@ func TestUploadFile_whenTheSourceIsADirectory(t *testing.T) {
 	// Then
 	requireBadRequestMessage(t, err, "localPath must be a regular file")
 	require.Empty(t, fake.requests())
+}
+
+func TestDownloadFile_whenTheDestinationIsADirectory(t *testing.T) {
+	// Given
+	fake := newFakeServer(t, nil)
+	fs := newFileTestService(t, fake.Server)
+	destination := t.TempDir()
+	// When
+	err := fs.DownloadFile(t.Context(), "/src", destination, nil)
+	// Then: refused before any request, and no staging file is left behind.
+	requireBadRequestMessage(t, err, "localPath must not be a directory")
+	require.Empty(t, fake.requests())
+	entries, readErr := os.ReadDir(destination)
+	require.NoError(t, readErr)
+	require.Empty(t, entries)
+	parent, readErr := os.ReadDir(filepath.Dir(destination))
+	require.NoError(t, readErr)
+	for _, entry := range parent {
+		require.NotContains(t, entry.Name(), ".daytona-dl-")
+	}
 }
 
 func TestCreate_whenAPortIsInvalid(t *testing.T) {

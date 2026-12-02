@@ -194,6 +194,8 @@ const WATCH_MAX_EVENTS_BEFORE_START = 4096
  * typical event. One byte more is a malformed stream, like the count cap.
  */
 const WATCH_MAX_BYTES_BEFORE_START = 1_048_576
+/** The `ConnectionError` message of a watch stream that cannot be read to its end (the runtime's error is its `cause`). */
+const WATCH_STREAM_FAILED = 'filesystem watch stream failed'
 const WRITE_FILE_OPTION_KEYS = optionKeys<WriteFileOptions>()({ atomic: true })
 const WRITE_MANY_OPTION_KEYS = optionKeys<WriteManyOptions>()({ atomic: true })
 const LIST_FILES_OPTION_KEYS = optionKeys<ListFilesOptions>()({ depth: true })
@@ -359,11 +361,18 @@ export class FileSystemService {
 
   /**
    * Read a UTF-8 text file into memory, with the bounds of {@link readBytes}.
-   * Decoding is strict (invalid UTF-8 throws a `TypeError`) and a leading
-   * byte-order mark is kept as `\uFEFF`.
+   * Decoding is strict: content that is not valid UTF-8 throws
+   * `BadRequestError` naming the path, with the decoder's `TypeError` as its
+   * `cause` (read it with {@link readBytes} instead). A leading byte-order
+   * mark is kept as `\uFEFF`.
    */
   public async readText(path: string, options?: ReadFileOptions): Promise<string> {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await this.readBytes(path, options))
+    const bytes = await this.readBytes(path, options)
+    try {
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    } catch (error) {
+      throw createDaytonaError(`file ${path} is not valid UTF-8; use readBytes() for its bytes`, 400, 'BAD_REQUEST', 'SDK', { cause: error })
+    }
   }
 
   /** Write a buffer or view's exact bytes to an absolute path, optionally atomically. */
@@ -397,7 +406,7 @@ export class FileSystemService {
     await uploadFile(this.transport, localPath, remotePath, options)
   }
 
-  /** Stream a sandbox file to disk via an exclusive random temp file in the destination directory, renaming on success. Progress callback errors are swallowed. Node.js only. */
+  /** Stream a sandbox file to disk via an exclusive random temp file in the destination directory, renaming on success. A `localPath` that is a directory throws `BadRequestError` before any request. Progress callback errors are swallowed. Node.js only. */
   public async downloadFile(remotePath: string, localPath: string, options: DownloadFileOptions = {}): Promise<void> {
     sandboxPath('remotePath', remotePath)
     assertKnownOptions('DownloadFileOptions', options, DOWNLOAD_FILE_OPTION_KEYS)
@@ -504,6 +513,8 @@ export class FileSystemService {
   public async remove(path: string, options: RemoveOptions = {}): Promise<void> {
     sandboxPath('path', path)
     assertKnownOptions('RemoveOptions', options, REMOVE_OPTION_KEYS)
+    // `null` keeps its earlier meaning (omitted); another type is refused.
+    if (options.recursive != null && typeof options.recursive !== 'boolean') throw badRequest('recursive must be a boolean')
     await this.transport.delete<void>('/files', { params: { path, recursive: options.recursive }, ...callTimeout(options.timeoutSeconds) })
   }
 
@@ -677,7 +688,7 @@ export class FileSystemService {
           headers: { Accept: 'text/event-stream' },
           signal: controller.signal,
         })
-        for await (const message of sseMessages(response, eventBound)) {
+        for await (const message of sseMessages(response, eventBound, WATCH_STREAM_FAILED)) {
           if (stopRequested) break
           try {
             if (message.event === 'error') throw parseWatchError(message.data)
@@ -736,12 +747,13 @@ export class FileSystemService {
           await notifyExit()
           return
         }
-        // The SDK's own errors pass through; anything else from opening or
-        // reading the stream (undici's "terminated" on a truncated body) is a
-        // dropped connection, as the Python transport reports it.
+        // The SDK's own errors pass through (a body read that failed is
+        // already WATCH_STREAM_FAILED); anything else from opening or reading
+        // the stream is a dropped connection too, with the runtime's error as
+        // its cause, as the Python transport reports it.
         const normalized = error instanceof DaytonaError
           ? error
-          : new ConnectionError(error instanceof Error ? error.message : String(error))
+          : new ConnectionError(WATCH_STREAM_FAILED, { cause: error })
         if (!started) rejectStarted(normalized)
         await notifyExit(normalized)
       }

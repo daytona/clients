@@ -140,6 +140,51 @@ async def test_uploading_a_local_directory_is_refused_before_any_request(tmp_pat
     assert transport.calls == []
 
 
+# #570: a directory destination used to stream the whole file, then fail the
+# final rename with an error naming the staging file.
+async def test_downloading_onto_a_local_directory_is_refused_before_any_request(tmp_path: Path) -> None:
+    transport = _Recorder()
+    fs = AsyncFileSystemService(transport)  # type: ignore[arg-type]
+    await _refused(lambda: fs.download_file("/tmp/src", tmp_path), "local_path must not be a directory")
+    assert transport.calls == []
+    assert list(tmp_path.iterdir()) == []
+
+
+async def test_read_text_of_invalid_utf8_names_the_path_with_the_decoder_error_as_cause() -> None:
+    class _Bytes(_Recorder):
+        async def raw(self, spec: RequestSpec) -> bytes:
+            self.specs.append(spec)
+            return b"a\xff"
+
+    fs = AsyncFileSystemService(_Bytes())  # type: ignore[arg-type]
+    with pytest.raises(BadRequestError) as caught:
+        await fs.read_text("/tmp/data.bin")
+    assert str(caught.value) == "file /tmp/data.bin is not valid UTF-8; use read_bytes() for its bytes"
+    assert (caught.value.status_code, caught.value.code, caught.value.source) == (400, "BAD_REQUEST", "SDK")
+    assert isinstance(caught.value.__cause__, UnicodeDecodeError)
+
+
+@pytest.mark.parametrize("recursive", ["yes", 1, 0])
+async def test_remove_refuses_a_non_boolean_recursive_before_any_request(recursive: object) -> None:
+    transport = _Recorder()
+    fs = AsyncFileSystemService(transport)  # type: ignore[arg-type]
+    await _refused(lambda: fs.remove("/tmp/x", recursive=recursive), "recursive must be a boolean")  # type: ignore[arg-type]
+    assert transport.specs == []
+
+
+async def test_remove_sends_a_boolean_recursive_and_omits_none() -> None:
+    transport = _Recorder([None, None, None])
+    fs = AsyncFileSystemService(transport)  # type: ignore[arg-type]
+    await fs.remove("/tmp/x")
+    await fs.remove("/tmp/x", recursive=True)
+    await fs.remove("/tmp/x", recursive=None)  # type: ignore[arg-type]
+    assert [spec.params for spec in transport.specs] == [
+        {"path": "/tmp/x", "recursive": False},
+        {"path": "/tmp/x", "recursive": True},
+        {"path": "/tmp/x"},
+    ]
+
+
 # --- #575: screenshot region ---------------------------------------------------
 
 

@@ -1121,8 +1121,9 @@ async def test_read_text_keeps_a_byte_order_mark_and_decodes_strictly_like_the_t
     fs = AsyncFileSystemService(BytesTransport())  # type: ignore[arg-type]
 
     assert await fs.read_text("/a") == "\ufeffhi"
-    with pytest.raises(UnicodeDecodeError):
+    with pytest.raises(BadRequestError) as caught:
         await fs.read_text("/b")
+    assert isinstance(caught.value.__cause__, UnicodeDecodeError)
 
 
 @pytest.mark.anyio
