@@ -26,6 +26,11 @@ import type { SandboxDto, SandboxState } from '../src/v2/types'
 
 const API_URL = 'https://api.test'
 
+// Every test's own bound is above its inner waits (`until` waits up to 5 s by
+// default, a few up to 10 s), so a slow runner fails on an assertion, never on
+// a bare test timeout. Tests that need longer set their own, larger bound.
+jest.setTimeout(20_000)
+
 // The jest setup switches the hub off for the polling suites; this one runs
 // with it on (a test that wants it off says so in its hub config).
 const savedEventsEnv = process.env['DAYTONA_SANDBOX_EVENTS']
@@ -725,7 +730,7 @@ describe('review round', () => {
     await until(() => second.subscribed().length >= 1)
     await expect(waiting).resolves.toMatchObject({ state: 'started' })
     expect(api.batches).toHaveLength(1)
-  })
+  }, 20_000)
 
   it('takes a server-shaped batch item without wiping the fields it lacks', async () => {
     const api = fakeApi(() => 'running')
