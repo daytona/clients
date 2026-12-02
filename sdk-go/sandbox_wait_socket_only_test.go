@@ -601,6 +601,9 @@ func TestSocketOnly_theClientConstantsFollowTheContract(t *testing.T) {
 	require.Equal(t, fallback.MinInterval, batchMinInterval.Milliseconds())
 	require.Equal(t, fallback.MaxInterval, batchMaxInterval.Milliseconds())
 	require.Contains(t, fallback.Rule, strconv.Itoa(batchMaxQueryBytes)+"-byte query-string limit")
+	// The mint's only permanent 501 is the code the hub keys on.
+	require.Contains(t, fallback.Rule, "or 501 with code "+CodeWorkloadPlaneElsewhere+" (both permanent")
+	require.Contains(t, fallback.Rule, "a 501 with another code included, counts as a failed connect")
 	require.Contains(t, fallback.Rule, batchCellsFailedHeader)
 	var finalCheck struct {
 		Rule string `json:"rule"`

@@ -470,6 +470,9 @@ def test_the_client_constants_follow_the_contract() -> None:
     assert events_module._BATCH_MIN_INTERVAL_S * 1000 == fallback["min_interval_ms"]
     assert events_module._BATCH_MAX_INTERVAL_S * 1000 == fallback["max_interval_ms"]
     assert f"{events_module._BATCH_MAX_QUERY_BYTES}-byte query-string limit" in fallback["rule"]
+    # The mint's only permanent 501 is the code the hub keys on.
+    assert "or 501 with code WORKLOAD_PLANE_ELSEWHERE (both permanent" in fallback["rule"]
+    assert "a 501 with another code included, counts as a failed connect" in fallback["rule"]
     assert "X-Daytona-Cells-Failed" in fallback["rule"]
     assert (
         f"min({int(events_module._FINAL_CHECK_RESERVE_S * 1000)} ms, budget/4)"

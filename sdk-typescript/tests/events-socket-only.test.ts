@@ -404,6 +404,10 @@ describe('the client constants', () => {
     expect((rules['final_check'] as unknown as Record<string, string>)['jitter']).toBe(`+-${pct}%`)
     // The confirming reads' collection window, and the two retry jitters.
     expect(confirm).toContain(`fall due within a ${CONFIRM_RULES.windowMs} ms collection window`)
+    const fallbackRule = (fallback as unknown as Record<string, string>)['rule']!
+    // The mint's only permanent 501 is the code the hub keys on.
+    expect(fallbackRule).toContain('or 501 with code WORKLOAD_PLANE_ELSEWHERE (both permanent')
+    expect(fallbackRule).toContain('a 501 with another code included, counts as a failed connect')
     expect(confirm).toContain('at most fallback.batch_max_ids ids')
     // A burst's cost is a lower bound: the confirming batches are cut at the
     // query-string limit too.

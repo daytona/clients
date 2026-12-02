@@ -214,8 +214,8 @@ Reads in `_wait_for_state`:
   that holds the id then; other ids' frames and pongs do not count, and
   neither does a snapshot that repeats a refuted report (`repeated_at` at or
   after the re-subscribe): the one read still runs.
-- When no socket can decide (events off, a mint refused with 404 or 501
-  `WORKLOAD_PLANE_ELSEWHERE`, three failed connects, any pause
+- When no socket can decide (events off, a mint refused with 404 or with 501
+  `WORKLOAD_PLANE_ELSEWHERE` (any other 501 is a failed connect), three failed connects, any pause
   before the next connect longer than the batch minimum interval
   (`_pause_before_connect`: a retry hint, the reconnect back-off), and until
   a new socket's first frame), the hub reads its waiters in batches
