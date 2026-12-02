@@ -172,10 +172,12 @@ func TestLivenessAWatchOnAHeldStateDoesNotResetTheSilenceClock(t *testing.T) {
 	receive(t, first)
 	f.clock.advance(pingAfter / 2)
 
-	// When: a second watch registers on the held state mid-silence.
-	second, releaseSecond := f.hub.Watch(t.Context(), "sbx", "a")
+	// When: a second watch registers on the held state mid-silence (Watch
+	// registers it before returning; whether the held state is replayed to it
+	// depends on whether the stale sweep's re-subscribe is still outstanding,
+	// so the test does not wait for that replay).
+	_, releaseSecond := f.hub.Watch(t.Context(), "sbx", "a")
 	defer releaseSecond()
-	receive(t, second)
 	f.clock.advance(pingAfter / 2)
 
 	// Then: the ping goes out one silence window after the snapshot.
