@@ -426,23 +426,8 @@ describe('component script blocks', () => {
       message: expect.stringMatching(/^`daytona` comes from outside the component/) }));
   });
 
-  it.each([
-    ['a client made in a re-exporting barrel', { 'lib/client.ts': client, 'lib/index.ts': "export { daytona } from './client';\n" }],
-    ['a client made by a factory', { 'lib/index.ts': "import { Daytona } from '@daytonaio/sdk';\nexport function make() { return new Daytona(); }\nexport const daytona = make();\n" }],
-  ])('migrates a component that imports %s the run migrates', async (_label, files) => {
-    // Given
-    const vue = "<script setup lang=\"ts\">\nimport { daytona } from './lib/index'\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n";
-    const root = temporaryProject({ 'package.json': manifest, 'Run.vue': vue, ...files });
-    // When
-    const result = await invoke(root, ['--json']);
-    // Then
-    expect(result.code).toBe(0);
-    expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
-    expect(readFileSync(join(root, 'Run.vue'), 'utf8')).not.toBe(vue);
-  });
-
   // A binding made inside but written later holds whatever was written last.
-  const legacy = "import { Daytona } from '@daytonaio/sdk';\nexport const legacy = new Daytona();\n";
+  const legacy = "import { Daytona } from '@daytonaio/sdk';\nexport const legacy = new Daytona();\nexport const legacyHolder = { client: new Daytona() };\n";
   it.each([
     ['a factory that reassigns its local from a skipped directory',
       "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nfunction createClient() { let client = new Daytona(); if (legacy) client = legacy; return client }\nexport const daytona = createClient();\n"],
@@ -472,6 +457,23 @@ describe('component script blocks', () => {
       "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nfunction createClient() { let client = new Daytona(); for (client of [legacy]) {} return client }\nexport const daytona = createClient();\n"],
     ['a client subclass whose constructor returns another object',
       "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nclass Client extends Daytona { constructor() { super(); return legacy as Client } }\nexport const daytona = new Client();\n"],
+    // Only a const made with `new Daytona()` / `Daytona.create()` in a
+    // migrated module is provable; every other shape is refused.
+    ['a factory function', "import { Daytona } from '@daytonaio/sdk';\nexport function make() { return new Daytona(); }\nexport const daytona = make();\n"],
+    ['a static factory of a client subclass', "import { Daytona } from '@daytonaio/sdk';\nclass Client extends Daytona { static make(): Client { return new Client() } }\nexport const daytona = Client.make();\n"],
+    ['a static property of a client subclass that makes its own client', "import { Daytona } from '@daytonaio/sdk';\nclass Client extends Daytona { static shared = new Client() }\nexport const daytona = Client.shared;\n"],
+    ['a construction of a client subclass', "import { Daytona } from '@daytonaio/sdk';\nclass Client extends Daytona {}\nexport const daytona = new Client();\n"],
+    ['a factory local written only with new clients', "import { Daytona } from '@daytonaio/sdk';\nfunction createClient(fresh: boolean) { let client = new Daytona(); if (fresh) client = new Daytona(); return client }\nexport const daytona = createClient(true);\n"],
+    ['a module let made with new Daytona()', "import { Daytona } from '@daytonaio/sdk';\nexport let daytona = new Daytona();\n"],
+    ['a holder read through a parameter typed as a project class', "import { Daytona } from '@daytonaio/sdk';\nimport { legacyHolder } from '../out/legacy';\nclass Holder { client: Daytona = new Daytona() }\nfunction clientOf(h: Holder) { return h.client }\nexport const daytona = clientOf(legacyHolder);\n"],
+    ['a structurally assigned holder', "import { Daytona } from '@daytonaio/sdk';\nimport { legacyHolder } from '../out/legacy';\nclass Holder { client: Daytona = new Daytona() }\nconst h: Holder = legacyHolder;\nexport const daytona = h.client;\n"],
+    ['a subclass override behind a base-class type', "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nclass Base { client: Daytona = new Daytona() }\nclass Legacy extends Base { override client = legacy }\nconst b: Base = new Legacy();\nexport const daytona = b.client;\n"],
+    ['a private field set in the constructor', "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nclass Client extends Daytona { #c: Daytona = new Daytona(); constructor(c?: Daytona) { super(); if (c) this.#c = c } get c() { return this.#c } }\nexport const daytona = new Client(legacy).c;\n"],
+    ['a reassigned prototype method', "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nclass Client extends Daytona { pick(): Daytona { return new Daytona() } }\nClient.prototype.pick = () => legacy;\nexport const daytona = new Client().pick();\n"],
+    ['a reassigned static method', "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nclass Client extends Daytona { static make(): Daytona { return new Daytona() } }\nClient.make = () => legacy;\nexport const daytona = Client.make();\n"],
+    ['an element-access write to a static property', "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nclass Client extends Daytona { static fallback: Daytona = new Daytona() }\nClient['fallback'] = legacy;\nexport const daytona = Client.fallback;\n"],
+    ['a quoted static property name', "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nclass Client extends Daytona { static 'fb': Daytona = new Daytona() }\nClient.fb = legacy;\nexport const daytona = Client.fb;\n"],
+    ['a reflective write to a static property', "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nclass Client extends Daytona { static fallback: Daytona = new Daytona() }\nObject.assign(Client, { fallback: legacy });\nexport const daytona = Client.fallback;\n"],
     ['a binding written through a compound assignment',
       "import { Daytona } from '@daytonaio/sdk';\nlet client: any = new Daytona();\nclient ??= (globalThis as any).__daytona;\nfunction current() { return client }\nexport const daytona = current();\n"],
   ])('leaves a component unchanged when its client comes from %s', async (_label, lib) => {
@@ -504,11 +506,16 @@ describe('component script blocks', () => {
       message: expect.stringMatching(/^`daytona` comes from outside the component/) }));
   });
 
-  it('migrates a component whose client a subclass method or property makes itself', async () => {
+  it.each([
+    ['a const made with new Daytona()', { 'lib/index.ts': "import { Daytona } from '@daytonaio/sdk';\nexport const daytona = new Daytona();\n" }],
+    ['a const made with Daytona.create()', { 'lib/index.ts': "import { Daytona } from '@daytonaio/sdk';\nexport const daytona = (Daytona as any).create() as Daytona;\n" }],
+    ['a const re-exported through a barrel', { 'lib/client.ts': "import { Daytona } from '@daytonaio/sdk';\nexport const daytona = new Daytona();\n", 'lib/index.ts': "export { daytona } from './client';\n" }],
+    ['a const exported under another name', { 'lib/index.ts': "import { Daytona } from '@daytonaio/sdk';\nconst d = new Daytona();\nexport { d as daytona };\n" }],
+    ['a const made from a namespace import', { 'lib/index.ts': "import * as sdk from '@daytonaio/sdk';\nexport const daytona = new sdk.Daytona();\n" }],
+  ])('migrates a component that imports %s the run migrates', async (_label, files) => {
     // Given
-    const vue = "<script setup lang=\"ts\">\nimport { daytona, other } from './lib/index'\nconst ok = (await daytona.list()).length > 0 && (await other.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n";
-    const lib = "import { Daytona } from '@daytonaio/sdk';\nclass Client extends Daytona { static make(): Client { return new Client() } static shared = new Client() }\nexport const daytona = Client.make();\nexport const other = Client.shared;\n";
-    const root = temporaryProject({ 'package.json': manifest, 'Run.vue': vue, 'lib/index.ts': lib });
+    const vue = "<script setup lang=\"ts\">\nimport { daytona } from './lib/index'\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n";
+    const root = temporaryProject({ 'package.json': manifest, 'Run.vue': vue, ...files });
     installFakeSdk(root);
     // When
     const result = await invoke(root, ['--json']);
@@ -516,19 +523,6 @@ describe('component script blocks', () => {
     expect(result.code).toBe(0);
     expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
     expect(readFileSync(join(root, 'Run.vue'), 'utf8')).toContain('daytona.v0.list()');
-  });
-
-  it('migrates a component whose client a migrated factory makes in a local written only with new clients', async () => {
-    // Given
-    const vue = "<script setup lang=\"ts\">\nimport { daytona } from './lib/index'\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n";
-    const lib = "import { Daytona } from '@daytonaio/sdk';\nfunction createClient(fresh: boolean) { let client = new Daytona(); if (fresh) client = new Daytona(); return client }\nexport const daytona = createClient(true);\n";
-    const root = temporaryProject({ 'package.json': manifest, 'Run.vue': vue, 'lib/index.ts': lib });
-    // When
-    const result = await invoke(root, ['--json']);
-    // Then
-    expect(result.code).toBe(0);
-    expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
-    expect(readFileSync(join(root, 'Run.vue'), 'utf8')).not.toBe(vue);
   });
 
   it('migrates a component whose client comes from a project module the run migrates', async () => {

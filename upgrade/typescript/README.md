@@ -78,23 +78,20 @@ the component unchanged.
 A Daytona value may also not come *in* from outside the component, since the
 code that provides it may be left on 0.x. Every Daytona binding must come from
 the component itself: a Daytona import; an imported binding that resolves,
-through aliases and re-exports (`export { … } from`, `export *`,
-`export default`), to a value *made* in a project module this run analyzes
-and may rewrite (a construction, call or read rooted at a Daytona import of
-that file, followed transitively, including a factory function whose every
-`return` is one; a `let` / `var` counts only when every value written to it,
-in a setter or anywhere else and also through a cast such as `(x as any) =`,
-is one too, and a destructuring write, a loop variable, a compound assignment
-or a reassigned function or class never counts, nor does a class whose
-constructor returns another object; a member of a project class, such
-as a subclass of the client, counts only when that member itself makes the
-value: a property by its initializer and every write, a method or getter by
-every `return`, never by a parameter); a construction or call of such a binding, a value read
-through one, a `for … of` over one, or the parameter of a function passed to a
-call on one. A module the run does not rewrite (a file in a skipped directory
-such as `build/` or `out/`, a generated, minified or Git-ignored file, or a
-file outside the scanned folder) keeps its 0.x client, and so does a value a
-rewritten module only forwards from one, reads from a global or a registry.
+through import and export aliases and re-exports (`export { … } from`,
+`export *`, `export default <name>`), to a `const` declared in a project
+module this run analyzes and may rewrite and initialized directly with
+`new Daytona(...)` or `Daytona.create(...)` on that module's own Daytona
+import (`Daytona` named, or read off a namespace import); a construction or
+call of such a binding, a value read through one, a `for … of` over one, or
+the parameter of a function passed to a call on one. Nothing else an import
+can resolve to is provable from the scripts, so it counts as coming from
+outside: a factory function or method, a member of a project class (a
+subclass of the client included), a construction of a subclass, a `let` or
+`var`, a value forwarded from another module, a global or a registry read,
+and anything in a module the run does not rewrite (a file in a skipped
+directory such as `build/` or `out/`, a generated, minified or Git-ignored
+file, or a file outside the scanned folder), which keeps its 0.x client.
 A Daytona binding from anywhere else leaves the component unchanged even when
 the scripts only call it: props (`defineProps`, `$props()`, `export let`,
 `Astro.props`, Astro's `Props` type), `inject`, `getContext`, stores,

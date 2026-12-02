@@ -36,7 +36,7 @@ import type { Receivers } from './receivers.js';
 // props) is held to the rule but never trusted for a call.
 //
 // Escapes in: every Daytona binding must come from the component itself (a
-// Daytona import, a project module the tool migrates too, or a value derived
+// Daytona import, a const made with `new Daytona()` in a module the run rewrites, or a value derived
 // from such a binding). One that comes from props, inject / getContext, a
 // framework object, a caller-filled parameter or a global may come from a
 // provider the tool leaves on 0.x, so its component is left unchanged.
@@ -225,185 +225,66 @@ function callbackParameters(call: Node): { readonly track?: readonly Node[] } {
 }
 
 /**
- * Whether an imported binding is a Daytona import, or resolves (through
- * aliases, re-exports, `export *` and `export default`) to a value made in a
- * project module the run rewrites: a construction, call or read rooted at a
- * Daytona import of a rewritten file, followed transitively. A forwarded
- * value from any other file, a global or a registry read is not.
+ * Whether an imported binding is one the run provably gives a 2.x client or
+ * class: a Daytona import itself, or a binding that resolves (through import
+ * and export aliases, re-exports, `export *` and `export default <name>`) to
+ * a `const` declared in a module the run rewrites, initialized directly with
+ * `new Daytona(...)` or `Daytona.create(...)` on that module's own Daytona
+ * import (`Daytona` named or read off a namespace import). Anything else, a
+ * factory, a member read, a subclass, a `let`, a forwarded value, is not
+ * provable from the scripts and counts as coming from outside.
  */
 function importMadeInside(name: Identifier, migrated: (path: string) => boolean, mapping: Mapping): boolean {
-  const seen = new Set<Node>();
   const daytonaImport = (declaration: Node): boolean => {
     const statement = declaration.getFirstAncestorByKind(SyntaxKind.ImportDeclaration);
     return statement !== undefined && daytonaModule(statement.getModuleSpecifierValue(), mapping) &&
       migrated(statement.getSourceFile().getFilePath());
   };
-  const symbolInside = (symbol: TsMorphSymbol | undefined): boolean => {
-    if (!symbol) return false;
-    const declarations = symbol.getDeclarations();
-    if (declarations.some(declaration => Node.isImportSpecifier(declaration) || Node.isImportClause(declaration) || Node.isNamespaceImport(declaration))) {
-      const direct = declarations.find(declaration => daytonaImport(declaration));
-      if (direct) return true;
-      return symbolInside(symbol.getAliasedSymbol());
-    }
-    if (Node.isExportSpecifier(declarations[0])) return symbolInside(symbol.getAliasedSymbol());
-    return declarations.length > 0 && declarations.every(declaration => declarationInside(declaration));
-  };
-  /**
-   * A member a project file declares (a member of a user class, say a
-   * subclass of the client) is judged by itself: whatever it returns is
-   * what the read yields. undefined for a member the SDK or no source declares.
-   */
-  const memberInside = (symbol: TsMorphSymbol | undefined): boolean | undefined => {
-    const declarations = symbol?.getDeclarations() ?? [];
-    const project = declarations.filter(declaration => !declaration.getSourceFile().isDeclarationFile() &&
-      !/[\\/]node_modules[\\/]/.test(declaration.getSourceFile().getFilePath()));
-    if (!project.length) return undefined;
-    return project.length === declarations.length && project.every(declaration => {
-      if (seen.has(declaration)) return false;
-      seen.add(declaration);
-      if (!migrated(declaration.getSourceFile().getFilePath())) return false;
-      if (Node.isPropertyDeclaration(declaration)) {
-        const writes = assignedValues(declaration);
-        return writes !== undefined && writes.every(written => valueInside(written)) && valueInside(declaration.getInitializer());
-      }
-      if (Node.isMethodDeclaration(declaration) || Node.isGetAccessorDeclaration(declaration)) return returnsInside(declaration);
-      return false;
-    });
-  };
-  const valueInside = (start: Node | undefined): boolean => {
+  const clientClass = (start: Node): boolean => {
     let node = start;
-    for (;;) {
-      if (Node.isAwaitExpression(node) || Node.isParenthesizedExpression(node) || Node.isNonNullExpression(node) ||
-        Node.isAsExpression(node) || Node.isSatisfiesExpression(node) || Node.isTypeAssertion(node) ||
-        Node.isCallExpression(node) || Node.isNewExpression(node)) {
-        node = node.getExpression();
-      } else if (Node.isElementAccessExpression(node)) {
-        const judged = memberInside(node.getArgumentExpression()?.getSymbol());
-        if (judged !== undefined) return judged;
-        node = node.getExpression();
-      } else if (Node.isPropertyAccessExpression(node)) {
-        // A member of a namespace import is decided by what it names.
-        const object = node.getExpression();
-        const namespace = Node.isIdentifier(object) && object.getSymbol()?.getDeclarations().some(Node.isNamespaceImport);
-        if (namespace && !object.getSymbol()?.getDeclarations().some(declaration => daytonaImport(declaration))) {
-          return symbolInside(node.getNameNode().getSymbol());
-        }
-        const judged = memberInside(node.getNameNode().getSymbol());
-        if (judged !== undefined) return judged;
-        node = object;
-      } else break;
+    while (Node.isParenthesizedExpression(node) || Node.isAsExpression(node) || Node.isSatisfiesExpression(node) ||
+      Node.isNonNullExpression(node) || Node.isTypeAssertion(node)) node = node.getExpression();
+    if (Node.isIdentifier(node)) {
+      const declarations = node.getSymbol()?.getDeclarations() ?? [];
+      return declarations.length === 1 && Node.isImportSpecifier(declarations[0]) && declarations[0].getName() === 'Daytona' &&
+        daytonaImport(declarations[0]);
     }
-    return Node.isIdentifier(node) && symbolInside(node.getSymbol());
-  };
-  const returnsInside = (fn: Node): boolean => {
-    if (Node.isArrowFunction(fn) && !Node.isBlock(fn.getBody())) return valueInside(fn.getBody());
-    const returns = fn.getDescendantsOfKind(SyntaxKind.ReturnStatement).filter(statement =>
-      statement.getFirstAncestor(node => Node.isFunctionLikeDeclaration(node)) === fn);
-    return returns.length > 0 && returns.every(statement => valueInside(statement.getExpression()));
-  };
-  function declarationInside(declaration: Node): boolean {
-    if (seen.has(declaration)) return false;
-    seen.add(declaration);
-    if (!migrated(declaration.getSourceFile().getFilePath())) return false;
-    if (Node.isVariableDeclaration(declaration)) {
-      const value = declaration.getInitializer();
-      // A `let` / `var` written after its initializer (here, in a setter or
-      // anywhere else) holds whatever was written last: every written value
-      // must be made inside too.
-      const writes = assignedValues(declaration);
-      if (writes === undefined || !writes.every(written => valueInside(written))) return false;
-      if (Node.isArrowFunction(value) || Node.isFunctionExpression(value)) return writes.length === 0 && returnsInside(value);
-      return valueInside(value);
-    }
-    if (Node.isFunctionDeclaration(declaration)) return assignedValues(declaration)?.length === 0 && returnsInside(declaration);
-    if (Node.isExportAssignment(declaration)) return valueInside(declaration.getExpression());
-    if (Node.isClassDeclaration(declaration)) {
-      // A constructor that returns an object replaces the instance `new` makes.
-      const replaces = declaration.getConstructors().some(constructor => constructor.getDescendantsOfKind(SyntaxKind.ReturnStatement)
-        .some(statement => statement.getExpression() !== undefined && statement.getFirstAncestor(node => Node.isFunctionLikeDeclaration(node)) === constructor));
-      return !replaces && assignedValues(declaration)?.length === 0 && valueInside(declaration.getExtends()?.getExpression());
+    if (Node.isPropertyAccessExpression(node) && node.getName() === 'Daytona') {
+      const declarations = node.getExpression().getSymbol()?.getDeclarations() ?? [];
+      return declarations.length === 1 && Node.isNamespaceImport(declarations[0]) && daytonaImport(declarations[0]);
     }
     return false;
-  }
+  };
+  const seen = new Set<TsMorphSymbol>();
+  const symbolInside = (symbol: TsMorphSymbol | undefined): boolean => {
+    if (!symbol || seen.has(symbol)) return false;
+    seen.add(symbol);
+    const declarations = symbol.getDeclarations();
+    if (declarations.length !== 1) return false;
+    const [declaration] = declarations;
+    if (Node.isImportSpecifier(declaration) || Node.isImportClause(declaration) || Node.isNamespaceImport(declaration) ||
+      Node.isExportSpecifier(declaration)) {
+      if (!Node.isExportSpecifier(declaration) && daytonaImport(declaration)) return true;
+      return symbolInside(symbol.getAliasedSymbol());
+    }
+    if (Node.isExportAssignment(declaration)) {
+      const expression = declaration.getExpression();
+      return Node.isIdentifier(expression) && symbolInside(expression.getSymbol());
+    }
+    if (!Node.isVariableDeclaration(declaration) || !Node.isIdentifier(declaration.getNameNode()) ||
+      declaration.getVariableStatement()?.getDeclarationKind() !== VariableDeclarationKind.Const ||
+      !migrated(declaration.getSourceFile().getFilePath())) return false;
+    let value = declaration.getInitializer();
+    while (Node.isParenthesizedExpression(value) || Node.isAsExpression(value) || Node.isSatisfiesExpression(value) ||
+      Node.isNonNullExpression(value) || Node.isTypeAssertion(value)) value = value.getExpression();
+    if (Node.isNewExpression(value)) return clientClass(value.getExpression());
+    if (Node.isCallExpression(value)) {
+      const callee = value.getExpression();
+      return Node.isPropertyAccessExpression(callee) && callee.getName() === 'create' && clientClass(callee.getExpression());
+    }
+    return false;
+  };
   return symbolInside(name.getSymbol());
-}
-
-const assignmentOperators = new Set([SyntaxKind.EqualsToken, SyntaxKind.PlusEqualsToken, SyntaxKind.MinusEqualsToken,
-  SyntaxKind.AsteriskEqualsToken, SyntaxKind.SlashEqualsToken, SyntaxKind.PercentEqualsToken, SyntaxKind.AsteriskAsteriskEqualsToken,
-  SyntaxKind.LessThanLessThanEqualsToken, SyntaxKind.GreaterThanGreaterThanEqualsToken, SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken,
-  SyntaxKind.AmpersandEqualsToken, SyntaxKind.BarEqualsToken, SyntaxKind.CaretEqualsToken, SyntaxKind.AmpersandAmpersandEqualsToken,
-  SyntaxKind.BarBarEqualsToken, SyntaxKind.QuestionQuestionEqualsToken]);
-
-/**
- * The values written to a binding after its declaration: [] for a `const`, a
- * binding never written again, or a function or class never reassigned;
- * undefined when a write's value cannot be named (a compound assignment,
- * `++` / `--`, a destructuring or loop target, a write to a function or class
- * name).
- */
-function assignedValues(declaration: Node): readonly Node[] | undefined {
-  const list = declaration.getParent();
-  if (Node.isVariableDeclaration(declaration) && Node.isVariableDeclarationList(list) &&
-    list.getDeclarationKind() === VariableDeclarationKind.Const) return [];
-  const name = (declaration as Node & { getNameNode?: () => Node | undefined }).getNameNode?.();
-  if (!name || !Node.isIdentifier(name)) return Node.isVariableDeclaration(declaration) ? undefined : [];
-  const values = writtenValues(name);
-  if (values === undefined) return undefined;
-  // A function or class reassigned (legal in JavaScript) is not judged by its body.
-  if (!Node.isVariableDeclaration(declaration) && !Node.isPropertyDeclaration(declaration) && values.length) return undefined;
-  return values;
-}
-
-/** Whether target sits inside an assignment or loop pattern (a destructuring target), not as the whole target. */
-function inPattern(target: Node): boolean {
-  let node = target;
-  for (;;) {
-    const parent = node.getParent();
-    if (!parent) return false;
-    if (Node.isBinaryExpression(parent) && assignmentOperators.has(parent.getOperatorToken().getKind()) && parent.getLeft() === node) {
-      if (node !== target) return true;
-      node = parent;
-      continue;
-    }
-    if ((Node.isForOfStatement(parent) || Node.isForInStatement(parent)) && parent.getInitializer() === node) return node !== target;
-    const pattern = Node.isObjectLiteralExpression(parent) || Node.isArrayLiteralExpression(parent) || Node.isPropertyAssignment(parent) ||
-      Node.isShorthandPropertyAssignment(parent) || Node.isSpreadElement(parent) || Node.isSpreadAssignment(parent) ||
-      Node.isParenthesizedExpression(parent) || Node.isNonNullExpression(parent) || Node.isAsExpression(parent) ||
-      Node.isTypeAssertion(parent) || Node.isSatisfiesExpression(parent) ||
-      Node.isBinaryExpression(parent) && parent.getOperatorToken().getKind() === SyntaxKind.EqualsToken && parent.getLeft() === node;
-    if (!pattern) return false;
-    node = parent;
-  }
-}
-
-/** The values written to the binding or member named by name, as for assignedValues. */
-function writtenValues(name: Identifier): readonly Node[] | undefined {
-  const values: Node[] = [];
-  for (const reference of name.findReferencesAsNodes()) {
-    if (reference === name) continue;
-    let target: Node = reference;
-    // `obj.member` and `this.member` are the targets of a member write.
-    const access = target.getParent();
-    if (Node.isPropertyAccessExpression(access) && access.getNameNode() === target) target = access;
-    // Wrappers TypeScript accepts on an assignment target: `(x)`, `x!`, `(x as T)`, `(<T>x)`, `(x satisfies T)`.
-    for (;;) {
-      const wrapper = target.getParent();
-      if ((Node.isParenthesizedExpression(wrapper) || Node.isNonNullExpression(wrapper) || Node.isAsExpression(wrapper) ||
-        Node.isTypeAssertion(wrapper) || Node.isSatisfiesExpression(wrapper)) && wrapper.getExpression() === target) target = wrapper;
-      else break;
-    }
-    if (inPattern(target)) return undefined;
-    const parent = target.getParent();
-    if (Node.isBinaryExpression(parent) && parent.getLeft() === target && assignmentOperators.has(parent.getOperatorToken().getKind())) {
-      if (parent.getOperatorToken().getKind() !== SyntaxKind.EqualsToken) return undefined;
-      values.push(parent.getRight());
-    } else if ((Node.isPrefixUnaryExpression(parent) || Node.isPostfixUnaryExpression(parent)) &&
-      [SyntaxKind.PlusPlusToken, SyntaxKind.MinusMinusToken].includes(parent.getOperatorToken())) return undefined;
-    else if (Node.isDeleteExpression(parent)) return undefined;
-    else if ((Node.isForOfStatement(parent) || Node.isForInStatement(parent)) && parent.getInitializer() === target) return undefined;
-  }
-  return values;
 }
 
 function isExported(name: Node): boolean {
