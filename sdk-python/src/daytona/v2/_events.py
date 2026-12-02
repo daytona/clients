@@ -996,6 +996,16 @@ class WaitHub:
         if self._closed:
             return
         self._closed = True
+        # The confirming reads in flight (and their requests): cancelled, and
+        # waited for before the close returns.
+        confirming = [
+            task
+            for task in (
+                *(c.task for sock in self._sockets.values() for c in sock.confirms.values()),
+                *(window.task for window in self._confirm_windows.values()),
+            )
+            if task is not None and not task.done() and task is not asyncio.current_task()
+        ]
         for sock in list(self._sockets.values()):
             if sock.task is not None and not sock.task.done():
                 sock.task.cancel()
@@ -1025,6 +1035,8 @@ class WaitHub:
                     w.future.set_exception(err)
         self._waiters.clear()
         self._cancel_batches()
+        if confirming:
+            await asyncio.gather(*confirming, return_exceptions=True)
         await self._api.close()
 
     def _drop_confirm(self, sock: _SocketState, sandbox_id: str) -> None:

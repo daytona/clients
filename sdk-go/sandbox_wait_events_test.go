@@ -2237,3 +2237,57 @@ func TestConfirmRead_aReadyReadIsNotTakenPastTheWaitsBudget(t *testing.T) {
 		}
 	})
 }
+
+func TestConfirmRead_closeWaitsForTheConfirmingRequest(t *testing.T) {
+	for range 5 {
+		// Given: a confirming read whose request is on the wire, against a
+		// handler that takes a while to finish after its request is cancelled.
+		entered := make(chan struct{})
+		var finished atomic.Bool
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			close(entered)
+			<-r.Context().Done()
+			time.Sleep(50 * time.Millisecond)
+			finished.Store(true)
+		})
+		wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		fetch := wait.startConfirm()
+		<-entered
+		answered := make(chan error, 1)
+		go func() {
+			_, _, _, readErr := wait.awaitConfirm(context.Background(), fetch)
+			answered <- readErr
+		}()
+		// When
+		require.NoError(t, sandbox.client.Close())
+		// Then: Close returned only after the flush and its request ended, and
+		// the member is not left blocked.
+		require.True(t, finished.Load())
+		select {
+		case readErr := <-answered:
+			require.ErrorIs(t, readErr, ErrClientClosed)
+		case <-time.After(time.Second):
+			t.Fatal("the member was left blocked")
+		}
+	}
+}
+
+func TestConfirmRead_aReadStartedOnAClosedClientEndsAtOnce(t *testing.T) {
+	// Given: a closed client.
+	sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
+		t.Error("no request is sent")
+	})
+	wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	require.NoError(t, sandbox.client.Close())
+	// When
+	fetch := wait.startConfirm()
+	// Then: the read is answered with the closed-client error, no worker runs.
+	select {
+	case <-fetch.done:
+		require.ErrorIs(t, fetch.err, ErrClientClosed)
+	case <-time.After(time.Second):
+		t.Fatal("the read was never answered")
+	}
+}

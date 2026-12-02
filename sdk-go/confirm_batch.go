@@ -105,9 +105,34 @@ func (w *sandboxWait) startConfirm() *confirmFetch {
 	batcher.windows[endpoint] = append(window, fetch)
 	batcher.mu.Unlock()
 	if !open {
-		go batcher.flush(client, endpoint)
+		batcher.start(client, endpoint)
 	}
 	return fetch
+}
+
+// start runs an endpoint's collection window on a client worker, so Close
+// waits for it and its request. On a closed client the window's reads are
+// answered at once with the closed-client error, so their members end.
+func (b *confirmBatcher) start(client *Client, endpoint string) {
+	client.workerMu.Lock()
+	if err := client.ensureOpen(); err != nil {
+		client.workerMu.Unlock()
+		b.mu.Lock()
+		fetches := b.windows[endpoint]
+		delete(b.windows, endpoint)
+		b.mu.Unlock()
+		for _, fetch := range fetches {
+			fetch.err = err
+			close(fetch.done)
+		}
+		return
+	}
+	client.workers.Add(1)
+	go func() {
+		defer client.workers.Done()
+		b.flush(client, endpoint)
+	}()
+	client.workerMu.Unlock()
 }
 
 // join adds a wait to a fetch's members; its deadline extends the request's
@@ -232,7 +257,14 @@ func (b *confirmBatcher) leave(fetch *confirmFetch) bool {
 }
 
 func (b *confirmBatcher) flush(client *Client, endpoint string) {
-	time.Sleep(b.window)
+	// A close ends the window early: its requests run under the client's
+	// context, so they end at once with the closed-client error.
+	timer := time.NewTimer(b.window)
+	select {
+	case <-timer.C:
+	case <-client.ctx.Done():
+		timer.Stop()
+	}
 	b.mu.Lock()
 	var fetches []*confirmFetch
 	for _, fetch := range b.windows[endpoint] {

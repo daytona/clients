@@ -3636,3 +3636,45 @@ async def test_a_long_wait_that_joins_a_short_waits_confirming_read_keeps_its_ow
             assert (await asyncio.wait_for(second, timeout=2)).state == "started"
     finally:
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("phase", ["window", "request"])
+async def test_a_confirming_read_ends_when_the_hub_closes(phase: str) -> None:
+    # A close while the read waits in its collection window, or while its
+    # request is on the wire: the request is cancelled (or never sent) before
+    # the close returns, and the wait ends with the closed-client error.
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    started_reads: List[str] = []
+    cancelled: List[str] = []
+
+    async def single(request: httpx.Request) -> httpx.Response:
+        started_reads.append(request.url.path)
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            cancelled.append(request.url.path)
+            raise
+        return httpx.Response(200, json=_sandbox_detail_payload("abc-region-a", "booting"))
+
+    with respx.mock(assert_all_called=False) as router:
+        router.post(url__regex=r"/events/[^/]+/ticket$").mock(side_effect=lambda _r: _ticket())
+        router.get(url__regex=r"/sandboxes/abc-region-a$").mock(side_effect=single)
+        waiting = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0))
+        await _until(lambda: len(_subscribed(ws)) == 1)
+        ws.inject({"type": "event", "id": "abc-region-a", "status": "failed", "version": 1})
+        if phase == "request":
+            await _until(lambda: len(started_reads) == 1)
+        else:
+            await asyncio.sleep(0.005)
+        await hub._close_hub()
+        assert cancelled == started_reads
+        assert len(started_reads) == (1 if phase == "request" else 0)
+        with pytest.raises(ClientClosedError):
+            await asyncio.wait_for(waiting, timeout=1)
+        await asyncio.sleep(0.05)
+        assert len(started_reads) == (1 if phase == "request" else 0)

@@ -1196,6 +1196,9 @@ export class WaitHub {
         sock.refusedRetryTimer = undefined
       }
       sock.refusedRetryIds.clear()
+      // A confirming read in flight is aborted (its request too), and its
+      // back-off timer cleared.
+      this.dropConfirms(sock)
       sock.wake?.()
       if (sock.ws !== undefined) {
         try {

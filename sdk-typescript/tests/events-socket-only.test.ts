@@ -2822,4 +2822,31 @@ describe('review round 5', () => {
       await h.detach()
     }
   })
+
+  it.each(['window', 'request'] as const)('ends a confirming read when the hub closes during its %s', async (phase) => {
+    // A close while the read waits in its collection window, or while its
+    // request is on the wire: the request is aborted (or never sent), and the
+    // wait ends with the closed-client error.
+    const api = fakeApi(() => 'booting')
+    const signals: AbortSignal[] = []
+    ;(api.instance.get as jest.Mock).mockImplementation((_url: string, config: { signal?: AbortSignal }) => {
+      if (config.signal !== undefined) signals.push(config.signal)
+      return new Promise((_resolve, reject) => {
+        config.signal?.addEventListener('abort', () => reject(new ClientClosedError()), { once: true })
+      })
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const waiting = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+    waiting.catch(() => undefined)
+    await until(() => ws.subscribed().length === 1)
+    ws.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 1 })
+    if (phase === 'request') await until(() => signals.length === 1)
+    else await new Promise((r) => setTimeout(r, 5))
+    await h.detach()
+    await expect(waiting).rejects.toBeInstanceOf(ClientClosedError)
+    await new Promise((r) => setTimeout(r, 40))
+    expect(signals.every((signal) => signal.aborted)).toBe(true)
+    expect(signals).toHaveLength(phase === 'request' ? 1 : 0)
+  })
 })
