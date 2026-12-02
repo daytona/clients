@@ -124,10 +124,11 @@ func (o *waitObserver) confirmTerminal(ctx context.Context, event stateObservati
 	if o.reportKey != reportKey(event) {
 		o.rereadAt, o.judged, o.judgedReads = time.Time{}, nil, 0
 	}
-	if !event.Held {
+	if !event.Held && !o.repeatsRefuted(event) {
 		// The handle takes the report before its read, as Python and
 		// TypeScript do: a read refused (401, 403, a closed client) or a 404
-		// still leaves it showing what the stream reported.
+		// still leaves it showing what the stream reported. A repeat of a
+		// report a read refuted leaves it as that read showed it.
 		o.w.sandbox.observeWait(event)
 	}
 	o.report, o.reportKey = event, reportKey(event)
