@@ -10018,7 +10018,7 @@ class RecordingTransport:
 
     max_response_bytes = 0  # the client's cap (0 = no limit)
 
-    async def stream_bytes(self, spec: RequestSpec):
+    async def stream_bytes(self, spec: RequestSpec, *, failure_message: str | None = None):
         """The bytes of stream_lines, one LF per line."""
         async for line in self.stream_lines(spec):
             yield (line + "\n").encode()

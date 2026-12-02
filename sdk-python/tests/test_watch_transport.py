@@ -354,6 +354,23 @@ async def test_a_watch_whose_stream_drops_ends_with_a_connection_error(
 
 
 @pytest.mark.anyio
+async def test_a_log_stream_that_cannot_be_opened_keeps_the_transports_error() -> None:
+    # Only a body cut short is reported as a dropped stream: a refused
+    # connection never opened one, so it has no cursor to resume from.
+    from daytona.v2.process import AsyncProcessService
+
+    transport = AsyncTransport(_refused_url())
+    try:
+        with pytest.raises(ConnectionError) as caught:
+            async for _event in AsyncProcessService("sbx", transport).connect("p").stream_logs():
+                pass
+    finally:
+        await transport.close()
+    assert "process log stream" not in str(caught.value)
+    assert isinstance(caught.value.__cause__, httpx.ConnectError)
+
+
+@pytest.mark.anyio
 async def test_a_log_stream_cut_short_raises_a_connection_error_in_the_sdks_words(base: str) -> None:
     from daytona.v2.process import AsyncProcessService
 
