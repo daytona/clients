@@ -404,7 +404,9 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 			w.sandbox.observeGone()
 			return true, nil
 		case ctx.Err() != nil, errors.Is(err, ErrClientClosed), errors.Is(err, ErrAuthentication),
-			errors.Is(err, ErrForbidden), errors.Is(err, ErrNotFound):
+			errors.Is(err, ErrForbidden), errors.Is(err, ErrNotFound), breaksContract(err):
+			// A response that breaks the contract is that error, as for any
+			// other response.
 			return true, err
 		}
 		if o.queuedTargetWins() {
@@ -429,4 +431,11 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 		return true, w.terminalError(fresh)
 	}
 	return false, nil
+}
+
+// breaksContract reports whether a read failed because its response broke the
+// contract (the SDK's own 400), not because the request failed.
+func breaksContract(err error) bool {
+	var sdkErr *Error
+	return errors.As(err, &sdkErr) && sdkErr.StatusCode == 400 && sdkErr.Source == "SDK"
 }

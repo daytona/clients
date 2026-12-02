@@ -29,7 +29,7 @@ import {
 import type { SandboxDto, SandboxEventsConfig, SandboxState } from './types.js'
 import { MAX_TIMER_DELAY_MS, badRequest, optionalSeconds } from './options.js'
 import { READ_RETRY_MAX_DELAY_MS, READ_RETRY_MIN_DELAY_MS, isRetryableReadError, retryAfterMs } from './readRetry.js'
-import { assertSandboxResponse } from './sandboxMetadata.js'
+import { assertSandboxResponse, metadataFromSandbox } from './sandboxMetadata.js'
 import { ambientText, strip } from './pyText.js'
 
 // ---------------------------------------------------------------------------
@@ -2119,7 +2119,10 @@ export class WaitHub {
       }
       const identity = sandboxIdentity(itemId)
       try {
+        // The whole sandbox, as a handle takes it: a field that breaks the
+        // contract refuses the item before any wait shares it.
         assertSandboxResponse(item)
+        metadataFromSandbox(item)
       } catch (error) {
         refused.set(identity, error instanceof Error ? error : new ConnectionError(String(error), { cause: error }))
         continue
@@ -2780,9 +2783,17 @@ export class WaitHub {
     const confirm: Confirm = { key, report, reads: 0, judged: new Set(), cancelled: false, done: false, factor: confirmJitter() }
     sock.confirms.set(sandboxId, confirm)
     this.cover(sandboxId, report)
-    void this.confirmReads(sock, sandboxId, confirm).finally(() => {
-      confirm.done = true
-    })
+    void this.confirmReads(sock, sandboxId, confirm)
+      .catch((error: unknown) => {
+        // Never a floating rejection: the report's remaining waits take it.
+        const failure = error instanceof Error ? error : new ConnectionError(String(error), { cause: error })
+        for (const w of this.liveWaiters(sandboxId)) {
+          if (evaluate(w.predicate, report.state) === 'reject') this.failWaiter(w, failure)
+        }
+      })
+      .finally(() => {
+        confirm.done = true
+      })
   }
 
   /** Drop every confirmation of a socket, as dropConfirm does one: the reports they were confirming are pending for no wait any more. */
@@ -2941,7 +2952,10 @@ export class WaitHub {
       const signal = this.confirmRequestSignal([entry])
       try {
         const response = await window.reader.get<SandboxDto>(`/sandboxes/${strictUriEncode(sandboxId)}`, entry.timeoutMs === undefined ? { signal } : { timeout: entry.timeoutMs, signal })
+        // The whole sandbox, as a handle takes it: a field that breaks the
+        // contract fails the read before any wait shares it.
         assertSandboxResponse(response.data)
+        metadataFromSandbox(response.data)
         entry.resolve([response.data, true])
       } catch (error) {
         entry.reject(error)
@@ -2995,7 +3009,6 @@ export class WaitHub {
     return this.liveWaiters(sandboxId).filter((w) => !confirm.judged.has(w))
   }
 
-  /** Each wait judges the report's latest read against its own targets; whether the read refuted the report for some wait (its re-reads go on). */
   /** Each wait takes the report's failed latest read. */
   private applyFailure(sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): void {
     const error = confirm.failed
@@ -3003,7 +3016,11 @@ export class WaitHub {
     for (const w of waiters) {
       confirm.judged.add(w)
       const verdict = evaluate(w.predicate, report.state)
-      if (error instanceof NotFoundError && !isBatchRequestFailure(error)) {
+      if (error instanceof BadRequestError && error.source === 'SDK') {
+        // A response that breaks the contract is that error for every wait
+        // sharing the read, as for any other response.
+        this.failWaiter(w, error)
+      } else if (error instanceof NotFoundError && !isBatchRequestFailure(error)) {
         // A sandbox the read no longer finds confirms a `destroyed` report
         // (each wait takes it by its own targets); after any other, it is a
         // not-found (a delete reads it as done).
@@ -3020,6 +3037,7 @@ export class WaitHub {
     }
   }
 
+  /** Each wait judges the report's latest read against its own targets; whether the read refuted the report for some wait (its re-reads go on). */
   private applyRead(sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): boolean {
     const outcome = confirm.read
     if (outcome === undefined) return false
@@ -3027,14 +3045,19 @@ export class WaitHub {
     let refuted = false
     for (const w of waiters) {
       confirm.judged.add(w)
-      w.observe?.(outcome)
-      if (evaluate(w.predicate, report.state) !== 'reject') {
-        // The report was no terminal state for this wait: only a target the
-        // read shows decides it.
-        if (evaluate(w.predicate, outcome.state) === 'resolve') this.settle(w, outcome, 'resolve')
-        continue
+      try {
+        w.observe?.(outcome)
+        if (evaluate(w.predicate, report.state) !== 'reject') {
+          // The report was no terminal state for this wait: only a target the
+          // read shows decides it.
+          if (evaluate(w.predicate, outcome.state) === 'resolve') this.settle(w, outcome, 'resolve')
+          continue
+        }
+        refuted = this.judge(w, outcome, report) || refuted
+      } catch (error) {
+        // A read this wait's handle cannot take fails this wait only.
+        this.failWaiter(w, error instanceof Error ? error : new ConnectionError(String(error), { cause: error }))
       }
-      refuted = this.judge(w, outcome, report) || refuted
     }
     return refuted
   }

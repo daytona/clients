@@ -69,6 +69,8 @@ class _Api:
         self.batch_headers: Callable[[int], Dict[str, str]] = lambda _n: {}
         # The `error` (reason) of each sandbox the API reports.
         self.reason: Callable[[str], Optional[str]] = lambda _sid: None
+        # Extra fields of each sandbox the API reports.
+        self.extra: Callable[[str], Dict[str, object]] = lambda _sid: {}
         # A status that fails every single read, when set.
         self.single_status: Optional[int] = None
         self.single_reads: List[str] = []
@@ -91,7 +93,11 @@ class _Api:
                 status = self.status(sandbox_id)
                 if status is not None:
                     found.append(
-                        {**_sandbox_detail_payload(sandbox_id, status), "error": self.reason(sandbox_id)}
+                        {
+                            **_sandbox_detail_payload(sandbox_id, status),
+                            "error": self.reason(sandbox_id),
+                            **self.extra(sandbox_id),
+                        }
                     )
             return httpx.Response(
                 200, json={"sandboxes": found}, headers=self.batch_headers(len(self.batches))
@@ -107,7 +113,12 @@ class _Api:
             if status is None:
                 return httpx.Response(404, json={"code": "NOT_FOUND", "message": "not found"})
             return httpx.Response(
-                200, json={**_sandbox_detail_payload(sandbox_id, status), "error": self.reason(sandbox_id)}
+                200,
+                json={
+                    **_sandbox_detail_payload(sandbox_id, status),
+                    "error": self.reason(sandbox_id),
+                    **self.extra(sandbox_id),
+                },
             )
 
         router.post(url__regex=r"/events/[^/]+/ticket$").mock(side_effect=on_mint)
@@ -3070,5 +3081,34 @@ async def test_a_refuted_burst_stays_batched_through_its_re_reads(monkeypatch: p
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("shape", ["plain", "batched"])
+async def test_a_confirming_read_that_breaks_the_contract_fails_its_waits_with_it(shape: str) -> None:
+    # The confirming read returns a booting sandbox whose label value is not a
+    # string: the response breaks the contract, so the wait ends with that
+    # BadRequestError rather than the terminal report.
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    ids = ["abc-region-a"] if shape == "plain" else ["abc-region-a", "def-region-a"]
+
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api = _Api(lambda _sid: "booting")
+            api.extra = lambda _sid: {"labels": {"broken": 123}}
+            api.install(router, _ticket)
+            tasks = [asyncio.create_task(hub.wait(i, predicate, timeout=0)) for i in ids]
+            await _until(lambda: sum(len(frame) for frame in _subscribed(ws)) >= len(ids))
+            for sandbox_id in ids:
+                ws.inject({"type": "event", "id": sandbox_id, "status": "failed", "version": 1})
+            for task in tasks:
+                with pytest.raises(BadRequestError):
+                    await asyncio.wait_for(task, timeout=2)
     finally:
         await hub._close_hub()

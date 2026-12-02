@@ -1709,3 +1709,56 @@ func confirmReadOnce(ctx context.Context, w *sandboxWait) error {
 	}
 	return err
 }
+
+func TestWait_aConfirmingReadThatBreaksTheContractFailsItsWaitWithIt(t *testing.T) {
+	for _, shape := range []string{"plain", "batched"} {
+		t.Run(shape, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: the confirming read returns a booting sandbox whose
+				// label value is not a string.
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					broken := func(id string) map[string]any {
+						item := sandboxFixture(id)
+						item["status"], item["labels"] = "booting", map[string]any{"broken": 123}
+						return item
+					}
+					if r.URL.Path != "/sandboxes/batch-wait" {
+						writeJSON(t, w, broken(strings.TrimPrefix(r.URL.Path, "/sandboxes/")))
+						return
+					}
+					items := []any{}
+					for _, id := range strings.Split(r.URL.Query().Get("ids"), ",") {
+						items = append(items, broken(id))
+					}
+					writeJSON(t, w, map[string]any{"sandboxes": items})
+				})
+				ids := []string{"sbx"}
+				if shape == "batched" {
+					ids = append(ids, "sbxtwo")
+				}
+				source := &idSource{}
+				sandbox.client.stateSource = source
+				done := make(chan error, len(ids))
+				for _, id := range ids {
+					handle, err := sandbox.client.lifecycleSandbox(id)
+					require.NoError(t, err)
+					go func() { done <- handle.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+				}
+				synctest.Wait()
+				// When
+				for _, id := range ids {
+					source.send(id, stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+				}
+				// Then: the response breaks the contract: that is the error,
+				// not the terminal report.
+				for range ids {
+					err := <-done
+					var sdkErr *Error
+					require.ErrorAs(t, err, &sdkErr)
+					require.Equal(t, 400, sdkErr.StatusCode)
+					require.Equal(t, "SDK", sdkErr.Source)
+				}
+			})
+		})
+	}
+}

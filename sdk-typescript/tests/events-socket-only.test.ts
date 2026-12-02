@@ -868,6 +868,25 @@ describe('review round 2', () => {
     }
   })
 
+  it.each(['terminal', 'not found', 'timeout'] as const)('lets a close that began win over a wait that ended with a %s rejection', async (kind) => {
+    // The hub wait rejects, and the client begins closing before the waiter
+    // resumes: the wait throws ClientClosedError, not the rejection.
+    const api = fakeApi(() => 'running')
+    const h = hub(api, [], {}, { enabled: false })
+    const closing = new AbortController()
+    jest.spyOn(h, 'wait').mockImplementation(async () => {
+      queueMicrotask(() => closing.abort())
+      if (kind === 'terminal') throw new SandboxTerminalStateError('abc-regiona', 'error', { rawState: 'failed' })
+      if (kind === 'not found') throw new NotFoundError('gone', { statusCode: 404, code: 'NOT_FOUND', source: 'SDK' })
+      throw new RequestTimeoutError('late', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
+    })
+    try {
+      await expect(waitForSandboxState({ ...context(api, h), closed: closing.signal }, ['started'], { timeoutSeconds: 10 })).rejects.toBeInstanceOf(ClientClosedError)
+    } finally {
+      await h.detach()
+    }
+  })
+
   it.each([['deleted', 'destroyed'], ['gone', 'destroyed'], ['running', undefined]] as const)('confirms a live destroyed event with one read (the read shows %s)', async (readStatus, raised) => {
     const api = fakeApi(() => readStatus)
     const original = (api.instance.get as jest.Mock).getMockImplementation()!
@@ -2340,4 +2359,39 @@ describe('review round 5', () => {
       await h.detach()
     }
   }, 20_000)
+
+  it.each(['plain', 'batched'] as const)('fails a wait whose %s confirming read breaks the contract, with no floating rejection', async (shape) => {
+    // The confirming read returns a booting sandbox whose label value is not
+    // a string: the wait ends with BadRequestError, and nothing escapes.
+    const api = fakeApi(() => 'booting')
+    const broken = { ...detail('abc-regiona', 'booting'), labels: { broken: 123 } }
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+      if (url === '/sandboxes/batch-wait') {
+        const ids = String(config?.params?.['ids']).split(',')
+        return { data: { sandboxes: ids.map((id) => ({ ...detail(id, 'booting'), labels: { broken: 123 } })) }, headers: {} }
+      }
+      api.singleReads.push(url)
+      return { data: broken, headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const unhandled: unknown[] = []
+    const onUnhandled = (error: unknown): void => { unhandled.push(error) }
+    process.on('unhandledRejection', onUnhandled)
+    const { createSandbox } = await import('./helpers/sandbox')
+    const ids = shape === 'plain' ? ['abc-regiona'] : ['abc-regiona', 'def-regiona']
+    try {
+      const waits = ids.map((id) => createSandbox(detail(id, 'booting'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h).wait({ timeoutSeconds: 0 }).then(() => undefined, (error: unknown) => error))
+      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= ids.length)
+      for (const id of ids) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      for (const result of await Promise.race([Promise.all(waits), new Promise<unknown[]>((r) => setTimeout(() => r(['PENDING']), 2_000))])) {
+        expect(result).toBeInstanceOf(BadRequestError)
+      }
+      await new Promise((r) => setTimeout(r, 50))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+      await h.detach()
+    }
+  })
 })

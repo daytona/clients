@@ -251,6 +251,9 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
         signal: context.closed,
       })
     } catch (error) {
+      // A close that began before this wait resumed wins, even over a wait
+      // that ended with it (a rejection as a result).
+      if (context.closed?.aborted === true) throw new ClientClosedError()
       if (options.missingIsDestroyed && error instanceof NotFoundError && !isBatchRequestFailure(error)) {
         context.observe(destroyedOutcome(context))
         return

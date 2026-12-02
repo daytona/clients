@@ -56,6 +56,7 @@ from ._read_retry import (
 from ._transport import AsyncTransport, _request_deadline
 from .errors import (
     AuthenticationError,
+    BadRequestError,
     ClientClosedError,
     DaytonaError,
     ForbiddenError,
@@ -783,6 +784,12 @@ def mark_batch_request_failure(error: BaseException) -> None:
     every sandbox in the batch, which says nothing about any one of them (a
     404 there is not a missing sandbox)."""
     setattr(error, _BATCH_REQUEST_FAILURE, True)
+
+
+def _breaks_contract(error: BaseException) -> bool:
+    """Whether a read failed because its response broke the contract (the
+    SDK's own 400), not because the request failed."""
+    return isinstance(error, BadRequestError) and error.source == "SDK"
 
 
 def is_batch_request_failure(error: BaseException) -> bool:
@@ -2617,7 +2624,11 @@ class WaitHub:
         for w in waiters:
             confirm.judged.append(w)
             verdict = _evaluate(w.predicate, report.state, sandbox_id)
-            if isinstance(error, NotFoundError) and not is_batch_request_failure(error):
+            if _breaks_contract(error):
+                # A response that breaks the contract is that error for every
+                # wait sharing the read, as for any other response.
+                self._fail_waiter(w, error)
+            elif isinstance(error, NotFoundError) and not is_batch_request_failure(error):
                 # A sandbox the read no longer finds confirms a `destroyed`
                 # report (each wait takes it by its own targets); after any
                 # other, it is a not-found (a delete reads it as done).
