@@ -2663,3 +2663,73 @@ func TestWait_aLateWaitJudgesANewerSharedReadItHasNotJudged(t *testing.T) {
 		})
 	}
 }
+
+func TestWait_aWaitWhoseTargetIsARefutedReportNeverRaisesItsTarget(t *testing.T) {
+	for _, mode := range []string{"reread503", "rereadSlowPastBudget", "rereadBooting", "delete"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a wait for started sees deleted@2; its read shows
+				// booting, which refutes the report. Later reads fail (503),
+				// stall past the second wait's budget, or show booting again.
+				reads := 0
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodDelete {
+						writeJSON(t, w, map[string]string{})
+						return
+					}
+					reads++
+					if reads >= 2 {
+						switch mode {
+						case "reread503", "delete":
+							w.Header().Set("Content-Type", "application/json")
+							w.WriteHeader(http.StatusServiceUnavailable)
+							writeJSON(t, w, map[string]any{"message": "unavailable", "code": "SERVICE_UNAVAILABLE"})
+							return
+						case "rereadSlowPastBudget":
+							select {
+							case <-time.After(10 * time.Second):
+							case <-r.Context().Done():
+								return
+							}
+						}
+					}
+					item := sandboxFixture("sbx")
+					item["status"] = "booting"
+					writeJSON(t, w, item)
+				})
+				source := &broadcastSource{}
+				sandbox.client.stateSource = source
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				first := make(chan error, 1)
+				go func() { first <- sandbox.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+				synctest.Wait()
+				source.send(stateObservation{State: SandboxStateDestroyed, RawState: "deleted", Version: 2})
+				time.Sleep(100 * time.Millisecond)
+				synctest.Wait()
+				// When: a wait for destroyed (3 s) sees the report repeated.
+				other, err := sandbox.client.lifecycleSandbox("sbx")
+				require.NoError(t, err)
+				second := make(chan error, 1)
+				go func() {
+					if mode == "delete" {
+						second <- other.Delete(ctx, &LifecycleWaitOptions{Timeout: 3 * time.Second})
+						return
+					}
+					second <- other.Wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateDestroyed}, Timeout: 3 * time.Second})
+				}()
+				synctest.Wait()
+				source.send(stateObservation{State: SandboxStateDestroyed, RawState: "deleted", Version: 2})
+				// Then: the report decides nothing for it, whatever its later
+				// reads do: it times out, never naming its own target as a
+				// terminal state.
+				err = <-second
+				var terminal *SandboxTerminalStateError
+				require.NotErrorAs(t, err, &terminal)
+				require.ErrorIs(t, err, ErrTimeout)
+				cancel()
+				<-first
+			})
+		})
+	}
+}

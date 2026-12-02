@@ -435,7 +435,11 @@ func (o *waitObserver) queuedTargetWins() bool {
 // refutedBy records that r's latest read refuted the report for this wait,
 // and arms its next re-read (entered with the book locked).
 func (o *waitObserver) refutedBy(r *confirmReport) {
-	r.refuted = true
+	// Only a read that showed a state refutes the report; a failed one, which
+	// decided nothing for this wait, does not.
+	if r.err == nil {
+		r.refuted = true
+	}
 	o.judged, o.judgedReads = r, r.reads
 	o.scheduleReread(r)
 }
@@ -471,11 +475,14 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 	if o.queuedTargetWins() {
 		return true, nil
 	}
-	if o.queuedSupersedes() {
+	if o.queuedSupersedes() || o.w.target(o.report.State) {
 		// A newer state arrived meanwhile: the report no longer stands (as
 		// Python and TypeScript drop a confirmation when a frame with another
-		// status or a higher version is applied). The queued frames decide
-		// next, in order; with the budget spent, the wait times out.
+		// status or a higher version is applied); or the report is this
+		// wait's own target (a repeat of a report a read refuted), which a
+		// failed or missing read decides nothing for (the report raises only
+		// for the waits it is a terminal state of, as in Python and
+		// TypeScript). The wait goes on; with the budget spent, it times out.
 		if waitRemaining(o.w.deadline) == 0 {
 			return true, o.w.expiredAt(ctx, o.w.deadline)
 		}
