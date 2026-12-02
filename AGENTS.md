@@ -1199,10 +1199,10 @@ causes a resolver conflict there.
   `httpcore>=1.0.9`).
 - **Security floors.** A floor never allows a release with a known advisory
   that the SDK's own use of that direct dependency reaches (Python
-  `httpcore>=1.0.9` for h11's HTTP/1.1 parser; TypeScript `axios` and `ws`).
+  `httpcore>=1.0.9`, which requires the h11 release with the HTTP/1.1 parser fix; TypeScript `axios` and `ws`).
   An advisory in a code path the SDK does not use is not a reason to raise a
   floor. The one deliberate exception is defense in depth on the TLS path:
-  Python `anyio>=4.14.2` fixes a critical TLS host-name encoding advisory in
+  Python `anyio>=4.14.2` fixes a TLS host-name encoding advisory in
   the layer every async (and bridged sync) connection goes through, although
   httpx already encodes host names itself before they reach anyio.
   With `increase-if-necessary`, a Dependabot security update inside the
@@ -1212,12 +1212,17 @@ causes a resolver conflict there.
   next major release, which may break the SDK before CI has run on it: Python
   `<N+1` (`pydantic<3`, `websockets<18`), below `1` for a 0.x project
   (`httpx<1`); TypeScript `^` ranges; Go needs none (a new major is a new
-  module path). No caps on minors: 0.x minors and every new release in range
-  reach the regular jobs through the weekly lockfile update. A new major
-  arrives as its own Dependabot PR; Dependabot may rewrite the floor in it
-  (`increase-if-necessary` treats the release as outside the range), so edit
-  that PR to only move the ceiling (`websockets>=13,<19`), keeping the
-  old floor, and merge it once CI passes on the new major.
+  module path). No caps on minors: new releases in range reach users at once,
+  so `python-latest` runs the suite on them on every CI run, and the regular
+  jobs get them through the weekly lockfile update.
+  A new major arrives as its own Dependabot PR. For Python it moves only the
+  ceiling (`websockets>=13,<19`). For npm it rewrites `^8.23.0` to `^9.0.0`,
+  dropping the old major: edit it to `>=8.23.0 <10.0.0` (re-run `uv lock` or
+  `npm install` after hand-editing a manifest). Merge once CI passes.
+  The cost of ceilings: until that release, an application that needs the
+  new major cannot install the current SDK, and its resolver may silently
+  fall back to an older SDK release without the cap. So a release that
+  moves a cap should follow a new major promptly.
 - **Preferred versions come from the lockfiles** (`sdk-python/uv.lock`,
   `sdk-typescript/package-lock.json`): the regular CI jobs install from them
   (`uv sync --locked`, `npm ci`), as does local development outside the
