@@ -7,12 +7,16 @@ on:
       - 'mcp/**'
       # The fake daemon is held to the published toolbox contract.
       - 'contract/toolbox-openapi.json'
+      # The Daytona MCP's own tool contract is checked here too.
+      - 'cli/internal/mcp/server/testdata/**'
       - '.github/workflows/mcp-ci.yaml'
   pull_request:
     paths:
       - 'mcp/**'
       # The fake daemon is held to the published toolbox contract.
       - 'contract/toolbox-openapi.json'
+      # The Daytona MCP's own tool contract is checked here too.
+      - 'cli/internal/mcp/server/testdata/**'
       - '.github/workflows/mcp-ci.yaml'
 
 permissions:
@@ -52,7 +56,10 @@ jobs:
       - name: Tool contract remains compatible with the latest release
         run: |
           set -euo pipefail
-          latest=$(git -c versionsort.suffix=- tag --list 'mcp/v*' --sort=-version:refname | sed -n '1p')
+          # The newest stable release this branch contains: a pre-release, or
+          # a tag cut from another branch, is not a baseline.
+          latest=$(git tag --merged HEAD --list 'mcp/v*' --sort=-version:refname |
+            grep -E '^mcp/v[0-9]+\.[0-9]+\.[0-9]+$' | sed -n '1p' || true)
           if [ -z "$latest" ]; then
             echo "::notice::No mcp/v* release tag exists; skipping the released-tool compatibility check"
             exit 0
@@ -61,3 +68,19 @@ jobs:
           trap 'rm -f "$previous"' EXIT
           git show "${latest}:mcp/sandboxtools/testdata/tools.json" > "$previous"
           go run ./internal/compatcheck "$previous" sandboxtools/testdata/tools.json
+      - name: Daytona MCP tools remain compatible with the latest CLI release
+        run: |
+          set -euo pipefail
+          latest=$(git tag --merged HEAD --list 'v*' --sort=-version:refname |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed -n '1p' || true)
+          previous=$(mktemp)
+          trap 'rm -f "$previous"' EXIT
+          for golden in project project-tools project-writes one-sandbox; do
+            path="cli/internal/mcp/server/testdata/${golden}.json"
+            if [ -z "$latest" ] || ! git cat-file -e "${latest}:${path}" 2>/dev/null; then
+              echo "::notice::No CLI release has ${path}; skipping its released-tool compatibility check"
+              continue
+            fi
+            git show "${latest}:${path}" > "$previous"
+            go run ./internal/compatcheck "$previous" "../${path}"
+          done
