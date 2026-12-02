@@ -483,6 +483,14 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   decides each sandbox as its plain read would: a sandbox it omits is
   missing, unless the answer could not cover every region (then the read is
   not had).
+- **A sandbox the stream does not know**: when the stream answers that it
+  has never seen the sandbox (a not-found with `was_known=false`, for
+  example right after a create, before the sandbox is visible to it) and the
+  client has not seen it on the stream either, the wait keeps waiting: it
+  reads the sandbox in batches, as below, instead of failing. A not-found
+  for a sandbox the stream knew (`was_known=true`), or one the client has
+  already seen a snapshot or event of, is final: the wait ends with
+  `daytona.ErrNotFound` (for `Delete`, done).
 - **A target state the stream already held** when the wait began ends the
   wait as it is (`Start` / `Resume` of a macOS sandbox still reads it once for
   its boot mode and reservation, as above), except in the steps of `Restart`:
@@ -511,13 +519,17 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   frame. A stream refused with 429 (its ticket or its socket) is no failed
   connect: it is tried again after the larger of the server's retry hint
   lengthened by up to 20% and the reconnect back-off, which starts over
-  only once a stream opens.
+  only once a stream opens. The count of failed connects in a row (three
+  of them select the batched reads below) starts over only on a stream's
+  first frame, not when it opens: a stream that opens and then sends
+  nothing still counts as a failed connect.
 - **With no working stream** (events off, a stream ticket refused with 404,
   or with 501 `WORKLOAD_PLANE_ELSEWHERE`; any other 501 is a failed connect
   and is retried; or three failed connects in a row, after which the stream
   is tried again 60–72 s later, or after the server's retry hint when that
-  is longer), the
-  client's waits are read together, up to 200 sandboxes per request (fewer
+  is longer), that stream's waits (every wait, with events off) are read
+  together, while other streams keep their own state and keep deciding
+  their waits; up to 200 sandboxes per request (fewer
   for long ids), every 1–2 s, timed from when each request goes out (each
   interval lengthened by up to 20%, never shortened), separately per event endpoint and kind of wait. A wait for one
   target state holds its request up to 30 s for it; a wait for several target
