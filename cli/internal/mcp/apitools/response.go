@@ -21,6 +21,12 @@ import (
 
 const responseByteLimit = 8 << 20
 
+// responseValueLimit bounds the values (objects, arrays and scalars) a JSON
+// response may hold: each becomes a node, so 8 MiB of tiny values would
+// otherwise take hundreds of MiB. A page the API's limits allow holds a small
+// fraction of it, and the output budget shows fewer still.
+const responseValueLimit = 1 << 18
+
 // Response is the bounded, credential-filtered API tool result.
 type Response struct {
 	Status            int             `json:"status"`
@@ -110,7 +116,12 @@ func parseResponseJSON(raw []byte) (*responseNode, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	node, err := decodeResponseNode(dec)
+	budget := responseValueLimit
+	node, err := decodeResponseNode(dec, &budget)
+	var refused *ResponseError
+	if errors.As(err, &refused) {
+		return nil, refused
+	}
 	if err != nil {
 		return nil, fmt.Errorf("decode API response: %w", err)
 	}
@@ -148,7 +159,11 @@ func checkJSONDepth(data []byte) error {
 	return nil
 }
 
-func decodeResponseNode(dec *json.Decoder) (*responseNode, error) {
+func decodeResponseNode(dec *json.Decoder, budget *int) (*responseNode, error) {
+	if *budget--; *budget < 0 {
+		return nil, &ResponseError{"RESPONSE_TOO_LARGE", fmt.Sprintf(
+			"API JSON response holds more than %d values; use a smaller limit or narrower filters", responseValueLimit)}
+	}
 	token, err := dec.Token()
 	if err != nil {
 		return nil, err
@@ -173,7 +188,7 @@ func decodeResponseNode(dec *json.Decoder) (*responseNode, error) {
 					return nil, &ResponseError{"INVALID_RESPONSE", "API returned an invalid object key"}
 				}
 			}
-			child, childErr := decodeResponseNode(dec)
+			child, childErr := decodeResponseNode(dec, budget)
 			if childErr != nil {
 				return nil, childErr
 			}

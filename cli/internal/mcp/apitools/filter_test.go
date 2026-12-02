@@ -317,6 +317,28 @@ func TestFilterRedactsBesideASchemaThatContainsItself(t *testing.T) {
 	require.NotContains(t, string(out.Body), "secret")
 }
 
+func TestReadResponseRefusesMoreValuesThanTheBudgetBeforeBuildingThem(t *testing.T) {
+	// Given: flat arrays of tiny values, at the value budget and one past it
+	// (the array itself is one value).
+	schema := &apiindex.Schema{Type: "array", Items: &apiindex.Schema{Type: "integer"}}
+	read := func(values int) (Response, error) {
+		resp := &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader("[" + strings.TrimSuffix(strings.Repeat("0,", values-1), ",") + "]")),
+		}
+		return readResponse(resp, apiindex.Operation{Responses: map[string]*apiindex.Schema{"200": schema}})
+	}
+	// When
+	_, atLimit := read(responseValueLimit)
+	_, pastLimit := read(responseValueLimit + 1)
+	// Then: the first is read; the second is refused with the size code.
+	require.NoError(t, atLimit)
+	var refused *ResponseError
+	require.ErrorAs(t, pastLimit, &refused)
+	require.Equal(t, "RESPONSE_TOO_LARGE", refused.Code)
+}
+
 func TestFilterKeepsOnlyIntegralNumbersInIntegerFields(t *testing.T) {
 	// Given
 	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
