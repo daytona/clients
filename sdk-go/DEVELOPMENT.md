@@ -285,8 +285,15 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   timeout); one still on the wire, or that ended after the deadline, leaves
   the report unconfirmed for it, so it ends with the reported state
   (`reportDecides`, `answerEnded` from `awaitConfirm`), while a re-read of a
-  report it already refuted ends with its timeout (`check`); when the deadline fires, the frames the watch already
-  delivered are taken first (`atDeadline`): a target still succeeds, and a
+  report it already refuted ends with its timeout (`check`). A wait whose
+  target is the report's state (it shares the re-reads of a refuted report
+  through a repeat) is never ended by the report: a failed or missing read
+  decides nothing for it, and a spent budget is its timeout, as in Python's
+  `_apply_failure`. A repeat of a refuted report leaves the handle as the
+  read showed it (`confirmTerminal`). When the deadline fires, the frames the watch already
+  delivered are taken first (`atDeadline`): a target still succeeds (a
+  repeat of a refuted report is judged like the report instead,
+  `standingReport`), and a
   terminal report still standing ends the wait by a stored read of it that
   ended before the deadline, else with that reported state, as
   Python and TypeScript, which dispatch a frame when it arrives, do; a newer terminal report instead replaces the report being
