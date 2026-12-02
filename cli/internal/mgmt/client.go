@@ -21,7 +21,7 @@ import (
 // GetMe calls GET /me.
 func GetMe(ctx context.Context, c *api.Client) (*api.Raw[gen.User], error) {
 	var me api.Raw[gen.User]
-	if err := c.Do(ctx, http.MethodGet, "/me", nil, nil, &me); err != nil {
+	if err := do(ctx, c, http.MethodGet, "/me", nil, nil, &me); err != nil {
 		return nil, err
 	}
 	return &me, nil
@@ -53,7 +53,7 @@ func ListOrgs(ctx context.Context, c *api.Client) ([]gen.OrganizationListItem, e
 
 func GetOrg(ctx context.Context, c *api.Client, orgID string) (*api.Raw[gen.Organization], error) {
 	var org api.Raw[gen.Organization]
-	if err := c.Do(ctx, http.MethodGet, "/orgs/"+url.PathEscape(orgID), nil, nil, &org); err != nil {
+	if err := do(ctx, c, http.MethodGet, "/orgs/"+url.PathEscape(orgID), nil, nil, &org); err != nil {
 		return nil, err
 	}
 	return &org, nil
@@ -93,6 +93,32 @@ func collectAll[T any](ctx context.Context, fetch func(context.Context, string) 
 	}
 }
 
+// do sends one management request after checkPath.
+func do(ctx context.Context, c *api.Client, method, path string, query url.Values, in, out any) error {
+	if err := checkPath(path); err != nil {
+		return err
+	}
+	return c.Do(ctx, method, path, query, in, out)
+}
+
+// checkPath refuses a request path with a blank, "." or ".." segment
+// before it is sent. Ids reach a path through url.PathEscape, which escapes
+// "/" but keeps "." and "..": a server or proxy could resolve such a segment
+// to another route, and a blank id names the collection. Each segment is
+// checked as the server reads it, after unescaping, so "%20" is blank.
+func checkPath(path string) error {
+	for _, raw := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
+		segment, err := url.PathUnescape(raw)
+		if err != nil {
+			segment = raw
+		}
+		if strings.TrimSpace(segment) == "" || segment == "." || segment == ".." {
+			return cerr.Usage("an id in the request path must not be blank, \".\" or \"..\" (got %q)", segment)
+		}
+	}
+	return nil
+}
+
 // Page is one server page of a management list: the items as the API sent
 // them; NextCursor is empty on the last page.
 type Page[T any] = api.Page[T]
@@ -108,7 +134,7 @@ func getPage[T any](ctx context.Context, c *api.Client, path, field, cursor stri
 		query.Set("limit", strconv.FormatInt(limit, 10))
 	}
 	var body json.RawMessage
-	if err := c.Do(ctx, http.MethodGet, path, query, nil, &body); err != nil {
+	if err := do(ctx, c, http.MethodGet, path, query, nil, &body); err != nil {
 		return Page[T]{}, err
 	}
 	page, err := api.DecodePage[T](body, field)

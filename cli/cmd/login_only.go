@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -18,11 +19,13 @@ import (
 // loginOnlyFamilies are the command groups whose requests go only to
 // operations that admit a user login session and no API key (user_jwt alone
 // in contract/api-openapi.json). loginOnlyExceptions are the commands in
-// those groups that accept an API key. TestLoginOnlyCommandsSendOnlyToLoginOnlyOperations
+// those groups that accept an API key, by command path or by the path of a
+// group above them (`org region` covers every organization-region command,
+// whose routes admit an organization API key). TestLoginOnlyCommandsSendOnlyToLoginOnlyOperations
 // fails when a command covered here sends a request an API key could make.
 var (
-	loginOnlyFamilies   = map[string]bool{"billing": true, "invite": true, "key": true, "member": true, "org": true, "org-key": true, "project": true, "service-account": true}
-	loginOnlyExceptions = map[string]bool{"org limits": true}
+	loginOnlyFamilies   = map[string]bool{"billing": true, "invite": true, "key": true, "member": true, "org": true, "org-key": true, "project": true, "role": true, "service-account": true}
+	loginOnlyExceptions = map[string]bool{"org limits": true, "org region": true, "role list": true}
 )
 
 const loginOnlyHelp = "Needs a `daytona login` session: an API key (--api-key, DAYTONA_API_KEY, or one saved with `daytona login --token`) is refused before any request."
@@ -38,7 +41,15 @@ func commandPath(cmd *cobra.Command) string {
 func isLoginOnly(cmd *cobra.Command) bool {
 	path := commandPath(cmd)
 	family, _, _ := strings.Cut(path, " ")
-	return loginOnlyFamilies[family] && !loginOnlyExceptions[path] && !cmd.HasSubCommands()
+	if !loginOnlyFamilies[family] || cmd.HasSubCommands() {
+		return false
+	}
+	for prefix := path; prefix != family; prefix = prefix[:strings.LastIndex(prefix, " ")] {
+		if loginOnlyExceptions[prefix] {
+			return false
+		}
+	}
+	return true
 }
 
 // loginOnlyRejectedHint replaces the generic 401 hint on a login-only
@@ -87,21 +98,28 @@ func refuseStaticCredential(cmd *cobra.Command, a *app.App) error {
 	if !isLoginOnly(cmd) {
 		return nil
 	}
+	return refuseStaticCredentialFor(cmd.Context(), a, commandPath(cmd))
+}
+
+// refuseStaticCredentialFor is refuseStaticCredential for an invocation that
+// needs a login session on a command that does not always need one
+// (`role list --custom`); usage names it in the message.
+func refuseStaticCredentialFor(ctx context.Context, a *app.App, usage string) error {
 	var e *cerr.Error
 	switch a.CredentialSource {
 	case "flag":
-		e = cerr.New(cerr.ExitAuth, "`daytona %s` needs a `daytona login` session and does not accept an API key (--api-key)", commandPath(cmd)).
+		e = cerr.New(cerr.ExitAuth, "`daytona %s` needs a `daytona login` session and does not accept an API key (--api-key)", usage).
 			WithHint("drop --api-key, which replaces the saved login for this call, and sign in with `daytona login` if you have not")
 	case "env":
-		e = cerr.New(cerr.ExitAuth, "`daytona %s` needs a `daytona login` session and does not accept an API key (DAYTONA_API_KEY)", commandPath(cmd)).
+		e = cerr.New(cerr.ExitAuth, "`daytona %s` needs a `daytona login` session and does not accept an API key (DAYTONA_API_KEY)", usage).
 			WithHint("unset DAYTONA_API_KEY, which replaces the saved login, and sign in with `daytona login` if you have not")
 	case "profile-token":
-		e = cerr.New(cerr.ExitAuth, "`daytona %s` needs a `daytona login` session and does not accept the API key saved in profile %q", commandPath(cmd), a.Profile.Name).
+		e = cerr.New(cerr.ExitAuth, "`daytona %s` needs a `daytona login` session and does not accept the API key saved in profile %q", usage, a.Profile.Name).
 			WithHint("run `daytona login` to replace it with a login session, or `daytona login --profile NAME` to sign in under another profile")
 	default:
 		return nil
 	}
-	cred, err := a.Credential(cmd.Context())
+	cred, err := a.Credential(ctx)
 	if err != nil {
 		return err
 	}

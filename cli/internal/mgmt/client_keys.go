@@ -14,7 +14,7 @@ import (
 
 func CreateProjectKey(ctx context.Context, c *api.Client, projectID string, req gen.CreateProjectApiKeyRequest) (*api.Raw[gen.ProjectApiKeyWithToken], error) {
 	var resp api.Raw[gen.ProjectApiKeyWithToken]
-	if err := c.Do(ctx, http.MethodPost, "/projects/"+url.PathEscape(projectID)+"/api-keys", nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, "/projects/"+url.PathEscape(projectID)+"/api-keys", nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -26,12 +26,12 @@ func ProjectKeysPage(ctx context.Context, c *api.Client, projectID string, curso
 }
 
 func RevokeProjectKey(ctx context.Context, c *api.Client, projectID, keyID string) error {
-	return c.Do(ctx, http.MethodDelete, "/projects/"+url.PathEscape(projectID)+"/api-keys/"+url.PathEscape(keyID), nil, nil, nil)
+	return do(ctx, c, http.MethodDelete, "/projects/"+url.PathEscape(projectID)+"/api-keys/"+url.PathEscape(keyID), nil, nil, nil)
 }
 
 func CreateOrgKey(ctx context.Context, c *api.Client, orgID string, req gen.CreateOrganizationApiKeyRequest) (*api.Raw[gen.OrganizationApiKeyWithToken], error) {
 	var resp api.Raw[gen.OrganizationApiKeyWithToken]
-	if err := c.Do(ctx, http.MethodPost, "/orgs/"+url.PathEscape(orgID)+"/api-keys", nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, "/orgs/"+url.PathEscape(orgID)+"/api-keys", nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -43,5 +43,5 @@ func OrgKeysPage(ctx context.Context, c *api.Client, orgID string, cursor string
 }
 
 func RevokeOrgKey(ctx context.Context, c *api.Client, orgID, keyID string) error {
-	return c.Do(ctx, http.MethodDelete, "/orgs/"+url.PathEscape(orgID)+"/api-keys/"+url.PathEscape(keyID), nil, nil, nil)
+	return do(ctx, c, http.MethodDelete, "/orgs/"+url.PathEscape(orgID)+"/api-keys/"+url.PathEscape(keyID), nil, nil, nil)
 }

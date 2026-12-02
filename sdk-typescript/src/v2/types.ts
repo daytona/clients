@@ -720,6 +720,9 @@ export interface SandboxDto {
   started_at?: string | null
   stopped_at?: string | null
   forked_from?: string | null
+  /** The SSH gateway for the sandbox's region; list and search items may omit it. */
+  ssh_gateway_host?: string | null
+  ssh_gateway_port?: number | null
   /** Per-item cursor on search results. */
   cursor?: string
 }

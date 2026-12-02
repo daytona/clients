@@ -257,6 +257,8 @@ class AsyncSandbox:
             "reservation_id",
             "user",
             "error",
+            "ssh_gateway_host",
+            "ssh_gateway_port",
             "created_at",
             "updated_at",
             "started_at",
@@ -584,6 +586,28 @@ class AsyncSandbox:
     @property
     def user(self) -> Optional[str]:
         return self._info.user
+
+    @property
+    def ssh_gateway_host(self) -> Optional[str]:
+        """The host of the SSH gateway for the sandbox's region, as of the
+        handle's last read; ``None`` until a read reports it. The detail read
+        (:meth:`refresh_data`, :meth:`Daytona.get`) reports it; list and search
+        items may omit it, and a ``create*()`` or ``fork()`` handle whose wait
+        read nothing carries none: call :meth:`refresh_data`. Not part of
+        :meth:`to_json`.
+
+        Connect as the user ``<sandbox id>#<token>``, with a token from
+        ``create_access_token(operations=["ssh"])``:
+        ``ssh -p <ssh_gateway_port> '<sandbox id>#<token>@<ssh_gateway_host>'``.
+        """
+        return self._info.ssh_gateway_host
+
+    @property
+    def ssh_gateway_port(self) -> Optional[int]:
+        """The port of the SSH gateway for the sandbox's region, as of the
+        handle's last read; ``None`` until a read reports it (see
+        :attr:`ssh_gateway_host`). A reported ``0`` is no port, ``None``."""
+        return self._info.ssh_gateway_port
 
     @property
     def error(self) -> Optional[str]:
@@ -2536,6 +2560,8 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
     lifecycle = data.get("lifecycle_policy")
     persistent = data.get("persistent")
     spot = data.get("spot")
+    ssh_host = _wire_text(data.get("ssh_gateway_host"))
+    ssh_port = data.get("ssh_gateway_port")
     return _SandboxInfo(
         id=sandbox_id,
         name=_wire_text(data.get("name")),
@@ -2565,6 +2591,12 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         reservation_id=_wire_text(data.get("reservation_id")),
         user=_wire_text(data.get("user")),
         error=_wire_text(data.get("error")),
+        # A blank host is no host, as an absent one; port 0 is no port, as the
+        # CLI reads it.
+        ssh_gateway_host=ssh_host if ssh_host is not None and ssh_host.strip() else None,
+        ssh_gateway_port=ssh_port
+        if isinstance(ssh_port, int) and not isinstance(ssh_port, bool) and ssh_port > 0
+        else None,
         wire_timestamps={
             **{key: value for key, wire in _HANDLE_TIMESTAMPS if isinstance(value := data.get(wire), str)},
             **(_lifecycle_wire_timestamps(lifecycle) if isinstance(lifecycle, dict) else {}),

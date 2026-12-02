@@ -72,26 +72,6 @@ func regionCatalogFixture(id, name, parentRegionID, childRegionID string) []any 
 	}
 }
 
-func usageHistoryFixture(sandboxID string) map[string]any {
-	return map[string]any{
-		"available":  true,
-		"sandbox_id": sandboxID,
-		"resolution": "minute",
-		"periods": []map[string]any{{
-			"start_at":               "2026-09-13T00:00:00Z",
-			"duration_ms":            60000,
-			"cpu_core_seconds":       1,
-			"memory_byte_seconds":    512,
-			"memory_peak_bytes":      512,
-			"disk_used_bytes":        1024,
-			"disk_read_bytes":        0,
-			"disk_written_bytes":     0,
-			"network_received_bytes": 0,
-			"network_sent_bytes":     0,
-		}},
-	}
-}
-
 func currentUsageFixture() map[string]any {
 	return map[string]any{
 		"amount_cents":       4200,

@@ -181,6 +181,8 @@ from daytona.v2._gen.api.models.organization_runner_status import OrganizationRu
 from daytona.v2._gen.api.models.organization_service_account import OrganizationServiceAccount as OrganizationServiceAccount
 from daytona.v2._gen.api.models.organization_service_account_page import OrganizationServiceAccountPage as OrganizationServiceAccountPage
 from daytona.v2._gen.api.models.otel_config import OtelConfig as OtelConfig
+from daytona.v2._gen.api.models.outbound_proxy import OutboundProxy as OutboundProxy
+from daytona.v2._gen.api.models.outbound_proxy_settings import OutboundProxySettings as OutboundProxySettings
 from daytona.v2._gen.api.models.parent_region import ParentRegion as ParentRegion
 from daytona.v2._gen.api.models.parent_region_list import ParentRegionList as ParentRegionList
 from daytona.v2._gen.api.models.payment_method import PaymentMethod as PaymentMethod
@@ -271,7 +273,6 @@ from daytona.v2._gen.api.models.sandbox_secrets import SandboxSecrets as Sandbox
 from daytona.v2._gen.api.models.sandbox_status import SandboxStatus as SandboxStatus
 from daytona.v2._gen.api.models.sandbox_timeout_limits import SandboxTimeoutLimits as SandboxTimeoutLimits
 from daytona.v2._gen.api.models.sandbox_usage import SandboxUsage as SandboxUsage
-from daytona.v2._gen.api.models.sandbox_usage_history import SandboxUsageHistory as SandboxUsageHistory
 from daytona.v2._gen.api.models.sandbox_usage_sample import SandboxUsageSample as SandboxUsageSample
 from daytona.v2._gen.api.models.search_total_relation import SearchTotalRelation as SearchTotalRelation
 from daytona.v2._gen.api.models.secret import Secret as Secret
@@ -334,15 +335,9 @@ from daytona.v2._gen.api.models.update_sandbox_lifecycle_policy_request import U
 from daytona.v2._gen.api.models.update_secret_request import UpdateSecretRequest as UpdateSecretRequest
 from daytona.v2._gen.api.models.update_service_account_request import UpdateServiceAccountRequest as UpdateServiceAccountRequest
 from daytona.v2._gen.api.models.usage_charge import UsageCharge as UsageCharge
-from daytona.v2._gen.api.models.usage_history_resolution import UsageHistoryResolution as UsageHistoryResolution
 from daytona.v2._gen.api.models.usage_limit import UsageLimit as UsageLimit
-from daytona.v2._gen.api.models.usage_period import UsagePeriod as UsagePeriod
 from daytona.v2._gen.api.models.usage_period_page import UsagePeriodPage as UsagePeriodPage
 from daytona.v2._gen.api.models.usage_period_status import UsagePeriodStatus as UsagePeriodStatus
-from daytona.v2._gen.api.models.usage_report import UsageReport as UsageReport
-from daytona.v2._gen.api.models.usage_report_entry import UsageReportEntry as UsageReportEntry
-from daytona.v2._gen.api.models.usage_report_resolution import UsageReportResolution as UsageReportResolution
-from daytona.v2._gen.api.models.usage_resources import UsageResources as UsageResources
 from daytona.v2._gen.api.models.user import User as User
 from daytona.v2._gen.api.models.v0_migration_summary import V0MigrationSummary as V0MigrationSummary
 from daytona.v2._gen.api.models.v0_sandbox import V0Sandbox as V0Sandbox
