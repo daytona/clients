@@ -194,11 +194,16 @@ func TestExec_whenReadingOutputFailsAfterTheCreateNamesTheProcess(t *testing.T) 
 	require.Equal(t, "INVALID_RESPONSE", result.Code)
 	require.True(t, result.Delivered)
 	var created string
+	creates := 0
 	for _, request := range fixture.daemon.Requests() {
-		if request.Method == http.MethodGet && strings.HasPrefix(request.Path, "/processes/") {
+		switch {
+		case request.Method == http.MethodPost && request.Path == "/processes":
+			creates++
+		case request.Method == http.MethodGet && strings.HasPrefix(request.Path, "/processes/"):
 			created = strings.TrimPrefix(request.Path, "/processes/")
 		}
 	}
+	require.Equal(t, 1, creates, "the command was created once")
 	require.NotEmpty(t, created)
 	require.Contains(t, text, "the command was started as process_id "+created+"; read it with sandbox_process_logs")
 	require.True(t, strings.HasPrefix(text, "INVALID_RESPONSE: "), text)
