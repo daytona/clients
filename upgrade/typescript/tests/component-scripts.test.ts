@@ -441,6 +441,46 @@ describe('component script blocks', () => {
     expect(readFileSync(join(root, 'Run.vue'), 'utf8')).not.toBe(vue);
   });
 
+  // A binding made inside but written later holds whatever was written last.
+  const legacy = "import { Daytona } from '@daytonaio/sdk';\nexport const legacy = new Daytona();\n";
+  it.each([
+    ['a factory that reassigns its local from a skipped directory',
+      "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nfunction createClient() { let client = new Daytona(); if (legacy) client = legacy; return client }\nexport const daytona = createClient();\n"],
+    ['a factory that reassigns its local from a global',
+      "import { Daytona } from '@daytonaio/sdk';\nfunction createClient() { let client = new Daytona(); if ((globalThis as any).__daytona) client = (globalThis as any).__daytona; return client }\nexport const daytona = createClient();\n"],
+    ['a reassigned module binding behind a function',
+      "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nlet client = new Daytona();\nclient = legacy;\nfunction current() { return client }\nexport const daytona = current();\n"],
+    ['a getter over a binding a setter replaces',
+      "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nlet client = new Daytona();\nexport function useLegacyClient() { client = legacy }\nexport function getClient() { return client }\nexport const daytona = getClient();\n"],
+    ['a binding written through a compound assignment',
+      "import { Daytona } from '@daytonaio/sdk';\nlet client: any = new Daytona();\nclient ??= (globalThis as any).__daytona;\nfunction current() { return client }\nexport const daytona = current();\n"],
+  ])('leaves a component unchanged when its client comes from %s', async (_label, lib) => {
+    // Given
+    const vue = "<script setup lang=\"ts\">\nimport { daytona } from './lib/index'\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n";
+    const root = temporaryProject({ 'package.json': manifest, 'Run.vue': vue, 'lib/index.ts': lib, 'out/legacy.ts': legacy,
+      'tsconfig.json': '{"compilerOptions":{"allowJs":true,"strict":true,"module":"esnext","moduleResolution":"bundler"},"include":["**/*.ts"]}' });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(root, 'Run.vue'), 'utf8')).toBe(vue);
+    expect(report(result.output).items).toContainEqual(expect.objectContaining({ file: 'Run.vue', line: 0, kind: 'unsupported-file',
+      message: expect.stringMatching(/^`daytona` comes from outside the component/) }));
+  });
+
+  it('migrates a component whose client a migrated factory makes in a local written only with new clients', async () => {
+    // Given
+    const vue = "<script setup lang=\"ts\">\nimport { daytona } from './lib/index'\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n";
+    const lib = "import { Daytona } from '@daytonaio/sdk';\nfunction createClient(fresh: boolean) { let client = new Daytona(); if (fresh) client = new Daytona(); return client }\nexport const daytona = createClient(true);\n";
+    const root = temporaryProject({ 'package.json': manifest, 'Run.vue': vue, 'lib/index.ts': lib });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
+    expect(readFileSync(join(root, 'Run.vue'), 'utf8')).not.toBe(vue);
+  });
+
   it('migrates a component whose client comes from a project module the run migrates', async () => {
     // Given
     const vue = "<script setup>\nimport { daytona } from './lib/client'\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>x</p></template>\n";

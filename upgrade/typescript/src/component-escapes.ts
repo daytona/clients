@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Node, SyntaxKind } from 'ts-morph';
+import { Node, SyntaxKind, VariableDeclarationKind } from 'ts-morph';
 import type { Identifier, SourceFile, Symbol as TsMorphSymbol, ts } from 'ts-morph';
 import { daytonaModule } from './bindings.js';
 import type { ComponentSource } from './components.js';
@@ -280,7 +280,12 @@ function importMadeInside(name: Identifier, migrated: (path: string) => boolean,
     if (!migrated(declaration.getSourceFile().getFilePath())) return false;
     if (Node.isVariableDeclaration(declaration)) {
       const value = declaration.getInitializer();
-      if (Node.isArrowFunction(value) || Node.isFunctionExpression(value)) return returnsInside(value);
+      // A `let` / `var` written after its initializer (here, in a setter or
+      // anywhere else) holds whatever was written last: every written value
+      // must be made inside too.
+      const writes = assignedValues(declaration);
+      if (writes === undefined || !writes.every(written => valueInside(written))) return false;
+      if (Node.isArrowFunction(value) || Node.isFunctionExpression(value)) return writes.length === 0 && returnsInside(value);
       return valueInside(value);
     }
     if (Node.isFunctionDeclaration(declaration)) return returnsInside(declaration);
@@ -289,6 +294,45 @@ function importMadeInside(name: Identifier, migrated: (path: string) => boolean,
     return false;
   }
   return symbolInside(name.getSymbol());
+}
+
+const assignmentOperators = new Set([SyntaxKind.EqualsToken, SyntaxKind.PlusEqualsToken, SyntaxKind.MinusEqualsToken,
+  SyntaxKind.AsteriskEqualsToken, SyntaxKind.SlashEqualsToken, SyntaxKind.PercentEqualsToken, SyntaxKind.AsteriskAsteriskEqualsToken,
+  SyntaxKind.LessThanLessThanEqualsToken, SyntaxKind.GreaterThanGreaterThanEqualsToken, SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken,
+  SyntaxKind.AmpersandEqualsToken, SyntaxKind.BarEqualsToken, SyntaxKind.CaretEqualsToken, SyntaxKind.AmpersandAmpersandEqualsToken,
+  SyntaxKind.BarBarEqualsToken, SyntaxKind.QuestionQuestionEqualsToken]);
+
+/**
+ * The values written to a variable after its initializer: [] for a `const` or
+ * a binding never written again, undefined when a write's value cannot be
+ * named (a compound assignment, `++` / `--`, a destructuring or loop target).
+ */
+function assignedValues(declaration: Node): readonly Node[] | undefined {
+  if (!Node.isVariableDeclaration(declaration)) return [];
+  const list = declaration.getParent();
+  if (Node.isVariableDeclarationList(list) && list.getDeclarationKind() === VariableDeclarationKind.Const) return [];
+  const name = declaration.getNameNode();
+  if (!Node.isIdentifier(name)) return undefined;
+  const values: Node[] = [];
+  for (const reference of name.findReferencesAsNodes()) {
+    if (reference === name) continue;
+    let target: Node = reference;
+    while (Node.isParenthesizedExpression(target.getParent()) || Node.isNonNullExpression(target.getParent())) target = target.getParentOrThrow();
+    const parent = target.getParent();
+    if (Node.isBinaryExpression(parent) && parent.getLeft() === target && assignmentOperators.has(parent.getOperatorToken().getKind())) {
+      if (parent.getOperatorToken().getKind() !== SyntaxKind.EqualsToken) return undefined;
+      values.push(parent.getRight());
+    } else if ((Node.isPrefixUnaryExpression(parent) || Node.isPostfixUnaryExpression(parent)) &&
+      [SyntaxKind.PlusPlusToken, SyntaxKind.MinusMinusToken].includes(parent.getOperatorToken())) return undefined;
+    else if (Node.isShorthandPropertyAssignment(parent) || Node.isArrayLiteralExpression(parent) || Node.isPropertyAssignment(parent) && parent.getInitializer() === target) {
+      // Possibly a destructuring target (`[client] = …`, `({ client } = …)`).
+      const top = parent.getAncestors().find(node => !Node.isObjectLiteralExpression(node) && !Node.isArrayLiteralExpression(node) &&
+        !Node.isPropertyAssignment(node) && !Node.isShorthandPropertyAssignment(node) && !Node.isSpreadElement(node) && !Node.isSpreadAssignment(node));
+      const left = Node.isBinaryExpression(top) ? top.getLeft() : undefined;
+      if (left && (left === parent || left.getDescendants().includes(parent) || left === parent.getParent())) return undefined;
+    } else if ((Node.isForOfStatement(parent) || Node.isForInStatement(parent)) && parent.getInitializer() === target) return undefined;
+  }
+  return values;
 }
 
 function isExported(name: Node): boolean {

@@ -82,7 +82,8 @@ through aliases and re-exports (`export { … } from`, `export *`,
 `export default`), to a value *made* in a project module this run analyzes
 and may rewrite (a construction, call or read rooted at a Daytona import of
 that file, followed transitively, including a factory function whose every
-`return` is one); a construction or call of such a binding, a value read
+`return` is one; a `let` / `var` counts only when every value written to it,
+in a setter or anywhere else, is one too); a construction or call of such a binding, a value read
 through one, a `for … of` over one, or the parameter of a function passed to a
 call on one. A module the run does not rewrite (a file in a skipped directory
 such as `build/` or `out/`, a generated, minified or Git-ignored file, or a
