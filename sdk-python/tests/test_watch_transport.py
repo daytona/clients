@@ -217,7 +217,9 @@ async def test_watch_ends_with_typed_error_when_server_sends_error_after_start(b
         # Then
         assert isinstance(error, FileAccessDeniedError)
         assert (error.code, str(error), error.source) == (
-            "FILE_ACCESS_DENIED", "access denied", "DAYTONA_DAEMON"
+            "FILE_ACCESS_DENIED",
+            "access denied",
+            "DAYTONA_DAEMON",
         )
         assert handle.exit_error is error
         assert exits == [error]
@@ -238,7 +240,9 @@ async def test_watch_start_fails_with_typed_error_when_server_sends_error_before
         # Then
         error = caught.value
         assert (error.code, str(error), error.source) == (
-            "FILE_ACCESS_DENIED", "access denied", "DAYTONA_DAEMON"
+            "FILE_ACCESS_DENIED",
+            "access denied",
+            "DAYTONA_DAEMON",
         )
         assert exits == []
     finally:
@@ -247,7 +251,9 @@ async def test_watch_start_fails_with_typed_error_when_server_sends_error_before
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("phase", ["before", "after"])
-async def test_watch_reports_malformed_response_when_error_message_is_not_string(base: str, phase: str) -> None:
+async def test_watch_reports_malformed_response_when_error_message_is_not_string(
+    base: str, phase: str
+) -> None:
     # Given
     transport = AsyncTransport(f"{base}/error-{phase}-malformed")
     try:
@@ -952,10 +958,18 @@ def _httpcore_before(release: tuple[int, ...]) -> bool:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("client_close", ["completes", "fails"])
-# Freeing a connection whose response cleanup is stuck needs httpcore 1.0.3
-# or later; the SDK still allows older releases (httpx>=0.24).
-@pytest.mark.skipif(_httpcore_before((1, 0, 3)), reason="needs httpcore 1.0.3 or later")
+@pytest.mark.parametrize(
+    "client_close",
+    [
+        "completes",
+        # Freeing the connection when the client's close fails needs httpcore
+        # 1.0.3 or later; the SDK still allows older releases (httpx>=0.24).
+        pytest.param(
+            "fails",
+            marks=pytest.mark.skipif(_httpcore_before((1, 0, 3)), reason="needs httpcore 1.0.3 or later"),
+        ),
+    ],
+)
 async def test_an_owned_stream_whose_release_times_out_still_frees_its_connection(
     base: str, monkeypatch: pytest.MonkeyPatch, client_close: str
 ) -> None:

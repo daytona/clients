@@ -1,0 +1,8 @@
+# Applied only by the python-lowest CI job (uv --constraint), never published:
+# on Python 3.14 httpcore before 1.0.8 fails to import and httpx before 0.25.1
+# cannot use httpcore 1.x, so lowest-direct would otherwise install releases
+# that do not work there. Declaring these floors in pyproject.toml would make
+# universal lockfiles (uv, Poetry, PDM) of 3.10+ projects that pin an older
+# httpx fail to resolve, although they never run on 3.14.
+httpx>=0.25.1; python_version >= "3.14"
+httpcore>=1.0.8; python_version >= "3.14"

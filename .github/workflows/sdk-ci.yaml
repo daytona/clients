@@ -394,9 +394,9 @@ jobs:
       - name: Install every direct dependency at its floor
         run: |
           set -euo pipefail
-          uv pip install --system --resolution lowest-direct -e ".[dev,otel]"
+          uv pip install --system --resolution lowest-direct --constraint lowest-constraints.txt -e ".[dev,otel]"
           uv pip list --system
-          python ../scripts/check-python-floors.py
+          python ../scripts/check-python-floors.py lowest-constraints.txt
       - name: Test
         run: |
           pytest -n 8 -m "not timing"

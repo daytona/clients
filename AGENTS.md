@@ -1195,13 +1195,17 @@ causes a resolver conflict there.
 - **Transitive dependencies are not at their floors** in those jobs (Python
   resolves them to their newest; TypeScript keeps the lockfile's versions), so
   a transitive release the SDK breaks on is invisible there. When one is
-  known, declare its floor directly with a comment saying why (Python
-  `httpcore>=1.0.8` on 3.14, where older releases fail to import).
-- **Security floors.** A floor never allows a release with a known advisory
-  that the SDK's own use of that direct dependency reaches (TypeScript
+  known, declare its floor directly with a comment saying why. If declaring it
+  would cut off installs that work today, apply it only in the job instead
+  (`sdk-python/lowest-constraints.txt`: httpx and httpcore on Python 3.14,
+  where older releases fail to import). A marker line in `pyproject.toml` is
+  not enough: uv, Poetry and PDM lock for every Python a project supports.
+- **Security floors.** A direct dependency's floor never allows a release
+  with a known advisory that the SDK's own use of it reaches (TypeScript
   `axios` and `ws`). Raising a Python floor stops installs pinned below it,
   so it waits for a release that may break; until then CI covers it with a
-  skip, as for the httpcore 1.0.3 connection-release fix.
+  skip, as for the httpcore 1.0.3 connection-release fix. Advisories in
+  transitive dependencies are not floored.
   An advisory in a code path the SDK does not use is not a reason to raise a
   floor. The one deliberate exception is defense in depth on the TLS path:
   Python `anyio>=4.14.2` fixes a TLS host-name encoding advisory in

@@ -253,7 +253,6 @@ version = "2.0.0a1"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
-    { name = "httpcore", marker = "python_full_version >= '3.14'" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "typing-extensions" },
@@ -280,9 +279,7 @@ otel = [
 requires-dist = [
     { name = "anyio", specifier = ">=4.14.2,<5" },
     { name = "h2", marker = "extra == 'dev'", specifier = ">=4" },
-    { name = "httpcore", marker = "python_full_version >= '3.14'", specifier = ">=1.0.8,<2" },
     { name = "httpx", specifier = ">=0.24,<1" },
-    { name = "httpx", marker = "python_full_version >= '3.14'", specifier = ">=0.25.1" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=2.4.1" },
     { name = "opentelemetry-api", marker = "extra == 'otel'", specifier = ">=1.27,<2" },
     { name = "opentelemetry-sdk", marker = "extra == 'dev'", specifier = ">=1.27,<2" },
