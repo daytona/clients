@@ -1522,10 +1522,11 @@ func TestBatchReads_aNewcomerReissueKeepsTheFloorFromWhenTheReadWasSent(t *testi
 		other, err := client.lifecycleSandbox("sbxtwo")
 		require.NoError(t, err)
 		client.stateSource = readingSource{}
-		go func() { _ = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 4 * time.Second}) }()
+		done := make(chan error, 2)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 4 * time.Second}) }()
 		time.Sleep(50 * time.Millisecond)
 		// When
-		go func() { _ = other.Wait(t.Context(), &WaitOptions{Timeout: 4 * time.Second}) }()
+		go func() { done <- other.Wait(t.Context(), &WaitOptions{Timeout: 4 * time.Second}) }()
 		time.Sleep(3 * time.Second)
 		synctest.Wait()
 		// Then: the re-issue with the newcomer goes out no sooner than the
@@ -1534,6 +1535,10 @@ func TestBatchReads_aNewcomerReissueKeepsTheFloorFromWhenTheReadWasSent(t *testi
 		defer mu.Unlock()
 		require.GreaterOrEqual(t, len(sends), 2)
 		require.GreaterOrEqual(t, sends[1].Sub(sends[0]), batchMinInterval)
+		mu.Unlock()
+		require.ErrorIs(t, <-done, ErrRequestTimeout)
+		require.ErrorIs(t, <-done, ErrRequestTimeout)
+		mu.Lock()
 	})
 }
 

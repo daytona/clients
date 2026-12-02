@@ -207,19 +207,8 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 		defer t.Stop()
 		timer = t.C
 	}
-	if len(o.queued) > 0 {
-		event := o.queued[0]
-		o.queued = o.queued[1:]
-		if stopped := w.ended(ctx); stopped != nil {
-			return true, stopped
-		}
-		return o.onEvent(ctx, event)
-	}
-	if o.watchEnded {
-		// No socket decides any more: read in batches.
-		o.watchEnded, o.changes = false, nil
-		o.startReading(ctx, false)
-		return false, nil
+	if handled, decided, err := o.takeQueued(ctx); handled {
+		return decided, err
 	}
 	var results <-chan batchResult
 	if o.member != nil {
@@ -251,17 +240,43 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 		}
 		return o.onRead(ctx, result)
 	case event, ok := <-o.watch.events:
-		if stopped := w.ended(ctx); stopped != nil {
-			return true, stopped
-		}
-		if !ok {
-			// No socket decides any more: read in batches.
-			o.watch.events, o.changes = nil, nil
-			o.startReading(ctx, false)
-			return false, nil
-		}
-		return o.onEvent(ctx, event)
+		return o.onWatch(ctx, event, ok)
 	}
+}
+
+// onWatch handles what the watch delivered: a frame, or its end.
+func (o *waitObserver) onWatch(ctx context.Context, event stateObservation, ok bool) (bool, error) {
+	if stopped := o.w.ended(ctx); stopped != nil {
+		return true, stopped
+	}
+	if !ok {
+		// No socket decides any more: read in batches.
+		o.watch.events, o.changes = nil, nil
+		o.startReading(ctx, false)
+		return false, nil
+	}
+	return o.onEvent(ctx, event)
+}
+
+// takeQueued handles what queuedTargetWins took off the watch before the next
+// select: one queued frame, or the watch's end. handled reports whether it did.
+func (o *waitObserver) takeQueued(ctx context.Context) (handled, decided bool, err error) {
+	if len(o.queued) > 0 {
+		event := o.queued[0]
+		o.queued = o.queued[1:]
+		if stopped := o.w.ended(ctx); stopped != nil {
+			return true, true, stopped
+		}
+		decided, err = o.onEvent(ctx, event)
+		return true, decided, err
+	}
+	if o.watchEnded {
+		// No socket decides any more: read in batches.
+		o.watchEnded, o.changes = false, nil
+		o.startReading(ctx, false)
+		return true, false, nil
+	}
+	return false, false, nil
 }
 
 // finalCheckSignals are what the final check waits on besides its timer: its

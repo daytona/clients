@@ -2420,7 +2420,6 @@ class WaitHub:
         """One confirming read: ``refuted`` when some wait goes on through the
         report, ``retry`` when the read's own client refused it and other
         waits remain (read again through one of theirs), else ``done``."""
-        report = confirm.report
         reader = self._reader_of(waiters[0])
         remaining = [w.deadline_at - _clock.monotonic() for w in waiters if w.deadline_at is not None]
         timeout = None if len(remaining) < len(waiters) else max(0.0, max(remaining))

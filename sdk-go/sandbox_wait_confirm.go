@@ -306,7 +306,7 @@ func (o *waitObserver) queuedTargetWins() bool {
 				return true
 			}
 			if !event.NotFound && event.Version > o.report.Version && o.w.target(event.State) &&
-				!(event.Held && o.w.confirmHeld) {
+				(!event.Held || !o.w.confirmHeld) {
 				o.w.sandbox.observeWait(event)
 				return true
 			}
