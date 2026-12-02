@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"testing"
 	"time"
@@ -648,4 +649,40 @@ func TestASocketWideLimitSignalsEveryWatch(t *testing.T) {
 	_, next := live.Limited()
 	send(t, p, `{"type":"error","id":null,"code":"LIMIT","message":"retry"}`)
 	expectClosed(t, next)
+}
+
+func TestAReconnectDuringALimitCooldownResubscribesAtOnce(t *testing.T) {
+	// Given: the server refused the watched id with LIMIT (a cooldown).
+	f := newFixture(t, 0)
+	_, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	send(t, p, `{"type":"error","id":"sbx","code":"LIMIT","message":"retry"}`)
+	require.Eventually(t, func() bool {
+		f.hub.mu.Lock()
+		defer f.hub.mu.Unlock()
+		return !f.hub.regions[endpointKey{value: "a"}].entries["sbx"].refusedAt.IsZero()
+	}, 5*time.Second, time.Millisecond)
+
+	// When: the socket is replaced before the cooldown ends.
+	require.NoError(t, p.conn.Close(websocket.StatusGoingAway, "restart"))
+	awaitTimer(t, f.clock, f.clock.Now().Add(125*time.Millisecond))
+	f.clock.advance(125 * time.Millisecond)
+	reconnected := receive(t, f.accepted)
+
+	// Then: the new socket subscribes the id at once; the old socket's
+	// refusal says nothing about it.
+	frame := nextFrame(t, reconnected, "subscribe")
+	require.Len(t, frame.IDs, 1)
+}
+
+func TestAHugeRetryHintNeverWrapsToAnEarlyMint(t *testing.T) {
+	f := newFixture(t, 0)
+	f.hub.random = func() float64 { return 1 }
+	for _, hint := range []time.Duration{math.MaxInt64, math.MaxInt64 - time.Second, math.MaxInt64 / 2} {
+		delay := f.hub.mintRefusedDelay(hint, 0)
+		require.GreaterOrEqual(t, delay, hint)
+	}
+	require.Equal(t, time.Duration(math.MaxInt64), f.hub.mintRefusedDelay(math.MaxInt64, 0))
 }

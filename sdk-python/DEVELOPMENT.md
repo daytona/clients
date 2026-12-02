@@ -211,7 +211,9 @@ Reads in `_wait_for_state`:
   half the budget left) of the re-subscribe going out, or at once when the
   id is refused with `LIMIT` meanwhile (`final_check_schedule`,
   `_subscribe_sent`, `limited_at`, `_final_check_refused`), on the socket
-  that holds the id then; other ids' frames and pongs do not count.
+  that holds the id then; other ids' frames and pongs do not count, and
+  neither does a snapshot that repeats a refuted report (`repeated_at` at or
+  after the re-subscribe): the one read still runs.
 - When no socket can decide (events off, a mint refused with 404 or 501
   `WORKLOAD_PLANE_ELSEWHERE`, three failed connects, any pause
   before the next connect longer than the batch minimum interval

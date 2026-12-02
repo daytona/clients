@@ -237,7 +237,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   ids of one endpoint go out as one unheld batch-wait, at most `batchMaxIDs`
   ids and `batchMaxIDBytes` per request, through the batch reader's `read`,
   and a lone one stays a plain `GET /sandboxes/{id}`; an omitted id is not
-  found, unknown when the answer is partial; with no budget left, or when the read fails
+  found, unknown when the answer is partial; each request runs under a
+  context bounded by the latest deadline among its waits and cancelled when
+  its last wait leaves (`confirmChunk`, `leave`); with no budget left, or when the read fails
   other than with refused credentials, a closed client or a not-found, the
   report itself is returned). A read's result belongs to the report and is
   shared; each wait judges it against its own targets (`judged` /
@@ -287,7 +289,8 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   handle by `mergeBatchItem` (a field the item carries with a non-null value
   replaces the handle's; an omitted or null one keeps it; for `error`, an
   omitted one keeps the handle's and a null clears it), a shared pause on
-  a 429/503 retry hint (each batch resuming up to 10% of it later), and the
+  the retry hint of a retryable 429 or 503 (each batch resuming up to 10% of
+  it later; a 429 `LIMIT_EXCEEDED` is not retried and takes no pause), and the
   read back-off on transient failures. A wait that joins a batch on the wire
   signals `batchSlot.joined`; `readJoinable` cancels the request once 1s has
   passed since it began and the round re-issues it with the newcomer. A new

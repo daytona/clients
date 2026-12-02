@@ -1005,3 +1005,96 @@ func TestWait_whenTheConfirmingReadIsRefused_theHandleKeepsTheReport(t *testing.
 		})
 	}
 }
+
+func TestWait_aConfirmingBatchEndsWithItsWaits(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		// budget is each wait's own deadline (0: none, ended by the test).
+		budget time.Duration
+		cancel time.Duration
+		want   time.Duration
+	}{
+		// Bounded waits: the request ends by the latest deadline among them.
+		{"deadline", 5 * time.Second, 0, 5 * time.Second},
+		// Waits with no deadline whose callers give up: it ends when the
+		// last one leaves, not before.
+		{"cancelled", 0, 3 * time.Second, 3 * time.Second},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: two waits' confirming reads share one batch request,
+				// which the server never answers.
+				began := time.Now()
+				var mu sync.Mutex
+				var ended []time.Duration
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					<-r.Context().Done()
+					mu.Lock()
+					ended = append(ended, time.Since(began))
+					mu.Unlock()
+				})
+				sandbox.client.config.timeout = 10 * time.Minute
+				other, err := sandbox.client.lifecycleSandbox("sbxtwo")
+				require.NoError(t, err)
+				source := &broadcastSource{}
+				sandbox.client.stateSource = source
+				options := &WaitOptions{Timeout: WaitForever}
+				if test.budget > 0 {
+					options.Timeout = test.budget
+				}
+				done := make(chan error, 2)
+				cancels := make([]context.CancelFunc, 0, 2)
+				for _, s := range []*Sandbox{sandbox, other} {
+					ctx, cancel := context.WithCancel(t.Context())
+					cancels = append(cancels, cancel)
+					go func() { done <- s.Wait(ctx, options) }()
+				}
+				synctest.Wait()
+				source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+				if test.cancel > 0 {
+					// The first caller gives up at 1 s, the last at 3 s.
+					time.Sleep(time.Second)
+					cancels[0]()
+					synctest.Wait()
+					mu.Lock()
+					require.Empty(t, ended, "the request outlived only one of its waits")
+					mu.Unlock()
+					time.Sleep(test.cancel - time.Second)
+					cancels[1]()
+				}
+				<-done
+				<-done
+				synctest.Wait()
+				// Then
+				mu.Lock()
+				defer mu.Unlock()
+				require.Len(t, ended, 1)
+				require.InDelta(t, test.want.Seconds(), ended[0].Seconds(), 0.1)
+				for _, cancel := range cancels {
+					cancel()
+				}
+			})
+		})
+	}
+}
+
+func TestWait_aCloseThatBeganWinsOverAWaitThatEndedWithIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the target frame and the client's close are both ready
+		// when the wait looks (a source that closes the client as it hands
+		// over the frame).
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		events := make(chan stateObservation, 1)
+		source := &waitTestSource{events: events, lastFrame: time.Now}
+		sandbox.client.stateSource = source
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute}) }()
+		synctest.Wait()
+		events <- stateObservation{State: SandboxStateStarted, RawState: "running", Version: 1}
+		sandbox.client.cancel(closedError())
+		// Then: the close wins, whichever the wait took first.
+		require.ErrorIs(t, <-done, ErrClientClosed)
+	})
+}

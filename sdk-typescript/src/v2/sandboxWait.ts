@@ -261,6 +261,9 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       context.observe({ state: error.state, rawState: error.rawState ?? '', reason: error.reason })
       throw lastRead === undefined ? error : withReason(error, lastRead)
     }
+    // A close that began before this wait resumed wins, even over a wait that
+    // ended with it.
+    if (context.closed?.aborted === true) throw new ClientClosedError()
     if (resolved.detail === undefined) context.observe(resolved)
     // An events frame (or a batched read's item) carries the state and the
     // error message, and no read follows it. A macOS start or resume changes

@@ -3,7 +3,10 @@
 
 package events
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 const (
 	flushDelay = 50 * time.Millisecond
@@ -97,7 +100,15 @@ func (h *Hub[T]) backoff(attempt int) time.Duration {
 // a full-jitter draw of the reconnect back-off, so a fleet refused together
 // does not retry together.
 func (h *Hub[T]) mintRefusedDelay(retryAfter time.Duration, refusals int) time.Duration {
-	hinted := retryAfter + time.Duration(float64(retryAfter)*0.2*h.random())
+	// Saturate rather than wrap: a hint near the largest duration stays the
+	// largest duration, never an early retry.
+	jitter := time.Duration(float64(retryAfter) * 0.2 * h.random())
+	hinted := retryAfter
+	if jitter > 0 && retryAfter > math.MaxInt64-jitter {
+		hinted = math.MaxInt64
+	} else {
+		hinted += jitter
+	}
 	return max(hinted, h.backoff(refusals))
 }
 

@@ -145,3 +145,38 @@ func TestMovingAWatchIntoAWatchedTargetKeepsTheOldestWatchStart(t *testing.T) {
 	// Then: the stale sweep keeps treating it as a long wait.
 	require.Equal(t, oldest, got)
 }
+
+func TestMovingAWatchSignalsItsReadingChange(t *testing.T) {
+	for _, test := range []struct {
+		name                string
+		sourceRead, targetR bool
+	}{
+		{"the old socket is dead and the new one decides", true, false},
+		{"the new socket cannot decide", false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given: a watch whose session reads (or decides) as sourceRead.
+			f := newFixture(t, 0)
+			f.hub.mu.Lock()
+			source := f.hub.session(endpointKey{value: "a"}, "a")
+			target := f.hub.session(endpointKey{value: "endpoint", learned: true}, "a")
+			source.reading, target.reading = test.sourceRead, test.targetR
+			moving := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: source}
+			source.entries["sbx"] = &entry[Update]{
+				region: "a", listeners: map[*listener[Update]]struct{}{moving: {}}, version: -1,
+			}
+			live := f.hub.liveness(moving, "sbx")
+			f.hub.mu.Unlock()
+			reading, changes := live.Reading()
+			require.Equal(t, test.sourceRead, reading)
+			// When: routing moves the watch to the target session.
+			f.hub.mu.Lock()
+			source.move("sbx", target)
+			f.hub.mu.Unlock()
+			// Then: the watch is told, and now reports the target's mode.
+			expectClosed(t, changes)
+			reading, _ = live.Reading()
+			require.Equal(t, test.targetR, reading)
+		})
+	}
+}

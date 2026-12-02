@@ -159,17 +159,40 @@ function answerSubscribes(ws: FakeWebSocket, status: (id: string) => string): ()
   return () => { clearInterval(timer) }
 }
 
+/** Answer every subscribe frame with snapshots right after it is sent (once the hub has recorded its send time), with no timer in between. */
+function answerOnSend(ws: FakeWebSocket, status: (id: string) => string): void {
+  const plainSend = ws.send.bind(ws)
+  let version = 0
+  ws.send = (data: string): void => {
+    plainSend(data)
+    const frame = JSON.parse(data) as { type?: string; ids?: Array<{ id: string }> }
+    if (frame.type !== 'subscribe') return
+    version += 1
+    const answered = version
+    // The hub's first subscribe can go out before it listens for frames:
+    // those answers wait until it does.
+    const deliver = (): void => {
+      if (ws.onmessage === null) {
+        setTimeout(deliver, 1)
+        return
+      }
+      for (const { id } of frame.ids ?? []) ws.inject({ type: 'snapshot', id, status: status(id), version: answered })
+    }
+    queueMicrotask(deliver)
+  }
+}
+
 describe('a healthy socket', () => {
   it('lets a thousand waits reach their final check with no HTTP read', async () => {
     const api = fakeApi(() => 'booting')
     const ws = new FakeWebSocket()
     const h = hub(api, [ws])
-    const stop = answerSubscribes(ws, () => 'booting')
+    // The socket answers each subscribe as it is sent: no timer stands
+    // between a re-subscribe and its answer, whatever the machine's load.
+    answerOnSend(ws, () => 'booting')
     const ids = Array.from({ length: 1000 }, (_, index) => `sb${index}-regiona`)
-    // A 4 s budget: its final check's silence window (500 ms) leaves the
-    // answers room on a loaded machine.
+    // A 4 s budget: its final check's window is 500 ms.
     const results = await Promise.allSettled(ids.map((id) => h.wait(id, started(), { timeout: 4_000, reader: api.instance })))
-    stop()
     expect(results.every((result) => result.status === 'rejected' && result.reason instanceof RequestTimeoutError)).toBe(true)
     expect(api.singleReads).toEqual([])
     expect(api.batches).toEqual([])
@@ -806,6 +829,23 @@ describe('review round 2', () => {
       observed: () => observed,
     }
   }
+
+  it('lets a close that began win over a wait that ended with it', async () => {
+    // The hub wait resolves, and the client begins closing before the waiter
+    // resumes: the wait throws ClientClosedError, not its result.
+    const api = fakeApi(() => 'running')
+    const h = hub(api, [], {}, { enabled: false })
+    const closing = new AbortController()
+    jest.spyOn(h, 'wait').mockImplementation(async () => {
+      queueMicrotask(() => closing.abort())
+      return { state: 'started', rawState: 'running' }
+    })
+    try {
+      await expect(waitForSandboxState({ ...context(api, h), closed: closing.signal }, ['started'], { timeoutSeconds: 10 })).rejects.toBeInstanceOf(ClientClosedError)
+    } finally {
+      await h.detach()
+    }
+  })
 
   it.each([['deleted', 'destroyed'], ['gone', 'destroyed'], ['running', undefined]] as const)('confirms a live destroyed event with one read (the read shows %s)', async (readStatus, raised) => {
     const api = fakeApi(() => readStatus)
@@ -1643,6 +1683,19 @@ describe('review round 5', () => {
     }
   })
 
+  it('never turns a huge retry hint into an early mint', () => {
+    const random = jest.spyOn(Math, 'random').mockReturnValue(1)
+    try {
+      for (const hint of [Number.MAX_VALUE, Number.MAX_VALUE / 1.1, 1e300]) {
+        // A sum past the largest double is Infinity, never a wrapped value;
+        // the hub then waits the longest timer.
+        expect(mintRefusedPauseMs(hint, 0)).toBeGreaterThanOrEqual(hint)
+      }
+    } finally {
+      random.mockRestore()
+    }
+  })
+
   it('lengthens the socket retry after failed connects by up to a fifth', () => {
     const pauses = Array.from({ length: 400 }, () => fallbackRetryPauseMs())
     expect(Math.min(...pauses)).toBeGreaterThanOrEqual(60_000)
@@ -1810,6 +1863,93 @@ describe('review round 5', () => {
       await expect(waiting).rejects.toMatchObject({ state: 'destroyed' })
       await expect(waiting).rejects.toBeInstanceOf(SandboxTerminalStateError)
       expect(api.singleReads).toEqual(['abc-regiona'])
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('resubscribes at once on a new socket after a LIMIT cooldown on the old one', async () => {
+    const api = fakeApi(() => 'booting')
+    const first = new FakeWebSocket()
+    const second = new FakeWebSocket()
+    const h = hub(api, [first, second], { clientPingAfterMs: 60_000 })
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+      waiting.catch(() => undefined)
+      await until(() => first.subscribed().length === 1)
+      first.inject({ type: 'error', id: 'abc-regiona', code: 'LIMIT', message: 'retry' })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const dropped = Date.now()
+      first.close(1006)
+      await until(() => second.subscribed().length >= 1, 1_500)
+      expect(Date.now() - dropped).toBeLessThan(1_500)
+      expect(second.subscribed()[0]).toEqual(['abc-regiona'])
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('aborts a confirming batch once every wait riding it has left', async () => {
+    // Two waits' confirming reads share one batch request the server never
+    // answers. The waits run out at 300 ms (the reports raise); the request
+    // is aborted then, not left to the client's request timeout.
+    const api = fakeApi(() => 'booting')
+    const aborted: number[] = []
+    let sentAt = 0
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: { params?: Record<string, unknown>; signal?: AbortSignal }) => {
+      if (url !== '/sandboxes/batch-wait') throw new Error(`unexpected ${url}`)
+      api.batches.push(config.params ?? {})
+      sentAt = Date.now()
+      return new Promise((_resolve, reject) => {
+        config.signal?.addEventListener('abort', () => {
+          aborted.push(Date.now())
+          reject(new Error('aborted'))
+        })
+      })
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    try {
+      const waits = ['a1-regiona', 'a2-regiona'].map((id) => h.wait(id, started(), { timeout: 300, reader: api.instance }))
+      for (const waiting of waits) waiting.catch(() => undefined)
+      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= 2)
+      for (const id of ['a1-regiona', 'a2-regiona']) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      for (const waiting of waits) await expect(waiting).rejects.toBeInstanceOf(SandboxTerminalStateError)
+      await until(() => aborted.length === 1, 1_000)
+      expect(api.batches).toHaveLength(1)
+      expect(aborted[0]! - sentAt).toBeLessThan(500)
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('keeps a confirming batch running while one of its waits still waits', async () => {
+    const api = fakeApi(() => 'booting')
+    let aborted = false
+    let answer: ((value: unknown) => void) | undefined
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: { params?: Record<string, unknown>; signal?: AbortSignal }) => {
+      if (url !== '/sandboxes/batch-wait') throw new Error(`unexpected ${url}`)
+      api.batches.push(config.params ?? {})
+      config.signal?.addEventListener('abort', () => {
+        aborted = true
+      })
+      return new Promise((resolve) => {
+        answer = resolve
+      })
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    try {
+      const short = h.wait('a1-regiona', started(), { timeout: 300, reader: api.instance })
+      short.catch(() => undefined)
+      const long = h.wait('a2-regiona', started(), { timeout: 10_000, reader: api.instance })
+      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= 2)
+      for (const id of ['a1-regiona', 'a2-regiona']) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      await expect(short).rejects.toBeInstanceOf(SandboxTerminalStateError)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(aborted).toBe(false)
+      answer?.({ data: { sandboxes: [detail('a2-regiona', 'running')] }, headers: {} })
+      await expect(long).resolves.toMatchObject({ state: 'started' })
     } finally {
       await h.detach()
     }

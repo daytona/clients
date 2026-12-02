@@ -112,7 +112,13 @@ func (w *sandboxWait) run(ctx context.Context) error {
 	events, release, activity := w.sandbox.client.stateSource.watch(ctx, w.sandbox.id, region)
 	defer release()
 	var retry waitReadRetry
-	return retry.finish(w.observe(ctx, sandboxWatch{events: events, activity: activity}, &retry))
+	err := retry.finish(w.observe(ctx, sandboxWatch{events: events, activity: activity}, &retry))
+	if err == nil && w.sandbox.client.ctx.Err() != nil {
+		// A close that began as the wait ended wins (the wait's select may
+		// have taken either).
+		return closedError()
+	}
+	return err
 }
 
 func waitReadDecisive(err error) bool {

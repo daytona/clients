@@ -590,17 +590,29 @@ interface Confirm {
   reads: number
   /** The latest read, which a wait registering later is judged by. */
   read?: WaitOutcome
+  /** Called when the reads are cancelled (the report changed, or its id's last wait left). */
+  onCancel?: () => void
   /** The waits that judged the latest read for themselves: a read belongs to the report, and each wait judges it once against its own targets. */
   judged: Set<Waiter>
   timer?: ReturnType<typeof setTimeout>
   cancelled: boolean
 }
 
+/** One confirming read in a window: its settlement, its own timeout, and whether its report's reads were cancelled (the id's waits left). */
+interface ConfirmEntry {
+  readonly resolve: (value: readonly [SandboxDto, boolean]) => void
+  readonly reject: (error: unknown) => void
+  readonly timeoutMs: number | undefined
+  left: boolean
+  /** Called when the entry leaves: its request is aborted once every entry riding it has left. */
+  onLeave?: () => void
+}
+
 /** The confirming reads that fell due within one collection window for the ids of one socket, read through one transport. */
 interface ConfirmWindow {
   readonly reader: AxiosInstance
   /** Sandbox id → its read's settlement (the detail and whether a plain read gave it) and the read's own timeout. */
-  readonly entries: Map<string, { readonly resolve: (value: readonly [SandboxDto, boolean]) => void; readonly reject: (error: unknown) => void; readonly timeoutMs: number | undefined }>
+  readonly entries: Map<string, ConfirmEntry>
   timer?: ReturnType<typeof setTimeout>
 }
 
@@ -2772,7 +2784,7 @@ export class WaitHub {
     let detail: SandboxDto
     let fullRead: boolean
     try {
-      ;[detail, fullRead] = await this.confirmFetch(sock, sandboxId, reader, timeout)
+      ;[detail, fullRead] = await this.confirmFetch(sock, sandboxId, reader, timeout, confirm)
     } catch (error) {
       if (confirm.cancelled) return 'done'
       const live = waiters.filter((w) => !w.settled)
@@ -2816,7 +2828,7 @@ export class WaitHub {
   /**
    * One confirming read of `sandboxId`: the sandbox and whether a plain read gave it. Reads that fall due within one collection window for the ids of one socket, through one transport, go out together as one unheld batch-wait request (a lone id keeps its plain read), first reads and back-off re-reads alike.
    */
-  private confirmFetch(sock: SocketState, sandboxId: string, reader: AxiosInstance, timeoutMs: number | undefined): Promise<readonly [SandboxDto, boolean]> {
+  private confirmFetch(sock: SocketState, sandboxId: string, reader: AxiosInstance, timeoutMs: number | undefined, confirm: Confirm): Promise<readonly [SandboxDto, boolean]> {
     let byReader = this.confirmWindows.get(reader)
     if (byReader === undefined) {
       byReader = new Map()
@@ -2836,20 +2848,41 @@ export class WaitHub {
     }
     const entries = window.entries
     return new Promise((resolve, reject) => {
-      entries.set(sandboxId, { resolve, reject, timeoutMs })
+      const entry: ConfirmEntry = { resolve, reject, timeoutMs, left: false }
+      entries.set(sandboxId, entry)
+      confirm.onCancel = (): void => {
+        entry.left = true
+        entry.onLeave?.()
+      }
     })
   }
 
+  /** An abort signal for one request of confirming reads: aborted once every entry riding it has left (its waits no longer wait for it). */
+  private confirmRequestSignal(entries: readonly ConfirmEntry[]): AbortSignal {
+    const controller = new AbortController()
+    const check = (): void => {
+      if (entries.every((entry) => entry.left)) controller.abort()
+    }
+    for (const entry of entries) entry.onLeave = check
+    check()
+    return controller.signal
+  }
+
   private async flushConfirmWindow(window: ConfirmWindow): Promise<void> {
-    const entries = [...window.entries.entries()]
+    const all = [...window.entries.entries()]
     if (this.closed) {
-      for (const [, entry] of entries) entry.reject(new ClientClosedError())
+      for (const [, entry] of all) entry.reject(new ClientClosedError())
       return
     }
+    // A read whose waits left during the window is not made.
+    const entries = all.filter(([, entry]) => !entry.left)
+    for (const [, entry] of all) if (entry.left) entry.reject(new ClientClosedError())
+    if (entries.length === 0) return
     if (entries.length === 1) {
       const [sandboxId, entry] = entries[0]!
+      const signal = this.confirmRequestSignal([entry])
       try {
-        const response = await window.reader.get<SandboxDto>(`/sandboxes/${strictUriEncode(sandboxId)}`, entry.timeoutMs === undefined ? {} : { timeout: entry.timeoutMs })
+        const response = await window.reader.get<SandboxDto>(`/sandboxes/${strictUriEncode(sandboxId)}`, entry.timeoutMs === undefined ? { signal } : { timeout: entry.timeoutMs, signal })
         assertSandboxResponse(response.data)
         entry.resolve([response.data, true])
       } catch (error) {
@@ -2878,7 +2911,10 @@ export class WaitHub {
   private async confirmBatch(window: ConfirmWindow, ids: readonly string[], timeoutMs: number | undefined): Promise<void> {
     let answer: { found: Map<string, SandboxDto>; partial: boolean; refused: Map<string, Error> }
     try {
-      answer = await this.batchRequest(window.reader, ids, undefined, { timeoutMs, signal: new AbortController().signal })
+      // Bounded by the latest of the waits' budgets, and aborted once all
+      // of them left; the answer decides only the waits still waiting.
+      const signal = this.confirmRequestSignal(ids.map((id) => window.entries.get(id)!))
+      answer = await this.batchRequest(window.reader, ids, undefined, { timeoutMs, signal })
     } catch (error) {
       if (error !== null && typeof error === 'object') batchRequestFailures.add(error)
       for (const id of ids) window.entries.get(id)?.reject(error)
@@ -3606,6 +3642,7 @@ function reportKey(rawState: string, version: number): string {
 function cancelConfirm(confirm: Confirm): void {
   confirm.cancelled = true
   if (confirm.timer !== undefined) clearTimeout(confirm.timer)
+  confirm.onCancel?.()
 }
 
 function idTooLong(sandboxId: string): BadRequestError {

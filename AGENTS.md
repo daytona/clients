@@ -1052,7 +1052,9 @@ skipping exist only in the TypeScript tool).
   The answer decides each id as its plain read would: its item, or, when the
   answer omits it, not found (a read that could not be had when the answer is
   partial: `X-Daytona-Cells-Failed`, or an item naming no id); a failed
-  request is a failed read of each id, never a not-found (Python
+  request is a failed read of each id, never a not-found. A request is
+  bounded by the latest budget among its waits and cancelled once every wait
+  riding it has left; its answer decides only the waits still waiting (Python
   `_confirm_fetch` / `_ConfirmWindow`, TypeScript `confirmFetch` /
   `ConfirmWindow`, Go `confirmRead` / `confirmBatcher`; the macOS read after
   a target stays a plain read: it needs fields batch items lack) (Python `WaitHub._report_terminal`, TypeScript `WaitHub.reportTerminal`,

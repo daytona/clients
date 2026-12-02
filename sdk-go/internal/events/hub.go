@@ -277,6 +277,12 @@ func (s *session[T]) setReading(reading bool) {
 		return
 	}
 	s.reading = reading
+	s.signalChanges()
+}
+
+// signalChanges wakes every watch waiting on the session's Reading channel to
+// look again (its mode changed, or a watch moved away from it).
+func (s *session[T]) signalChanges() {
 	close(s.changes)
 	s.changes = make(chan struct{})
 }

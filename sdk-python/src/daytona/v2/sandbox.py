@@ -2950,7 +2950,9 @@ async def _until_client_closes(api: object, wait: Awaitable[WaitOutcome]) -> Wai
         for task in (waiting, watcher):
             if not task.done():
                 task.cancel()
-    if waiting.done() and not waiting.cancelled():
+    # A close that began wins, even over a wait that ended at the same time.
+    closed = watcher.done() and not watcher.cancelled() and watcher.exception() is None
+    if not closed and waiting.done() and not waiting.cancelled():
         return waiting.result()
     with contextlib.suppress(asyncio.CancelledError, ClientClosedError):
         await waiting

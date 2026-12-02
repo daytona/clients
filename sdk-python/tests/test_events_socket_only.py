@@ -21,6 +21,7 @@ import itertools
 import json
 import math
 import re
+import sys
 import types
 from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlsplit
@@ -35,7 +36,7 @@ from test_events import FakeConnector, FakeWS
 
 import daytona.v2._events as events_module
 from daytona.v2._core import RequestSpec
-from daytona.v2._events import WaitHub, _TargetPredicate
+from daytona.v2._events import WaitHub, WaitOutcome, _TargetPredicate
 from daytona.v2.daytona import AsyncDaytona
 from daytona.v2.errors import (
     BadRequestError,
@@ -141,6 +142,27 @@ async def _answer_subscribes(
         await asyncio.sleep(0.005)
 
 
+def _answer_on_send(ws: FakeWS, status: Callable[[str], str]) -> None:
+    """Answer every subscribe frame with snapshots as it is sent: the answers
+    are queued before the frame's send time is even recorded."""
+    plain_send = ws.send
+    version = [0]
+
+    async def send(data: str) -> None:
+        await plain_send(data)
+        frame = json.loads(data)
+        if frame.get("type") != "subscribe":
+            return
+        version[0] += 1
+        for entry in frame["ids"]:
+            sandbox_id = entry["id"]
+            ws.inject(
+                {"type": "snapshot", "id": sandbox_id, "status": status(sandbox_id), "version": version[0]}
+            )
+
+    ws.send = send  # type: ignore[method-assign]
+
+
 def _client(monkeypatch: pytest.MonkeyPatch, fc: FakeConnector) -> AsyncDaytona:
     monkeypatch.setattr(events_module, "_default_connector", fc)
     return AsyncDaytona(DaytonaConfig(api_key=_API_KEY))
@@ -158,18 +180,18 @@ async def test_a_thousand_waits_on_a_healthy_socket_read_nothing_over_http(
     api = _Api(lambda _sid: "booting")
     ids = [f"sb{index}-region-a" for index in range(1000)]
     ws = fc.prepare()
+    _answer_on_send(ws, lambda _sid: "booting")
     try:
         with respx.mock(assert_all_called=False) as router:
             api.install(router, _ticket)
-            answer = asyncio.create_task(_answer_subscribes(ws, lambda _sid: "booting"))
             handles = [lazy_sandbox(client, sandbox_id) for sandbox_id in ids]
             results = await asyncio.gather(
-                # A 4 s budget: its final check's silence window (0.5 s)
-                # leaves the answers room on a loaded machine.
-                *(handle.wait(timeout=4.0) for handle in handles),
+                # The socket answers each subscribe as it is sent; an 8 s
+                # budget gives the final check a 1 s window, which leaves the
+                # 1,000 answers room on a slow or loaded runner.
+                *(handle.wait(timeout=8.0) for handle in handles),
                 return_exceptions=True,
             )
-            answer.cancel()
         assert all(isinstance(result, RequestTimeoutError) for result in results)
         assert api.single_reads == []
         assert api.batches == []
@@ -2227,6 +2249,14 @@ def test_a_fleet_refused_together_retries_spread_over_a_fifth_of_the_retry_hint(
         assert max(windows.values()) < 100
 
 
+def test_a_huge_retry_hint_never_becomes_an_early_mint(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(events_module.random, "uniform", lambda _low, high: high)
+    for hint in (sys.float_info.max, sys.float_info.max / 1.1, 1e300):
+        pause = events_module._mint_refused_pause(hint, 0)
+        assert math.isfinite(pause)
+        assert pause >= hint
+
+
 def test_the_socket_retry_after_failed_connects_is_lengthened_by_up_to_a_fifth() -> None:
     pauses = [events_module._fallback_retry_pause() for _ in range(400)]
     assert min(pauses) >= 60.0
@@ -2421,6 +2451,9 @@ async def test_a_burst_of_terminal_reports_is_confirmed_in_batches(monkeypatch: 
     # at most 200 ids: 3 requests, no plain read. The refuted reports' re-reads
     # are batched too.
     _scaled_rereads(monkeypatch, 0.05)
+    # A collection window that holds all 500 reports however slowly the test
+    # socket delivers them (a slow or loaded runner), so the count is exact.
+    monkeypatch.setattr(events_module, "_CONFIRM_WINDOW_S", 2.0)
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
     hub._final_check_reserve_s = 0
@@ -2435,15 +2468,16 @@ async def test_a_burst_of_terminal_reports_is_confirmed_in_batches(monkeypatch: 
             await _until(lambda: sum(len(frame) for frame in _subscribed(ws)) >= 500)
             for sandbox_id in ids:
                 ws.inject({"type": "event", "id": sandbox_id, "status": "failed", "version": 1})
-            await _until(lambda: sum(len(b["ids"][0].split(",")) for b in api.batches) >= 500)
+            await _until(lambda: sum(len(b["ids"][0].split(",")) for b in api.batches) >= 500, timeout=10)
             first_round = list(api.batches)
             assert len(first_round) == 3
             assert all(
                 "wait" not in b and "wait_exact" not in b and "timeout_ms" not in b for b in first_round
             )
+            assert all(len(b["ids"][0].split(",")) <= 200 for b in first_round)
             assert sorted(i for b in first_round for i in b["ids"][0].split(",")) == sorted(ids)
             # The re-reads, about 0.1 s later (2 s scaled), are batched too.
-            await _until(lambda: sum(len(b["ids"][0].split(",")) for b in api.batches) >= 1000)
+            await _until(lambda: sum(len(b["ids"][0].split(",")) for b in api.batches) >= 1000, timeout=10)
             assert api.single_reads == []
             assert len(api.batches) - 3 <= 500 // 10
             assert not any(task.done() for task in tasks)
@@ -2537,3 +2571,92 @@ async def test_a_wait_adopts_a_confirming_read_once(monkeypatch: pytest.MonkeyPa
         assert len(adopted) == 1
     finally:
         await client.close()
+
+
+@pytest.mark.anyio
+async def test_a_reconnect_during_a_limit_cooldown_resubscribes_at_once() -> None:
+    # The first socket refused the id with LIMIT (its retry is ~2 s away);
+    # the socket then drops. The next one subscribes the id at once.
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    first = fc.prepare()
+    second = fc.prepare()
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    loop = asyncio.get_running_loop()
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
+            await _until(lambda: len(_subscribed(first)) == 1)
+            first.inject({"type": "error", "id": "abc-region-a", "code": "LIMIT", "message": "retry"})
+            await asyncio.sleep(0.05)
+            dropped = loop.time()
+            first.inject_close()
+            await _until(lambda: len(_subscribed(second)) >= 1, timeout=1.5)
+            assert loop.time() - dropped < 1.5
+            assert _subscribed(second)[0] == ["abc-region-a"]
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_confirming_batch_ends_once_every_wait_riding_it_has_left() -> None:
+    # Two waits' confirming reads share one batch request the server never
+    # answers. The waits run out at 0.3 s (the reports raise): the request is
+    # cancelled then, not left to the client's request timeout.
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    ws = fc.prepare()
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    loop = asyncio.get_running_loop()
+    sent: List[float] = []
+    ended: List[float] = []
+
+    class Hanging:
+        async def send(self, spec: RequestSpec) -> object:
+            assert spec.path == "/sandboxes/batch-wait"
+            sent.append(loop.time())
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                ended.append(loop.time())
+            return {}
+
+    reader = Hanging()
+    ids = ["a1-region-a", "a2-region-a"]
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(return_value=_ticket())
+            waits = [asyncio.create_task(hub.wait(sid, predicate, timeout=0.3, reader=reader)) for sid in ids]
+            await _until(lambda: sum(len(frame) for frame in _subscribed(ws)) >= 2)
+            for sid in ids:
+                ws.inject({"type": "event", "id": sid, "status": "failed", "version": 1})
+            for task in waits:
+                with pytest.raises(SandboxTerminalStateError):
+                    await asyncio.wait_for(task, timeout=5)
+            await _until(lambda: len(ended) == 1, timeout=1.0)
+        assert len(sent) == 1
+        assert ended[0] - sent[0] < 0.5
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_close_that_began_wins_over_a_wait_that_ended_with_it() -> None:
+    # The client began closing as the hub wait finished: both are done when
+    # the waiter looks. The wait raises ClientClosedError, not its result.
+    from daytona.v2.sandbox import _until_client_closes
+
+    class Closing:
+        async def until_closed(self) -> None:
+            return None
+
+    loop = asyncio.get_running_loop()
+    finished: asyncio.Future[WaitOutcome] = loop.create_future()
+    finished.set_result(WaitOutcome("started", "running"))
+    with pytest.raises(ClientClosedError):
+        await _until_client_closes(Closing(), finished)

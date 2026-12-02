@@ -17,6 +17,7 @@ import math
 import os
 import random
 import re
+import sys
 import uuid
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
@@ -36,6 +37,7 @@ from typing import (
     Protocol,
     Set,
     Tuple,
+    TypeVar,
     Union,
 )
 from urllib.parse import quote, urlsplit
@@ -229,6 +231,9 @@ def _mint_refused_pause(retry_after: float, refusals: int) -> float:
     full-jitter draw of the reconnect back-off, so a fleet refused together
     does not retry together."""
     hinted = retry_after * (1 + random.uniform(0.0, 2 * _RECONCILE_JITTER))
+    if not math.isfinite(hinted):
+        # A hint near the largest float: saturate, never an early retry.
+        hinted = max(retry_after, sys.float_info.max)
     return max(hinted, _backoff(refusals))
 
 
@@ -2503,11 +2508,16 @@ class WaitHub:
         try:
             detail = sandbox_detail_wire(
                 expect_object(
-                    await reader.send(
-                        RequestSpec("GET", f"/sandboxes/{quote(sandbox_id, safe='')}", timeout=timeout)
+                    await _while_awaited(
+                        reader.send(
+                            RequestSpec("GET", f"/sandboxes/{quote(sandbox_id, safe='')}", timeout=timeout)
+                        ),
+                        [future],
                     )
                 )
             )
+        except _Abandoned:
+            return
         except asyncio.CancelledError:
             if not future.done():
                 future.cancel()
@@ -2532,7 +2542,15 @@ class WaitHub:
         had). A failed request is a failed read of each id, never a missing
         sandbox."""
         try:
-            found, partial, refused = await self._batch_request(reader, ids, None, timeout=timeout)
+            # Bounded by the latest of the waits' budgets (``timeout``), and
+            # cancelled once all of them left; the answer decides only the
+            # waits still waiting.
+            found, partial, refused = await _while_awaited(
+                self._batch_request(reader, ids, None, timeout=timeout),
+                [entries[sandbox_id][0] for sandbox_id in ids],
+            )
+        except _Abandoned:
+            return
         except asyncio.CancelledError:
             for sandbox_id in ids:
                 if not entries[sandbox_id][0].done():
@@ -3070,6 +3088,44 @@ class WaitHub:
 
 def _not_a_sandbox_id(sandbox_id: str, kind: str) -> DaytonaError:
     return create_error(f"{sandbox_id!r} is a {kind} id, not a sandbox id", 400, "BAD_REQUEST", "SDK")
+
+
+class _Abandoned(Exception):
+    """Every wait a request was made for left before it answered."""
+
+
+_T = TypeVar("_T")
+
+
+async def _while_awaited(
+    request: Awaitable[_T], futures: List[asyncio.Future[Tuple[JsonObject, bool]]]
+) -> _T:
+    """Run ``request`` while some of ``futures`` (the waits it answers) is
+    still pending; once all of them are done (their waits left), it is
+    cancelled and :class:`_Abandoned` raised."""
+    task = asyncio.ensure_future(request)
+    abandoned = False
+
+    def check(_future: object = None) -> None:
+        nonlocal abandoned
+        if all(future.done() for future in futures) and not task.done():
+            abandoned = True
+            task.cancel()
+
+    for future in futures:
+        future.add_done_callback(check)
+    check()
+    try:
+        return await task
+    except asyncio.CancelledError:
+        if abandoned:
+            raise _Abandoned() from None
+        raise
+    finally:
+        for future in futures:
+            future.remove_done_callback(check)
+        if not task.done():
+            task.cancel()
 
 
 def _unread_error(sandbox_id: str) -> DaytonaError:

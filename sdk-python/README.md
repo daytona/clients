@@ -1514,8 +1514,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   first read: a read can predate the platform's commit, and
   the commit of a status the stream already shows sends nothing new. The
   re-reads stop when the stream reports another state, a read decides, or
-  the sandbox's last wait ends. With no budget left the read is skipped, and when it fails the wait
-  ends with the reported state either way (refused credentials end it with
+  the sandbox's last wait ends. With no budget left the read is skipped, and when it fails with an SDK
+  error the wait ends with the reported state (an unexpected error
+  that is not an SDK error is raised as it is; refused credentials end it with
   their own error, a closed client with `ClientClosedError`, and a missing
   sandbox with `NotFoundError`, except after a reported `destroyed`). A wait
   whose target is `destroyed` (`delete()`) ends on a reported `destroyed`

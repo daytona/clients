@@ -388,9 +388,10 @@ class AsyncDaytona:
         fields in, while a batched read (confirming reads made together
         included) updates only the fields its item carries. Once the create request has been
         accepted, the call returns the handle however the wait ends: a
-        terminal state, a spent budget or any failed read (refused
-        credentials, a closed client and a missing sandbox included) ends the
-        wait, and the error is not raised; only the create request's own
+        terminal state, a spent budget or a read that ultimately fails
+        (refused credentials, a closed client and a missing sandbox included;
+        a transient failure of a batched read is retried within the budget
+        first) ends the wait, and the error is not raised; only the create request's own
         failures raise. So call :meth:`AsyncSandbox.refresh_data` before
         reading them. The same holds
         for :meth:`create_from_snapshot`, :meth:`create_from_build` and

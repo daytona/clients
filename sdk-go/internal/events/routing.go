@@ -112,6 +112,10 @@ func (s *session[T]) move(id string, target *session[T]) {
 		}
 	}
 	target.idleAt = time.Time{}
+	// The moved watches still wait on this session's Reading channel: wake
+	// them to read the target's mode (a watch that held the target already
+	// re-reads it harmlessly).
+	s.signalChanges()
 	target.start()
 	target.changed()
 	if !s.active() && s.idleAt.IsZero() {
