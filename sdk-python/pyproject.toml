@@ -29,11 +29,14 @@ classifiers = [
 dependencies = [
   "anyio>=4.14.2",
   "httpx>=0.25.1",
+  # Not imported directly: httpx's connection layer. Before 1.0.3 a stream
+  # whose cleanup times out keeps holding its pooled connection.
+  "httpcore>=1.0.3",
   "pydantic>=2.7,<3",
   # The first pydantic releases with pydantic-core wheels for these Pythons.
   "pydantic>=2.8; python_version >= '3.13'",
   "pydantic>=2.12; python_version >= '3.14'",
-  "typing-extensions>=4.6",
+  "typing-extensions>=4.6.1",
   "websockets>=13",
 ]
 

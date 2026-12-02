@@ -387,7 +387,7 @@ the explicit exception to the one-page list rule.
 ## Local verification
 
 ```bash
-uv venv && uv pip install -e '.[dev]' && .venv/bin/python -m pytest -x -q
+uv sync --locked --extra dev && .venv/bin/python -m pytest -x -q
 ```
 
 The suite also runs from the sdist, which unpacks as `daytona-<version>/`

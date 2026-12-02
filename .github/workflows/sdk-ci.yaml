@@ -367,16 +367,17 @@ jobs:
       - run: npm pack --dry-run
 
   # The tests again on the oldest dependency versions the manifest allows
-  # (lowest-direct: each direct dependency at its floor), so a floor is never
-  # a guess (see "Dependency ranges" in AGENTS.md). 3.13 and 3.14 have their
-  # own pydantic floors in pyproject.toml.
+  # (lowest-direct: each direct dependency at its floor; transitive ones
+  # resolve to their newest), so a floor is never a guess (see "Dependency
+  # ranges" in AGENTS.md). 3.13 and 3.14 have their own pydantic floors in
+  # pyproject.toml.
   python-lowest:
     name: Python (${{ matrix.python }}, lowest dependencies)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.10', '3.13', '3.14']
+        python: ['3.10', '3.12', '3.13', '3.14']
     defaults:
       run:
         working-directory: sdk-python
@@ -419,7 +420,9 @@ jobs:
       - name: Install every runtime and peer dependency at its floor
         run: |
           set -euo pipefail
-          mapfile -t floors < <(node scripts/dependency-floors.mjs)
+          # A command substitution, so a failing script fails the step.
+          floors_list=$(node scripts/dependency-floors.mjs)
+          mapfile -t floors <<<"$floors_list"
           npm install --no-save --no-audit --no-fund "${floors[@]}"
           for floor in "${floors[@]}"; do
             installed=$(node -p "require('./node_modules/${floor%@*}/package.json').version")
@@ -444,8 +447,16 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - name: Install (with dev extras)
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      # The locked versions (uv.lock, kept current by Dependabot); the
+      # python-lowest job covers the floors.
+      - name: Install (with dev extras) from uv.lock
+        env:
+          UV_PYTHON: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          uv sync --locked --extra dev
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Lint
         run: ruff check .
       - name: Type check
@@ -466,6 +477,6 @@ jobs:
           retention-days: 14
       - name: Build + validate metadata
         run: |
-          python -m pip install --upgrade build twine
+          uv pip install build twine
           python -m build
           python -m twine check dist/*

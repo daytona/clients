@@ -1185,35 +1185,48 @@ The SDKs are libraries: their dependency ranges are installed into the
 user's application next to its other dependencies, so an unneeded floor
 causes a resolver conflict there.
 
-- **Floor = the oldest version CI tests.** The `python-lowest` and
-  `typescript-lowest` jobs in `sdk-ci.yaml` install each direct dependency at its
-  floor and run the suite. Lower a floor only together with a run that
-  passes on it; raise one when the code starts needing a newer release (say
-  why in the changelog fragment).
+- **Floor = the oldest version CI tests.** The `python-lowest` job in
+  `sdk-ci.yaml` installs every direct Python dependency at its floor
+  (`uv pip install --resolution lowest-direct`); `typescript-lowest` does the
+  same for the TypeScript runtime and peer dependencies
+  (`sdk-typescript/scripts/dependency-floors.mjs`). Both run the suite. Lower a
+  floor only together with a run that passes on it; raise one when the code
+  starts needing a newer release (say why in the changelog fragment).
+- **Transitive dependencies resolve to their newest** in those jobs, so a
+  transitive release the SDK breaks on is invisible there. When one is known,
+  declare its floor directly with a comment saying why (Python
+  `httpcore>=1.0.3`).
 - **Security floors.** A floor never allows a release with a known advisory
-  that the SDK's own use of that dependency reaches (Python `anyio>=4.14.2`
-  for its TLS host-name check, which httpx connections go through; TypeScript
-  `axios` and `ws`). An advisory in a code path the SDK does not use is not
-  a reason to raise a floor.
+  that the SDK's own use of that direct dependency reaches (Python
+  `anyio>=4.14.2` for its TLS host-name check, which the async transport and
+  so the sync client bridged to it go through; TypeScript `axios` and `ws`).
+  An advisory in a code path the SDK does not use is not a reason to raise a
+  floor. With `increase-if-necessary`, a Dependabot security update inside the
+  range moves only the lockfile: raise the floor by hand in the same PR when
+  this rule applies.
 - **Upper bounds only on a known break**, the next major at most
   (`pydantic<3`). No caps on minor versions.
 - **Preferred versions come from the lockfiles** (`sdk-python/uv.lock`,
-  `sdk-typescript/package-lock.json`): the regular CI jobs and development
-  run on them, and Dependabot (`versioning-strategy: increase-if-necessary`)
-  moves them without touching the manifest floors. Users' resolvers pick the
-  newest version in range on their own.
+  `sdk-typescript/package-lock.json`): the regular CI jobs install from them
+  (`uv sync --locked`, `npm ci`), as does local development, and Dependabot
+  (`versioning-strategy: increase-if-necessary`) moves them to new releases
+  without touching the manifest floors. Users' resolvers pick the newest
+  version in range on their own.
 - **Python versions:** where a floor has no wheels for a newer Python, add an
   environment-marker line for that Python (pydantic for 3.13 and 3.14) and a
   `python-lowest` matrix entry for it.
-- **TypeScript:** the published manifest's `dependencies` are rewritten at
-  publish time from the bundled v0 release's lockfile (`scripts/bundle-v0.mjs`),
-  so the floors in `sdk-typescript/package.json` are what the v2 code is tested
-  against, not what npm users see.
+- **TypeScript:** at publish time `sdk-typescript/scripts/bundle-v0.mjs`
+  rewrites the published manifest's `dependencies`: it starts from this
+  package's own, then sets every package the bundled v0 code needs to the
+  range in v0's root `package.json`, or to the version v0's `yarn.lock`
+  resolves when that manifest does not declare it. The published floors for
+  shared packages (`axios`, `ws`) can therefore be higher than the ones
+  `typescript-lowest` tests.
 - **Go:** `go.mod` has no separate lockfile; its requirements are the
   versions every consumer builds with at least (minimal version selection).
-  Dependabot version updates for `sdk-go/` are off; raise a requirement only
-  when the code needs it or for a security update. The `go` directive
-  stays at the oldest Go release that is still supported.
+  On the 2.x line (`main`), Dependabot version updates for `sdk-go/` are off;
+  raise a requirement only when the code needs it or for a security update.
+  The `go` directive stays at the oldest Go release that is still supported.
 
 ## Shipped READMEs are public
 
@@ -1237,7 +1250,7 @@ for changes that add code.
 Each package's full suite, for reference and for reproducing a CI failure:
 
 ```bash
-(cd sdk-python && uv venv && uv pip install -e ".[dev]" && .venv/bin/python -m pytest -x -q -n 8 -m "not timing" && .venv/bin/python -m pytest -x -q -m timing)
+(cd sdk-python && uv sync --locked --extra dev && .venv/bin/python -m pytest -x -q -n 8 -m "not timing" && .venv/bin/python -m pytest -x -q -m timing)
 (cd sdk-typescript && npm install && npm run typecheck && npm test && npm run lint && npm run build)
 (cd sdk-go && go build ./... && go vet ./... && go vet -tags e2e ./... && go test -race -shuffle=on -count=1 ./... && golangci-lint run ./...)
 (cd cli && go vet ./... && go test ./...)

@@ -253,6 +253,7 @@ version = "2.0.0a1"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
+    { name = "httpcore" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "typing-extensions" },
@@ -279,6 +280,7 @@ otel = [
 requires-dist = [
     { name = "anyio", specifier = ">=4.14.2" },
     { name = "h2", marker = "extra == 'dev'", specifier = ">=4" },
+    { name = "httpcore", specifier = ">=1.0.3" },
     { name = "httpx", specifier = ">=0.25.1" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=2.4.1" },
     { name = "opentelemetry-api", marker = "extra == 'otel'", specifier = ">=1.27,<2" },
@@ -291,7 +293,7 @@ requires-dist = [
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.6" },
     { name = "respx", marker = "extra == 'dev'", specifier = ">=0.21.1" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.6" },
-    { name = "typing-extensions", specifier = ">=4.6" },
+    { name = "typing-extensions", specifier = ">=4.6.1" },
     { name = "websockets", specifier = ">=13" },
 ]
 provides-extras = ["v0-sdk", "otel", "dev"]
