@@ -300,7 +300,7 @@ func (o *waitObserver) finalCheckSignals() (sent, limited <-chan struct{}) {
 func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	w := o.w
 	if waitRemaining(w.deadline) == 0 {
-		return true, w.expiredAt(ctx, w.deadline)
+		return o.atDeadline(ctx)
 	}
 	if !o.rereadAt.IsZero() && !time.Now().Before(o.rereadAt) {
 		o.rereadAt = time.Time{}
@@ -537,6 +537,77 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 		return o.confirmTerminal(ctx, event)
 	default:
 		return o.decide(ctx, event, target, terminal)
+	}
+}
+
+// atDeadline ends a wait whose budget is spent. Frames the watch delivered
+// before the deadline but the wait has not handled yet (its timer and the
+// frames were ready together) are taken first, in order, as Python and
+// TypeScript dispatch a frame when it arrives: a target ends the wait in
+// success, a sandbox gone ends it as a not-found does, and the latest
+// terminal report still standing (not one the wait's read already refuted,
+// and not superseded by a later state) ends it with that reported state.
+// Otherwise the wait times out.
+func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
+	w := o.w
+	pending := o.drainDelivered()
+	if stopped := w.ended(ctx); stopped != nil {
+		return true, stopped
+	}
+	var report *stateObservation
+	for _, event := range pending {
+		target := w.target(event.State)
+		terminal := slices.Contains(w.terminal, event.State)
+		switch {
+		case event.NotFound:
+			return w.eventNotFound()
+		case target && (!event.Held || !w.confirmHeld):
+			return o.decide(ctx, event, true, terminal)
+		case target:
+			// A held target restart has not confirmed: it decides nothing.
+		case !terminal:
+			// Another state: an earlier report no longer stands.
+			report = nil
+		case o.newerThan(event):
+		case o.reportKey == reportKey(event) && o.judged != nil:
+			// A report this wait's read already refuted, repeated.
+		default:
+			report = &event
+		}
+	}
+	if report != nil {
+		o.report, o.reportKey = *report, reportKey(*report)
+		return o.reportDecides(ctx)
+	}
+	return true, w.expiredAt(ctx, w.deadline)
+}
+
+// drainDelivered takes the frames queued for the wait and those the watch has
+// ready, in order, without waiting.
+func (o *waitObserver) drainDelivered() []stateObservation {
+	pending := o.queued
+	o.queued = nil
+	for o.watch.events != nil {
+		event, ok, ready := receiveReady(o.watch.events)
+		if !ready {
+			break
+		}
+		if !ok {
+			o.watch.events, o.watchEnded = nil, true
+			break
+		}
+		pending = append(pending, event)
+	}
+	return pending
+}
+
+// receiveReady takes a value channel has ready, without waiting.
+func receiveReady(channel <-chan stateObservation) (event stateObservation, ok, ready bool) {
+	select {
+	case event, ok = <-channel:
+		return event, ok, true
+	default:
+		return stateObservation{}, false, false
 	}
 }
 

@@ -279,7 +279,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   leaves the report unconfirmed for it, so it ends with the reported state
   (`reportDecides` from `stepShared`, `answerEnded` from `awaitConfirm`),
   while a re-read of a report it already refuted ends with its timeout
-  (`check`); a newer terminal report instead replaces the report being
+  (`check`); when the deadline fires, the frames the watch already
+  delivered are taken first (`atDeadline`): a target still succeeds, and a
+  terminal report still standing ends the wait with that reported state, as
+  Python and TypeScript, which dispatch a frame when it arrives, do; a newer terminal report instead replaces the report being
   confirmed (`confirmTerminal`, which ignores a report older than the one it
   holds, so an older frame never stops a newer report's re-reads). At the
   final check a snapshot repeating a refuted report counts as no frame

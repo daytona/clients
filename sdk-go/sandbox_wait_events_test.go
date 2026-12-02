@@ -2291,3 +2291,52 @@ func TestConfirmRead_aReadStartedOnAClosedClientEndsAtOnce(t *testing.T) {
 		t.Fatal("the read was never answered")
 	}
 }
+
+func TestWait_atTheDeadlineAFrameDeliveredBeforeItIsTakenFirst(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		frames []stateObservation
+		check  func(t *testing.T, err error)
+	}{
+		{
+			"terminal report",
+			[]stateObservation{{State: SandboxStateError, RawState: "failed", Version: 2}},
+			func(t *testing.T, err error) {
+				var terminal *SandboxTerminalStateError
+				require.ErrorAs(t, err, &terminal)
+				require.Equal(t, "failed", terminal.RawState)
+			},
+		},
+		{
+			"target",
+			[]stateObservation{{State: SandboxStateStarted, RawState: "running", Version: 2}},
+			func(t *testing.T, err error) { require.NoError(t, err) },
+		},
+		{"superseded report", []stateObservation{
+			{State: SandboxStateError, RawState: "failed", Version: 2},
+			{State: SandboxStateStarting, RawState: "booting", Version: 3},
+		}, func(t *testing.T, err error) { require.ErrorIs(t, err, ErrTimeout) }},
+		{"nothing", nil, func(t *testing.T, err error) { require.ErrorIs(t, err, ErrTimeout) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given: frames the watch delivered before the deadline that the
+			// wait has not handled when its deadline timer fires.
+			sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
+				t.Error("no read is made")
+			})
+			wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+			require.NoError(t, err)
+			wait.deadline = time.Now().Add(-time.Millisecond)
+			events := make(chan stateObservation, len(test.frames))
+			for _, frame := range test.frames {
+				events <- frame
+			}
+			observer := &waitObserver{w: wait, watch: sandboxWatch{events: events}}
+			// When
+			decided, err := observer.onTimer(t.Context())
+			// Then
+			require.True(t, decided)
+			test.check(t, err)
+		})
+	}
+}
