@@ -1934,8 +1934,9 @@ class WaitHub:
         sock.consecutive_failures += 1
         if sock.consecutive_failures >= _TRANSIENT_FAILURE_THRESHOLD:
             # The waiters are read in batches until the socket opens again,
-            # tried after the fallback window (jittered, never sooner).
-            pause = _fallback_retry_pause()
+            # tried after the fallback window (jittered, never sooner), or
+            # after the server's retry hint when that is longer.
+            pause = max(_fallback_retry_pause(), retry_after)
             sock.fallback_until = _clock.monotonic() + pause
             self._start_socket_reads(sock)
             await _sleep(pause)

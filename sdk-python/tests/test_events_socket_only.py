@@ -2922,3 +2922,27 @@ async def test_a_report_superseded_after_a_reconnect_or_a_move_is_not_raised_at_
                 await task
     finally:
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("failures", [0, 2])
+async def test_a_failed_connect_waits_out_the_servers_retry_hint(
+    monkeypatch: pytest.MonkeyPatch, failures: int
+) -> None:
+    # A failure with `Retry-After: 120` waits at least 120 s, the third in a
+    # row (which starts the fallback window of 60-72 s) included.
+    slept: List[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(events_module, "_sleep", fake_sleep)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
+    sock = events_module._SocketState(key="region-a", region="region-a")
+    sock.consecutive_failures = sock.reconnect_attempt = failures
+    hub._start_socket_reads = lambda _sock: None  # type: ignore[method-assign]
+    try:
+        await hub._after_failure(sock, 120.0)
+        assert slept == [120.0]
+    finally:
+        await hub._close_hub()

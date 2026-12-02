@@ -2220,4 +2220,28 @@ describe('review round 5', () => {
       await h.detach()
     }
   }, 10_000)
+
+  it.each([1, 3])('waits out the server retry hint after failed connect %i', async (failure) => {
+    // Every mint fails with a 120 s retry hint. Each failure waits at least
+    // 120 s, the third in a row (which starts the 60-72 s fallback window)
+    // included.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    const api = fakeApi(() => 'booting')
+    const mintedAt: number[] = []
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      mintedAt.push(Date.now())
+      throw new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API', retryAfterMs: 120_000 })
+    })
+    const h = hub(api, [])
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      waiting.catch(() => undefined)
+      for (let step = 0; step < 400 && mintedAt.length <= failure; step++) await jest.advanceTimersByTimeAsync(1_000)
+      expect(mintedAt.length).toBe(failure + 1)
+      expect(mintedAt[failure]! - mintedAt[failure - 1]!).toBeGreaterThanOrEqual(120_000)
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
 })

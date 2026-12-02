@@ -2226,19 +2226,20 @@ export class WaitHub {
         }
         sock.credentialRefusals = 0
         sock.consecutiveFailures++
+        // The server's retry hint is a floor: only the backoff itself is
+        // capped.
+        const hintMs = err instanceof DaytonaError ? retryAfterMs(err) : 0
         if (sock.consecutiveFailures >= TRANSIENT_FAILURE_THRESHOLD) {
           // The waiters are read in batches until the socket opens again,
-          // tried after the fallback window (jittered, never sooner).
+          // tried after the fallback window (jittered, never sooner), or
+          // after the server's retry hint when that is longer.
           this.startSocketReads(sock)
-          await sleepUnref(fallbackRetryPauseMs())
+          await sleepUnref(Math.min(Math.max(fallbackRetryPauseMs(), hintMs), MAX_TIMER_DELAY_MS))
           sock.consecutiveFailures = 0
           continue
         }
         const pauseMs = backoffMs(sock.reconnectAttempt)
         sock.reconnectAttempt++
-        // The server's retry hint is a floor: only the backoff itself is
-        // capped.
-        const hintMs = err instanceof DaytonaError ? retryAfterMs(err) : 0
         await this.pauseBeforeConnect(sock, Math.min(Math.max(pauseMs, hintMs), MAX_TIMER_DELAY_MS))
       }
     }
