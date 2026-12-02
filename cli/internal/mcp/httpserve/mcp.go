@@ -113,6 +113,8 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 			return next(ctx, method, request)
 		}
 	})
+	// Outermost, so a panic in the middleware above is answered too.
+	instance.AddReceivingMiddleware(server.Recover)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return instance },
 		&mcp.StreamableHTTPOptions{
 			Stateless: true, PropagateRequestCancellation: true,

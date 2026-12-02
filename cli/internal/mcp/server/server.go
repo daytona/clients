@@ -5,6 +5,8 @@ package server
 
 import (
 	"context"
+	"log/slog"
+	"runtime/debug"
 	"time"
 
 	"github.com/daytona/clients/cli/internal/mcp/creds"
@@ -12,6 +14,7 @@ import (
 	"github.com/daytona/clients/cli/internal/mcp/tools"
 	"github.com/daytona/clients/cli/internal/workload"
 	"github.com/daytona/clients/mcp/v2/sandboxtools"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -86,5 +89,25 @@ func New(opts Options) *mcp.Server {
 		}
 	}
 	s.AddReceivingMiddleware(connectionMiddleware(opts, runtime, configError))
+	s.AddReceivingMiddleware(Recover)
 	return s
+}
+
+// Recover answers a request whose handling panicked with a JSON-RPC internal
+// error. Requests are handled on the SDK's own goroutines, which nothing else
+// recovers, so without it one panic would end the process for every client.
+// Add it last, so it is the outermost receiving middleware.
+func Recover(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (result mcp.Result, err error) {
+		defer func() {
+			if recover() != nil {
+				// The stack names the code; the panic value is not logged, as
+				// it may hold request data.
+				slog.ErrorContext(ctx, "mcp request handler panicked", slog.String("method", method),
+					slog.String("stack", string(debug.Stack())))
+				result, err = nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "internal error"}
+			}
+		}()
+		return next(ctx, method, req)
+	}
 }

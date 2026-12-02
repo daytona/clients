@@ -140,3 +140,31 @@ func TestHTTPRejectsOversizedRequestBody(t *testing.T) {
 	// Then.
 	require.Equal(t, http.StatusRequestEntityTooLarge, recorder.Code)
 }
+
+func TestServeAnswersAToolItDoesNotListAndKeepsServing(t *testing.T) {
+	// Given: a server reached with a valid key, without API writes.
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api-keys/current":
+			keyAPI(w, r)
+		case "/sandboxes/search":
+			fmt.Fprint(w, `{"sandboxes":[],"total":0,"total_relation":"eq"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	handler, err := New(t.Context(), testConfig(upstream.URL))
+	require.NoError(t, err)
+	defer handler.Close()
+	// When: a client calls the write tool this connection does not list.
+	unknown := httptest.NewRecorder()
+	handler.ServeHTTP(unknown, toolRequest("https://mcp.example/mcp", "daytona_api_write", `{}`))
+	// Then: it gets the SDK's JSON-RPC error, and the next call is served.
+	require.Contains(t, unknown.Body.String(), `"error":{"code":-32602,"message":"unknown tool \"daytona_api_write\""}`)
+	next := httptest.NewRecorder()
+	handler.ServeHTTP(next, toolRequest("https://mcp.example/mcp", "sandbox_list", `{}`))
+	require.Equal(t, http.StatusOK, next.Code, next.Body.String())
+	require.Contains(t, next.Body.String(), `"result":`)
+}

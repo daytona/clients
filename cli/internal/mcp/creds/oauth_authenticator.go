@@ -90,7 +90,24 @@ func authUnavailable() error {
 }
 
 func authLimited(retry string) error {
-	return &AuthenticationError{Status: http.StatusTooManyRequests, RetryAfter: retry, message: "authentication lookup rate exceeded"}
+	return &AuthenticationError{Status: http.StatusTooManyRequests, RetryAfter: retryAfterValue(retry), message: "authentication lookup rate exceeded"}
+}
+
+// retryAfterValue passes on an upstream Retry-After only in the header's own
+// forms, a delay in whole seconds or an HTTP date, so nothing else an upstream
+// sends there reaches the caller; any other value becomes one second.
+func retryAfterValue(raw string) string {
+	raw = strings.TrimSpace(raw)
+	switch {
+	case raw == "":
+		return ""
+	case len(raw) <= 10 && strings.Trim(raw, "0123456789") == "":
+		return raw
+	}
+	if date, err := http.ParseTime(raw); err == nil {
+		return date.UTC().Format(http.TimeFormat)
+	}
+	return "1"
 }
 
 var errAuthConfig = errors.New("invalid hosted authentication configuration")

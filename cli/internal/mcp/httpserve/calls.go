@@ -127,7 +127,7 @@ func callOutcome(result mcp.Result, err error) (string, string) {
 		}
 		return "error", "INTERNAL_ERROR"
 	}
-	if call, ok := result.(*mcp.CallToolResult); ok && call.IsError {
+	if call, ok := result.(*mcp.CallToolResult); ok && call != nil && call.IsError {
 		code, _ := call.Meta["com.daytona/error_code"].(string)
 		if len(code) > 128 {
 			return "error", "UNKNOWN"

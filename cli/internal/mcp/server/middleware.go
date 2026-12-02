@@ -97,16 +97,18 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 					OS: os, Tools: sandboxtools.ToolsBoth, Workdir: true, Activity: activity, Links: true})
 			}
 			result, err := next(ctx, method, req)
-			if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
+			// A failed request can carry a typed nil result (the SDK answers
+			// an unknown tool so), so every result is checked for nil.
+			if list, ok := result.(*mcp.ListToolsResult); ok && list != nil && err == nil {
 				result = discoveryTools(list)
 			}
-			if call, ok := result.(*mcp.CallToolResult); ok {
+			if call, ok := result.(*mcp.CallToolResult); ok && call != nil {
 				// Successful results too: a proxy that echoed its bearer, or a
 				// file that holds the caller's key, never puts it in the
 				// model's transcript.
 				redactResult(ctx, call)
 			}
-			if call, ok := result.(*mcp.CallToolResult); ok && call.IsError {
+			if call, ok := result.(*mcp.CallToolResult); ok && call != nil && call.IsError {
 				if code, ok := call.Meta["com.daytona/error_code"].(string); ok {
 					call.Meta["com.daytona/error_code"] = creds.RedactTokens(ctx, code)
 				}
@@ -117,9 +119,13 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 			if instructions != "" && err == nil {
 				switch answer := result.(type) {
 				case *mcp.InitializeResult:
-					answer.Instructions = instructions
+					if answer != nil {
+						answer.Instructions = instructions
+					}
 				case *mcp.DiscoverResult:
-					answer.Instructions = instructions
+					if answer != nil {
+						answer.Instructions = instructions
+					}
 				}
 			}
 			return result, err

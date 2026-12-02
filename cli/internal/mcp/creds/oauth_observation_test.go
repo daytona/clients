@@ -80,3 +80,24 @@ func TestHostedAPIOnlyAuthenticatorIsImmediatelyReady(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, a.Ready())
 }
+
+func TestRateLimitPassesOnOnlyARetryAfterInItsOwnForms(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":                              "",
+		"30":                            "30",
+		" 7 ":                           "7",
+		"Wed, 02 Dec 2026 12:00:00 GMT": "Wed, 02 Dec 2026 12:00:00 GMT",
+		"dtn" + "_echoed-credential":    "1",
+		"Inf":                           "1",
+		"-5":                            "1",
+		"99999999999":                   "1",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			// When: an upstream answers 429 with this Retry-After.
+			var failure *AuthenticationError
+			require.ErrorAs(t, authLimited(raw), &failure)
+			// Then.
+			require.Equal(t, want, failure.RetryAfter)
+		})
+	}
+}
