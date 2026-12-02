@@ -1,0 +1,16 @@
+scripts/ax-evals/mcp-hook.test.js
+  h_e7759ddd73fa65 108-119
+scripts/ax-evals/setup/mcp-only.cjs
+  h_e7759ddd73fa65 28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "17513dc2ed58c99526c66155bef5d88587755e7f",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
