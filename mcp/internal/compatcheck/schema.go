@@ -137,9 +137,10 @@ func (comparison schemaComparison) compareProperties(base, current json.RawMessa
 
 // compareNewProperties checks each input property that current declares and
 // base did not against the schema base gave that name: the patternProperties
-// that match it, or else an additionalProperties schema (an open map). A value
-// base accepted under it must stay accepted. Without either, or when base
-// refused other names, a new optional property only widens the input.
+// that match it, or else additionalProperties, where an absent or true value
+// accepts anything. A value base accepted under it must stay accepted. When
+// base refused the name (additionalProperties or a matching pattern false), a
+// new optional property only widens the input.
 func (comparison schemaComparison) compareNewProperties(
 	baseSchema map[string]json.RawMessage, base, current json.RawMessage, path string,
 ) ([]string, error) {
@@ -158,6 +159,9 @@ func (comparison schemaComparison) compareNewProperties(
 		}
 	}
 	additional := bytes.TrimSpace(baseSchema["additionalProperties"])
+	if len(additional) == 0 || string(additional) == "true" {
+		additional = []byte("{}")
+	}
 	var changes []string
 	for _, key := range unionKeys(right, nil) {
 		if _, existed := left[key]; existed {
@@ -179,8 +183,8 @@ func (comparison schemaComparison) compareNewProperties(
 }
 
 // governingSchemas returns the schemas a base object gave a property name it
-// did not declare: the patternProperties that match it, or else an
-// additionalProperties schema.
+// did not declare: the patternProperties that match it, or else the
+// additionalProperties schema. None when base refused the name.
 func governingSchemas(patterns map[string]json.RawMessage, additional []byte, key string) ([]json.RawMessage, error) {
 	var governing []json.RawMessage
 	for _, pattern := range unionKeys(patterns, nil) {
@@ -188,9 +192,15 @@ func governingSchemas(patterns map[string]json.RawMessage, additional []byte, ke
 		if err != nil {
 			return nil, fmt.Errorf("pattern %q: %w", pattern, err)
 		}
-		if matcher.MatchString(key) {
-			governing = append(governing, patterns[pattern])
+		if !matcher.MatchString(key) {
+			continue
 		}
+		if string(bytes.TrimSpace(patterns[pattern])) == "false" {
+			// Every matching pattern applies: one that refuses the name
+			// refuses it whatever the others accept.
+			return nil, nil
+		}
+		governing = append(governing, patterns[pattern])
 	}
 	if len(governing) == 0 && bytes.HasPrefix(additional, []byte("{")) {
 		governing = append(governing, json.RawMessage(additional))

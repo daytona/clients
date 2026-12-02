@@ -16,8 +16,20 @@ func TestCompareSchemasChecksExistingInputsRecursively(t *testing.T) {
 		breaking            bool
 	}{
 		{
-			"optional addition", `{"type":"object","properties":{"old":{"type":"string"}}}`,
-			`{"type":"object","properties":{"old":{"type":"string"},"new":{"type":"boolean"}}}`, false,
+			"optional addition", `{"type":"object","additionalProperties":false,"properties":{"old":{"type":"string"}}}`,
+			`{"type":"object","additionalProperties":false,"properties":{"old":{"type":"string"},"new":{"type":"boolean"}}}`, false,
+		},
+		{
+			"typed addition to an open object", `{"type":"object","properties":{"old":{"type":"string"}}}`,
+			`{"type":"object","properties":{"old":{"type":"string"},"new":{"type":"boolean"}}}`, true,
+		},
+		{
+			"untyped addition to an open object", `{"type":"object","additionalProperties":true}`,
+			`{"type":"object","additionalProperties":true,"properties":{"new":{"description":"anything"}}}`, false,
+		},
+		{
+			"addition under a refusing pattern", `{"patternProperties":{"^x-":false,"^x-a":{"type":"string"}},"additionalProperties":false}`,
+			`{"patternProperties":{"^x-":false,"^x-a":{"type":"string"}},"additionalProperties":false,"properties":{"x-ab":{"type":"integer"}}}`, false,
 		},
 		{
 			"required addition", `{"type":"object","properties":{"old":{"type":"string"}}}`,

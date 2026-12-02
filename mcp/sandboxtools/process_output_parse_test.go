@@ -106,9 +106,12 @@ func (d *hostileDaemon) Do(ctx context.Context, req *http.Request, limit int64, 
 		page, cursor := d.page(d.inline)
 		body = "{" + record + `,"lastCursor":` + fmt.Sprintf("%q", cursor) + `,"logs":` + page + "}"
 	case req.Method == http.MethodGet && req.URL.Path == "/processes":
-		d.mu.Lock()
-		d.lookup = limit
-		d.mu.Unlock()
+		if req.URL.Query().Get("name") != "" {
+			// The create's name lookup, not the cleanup's listing.
+			d.mu.Lock()
+			d.lookup = limit
+			d.mu.Unlock()
+		}
 		var pad strings.Builder
 		for i := range d.listPad {
 			fmt.Fprintf(&pad, `,"y%d":0`, i)
@@ -326,7 +329,11 @@ func TestExec_whenTheCreateAnswersARetentionErrorChargesIt(t *testing.T) {
 	text := runHostile(t, daemon, "sandbox_exec", `{"command":"yes","wait_seconds":0}`)
 	// Then: the error body was charged before the lookup took what was left.
 	require.Contains(t, text, "process_id: record\n")
-	require.LessOrEqual(t, daemon.lookup, int64(logParseLimit-jsonLimit))
+	daemon.mu.Lock()
+	lookup := daemon.lookup
+	daemon.mu.Unlock()
+	require.NotZero(t, lookup)
+	require.LessOrEqual(t, lookup, int64(logParseLimit-jsonLimit))
 }
 
 func TestProcessLogs_whenWaitAnswersAreLargeChargesThem(t *testing.T) {
