@@ -743,8 +743,11 @@ class _Confirm:
     report: WaitOutcome
     reads: int = 0
     task: Optional[asyncio.Task[None]] = None
-    # The latest read, which a wait registering later is judged by.
+    # The latest read, which a wait registering later is judged by; or, when
+    # the latest read failed, its error (``failed``), which such a wait is
+    # handed the same way.
     read: Optional[WaitOutcome] = None
+    failed: Optional[BaseException] = None
     # The waits that judged the latest read for themselves: a read belongs
     # to the report, and each wait judges it once against its own targets.
     judged: List[_Waiter] = field(default_factory=list)
@@ -948,12 +951,11 @@ class WaitHub:
         for w in self._waiters.get(sandbox_id, []):
             w.pending_report = None
 
-    @staticmethod
-    def _drop_confirms(sock: _SocketState) -> None:
-        for confirm in sock.confirms.values():
-            if confirm.task is not None and not confirm.task.done():
-                confirm.task.cancel()
-        sock.confirms.clear()
+    def _drop_confirms(self, sock: _SocketState) -> None:
+        """Drop every confirmation of a socket, as ``_drop_confirm`` does one:
+        the reports they were confirming are pending for no wait any more."""
+        for sandbox_id in list(sock.confirms):
+            self._drop_confirm(sock, sandbox_id)
         sock.refuted.clear()
         sock.repeated_at.clear()
 
@@ -2350,14 +2352,22 @@ class WaitHub:
         key = (report.raw_state, version)
         current = sock.confirms.get(sandbox_id)
         if current is not None and current.key == key:
+            if current.failed is not None:
+                # The latest read failed: that failed read is the outcome for
+                # the waits since, too.
+                self._apply_failure(sandbox_id, current, self._unjudged(sandbox_id, current))
+                return
             if current.read is not None:
                 # Already read: that read decides for the waits since, too,
                 # each by its own targets (a report it refuted for one wait
                 # may resolve another).
                 self._apply_read(sandbox_id, current, self._unjudged(sandbox_id, current))
-            else:
+                return
+            if current.task is not None and not current.task.done():
                 self._cover(sandbox_id, current.report)
-            return
+                return
+            # No read under way and none had (its waits all left, or every
+            # client it read through refused it): the report is read again.
         if sock.refuted.get(sandbox_id) == key:
             return
         if current is not None and current.task is not None and not current.task.done():
@@ -2415,24 +2425,6 @@ class WaitHub:
             detail, full_read = await self._confirm_fetch(sock, sandbox_id, reader, timeout)
         except asyncio.CancelledError:
             raise
-        except NotFoundError as error:
-            if is_batch_request_failure(error):
-                # A failed batch request says nothing about this sandbox: a
-                # read that decides nothing, so the report is the outcome.
-                for w in self._live(sandbox_id, waiters):
-                    if _evaluate(w.predicate, report.state, sandbox_id) == "reject":
-                        self._settle(w, report, "reject")
-                return "done"
-            # A sandbox the read no longer finds confirms a `destroyed` report
-            # (each wait takes it by its own targets); after any other, it is
-            # a not-found (a delete reads it as done).
-            for w in self._live(sandbox_id, waiters):
-                verdict = _evaluate(w.predicate, report.state, sandbox_id)
-                if report.state == "destroyed" and verdict != "keep":
-                    self._settle(w, report, verdict)
-                else:
-                    self._fail_waiter(w, error)
-            return "done"
         except (AuthenticationError, ForbiddenError, ClientClosedError) as error:
             # The read's own client refused it (or is closed): only the waits
             # reading through it fail; the others read through their own.
@@ -2440,16 +2432,12 @@ class WaitHub:
                 if self._reader_of(w) is reader:
                     self._fail_waiter(w, error)
             return "retry" if self._live(sandbox_id, list(self._waiters.get(sandbox_id, []))) else "done"
-        except DaytonaError:
-            # A read that decides nothing: the report itself is the outcome,
-            # for the waits it is a terminal state of (the others wait on).
-            for w in self._live(sandbox_id, waiters):
-                if _evaluate(w.predicate, report.state, sandbox_id) == "reject":
-                    self._settle(w, report, "reject")
-            return "done"
         except Exception as error:
-            for w in self._live(sandbox_id, waiters):
-                self._fail_waiter(w, error)
+            # The failed read is the outcome for every wait on the id now,
+            # those that joined while it was on the wire included, and for a
+            # wait that joins later (``_report_terminal``).
+            confirm.read, confirm.failed, confirm.judged = None, error, []
+            self._apply_failure(sandbox_id, confirm, self._unjudged(sandbox_id, confirm))
             return "done"
         raw = str(detail.get("status") or "")
         reason = detail.get("error")
@@ -2460,8 +2448,7 @@ class WaitHub:
             detail=detail,
             full_read=full_read,
         )
-        confirm.read = outcome
-        confirm.judged = []
+        confirm.read, confirm.failed, confirm.judged = outcome, None, []
         refuted = self._apply_read(
             sandbox_id, confirm, self._live(sandbox_id, list(self._waiters.get(sandbox_id, [])))
         )
@@ -2609,6 +2596,30 @@ class WaitHub:
             for w in self._live(sandbox_id, list(self._waiters.get(sandbox_id, [])))
             if not any(w is judged for judged in confirm.judged)
         ]
+
+    def _apply_failure(self, sandbox_id: str, confirm: _Confirm, waiters: List[_Waiter]) -> None:
+        """Each wait takes the report's failed latest read."""
+        error, report = confirm.failed, confirm.report
+        assert error is not None
+        for w in waiters:
+            confirm.judged.append(w)
+            verdict = _evaluate(w.predicate, report.state, sandbox_id)
+            if isinstance(error, NotFoundError) and not is_batch_request_failure(error):
+                # A sandbox the read no longer finds confirms a `destroyed`
+                # report (each wait takes it by its own targets); after any
+                # other, it is a not-found (a delete reads it as done).
+                if report.state == "destroyed" and verdict != "keep":
+                    self._settle(w, report, verdict)
+                else:
+                    self._fail_waiter(w, error)
+            elif isinstance(error, DaytonaError):
+                # A read that decides nothing (a failed batch request
+                # included): the report itself is the outcome, for the waits
+                # it is a terminal state of (the others wait on).
+                if verdict == "reject":
+                    self._settle(w, report, "reject")
+            else:
+                self._fail_waiter(w, error)
 
     def _apply_read(self, sandbox_id: str, confirm: _Confirm, waiters: List[_Waiter]) -> bool:
         """Each wait judges the report's latest read against its own targets;

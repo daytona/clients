@@ -39,11 +39,13 @@ from daytona.v2._core import RequestSpec
 from daytona.v2._events import WaitHub, WaitOutcome, _TargetPredicate
 from daytona.v2.daytona import AsyncDaytona
 from daytona.v2.errors import (
+    AuthenticationError,
     BadRequestError,
     ClientClosedError,
     NotFoundError,
     RequestTimeoutError,
     SandboxTerminalStateError,
+    ServiceUnavailableError,
 )
 from daytona.v2.types import DaytonaConfig, SandboxEventsConfig
 
@@ -2766,5 +2768,157 @@ async def test_a_confirming_batch_whose_ids_pass_the_byte_limit_is_split(
         for batch in api.batches:
             query = "&".join(f"{key}={value[0]}" for key, value in batch.items())
             assert len(query.encode()) < events_module._BATCH_MAX_QUERY_BYTES
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("failure", ["unavailable", "unexpected"])
+async def test_a_wait_that_joins_a_confirming_read_that_then_fails_takes_that_failure(failure: str) -> None:
+    # Wait A (no deadline) sees `failed`@1 and its confirming read goes out;
+    # wait B (no deadline) registers while it is on the wire. The read fails:
+    # both take the failed read, and so does wait C, which registers after it
+    # while a wait the report is no terminal state of keeps the report alive.
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    entered, release = asyncio.Event(), asyncio.Event()
+    reads = 0
+
+    async def fetch(*_args: object) -> Tuple[Dict[str, object], bool]:
+        nonlocal reads
+        reads += 1
+        entered.set()
+        await release.wait()
+        if failure == "unavailable":
+            raise ServiceUnavailableError(
+                "busy", status_code=503, code="SERVICE_UNAVAILABLE", source="DAYTONA_API"
+            )
+        raise RuntimeError("boom")
+
+    hub._confirm_fetch = fetch  # type: ignore[method-assign,assignment]
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    sandbox_id = "abc-region-a"
+    frame = {"type": "snapshot", "id": sandbox_id, "status": "failed", "version": 1}
+    expected = SandboxTerminalStateError if failure == "unavailable" else RuntimeError
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "booting").install(router, _ticket)
+            keeper_predicate = _TargetPredicate(states=frozenset({"destroyed"}), terminal_states=frozenset())
+            keeper = asyncio.create_task(hub.wait(sandbox_id, keeper_predicate, timeout=0))
+            first = asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=0))
+            await _until(lambda: len(_subscribed(ws)) > 0)
+            ws.inject(frame)
+            await asyncio.wait_for(entered.wait(), timeout=2)
+            late = asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=0))
+            await _until(lambda: len(hub._waiters.get(sandbox_id, [])) == 3)
+            release.set()
+            for task in (first, late):
+                with pytest.raises(expected):
+                    await asyncio.wait_for(task, timeout=2)
+            if failure == "unexpected":
+                # An unexpected error fails every wait on the id.
+                with pytest.raises(RuntimeError):
+                    await asyncio.wait_for(keeper, timeout=2)
+                assert reads == 1
+                return
+            # The hub holds the report: C takes the failed read as it
+            # registers, with no read of its own.
+            with pytest.raises(expected):
+                await asyncio.wait_for(hub.wait(sandbox_id, predicate, timeout=0), timeout=2)
+            assert not keeper.done()
+            keeper.cancel()
+        assert reads == 1
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_report_whose_reads_all_were_refused_is_read_again_for_a_later_wait() -> None:
+    # Wait A's confirming read is refused by its own client (401): A fails and
+    # no wait is left. Wait B registers later and the stream repeats the
+    # report: it is read again (through B's client), not left unread.
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    reads = 0
+
+    async def fetch(*_args: object) -> Tuple[Dict[str, object], bool]:
+        nonlocal reads
+        reads += 1
+        if reads == 1:
+            raise AuthenticationError("no", status_code=401, code="UNAUTHORIZED", source="DAYTONA_API")
+        return {"status": "running"}, True
+
+    hub._confirm_fetch = fetch  # type: ignore[method-assign,assignment]
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    sandbox_id = "abc-region-a"
+    frame = {"type": "snapshot", "id": sandbox_id, "status": "failed", "version": 1}
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "booting").install(router, _ticket)
+            first = asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=0))
+            await _until(lambda: len(_subscribed(ws)) > 0)
+            ws.inject(frame)
+            with pytest.raises(AuthenticationError):
+                await asyncio.wait_for(first, timeout=2)
+            later = asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=0))
+            await _until(lambda: len(hub._waiters.get(sandbox_id, [])) == 1)
+            ws.inject(frame)
+            outcome = await asyncio.wait_for(later, timeout=2)
+        assert outcome.state == "started"
+        assert reads == 2
+    finally:
+        await hub._close_hub()
+
+
+_PENDING_ID = "abc-region-a"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("move", [True, False])
+async def test_a_report_superseded_after_a_reconnect_or_a_move_is_not_raised_at_the_deadline(
+    move: bool,
+) -> None:
+    # `failed`@2 arrives and its confirming read is on the wire; the socket
+    # reconnects, or the id moves to another socket, whose snapshot shows
+    # `booting`. The report is no longer pending: the wait times out.
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._stale_after_min_s = hub._stale_after_s = hub._stale_after_slow_s = 100
+    first, second = fc.prepare(), fc.prepare()
+    _answer_on_send(second, lambda _: "booting")
+    api = _Api(lambda _: "booting")
+    reading = asyncio.Event()
+    target = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+
+    async def held_read(_: httpx.Request) -> httpx.Response:
+        reading.set()
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            router.routes[-1].mock(side_effect=held_read)
+            task = asyncio.create_task(hub.wait(_PENDING_ID, target, timeout=1.5))
+            await _until(lambda: len(_subscribed(first)) == 1)
+            first.inject({"type": "snapshot", "id": _PENDING_ID, "status": "booting", "version": 1})
+            first.inject({"type": "event", "id": _PENDING_ID, "status": "failed", "version": 2})
+            await asyncio.wait_for(reading.wait(), 1)
+            if move:
+                hub.learn(_PENDING_ID, "endpoint-one")
+                hub.learn(_PENDING_ID, "endpoint-two")
+            else:
+                first.inject_close()
+            await _until(lambda: len(_subscribed(second)) >= 1)
+            await _until(
+                lambda: hub._find_socket_for_sandbox(_PENDING_ID).states.get(_PENDING_ID) == "starting"
+            )
+            assert hub._waiters[_PENDING_ID][0].pending_report is None
+            with pytest.raises(RequestTimeoutError):
+                await task
     finally:
         await hub._close_hub()

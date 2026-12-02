@@ -21,7 +21,7 @@ import { CLIENT_RULES, CONFIRM_RULES, WaitHub, defaultWsFactory, fallbackRetryPa
 import type { EventsHubConfig, WaitOutcome } from '../src/v2/events'
 import { waitForSandboxState } from '../src/v2/sandboxWait'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
-import { BadRequestError, ClientClosedError, NotFoundError, RateLimitError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError, createDaytonaError } from '../src/v2/errors/DaytonaError'
+import { AuthenticationError, BadRequestError, ClientClosedError, NotFoundError, RateLimitError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError, createDaytonaError } from '../src/v2/errors/DaytonaError'
 import type { SandboxDto, SandboxState } from '../src/v2/types'
 
 const API_URL = 'https://api.test'
@@ -2077,4 +2077,147 @@ describe('review round 5', () => {
     expect(placed).toEqual([undefined, ['wait', 'running']])
     expect(waiter.readOnce).toBe(false)
   })
+
+  type ConfirmFetch = (...args: unknown[]) => Promise<readonly [SandboxDto, boolean]>
+  const fakeConfirms = (h: WaitHub, fetch: ConfirmFetch): void => {
+    ;(h as unknown as { confirmFetch: ConfirmFetch }).confirmFetch = fetch
+  }
+
+  it.each(['unavailable', 'unexpected'] as const)('hands a confirming read that fails (%s) to the waits that joined it', async (failure) => {
+    // Wait A (no deadline) sees failed@1 and its confirming read goes out;
+    // wait B (no deadline) registers while it is on the wire. The read fails:
+    // both take the failed read, and so does wait C, which registers after
+    // it while a wait the report is no terminal state of keeps it alive.
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    let reads = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    fakeConfirms(h, async () => {
+      reads++
+      await gate
+      if (failure === 'unavailable') throw new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' })
+      throw new Error('boom')
+    })
+    const expected = failure === 'unavailable' ? SandboxTerminalStateError : Error
+    const frame = { type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 1 }
+    try {
+      const keeper = h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>()), { timeout: 0, reader: api.instance })
+      keeper.catch(() => undefined)
+      const first = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      first.catch(() => undefined)
+      await until(() => ws.subscribed().length > 0)
+      ws.inject(frame)
+      await until(() => reads === 1)
+      const late = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      late.catch(() => undefined)
+      release()
+      await expect(first).rejects.toBeInstanceOf(expected)
+      await expect(late).rejects.toBeInstanceOf(expected)
+      if (failure === 'unexpected') {
+        await expect(keeper).rejects.toBeInstanceOf(Error)
+      } else {
+        // The hub holds the report: C takes the failed read as it registers.
+        await expect(h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })).rejects.toBeInstanceOf(SandboxTerminalStateError)
+      }
+      expect(reads).toBe(1)
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('reads a report again for a later wait once every read was refused', async () => {
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    let reads = 0
+    fakeConfirms(h, async () => {
+      reads++
+      if (reads === 1) throw new AuthenticationError('no', { statusCode: 401, code: 'UNAUTHORIZED', source: 'DAYTONA_API' })
+      return [detail('abc-regiona', 'running'), true] as const
+    })
+    const frame = { type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 1 }
+    try {
+      const first = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      await until(() => ws.subscribed().length > 0)
+      ws.inject(frame)
+      await expect(first).rejects.toBeInstanceOf(AuthenticationError)
+      const later = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      await new Promise((r) => setTimeout(r, 20))
+      ws.inject(frame)
+      await expect(later).resolves.toMatchObject({ state: 'started' })
+      expect(reads).toBe(2)
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it.each(['reconnect', 'move'] as const)('does not raise a report superseded after a %s at the deadline', async (mode) => {
+    // failed@2 arrives and its confirming read is on the wire; the socket
+    // reconnects, or the id moves to another socket, whose snapshot shows
+    // booting. The report is no longer pending: the wait times out.
+    const api = fakeApi(() => 'booting')
+    const first = new FakeWebSocket()
+    const second = new FakeWebSocket()
+    const send = second.send.bind(second)
+    second.send = (data: string): void => {
+      send(data)
+      if ((JSON.parse(data) as { type: string }).type === 'subscribe') {
+        queueMicrotask(() => second.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 3 }))
+      }
+    }
+    const h = hub(api, [first, second], { clientPingAfterMs: 60_000 })
+    let reading = false
+    fakeConfirms(h, () => {
+      reading = true
+      return new Promise(() => undefined)
+    })
+    try {
+      const result = h.wait('abc-regiona', started(), { timeout: 1_500, reader: api.instance }).catch((error: unknown) => error)
+      await until(() => first.subscribed().length === 1)
+      first.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      first.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 2 })
+      await until(() => reading)
+      if (mode === 'move') {
+        h.learn('abc-regiona', 'endpoint-one')
+        h.learn('abc-regiona', 'endpoint-two')
+      } else {
+        first.close(1006)
+      }
+      await until(() => second.subscribed().length >= 1, 3_000)
+      expect(await result).toBeInstanceOf(RequestTimeoutError)
+    } finally {
+      await h.detach()
+    }
+  }, 10_000)
+
+  it('keeps a refuted report and its back-off across a reconnect', async () => {
+    // The report's read refutes it; the socket reconnects and the new
+    // connection repeats the same report: no new read (the back-off holds).
+    const api = fakeApi(() => 'booting')
+    const first = new FakeWebSocket()
+    const second = new FakeWebSocket()
+    const h = hub(api, [first, second], { clientPingAfterMs: 60_000 })
+    let reads = 0
+    fakeConfirms(h, async () => {
+      reads++
+      return [detail('abc-regiona', 'booting'), true] as const
+    })
+    const frame = { type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 1 }
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      waiting.catch(() => undefined)
+      await until(() => first.subscribed().length === 1)
+      first.inject(frame)
+      await until(() => reads === 1)
+      first.close(1006)
+      await until(() => second.subscribed().length >= 1, 3_000)
+      second.inject(frame)
+      await new Promise((r) => setTimeout(r, 100))
+      expect(reads).toBe(1)
+    } finally {
+      await h.detach()
+    }
+  }, 10_000)
 })

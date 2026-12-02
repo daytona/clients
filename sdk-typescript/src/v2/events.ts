@@ -592,6 +592,10 @@ interface Confirm {
   reads: number
   /** The latest read, which a wait registering later is judged by. */
   read?: WaitOutcome
+  /** When the latest read failed, its error: a wait registering later is handed it the same way. */
+  failed?: unknown
+  /** Set once the reads have stopped (a read decided, every wait left, or every client read through refused it). */
+  done: boolean
   /** Called when the reads are cancelled (the report changed, or its id's last wait left). */
   onCancel?: () => void
   /** The waits that judged the latest read for themselves: a read belongs to the report, and each wait judges it once against its own targets. */
@@ -1286,7 +1290,7 @@ export class WaitHub {
     }
     source.sentAt.clear()
     source.lastSent.clear()
-    dropConfirms(source)
+    this.dropConfirms(source)
     // Batched reads follow the waiters to their new socket's mode.
     for (const sid of movedIds) {
       for (const waiter of this.waiters.get(sid) ?? []) {
@@ -2390,8 +2394,9 @@ export class WaitHub {
     sock.lastSent.clear()
     sock.answeredAt.clear()
     // The LIMIT refusals stay (limitedAt): a final check that has not handled
-    // one yet still reads at once.
-    dropConfirms(sock)
+    // one yet still reads at once. So do the confirmations: a report the new
+    // connection repeats is the same report (its read, its refutation and its
+    // back-off hold); one it changes drops them per id.
     for (const sid of sock.subscriptions) {
       sock.states.delete(sid)
       sock.rawStates.delete(sid)
@@ -2734,22 +2739,41 @@ export class WaitHub {
     const key = reportKey(report.rawState, version)
     const current = sock.confirms.get(sandboxId)
     if (current !== undefined && current.key === key) {
+      if (current.failed !== undefined) {
+        // The latest read failed: that failed read is the outcome for the
+        // waits since, too.
+        this.applyFailure(sandboxId, current, this.unjudged(sandboxId, current))
+        return
+      }
       if (current.read !== undefined) {
         // Already read: that read decides for the waits since, too, each by
         // its own targets (a report it refuted for one wait may resolve
         // another).
         this.applyRead(sandboxId, current, this.unjudged(sandboxId, current))
-      } else {
-        this.cover(sandboxId, current.report)
+        return
       }
-      return
+      if (!current.done) {
+        this.cover(sandboxId, current.report)
+        return
+      }
+      // No read under way and none had (its waits all left, or every client
+      // it read through refused it): the report is read again.
     }
     if (sock.refuted.get(sandboxId) === key) return
     if (current !== undefined) cancelConfirm(current)
-    const confirm: Confirm = { key, report, reads: 0, judged: new Set(), cancelled: false }
+    const confirm: Confirm = { key, report, reads: 0, judged: new Set(), cancelled: false, done: false }
     sock.confirms.set(sandboxId, confirm)
     this.cover(sandboxId, report)
-    void this.confirmReads(sock, sandboxId, confirm)
+    void this.confirmReads(sock, sandboxId, confirm).finally(() => {
+      confirm.done = true
+    })
+  }
+
+  /** Drop every confirmation of a socket, as dropConfirm does one: the reports they were confirming are pending for no wait any more. */
+  private dropConfirms(sock: SocketState): void {
+    for (const sandboxId of [...sock.confirms.keys()]) this.dropConfirm(sock, sandboxId)
+    sock.refuted.clear()
+    sock.repeatedAt.clear()
   }
 
   private dropConfirm(sock: SocketState, sandboxId: string): void {
@@ -2813,38 +2837,28 @@ export class WaitHub {
       ;[detail, fullRead] = await this.confirmFetch(sock, sandboxId, reader, timeout, confirm)
     } catch (error) {
       if (confirm.cancelled) return 'done'
-      const live = waiters.filter((w) => !w.settled)
-      if (error instanceof NotFoundError && !isBatchRequestFailure(error)) {
-        // A sandbox the read no longer finds confirms a `destroyed` report
-        // (each wait takes it by its own targets); after any other, it is a
-        // not-found (a delete reads it as done).
-        for (const w of live) {
-          const verdict = evaluate(w.predicate, report.state)
-          if (report.state === 'destroyed' && verdict !== 'keep') this.settle(w, report, verdict)
-          else this.failWaiter(w, error)
-        }
-      } else if (error instanceof AuthenticationError || error instanceof ForbiddenError || error instanceof ClientClosedError) {
+      if (error instanceof AuthenticationError || error instanceof ForbiddenError || error instanceof ClientClosedError) {
         // The read's own client refused it (or is closed): only the waits
         // reading through it fail; the others read through their own.
         for (const w of this.liveWaiters(sandboxId)) {
           if ((w.reader ?? this.api) === reader) this.failWaiter(w, error)
         }
         return this.liveWaiters(sandboxId).length > 0 ? 'retry' : 'done'
-      } else if (!(error instanceof DaytonaError)) {
-        for (const w of live) this.failWaiter(w, error instanceof Error ? error : new ConnectionError(String(error), { cause: error }))
-      } else {
-        // A read that decides nothing: the report itself is the outcome, for
-        // the waits it is a terminal state of (the others wait on).
-        for (const w of live) {
-          if (evaluate(w.predicate, report.state) === 'reject') this.settle(w, report, 'reject')
-        }
       }
+      // The failed read is the outcome for every wait on the id now, those
+      // that joined while it was on the wire included, and for a wait that
+      // joins later (reportTerminal).
+      confirm.read = undefined
+      confirm.failed = error
+      confirm.judged = new Set()
+      this.applyFailure(sandboxId, confirm, this.unjudged(sandboxId, confirm))
       return 'done'
     }
     if (confirm.cancelled) return 'done'
     const raw = String(detail.status ?? '')
     const outcome = withReason({ state: sandboxState(raw), rawState: raw, detail, fullRead }, typeof detail.error === 'string' && detail.error !== '' ? detail.error : undefined)
     confirm.read = outcome
+    confirm.failed = undefined
     confirm.judged = new Set()
     const refuted = this.applyRead(sandboxId, confirm, this.liveWaiters(sandboxId))
     if (refuted && sock.confirms.get(sandboxId) === confirm) sock.refuted.set(sandboxId, confirm.key)
@@ -2964,6 +2978,30 @@ export class WaitHub {
   }
 
   /** Each wait judges the report's latest read against its own targets; whether the read refuted the report for some wait (its re-reads go on). */
+  /** Each wait takes the report's failed latest read. */
+  private applyFailure(sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): void {
+    const error = confirm.failed
+    const report = confirm.report
+    for (const w of waiters) {
+      confirm.judged.add(w)
+      const verdict = evaluate(w.predicate, report.state)
+      if (error instanceof NotFoundError && !isBatchRequestFailure(error)) {
+        // A sandbox the read no longer finds confirms a `destroyed` report
+        // (each wait takes it by its own targets); after any other, it is a
+        // not-found (a delete reads it as done).
+        if (report.state === 'destroyed' && verdict !== 'keep') this.settle(w, report, verdict)
+        else this.failWaiter(w, error)
+      } else if (error instanceof DaytonaError) {
+        // A read that decides nothing (a failed batch request included): the
+        // report itself is the outcome, for the waits it is a terminal state
+        // of (the others wait on).
+        if (verdict === 'reject') this.settle(w, report, 'reject')
+      } else {
+        this.failWaiter(w, error instanceof Error ? error : new ConnectionError(String(error), { cause: error }))
+      }
+    }
+  }
+
   private applyRead(sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): boolean {
     const outcome = confirm.read
     if (outcome === undefined) return false
@@ -3490,7 +3528,7 @@ export class WaitHub {
     sock.lastSent.clear()
     sock.answeredAt.clear()
     sock.limitedAt.clear()
-    dropConfirms(sock)
+    this.dropConfirms(sock)
     sock.refusedRetryIds.clear()
     this.clearPendingSubscribeFlush(sock)
     sock.pingSentAt = undefined
@@ -3675,9 +3713,3 @@ function idTooLong(sandboxId: string): BadRequestError {
   return new BadRequestError(`sandbox id is too long to read: ${idCost(sandboxId) - 3} encoded bytes, at most ${BATCH_MAX_ID_BYTES - 3}`, { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
 }
 
-function dropConfirms(sock: SocketState): void {
-  for (const confirm of sock.confirms.values()) cancelConfirm(confirm)
-  sock.confirms.clear()
-  sock.refuted.clear()
-  sock.repeatedAt.clear()
-}
