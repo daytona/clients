@@ -17,6 +17,7 @@ import { createHttpClient, inBrowser, sandboxState, strictUriEncode } from './ht
 import {
   BadRequestError,
   ClientClosedError,
+  ClientTimeoutError,
   ConnectionError,
   DaytonaError,
   AuthenticationError,
@@ -614,7 +615,8 @@ interface Confirm {
 interface ConfirmEntry {
   readonly resolve: (value: readonly [SandboxDto, boolean]) => void
   readonly reject: (error: unknown) => void
-  readonly timeoutMs: number | undefined
+  /** The deadline (epoch ms; `Infinity`: none of its own) bounding the request that reads it, set when the window flushes from the waits on the id then: the latest of their budgets. */
+  boundAtMs: number
   left: boolean
   /** Called when the entry leaves: its request is aborted once every entry riding it has left. */
   onLeave?: () => void
@@ -628,6 +630,14 @@ interface ConfirmWindow {
   /** Sandbox id → its read's settlement (the detail and whether a plain read gave it) and the read's own timeout. */
   readonly entries: Map<string, ConfirmEntry>
   timer?: ReturnType<typeof setTimeout>
+}
+
+/** A confirming request cut short by a bound a wait still waiting did not set (it joined after the request went out): no read for it. */
+const CUT_SHORT: unique symbol = Symbol('confirm request cut short')
+
+/** A confirming request's timeout for a bound (`undefined`: the request timeout). */
+function boundTimeoutMs(boundAtMs: number): number | undefined {
+  return boundAtMs === Infinity ? undefined : Math.max(1, boundAtMs - Date.now())
 }
 
 /** A confirm re-read back-off's lengthening: 0-20%, never shorter, drawn once per confirming request. */
@@ -2892,7 +2902,8 @@ export class WaitHub {
       if (!retryAtOnce) confirm.reads++
       const verdict = await this.confirmRead(sock, sandboxId, confirm, waiters)
       if (verdict === 'done') return
-      // 'retry': the read's own client refused it; another wait's reads.
+      // 'retry': the read's own client refused it (another wait's reads), or
+      // it was no read for a wait that joined after it went out.
       retryAtOnce = verdict === 'retry'
     }
   }
@@ -2901,14 +2912,15 @@ export class WaitHub {
   private async confirmRead(sock: SocketState, sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): Promise<'refuted' | 'done' | 'retry'> {
     const report = confirm.report
     const reader = waiters[0]?.reader ?? this.api
-    const deadlines = waiters.map((w) => w.deadlineAtMs)
-    const timeout = deadlines.some((d) => d === undefined) ? undefined : Math.max(1, Math.max(...deadlines.map((d) => (d ?? 0) - Date.now())))
     let detail: SandboxDto
     let fullRead: boolean
     try {
-      ;[detail, fullRead] = await this.confirmFetch(sock, sandboxId, reader, timeout, confirm)
+      ;[detail, fullRead] = await this.confirmFetch(sock, sandboxId, reader, confirm)
     } catch (error) {
       if (confirm.cancelled) return 'done'
+      // No read for the waits that joined after the request went out: read
+      // again, bounded by their budgets too.
+      if (error === CUT_SHORT) return 'retry'
       if (error instanceof AuthenticationError || error instanceof ForbiddenError || error instanceof ClientClosedError) {
         // The read's own client refused it (or is closed): only the waits
         // reading through it fail; the others read through their own.
@@ -2940,7 +2952,7 @@ export class WaitHub {
   /**
    * One confirming read of `sandboxId`: the sandbox and whether a plain read gave it. Reads that fall due within one collection window for the ids of one socket, through one transport, go out together as one unheld batch-wait request (a lone id keeps its plain read), first reads and back-off re-reads alike.
    */
-  private confirmFetch(sock: SocketState, sandboxId: string, reader: AxiosInstance, timeoutMs: number | undefined, confirm: Confirm): Promise<readonly [SandboxDto, boolean]> {
+  private confirmFetch(sock: SocketState, sandboxId: string, reader: AxiosInstance, confirm: Confirm): Promise<readonly [SandboxDto, boolean]> {
     let byReader = this.confirmWindows.get(reader)
     if (byReader === undefined) {
       byReader = new Map()
@@ -2961,7 +2973,14 @@ export class WaitHub {
     const entries = window.entries
     confirm.factor = window.factor
     return new Promise((resolve, reject) => {
-      const entry: ConfirmEntry = { resolve, reject, timeoutMs, left: false }
+      const entry: ConfirmEntry = {
+        resolve,
+        // Cut short by its bound: no read for a wait whose budget did not set
+        // it (one that joined after the request went out).
+        reject: (error) => reject(error instanceof ClientTimeoutError && this.liveWaiters(sandboxId).some((w) => (w.deadlineAtMs ?? Infinity) > entry.boundAtMs) ? CUT_SHORT : error),
+        boundAtMs: Infinity,
+        left: false,
+      }
       entries.set(sandboxId, entry)
       confirm.onCancel = (): void => {
         entry.left = true
@@ -2991,11 +3010,15 @@ export class WaitHub {
     const entries = all.filter(([, entry]) => !entry.left)
     for (const [, entry] of all) if (entry.left) entry.reject(new ClientClosedError())
     if (entries.length === 0) return
+    // Each request is bounded by the latest budget among the waits on its ids
+    // when it goes out (those that joined during the window included).
+    for (const [sandboxId, entry] of entries) entry.boundAtMs = this.confirmBound(sandboxId)
     if (entries.length === 1) {
       const [sandboxId, entry] = entries[0]!
       const signal = this.confirmRequestSignal([entry])
+      const timeout = boundTimeoutMs(entry.boundAtMs)
       try {
-        const response = await window.reader.get<SandboxDto>(`/sandboxes/${strictUriEncode(sandboxId)}`, entry.timeoutMs === undefined ? { signal } : { timeout: entry.timeoutMs, signal })
+        const response = await window.reader.get<SandboxDto>(`/sandboxes/${strictUriEncode(sandboxId)}`, timeout === undefined ? { signal } : { timeout, signal })
         // The whole sandbox, as a handle takes it: a field that breaks the
         // contract fails the read before any wait shares it.
         assertSandboxResponse(response.data)
@@ -3006,8 +3029,6 @@ export class WaitHub {
       }
       return
     }
-    const timeouts = entries.map(([, entry]) => entry.timeoutMs)
-    const timeoutMs = timeouts.some((t) => t === undefined) ? undefined : Math.max(...(timeouts as number[]))
     const chunks: string[][] = [[]]
     let idBytes = 0
     for (const [sandboxId] of entries) {
@@ -3020,7 +3041,20 @@ export class WaitHub {
       chunks[chunks.length - 1]!.push(sandboxId)
       idBytes += cost
     }
-    await Promise.all(chunks.map((ids) => this.confirmBatch(window, ids, timeoutMs)))
+    await Promise.all(
+      chunks.map((ids) => {
+        const boundAtMs = Math.max(...ids.map((id) => window.entries.get(id)!.boundAtMs))
+        for (const id of ids) window.entries.get(id)!.boundAtMs = boundAtMs
+        return this.confirmBatch(window, ids, boundTimeoutMs(boundAtMs))
+      }),
+    )
+  }
+
+  /** The latest budget among the waits on `sandboxId` now, an epoch-ms deadline (`Infinity`: one of them has none). */
+  private confirmBound(sandboxId: string): number {
+    const waits = this.liveWaiters(sandboxId)
+    if (waits.some((w) => w.deadlineAtMs === undefined)) return Infinity
+    return waits.length === 0 ? Date.now() : Math.max(...waits.map((w) => w.deadlineAtMs!))
   }
 
   /** One unheld batch-wait of confirming reads. Each id is decided as its plain read would be: its item, or, when the answer omits it, not found (unknown when the answer is partial: a read that could not be had). A failed request is a failed read of each id, never a missing sandbox. */

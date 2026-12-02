@@ -58,6 +58,7 @@ from .errors import (
     AuthenticationError,
     BadRequestError,
     ClientClosedError,
+    ClientTimeoutError,
     DaytonaError,
     ForbiddenError,
     NotFoundError,
@@ -783,6 +784,23 @@ class _Confirm:
     judged: List[_Waiter] = field(default_factory=list)
 
 
+class _CutShort(Exception):
+    """A confirming request cut short by a bound a wait still waiting did not
+    set (it joined after the request went out): no read for it."""
+
+
+@dataclass(eq=False)
+class _ConfirmEntry:
+    """One id's confirming read in a collection window."""
+
+    # The read's result: the detail and whether it is a plain read.
+    future: asyncio.Future[Tuple[JsonObject, bool]]
+    # The monotonic deadline bounding the request that reads it (``inf``: no
+    # bound of its own), set when the window flushes from the waits on the
+    # id then: the latest of their budgets.
+    bound_at: float = math.inf
+
+
 @dataclass(eq=False)
 class _ConfirmWindow:
     """The confirming reads that fell due within one collection window for
@@ -793,11 +811,7 @@ class _ConfirmWindow:
     # The back-off lengthening (1.0-1.2, never shorter) of every report this
     # window's requests read.
     factor: float = field(default_factory=lambda: _batch_spread())
-    # sandbox id -> (the read's result: the detail and whether it is a plain
-    # read, the read's own timeout)
-    entries: Dict[str, Tuple[asyncio.Future[Tuple[JsonObject, bool]], Optional[float]]] = field(
-        default_factory=dict
-    )
+    entries: Dict[str, _ConfirmEntry] = field(default_factory=dict)
     task: Optional[asyncio.Task[None]] = None
 
 
@@ -2497,7 +2511,8 @@ class WaitHub:
             verdict = await self._confirm_read(sock, sandbox_id, confirm, waiters)
             if verdict == "done":
                 return
-            # "retry": the read's own client refused it; another wait's reads.
+            # "retry": the read's own client refused it (another wait's reads),
+            # or it was no read for a wait that joined after it went out.
             retry_at_once = verdict == "retry"
 
     def _reader_of(self, waiter: _Waiter) -> _Reader:
@@ -2510,12 +2525,14 @@ class WaitHub:
         report, ``retry`` when the read's own client refused it and other
         waits remain (read again through one of theirs), else ``done``."""
         reader = self._reader_of(waiters[0])
-        remaining = [w.deadline_at - _clock.monotonic() for w in waiters if w.deadline_at is not None]
-        timeout = None if len(remaining) < len(waiters) else max(0.0, max(remaining))
         try:
-            detail, full_read = await self._confirm_fetch(sock, sandbox_id, reader, timeout)
+            detail, full_read = await self._confirm_fetch(sock, sandbox_id, reader)
         except asyncio.CancelledError:
             raise
+        except _CutShort:
+            # No read for the waits that joined after the request went out:
+            # read again, bounded by their budgets too.
+            return "retry"
         except (AuthenticationError, ForbiddenError, ClientClosedError) as error:
             # The read's own client refused it (or is closed): only the waits
             # reading through it fail; the others read through their own.
@@ -2548,7 +2565,7 @@ class WaitHub:
         return "refuted" if refuted else "done"
 
     async def _confirm_fetch(
-        self, sock: _SocketState, sandbox_id: str, reader: _Reader, timeout: Optional[float]
+        self, sock: _SocketState, sandbox_id: str, reader: _Reader
     ) -> Tuple[JsonObject, bool]:
         """One confirming read of ``sandbox_id``: the sandbox and whether it
         came from a plain read. Reads that fall due within one collection
@@ -2562,7 +2579,8 @@ class WaitHub:
             self._confirm_windows[key] = window
             window.task = asyncio.get_running_loop().create_task(self._flush_confirm_window(key, window))
         future: asyncio.Future[Tuple[JsonObject, bool]] = asyncio.get_running_loop().create_future()
-        window.entries[sandbox_id] = (future, timeout)
+        entry = _ConfirmEntry(future)
+        window.entries[sandbox_id] = entry
         confirm = sock.confirms.get(sandbox_id)
         if confirm is not None:
             confirm.factor = window.factor
@@ -2572,20 +2590,48 @@ class WaitHub:
             if not future.done():
                 future.cancel()
             raise
+        except ClientTimeoutError:
+            # Cut short by its bound: no read for a wait whose budget did not
+            # set it (one that joined after the request went out).
+            if any(
+                (math.inf if w.deadline_at is None else w.deadline_at) > entry.bound_at
+                for w in self._live(sandbox_id, list(self._waiters.get(sandbox_id, [])))
+            ):
+                raise _CutShort() from None
+            raise
+
+    def _confirm_bound(self, sandbox_id: str) -> float:
+        """The latest budget among the waits on ``sandbox_id`` now, a
+        monotonic deadline (``inf``: one of them has none)."""
+        waits = [w for w in self._waiters.get(sandbox_id, []) if not w.future.done()]
+        if any(w.deadline_at is None for w in waits):
+            return math.inf
+        return max((w.deadline_at for w in waits if w.deadline_at is not None), default=_clock.monotonic())
+
+    @staticmethod
+    def _bound_timeout(bound_at: float) -> Optional[float]:
+        """A request's timeout for a bound (``None``: the request timeout)."""
+        if bound_at == math.inf:
+            return None
+        return max(0.001, bound_at - _clock.monotonic())
 
     async def _flush_confirm_window(self, key: Tuple[int, str], window: _ConfirmWindow) -> None:
         await _sleep(_CONFIRM_WINDOW_S)
         if self._confirm_windows.get(key) is window:
             del self._confirm_windows[key]
-        entries = {sid: entry for sid, entry in window.entries.items() if not entry[0].done()}
+        entries = {sid: entry for sid, entry in window.entries.items() if not entry.future.done()}
         if not entries:
             return
+        # Each request is bounded by the latest budget among the waits on its
+        # ids when it goes out (those that joined during the window included).
+        for sandbox_id, entry in entries.items():
+            entry.bound_at = self._confirm_bound(sandbox_id)
         if len(entries) == 1:
-            ((sandbox_id, (future, timeout)),) = entries.items()
-            await self._confirm_single(window.reader, sandbox_id, future, timeout)
+            ((sandbox_id, entry),) = entries.items()
+            await self._confirm_single(
+                window.reader, sandbox_id, entry.future, self._bound_timeout(entry.bound_at)
+            )
             return
-        timeouts = [timeout for _future, timeout in entries.values()]
-        timeout = None if any(t is None for t in timeouts) else max(t for t in timeouts if t is not None)
         chunks: List[List[str]] = [[]]
         id_bytes = 0
         for sandbox_id in entries:
@@ -2595,9 +2641,13 @@ class WaitHub:
                 id_bytes = 0
             chunks[-1].append(sandbox_id)
             id_bytes += cost
-        await asyncio.gather(
-            *(self._confirm_batch(window.reader, chunk, entries, timeout) for chunk in chunks)
-        )
+        requests = []
+        for chunk in chunks:
+            bound_at = max(entries[sandbox_id].bound_at for sandbox_id in chunk)
+            for sandbox_id in chunk:
+                entries[sandbox_id].bound_at = bound_at
+            requests.append(self._confirm_batch(window.reader, chunk, entries, self._bound_timeout(bound_at)))
+        await asyncio.gather(*requests)
 
     async def _confirm_single(
         self,
@@ -2636,7 +2686,7 @@ class WaitHub:
         self,
         reader: _Reader,
         ids: List[str],
-        entries: Dict[str, Tuple[asyncio.Future[Tuple[JsonObject, bool]], Optional[float]]],
+        entries: Dict[str, _ConfirmEntry],
         timeout: Optional[float],
     ) -> None:
         """One unheld batch-wait of confirming reads. Each id is decided as
@@ -2650,23 +2700,23 @@ class WaitHub:
             # waits still waiting.
             found, partial, refused = await _while_awaited(
                 self._batch_request(reader, ids, None, timeout=timeout),
-                [entries[sandbox_id][0] for sandbox_id in ids],
+                [entries[sandbox_id].future for sandbox_id in ids],
             )
         except _Abandoned:
             return
         except asyncio.CancelledError:
             for sandbox_id in ids:
-                if not entries[sandbox_id][0].done():
-                    entries[sandbox_id][0].cancel()
+                if not entries[sandbox_id].future.done():
+                    entries[sandbox_id].future.cancel()
             raise
         except BaseException as error:  # handed to each confirming read
             mark_batch_request_failure(error)
             for sandbox_id in ids:
-                if not entries[sandbox_id][0].done():
-                    entries[sandbox_id][0].set_exception(error)
+                if not entries[sandbox_id].future.done():
+                    entries[sandbox_id].future.set_exception(error)
             return
         for sandbox_id in ids:
-            future = entries[sandbox_id][0]
+            future = entries[sandbox_id].future
             if future.done():
                 continue
             identity = sandbox_identity(sandbox_id)

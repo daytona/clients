@@ -188,7 +188,11 @@ Reads in `_wait_for_state`:
   reads that fall due within `_CONFIRM_WINDOW_S` (20 ms) for ids of one
   socket and transport go out as one unheld batch-wait (`_confirm_fetch`,
   `_flush_confirm_window`, `_confirm_batch`, through `_batch_request`), and
-  a lone one stays a plain `GET /sandboxes/{id}`.
+  a lone one stays a plain `GET /sandboxes/{id}`. A request is bounded when
+  the window flushes by the latest budget among the waits on its ids then
+  (`_confirm_bound`); one cut short by that bound while a wait that joined
+  after it went out still waits is no read for that wait (`_CutShort`), and
+  the report is read again.
   A read that shows the waiter's target resolves it, and one that shows a
   terminal state no lag can show (or the reported state again) raises with
   the read's state and reason; only a read that shows a state the wait goes

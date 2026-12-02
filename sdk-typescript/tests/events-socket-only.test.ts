@@ -21,7 +21,7 @@ import { CLIENT_RULES, CONFIRM_RULES, WaitHub, defaultWsFactory, fallbackRetryPa
 import type { EventsHubConfig, WaitOutcome } from '../src/v2/events'
 import { waitForSandboxState } from '../src/v2/sandboxWait'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
-import { AuthenticationError, BadRequestError, ClientClosedError, NotFoundError, NotSupportedError, RateLimitError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError, createDaytonaError } from '../src/v2/errors/DaytonaError'
+import { AuthenticationError, BadRequestError, ClientClosedError, ClientTimeoutError, NotFoundError, NotSupportedError, RateLimitError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError, createDaytonaError } from '../src/v2/errors/DaytonaError'
 import type { SandboxDto, SandboxState } from '../src/v2/types'
 
 const API_URL = 'https://api.test'
@@ -2670,6 +2670,50 @@ describe('review round 5', () => {
     } finally {
       await h.detach()
       jest.useRealTimers()
+    }
+  })
+
+  it.each([['inside the collection window', 5], ['after the request went out', 80]] as const)('lets a long wait that joins a short wait\'s confirming read %s keep its own budget', async (_name, joinAfterMs) => {
+    // Wait A (300 ms) starts the confirming read of failed@2; wait B (10 s)
+    // joins it, inside the collection window (the request is bounded by B's
+    // budget) or after the request went out with A's (a request cut short by
+    // a bound B did not set is no read for B: B reads again). B never takes
+    // the report from A's budget.
+    const api = fakeApi(() => 'booting')
+    const timeouts: (number | undefined)[] = []
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: { timeout?: number }) => {
+      if (url === '/sandboxes/batch-wait') return original(url, config)
+      timeouts.push(config.timeout)
+      if (timeouts.length === 1) {
+        // Slow: still booting after 1 s, unless the bound cuts it first.
+        const cut = config.timeout !== undefined && config.timeout < 1_000
+        await new Promise((r) => setTimeout(r, cut ? config.timeout : 1_000))
+        if (cut) throw new ClientTimeoutError()
+      }
+      return original(url, config)
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    try {
+      const first = h.wait('abc-regiona', started(), { timeout: 300, reader: api.instance })
+      first.catch(() => undefined)
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      await new Promise((r) => setTimeout(r, 10))
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 2 })
+      await new Promise((r) => setTimeout(r, joinAfterMs))
+      let secondDone = false
+      const second = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+      void second.then(() => { secondDone = true }, () => { secondDone = true })
+      await expect(first).rejects.toBeInstanceOf(SandboxTerminalStateError)
+      await until(() => timeouts.length >= (joinAfterMs < 20 ? 1 : 2), 3_000)
+      await new Promise((r) => setTimeout(r, 1_100))
+      expect(secondDone).toBe(false)
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 3 })
+      await expect(second).resolves.toMatchObject({ state: 'started' })
+    } finally {
+      await h.detach()
     }
   })
 })

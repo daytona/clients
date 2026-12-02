@@ -3447,3 +3447,48 @@ async def test_a_permanent_mint_404_falls_back_for_that_socket_only_and_is_never
             assert mints == {"region-a": 1, "region-b": 1}
     finally:
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("join_after", [0.005, 0.08])
+async def test_a_long_wait_that_joins_a_short_waits_confirming_read_keeps_its_own_budget(
+    join_after: float,
+) -> None:
+    # Wait A (0.3 s) starts the confirming read of failed@2; wait B (10 s)
+    # joins it, inside the collection window (the request is bounded by B's
+    # budget) or after the request went out with A's (a request cut short by
+    # a bound B did not set is no read for B: B reads again). B never takes
+    # the report from A's budget.
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    ws = fc.prepare()
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    timeouts: List[Optional[str]] = []
+
+    async def single(request: httpx.Request) -> httpx.Response:
+        timeouts.append(str(request.extensions.get("timeout")))
+        if len(timeouts) == 1:
+            await asyncio.sleep(1.0)  # slow: still booting
+        return httpx.Response(200, json=_sandbox_detail_payload("abc-region-a", "booting"))
+
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(side_effect=lambda _r: _ticket())
+            router.get(url__regex=r"/sandboxes/abc-region-a$").mock(side_effect=single)
+            first = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0.3))
+            await _until(lambda: len(_subscribed(ws)) >= 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
+            await asyncio.sleep(0.01)
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "failed", "version": 2})
+            await asyncio.sleep(join_after)
+            second = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
+            with pytest.raises(SandboxTerminalStateError):
+                await first
+            await _until(lambda: len(timeouts) >= (1 if join_after < 0.02 else 2), timeout=3)
+            await asyncio.sleep(1.1)
+            assert not second.done()
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 3})
+            assert (await asyncio.wait_for(second, timeout=2)).state == "started"
+    finally:
+        await hub._close_hub()
