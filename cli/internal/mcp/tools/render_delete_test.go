@@ -5,6 +5,7 @@ package tools
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/daytona/clients/cli/internal/api"
@@ -56,4 +57,34 @@ func TestAPIErrorTextKeepsAStableCodeAndAFiniteRetry(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAPIErrorTextNamesTheSandboxOnlyForItsOwnNotFound(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err     *api.APIError
+		sandbox bool
+	}{
+		"sandbox":            {&api.APIError{Status: 404, Code: "NOT_FOUND", Path: "/sandboxes/s1"}, true},
+		"sandbox action":     {&api.APIError{Status: 404, Code: "NOT_FOUND", Path: "/sandboxes/s1/start"}, true},
+		"snapshot":           {&api.APIError{Status: 404, Code: "SNAPSHOT_NOT_FOUND", Path: "/sandboxes/from-snapshot"}, false},
+		"collection route":   {&api.APIError{Status: 404, Code: "NOT_FOUND", Path: "/sandboxes/search"}, false},
+		"port":               {&api.APIError{Status: 404, Code: "NOT_FOUND", Path: "/sandboxes/s1/ports/3000/preview-url"}, false},
+		"another collection": {&api.APIError{Status: 404, Code: "NOT_FOUND", Path: "/volumes/v1"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When.
+			_, message, suffix := apiErrorText(tc.err)
+			// Then: only the sandbox's own answer points at sandbox_list.
+			require.Equal(t, tc.sandbox, strings.Contains(suffix, "sandbox_list"), suffix)
+			require.Equal(t, tc.sandbox, strings.HasPrefix(message, "sandbox s1: "), message)
+		})
+	}
+}
+
+func TestAPIErrorTextKeepsAMessageForAnEmptyBody(t *testing.T) {
+	// When.
+	code, message, _ := apiErrorText(&api.APIError{Status: http.StatusInternalServerError})
+	// Then.
+	require.Equal(t, "INTERNAL_SERVER_ERROR", code)
+	require.Equal(t, "Internal Server Error", message)
 }

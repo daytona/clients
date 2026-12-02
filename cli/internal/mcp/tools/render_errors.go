@@ -18,6 +18,12 @@ import (
 // oversized upstream message so trimming never removes the recovery guidance.
 func apiErrorText(ae *api.APIError) (code, message, suffix string) {
 	code, message = ae.Code, ae.Message
+	if message == "" {
+		message = http.StatusText(ae.Status)
+		if message == "" {
+			message = "HTTP " + strconv.Itoa(ae.Status)
+		}
+	}
 	if code == "" {
 		code = strings.ToUpper(strings.ReplaceAll(http.StatusText(ae.Status), " ", "_"))
 		// An unknown status, or a status text that is no identifier, keeps a
@@ -65,7 +71,7 @@ func apiErrorText(ae *api.APIError) (code, message, suffix string) {
 			message = trimError(permission, 256) + ": " + message
 		}
 		suffix = "; the credential needs the permission reported by the server"
-	case ae.Status == 404 && strings.HasPrefix(ae.Path, "/sandboxes/"):
+	case ae.Status == 404 && missingSandbox(ae):
 		id := strings.Split(strings.TrimPrefix(ae.Path, "/sandboxes/"), "/")[0]
 		message = "sandbox " + trimError(id, 256) + ": " + message
 		suffix = "; call sandbox_list to see the sandboxes you can use"
@@ -80,4 +86,23 @@ func apiErrorText(ae *api.APIError) (code, message, suffix string) {
 		suffix += " (trace " + trimError(ae.TraceID, 256) + ")"
 	}
 	return code, message, suffix
+}
+
+// missingSandbox reports whether a 404 is about the sandbox itself: the API's
+// generic NOT_FOUND on one of the sandbox's own routes. Another resource's
+// answer (SNAPSHOT_NOT_FOUND and the like), the collection routes under
+// /sandboxes/ and a port's routes are not.
+func missingSandbox(ae *api.APIError) bool {
+	if ae.Code != "" && ae.Code != "NOT_FOUND" {
+		return false
+	}
+	id, rest, _ := strings.Cut(strings.TrimPrefix(ae.Path, "/sandboxes/"), "/")
+	if !strings.HasPrefix(ae.Path, "/sandboxes/") || id == "" {
+		return false
+	}
+	switch id {
+	case "batch-wait", "from-snapshot", "macos", "search":
+		return false
+	}
+	return !strings.HasPrefix(rest, "ports/")
 }
