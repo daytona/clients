@@ -160,6 +160,28 @@ the SDK does call fails as stale).
   exposure — unexposed spec is fine. Surface the SDKs already ship does not
   break; if a drift test fails without an SDK change, treat it as a bug and
   flag it.
+- **They carry what is deployed.** The automated contract refresh publishes
+  a file only once production runs the build it comes from. The
+  `Contract deployed` check (`scripts/contract_deployed.py`, counted by
+  `CI passed`) verifies every change to `contract/`:
+  - `api-openapi.json`: what the change adds must be in the OpenAPI document
+    the production API publishes (`/openapi.json`), and it may not drop a
+    requirement (a `required` member of a kept property, `required: true` on
+    a kept parameter or request body) that production still has. Removals
+    pass, and differences in wording only are notices. An addition that is
+    not deployed fails until it is (re-run the check then).
+  - The other files, which production does not publish: they pass only as
+    the automated refresh of that file: a pull request from the bot's own
+    branch in this repository, where the bot is both author and committer of
+    every commit on that branch that changes the file (the sandbox events
+    protocol has no refresh). Re-running does not clear a hand change to them, nor a rebase
+    or a merge that changes the file (a person commits it); a fresh bot run
+    or the label does.
+
+  The `contract-ahead-of-deploy` label is the exception a maintainer grants
+  to the rules above, not a way around "never hand-edit": it turns the
+  check's failure into a warning for SDK work prepared ahead of a rollout,
+  or for a file a maintainer has confirmed by other means.
 - **Vendored wire types are generated from them — never hand-edit those
   either.** `sdk-typescript/src/v2/gen/{toolbox,api}.ts`,
   `sdk-python/src/daytona/v2/_gen/{toolbox,api}/` (pydantic v2 models),

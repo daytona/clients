@@ -2,7 +2,10 @@ name: CI passed re-run
 
 # Re-runs `CI passed` (ci-passed.yaml) on a pull request's head commit when a
 # re-run of a workflow it counts completes, so the gate reflects the re-run
-# instead of the earlier failure. `workflow_run` only fires from the copy of
+# instead of the earlier failure. `Contract deployed` also starts a new run on
+# the same commit when a label is added or removed, so every run of it that
+# completes counts like a re-run (when `CI passed` is still running, there is
+# nothing to do). `workflow_run` only fires from the copy of
 # this file on the default branch, for runs on any branch; keep the list below
 # in sync with the `pull_request` workflows of every branch that has a
 # ci-passed.yaml (E2E is deliberately not counted, see ci-passed.yaml).
@@ -15,6 +18,7 @@ on:
       - '[CI] AX evals config'
       - Changelog fragments
       - CLI CI
+      - Contract deployed
       - Contract types
       - Examples CI
       - Go SDK CI
@@ -38,7 +42,9 @@ concurrency:
 jobs:
   rerun:
     name: Re-run CI passed
-    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.run_attempt > 1
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.run_attempt > 1 || github.event.workflow_run.name == 'Contract deployed')
     runs-on: ubuntu-latest
     permissions:
       actions: write # re-run the CI passed workflow run

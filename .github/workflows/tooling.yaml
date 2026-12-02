@@ -1,7 +1,8 @@
 name: Tooling tests
 
 # Tests of the repository tooling that no SDK suite covers: the agent skill
-# scripts under .claude/skills, the ignore rules and the release helpers.
+# scripts under .claude/skills, the ignore rules, the release helpers and the
+# contract-deployed check.
 on:
   push:
     branches: [main]
@@ -16,6 +17,7 @@ on:
       - 'scripts/release-channel*.sh'
       - 'scripts/patch_coverage*'
       - 'scripts/e2e-run_test.sh'
+      - 'scripts/contract_deployed*.py'
       - 'e2e/run.sh'
       - 'scripts/ax-evals/setup/**'
       - '.github/workflows/sdk_publish.yaml'
@@ -41,6 +43,8 @@ jobs:
         run: bash .claude/skills/deep-review/scripts/scripts_test.sh
       - name: contract-refresh diff
         run: python3 .claude/skills/contract-refresh/scripts/contract_diff_test.py
+      - name: Contract deployed check
+        run: python3 scripts/contract_deployed_test.py
       - name: Ignore rules
         run: bash scripts/gitignore_test.sh
       - name: Release helpers (registry versions, release channel)

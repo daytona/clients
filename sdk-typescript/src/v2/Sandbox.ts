@@ -380,6 +380,24 @@ export class Sandbox {
    */
   public get stoppedAt(): string | undefined { return this.observed.stoppedAt }
   /**
+   * The host of the SSH gateway for the sandbox's region, as of the handle's
+   * last read; undefined until a read reports it. The detail read
+   * (`refreshData()`, `get()`) reports it; list and search items may omit it,
+   * and a `create*()` or `fork()` handle whose wait read nothing carries none:
+   * call `refreshData()`. Not part of `toJSON()`.
+   *
+   * Connect as the user `<sandbox id>#<token>`, with a token from
+   * `createAccessToken({ operations: ['ssh'] })`:
+   * `ssh -p <sshGatewayPort> '<sandbox id>#<token>@<sshGatewayHost>'`.
+   */
+  public get sshGatewayHost(): string | undefined { return this.observed.sshGatewayHost }
+  /**
+   * The port of the SSH gateway for the sandbox's region, as of the handle's
+   * last read; undefined until a read reports it (see `sshGatewayHost`). A
+   * reported `0` is no port, undefined.
+   */
+  public get sshGatewayPort(): number | undefined { return this.observed.sshGatewayPort }
+  /**
    * macOS only: the ID of the reservation selected for this sandbox.
    * Unset before a reservation is selected, and on search results
    * (`search()`), which omit it; `refreshData()` reads it.
