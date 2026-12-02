@@ -2360,7 +2360,7 @@ describe('review round 5', () => {
     }
   }, 20_000)
 
-  it.each(['plain', 'batched'] as const)('fails a wait whose %s confirming read breaks the contract, with no floating rejection', async (shape) => {
+  it.each(['plain', 'batched'] as const)('fails a wait whose %s confirming read breaks the contract, with no floating rejection', async (readKind) => {
     // The confirming read returns a booting sandbox whose label value is not
     // a string: the wait ends with BadRequestError, and nothing escapes.
     const api = fakeApi(() => 'booting')
@@ -2379,7 +2379,7 @@ describe('review round 5', () => {
     const onUnhandled = (error: unknown): void => { unhandled.push(error) }
     process.on('unhandledRejection', onUnhandled)
     const { createSandbox } = await import('./helpers/sandbox')
-    const ids = shape === 'plain' ? ['abc-regiona'] : ['abc-regiona', 'def-regiona']
+    const ids = readKind === 'plain' ? ['abc-regiona'] : ['abc-regiona', 'def-regiona']
     try {
       const waits = ids.map((id) => createSandbox(detail(id, 'booting'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h).wait({ timeoutSeconds: 0 }).then(() => undefined, (error: unknown) => error))
       await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= ids.length)

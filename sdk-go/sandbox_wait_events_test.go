@@ -1711,8 +1711,8 @@ func confirmReadOnce(ctx context.Context, w *sandboxWait) error {
 }
 
 func TestWait_aConfirmingReadThatBreaksTheContractFailsItsWaitWithIt(t *testing.T) {
-	for _, shape := range []string{"plain", "batched"} {
-		t.Run(shape, func(t *testing.T) {
+	for _, readKind := range []string{"plain", "batched"} {
+		t.Run(readKind, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Given: the confirming read returns a booting sandbox whose
 				// label value is not a string.
@@ -1733,7 +1733,7 @@ func TestWait_aConfirmingReadThatBreaksTheContractFailsItsWaitWithIt(t *testing.
 					writeJSON(t, w, map[string]any{"sandboxes": items})
 				})
 				ids := []string{"sbx"}
-				if shape == "batched" {
+				if readKind == "batched" {
 					ids = append(ids, "sbxtwo")
 				}
 				source := &idSource{}

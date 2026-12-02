@@ -3086,8 +3086,8 @@ async def test_a_refuted_burst_stays_batched_through_its_re_reads(monkeypatch: p
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("shape", ["plain", "batched"])
-async def test_a_confirming_read_that_breaks_the_contract_fails_its_waits_with_it(shape: str) -> None:
+@pytest.mark.parametrize("read_kind", ["plain", "batched"])
+async def test_a_confirming_read_that_breaks_the_contract_fails_its_waits_with_it(read_kind: str) -> None:
     # The confirming read returns a booting sandbox whose label value is not a
     # string: the response breaks the contract, so the wait ends with that
     # BadRequestError rather than the terminal report.
@@ -3096,7 +3096,7 @@ async def test_a_confirming_read_that_breaks_the_contract_fails_its_waits_with_i
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
     hub._final_check_reserve_s = 0
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
-    ids = ["abc-region-a"] if shape == "plain" else ["abc-region-a", "def-region-a"]
+    ids = ["abc-region-a"] if read_kind == "plain" else ["abc-region-a", "def-region-a"]
 
     try:
         with respx.mock(assert_all_called=False) as router:
