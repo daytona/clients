@@ -49,33 +49,19 @@ func execProcess(ctx context.Context, c *call, raw json.RawMessage) (result Resu
 	started := c.state.now()
 	stopProgress := startProgress(ctx, c.progress)
 	defer stopProgress()
-	record, err := c.createExec(ctx, request, output)
-	if input.Cwd == "" && missingExecDirectory(err, request.Cwd) {
-		if repairErr := c.createExecDirectory(ctx, request.Cwd); repairErr != nil {
-			return c.failure(repairErr)
+	record, wait, err := c.startExec(ctx, request, input.Cwd == "", output)
+	if err != nil {
+		return c.failure(err)
+	}
+	// The create held for one round at most; the rest of the wait goes on in
+	// /wait rounds.
+	if record.State != "terminal" {
+		if err = c.waitRounds(ctx, record.ID, wait); err != nil {
+			return c.failure(err)
 		}
-		request.Wait = max(0, request.Wait-c.state.now().Sub(started))
-		record, err = c.createExec(ctx, request, output)
 	}
 	waited := max(0, c.state.now().Sub(started))
 	stopProgress()
-	if err != nil {
-		var guest *daemonError
-		if !errors.As(err, &guest) || guest.Status != 409 || guest.Code != "CURSOR_EXPIRED" {
-			return c.failure(err)
-		}
-		record, err = c.findExec(ctx, request.Name, output)
-		if err != nil {
-			return c.failure(err)
-		}
-		cursor := guest.FirstAvailableCursor
-		if cursor == "" {
-			cursor = record.FirstAvailableCursor
-		}
-		if err = output.resumeExpired(cursor); err != nil {
-			return c.failure(err)
-		}
-	}
 	record, err = output.read(ctx, c, record.ID)
 	if err != nil {
 		return c.failure(err)
@@ -83,6 +69,65 @@ func execProcess(ctx context.Context, c *call, raw json.RawMessage) (result Resu
 	return output.result(record, outputDetails{
 		Waited: waited, OS: c.env.OS, Activity: instructionInputs(c.env, info).Activity,
 	})
+}
+
+// startExec creates the process, holding for its first round of wait. Without
+// an explicit cwd, a missing default directory is created once and the create
+// sent again with what is left of the wait. A create whose inline output was
+// evicted finds its process by name and resumes after the eviction.
+func (c *call) startExec(
+	ctx context.Context, request execCreate, defaultCwd bool, output *processOutput,
+) (processRecord, *processWait, error) {
+	started := c.state.now()
+	wait := &processWait{requested: request.Wait}
+	record, err := c.createExec(ctx, request, output, wait)
+	if defaultCwd && missingExecDirectory(err, request.Cwd) {
+		if repairErr := c.createExecDirectory(ctx, request.Cwd); repairErr != nil {
+			return processRecord{}, nil, repairErr
+		}
+		request.Wait = max(0, request.Wait-c.state.now().Sub(started))
+		wait = &processWait{requested: request.Wait}
+		record, err = c.createExec(ctx, request, output, wait)
+	}
+	var guest *daemonError
+	if err == nil || !errors.As(err, &guest) || guest.Status != 409 || guest.Code != "CURSOR_EXPIRED" {
+		return record, wait, err
+	}
+	record, err = c.findExec(ctx, request.Name, output)
+	if err != nil {
+		return processRecord{}, nil, err
+	}
+	cursor := guest.FirstAvailableCursor
+	if cursor == "" {
+		cursor = record.FirstAvailableCursor
+	}
+	return record, wait, output.resumeExpired(cursor)
+}
+
+// execDirectory is the create's cwd, "" for the daemon's default, and the
+// sandbox metadata the result's activity guidance comes from.
+func (c *call) execDirectory(ctx context.Context, path guestPath) (string, sandboxInfo, error) {
+	if path != "" && !absolutePath(string(path), c.env.OS) {
+		// The working directory's read gives the metadata too, the repeated
+		// read's when it had to be repeated.
+		info, err := c.workingDirectory(ctx)
+		if err != nil {
+			return "", info, err
+		}
+		cwd, err := joinWorkingDirectory(info.directory, path, c.env.OS)
+		return cwd, info, err
+	}
+	info := c.state.sandboxInfo(ctx, c.env)
+	if err := ctx.Err(); err != nil {
+		return "", info, err
+	}
+	if path != "" {
+		return string(path), info, nil
+	}
+	// A failed read, such as the quiet read of a sandbox still starting, only
+	// means there is no working directory: the daemon's default applies, and
+	// the create request waits for, or wakes, the sandbox.
+	return info.directory, info, nil
 }
 
 func (input execInput) prepare(ctx context.Context, c *call) (execCreate, sandboxInfo, error) {
@@ -94,29 +139,9 @@ func (input execInput) prepare(ctx context.Context, c *call) (execCreate, sandbo
 			return execCreate{}, sandboxInfo{}, err
 		}
 	}
-	info := c.state.sandboxInfo(ctx, c.env)
-	if err := ctx.Err(); err != nil {
+	cwd, info, err := c.execDirectory(ctx, path)
+	if err != nil {
 		return execCreate{}, info, err
-	}
-	// A failed read, such as the quiet read of a sandbox still starting, only
-	// means there is no working directory: the daemon's default applies, and
-	// the create request below waits for, or wakes, the sandbox.
-	cwd := info.directory
-	switch {
-	case path == "":
-	case absolutePath(string(path), c.env.OS):
-		cwd = string(path)
-	default:
-		// The working directory's read also gives the metadata the result's
-		// activity guidance comes from, when it had to be repeated.
-		resolved, err := c.workingDirectory(ctx)
-		if err != nil {
-			return execCreate{}, info, err
-		}
-		info = resolved
-		if cwd, err = joinWorkingDirectory(info.directory, path, c.env.OS); err != nil {
-			return execCreate{}, info, err
-		}
 	}
 	requested := 30 * time.Second
 	if input.WaitSeconds != nil {
@@ -126,7 +151,7 @@ func (input execInput) prepare(ctx context.Context, c *call) (execCreate, sandbo
 		requested = 2 * time.Second
 	}
 	var name [16]byte
-	if _, err := rand.Read(name[:]); err != nil {
+	if _, err = rand.Read(name[:]); err != nil {
 		return execCreate{}, info, err
 	}
 	request := execCreate{

@@ -55,7 +55,9 @@ into a typed input with `decodeArgs`. Use the following shared operations:
   millisecond for create and skip a wait that has no budget. A request that
   carries a wait also sets `requestSpec.QueryAtSend` to compute it again
   when it is sent, so a `Daemon` that first waits for a starting or waking
-  sandbox sends what is left (`DoOptions.QueryAtSend`).
+  sandbox sends what is left (`DoOptions.QueryAtSend`). No request holds
+  longer than `waitRound` (30 s): a longer wait is a `processWait` that goes
+  on in `/wait` rounds (`waitRounds`), as the SDKs wait.
 - Attach process cleanup to the result's release callback and invoke
   `c.state.afterProcessCall(ctx, c.env, cleanup)`. The callback takes
   `(context.Context, DoOptions) error`; use its context and quiet option.

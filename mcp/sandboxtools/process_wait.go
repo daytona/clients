@@ -13,28 +13,49 @@ import (
 	"time"
 )
 
-// waitProcess waits once, leaving the final status decision to a record read.
-// A wait's timed_out reason may mean only that its hold expired.
+// waitProcess waits for the process to end, at most requested and within the
+// call's deadline, leaving the final status decision to a record read.
 func (c *call) waitProcess(
 	ctx context.Context, id string, requested time.Duration,
 ) (elapsed time.Duration, resultErr error) {
-	budget := waitBudget(ctx, requested)
-	if budget <= 0 {
+	wait := &processWait{requested: requested}
+	if wait.remaining(ctx) <= 0 {
 		return 0, nil
 	}
 	started := c.state.now()
 	defer func() { elapsed = max(0, c.state.now().Sub(started)) }()
 	stopProgress := startProgress(ctx, c.progress)
 	defer stopProgress()
-	// The wait counts from when it is sent, as a create's does.
-	query := func() url.Values {
-		return url.Values{"timeoutMs": {strconv.FormatInt(max(1, waitBudget(ctx, requested).Milliseconds()), 10)}}
+	return 0, c.waitRounds(ctx, id, wait)
+}
+
+// waitRounds waits out what is left of wait in /wait rounds of at most
+// waitRound, until the process ends or the wait is spent.
+func (c *call) waitRounds(ctx context.Context, id string, wait *processWait) error {
+	for wait.remaining(ctx) > 0 {
+		ended, err := c.waitRoundOnce(ctx, id, wait)
+		if err != nil || ended {
+			return err
+		}
+	}
+	return nil
+}
+
+// waitRoundOnce sends one /wait round and reports whether the process ended.
+// A timed_out reason may mean only that the round's hold expired: one with an
+// exit code or a signal, or answered before the hold ended, means the process
+// ended at its own time limit.
+func (c *call) waitRoundOnce(ctx context.Context, id string, wait *processWait) (ended bool, resultErr error) {
+	// The round counts from when it is sent, as a create's wait does.
+	query := func(sent bool) url.Values {
+		return url.Values{"timeoutMs": {strconv.FormatInt(wait.holdMilliseconds(ctx, sent), 10)}}
 	}
 	resp, err := c.do(ctx, requestSpec{
-		Path: "/processes/" + id + "/wait", Query: query(), QueryAtSend: query, Limit: jsonLimit,
+		Path: "/processes/" + id + "/wait", Query: query(false),
+		QueryAtSend: func() url.Values { return query(true) }, Limit: jsonLimit,
 	})
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, resp.Body.Close()) }()
 	scanner := newJSONScanner(resp.Body)
@@ -43,10 +64,10 @@ func (c *call) waitProcess(
 		err = scanner.finish()
 	}
 	if err != nil {
-		return 0, fmt.Errorf("read process wait: %w", err)
+		return false, fmt.Errorf("read process wait: %w", err)
 	}
 	if len(raw) == 0 || raw[0] != '{' {
-		return 0, &localError{"INVALID_RESPONSE", "process wait must return an object"}
+		return false, &localError{"INVALID_RESPONSE", "process wait must return an object"}
 	}
 	var result struct {
 		Reason   string `json:"reason"`
@@ -54,7 +75,7 @@ func (c *call) waitProcess(
 		Signal   string `json:"signal"`
 	}
 	if decodeErr := json.Unmarshal(raw, &result); decodeErr != nil {
-		return 0, fmt.Errorf("decode process wait: %w", decodeErr)
+		return false, fmt.Errorf("decode process wait: %w", decodeErr)
 	}
-	return 0, nil
+	return result.Reason != "timed_out" || result.ExitCode != nil || result.Signal != "" || wait.answeredEarly(), nil
 }

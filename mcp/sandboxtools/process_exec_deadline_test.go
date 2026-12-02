@@ -6,6 +6,7 @@ package sandboxtools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -23,7 +24,9 @@ import (
 type execTimeDaemon struct {
 	startDelay time.Duration
 	readDelay  time.Duration
-	wait       time.Duration
+	wait       time.Duration   // the create's waitMs
+	rounds     []time.Duration // each /wait round's timeoutMs
+	waitAnswer string          // a /wait answer, by default an expired hold
 	created    bool
 	requests   []string
 }
@@ -62,6 +65,25 @@ func (d *execTimeDaemon) Do(
 		case <-timer.C:
 		}
 		body = strings.TrimSuffix(body, "}") + `,"logs":{"frames":[],"nextCursor":"","eof":false,"truncatedHead":false}}`
+	case "/processes/process-1/logs":
+		body = `{"frames":[],"nextCursor":"","eof":false,"truncatedHead":false}`
+	case "/processes/process-1/wait":
+		ms, err := strconv.ParseInt(req.URL.Query().Get("timeoutMs"), 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		round := time.Duration(ms) * time.Millisecond
+		d.rounds = append(d.rounds, round)
+		if len(d.rounds) > 50 {
+			return nil, errors.New("more than 50 wait rounds") // A runaway loop fails the test.
+		}
+		body = `{"reason":"timed_out"}`
+		if d.waitAnswer != "" {
+			body, round = d.waitAnswer, 0
+		}
+		if !sleepUntilDone(ctx, round) {
+			return nil, ctx.Err()
+		}
 	case "/processes/process-1":
 		timer := time.NewTimer(d.readDelay)
 		defer timer.Stop()
@@ -84,14 +106,16 @@ func TestExecDeadline_whenStartupAlreadySpentBudgetPreservesReserve(t *testing.T
 		startDelay time.Duration
 		args       string
 		wantWait   time.Duration
+		wantRounds []time.Duration
 	}{
-		{"28 seconds", 28 * time.Second, 0, `{"command":"run","wait_seconds":40}`, 12 * time.Second},
-		{"39 seconds plus create", 39 * time.Second, 3 * time.Second, `{"command":"run","wait_seconds":40}`, time.Second},
-		{"reserve spent", 41 * time.Second, 0, `{"command":"run","wait_seconds":40}`, time.Millisecond},
-		{"zero", 0, 0, `{"command":"run","wait_seconds":0}`, time.Millisecond},
-		{"background", 0, 0, `{"command":"run","wait_seconds":600,"background":true}`, 2 * time.Second},
-		{"default", 0, 0, `{"command":"run"}`, 30 * time.Second},
-		{"long without token", 0, 0, `{"command":"run","wait_seconds":600}`, 40 * time.Second},
+		{"28 seconds", 28 * time.Second, 0, `{"command":"run","wait_seconds":40}`, 12 * time.Second, nil},
+		{"39 seconds plus create", 39 * time.Second, 3 * time.Second, `{"command":"run","wait_seconds":40}`, time.Second, nil},
+		{"reserve spent", 41 * time.Second, 0, `{"command":"run","wait_seconds":40}`, time.Millisecond, nil},
+		{"zero", 0, 0, `{"command":"run","wait_seconds":0}`, time.Millisecond, nil},
+		{"background", 0, 0, `{"command":"run","wait_seconds":600,"background":true}`, 2 * time.Second, nil},
+		{"default", 0, 0, `{"command":"run"}`, 30 * time.Second, nil},
+		// The create holds one round; the rest of the budget goes to /wait.
+		{"long without token", 0, 0, `{"command":"run","wait_seconds":600}`, 30 * time.Second, []time.Duration{10 * time.Second}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -111,11 +135,16 @@ func TestExecDeadline_whenStartupAlreadySpentBudgetPreservesReserve(t *testing.T
 				// Then
 				require.False(t, result.Tool.IsError)
 				require.Equal(t, tc.wantWait, daemon.wait)
+				require.Equal(t, tc.wantRounds, daemon.rounds)
 				require.Less(t, time.Since(start), 45*time.Second)
 				text, ok := result.Tool.Content[0].(*mcp.TextContent)
 				require.True(t, ok)
 				require.Contains(t, text.Text, "process_id: process-1")
-				require.Contains(t, text.Text, "waited_seconds: "+strconv.FormatFloat((tc.wantWait+tc.startDelay).Seconds(), 'f', 3, 64))
+				waited := tc.wantWait + tc.startDelay
+				for _, round := range tc.wantRounds {
+					waited += round
+				}
+				require.Contains(t, text.Text, "waited_seconds: "+strconv.FormatFloat(waited.Seconds(), 'f', 3, 64))
 			})
 		})
 	}
@@ -160,9 +189,11 @@ func TestExecDeadline_whenProgressWaitEndsStopsBeforeReadingOutput(t *testing.T)
 		result := Run(ctx, state, Env{
 			SandboxID: "sandbox", Daemon: daemon, Grant: Grant{Exec: true},
 		}, "sandbox_exec", json.RawMessage(`{"command":"run","wait_seconds":31}`), progress)
-		// Then
+		// Then: the create held one round and a /wait round the second left,
+		// with one progress count across both.
 		require.False(t, result.Tool.IsError)
-		require.Equal(t, 31*time.Second, daemon.wait)
+		require.Equal(t, 30*time.Second, daemon.wait)
+		require.Equal(t, []time.Duration{time.Second}, daemon.rounds)
 		require.Len(t, events, 3)
 		for _, expected := range []float64{10, 20, 30} {
 			require.InDelta(t, expected, <-events, 0)
@@ -177,7 +208,7 @@ func TestExecDeadline_whenProgressWaitEndsStopsBeforeReadingOutput(t *testing.T)
 // it answers quiet reads at once that the sandbox is not running, and holds
 // every other request until the route arrives, then sends it with the query
 // as of then. execTimeDaemon behind it answers a create when its waitMs ends,
-// startDelay later; this answers a wait when its timeoutMs ends.
+// startDelay later, and a /wait round when its timeoutMs ends.
 type routeWaitDaemon struct {
 	*execTimeDaemon
 	ready time.Time
@@ -198,27 +229,7 @@ func (d *routeWaitDaemon) Do(ctx context.Context, req *http.Request, limit int64
 		req = req.Clone(ctx)
 		req.URL.RawQuery = opts.QueryAtSend().Encode()
 	}
-	body := ""
-	switch req.URL.Path {
-	case "/processes/process-1/wait":
-		ms, err := strconv.ParseInt(req.URL.Query().Get("timeoutMs"), 10, 64)
-		if err != nil {
-			return nil, err
-		}
-		d.wait = time.Duration(ms) * time.Millisecond
-		if !sleepUntilDone(ctx, d.wait) {
-			return nil, ctx.Err()
-		}
-		body = `{"reason":"timed_out"}`
-	case "/processes/process-1/logs":
-		body = `{"frames":[],"nextCursor":"","eof":false,"truncatedHead":false}`
-	default:
-		return d.execTimeDaemon.Do(ctx, req, limit, opts)
-	}
-	return &http.Response{
-		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
-		Body: LimitBody(io.NopCloser(strings.NewReader(body)), limit),
-	}, nil
+	return d.execTimeDaemon.Do(ctx, req, limit, opts)
 }
 
 // sleepUntilDone waits for d, or until ctx ends; it reports whether d passed.
@@ -276,9 +287,85 @@ func TestExecDeadline_whenRouteArrivesLateWaitsWhatIsLeft(t *testing.T) {
 				text, ok := result.Tool.Content[0].(*mcp.TextContent)
 				require.True(t, ok)
 				require.False(t, result.Tool.IsError, text.Text)
-				require.Equal(t, tc.wantWait, daemon.wait)
+				waited := daemon.wait
+				if tc.tool == "sandbox_process_logs" {
+					require.Len(t, daemon.rounds, 1)
+					waited = daemon.rounds[0]
+				}
+				require.Equal(t, tc.wantWait, waited)
 				require.Less(t, time.Since(start), 45*time.Second)
 				require.Contains(t, text.Text, "process_id: process-1")
+			})
+		})
+	}
+}
+
+func TestProcessWait_whenLongWaitGoesOnInRounds(t *testing.T) {
+	for _, tc := range []struct {
+		name, tool, args string
+		wantWait         time.Duration
+		wantRounds       []time.Duration
+	}{
+		{
+			name: "logs", tool: "sandbox_process_logs", args: `{"process_id":"process-1","wait_seconds":70}`,
+			wantRounds: []time.Duration{30 * time.Second, 30 * time.Second, 10 * time.Second},
+		},
+		{
+			name: "exec", tool: "sandbox_exec", args: `{"command":"run","wait_seconds":70}`,
+			wantWait: 30 * time.Second, wantRounds: []time.Duration{30 * time.Second, 10 * time.Second},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a call with a progress token, whose deadline allows the
+				// whole wait.
+				state := NewState(StateConfig{})
+				defer state.Close()
+				daemon := &execTimeDaemon{}
+				ctx, cancel := context.WithTimeout(t.Context(), CallDeadline(tc.tool, json.RawMessage(tc.args), true))
+				defer cancel()
+				start := time.Now()
+				// When
+				result := Run(ctx, state, Env{
+					SandboxID: "sandbox", Daemon: daemon, OS: OSLinux, Grant: Grant{Exec: true},
+				}, tc.tool, json.RawMessage(tc.args), func(context.Context, float64, string) {})
+				// Then: no request held longer than a round, and the wait added
+				// up to what was asked.
+				text, ok := result.Tool.Content[0].(*mcp.TextContent)
+				require.True(t, ok)
+				require.False(t, result.Tool.IsError, text.Text)
+				require.Equal(t, tc.wantWait, daemon.wait)
+				require.Equal(t, tc.wantRounds, daemon.rounds)
+				require.Equal(t, 70*time.Second, time.Since(start))
+			})
+		})
+	}
+}
+
+func TestProcessWait_whenProcessEndsAtItsTimeLimitStopsWaiting(t *testing.T) {
+	for name, answer := range map[string]string{
+		"bare":   `{"reason":"timed_out"}`,
+		"signal": `{"reason":"timed_out","signal":"SIGKILL"}`,
+		"exited": `{"reason":"exited","exitCode":0}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a process that already ended, whose /wait answers at once.
+				state := NewState(StateConfig{})
+				defer state.Close()
+				daemon := &execTimeDaemon{waitAnswer: answer}
+				args := json.RawMessage(`{"process_id":"process-1","wait_seconds":600}`)
+				ctx, cancel := context.WithTimeout(t.Context(), CallDeadline("sandbox_process_logs", args, true))
+				defer cancel()
+				start := time.Now()
+				// When
+				result := Run(ctx, state, Env{
+					SandboxID: "sandbox", Daemon: daemon, OS: OSLinux, Grant: Grant{Exec: true},
+				}, "sandbox_process_logs", args, func(context.Context, float64, string) {})
+				// Then: one round, answered before its hold, ends the wait.
+				require.False(t, result.Tool.IsError)
+				require.Len(t, daemon.rounds, 1)
+				require.Zero(t, time.Since(start))
 			})
 		})
 	}

@@ -17,8 +17,10 @@ import (
 var ErrInvalidRequest = errors.New("invalid fake daemon request")
 
 // Do sends a daemon-relative request under ctx and caps response reads. It
-// preserves req, refuses redirects, and returns ErrBodyLimit only when the body
-// actually exceeds limit (including a zero limit). A negative limit is invalid.
+// leaves req's URL and headers as they were (sending reads its body, as any
+// transport does), refuses redirects, and returns ErrBodyLimit only when the
+// body actually exceeds limit (including a zero limit). A negative limit is
+// invalid.
 // The four arguments implement the shared sandboxtools.Daemon interface.
 func (d *Daemon) Do(
 	ctx context.Context, req *http.Request, limit int64, opts sandboxtools.DoOptions,

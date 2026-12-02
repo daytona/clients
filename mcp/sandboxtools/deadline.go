@@ -46,6 +46,52 @@ func waitMilliseconds(ctx context.Context, requested time.Duration) int64 {
 	return max(1, waitBudget(ctx, requested).Milliseconds())
 }
 
+// waitRound is the longest a daemon request holds while it waits for a
+// process: a create's wait and each /wait round. A longer wait goes on in
+// rounds, so no request stays open, and quiet, for minutes, which proxies and
+// load balancers in front of a toolbox may cut.
+const waitRound = 30 * time.Second
+
+// processWait is one wait for a process that may span requests: a create's
+// hold, then /wait rounds. It counts from when its first request is sent, and
+// stays within the call's deadline.
+type processWait struct {
+	requested time.Duration
+	started   time.Time     // when the first request was sent
+	sentAt    time.Time     // when the last request was sent
+	hold      time.Duration // the last request's hold, as sent
+	first     bool          // the request being built is the wait's first
+}
+
+// holdMilliseconds is the hold of the next request, as of now: sent is false
+// when the request is built, true when it is sent (DoOptions.QueryAtSend). A
+// Daemon that sends the query as built leaves the times of building.
+func (w *processWait) holdMilliseconds(ctx context.Context, sent bool) int64 {
+	now := time.Now()
+	if !sent {
+		w.first = w.started.IsZero()
+	}
+	if w.first {
+		w.started = now
+	}
+	w.sentAt = now
+	ms := max(1, min(waitRound, waitBudget(ctx, w.requested-now.Sub(w.started))).Milliseconds())
+	w.hold = time.Duration(ms) * time.Millisecond
+	return ms
+}
+
+// remaining is the wait left, within the call's deadline.
+func (w *processWait) remaining(ctx context.Context) time.Duration {
+	if w.started.IsZero() {
+		return waitBudget(ctx, w.requested)
+	}
+	return waitBudget(ctx, w.requested-time.Since(w.started))
+}
+
+// answeredEarly reports whether the last request was answered before its hold
+// ended, which a daemon does only when the process has ended.
+func (w *processWait) answeredEarly() bool { return time.Since(w.sentAt) < w.hold }
+
 // ProgressFor binds notifications to the originating request and context.
 // Notification failures are reported to onError; nil disables error reporting.
 func ProgressFor(req *mcp.CallToolRequest, onError func(error)) ProgressFunc {

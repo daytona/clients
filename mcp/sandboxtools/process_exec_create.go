@@ -14,8 +14,10 @@ import (
 	"strconv"
 )
 
+// createExec starts the process and holds for at most one round of wait;
+// execProcess waits out the rest in /wait rounds.
 func (c *call) createExec(
-	ctx context.Context, request execCreate, output *processOutput,
+	ctx context.Context, request execCreate, output *processOutput, wait *processWait,
 ) (record processRecord, resultErr error) {
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -23,16 +25,16 @@ func (c *call) createExec(
 	}
 	// The command's wait counts from when the create is sent: a Daemon that
 	// first waits for a starting or waking sandbox sends what is left of it.
-	query := func() url.Values {
+	query := func(sent bool) url.Values {
 		return url.Values{
-			"waitMs": {strconv.FormatInt(waitMilliseconds(ctx, request.Wait), 10)},
+			"waitMs": {strconv.FormatInt(wait.holdMilliseconds(ctx, sent), 10)},
 			"logs":   {"base64"},
 		}
 	}
 	resp, err := c.do(ctx, requestSpec{
 		Method: http.MethodPost, Path: "/processes", Body: bytes.NewReader(body),
 		ContentType: "application/json", Limit: min(12<<20, output.parseCeiling()-output.parsedBytes),
-		Query: query(), QueryAtSend: query,
+		Query: query(false), QueryAtSend: func() url.Values { return query(true) },
 	})
 	if err != nil {
 		return processRecord{}, err
