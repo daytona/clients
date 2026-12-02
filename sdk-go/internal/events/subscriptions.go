@@ -68,7 +68,13 @@ func staleThreshold(now, watchedSince time.Time) time.Duration {
 func (s *session[T]) sweep(now time.Time) {
 	stale := make([]string, 0, len(s.entries))
 	for id, e := range s.entries {
-		silent := now.Sub(e.heardAt) >= staleThreshold(now, e.watchedSince)
+		quiet := now.Sub(e.heardAt)
+		if e.pending && quiet < staleAfter {
+			// Its subscribe went out recently and the answer is still due:
+			// asking again would only add load where the server is slowest.
+			continue
+		}
+		silent := quiet >= staleThreshold(now, e.watchedSince)
 		if len(e.listeners) > 0 && !e.fresh && e.refusedAt.IsZero() && silent {
 			stale = append(stale, id)
 		}

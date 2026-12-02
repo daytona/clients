@@ -712,3 +712,29 @@ func TestALimitAWatchHasNotHandledSurvivesAReconnect(t *testing.T) {
 	at, _ := live.Limited()
 	require.Equal(t, refused, at)
 }
+
+func TestTheSweepHoldsOffAnIDWhoseSnapshotIsStillDue(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		quiet time.Duration
+		fresh bool
+	}{
+		// Its subscribe went out 1.2 s ago and the answer is still due: asking
+		// again would only add load where the server is slowest.
+		{"answer due for 1.2 s", 1200 * time.Millisecond, false},
+		// Still due after the 3 s ceiling: asked again.
+		{"answer due for 3 s", staleAfter, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newFixture(t, 0)
+			now := f.clock.Now()
+			s := &session[Update]{hub: f.hub, entries: make(map[string]*entry[Update])}
+			s.entries["slow"] = &entry[Update]{
+				listeners: map[*listener[Update]]struct{}{{}: {}}, heardAt: now.Add(-test.quiet),
+				watchedSince: now.Add(-2 * test.quiet), pending: true, sent: true,
+			}
+			s.sweep(now)
+			require.Equal(t, test.fresh, s.entries["slow"].fresh)
+		})
+	}
+}
