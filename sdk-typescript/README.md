@@ -1272,8 +1272,8 @@ approval for **every** tool in `requireApprovalFor`. Tool annotations alone
 do not enforce approval; unattended agents may deliberately relax this policy.
 For `sandbox_exec` or `sandbox_process_logs` waits longer than 45 seconds, also
 send an MCP progress token (`_meta.progressToken`) with the tool call and set
-`wait_seconds` to the desired wait. Without a progress token, the server keeps
-its 45-second call deadline regardless of the client's timeout.
+`wait_seconds` to the desired wait, at most 600. Without a progress token, the
+server keeps its 45-second call deadline regardless of the client's timeout.
 A longer client timeout does not force the server to wait longer: long commands
 can return a `process_id` to read or stop later. Frameworks must namespace
 tools when connecting several sandboxes, because their tool names match.
