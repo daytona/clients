@@ -619,10 +619,11 @@ async client await the same call. It returns `daytona.v2.McpEndpoint` with
 Do not log or share the headers.
 
 ```python
+from agents import Agent, Runner
 from agents.mcp import MCPServerStreamableHttp
 
 endpoint = await sandbox.mcp.endpoint(ttl_seconds=900)
-server = MCPServerStreamableHttp(
+async with MCPServerStreamableHttp(
     name="Sandbox MCP",
     params={"url": endpoint.url, "headers": dict(endpoint.headers)},
     client_session_timeout_seconds=endpoint.recommended_timeout_seconds,
@@ -636,8 +637,12 @@ server = MCPServerStreamableHttp(
             ]
         }
     },
-)
+) as server:
+    agent = Agent(name="Builder", mcp_servers=[server])
+    result = await Runner.run(agent, "Run the tests in /workspace")
 ```
+
+The MCP session lives inside the `async with` block: run the agent there.
 
 Set your framework's tool-approval policy explicitly; tool annotations alone
 do not enforce it. Use the recommended timeout rather than a short default.
