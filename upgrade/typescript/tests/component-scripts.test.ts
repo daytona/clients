@@ -468,6 +468,10 @@ describe('component script blocks', () => {
       "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nclass Client extends Daytona { pick() { return legacy } }\nexport const daytona = new Client().pick();\n"],
     ['a getter of a client subclass',
       "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nclass Client extends Daytona { get fallback() { return legacy } }\nexport const daytona = new Client().fallback;\n"],
+    ['a factory local written as a loop variable',
+      "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nfunction createClient() { let client = new Daytona(); for (client of [legacy]) {} return client }\nexport const daytona = createClient();\n"],
+    ['a client subclass whose constructor returns another object',
+      "import { Daytona } from '@daytonaio/sdk';\nimport { legacy } from '../out/legacy';\nclass Client extends Daytona { constructor() { super(); return legacy as Client } }\nexport const daytona = new Client();\n"],
     ['a binding written through a compound assignment',
       "import { Daytona } from '@daytonaio/sdk';\nlet client: any = new Daytona();\nclient ??= (globalThis as any).__daytona;\nfunction current() { return client }\nexport const daytona = current();\n"],
   ])('leaves a component unchanged when its client comes from %s', async (_label, lib) => {

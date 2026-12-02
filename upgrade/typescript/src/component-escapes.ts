@@ -318,7 +318,12 @@ function importMadeInside(name: Identifier, migrated: (path: string) => boolean,
     }
     if (Node.isFunctionDeclaration(declaration)) return assignedValues(declaration)?.length === 0 && returnsInside(declaration);
     if (Node.isExportAssignment(declaration)) return valueInside(declaration.getExpression());
-    if (Node.isClassDeclaration(declaration)) return assignedValues(declaration)?.length === 0 && valueInside(declaration.getExtends()?.getExpression());
+    if (Node.isClassDeclaration(declaration)) {
+      // A constructor that returns an object replaces the instance `new` makes.
+      const replaces = declaration.getConstructors().some(constructor => constructor.getDescendantsOfKind(SyntaxKind.ReturnStatement)
+        .some(statement => statement.getExpression() !== undefined && statement.getFirstAncestor(node => Node.isFunctionLikeDeclaration(node)) === constructor));
+      return !replaces && assignedValues(declaration)?.length === 0 && valueInside(declaration.getExtends()?.getExpression());
+    }
     return false;
   }
   return symbolInside(name.getSymbol());
@@ -396,6 +401,7 @@ function writtenValues(name: Identifier): readonly Node[] | undefined {
     } else if ((Node.isPrefixUnaryExpression(parent) || Node.isPostfixUnaryExpression(parent)) &&
       [SyntaxKind.PlusPlusToken, SyntaxKind.MinusMinusToken].includes(parent.getOperatorToken())) return undefined;
     else if (Node.isDeleteExpression(parent)) return undefined;
+    else if ((Node.isForOfStatement(parent) || Node.isForInStatement(parent)) && parent.getInitializer() === target) return undefined;
   }
   return values;
 }
