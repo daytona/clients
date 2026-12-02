@@ -1,0 +1,23 @@
+upgrade/typescript/src/component-escapes.ts
+  s_6423f285a2e300::t_75cf03351ff3a9 509-517
+upgrade/typescript/README.md
+  s_6423f285a2e300::t_7e65b6640599e1 119-121
+upgrade/typescript/tests/component-scripts.test.ts
+  s_6423f285a2e300::t_a4e983638124ba 337-339,381-392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "31023a87b45534dfcf2bf9dd55a9c44843f180a4",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
