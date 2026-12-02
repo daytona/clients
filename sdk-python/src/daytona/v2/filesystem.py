@@ -516,8 +516,9 @@ class AsyncFileSystemService:
         renames it over ``local_path`` on success; on an error or a
         cancellation that temporary file is removed. A ``local_path`` that is
         a directory, or a symbolic link to one, raises ``BadRequestError``
-        before any request; a link to a file is replaced by the downloaded
-        file, which takes the permissions of the link's target. ``on_progress(bytes,
+        before any request; any other link is replaced by the downloaded
+        file, which takes the permissions of the link's target when that is a
+        file. ``on_progress(bytes,
         total)`` reports progress (``total`` from ``Content-Length`` when the
         sandbox sends it); ``cancel`` is any object with ``is_set()`` and
         raises ``TransferCancelledError``: a ``threading.Event`` stops a
@@ -1216,15 +1217,19 @@ def _download_destination_mode(destination: Path) -> int | None:
     """The mode ``download_file`` gives the file it renames over ``destination``.
 
     Read through a symbolic link, as the TypeScript and Go SDKs read it. For an
-    existing regular file: its permission bits. For a new destination (a
-    dangling link included): ``0o666 & ~umask`` (ordinary creation mode). For
-    any other kind of file: ``None``, and the staging file keeps ``0o600``. A
-    directory, or a link to one, is refused with ``BadRequestError``: the path
-    names a directory, which a download does not write into.
+    existing regular file: its permission bits. For a new destination, or a
+    symbolic link that does not resolve (dangling, a loop, a target the user
+    cannot reach), which the rename replaces: ``0o666 & ~umask`` (ordinary
+    creation mode). For any other kind of file: ``None``, and the staging file
+    keeps ``0o600``. A directory, or a link to one, is refused with
+    ``BadRequestError``: the path names a directory, which a download does not
+    write into.
     """
     try:
         destination_stat = destination.stat()
-    except FileNotFoundError:
+    except OSError as error:
+        if not isinstance(error, FileNotFoundError) and not destination.is_symlink():
+            raise
         mask = os.umask(0)
         os.umask(mask)
         return 0o666 & ~mask

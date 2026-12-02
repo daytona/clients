@@ -175,8 +175,9 @@ func (f *FileSystem) DownloadFile(ctx context.Context, remotePath, localPath str
 // any request: a directory, or a link to one, is refused (the path names a
 // directory, which a download does not write into), and an existing
 // destination gives the downloaded file its permissions. exists is false for a
-// missing destination, a dangling link included. A cancelled ctx is reported
-// first, as the cancellation.
+// missing destination and for a link that does not resolve (dangling, a loop,
+// a target the user cannot reach), which the rename replaces. A cancelled ctx
+// is reported first, as the cancellation.
 func downloadDestination(ctx context.Context, localPath string) (mode os.FileMode, exists bool, err error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return 0, false, fileTransferError(ctx, ctxErr)
@@ -190,7 +191,9 @@ func downloadDestination(ctx context.Context, localPath string) (mode os.FileMod
 		return info.Mode().Perm(), true, nil
 	case errors.Is(err, os.ErrNotExist):
 		return 0, false, nil
-	default:
-		return 0, false, wrapError(err, "stat download destination")
 	}
+	if link, linkErr := os.Lstat(localPath); linkErr == nil && link.Mode()&os.ModeSymlink != 0 {
+		return 0, false, nil
+	}
+	return 0, false, wrapError(err, "stat download destination")
 }

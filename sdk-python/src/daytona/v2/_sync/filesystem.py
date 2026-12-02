@@ -77,8 +77,9 @@ class FileSystemService:
         renames it over ``local_path`` on success; on an error or a
         cancellation that temporary file is removed. A ``local_path`` that is
         a directory, or a symbolic link to one, raises ``BadRequestError``
-        before any request; a link to a file is replaced by the downloaded
-        file, which takes the permissions of the link's target. ``on_progress(bytes,
+        before any request; any other link is replaced by the downloaded
+        file, which takes the permissions of the link's target when that is a
+        file. ``on_progress(bytes,
         total)`` reports progress (``total`` from ``Content-Length`` when the
         sandbox sends it); ``cancel`` is any object with ``is_set()`` and
         raises ``TransferCancelledError``: a ``threading.Event`` stops a

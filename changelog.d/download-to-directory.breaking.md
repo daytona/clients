@@ -1,0 +1,17 @@
+**`download_file()` refuses a local directory up front** — a `local_path` /
+`localPath` that is a directory, or a symbolic link to one, is now a
+`BadRequestError` (400, `BAD_REQUEST`, source `SDK`) before any request:
+`local_path must not be a directory` (Python) / `localPath must not be a
+directory` (TypeScript, Go). Before, a directory cost the whole download, then
+the final rename failed with the file system's own error naming the temporary
+`.daytona-dl-…` file (Python `IsADirectoryError` / `OSError`, TypeScript
+`EISDIR`, Go a wrapped rename error); code that caught that error catches
+`BadRequestError` (Go `ErrBadRequest`) instead. A link to a directory used to
+be replaced by the downloaded file, which TypeScript and Go gave the
+directory's permission bits. Any other link is still replaced by the
+downloaded file: a link to a file now gives it the target's permissions in
+Python too (it got `0600`), as in TypeScript and Go, and a link that does not
+resolve (dangling, a loop, a target the user cannot reach) gives it the mode
+of a new file (Python used `0600` there; TypeScript and Go refused a loop with
+the file system's error). A cancelled download is still reported as cancelled
+first. Python, TypeScript and Go.

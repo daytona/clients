@@ -197,6 +197,36 @@ async def test_downloading_onto_a_symbolic_link_to_a_file_takes_the_targets_mode
     assert target.read_bytes() == b"old"
 
 
+# A link that does not resolve is replaced, as before (as in TypeScript and Go):
+# only a link that resolves to a directory is refused.
+@pytest.mark.parametrize("case", ["loop", "unreachable"])
+async def test_downloading_onto_a_link_that_does_not_resolve_replaces_the_link(
+    tmp_path: Path, case: str
+) -> None:
+    import os
+
+    link = tmp_path / "link"
+    if case == "loop":
+        link.symlink_to(link)
+    else:
+        if os.geteuid() == 0:
+            pytest.skip("root reaches every target")
+        locked = tmp_path / "locked"
+        locked.mkdir()
+        (locked / "file").write_bytes(b"old")
+        link.symlink_to(locked / "file")
+        locked.chmod(0o000)
+    try:
+        transport = _Download()
+        await AsyncFileSystemService(transport).download_file("/tmp/src", link)  # type: ignore[arg-type]
+    finally:
+        if case == "unreachable":
+            (tmp_path / "locked").chmod(0o755)
+    assert transport.calls == ["GET /files/download"]
+    assert not link.is_symlink()
+    assert link.read_bytes() == b"data"
+
+
 async def test_a_cancelled_download_onto_a_directory_raises_the_cancellation(tmp_path: Path) -> None:
     cancel = threading.Event()
     cancel.set()

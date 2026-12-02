@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -217,4 +218,44 @@ func TestDownloadFile_whenCancelledAndTheDestinationIsADirectory(t *testing.T) {
 	require.ErrorIs(t, err, ErrTransferCancelled)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Empty(t, fake.requests())
+}
+
+func TestDownloadFile_whenTheDestinationIsALink_replacesIt(t *testing.T) {
+	for _, kind := range []string{"file", "loop"} {
+		t.Run(kind, func(t *testing.T) {
+			// Given: a link to a file, or one that does not resolve; both are
+			// replaced by the download (as in the Python and TypeScript SDKs).
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /files/download": func(w http.ResponseWriter, _ *http.Request) {
+				if _, err := io.WriteString(w, "data"); err != nil {
+					t.Error(err)
+				}
+			}})
+			fs := newFileTestService(t, fake.Server)
+			root := t.TempDir()
+			link, target := filepath.Join(root, "link"), filepath.Join(root, "target")
+			if kind == "file" {
+				require.NoError(t, os.WriteFile(target, []byte("old"), 0o640))
+				require.NoError(t, os.Chmod(target, 0o640))
+				require.NoError(t, os.Symlink(target, link))
+			} else {
+				require.NoError(t, os.Symlink(link, link))
+			}
+			// When
+			err := fs.DownloadFile(t.Context(), "/src", link, nil)
+			// Then
+			require.NoError(t, err)
+			info, statErr := os.Lstat(link)
+			require.NoError(t, statErr)
+			require.Zero(t, info.Mode()&os.ModeSymlink)
+			data, readErr := os.ReadFile(link)
+			require.NoError(t, readErr)
+			require.Equal(t, "data", string(data))
+			if kind == "file" {
+				require.Equal(t, os.FileMode(0o640), info.Mode().Perm())
+				old, oldErr := os.ReadFile(target)
+				require.NoError(t, oldErr)
+				require.Equal(t, "old", string(old))
+			}
+		})
+	}
 }

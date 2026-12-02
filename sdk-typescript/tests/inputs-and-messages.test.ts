@@ -7,7 +7,7 @@
 // any request, and the messages of the shared checks match the Python and Go
 // SDKs. The Python twin is tests/test_inputs_and_messages.py.
 
-import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AuthenticationError, BadRequestError, ImageBuilder, PayloadTooLargeError, ReservationsService, SecretsService } from '../src/v2/index'
@@ -110,6 +110,29 @@ describe('transfer inputs (#575)', () => {
     await refused(() => fs.downloadFile('/tmp/src', link), 'localPath must not be a directory')
     for (const request of requests) expect(request).not.toHaveBeenCalled()
     expect(lstatSync(link).isSymbolicLink()).toBe(true)
+  })
+
+  // A link to a file is replaced by the download with the target's permissions,
+  // and a link that does not resolve (a loop) is replaced too, as in Python and Go.
+  it.each(['file', 'loop'] as const)('replaces a symbolic link (%s) with the downloaded file', async (kind) => {
+    const link = join(dir, 'link')
+    const target = join(dir, 'target')
+    if (kind === 'file') {
+      writeFileSync(target, 'old')
+      chmodSync(target, 0o640)
+      symlinkSync(target, link)
+    } else {
+      symlinkSync(link, link)
+    }
+    const transport = new HttpTransport('https://toolbox.invalid', 'token')
+    jest.spyOn(transport, 'fetch').mockResolvedValue(new Response('data', { headers: { 'Content-Length': '4' } }))
+    await new FileSystemService(INTERNAL, transport).downloadFile('/tmp/src', link)
+    expect(lstatSync(link).isSymbolicLink()).toBe(false)
+    expect(readFileSync(link, 'utf8')).toBe('data')
+    if (kind === 'file') {
+      expect(statSync(link).mode & 0o777).toBe(0o640)
+      expect(readFileSync(target, 'utf8')).toBe('old')
+    }
   })
 
   it('reports a cancelled download onto a directory as cancelled', async () => {
