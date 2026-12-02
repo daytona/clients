@@ -1,0 +1,29 @@
+mcp/sandboxtools/process_output_parse_test.go
+  s_2a7c6e8c284cfb::t_bcfb0a81ba7eb3 4,7,10,13,16,20-48,50-75,77,80-81,83-91
+mcp/sandboxtools/process_output_read.go
+  s_4e3f9dcca99e0b::t_f939b836d7cf24 88-95,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd8cae2293eb39c1f9f41f5973153dc54353fa26",
+  "prompts": {},
+  "sessions": {
+    "s_2a7c6e8c284cfb": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce044faaffew5OWVnh9em9T22",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

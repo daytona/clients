@@ -1,0 +1,23 @@
+e2e/e2e.py
+  s_6a8e13f01b7853::t_cda87a176116fd 11-12,49-51,178,268,309-310,317-318,322-324,332-333,338-341,344-348
+  s_6a8e13f01b7853::t_c62f9eae4a3692 36-43,313-314,342-343,349-353
+  s_6a8e13f01b7853::t_cacc4419ef0f35 354-355
+e2e/e2e.ts
+  s_6a8e13f01b7853::t_22b3750473c231 9,15-18,118,122,193-226,228,230,234-254
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "24c7c9be0c07f038acce1dbef8216aa5ce042473",
+  "prompts": {},
+  "sessions": {
+    "s_6a8e13f01b7853": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc2606d1ffeupR2RKj6ZO6M6t",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+cli/README.md
+  s_5760488261270f::t_94c3d5986c9203 476-482
+cli/cmd/upgrade_test.go
+  s_5760488261270f::t_b295b9c1cc9475 116-124,127-129,208-209,212,333-338,448-463
+  s_5760488261270f::t_de7e60ba108bb3 464-488
+  s_5760488261270f::t_4ee010fb391b9e 125-126
+cli/cmd/upgrade.go
+  s_5760488261270f::t_55b084ee5077ad 178-179,211
+  s_5760488261270f::t_c08dc4d20b2183 180,183-184,204-210,212-214
+  s_5760488261270f::t_d1ea57e414f9ac 227-232
+  s_5760488261270f::t_ad3329f2589ded 55-56,202,215-217,315-316,319,323,330,336-360,518-519,524-536
+  s_5760488261270f::t_94c3d5986c9203 119-126
+  s_5760488261270f::t_2ce16db25232bf 57-58,62-63
+  s_5760488261270f::t_5410be48dae7a6 537-538
+changelog.d/cli-upgrade-command.added.md
+  s_5760488261270f::t_94c3d5986c9203 6-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "426422f900eb88a87c6526c9b3ce67b9cc5979f7",
+  "prompts": {},
+  "sessions": {
+    "s_5760488261270f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dccdd0ca5ffehrTcaS5pC1c1Ie",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

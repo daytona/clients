@@ -1,0 +1,19 @@
+changelog.d/sandbox-restart.added.md
+  s_fde21ccf5b6ab2::t_b0459be64622b5 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3c522859b0de2bda3eb05713f5aacf5dd22b8b10",
+  "prompts": {},
+  "sessions": {
+    "s_fde21ccf5b6ab2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd7300a0fffeT5Gql85ZhyFQ19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,42 @@
+sdk-typescript/src/Image.ts
+  s_485bdeea37ca40::t_d82603b0f77590 34-35,40,398-399,414,421,453,463-466,489-493,511
+sdk-typescript/src/__tests__/DockerIgnore.test.ts
+  s_485bdeea37ca40::t_91d71b4fce1ebf 1-257
+sdk-typescript/src/__tests__/Snapshot.test.ts
+  s_485bdeea37ca40::t_3ce9fadb084373 230-234,239
+sdk-typescript/src/__tests__/Image.test.ts
+  s_485bdeea37ca40::t_fa7a91585064c7 530-532,851,857,863,1024
+  s_485bdeea37ca40::t_29212c9e9f9521 698-736
+  s_485bdeea37ca40::t_e729ddc47e9005 810-814,852-856,864-869,1102-1104
+sdk-typescript/src/ObjectStorage.ts
+  s_485bdeea37ca40::t_bb8d5dcb2d24dc 266-268
+  s_485bdeea37ca40::t_610bbf9ba1b83b 261-263
+  s_485bdeea37ca40::t_18e835b55180eb 11,65-66,70-75,83-84,86,98,108,111-115,123-138,227,229,248-250,256-258,269-287
+  s_485bdeea37ca40::t_115124ed0b025d 251-255,259-260,264-265
+sdk-typescript/src/utils/DockerIgnore.ts
+  s_485bdeea37ca40::t_73c849c5ded4a0 1-431,433-612
+  s_485bdeea37ca40::t_18e835b55180eb 432
+sdk-typescript/src/__tests__/ObjectStorage.test.ts
+  s_485bdeea37ca40::t_c10c218469487c 389
+  s_485bdeea37ca40::t_3ce9fadb084373 13,32,78,279-380,387-388,390-434
+  s_485bdeea37ca40::t_e729ddc47e9005 175-180,381-386
+  s_485bdeea37ca40::t_5078c0c73b0fd1 435
+sdk-typescript/src/Snapshot.ts
+  s_485bdeea37ca40::t_18e835b55180eb 378
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "700f1426ecce50756d54f7f1cbad5eec88e4746a",
+  "prompts": {},
+  "sessions": {
+    "s_485bdeea37ca40": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd640c00ffemI248sQejXIdTp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+mcp/sandboxtools/path_test.go
+  s_4e3f9dcca99e0b::t_9f04c19ff576ff 149-163
+mcp/sandboxtools/process_cursor.go
+  s_4e3f9dcca99e0b::t_eaac5a0ccc2334 15-20
+mcp/sandboxtools/process_exec.go
+  s_4e3f9dcca99e0b::t_1c051a3652421b 98-99,101-103
+mcp/sandboxtools/process_exec_directory_test.go
+  s_4e3f9dcca99e0b::t_f9e5ab6b41ee18 7,9,161-188
+mcp/sandboxtools/process_output_decode.go
+  s_4e3f9dcca99e0b::t_b3b95b428fe6e0 20
+mcp/sandboxtools/process_output_parse_test.go
+  s_4e3f9dcca99e0b::t_249bcc0a99fc63 1-65
+mcp/sandboxtools/process_output_read.go
+  s_4e3f9dcca99e0b::t_aff3560e2b35d2 103-106
+mcp/sandboxtools/process_output_replay.go
+  s_4e3f9dcca99e0b::t_7b4664a154b88a 51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "75bed3ce3ccb8d615a470a6f429c4eb399db3fb1",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

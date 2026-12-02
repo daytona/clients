@@ -1,0 +1,41 @@
+sdk-python/src/daytona/v2/_gen/api/models/public_image_source.py
+  s_1fdd18cc0c3604::t_8b01df658372da 22-23,55-66
+  s_1fdd18cc0c3604::t_66296d3df3e962 67
+sdk-python/tests/test_generated_model_redaction.py
+  s_1fdd18cc0c3604::t_f4b45101aeae11 27-28,59-60,134-135
+sdk-python/src/daytona/v2/_gen/api/models/update_secret_request.py
+  s_1fdd18cc0c3604::t_8b01df658372da 23,34-68,77,87-98
+sdk-python/gen/templates/model_oneof.mustache
+  s_1fdd18cc0c3604::t_8b01df658372da 1-228
+sdk-python/src/daytona/v2/_gen/api/models/image_source_value.py
+  s_1fdd18cc0c3604::t_8b01df658372da 24-25,61-72
+  s_1fdd18cc0c3604::t_2bfe2532c9a052 73
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_secret_attachment.py
+  s_1fdd18cc0c3604::t_8b01df658372da 21-22,54-65
+  s_1fdd18cc0c3604::t_7ff4ca0d653634 66
+sdk-python/tests/test_generated_one_of_fields.py
+  s_1fdd18cc0c3604::t_63b4e123caeb94 31-35,66-68
+  s_1fdd18cc0c3604::t_027cd6a167de5a 38,52
+  s_1fdd18cc0c3604::t_322e889350f819 30,36,39-40,51
+  s_1fdd18cc0c3604::t_10c03a5e4b2fb9 1-29,37,41-50,53-65,69-96
+sdk-python/src/daytona/v2/_gen/api/models/webhook_portal_access.py
+  s_1fdd18cc0c3604::t_8b01df658372da 77
+sdk-python/gen/mark_sensitive.py
+  s_1fdd18cc0c3604::t_cefba78bc1b770 36-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d6c6ef3587b71e94f171681e129dcad6219042e0",
+  "prompts": {},
+  "sessions": {
+    "s_1fdd18cc0c3604": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd3dd5363ffeYjtsIdKrSfIn1c",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+changelog.d/sandbox-restart.added.md
+  s_fde21ccf5b6ab2::t_faedc3ed37cbf5 1
+sdk-typescript/README.md
+  s_fde21ccf5b6ab2::t_6684c5f42f93ae 1276-1280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "35aca323a2494bb91e40498633957a5fefb6be75",
+  "prompts": {},
+  "sessions": {
+    "s_fde21ccf5b6ab2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd7300a0fffeT5Gql85ZhyFQ19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

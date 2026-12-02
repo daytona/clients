@@ -1,0 +1,21 @@
+AGENTS.md
+  s_4e3f9dcca99e0b::t_740a110a8d47fd 1202,1204-1207
+changelog.d/python-dependency-floors.changed.md
+  s_4e3f9dcca99e0b::t_72a8657d0b32f6 6-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ccabf01f029ef82e99de85ce3658f5417bdce861",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

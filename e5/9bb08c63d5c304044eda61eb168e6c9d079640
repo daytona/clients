@@ -1,0 +1,25 @@
+upgrade/typescript/README.md
+  s_6423f285a2e300::t_b9d35700f76182 81-94
+upgrade/typescript/src/component-escapes.ts
+  s_6423f285a2e300::t_e4cc60f91e573e 228-235,247-258,260-261,263-267,270-272,274-283,286
+  s_6423f285a2e300::t_c476db82b6cd6c 243-246
+  s_6423f285a2e300::t_b9d35700f76182 39
+upgrade/typescript/tests/component-scripts.test.ts
+  s_6423f285a2e300::t_9059d485c21ce2 430,460-476,509-515,517-518
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e59bb08c63d5c304044eda61eb168e6c9d079640",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,77 @@
+cli/internal/toolbox/client.go
+  s_751ed13f736540::t_d66b62cb7ecf13 26-28,45-50,55-60,108-146,149-156,170-171,196
+cli/cmd/sandbox_exec_tty_cancel_linux_test.go
+  s_751ed13f736540::t_b59eed7724463c 37-39
+cli/cmd/sandbox_toolbox_harness_test.go
+  s_751ed13f736540::t_0a13a27bc004ec 9,76-78
+  s_751ed13f736540::t_baa0f7e3cf1b1e 10,37-38,64-68,70-75,79-88,101-105,107
+cli/internal/toolbox/access_token_test.go
+  s_751ed13f736540::t_1d340d632dbbfd 94,99
+  s_751ed13f736540::t_63eeee4eea389f 1-93,95-98,100-240
+cli/cmd/auth_login_command.go
+  s_751ed13f736540::t_6d07958b322177 49-51
+cli/cmd/sandbox_exec_test.go
+  s_751ed13f736540::t_b59eed7724463c 80-82,139-141,184-186
+cli/cmd/sandbox_docker_test.go
+  s_751ed13f736540::t_b59eed7724463c 69-71
+cli/cmd/sandbox_exec_tty_linux_test.go
+  s_751ed13f736540::t_b59eed7724463c 69-71,159-161,202-204
+cli/internal/toolbox/process_client.go
+  s_751ed13f736540::t_d66b62cb7ecf13 115-119
+cli/cmd/toolbox_access_token_helpers_test.go
+  s_751ed13f736540::t_0a13a27bc004ec 1-55
+cli/cmd/sandbox_exec_cancel_test.go
+  s_751ed13f736540::t_b59eed7724463c 48-50
+cli/cmd/sandbox_exec_timeout_test.go
+  s_751ed13f736540::t_b59eed7724463c 39-41
+cli/cmd/sandbox_toolbox_token_test.go
+  s_751ed13f736540::t_ef84d8dec84b40 1-243,245-259,263,266-277
+  s_751ed13f736540::t_cef024560cda99 244,260-262,264-265
+cli/cmd/sandbox_port_test.go
+  s_751ed13f736540::t_b59eed7724463c 29-31,68-70
+cli/cmd/sandbox_process.go
+  s_751ed13f736540::t_e95421dbe21fc8 41,93,119,174,197,217
+cli/cmd/auth_test.go
+  s_751ed13f736540::t_9bff367ede662f 8,425-428,435-439,447,449-451,455-459,462-463
+cli/cmd/sandbox_process_test.go
+  s_751ed13f736540::t_b59eed7724463c 202-204,234-236
+cli/internal/toolbox/client_test.go
+  s_751ed13f736540::t_17d37f4f8d1444 426-427
+cli/cmd/sandbox_process_logs.go
+  s_751ed13f736540::t_e95421dbe21fc8 45
+cli/cmd/sandbox_port.go
+  s_751ed13f736540::t_29805ec2dbf2de 88-100,110
+  s_751ed13f736540::t_e95421dbe21fc8 43-44,68-70,72,75-87,102,106,111-114,116,118,120,122,124,126-131
+cli/cmd/platform_token_test.go
+  s_751ed13f736540::t_9bff367ede662f 8,148-152,156-163,165-166,168-173,175,188,196-202,205-206,210-211
+cli/README.md
+  s_751ed13f736540::t_92d36ea1b374fe 758-760,785-786,806-833
+cli/internal/toolbox/target.go
+  s_751ed13f736540::t_db1c20a88ea300 129-134,137
+cli/internal/app/clients.go
+  s_751ed13f736540::t_b6a2425670e390 277-279
+cli/internal/toolbox/access_token.go
+  s_751ed13f736540::t_801f2e94d9b652 1-159
+changelog.d/cli-toolbox-scoped-tokens.security.md
+  s_751ed13f736540::t_f9237c95b1c6df 1-9
+cli/internal/api/client.go
+  s_751ed13f736540::t_db1c20a88ea300 114-120
+cli/cmd/sandbox_exec.go
+  s_751ed13f736540::t_e95421dbe21fc8 94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0eac3c5df4fa196e3dcedbfdc7a111032e34b187",
+  "prompts": {},
+  "sessions": {
+    "s_751ed13f736540": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd72fbb75ffegGYdbUg0cGMiev",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

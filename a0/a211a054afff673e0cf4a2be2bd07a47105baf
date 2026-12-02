@@ -1,0 +1,25 @@
+mcp/internal/compatcheck/schema.go
+  s_4e3f9dcca99e0b::t_e213a8034e43a7 11,43,52-89,138-232
+mcp/internal/compatcheck/schema_test.go
+  s_4e3f9dcca99e0b::t_e3f720e1ea6a7f 41-58
+mcp/sandboxtools/process_logs.go
+  s_4e3f9dcca99e0b::t_c083a41ec94df9 28-32,36-40
+mcp/sandboxtools/process_output_races_test.go
+  s_4e3f9dcca99e0b::t_5d8788b3548a24 7-8,10,12,16,59-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a0a211a054afff673e0cf4a2be2bd07a47105baf",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

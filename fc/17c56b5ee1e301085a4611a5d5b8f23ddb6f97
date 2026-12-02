@@ -1,0 +1,23 @@
+sdk-go/exec_stream_reset_test.go
+  s_c116763a0a6931::t_44323e889917cf 133
+  s_c116763a0a6931::t_4b8c0ae6931ca4 126-132,134-178
+sdk-go/exec_stream.go
+  s_c116763a0a6931::t_4b8c0ae6931ca4 154-155
+  s_c116763a0a6931::t_33320ff5637e46 156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fc17c56b5ee1e301085a4611a5d5b8f23ddb6f97",
+  "prompts": {},
+  "sessions": {
+    "s_c116763a0a6931": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f0d9ffeOsW7dq2P7md87s",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+scripts/ax-evals/mcp.test.js
+  h_e7759ddd73fa65 91-93
+scripts/ax-evals/provisioning.test.js
+  h_e7759ddd73fa65 13-18,44,92-115
+scripts/ax-evals/sync.py
+  h_e7759ddd73fa65 158,161-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "02318fbbca25f5cae58a26d93839fb2a16975380",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+cli/internal/mcp/tools/sandbox.go
+  s_f9dc03e8a41e5f::t_cfe8e4db549774 116-118
+cli/internal/mcp/tools/sandbox_lifecycle_test.go
+  s_2a7c6e8c284cfb::t_66e6c3d6083dec 10,245-330
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cae6789f93b5d3793362417d9371019eea8440ee",
+  "prompts": {},
+  "sessions": {
+    "s_2a7c6e8c284cfb": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce044faaffew5OWVnh9em9T22",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_f9dc03e8a41e5f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dca7d76ebffeLuLjscdwz2vqsD",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

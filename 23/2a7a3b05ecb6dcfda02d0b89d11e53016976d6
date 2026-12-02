@@ -1,0 +1,25 @@
+cli/README.md
+  s_71baf8e027e25d::t_74fe8ee0dc637c 426-428,445-450
+sdk-go/README.md
+  s_71baf8e027e25d::t_020dd9eb612f4a 469-471,486-491
+sdk-python/README.md
+  s_71baf8e027e25d::t_2759a1f36adf0f 1490-1492,1509-1514
+sdk-typescript/README.md
+  s_71baf8e027e25d::t_df5378d0d40763 1343-1345,1362-1367
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "232a7a3b05ecb6dcfda02d0b89d11e53016976d6",
+  "prompts": {},
+  "sessions": {
+    "s_71baf8e027e25d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcdadb415ffecLkLseKXqXBukO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

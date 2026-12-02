@@ -1,0 +1,28 @@
+cli/cmd/sandbox_docker.go
+  s_751ed13f736540::t_76dfab8c7c6950 54,66,83-86
+  s_751ed13f736540::t_6cf1d2d4d3d8c3 87
+cli/cmd/sandbox_exec.go
+  s_751ed13f736540::t_76dfab8c7c6950 94
+cli/cmd/sandbox_port.go
+  s_751ed13f736540::t_76dfab8c7c6950 68-70,72
+cli/cmd/sandbox_process_logs.go
+  s_751ed13f736540::t_76dfab8c7c6950 45
+cli/cmd/sandbox_process.go
+  s_751ed13f736540::t_76dfab8c7c6950 41,93,119,174,197,217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4ad7dc987ccbd4860f9110034802673df71f8cd5",
+  "prompts": {},
+  "sessions": {
+    "s_751ed13f736540": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd72fbb75ffegGYdbUg0cGMiev",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

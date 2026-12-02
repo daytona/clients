@@ -1,0 +1,14 @@
+changelog.d/python-dependency-ceilings.breaking.md
+  h_e7759ddd73fa65 4-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb6f1188e4d6a5ba21716f6253f1ebe8a4502180",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

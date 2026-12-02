@@ -1,0 +1,78 @@
+sdk-typescript/runtime-tests/nextjs-standalone/app/api/sandboxes/route.ts
+  s_25db0be8d4beee::t_728893ebe3e25d 1-6,8-16,18-19
+  s_25db0be8d4beee::t_729d64cf89e4a6 7,17
+sdk-typescript/runtime-tests/node-cjs/test.cjs
+  s_25db0be8d4beee::t_32b153edfa8464 8,15-16,18
+  s_25db0be8d4beee::t_729d64cf89e4a6 9,17
+sdk-typescript/runtime-tests/mock-api.mjs
+  s_25db0be8d4beee::t_5c3c1b943e55d9 24
+  s_25db0be8d4beee::t_501cf4bc3761f3 19-20,203-216
+  s_25db0be8d4beee::t_d8a2e596ccaf4c 23,284
+  s_25db0be8d4beee::t_a8f3edd2c4b91e 17-18,21-22,25-27,51,125-158,254-283,285-291
+sdk-typescript/runtime-tests/node-cjs/run.sh
+  s_25db0be8d4beee::t_32b153edfa8464 8
+sdk-typescript/runtime-tests/nextjs-standalone/run.sh
+  s_25db0be8d4beee::t_728893ebe3e25d 1-20
+sdk-typescript/runtime-tests/nextjs/app/api/sandboxes/route.ts
+  s_25db0be8d4beee::t_32b153edfa8464 8,14-16,18
+  s_25db0be8d4beee::t_729d64cf89e4a6 7,17
+sdk-typescript/runtime-tests/nextjs/run.sh
+  s_25db0be8d4beee::t_32b153edfa8464 10
+sdk-typescript/runtime-tests/node-esm/run.sh
+  s_25db0be8d4beee::t_32b153edfa8464 8
+sdk-typescript/runtime-tests/nextjs-standalone/next.config.mjs
+  s_25db0be8d4beee::t_728893ebe3e25d 1-11
+sdk-typescript/runtime-tests/nextjs-standalone/app/layout.tsx
+  s_25db0be8d4beee::t_728893ebe3e25d 1-12
+sdk-typescript/runtime-tests/runtime-checks.d.mts
+  s_25db0be8d4beee::t_0c904b4040b1a7 13-14,28,35-38,42-45
+  s_25db0be8d4beee::t_729d64cf89e4a6 15-16,39-41
+sdk-typescript/runtime-tests/nextjs-webpack/run.sh
+  s_25db0be8d4beee::t_32b153edfa8464 10
+sdk-typescript/runtime-tests/nextjs-standalone/app/page.tsx
+  s_25db0be8d4beee::t_728893ebe3e25d 1-8
+sdk-typescript/runtime-tests/nextjs-webpack/app/api/sandboxes/route.ts
+  s_25db0be8d4beee::t_32b153edfa8464 8,14-16,18
+  s_25db0be8d4beee::t_729d64cf89e4a6 7,17
+sdk-typescript/runtime-tests/nextjs-standalone/package.json
+  s_25db0be8d4beee::t_728893ebe3e25d 1-18
+sdk-typescript/runtime-tests/nextjs-external/run.sh
+  s_25db0be8d4beee::t_32b153edfa8464 10
+sdk-typescript/runtime-tests/runtime-checks.mjs
+  s_25db0be8d4beee::t_5c3c1b943e55d9 55,59,135,137-141,155
+  s_25db0be8d4beee::t_729d64cf89e4a6 57-58,142-154,156
+  s_25db0be8d4beee::t_0c904b4040b1a7 56,131-134,136
+  s_25db0be8d4beee::t_b6b4108e73d650 157
+sdk-typescript/runtime-tests/lib.sh
+  s_25db0be8d4beee::t_729d64cf89e4a6 33-37,41
+  s_25db0be8d4beee::t_b20b5765944644 38-40,42-44
+sdk-typescript/runtime-tests/node-esm/test.mjs
+  s_25db0be8d4beee::t_32b153edfa8464 9,14-15,17
+  s_25db0be8d4beee::t_729d64cf89e4a6 8,16
+sdk-typescript/runtime-tests/nextjs-external/app/api/sandboxes/route.ts
+  s_25db0be8d4beee::t_729d64cf89e4a6 7,17
+  s_25db0be8d4beee::t_32b153edfa8464 8,14-16,18
+sdk-typescript/runtime-tests/assert-result.mjs
+  s_25db0be8d4beee::t_b20b5765944644 31,35
+  s_25db0be8d4beee::t_729d64cf89e4a6 7-8,32-34
+sdk-typescript/runtime-tests/nextjs-standalone/tsconfig.json
+  s_25db0be8d4beee::t_728893ebe3e25d 1-20
+sdk-typescript/runtime-tests/README.md
+  s_25db0be8d4beee::t_5a5c4ce78126f0 25-26,30-32,95,120-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0faa43e603979a08ab1cff36ec33bcb2b96060ea",
+  "prompts": {},
+  "sessions": {
+    "s_25db0be8d4beee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcdadb67effeK1EzV9N4RqeywK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
