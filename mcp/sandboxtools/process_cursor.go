@@ -12,10 +12,17 @@ import (
 const (
 	logPageLimit = 12 << 20
 	logReadLimit = 8 << 20
-	// logParseLimit bounds the page JSON one call parses, so output in tiny
-	// frames cannot cost the server tens of seconds of parsing per call.
-	// Output in ordinary frames reaches logReadLimit well within it.
-	logParseLimit = 32 << 20
+	// logParseLimit bounds the JSON one call parses from the daemon (log
+	// pages, process records and retention answers), so output in tiny frames
+	// cannot cost the server tens of seconds of parsing per call. Output in
+	// ordinary frames reaches logReadLimit well within it. The forward read
+	// stops logReplayReserve short of it, which only the tail replay uses, so
+	// output in tiny frames still ends with its last 16 KiB.
+	logParseLimit    = 32 << 20
+	logReplayReserve = 4 << 20
+	// logRecoveries bounds the retention answers one page read follows: a
+	// daemon's floor moves a few times while a fast writer outruns the read.
+	logRecoveries = 8
 	logHalf       = 16 << 10
 	cursorLimit   = 8192
 )

@@ -34,6 +34,8 @@ func (c *call) createExec(
 	}
 	defer func() { resultErr = errors.Join(resultErr, resp.Body.Close()) }()
 	scanner := newJSONScanner(resp.Body)
+	// The inline page counts against the call's parse budget like any page.
+	defer func() { output.parsedBytes += scanner.offset }()
 	record, err = scanProcessRecord(scanner, output.scanPage)
 	if output.stopped && (errors.Is(err, errOutputStop) || errors.Is(err, ErrBodyLimit)) {
 		if processRecordIDValid(record.ID) {

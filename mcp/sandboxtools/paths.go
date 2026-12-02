@@ -5,6 +5,7 @@ package sandboxtools
 
 import (
 	"context"
+	"errors"
 	"path"
 	"strings"
 	"unicode"
@@ -44,21 +45,43 @@ func (c *call) resolvePath(ctx context.Context, value guestPath) (string, error)
 	if absolutePath(string(value), c.env.OS) {
 		return string(value), nil
 	}
-	info := c.state.sandboxInfo(ctx, c.env)
-	if err := ctx.Err(); err != nil {
+	base, err := c.workingDirectory(ctx)
+	if err != nil {
 		return "", err
 	}
-	// A failed read means there is no working directory, as for a sandbox
-	// still starting; an absolute path waits for the sandbox like any call.
-	base := info.directory
 	if base == "" {
-		return "", &localError{
-			"BAD_REQUEST",
-			"the working directory is unavailable, for example while the sandbox starts; give an absolute path",
-		}
+		return "", &localError{"BAD_REQUEST", "the working directory is unavailable; give an absolute path"}
 	}
 	if c.env.OS == OSWindows {
 		return joinWindowsPath(base, string(value)), nil
 	}
 	return path.Join(base, string(value)), nil
+}
+
+// workingDirectory is the base of relative paths, "" when there is none. A
+// failed read by the guest means there is none. A platform answer, such as a
+// sandbox that is not running or a rejected token, is returned, so the caller
+// can resume the sandbox, refresh its token or name the state. A quiet read
+// neither waits for a starting sandbox nor wakes one, so its platform answer
+// is first checked by repeating the read as an ordinary tool request.
+func (c *call) workingDirectory(ctx context.Context) (string, error) {
+	info := c.state.sandboxInfo(ctx, c.env)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	var outcome *OutcomeError
+	if !errors.As(info.err, &outcome) {
+		return info.directory, nil
+	}
+	if !c.env.Daemon.QuietReads() {
+		return "", info.err
+	}
+	awake, _ := readInfo(ctx, c.env, false)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if awake.err != nil {
+		return "", awake.err
+	}
+	return awake.directory, nil
 }

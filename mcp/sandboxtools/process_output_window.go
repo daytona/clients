@@ -33,7 +33,15 @@ type outputWindow struct {
 	cutStreams [2]bool
 	metadata   int
 	checkpoint *outputCheckpoint
+	// marks are later checkpoints, at most one per checkpointInterval of
+	// output, in order; the checkpoint advances to the last mark the tail has
+	// reached, so a replay re-reads at most an interval to find the tail.
+	marks []outputCheckpoint
 }
+
+// checkpointInterval spaces the marks of a compact tail: about nine are live
+// for a 16 KiB tail, each a cursor of at most about 1 KiB.
+const checkpointInterval = 2 << 10
 
 type outputAtom struct {
 	raw      []byte
@@ -73,6 +81,9 @@ func (w *outputWindow) append(atom outputAtom) bool {
 }
 
 func (w *outputWindow) appendTail(atom outputAtom, cost int) {
+	if w.checkpoint != nil {
+		w.mark(atom)
+	}
 	carried := min(len(atom.raw), len(atom.before.Held[atom.channel]))
 	if len(w.tail) > 0 {
 		last := &w.tail[len(w.tail)-1]
@@ -135,6 +146,32 @@ func (w *outputWindow) trimTail() {
 		}
 		w.tail[0] = outputSpan{}
 		w.tail = w.tail[1:]
+	}
+	if len(w.tail) > 0 {
+		w.advanceCheckpoint(w.tail[0].sequence)
+	}
+}
+
+// mark records the cursor before atom when the last checkpoint or mark is an
+// interval of output behind it.
+func (w *outputWindow) mark(atom outputAtom) {
+	last := w.checkpoint.sequence
+	if len(w.marks) > 0 {
+		last = w.marks[len(w.marks)-1].sequence
+	}
+	if atom.sequence-last >= checkpointInterval {
+		w.marks = append(w.marks, outputCheckpoint{cursor: atom.before, sequence: atom.sequence})
+	}
+}
+
+// advanceCheckpoint moves the checkpoint to the last mark at or before the
+// tail's first byte.
+func (w *outputWindow) advanceCheckpoint(start int) {
+	for len(w.marks) > 0 && w.marks[0].sequence <= start {
+		mark := w.marks[0]
+		w.checkpoint = &mark
+		w.marks[0] = outputCheckpoint{}
+		w.marks = w.marks[1:]
 	}
 }
 

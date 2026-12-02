@@ -29,21 +29,28 @@ type processRecord struct {
 	TruncatedHead        bool
 }
 
-func (c *call) getProcess(ctx context.Context, id string) (record processRecord, resultErr error) {
+func (c *call) getProcess(ctx context.Context, id string) (processRecord, error) {
+	record, _, err := c.readProcess(ctx, id)
+	return record, err
+}
+
+// readProcess is getProcess that also reports the bytes of JSON it parsed.
+func (c *call) readProcess(ctx context.Context, id string) (record processRecord, parsed int64, resultErr error) {
 	if !processRecordIDValid(id) {
-		return record, &localError{"BAD_REQUEST", "process_id must be a safe process identifier"}
+		return record, 0, &localError{"BAD_REQUEST", "process_id must be a safe process identifier"}
 	}
 	resp, err := c.do(ctx, requestSpec{Path: "/processes/" + id, Limit: 8 << 20})
 	if err != nil {
-		return record, err
+		return record, 0, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, resp.Body.Close()) }()
 	scanner := newJSONScanner(resp.Body)
+	defer func() { parsed = scanner.offset }()
 	record, err = scanProcessRecord(scanner, nil)
 	if err != nil {
-		return record, err
+		return record, 0, err
 	}
-	return record, scanner.finish()
+	return record, 0, scanner.finish()
 }
 
 func processStatus(p processRecord) string {

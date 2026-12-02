@@ -25,7 +25,7 @@ func (s *State) sandboxInfo(ctx context.Context, env Env) sandboxInfo {
 		s.mu.Unlock()
 		go func() {
 			defer cancel()
-			value, ttl := readInfo(readCtx, env)
+			value, ttl := readInfo(readCtx, env, env.Daemon.QuietReads())
 			s.finishInfo(entry, value, ttl)
 		}()
 	}
@@ -45,28 +45,28 @@ func (s *State) sandboxInfo(ctx context.Context, env Env) sandboxInfo {
 	return entry.value
 }
 
-func readInfo(ctx context.Context, env Env) (info sandboxInfo, ttl time.Duration) {
+func readInfo(ctx context.Context, env Env, quiet bool) (info sandboxInfo, ttl time.Duration) {
 	c := call{env: env}
-	resp, err := c.do(ctx, requestSpec{Path: "/info", Quiet: env.Daemon.QuietReads()})
+	resp, err := c.do(ctx, requestSpec{Path: "/info", Quiet: quiet})
 	if err != nil {
 		var outcome *OutcomeError
 		if errors.As(err, &outcome) {
 			return sandboxInfo{err: outcome}, 0
 		}
-		return sandboxInfo{}, infoFailureTTL(err, env.Daemon.QuietReads())
+		return sandboxInfo{}, infoFailureTTL(err, quiet)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); closeErr != nil {
-			info, ttl = sandboxInfo{}, infoFailureTTL(closeErr, env.Daemon.QuietReads())
+			info, ttl = sandboxInfo{}, infoFailureTTL(closeErr, quiet)
 		}
 	}()
 	scanner := newJSONScanner(resp.Body)
 	data, err := scanner.value(jsonLimit)
 	if err != nil {
-		return sandboxInfo{}, infoFailureTTL(err, env.Daemon.QuietReads())
+		return sandboxInfo{}, infoFailureTTL(err, quiet)
 	}
 	if err = scanner.finish(); err != nil {
-		return sandboxInfo{}, infoFailureTTL(err, env.Daemon.QuietReads())
+		return sandboxInfo{}, infoFailureTTL(err, quiet)
 	}
 	var wire struct {
 		WorkDir     string `json:"workDir"`

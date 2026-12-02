@@ -25,9 +25,14 @@ func (o *processOutput) read(ctx context.Context, c *call, id string) (processRe
 			}
 		}
 		var err error
-		record, err = c.getProcess(ctx, id)
+		var parsed int64
+		record, parsed, err = c.readProcess(ctx, id)
+		o.parsedBytes += parsed
 		if err != nil {
 			return record, err
+		}
+		if o.parsedBytes >= o.parseCeiling() {
+			o.stopped = true
 		}
 		o.truncatedHead = o.truncatedHead || record.TruncatedHead
 		if o.finished(record) || waitBudget(ctx, time.Hour) == 0 {
@@ -65,6 +70,7 @@ func (o *processOutput) fetchPage(ctx context.Context, c *call, id string) error
 		if !errors.As(err, &guest) || guest.Status != 409 || guest.Code != "CURSOR_EXPIRED" {
 			return err
 		}
+		o.parsedBytes += int64(guest.size)
 		// Opaque daemon cursors cannot order the retention floor against the
 		// saved range end. Report the expired range rather than read past it.
 		if o.cursor.End != nil {
@@ -72,6 +78,12 @@ func (o *processOutput) fetchPage(ctx context.Context, c *call, id string) error
 		}
 		if floors[guest.FirstAvailableCursor] {
 			return &localError{"INVALID_RESPONSE", "the daemon repeated a retention cursor"}
+		}
+		if len(floors) >= logRecoveries || o.parsedBytes >= o.parseCeiling() {
+			// The output is evicted faster than it is read, or the daemon keeps
+			// answering so: stop here, as at the deadline, and resume later.
+			o.stopped = true
+			return nil
 		}
 		floors[guest.FirstAvailableCursor] = true
 		if resumeErr := o.resumeExpired(guest.FirstAvailableCursor); resumeErr != nil {
@@ -86,9 +98,9 @@ func (o *processOutput) fetchPage(ctx context.Context, c *call, id string) error
 
 func (o *processOutput) requestPage(ctx context.Context, c *call, id string) (err error) {
 	// A page may use only what is left of the call's parse budget, so the
-	// pages and the tail replay together never parse more than logParseLimit;
-	// a page cut by it ends the read like one past logPageLimit.
-	budget := min(logPageLimit, logParseLimit-o.parsedBytes)
+	// call never parses more than logParseLimit; a page cut by it ends the
+	// read like one past logPageLimit.
+	budget := min(logPageLimit, o.parseCeiling()-o.parsedBytes)
 	if budget <= 0 {
 		o.stopAtLimit(errOutputStop)
 		return errOutputStop
@@ -109,9 +121,18 @@ func (o *processOutput) requestPage(ctx context.Context, c *call, id string) (er
 		err = scanner.finish()
 	}
 	o.parsedBytes += scanner.offset
-	if err == nil && o.parsedBytes >= logParseLimit {
+	if err == nil && o.parsedBytes >= o.parseCeiling() {
 		err = errOutputStop
 	}
 	o.stopAtLimit(err)
 	return err
+}
+
+// parseCeiling is the parse budget this read may use: all of logParseLimit for
+// the tail replay, and all but logReplayReserve for the forward read.
+func (o *processOutput) parseCeiling() int64 {
+	if o.replay != nil {
+		return logParseLimit
+	}
+	return logParseLimit - logReplayReserve
 }

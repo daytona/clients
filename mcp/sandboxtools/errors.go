@@ -21,6 +21,7 @@ type daemonError struct {
 	Source               string `json:"source"`
 	TraceID              string `json:"trace_id"`
 	FirstAvailableCursor string `json:"firstAvailableCursor"`
+	size                 int    // bytes of the error body read
 }
 
 func (e *daemonError) Error() string { return e.displayCode() + ": " + e.Message }
@@ -40,14 +41,14 @@ func readDaemonError(resp *http.Response) error {
 	if err != nil || len(data) > jsonLimit {
 		return &localError{"PAYLOAD_TOO_LARGE", "the daemon error body exceeds its limit or could not be read"}
 	}
-	failure := daemonError{Status: resp.StatusCode}
+	failure := daemonError{Status: resp.StatusCode, size: len(data)}
 	media, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if mediaErr == nil && strings.EqualFold(media, "application/json") {
 		scanner := newJSONScanner(strings.NewReader(string(data)))
 		raw, scanErr := scanner.value(jsonLimit)
 		if scanErr == nil && scanner.finish() == nil {
 			if decodeErr := json.Unmarshal(raw, &failure); decodeErr != nil {
-				failure = daemonError{Status: resp.StatusCode}
+				failure = daemonError{Status: resp.StatusCode, size: len(data)}
 			}
 		}
 	}

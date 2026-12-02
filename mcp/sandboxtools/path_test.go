@@ -147,15 +147,65 @@ func TestWorkingDirectory_whenPOSIXNameLooksLikeWindowsPath(t *testing.T) {
 	}
 }
 
-func TestWorkingDirectory_whenSandboxIsStartingAsksForAnAbsolutePath(t *testing.T) {
-	// Given: the quiet metadata read reports the sandbox as not running yet.
+func TestWorkingDirectory_whenPlatformAnswersForTheSandbox(t *testing.T) {
+	notRunning := &OutcomeError{Status: 409, Code: "SANDBOX_NOT_RUNNING", Delivery: NotDelivered}
+	rejected := &OutcomeError{Status: 401, Code: "UNAUTHORIZED", Delivery: NotDelivered}
+	for _, tc := range []struct {
+		name      string
+		quiet     bool
+		quietRead error // the quiet read's answer; nil reads the directory
+		toolRead  error // the ordinary read's answer; nil reads the directory
+		want      string
+		wantCode  string
+		wantReads int
+	}{
+		// A quiet read cannot wait for a starting sandbox: the ordinary read does.
+		{"starting behind a quiet read", true, notRunning, nil, "/app/file", "", 2},
+		{"still not running", true, notRunning, notRunning, "", "SANDBOX_NOT_RUNNING", 2},
+		{"not running, ordinary read", false, nil, notRunning, "", "SANDBOX_NOT_RUNNING", 1},
+		{"token rejected", false, nil, rejected, "", "UNAUTHORIZED", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			reads := 0
+			daemon := infoDaemon{quiet: tc.quiet, read: func(_ context.Context, opts DoOptions) (*http.Response, error) {
+				reads++
+				answer := tc.toolRead
+				if opts.Quiet {
+					answer = tc.quietRead
+				}
+				if answer != nil {
+					return nil, answer
+				}
+				return infoResponse(`{"workDir":"/app","userHomeDir":"/home/user"}`), nil
+			}}
+			c := call{state: NewState(StateConfig{}), env: Env{OS: OSLinux, Daemon: daemon}}
+			// When
+			target, err := c.resolvePath(t.Context(), guestPath("file"))
+			// Then: the platform's answer, not "give an absolute path", so the
+			// caller can resume the sandbox or refresh its token.
+			require.Equal(t, tc.wantReads, reads)
+			if tc.wantCode == "" {
+				require.NoError(t, err)
+				require.Equal(t, tc.want, target)
+				return
+			}
+			var outcome *OutcomeError
+			require.ErrorAs(t, err, &outcome)
+			require.Equal(t, tc.wantCode, outcome.Code)
+		})
+	}
+}
+
+func TestWorkingDirectory_whenGuestAnswerIsUnusableAsksForAnAbsolutePath(t *testing.T) {
+	// Given: the guest answers the read, but with no usable directory.
 	daemon := infoDaemon{quiet: true, read: func(context.Context, DoOptions) (*http.Response, error) {
-		return nil, &OutcomeError{Status: 409, Code: "SANDBOX_NOT_RUNNING", Delivery: NotDelivered}
+		return infoResponse(`{"workDir":"relative"}`), nil
 	}}
 	c := call{state: NewState(StateConfig{}), env: Env{OS: OSLinux, Daemon: daemon}}
 	// When
 	_, err := c.resolvePath(t.Context(), guestPath("file"))
-	// Then: there is no working directory, not a sandbox failure.
+	// Then
 	var local *localError
 	require.ErrorAs(t, err, &local)
 	require.Equal(t, "BAD_REQUEST", local.code)
