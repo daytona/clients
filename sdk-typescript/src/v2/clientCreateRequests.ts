@@ -11,6 +11,7 @@ import { assertCreateNestedOptions, createEnv, withoutNullOptions, CREATE_KEYS, 
 import { createRegion, rejectV0Target, createWaitSeconds, wireWaitSeconds, createTimeoutSeconds, linuxMib, imageSourceString, linuxCreateArguments, macosCores, macosMib, resolveIdempotencyKey, snapshotSourceString } from './clientCreateOptions.js'
 import { labelsWithName } from './clientCreateNames.js'
 import { createNetworkPolicyCreateField } from './NetworkPolicy.js'
+import { serializeSandboxSecretsInput } from './SandboxSecrets.js'
 
 // `image` is optional: an imageless Linux create boots the platform default.
 type LinuxCreateRequest = Omit<api.CreateSandboxRequest, 'image'> & {
@@ -76,7 +77,7 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
     disk_max_mib: options.resources?.diskMax !== undefined ? linuxMib(options.resources.diskMax, 'resources.diskMax') : undefined,
     ports: options.ports?.map((port) => ({ port: port.port, proto: port.proto ?? 'tcp' })),
     volumes: options.volumes?.map((volume) => ({ volume: volume.volumeId, mount_path: volume.mountPath, subpath: volume.subpath, read_only: volume.readOnly === true ? true : undefined })),
-    secrets: options.secrets === undefined ? undefined : [...options.secrets],
+    secrets: options.secrets === undefined ? undefined : serializeSandboxSecretsInput(options.secrets).secrets,
     labels: labelsWithName(options.name, options.labels),
     spot: options.spot,
     persistent: options.persistent,
@@ -136,7 +137,7 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
     name: options.name,
     image: source,
     env: createEnv(options.env),
-    secrets: options.secrets === undefined ? undefined : [...options.secrets],
+    secrets: options.secrets === undefined ? undefined : serializeSandboxSecretsInput(options.secrets).secrets,
     region_id: createRegion(options),
     ports: options.ports?.map((port) => ({ port: port.port, proto: port.proto ?? 'tcp' })),
     labels: labelsWithName(options.name, options.labels),

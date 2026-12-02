@@ -17,7 +17,7 @@ type SandboxSecretsInfo struct {
 	Secrets []string
 	// DesiredRevision is the requested revision.
 	DesiredRevision int64
-	// ETag is the opaque token required by ReplaceSecrets.
+	// ETag is the opaque token required by secret replacement.
 	ETag string
 	// AppliedRevision is nil until an applied revision is reported.
 	AppliedRevision *int64

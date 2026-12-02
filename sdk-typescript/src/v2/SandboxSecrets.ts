@@ -4,16 +4,23 @@
  */
 
 import type { AxiosResponse } from 'axios'
-import { BadRequestError } from './errors/DaytonaError.js'
-import type { SandboxSecretsInfo } from './types.js'
-import { badRequest } from './options.js'
+import type { SandboxSecretAttachment, SandboxSecretsInfo } from './types.js'
+import { badRequest, optionKeys, snapshotOptions } from './options.js'
 import { deepFrozen } from './frozen.js'
 
-export function serializeSandboxSecretsInput(secrets: readonly string[]): Record<string, readonly string[]> {
-  if (!Array.isArray(secrets) || secrets.some((item) => typeof item !== 'string')) {
-    throw new BadRequestError('sandbox secrets must be an array of strings', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+const ATTACHMENT_KEYS = optionKeys<SandboxSecretAttachment>()({ name: true, env: true })
+
+export function serializeSandboxSecretsInput(secrets: readonly (string | SandboxSecretAttachment)[]): { secrets: (string | SandboxSecretAttachment)[] } {
+  if (!Array.isArray(secrets)) throw badRequest('sandbox secrets must be an array of secret names or attachment objects')
+  return {
+    secrets: Array.from(secrets, (item: unknown) => {
+      if (typeof item === 'string') return item
+      const attachment = snapshotOptions('SandboxSecretAttachment', item as SandboxSecretAttachment, ATTACHMENT_KEYS)
+      if (typeof attachment?.name !== 'string') throw badRequest('SandboxSecretAttachment.name must be a string')
+      if (attachment.env != null && typeof attachment.env !== 'string') throw badRequest('SandboxSecretAttachment.env must be a string')
+      return attachment.env === null ? { name: attachment.name } : attachment
+    }),
   }
-  return { secrets: [...secrets] }
 }
 
 export function parseSandboxSecretsResponse(response: AxiosResponse<unknown>): SandboxSecretsInfo {

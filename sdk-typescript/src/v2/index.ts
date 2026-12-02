@@ -247,6 +247,7 @@ export type {
   NetworkPolicyInput,
   NetworkPolicy,
   NetworkPolicyInfo,
+  SandboxSecretAttachment,
   SandboxSecretsInfo,
   CpuArch,
   AuditActionList,

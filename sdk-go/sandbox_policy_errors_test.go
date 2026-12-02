@@ -33,9 +33,13 @@ func sandboxMutatorCalls() map[string]func(context.Context, *Sandbox) error {
 		"network reset":   func(ctx context.Context, s *Sandbox) error { _, err := s.ResetNetworkPolicy(ctx, match); return err },
 		"secrets get":     func(ctx context.Context, s *Sandbox) error { _, err := s.GetSecrets(ctx); return err },
 		"secrets replace": func(ctx context.Context, s *Sandbox) error { _, err := s.ReplaceSecrets(ctx, nil, match); return err },
-		"rotate":          func(ctx context.Context, s *Sandbox) error { return s.RotateSigningKey(ctx) },
-		"access token":    func(ctx context.Context, s *Sandbox) error { _, err := s.CreateAccessToken(ctx, nil); return err },
-		"metrics":         func(ctx context.Context, s *Sandbox) error { _, err := s.Metrics(ctx); return err },
+		"secret attachments replace": func(ctx context.Context, s *Sandbox) error {
+			_, err := s.ReplaceSecretAttachments(ctx, nil, match)
+			return err
+		},
+		"rotate":       func(ctx context.Context, s *Sandbox) error { return s.RotateSigningKey(ctx) },
+		"access token": func(ctx context.Context, s *Sandbox) error { _, err := s.CreateAccessToken(ctx, nil); return err },
+		"metrics":      func(ctx context.Context, s *Sandbox) error { _, err := s.Metrics(ctx); return err },
 	}
 }
 
@@ -86,14 +90,16 @@ func TestSandboxPolicyMutatorsPreserveAPIErrors(t *testing.T) {
 func TestSandboxPolicyConditionalErrorsAreNotRetried(t *testing.T) {
 	for _, tc := range []struct {
 		code   string
+		call   string
 		status int
 		want   error
 	}{
-		{CodeStaleNetworkPolicyRevision, 412, ErrStaleNetworkPolicyRevision},
-		{CodeStaleSecretsRevision, 412, ErrStaleSecretsRevision},
-		{CodeIfMatchRequired, 428, ErrIfMatchRequired},
+		{CodeStaleNetworkPolicyRevision, "network update", 412, ErrStaleNetworkPolicyRevision},
+		{CodeStaleSecretsRevision, "secrets replace", 412, ErrStaleSecretsRevision},
+		{CodeStaleSecretsRevision, "secret attachments replace", 412, ErrStaleSecretsRevision},
+		{CodeIfMatchRequired, "network update", 428, ErrIfMatchRequired},
 	} {
-		t.Run(tc.code, func(t *testing.T) {
+		t.Run(tc.code+"/"+tc.call, func(t *testing.T) {
 			// Given
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
 				"/": func(w http.ResponseWriter, _ *http.Request) {
@@ -104,10 +110,7 @@ func TestSandboxPolicyConditionalErrorsAreNotRetried(t *testing.T) {
 			})
 			sandbox := newMutatorSandbox(t, fake)
 			calls := sandboxMutatorCalls()
-			call := calls["network update"]
-			if tc.code == CodeStaleSecretsRevision {
-				call = calls["secrets replace"]
-			}
+			call := calls[tc.call]
 			// When
 			err := call(t.Context(), sandbox)
 			// Then

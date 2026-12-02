@@ -610,6 +610,22 @@ inherited by processes, PTYs and sessions started afterwards. Running processes
 keep their current environment, and `unset` removes only values previously set
 through `update_env()`, not image-level environment entries.
 
+### Secret attachments
+
+Attach an existing project secret under a different environment variable:
+
+```python
+sandbox = d.v2.create(
+    secrets=[{"name": "workspace_github", "env": "GITHUB_TOKEN"}],
+)
+```
+
+`secrets` accepts plain names and `SandboxSecretAttachment` dictionaries together.
+`sandbox.replace_secrets(...)` accepts the same forms. Omitting `env` on
+replacement keeps an existing binding; an empty list detaches every secret.
+Aliased attachments require server support; a deployment can reject them
+even when the SDK accepts the input.
+
 ### Secret search
 
 `d.v2.secrets.search(...)` searches secret metadata (never values). Filter with

@@ -331,6 +331,13 @@ export interface NetworkPolicyInfo {
   readonly error?: string
 }
 
+/** A project secret to attach, optionally under an environment variable alias. */
+export interface SandboxSecretAttachment {
+  readonly name: string
+  /** Omit on replacement to preserve the current alias. */
+  readonly env?: string
+}
+
 export interface SandboxSecretsInfo {
   readonly secrets: readonly string[]
   readonly desiredRevision: number
@@ -546,7 +553,7 @@ export interface CreateSandboxOptions extends CreateRequestBaseOptions {
   readonly resources?: Resources
   readonly cpuArch?: CpuArch
   readonly cpuType?: string
-  readonly secrets?: readonly string[]
+  readonly secrets?: readonly (string | SandboxSecretAttachment)[]
   readonly spot?: boolean
   readonly user?: string
   readonly networkPolicy?: NetworkPolicyInput | null
@@ -570,10 +577,10 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
   readonly volumes?: readonly VolumeMount[]
   readonly env?: Readonly<Record<string, string>>
   /**
-   * Project secret names to attach, as on `create`. Values are write-only and
-   * restricted to each secret's allowed domains. Needs `read:secrets` permission.
+   * Project secret names or attachments with environment aliases, as on `create`.
+   * Values are write-only and restricted to each secret's allowed domains. Needs `read:secrets` permission.
    */
-  readonly secrets?: readonly string[]
+  readonly secrets?: readonly (string | SandboxSecretAttachment)[]
   /** Physical cores and GiB; omitted axes use the platform defaults. */
   readonly resources?: MacosResources
   /**

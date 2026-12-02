@@ -47,7 +47,8 @@ func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacO
 	}
 	if err = prepareCreateAttachments(&prepared.body, &CreateOptions{
 		Env: options.Env, Volumes: options.Volumes, Secrets: options.Secrets,
-		NetworkPolicy: options.NetworkPolicy, ClearNetworkPolicy: options.ClearNetworkPolicy,
+		SecretAttachments: options.SecretAttachments,
+		NetworkPolicy:     options.NetworkPolicy, ClearNetworkPolicy: options.ClearNetworkPolicy,
 	}); err != nil {
 		return nil, err
 	}

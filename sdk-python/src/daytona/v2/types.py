@@ -526,6 +526,17 @@ class NetworkPolicyInfo:
     error: Optional[str] = None
 
 
+class SandboxSecretAttachment(TypedDict):
+    """Attach a project secret by name, optionally under an environment variable alias.
+
+    Omitting ``env`` or passing ``None`` leaves the alias to the server. On
+    replacement, an already attached secret keeps its current alias.
+    """
+
+    name: str
+    env: NotRequired[Optional[str]]
+
+
 @dataclass(frozen=True, kw_only=True)
 class SandboxSecretsInfo:
     secrets: tuple[str, ...]
