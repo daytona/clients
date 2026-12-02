@@ -5,58 +5,77 @@ package httpserve
 
 import (
 	"context"
+	"net/netip"
 	"sync"
 	"time"
 )
 
-// Of the process's 64 authentication and decoding slots, one credential may
-// hold at most 8, so a credential whose requests send their bodies slowly
-// cannot hold them all. Credentials are keyed by the bearer's SHA-256, which
-// needs no lookup, and a caller address is not used because hosted clients
-// share their platform's egress addresses.
+// A request body is received before the request takes any shared slot
+// (serveMCP), under one of its caller address's receipts, so a client that
+// sends slowly holds only receipts of its own address, whatever number of
+// credentials it uses. A burst of complete bodies waits briefly for a receipt;
+// past the queue, or after the wait, a request is refused.
 const (
-	admissionPerCredential = 8
-	admissionWait          = 5 * time.Second
+	receiptsPerCaller = 16
+	receiptQueue      = 64
+	receiptWait       = 5 * time.Second
 )
 
-type credentialAdmission struct {
-	mu    sync.Mutex
-	slots map[[32]byte]*credentialSlots
+// callerReceipts holds receipts per caller: an IPv4 address or an IPv6 /64,
+// as the API-key lookup budget buckets callers. Callers without a known
+// address share one bucket.
+type callerReceipts struct {
+	mu      sync.Mutex
+	callers map[netip.Prefix]*receipts
 }
 
-// credentialSlots exists while a request of its credential holds or awaits a slot.
-type credentialSlots struct {
+// receipts exists while a request of its caller holds or awaits one.
+type receipts struct {
 	held  chan struct{}
 	users int
 }
 
-// acquire waits up to admissionWait, within the request's context, for one of
-// the credential's slots. A burst of one credential's requests queues briefly
-// rather than failing, while other credentials are unaffected.
-func (a *credentialAdmission) acquire(ctx context.Context, key [32]byte) (release func(), admitted bool) {
-	a.mu.Lock()
-	if a.slots == nil {
-		a.slots = make(map[[32]byte]*credentialSlots)
+func (c *callerReceipts) acquire(ctx context.Context, caller netip.Addr) (release func(), admitted bool) {
+	var key netip.Prefix
+	if caller.IsValid() {
+		address := caller.Unmap()
+		bits := 64
+		if address.Is4() {
+			bits = 32
+		}
+		key = netip.PrefixFrom(address, bits).Masked()
 	}
-	slots := a.slots[key]
-	if slots == nil {
-		slots = &credentialSlots{held: make(chan struct{}, admissionPerCredential)}
-		a.slots[key] = slots
+	c.mu.Lock()
+	if c.callers == nil {
+		c.callers = make(map[netip.Prefix]*receipts)
 	}
-	slots.users++
-	a.mu.Unlock()
+	r := c.callers[key]
+	if r == nil {
+		r = &receipts{held: make(chan struct{}, receiptsPerCaller)}
+		c.callers[key] = r
+	}
+	if r.users >= receiptsPerCaller+receiptQueue {
+		c.mu.Unlock()
+		return nil, false
+	}
+	r.users++
+	c.mu.Unlock()
 	leave := func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if slots.users--; slots.users == 0 {
-			delete(a.slots, key)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if r.users--; r.users == 0 {
+			delete(c.callers, key)
 		}
 	}
-	timer := time.NewTimer(admissionWait)
+	timer := time.NewTimer(receiptWait)
 	defer timer.Stop()
 	select {
-	case slots.held <- struct{}{}:
-		return func() { <-slots.held; leave() }, true
+	case r.held <- struct{}{}:
+		// select may take the receipt when the request was already cancelled.
+		if ctx.Err() == nil {
+			return sync.OnceFunc(func() { <-r.held; leave() }), true
+		}
+		<-r.held
 	case <-timer.C:
 	case <-ctx.Done():
 	}

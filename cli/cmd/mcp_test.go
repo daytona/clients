@@ -147,7 +147,7 @@ func TestMCPStdioKeepsConfigurationErrorInsideProtocol(t *testing.T) {
 }
 
 func TestMCPRejectsInvalidPrivateDialCIDRBeforeNetwork(t *testing.T) {
-	for _, value := range []string{"invalid", "0.0.0.0/0", "::/0"} {
+	for _, value := range []string{"invalid", "0.0.0.0/0", "::/0", "8.8.8.0/24", "10.0.0.0/7", "::ffff:8.8.8.0/120", "64:ff9b::808:800/120"} {
 		for _, command := range [][]string{{"mcp"}, {"mcp", "serve"}} {
 			t.Run(strings.Join(command, " ")+" "+value, func(t *testing.T) {
 				// Given.

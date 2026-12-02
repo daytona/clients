@@ -93,6 +93,9 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 						text.Text = creds.RedactTokens(ctx, text.Text)
 					}
 				}
+				if code, ok := call.Meta["com.daytona/error_code"].(string); ok {
+					call.Meta["com.daytona/error_code"] = creds.RedactTokens(ctx, code)
+				}
 				if opts.Sandbox != "" {
 					result = tools.OneSandboxResult(call)
 				}

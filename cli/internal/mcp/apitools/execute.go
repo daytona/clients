@@ -115,9 +115,12 @@ func (e executor) execute(ctx context.Context, in executionInput) (result *mcp.C
 	}()
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
+	fail := func(err error) (*mcp.CallToolResult, Response, error) {
+		return scrubbedErrorResult(err, func(text string) string { return creds.RedactTokens(ctx, text) }), Response{}, nil
+	}
 	call, err := e.prepare(ctx, in)
 	if err != nil {
-		return failure[Response](err)
+		return fail(err)
 	}
 	out, err := call.run(ctx)
 	if err != nil {
@@ -126,18 +129,18 @@ func (e executor) execute(ctx context.Context, in executionInput) (result *mcp.C
 		// timeout, connection failure, 5xx or unreadable response.
 		if call.defaultTTL && errors.As(err, &ae) && ae.Status == http.StatusBadRequest && strings.Contains(ae.Message, "timeout_seconds") {
 			if err := call.removeDefaultLifetime(); err != nil {
-				return failure[Response](err)
+				return fail(err)
 			}
 			out, err = call.run(ctx)
 		}
 		if err != nil {
-			return failure[Response](err)
+			return fail(err)
 		}
 	}
 	out.Notes = append(out.Notes, call.notes...)
 	out, err = fitResponse(out)
 	if err != nil {
-		return failure[Response](err)
+		return fail(err)
 	}
 	return nil, out, nil
 }

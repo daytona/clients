@@ -556,7 +556,15 @@ deployment settings, not ordinary client configuration or part of the
 Signing keys are refreshed after one hour with an independent ten-second
 request timeout. After a failed refresh, an already-known key can verify tokens
 for at most five extra minutes; a successful refresh replaces the key set
-immediately. Readiness requires fresh keys even during that outage grace.
+immediately. `/readyz` reports ready once the first key set has been fetched
+(at once without OAuth); a later outage of the key set fails OAuth requests
+only, so API-key callers stay served.
+
+`daytona mcp serve` receives each request body, at most 4 MiB, before the
+request takes a shared slot: at most 16 bodies per caller address (an IPv4
+address or IPv6 /64) are received at once, with up to 64 more waiting
+briefly. At most 64 requests per process are then authenticated and decoded
+at a time, and at most 32 tool calls run per credential.
 
 **Migrating 0.x setup:** `daytona mcp start` is a deprecated alias for
 `daytona mcp`, with a one-line stderr notice. Replace it with arguments

@@ -25,6 +25,7 @@ import (
 func POSIXQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
 // FileCommand quotes both the POSIX shell and curl's multipart filename grammar.
+// -g keeps curl from reading [ ] { } in the URL as a range pattern.
 func FileCommand(method, remotePath, signedURL string) string {
 	name := path.Base(remotePath)
 	// A basename beginning with '-' must not become a curl option or stdin.
@@ -33,9 +34,9 @@ func FileCommand(method, remotePath, signedURL string) string {
 	}
 	if method == http.MethodPost {
 		escaped := strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(name)
-		return "curl -fsS -F " + POSIXQuote("file=@\""+escaped+"\"") + " " + POSIXQuote(signedURL)
+		return "curl -gfsS -F " + POSIXQuote("file=@\""+escaped+"\"") + " " + POSIXQuote(signedURL)
 	}
-	return "curl -fsSL -o " + POSIXQuote(name) + " " + POSIXQuote(signedURL)
+	return "curl -gfsSL -o " + POSIXQuote(name) + " " + POSIXQuote(signedURL)
 }
 
 func (r *Runtime) fileURL(ctx context.Context, in fileLinkInput, method string) (*mcp.CallToolResult, fileLinkOutput, error) {

@@ -17,8 +17,11 @@ import (
 // that writes its requests and closes its input, as a pipe does, still gets
 // every answer. A signal, a closed transport or a failed write ends the wait.
 type openCalls struct {
-	mu       sync.Mutex
-	open     map[jsonrpc.ID]int
+	mu sync.Mutex
+	// open holds distinct IDs: the SDK refuses a request that reuses an ID
+	// still in flight, answering it with a null ID, so the ID stays open until
+	// the original request is answered, and only that answer closes it.
+	open     map[jsonrpc.ID]struct{}
 	line     []byte // the unterminated end of the input read so far
 	skipping bool   // the current line exceeds the line limit; the SDK refuses it
 	changed  chan struct{}
@@ -94,9 +97,9 @@ func (c *openCalls) count(line []byte) {
 		case item.Method != "" && len(item.ID) > 0:
 			if id, err := decodeID(item.ID); err == nil && id.IsValid() {
 				if c.open == nil {
-					c.open = make(map[jsonrpc.ID]int)
+					c.open = make(map[jsonrpc.ID]struct{})
 				}
-				c.open[id]++
+				c.open[id] = struct{}{}
 			}
 		}
 	}
@@ -112,12 +115,10 @@ func (c *openCalls) answered(ids []jsonrpc.ID) {
 }
 
 func (c *openCalls) answer(id jsonrpc.ID) {
-	if c.open[id] == 0 {
+	if _, open := c.open[id]; !open {
 		return
 	}
-	if c.open[id]--; c.open[id] == 0 {
-		delete(c.open, id)
-	}
+	delete(c.open, id)
 	if !c.stopped { // A stopped wait has already been released.
 		close(c.changed)
 		c.changed = make(chan struct{})

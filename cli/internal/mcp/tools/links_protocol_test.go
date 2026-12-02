@@ -138,3 +138,21 @@ func TestFileLinksPermitGPUAndPersistentStoppedSandboxes(t *testing.T) {
 		})
 	}
 }
+
+func TestFileCommandRequestsBracketsAndBracesLiterally(t *testing.T) {
+	// Given: a signed URL with characters curl would otherwise expand as a pattern.
+	received := make(chan string, 4)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		received <- req.URL.RawQuery
+		_, _ = io.WriteString(w, "contents")
+	}))
+	defer upstream.Close()
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", FileCommand(http.MethodGet, "/remote/out.txt", upstream.URL+"/download?sig=x[1-2]{a,b}"))
+	cmd.Dir = t.TempDir()
+	// When.
+	output, err := cmd.CombinedOutput()
+	// Then: one request, carrying the query as given.
+	require.NoError(t, err, "%s", output)
+	require.Len(t, received, 1)
+	require.Contains(t, <-received, "x[1-2]{a,b}")
+}

@@ -177,6 +177,9 @@ func schemaType(raw json.RawMessage, nullable bool) (string, bool, []*Schema) {
 		}
 		return "", nullable, alternatives
 	}
+	if single == "" && nullable && len(types) > 0 {
+		return "null", nullable, nil // Only null, not any value.
+	}
 	return single, nullable, nil
 }
 

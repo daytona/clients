@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"strconv"
@@ -75,15 +76,11 @@ func classify(ctx context.Context, resp *http.Response, limit int64) (*http.Resp
 			if envelope.RetryAfterSeconds != nil && *envelope.RetryAfterSeconds >= 0 {
 				retry = strconv.FormatFloat(*envelope.RetryAfterSeconds, 'f', -1, 64)
 			}
-			switch {
-			case retry != "":
-				if seconds, err := strconv.ParseFloat(retry, 64); err == nil && seconds >= 0 {
-					envelope.Message = "Daytona is busy; retry after " + retry + " seconds"
-				} else if date, err := http.ParseTime(retry); err == nil {
-					envelope.Message = "Daytona is busy; retry after " + strconv.FormatFloat(max(0, time.Until(date).Seconds()), 'f', 0, 64) + " seconds"
-				}
-			default:
-				envelope.Message = "Daytona is busy; retry shortly"
+			envelope.Message = "Daytona is busy; retry shortly"
+			if seconds, err := strconv.ParseFloat(retry, 64); err == nil && seconds >= 0 && !math.IsInf(seconds, 0) {
+				envelope.Message = "Daytona is busy; retry after " + strconv.FormatFloat(seconds, 'f', -1, 64) + " seconds"
+			} else if date, err := http.ParseTime(retry); err == nil {
+				envelope.Message = "Daytona is busy; retry after " + strconv.FormatFloat(max(0, time.Until(date).Seconds()), 'f', 0, 64) + " seconds"
 			}
 		}
 		trace := resp.Header.Get("X-Daytona-Trace-Id")

@@ -38,10 +38,10 @@ func TestReadyCommandKeepsUntrustedValuesLiteral(t *testing.T) {
 			args := strings.Split(strings.TrimSuffix(string(output), "\x00"), "\x00")
 			require.Equal(t, url, args[len(args)-1])
 			if method == http.MethodGet {
-				require.Equal(t, []string{"-fsSL", "-o", filepath.Base(name), url}, args)
+				require.Equal(t, []string{"-gfsSL", "-o", filepath.Base(name), url}, args)
 			} else {
 				form := `file=@"a'\";file,with\\slashes.txt"`
-				require.Equal(t, []string{"-fsS", "-F", form, url}, args)
+				require.Equal(t, []string{"-gfsS", "-F", form, url}, args)
 			}
 		})
 	}

@@ -31,6 +31,7 @@ type upstreamFailure struct {
 	apiError   *api.APIError
 	retryAfter string
 	limit      string
+	permission string
 }
 
 func (e *upstreamFailure) Error() string { return e.apiError.Error() }
@@ -58,6 +59,7 @@ func upstreamError(resp *http.Response, call apiRequest) error {
 			TraceID    string          `json:"trace_id"`
 			RetryAfter json.RawMessage `json:"retry_after_seconds"`
 			Limit      json.RawMessage `json:"limit"`
+			Permission string          `json:"permission"`
 		}
 		if json.Unmarshal(data, &envelope) == nil {
 			ae.Code, ae.Message, ae.Source = clip(scrubUpstream(resp, envelope.Code), 128),
@@ -73,6 +75,7 @@ func upstreamError(resp *http.Response, call apiRequest) error {
 			if text, _, err := scalar(envelope.Limit); err == nil {
 				failure.limit = scrubUpstream(resp, text)
 			}
+			failure.permission = clip(scrubUpstream(resp, envelope.Permission), 128)
 		}
 	}
 	if ae.Message == "" {
@@ -82,6 +85,13 @@ func upstreamError(resp *http.Response, call apiRequest) error {
 }
 
 func errorResult(err error) *mcp.CallToolResult {
+	return scrubbedErrorResult(err, func(text string) string { return text })
+}
+
+// scrubbedErrorResult is errorResult with scrub applied to the error's text
+// before it is shortened, so a cut cannot keep part of a credential that scrub
+// would remove.
+func scrubbedErrorResult(err error, scrub func(string) string) *mcp.CallToolResult {
 	code, message, trace := "", "the API operation failed", ""
 	var ae *api.APIError
 	var coded interface{ ErrorCode() string }
@@ -94,12 +104,17 @@ func errorResult(err error) *mcp.CallToolResult {
 		code, message, trace = ae.Code, ae.Message, ae.TraceID
 		if code == "" {
 			code = strings.ToUpper(strings.ReplaceAll(http.StatusText(ae.Status), " ", "_"))
+			if code == "" || strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != "" {
+				code = "HTTP_" + strconv.Itoa(ae.Status)
+			}
 		}
 		var upstream *upstreamFailure
 		errors.As(err, &upstream)
 		switch {
 		case ae.Status == 401:
 			message = "the credential was rejected; check that the API key is valid, reconnect OAuth, or run `daytona login` for a CLI sign-in"
+		case ae.Status == 403 && upstream != nil && upstream.permission != "":
+			message += "; the credential needs the " + upstream.permission + " permission"
 		case ae.Status == 403:
 			message += "; the credential needs the permission reported by the server"
 		case ae.Status == 404 && strings.HasPrefix(ae.Path, "/sandboxes/"):
@@ -134,6 +149,7 @@ func errorResult(err error) *mcp.CallToolResult {
 	case errors.As(err, &coded):
 		code, message = coded.ErrorCode(), err.Error()
 	}
+	code, message, trace = scrub(code), scrub(message), scrub(trace)
 	code, trace = clip(code, 128), clip(trace, 256)
 	message = clip(message, 10000-utf8.RuneCountInString(code)-utf8.RuneCountInString(trace)-20)
 	if trace != "" {
