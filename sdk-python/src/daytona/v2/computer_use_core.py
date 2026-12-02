@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
-import json
 import re
+from enum import Enum
 from typing import Dict, Final, List, Mapping, Optional, Tuple
 
 from ._core import (
@@ -412,7 +412,12 @@ _STATUS_FIELDS: Final = frozenset({"status", "desktop", "cause"})
 
 def _status_model(payload: object) -> Tuple[ComputerUseStatusResponse, Optional[Dict[str, JsonValue]]]:
     if isinstance(payload, ComputerUseStatusResponse):
-        payload = json.loads(payload.to_json())
+        unread = {
+            key: enum_str(value) if isinstance(value, Enum) else value
+            for key, value in payload.to_dict().items()
+            if key not in _STATUS_FIELDS
+        }
+        return payload, _additional_json_fields(unread)
     fields = _check_status_fields(payload)
     read = {key: fields[key] for key in _STATUS_FIELDS if key in fields}
     try:

@@ -387,6 +387,9 @@ def test_status_parser_returns_environment_and_resolution_in_extra_fields(
 
     if environment == "gnome":
         model = ComputerUseStatusResponse.from_dict(payload)
+        assert model is not None
+        assert parse_computer_use_status(model) == status
+        model.additional_properties["not_json"] = object()
         assert parse_computer_use_status(model) == status
 
 
