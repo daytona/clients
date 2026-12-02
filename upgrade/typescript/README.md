@@ -116,8 +116,9 @@ blocks: markup, text, comments and styles, whatever the expression around it
 Markup the tool cannot read also leaves it unchanged: a `<template>` element
 with a `src` attribute anywhere outside the scripts (any case, quoting or
 closing form, such as `<template src="./x.html" />`), and, when the component
-has Daytona bindings, a `\u` escape sequence outside the script blocks (it can
-spell a binding's name). Such a component gets one `unsupported-file` item
+has Daytona bindings, a `\u` escape sequence or an HTML character reference
+(any `&#…`, or a named one such as `&dollar;` next to an identifier character)
+outside the script blocks, since either can spell a binding's name. Such a component gets one `unsupported-file` item
 (line 0) naming the first escaping use and its position; migrate it by hand. A
 component the migration would not change is not checked. Most components that
 show a Daytona result in their markup (a sandbox list, `sandbox.id`) are

@@ -506,6 +506,15 @@ export function componentEscape(component: ComponentSource, sources: readonly So
   // `\u0061` and `\u{61}` forms alike.
   const escaped = names.length ? /\\u[{0-9a-fA-F]/.exec(outside) : null;
   if (escaped) external.push({ name: escaped[0], offset: escaped.index, reason: 'is an escape sequence outside the script blocks that may spell a Daytona binding' });
+  // HTML character references, which templates decode before evaluating an
+  // expression (`d&#97;ytona`, `&dollar;daytona`): any numeric reference, and
+  // a named one next to an identifier character. `Tom &amp; Jerry` passes.
+  const reference = names.length ? /&#|[\w$]&[A-Za-z][A-Za-z0-9]*;|&[A-Za-z][A-Za-z0-9]*;[\w$]/.exec(outside) : null;
+  if (reference) {
+    const offset = reference[0].startsWith('&') ? reference.index : reference.index + 1;
+    const name = /^&(?:#|[A-Za-z][A-Za-z0-9]*;)/.exec(outside.slice(offset))?.[0] ?? '&';
+    external.push({ name, offset, reason: 'is a character reference outside the script blocks that may spell a Daytona binding' });
+  }
   // A use that leaves the component is named first; a value that only comes
   // in from outside is named when nothing leaves.
   return [...results.flatMap(result => result.escape ? [result.escape] : []), ...markup, ...external].sort((a, b) => a.offset - b.offset)[0] ??

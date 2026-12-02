@@ -334,6 +334,9 @@ describe('component script blocks', () => {
     'Uni.svelte': [`<script>\n  ${imp};\n  const daytona = new Daytona();\n  daytona.list();\n</script>\n<p>{d\\u0061ytona.get('x')}</p>\n`, '\\\\u0', 'is an escape sequence outside the script blocks that may spell a Daytona binding'],
     'DollarName.vue': [`<script setup>\n${imp}\nconst $daytona = new Daytona()\nawait $daytona.list()\n</script>\n<template><p>{{ $daytona.get('x') }}</p></template>\n`, '\\$daytona', 'is referenced outside the script blocks'],
     'UniBrace.vue': [`<script setup>\n${imp}\nconst daytona = new Daytona()\nawait daytona.list()\n</script>\n<template><p>{{ d\\u{61}ytona.get('x') }}</p></template>\n`, '\\\\u{', 'is an escape sequence outside the script blocks that may spell a Daytona binding'],
+    'EntityDec.vue': [`<script setup>\n${imp}\nconst daytona = new Daytona()\nawait daytona.list()\n</script>\n<template><p :x="d&#97;ytona.get('x')">x</p></template>\n`, '&#', 'is a character reference outside the script blocks that may spell a Daytona binding'],
+    'EntityHex.svelte': [`<script>\n  ${imp};\n  const daytona = new Daytona();\n  daytona.list();\n</script>\n<p>{d&#x61;ytona.get('x')}</p>\n`, '&#', 'is a character reference outside the script blocks that may spell a Daytona binding'],
+    'EntityNamed.astro': [`---\n${imp}\nconst $daytona = new Daytona()\nawait $daytona.list()\n---\n<p>{&dollar;daytona.get('x')}</p>\n`, '&dollar;', 'is a character reference outside the script blocks that may spell a Daytona binding'],
     'Text.vue': [`<script setup>\n${imp}\nconst d = new Daytona()\nawait d.list()\n</script>\n<template><h1>Daytona sandboxes</h1></template>\n`, 'Daytona', 'is referenced outside the script blocks'],
   };
   it.each(Object.entries(escapes))('leaves %s unchanged with a file item naming the escaping use', async (file, [text, name, reason]) => {
@@ -373,6 +376,18 @@ describe('component script blocks', () => {
     // Then
     expect(result.code).toBe(0);
     expect(readFileSync(join(root, 'App.vue'), 'utf8')).toBe(vue.replace("'@daytonaio/sdk'", "'@daytona/sdk'").replace('await d.list()', 'await d.v0.list()'));
+  });
+
+  it('migrates a component whose markup uses character references only between words', async () => {
+    // Given
+    const vue = `<script setup>\n${imp}\nconst d = new Daytona()\nif ((await d.list()).length > 0) console.log('ok')\n</script>\n<template><p>Tom &amp; Jerry &nbsp; &copy; 2026</p></template>\n`;
+    const root = temporaryProject({ 'package.json': manifest, 'App.vue': vue });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
+    expect(readFileSync(join(root, 'App.vue'), 'utf8')).toContain('await d.v0.list()');
   });
 
   it('names the position of the escaping use', async () => {
