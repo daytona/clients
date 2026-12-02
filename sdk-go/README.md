@@ -280,8 +280,10 @@ Set an explicit client approval policy for `sandbox_exec`,
 `sandbox_process_kill`, `sandbox_write_file` and `sandbox_edit_file`:
 tool annotations alone do not guarantee approval prompts. Use the returned
 660-second recommended timeout, not a framework's shorter default. Long
-commands return a process ID to follow; waits beyond the normal 45-second
-call deadline require the MCP client to request progress.
+commands return a process ID to follow. To wait longer than the normal
+45-second call deadline, send an MCP progress token (`_meta.progressToken`)
+with the tool call and set `wait_seconds` to the desired wait, at most 600;
+without a progress token the server keeps its 45-second deadline.
 
 `TTL` must be whole seconds, at most one hour. Nil options or a zero `TTL`
 omit the lifetime and use the deployment default (normally one hour).
