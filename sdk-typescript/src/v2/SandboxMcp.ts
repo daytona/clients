@@ -81,8 +81,9 @@ export class SandboxMcpService {
     }
     credentialSafeInspection(result, () => ({
       type: 'McpEndpoint',
-      // A toolboxUrl override may carry credentials in its userinfo.
-      url: result.url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]*@/i, '$1[REDACTED]@'),
+      // A toolboxUrl override may carry credentials in its userinfo, which
+      // ends at the authority's last '@', as URL parsing reads it.
+      url: result.url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1[REDACTED]@'),
       expiresAt: result.expiresAt,
       recommendedTimeoutSeconds: result.recommendedTimeoutSeconds,
     }))

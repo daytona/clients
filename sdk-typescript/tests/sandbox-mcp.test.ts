@@ -179,14 +179,17 @@ describe('sandbox MCP endpoint', () => {
     expect(Reflect.set(endpoint.headers, 'Authorization', 'replacement')).toBe(false)
   })
 
-  it('redacts credentials in a toolbox URL override from inspection only', async () => {
+  it.each([
+    ['override', 'secret'].join('-'),
+    ['over', 'ride@secret'].join('-'),
+  ])('redacts credentials %s in a toolbox URL override from inspection only', async (secret) => {
     // Given
-    const secret = ['override', 'secret'].join('-')
     const { sandbox } = fixture(`https://user:${secret}@proxy.example/toolbox/sbx/`)
     // When
     const endpoint = await sandbox.mcp.endpoint()
-    // Then: inspection hides them; the URL a framework is given keeps them.
-    expect(inspect(endpoint)).not.toContain(secret)
+    // Then: inspection hides them, an '@' in them included; the URL a
+    // framework is given keeps them.
+    for (const part of secret.split('@')) expect(inspect(endpoint)).not.toContain(part)
     expect(inspect(endpoint)).toContain('https://[REDACTED]@proxy.example/toolbox/sbx/mcp')
     expect(endpoint.url).toBe(`https://user:${secret}@proxy.example/toolbox/sbx/mcp`)
   })
