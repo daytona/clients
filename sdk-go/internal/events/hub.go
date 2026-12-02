@@ -33,8 +33,11 @@ type Update struct {
 }
 
 // Connection includes the retry policy of a failed ticket mint or upgrade.
-// Socket is non-nil on success. Permanent disables this regional endpoint:
-// its watches close without a terminal update, and new ones get no channel.
+// Socket is non-nil on success. Permanent disables this regional endpoint
+// (a mint 404: the API predates /events or the region tag is malformed;
+// a 501 WORKLOAD_PLANE_ELSEWHERE): its watches close without a terminal
+// update, new ones get no channel, and it is never connected again. Other
+// endpoints keep their own state.
 // MintRefused is a
 // ticket mint the server refused for its rate or socket cap: no failed
 // connect, the mint is tried again after RetryAfter (with jitter), and the

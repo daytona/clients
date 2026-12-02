@@ -196,7 +196,8 @@ Reads in `_wait_for_state`:
   `(wire status, version)` goes into `refuted`, frames and held states
   repeating it decide nothing (`repeated_at` makes the final check still
   read), and while it repeats it is read again on the back-off of
-  `_CONFIRM_REREAD_S` then every `_CONFIRM_REREAD_MAX_S` (±10%), until the
+  `_CONFIRM_REREAD_S` then every `_CONFIRM_REREAD_MAX_S` (each lengthened
+  by 0-20%, never shortened, drawn once per collection window), until the
   stream reports another state (`_drop_confirm`), a read decides or the id's
   last wait leaves. A refusal of the read's own client (401, 403, closed)
   fails only the waits reading through that client (`_reader_of`); the

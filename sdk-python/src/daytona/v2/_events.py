@@ -2098,8 +2098,10 @@ class WaitHub:
             sock.reasons.pop(sandbox_id, None)
 
     async def _mint_ticket(self, sock: _SocketState) -> Tuple[str, str]:
-        """``POST /events/{region}/ticket``. A 404, or a 501
-        ``WORKLOAD_PLANE_ELSEWHERE``, selects the batched reads;
+        """``POST /events/{region}/ticket``. A 404 (the API predates
+        ``/events``, or the socket's region tag is malformed: neither can ever
+        mint), or a 501 ``WORKLOAD_PLANE_ELSEWHERE``, selects the batched reads
+        for this socket's waits only, and the socket is never tried again;
         401/403 are the caller's auth error; a 429 is a refused mint, retried
         after its hint; anything else is a reconnect."""
         path = f"/events/{quote(sock.region, safe='')}/ticket"

@@ -1496,8 +1496,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   read's state and reason, and any other state refutes the report, so the
   wait stays on the stream and frames repeating that report decide nothing.
   While the stream keeps repeating a refuted report, it is read again on a
-  back-off of 2 s, 4 s, 8 s and 16 s, then every 30 s (each ±10%, counted
-  from the end of the last read), shared and batched the same way as the
+  back-off of 2 s, 4 s, 8 s and 16 s, then every 30 s (each lengthened by a
+  random 0–20%, never shortened, counted from the end of the last read), shared and batched the same way as the
   first read: a read can predate the platform's commit, and
   the commit of a status the stream already shows sends nothing new. The
   re-reads stop when the stream reports another state, a read decides, or

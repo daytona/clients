@@ -257,16 +257,17 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   window already dropped answers it as cut (`dropped`), so a joiner is
   never left waiting on a read no one makes; a read cut short by that bound while a member that
   joined later still waits counts as no read for it (`answerCut`,
-  `unread`), so it reads again. The re-read back-off's jitter is drawn once
-  per collection window (`confirmFetch.factor`, `confirmBatcher.random`),
-  so reports read together fall due together and are gathered again. A target frame queued while a wait was busy with
+  `unread`), so it reads again. The re-read back-off is lengthened by
+  0-20%, never shortened, drawn once per collection window
+  (`confirmFetch.factor`, `confirmBatcher.random`), so reports read
+  together at the same step fall due together and are gathered again. A target frame queued while a wait was busy with
   a read, newer than the report, wins over a read that would raise
   (`queuedTargetWins`; the other queued frames are handled next, `queued`).
   A read showing a state the wait goes on through refutes the
   report for that wait (`raw status @ version`, `reportKey`): frames and held
   states repeating it decide nothing, and while it repeats it is re-read on a
   back-off from the end of the latest read (`confirmRereadAfter`, then every
-  `confirmRereadMax`, jittered) shared through `confirmBook` (keyed by
+  `confirmRereadMax`, each lengthened by 0-20%, never shortened) shared through `confirmBook` (keyed by
   `sandboxIdentity`; one `confirmReport` per report, so an older read on the
   wire never writes into a newer report). The re-reads stop when a read
   decides, when the id's last wait leaves, or for one wait when the socket

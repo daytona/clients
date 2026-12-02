@@ -99,8 +99,9 @@ const MAX_CREDENTIAL_REFUSALS = 3
  * cannot be released from the event loop (see `loopHolds`). Closing is then
  * the only way a script that never calls `close()` can exit, and every close
  * costs the next wait a ticket. A close at most every 10 s (6 mints a
- * minute) keeps a client well under the server's ticket-mint limit per
- * credential (the contract's `limits.ticket_mints_per_minute_per_credential`).
+ * minute) keeps a client well under the server's ticket-mint limit, which is
+ * per API key, or per user across that user's platform tokens (the contract's
+ * `limits.ticket_mints_per_minute_per_credential`).
  */
 export const DEFAULT_IDLE_CLOSE_WITHOUT_UNREF_MS = 10_000
 /** The largest server frame either SDK hub accepts (1 MiB). */

@@ -390,8 +390,9 @@ class SandboxEventsConfig:
     back to long-poll for every wait.  ``reconcile_interval`` is in seconds
     (``0`` / ``None`` disables the timer).  ``idle_close`` (seconds) closes
     idle sockets; ``None`` keeps them open indefinitely.  Many processes that
-    share one credential can set ``idle_close`` to stay under the server's
-    per-credential socket limit.
+    share one API key (or one user's platform tokens) can set ``idle_close``
+    to stay under the server's socket limit, which is per API key, or per
+    user across that user's platform tokens.
     """
 
     enabled: bool = True
