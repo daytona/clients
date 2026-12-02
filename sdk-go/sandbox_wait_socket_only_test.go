@@ -769,11 +769,11 @@ func TestSocketOnly_aFailedBatchRequestIsNeverANotFound(t *testing.T) {
 			require.Equal(t, 1, batches)
 			if status == http.StatusNotFound {
 				// A plain wait gets the same error, not a not-found.
-				other, err := client.lifecycleSandbox("def-region-a")
-				require.NoError(t, err)
-				err = other.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
-				require.NotErrorIs(t, err, ErrNotFound)
-				require.ErrorIs(t, err, ErrNotImplemented)
+				other, otherErr := client.lifecycleSandbox("def-region-a")
+				require.NoError(t, otherErr)
+				otherErr = other.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
+				require.NotErrorIs(t, otherErr, ErrNotFound)
+				require.ErrorIs(t, otherErr, ErrNotImplemented)
 			}
 		})
 	}
