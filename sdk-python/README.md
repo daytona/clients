@@ -519,7 +519,7 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   use caller-supplied `If-Match` (the same ETag rules and errors as the network
   policy), and never send or return secret values.
 - **Platform namespaces** — `d.v2.images`, `d.v2.snapshots`, `d.v2.volumes`,
-  `d.v2.secrets`, `d.v2.reservations`, `d.v2.mac_models`.
+  `d.v2.secrets`, `d.v2.registries`, `d.v2.reservations`, `d.v2.mac_models`.
 
 ### Account
 
@@ -548,7 +548,11 @@ Every fetched sandbox exposes its metadata, read-only:
 `disk` / `disk_max` (GiB, exactly the API's MiB / 1024), `sandbox_class` / `raw_sandbox_class`, `region`,
 `persistent`, `spot`, `spot_evicted_at`,
 `lifecycle_policy`, `forked_from`, `user`, `error`, and the `created_at` / `updated_at` /
-`started_at` / `stopped_at` timestamps (aware `datetime`s; network policy is read through `get_network_policy()`).
+`started_at` / `stopped_at` timestamps (aware `datetime`s; network policy is read through `get_network_policy()`),
+and `ssh_gateway_host` / `ssh_gateway_port`, the SSH gateway of the sandbox's region (reported by
+`get()` / `refresh_data()`; list and search items may omit it, and a `create*()` / `fork()` handle has
+none until a read, so call `refresh_data()` first): connect with
+`ssh -p <port> '<sandbox id>#<token>@<host>'` and a token from `create_access_token(operations=["ssh"])`.
 Update it with methods such as `set_labels()` and reload it with
 `refresh_data()`. A handle from `create*()` holds only what the create response
 carries (id, name, state, image, reservation and, when reported, the lifecycle
@@ -624,6 +628,29 @@ Search is eventually consistent. Use `d.v2.secrets.get(name)` when a secret
 must be visible immediately after a write. `secrets.list()` now reads search
 first and falls back to the list route only where search is not served.
 
+### Registry credentials
+
+`d.v2.registries` stores the credentials image pulls and builds use to reach
+private registries:
+
+```python
+d.v2.registries.set("ghcr.io", username="octo", password=token, kind="ghcr")
+for registry in d.v2.registries.iter():
+    print(registry.host, registry.kind, registry.username)
+d.v2.registries.delete("ghcr.io")
+```
+
+`list()`, `iter()` and `get(host)` return metadata only: passwords are
+write-only and never returned. `set()` replaces the whole credential in one
+request, so it takes everything each time: `kind` is required (`basic`,
+`ghcr`, `gcr`, `ecr`, or `ecr_role`, whose `username` is an IAM role ARN and
+which needs no password), and an omitted `description` leaves the credential
+without one.
+
+Daytona Cloud does not serve the single-credential read yet: until it does,
+`get(host)` raises `NotFoundError` even for a credential that exists, so find
+one with `list()` or `iter()` instead.
+
 ### Volumes
 
 Manage volumes with `d.v2.volumes.list()`, `iter()`, `get()`, `create()` and
@@ -668,12 +695,35 @@ refuses `/`, any path on or beneath `/bin`, `/boot`, `/dev`, `/etc`, `/lib`,
 `/usr`, and one with a control character, with `BadRequestError` (400).
 
 `create_from_build(..., volumes=[...])` accepts the same mounts. To mount an
-S3 bucket you own, create a bucket volume for it in the dashboard or with
-`daytona volume create NAME --type bucket --bucket BUCKET_NAME
---access-key-secret ACCESS_KEY_SECRET --secret-key-secret SECRET_KEY_SECRET`
-(the last two name project secrets holding the bucket's keys), then attach it
-through `volumes`. `VolumeMount(..., read_only=True)` is
-supported for bucket volumes; disk volumes reject it.
+S3 bucket you own, create a bucket volume for it, then attach it through
+`volumes`:
+
+```python
+from daytona.v2 import BucketOptions
+
+bucket = d.v2.volumes.create(
+    name="corp-data",
+    bucket=BucketOptions(
+        name="corp-data",
+        region="eu-west-1",
+        # Two project secrets holding the bucket's keys...
+        access_key_secret="AWS_KEY",
+        secret_key_secret="AWS_SECRET",
+        # ...or, for an AWS bucket, an IAM role instead:
+        # role_arn="arn:aws:iam::123456789012:role/daytona-bucket",
+    ),
+)
+```
+
+`BucketOptions` also takes `endpoint` (a non-AWS S3 endpoint), `prefix` and
+`path_style`. A role ARN together with the secret names, one secret name
+alone, or `size_gib` with a bucket raises `BadRequestError` before any
+request. The dashboard and `daytona volume create NAME --type bucket --bucket
+BUCKET_NAME --access-key-secret ACCESS_KEY_SECRET --secret-key-secret
+SECRET_KEY_SECRET` (both values name project secrets; `--role-arn ROLE_ARN`
+replaces the two for an AWS bucket) create the same volume.
+`VolumeMount(..., read_only=True)` is supported for bucket volumes; disk
+volumes reject it.
 
 `create_macos(..., volumes=[...])` accepts disk volumes read-write. A macOS
 sandbox with volumes cannot use `persistent=True`; bucket volumes and
@@ -1066,6 +1116,15 @@ drops long, quiet connections costs one round, which the wait retries, not the
 whole wait. The request that starts the process is never
 retried: when it fails, the process may already be running.
 
+With `AsyncDaytona`, cancelling the task that awaits `run()`, `session.run()`
+or `ProcessHandle.wait()` ends the call: the request in flight is closed and
+nothing more is sent. After `task.cancel()` or a task group's cancellation,
+`asyncio.CancelledError` propagates; when an `asyncio.timeout()` block expires,
+the block raises `TimeoutError`. It stops the SDK, not the process: one
+that started keeps running in the sandbox until it exits or its
+`execution_timeout` stops it. To be able to stop it, `start()` it and `kill()`
+the handle.
+
 `process.start()` (and `session.start()`) sends `keep_logs="on_exit_ttl"`
 unless you pass another value: the sandbox keeps the record and log for a while
 after the process exits; `"until_cleanup"` keeps them until the process is
@@ -1313,7 +1372,11 @@ to rerun. `timeout=` is enforced client-side **(seconds)**: on expiry the SDK
 interrupts the kernel (like ^C) and waits up to about 10 more seconds for the
 run to stop before returning the interrupted result, so a run can take up to
 about 10 seconds longer than `timeout` (up to about 20 when the sandbox cannot
-take the interrupt at once and the SDK keeps retrying it). Results are split into `results[]`, `logs{stdout,stderr}`,
+take the interrupt at once and the SDK keeps retrying it). Cancelling the task
+that awaits a run (`AsyncDaytona`) closes the request in flight without
+interrupting the kernel, so code that started keeps running there; a run
+waiting behind another in the same context leaves the queue without starting.
+Results are split into `results[]`, `logs{stdout,stderr}`,
 `error`, and `process`. That rich result shape comes from the interpreter run
 path itself; reconnecting a serialized code-process handle later does not
 recreate it.
@@ -1383,7 +1446,8 @@ upstream; with `branch=` (which must name the checked-out branch, else
 and `password=` as given, but the sandbox uses credentials only as a pair: with
 just one of them the git operation runs without credentials.
 
-A timeout ends the SDK's wait, not the operation in the sandbox: a clone that
+A timeout, or cancelling the task that awaits the call, ends the SDK's wait,
+not the operation in the sandbox: a clone that
 times out can keep running and leave its destination directory behind, and a
 retry into the same path then fails because the destination is not empty.
 Clone into a new path, or remove the old one first.
@@ -1478,6 +1542,56 @@ a lone surrogate, in
 `create*(env=...)` and `update_env()` alike. `update_env()` refuses reserved `DAYTONA_*` names in the keys it sets or
 unsets too (`DAYTONA_SANDBOX_ID`, for one), by the sandbox's own list, which
 differs from the create's: it accepts `DAYTONA_SANDBOX_TOKEN`, for one.
+
+### Telemetry from code in a sandbox
+
+A Linux sandbox exports its own OpenTelemetry signals with no setup: a span for
+each request into the sandbox (file, process and git calls, for example), the
+output of its processes as log records, and CPU, memory and disk metrics.
+They are what your organization receives when it forwards sandbox telemetry
+to its own OpenTelemetry endpoint.
+
+Code you run in the sandbox does not export by itself: a current sandbox
+sets no `OTEL_EXPORTER_OTLP_*` variable for it (older sandboxes can, see the
+last point below). `DAYTONA_OTEL_ENDPOINT`, which every
+process in the sandbox sees, is the sandbox's endpoint for OpenTelemetry
+data. To send a program's own traces, logs and metrics there, opt in for
+that program by pointing its OpenTelemetry SDK at it:
+
+```python
+sandbox.exec(
+    'OTEL_EXPORTER_OTLP_ENDPOINT="$DAYTONA_OTEL_ENDPOINT" '
+    "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf python app.py"
+)
+```
+
+- The endpoint accepts OTLP over HTTP with uncompressed protobuf bodies only:
+  no gRPC, no JSON, no gzip. Turn compression off if your exporter is
+  configured to compress (`OTEL_EXPORTER_OTLP_COMPRESSION=none`).
+- What your program exports travels with the sandbox's own signals, so
+  organization telemetry forwarding (set up for the organization in the
+  Daytona dashboard's settings) delivers it too. The platform labels
+  everything it receives with the sandbox and its organization, replacing
+  the service name and any sandbox or organization identity your program
+  sets.
+- When `DAYTONA_OTEL_ENDPOINT` is unset or empty, a current sandbox exports
+  no telemetry and there is nothing to opt into. macOS sandboxes never set it
+  and export no telemetry.
+- Sandboxes used to get `OTEL_EXPORTER_OTLP_ENDPOINT` and
+  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process, and a sandbox whose
+  memory state predates that change can still set them: one booted before
+  it, one resumed from a pause taken before it, or one created (`create_from_snapshot()`)
+  or forked from a memory snapshot captured before it. Check with `env` in
+  the sandbox. A program you opt in sets both variables itself, as above, so
+  it is unaffected; to keep another program from exporting, unset them for
+  it (`env -u OTEL_EXPORTER_OTLP_ENDPOINT -u OTEL_EXPORTER_OTLP_PROTOCOL …`).
+  Booting the sandbox fresh, by stopping and starting it or with
+  `restart()`, or capturing the snapshot again, should leave them unset; check
+  with `env` afterwards.
+
+This is separate from `otel_enabled`, which traces the SDK's own requests in
+your application (for `d.v2`, through the tracer provider your application
+configures); it has no effect on code running in the sandbox.
 
 ### Waiting for lifecycle states
 

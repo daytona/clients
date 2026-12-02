@@ -23,7 +23,7 @@ from _handles import lazy_sandbox
 from network_policy_test_server import FakeApi, PlannedResponse
 
 from daytona import AsyncDaytona, DaytonaConfig
-from daytona.v2 import BadRequestError, Image, ImageBuilder, Snapshot
+from daytona.v2 import BadRequestError, BucketOptions, Image, ImageBuilder, Snapshot
 from daytona.v2.daytona import AsyncDaytona as AsyncDaytonaV2
 from daytona.v2.sandbox import AsyncSandbox
 from daytona.v2.types import JsonObject, JsonValue
@@ -65,6 +65,22 @@ _CALLS: list[tuple[str, Call, str, int]] = [
     ("volumes.create", lambda d: d.volumes.create(name="data"), "id", 0),
     ("secrets.get", lambda d: d.secrets.get("KEY"), "name", 0),
     ("secrets.set", lambda d: d.secrets.set("KEY", "value", allowed_domains=["*"]), "name", 0),
+    ("registries.list", lambda d: d.registries.list(), "registries", 0),
+    ("registries.get", lambda d: d.registries.get("ghcr.io"), "host", 0),
+    (
+        "registries.set",
+        lambda d: d.registries.set("ghcr.io", username="u", password="p", kind="ghcr", description=""),
+        "host",
+        0,
+    ),
+    (
+        "volumes.create bucket",
+        lambda d: d.volumes.create(
+            name="data", bucket=BucketOptions(name="b", access_key_secret="A", secret_key_secret="S")
+        ),
+        "id",
+        0,
+    ),
     ("reservations.get", lambda d: d.reservations.get("res"), "id", 0),
     ("reservations.create", lambda d: d.reservations.create(region="mac"), "id", 0),
     ("reservations.create_bulk", lambda d: d.reservations.create_bulk(region="mac", count=2), "requested", 0),

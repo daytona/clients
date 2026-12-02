@@ -208,6 +208,7 @@ var loginOnlyRoutes = []struct {
 	{path: "/orgs/{org_id}/members", prefix: true},
 	{path: "/orgs/{org_id}/api-keys", prefix: true, except: []string{"/orgs/{org_id}/api-keys/current"}},
 	{path: "/orgs/{org_id}/service-accounts", prefix: true},
+	{path: "/orgs/{org_id}/roles", prefix: true},
 	{path: "/orgs/{org_id}/projects", prefix: true},
 	{path: "/projects", prefix: true},
 }
@@ -277,6 +278,24 @@ func TestLoginOnlyCommandsCallLoginOnlyRoutes(t *testing.T) {
 	// key, and the region multipliers (read by region list) an org key.
 	require.Contains(t, schemes("/orgs/{org_id}/limits", "get"), "api_key")
 	require.Contains(t, schemes("/orgs/{org_id}/billing/region-multipliers", "get"), "org_key")
+	// role list (the catalog) takes any API key; every organization-region
+	// route (org region, exempt as a group) takes an organization API key.
+	require.Contains(t, schemes("/roles", "get"), "api_key")
+	regionOps := 0
+	for path, ops := range doc.Paths {
+		if !strings.HasPrefix(path, "/orgs/{org_id}/regions") {
+			continue
+		}
+		for method := range ops {
+			switch method {
+			case "get", "post", "put", "patch", "delete":
+				regionOps++
+				require.Contains(t, schemes(path, method), "org_key", "%s %s", strings.ToUpper(method), path)
+				require.Contains(t, schemes(path, method), "user_jwt", "%s %s", strings.ToUpper(method), path)
+			}
+		}
+	}
+	require.NotZero(t, regionOps)
 }
 
 // loginOnlyCallArgs are arguments and flags that pass a login-only command's
@@ -309,6 +328,8 @@ var loginOnlyCallArgs = map[string][]string{
 	"project service-account remove":   {"bot"},
 	"project update":                   {testProjA1, "--name", "Renamed"},
 	"project use":                      {testProjA1},
+	"role create":                      {"--name", "Operators", "--project-permission", "read:sandboxes"},
+	"role update":                      {"Operators", "--name", "Renamed"},
 	"service-account create":           {"bot", "--role", "developer"},
 	"service-account update":           {testServiceAccountID, "--name", "Renamed"},
 }
@@ -316,6 +337,7 @@ var loginOnlyCallArgs = map[string][]string{
 const (
 	testInvitationToken  = "dtni_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" // gitleaks:allow
 	testServiceAccountID = "77777777-7777-7777-7777-777777777777"
+	testCustomRoleID     = "88888888-8888-4888-8888-888888888888"
 )
 
 // loginOnlyStubs answers the listings login-only commands resolve names and
@@ -327,6 +349,7 @@ func loginOnlyStubs(f *fakeAPI) {
 	f.on("GET", "/orgs/"+testOrgA+"/projects", 200, projectsFixture(testOrgA, "default", "other"))
 	f.on("GET", "/orgs/"+testOrgA+"/members", 200, map[string]any{"members": []map[string]any{organizationMemberFixture(testUserID, "a@example.com", "Alice")}})
 	f.on("GET", "/orgs/"+testOrgA+"/service-accounts", 200, map[string]any{"service_accounts": []map[string]any{serviceAccountFixture(testServiceAccountID, testOrgA, "bot")}})
+	f.on("GET", "/orgs/"+testOrgA+"/roles", 200, orgRolesFixture(customRoleFixture(testCustomRoleID, "Operators")))
 }
 
 // Every request a login-only command sends goes to an operation that admits

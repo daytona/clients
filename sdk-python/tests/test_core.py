@@ -10055,6 +10055,7 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
 
     from daytona.v2._gen.api import BuildLogDoneReason as BuildLogDoneReasonEnum
     from daytona.v2._gen.api import BuildLogGapReason as BuildLogGapReasonEnum
+    from daytona.v2._gen.api import RegistryKind as RegistryKindEnum
     from daytona.v2._gen.toolbox import ComputerUseDesktopFailureCode as ComputerUseDesktopFailureCodeEnum
     from daytona.v2._gen.toolbox import ComputerUseDesktopState as ComputerUseDesktopStateEnum
     from daytona.v2._gen.toolbox import DockerOwner as DockerOwnerEnum
@@ -10076,6 +10077,8 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
         ProcessReportedKind,
         ProcessState,
         ProcessStdinMode,
+        RegistryKind,
+        SetRegistryKind,
     )
 
     def literal_values(alias: object) -> set[str]:
@@ -10106,6 +10109,8 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
     assert literal_values(BuildLogGapReason) == enum_values(BuildLogGapReasonEnum)
     assert literal_values(ComputerUseDesktopState) == enum_values(ComputerUseDesktopStateEnum)
     assert literal_values(ComputerUseDesktopFailureCode) == enum_values(ComputerUseDesktopFailureCodeEnum)
+    assert literal_values(RegistryKind) == enum_values(RegistryKindEnum)
+    assert literal_values(SetRegistryKind) == enum_values(RegistryKindEnum)
 
 
 def test_unknown_fields_from_a_newer_server_are_tolerated() -> None:

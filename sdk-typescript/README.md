@@ -379,14 +379,32 @@ make asynchronous callback work cancellation-aware when needed.
 
 - **`daytona.v2` client** — sandbox lifecycle (`create`, `get`, `list`, `iter`,
   `start`, `stop`, `pause`, `resume`, `restart`, `delete`) plus platform
-  services: `images`, `snapshots`, `volumes`, `secrets`, `reservations`,
-  `macModels`.
+  services: `images`, `snapshots`, `volumes`, `secrets`, `registries`,
+  `reservations`, `macModels`.
 - **Bucket volumes** — to mount an S3 bucket you own, create a bucket volume
-  for it in the dashboard or with `daytona volume create NAME --type bucket
-  --bucket BUCKET_NAME --access-key-secret ACCESS_KEY_SECRET
-  --secret-key-secret SECRET_KEY_SECRET` (the last two name project secrets
-  holding the bucket's keys), then attach it when creating a sandbox through
-  the `volumes` option.
+  for it with `volumes.create({ name, bucket: { name: 'corp-data',
+  accessKeySecret: 'AWS_KEY', secretKeySecret: 'AWS_SECRET' } })` (two project
+  secrets holding the bucket's keys) or, for an AWS bucket, `bucket: { name,
+  roleArn }` (an IAM role the platform assumes), then attach it when creating
+  a sandbox through the `volumes` option. `bucket` also takes `endpoint`,
+  `region`, `prefix` and `pathStyle`; a role ARN with the secret names, one
+  secret name alone, or `sizeGib` with a bucket throws `BadRequestError`
+  before any request. The dashboard and `daytona volume create NAME --type
+  bucket --bucket BUCKET_NAME --access-key-secret ACCESS_KEY_SECRET
+  --secret-key-secret SECRET_KEY_SECRET` (both values name project secrets;
+  `--role-arn ROLE_ARN` replaces the two for an AWS bucket) create the same
+  volume.
+- **Registry credentials** — `registries.set(host, { username, kind,
+  password, description })` stores a private registry's credentials for image
+  pulls and builds; `list()`, `iter()` and `get(host)` return metadata only,
+  and `delete(host)` removes one. Passwords are write-only and never returned.
+  `set()` replaces the whole credential in one request, so it takes everything
+  each time: `kind` is required (`basic`, `ghcr`, `gcr`, `ecr`, or `ecr_role`,
+  whose username is an IAM role ARN and which needs no password), and an
+  omitted `description` leaves the credential without one. Daytona Cloud does
+  not serve the single-credential read yet: until it does, `get(host)` throws
+  `NotFoundError` even for a credential that exists, so find one with
+  `list()` or `iter()` instead.
 - **Sandbox search** — `list({ cursor, limit })` returns one page without
   filters; `iter({ cursor, limit })` traverses those pages. Where the
   deployment serves search, lists (sandboxes, images and snapshots) read it
@@ -472,7 +490,11 @@ make asynchronous callback work cancellation-aware when needed.
   `memoryMax`, `disk`, `diskMax`, `sandboxClass`, `region`,
   `persistent`, `spot`, `spotEvictedAt`,
   `lifecyclePolicy`, `forkedFrom`, `user`, `error`, and the `createdAt` / `updatedAt` /
-  `startedAt` / `stoppedAt` timestamps (RFC 3339 strings; network policy is read through `getNetworkPolicy()`).
+  `startedAt` / `stoppedAt` timestamps (RFC 3339 strings; network policy is read through `getNetworkPolicy()`),
+  and `sshGatewayHost` / `sshGatewayPort`, the SSH gateway of the sandbox's region (reported by
+  `get()` / `refreshData()`; list and search items may omit it, and a `create*()` / `fork()` handle has
+  none until a read, so call `refreshData()` first): connect with
+  `ssh -p <port> '<sandbox id>#<token>@<host>'` and a token from `createAccessToken({ operations: ['ssh'] })`.
   A handle from `create*()` holds only what the create response carries (id,
   name, state, image, reservation and, when reported, the lifecycle policy)
   plus what the request fixed (`sandboxClass`, `region`, an `img_` / `snap_`
@@ -906,6 +928,30 @@ that drops long, quiet connections costs one round, which the wait retries,
 not the whole wait. The request that starts the
 process is never retried: when it fails, the process may already be running.
 
+`run()`, `session.run()`, `ProcessHandle.wait()` and `logs()` take a `signal`
+(an `AbortSignal`). Aborting it ends the call: the request in flight is closed,
+nothing more is sent, and the call rejects with the SDK's cancellation error,
+a `DaytonaError` with `statusCode` 499, `code` `'REQUEST_CANCELLED'` and
+`source` `'SDK'`, whose `cause` is the signal's reason (a cancelled file
+transfer throws `TransferCancelledError`, which carries the same status, code
+and source). A signal that is already aborted sends no
+request, so the command never starts. `streamLogs()` also takes a `signal`;
+aborting it ends the stream with the runtime's `AbortError`, as `fetch` does.
+Aborting stops
+the SDK, not the process: one that started keeps running in the sandbox until
+it exits or its `executionTimeoutSeconds` stops it. To be able to stop it,
+`start()` it and `kill()` the handle (`start()` takes no `signal`, so check
+for an abort that arrived while it ran):
+
+```ts
+const controller = new AbortController()
+const handle = await sandbox.process.start('npm test', { executionTimeoutSeconds: 600 })
+const stop = (): void => void handle.kill().catch(() => undefined)
+if (controller.signal.aborted) stop()
+else controller.signal.addEventListener('abort', stop, { once: true })
+const result = await handle.wait({ signal: controller.signal })
+```
+
 `process.start()` (and `session.start()`) sends `keepLogs: 'on_exit_ttl'`
 unless you pass another value: the sandbox keeps the record and log for a while
 after the process exits; `'until_cleanup'` keeps them until the process is
@@ -1161,7 +1207,16 @@ expiry the SDK interrupts the kernel (like ^C) and waits up to about 10 more
 seconds for the run to stop before returning the interrupted result, so a run
 can take up to about 10 seconds longer than `timeoutSeconds` (up to about 20
 when the sandbox cannot take the interrupt at once and the SDK keeps retrying
-it). Results are split into
+it). `interpreter.run()`, `runCode()` and `context.run()` also take a `signal`
+(an `AbortSignal`): aborting it closes the request in flight and rejects with
+the cancellation error (499, `REQUEST_CANCELLED`, see
+[Processes](#processes)), without interrupting the kernel, so code that started
+keeps running there. A run waiting behind another in the same context leaves
+the queue without starting; an isolated run still tries to delete its context
+before it rejects (as after any failed run, a failed delete is not reported,
+so the context can remain); and once `timeoutSeconds` has expired, the SDK's interrupt request
+finishes before the call rejects. Use `timeoutSeconds` to have the SDK
+interrupt the code. Results are split into
 `results[]`, `logs{stdout,stderr}`, `error`, and `process`. That rich result
 shape comes from the interpreter run path itself; reconnecting a serialized
 code-process handle later does not recreate it.
@@ -1235,7 +1290,12 @@ upstream; with `branch` (which must name the checked-out branch, else
 and `password` as given, but the sandbox uses credentials only as a pair: with
 just one of them the git operation runs without credentials.
 
-A timeout ends the SDK's wait, not the operation in the sandbox: a clone that
+`clone()`, `pull()` and `push()` also take a `signal` (an `AbortSignal`):
+aborting it closes the request and rejects with the cancellation error (499,
+`REQUEST_CANCELLED`, see [Processes](#processes)), and an already aborted
+signal sends no request.
+
+A timeout or an abort ends the SDK's wait, not the operation in the sandbox: a clone that
 times out can keep running and leave its destination directory behind, and a
 retry into the same path then fails because the destination is not empty.
 Clone into a new path, or remove the old one first.
@@ -1331,6 +1391,56 @@ a lone surrogate, in
 `create*({ env })` and `updateEnv()` alike. `updateEnv()` refuses reserved `DAYTONA_*` names in the keys it sets or
 unsets too (`DAYTONA_SANDBOX_ID`, for one), by the sandbox's own list, which
 differs from the create's: it accepts `DAYTONA_SANDBOX_TOKEN`, for one.
+
+### Telemetry from code in a sandbox
+
+A Linux sandbox exports its own OpenTelemetry signals with no setup: a span for
+each request into the sandbox (file, process and git calls, for example), the
+output of its processes as log records, and CPU, memory and disk metrics.
+They are what your organization receives when it forwards sandbox telemetry
+to its own OpenTelemetry endpoint.
+
+Code you run in the sandbox does not export by itself: a current sandbox
+sets no `OTEL_EXPORTER_OTLP_*` variable for it (older sandboxes can, see the
+last point below). `DAYTONA_OTEL_ENDPOINT`, which every
+process in the sandbox sees, is the sandbox's endpoint for OpenTelemetry
+data. To send a program's own traces, logs and metrics there, opt in for
+that program by pointing its OpenTelemetry SDK at it:
+
+```ts
+await sandbox.exec(
+  'OTEL_EXPORTER_OTLP_ENDPOINT="$DAYTONA_OTEL_ENDPOINT" ' +
+    'OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf node app.js',
+)
+```
+
+- The endpoint accepts OTLP over HTTP with uncompressed protobuf bodies only:
+  no gRPC, no JSON, no gzip. Turn compression off if your exporter is
+  configured to compress (`OTEL_EXPORTER_OTLP_COMPRESSION=none`).
+- What your program exports travels with the sandbox's own signals, so
+  organization telemetry forwarding (set up for the organization in the
+  Daytona dashboard's settings) delivers it too. The platform labels
+  everything it receives with the sandbox and its organization, replacing
+  the service name and any sandbox or organization identity your program
+  sets.
+- When `DAYTONA_OTEL_ENDPOINT` is unset or empty, a current sandbox exports
+  no telemetry and there is nothing to opt into. macOS sandboxes never set it
+  and export no telemetry.
+- Sandboxes used to get `OTEL_EXPORTER_OTLP_ENDPOINT` and
+  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process, and a sandbox whose
+  memory state predates that change can still set them: one booted before
+  it, one resumed from a pause taken before it, or one created (`createFromSnapshot()`)
+  or forked from a memory snapshot captured before it. Check with `env` in
+  the sandbox. A program you opt in sets both variables itself, as above, so
+  it is unaffected; to keep another program from exporting, unset them for
+  it (`env -u OTEL_EXPORTER_OTLP_ENDPOINT -u OTEL_EXPORTER_OTLP_PROTOCOL …`).
+  Booting the sandbox fresh, by stopping and starting it or with
+  `restart()`, or capturing the snapshot again, should leave them unset; check
+  with `env` afterwards.
+
+This is separate from `otelEnabled`, which traces the SDK's own requests in
+your application (for the `v2` client, through the tracer provider your application
+configures); it has no effect on code running in the sandbox.
 
 ### Persistent Linux sandboxes
 
@@ -1546,7 +1656,15 @@ vocabularies: a code this release does not know is kept as sent and the error
 is the class for its HTTP status; the `codes` namespace lists the known codes
 per source (`codes.API_ERROR_CODES`, `codes.CODE_STATUS`,
 `codes.isKnownErrorCode`, …). The SDK never follows an HTTP redirect: a 3xx
-response throws `DaytonaError` with its `statusCode` (source `SDK`). The standard errors' constructors take the
+response throws `DaytonaError` with its `statusCode` (source `SDK`). A
+command, code run, process wait or log read, or git remote call cancelled
+through its `signal` throws `DaytonaError` with `statusCode` 499 and
+`code` `'REQUEST_CANCELLED'` (source `SDK`, the signal's reason as `cause`);
+for a file transfer it is `TransferCancelledError`, which carries the same
+code, so `error.code === 'REQUEST_CANCELLED'` matches both. Two calls that
+also take a `signal` end differently: `streamLogs()` with the runtime's
+`AbortError`, and `followBuildLogs()` with `BuildLogInterruptedError` (code
+`BUILD_LOG_CANCELED`). The standard errors' constructors take the
 message plus an `ErrorOptions` object (`statusCode`, `code`, `source`,
 `traceId`, `cause`, …), so tests can build the errors your code handles. A few
 specialised errors build their own message from what identifies them instead:

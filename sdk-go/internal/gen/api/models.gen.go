@@ -1997,24 +1997,6 @@ func (e UncoveredResourceKind) Valid() bool {
 	}
 }
 
-// Defines values for UsageHistoryResolution.
-const (
-	UsageHistoryResolutionHour   UsageHistoryResolution = "hour"
-	UsageHistoryResolutionMinute UsageHistoryResolution = "minute"
-)
-
-// Valid indicates whether the value is a known member of the UsageHistoryResolution enum.
-func (e UsageHistoryResolution) Valid() bool {
-	switch e {
-	case UsageHistoryResolutionHour:
-		return true
-	case UsageHistoryResolutionMinute:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for UsagePeriodStatus.
 const (
 	Closed UsagePeriodStatus = "closed"
@@ -2027,24 +2009,6 @@ func (e UsagePeriodStatus) Valid() bool {
 	case Closed:
 		return true
 	case Open:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for UsageReportResolution.
-const (
-	UsageReportResolutionDay  UsageReportResolution = "day"
-	UsageReportResolutionHour UsageReportResolution = "hour"
-)
-
-// Valid indicates whether the value is a known member of the UsageReportResolution enum.
-func (e UsageReportResolution) Valid() bool {
-	switch e {
-	case UsageReportResolutionDay:
-		return true
-	case UsageReportResolutionHour:
 		return true
 	default:
 		return false
@@ -2225,42 +2189,6 @@ func (e ListPermissionsParamsScope) Valid() bool {
 	case ListPermissionsParamsScopeOrganization:
 		return true
 	case ListPermissionsParamsScopeProject:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GetSandboxUsageHistoryParamsResolution.
-const (
-	GetSandboxUsageHistoryParamsResolutionHour   GetSandboxUsageHistoryParamsResolution = "hour"
-	GetSandboxUsageHistoryParamsResolutionMinute GetSandboxUsageHistoryParamsResolution = "minute"
-)
-
-// Valid indicates whether the value is a known member of the GetSandboxUsageHistoryParamsResolution enum.
-func (e GetSandboxUsageHistoryParamsResolution) Valid() bool {
-	switch e {
-	case GetSandboxUsageHistoryParamsResolutionHour:
-		return true
-	case GetSandboxUsageHistoryParamsResolutionMinute:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GetUsageReportParamsResolution.
-const (
-	GetUsageReportParamsResolutionDay  GetUsageReportParamsResolution = "day"
-	GetUsageReportParamsResolutionHour GetUsageReportParamsResolution = "hour"
-)
-
-// Valid indicates whether the value is a known member of the GetUsageReportParamsResolution enum.
-func (e GetUsageReportParamsResolution) Valid() bool {
-	switch e {
-	case GetUsageReportParamsResolutionDay:
-		return true
-	case GetUsageReportParamsResolutionHour:
 		return true
 	default:
 		return false
@@ -3698,8 +3626,9 @@ type ErrorBody struct {
 // ExchangeTokenRequest A token exchange request accepted as JSON or form data.
 type ExchangeTokenRequest struct {
 	// Audience Target audience. Omit it, or send `daytona:api`, for a project-scoped token;
-	// send `daytona:analytics` for an organization-scoped token. Any other
-	// value is refused; the parameter may not be repeated.
+	// send `daytona:analytics` for an organization-scoped analytics token, or
+	// `daytona:analytics:project` for a project-scoped analytics token. Any
+	// other value is refused; the parameter may not be repeated.
 	Audience *string `json:"audience,omitempty"`
 
 	// GrantType Must be `urn:ietf:params:oauth:grant-type:token-exchange`.
@@ -3709,8 +3638,9 @@ type ExchangeTokenRequest struct {
 	// `audience` is `daytona:analytics`; omitted (or `null`) otherwise.
 	OrgId *openapi_types.UUID `json:"org_id,omitempty"`
 
-	// ProjectId The project for the API token. Required when `audience` is absent or `daytona:api`;
-	// omitted (or `null`) when `audience` is `daytona:analytics`.
+	// ProjectId The project for the token. Required when `audience` is absent,
+	// `daytona:api`, or `daytona:analytics:project`; omitted (or `null`) when
+	// `audience` is `daytona:analytics`.
 	ProjectId *openapi_types.UUID `json:"project_id,omitempty"`
 
 	// Resource RFC 8693 target resource. Explicit down-scoping is not supported; omit
@@ -4700,7 +4630,11 @@ type NetworkPolicyRules struct {
 	// BlockAll Whether traffic is denied unless an allow rule matches.
 	BlockAll bool `json:"block_all"`
 
-	// Version Policy format version.
+	// OutboundProxy The forward proxy the sandbox's egress is sent through, or omitted
+	// when egress is not proxied.
+	OutboundProxy *OutboundProxy `json:"outbound_proxy,omitempty"`
+
+	// Version Policy format version: `3` when `outbound_proxy` is set, else `2`.
 	Version int32 `json:"version"`
 }
 
@@ -5234,6 +5168,37 @@ type OtelConfig struct {
 	UpdatedAt *time.Time `json:"updated_at"`
 }
 
+// OutboundProxy The forward proxy a network policy sends egress through.
+type OutboundProxy struct {
+	// CredentialsSecret Name of the project secret that holds the proxy credentials, or
+	// omitted when the proxy is used without credentials.
+	CredentialsSecret *string `json:"credentials_secret,omitempty"`
+
+	// Url The proxy URL in normalized form: `<scheme>://<host>:<port>`, with the
+	// host lowercased, an IPv6 address in brackets, and the scheme's default
+	// port filled in.
+	Url string `json:"url"`
+}
+
+// OutboundProxySettings The forward proxy a network policy sends egress through, as requested.
+type OutboundProxySettings struct {
+	// CredentialsSecret Name of a project secret whose value is `username:password`, sent to
+	// the proxy as HTTP basic proxy authorization. The value never enters
+	// the sandbox. The secret's `allowed_domains` must include the proxy
+	// host; an IP address host requires `["*"]`. Naming a secret requires
+	// permission to read the project's secrets, except when a policy update
+	// keeps the secret and `url` the current policy already has. Omitted or null
+	// means the proxy is used without credentials.
+	CredentialsSecret *string `json:"credentials_secret,omitempty"`
+
+	// Url The proxy URL: `http://` or `https://`, a host, and an optional port
+	// (default 80 for `http`, 443 for `https`). It must not contain
+	// credentials, a path other than `/`, a query, or a fragment. A host that
+	// is an IP address in a private or reserved range is rejected. `https`
+	// is required when `credentials_secret` is set.
+	Url string `json:"url"`
+}
+
 // ParentRegion A parent region the organization may create a region under.
 type ParentRegion struct {
 	// Id The parent region ID, for `parent_region_id`.
@@ -5749,8 +5714,9 @@ type ProjectDataPolicy struct {
 	// NotCovered Existing resources of the project the effective policy does not cover,
 	// at most 1000: a policy applies only to sandboxes created after it is
 	// set. These are the live sandboxes created under the standard policy,
-	// and every image, snapshot and volume of the project. The list holds
-	// the resources the organization's home region knows of.
+	// and every image, snapshot and volume of the project, in every region.
+	// A sandbox, image or snapshot created in the last few seconds may not
+	// be listed yet.
 	NotCovered []UncoveredResource `json:"not_covered"`
 
 	// NotCoveredCount How many existing resources the effective policy does not cover; more
@@ -6784,22 +6750,6 @@ type SandboxUsage struct {
 	Usage []SandboxUsageSample `json:"usage"`
 }
 
-// SandboxUsageHistory Historical resource usage for a sandbox.
-type SandboxUsageHistory struct {
-	// Available Whether usage history is available. When `false`, `periods` is empty
-	// and `resolution` is absent.
-	Available bool `json:"available"`
-
-	// Periods Usage buckets in chronological order.
-	Periods []UsagePeriod `json:"periods"`
-
-	// Resolution Effective bucket size. Omitted when usage history is unavailable.
-	Resolution *UsageHistoryResolution `json:"resolution,omitempty"`
-
-	// SandboxId The sandbox ID.
-	SandboxId string `json:"sandbox_id"`
-}
-
 // SandboxUsageSample defines model for SandboxUsageSample.
 type SandboxUsageSample struct {
 	// CpuCores Average CPU used over the latest sampling interval, in cores (1 core =
@@ -7021,6 +6971,12 @@ type SetSandboxNetworkPolicyRequest struct {
 	// `400 NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`. With `allow_domains`
 	// null, omitted or null normalizes to `false`.
 	BlockAll *bool `json:"block_all,omitempty"`
+
+	// OutboundProxy Sends the sandbox's web egress through this HTTP or HTTPS forward
+	// proxy. Omitted or null means egress is not proxied. Combines with every
+	// other rule in the policy; destinations inside `allow_cidrs` are still
+	// reached directly.
+	OutboundProxy *OutboundProxySettings `json:"outbound_proxy,omitempty"`
 }
 
 // SetSandboxPortRequest defines model for SetSandboxPortRequest.
@@ -7437,8 +7393,8 @@ type UpdatePersistentLifecycleDefaults struct {
 // UpdatePreviewWarningRequest Turns the preview warning page off or on. Unknown fields are rejected.
 type UpdatePreviewWarningRequest struct {
 	// Disabled `true` turns the preview warning page off for every sandbox preview of
-	// the organization (needs the `preview_warning_opt_out` entitlement where
-	// enforcement is on); `false` turns it back on.
+	// the organization (needs the `preview_warning_opt_out` entitlement);
+	// `false` turns it back on.
 	Disabled bool `json:"disabled"`
 }
 
@@ -7573,9 +7529,6 @@ type UsageCharge struct {
 	Units string `json:"units"`
 }
 
-// UsageHistoryResolution defines model for UsageHistoryResolution.
-type UsageHistoryResolution string
-
 // UsageLimit defines model for UsageLimit.
 type UsageLimit struct {
 	// Limit The effective cap; `null` means no limit, except on a count whose
@@ -7585,41 +7538,6 @@ type UsageLimit struct {
 
 	// Usage The current usage counted against the limit.
 	Usage int64 `json:"usage"`
-}
-
-// UsagePeriod Resource usage during one time bucket.
-type UsagePeriod struct {
-	// CpuCoreSeconds CPU time consumed in the bucket, in core-seconds (1 core = 2 vCPUs; a
-	// macOS core is one Mac CPU).
-	CpuCoreSeconds float64 `json:"cpu_core_seconds"`
-
-	// DiskReadBytes Bytes read from disk during the bucket.
-	DiskReadBytes int64 `json:"disk_read_bytes"`
-
-	// DiskUsedBytes Disk space used, in bytes: the last sample in the bucket at `minute`
-	// resolution, and the highest sample in the bucket at `hour` resolution.
-	DiskUsedBytes int64 `json:"disk_used_bytes"`
-
-	// DiskWrittenBytes Bytes written to disk during the bucket.
-	DiskWrittenBytes int64 `json:"disk_written_bytes"`
-
-	// DurationMs Wall-clock span the bucket actually covered, ms.
-	DurationMs int64 `json:"duration_ms"`
-
-	// MemoryByteSeconds Memory integral over the bucket, byte-seconds.
-	MemoryByteSeconds float64 `json:"memory_byte_seconds"`
-
-	// MemoryPeakBytes Peak physical memory use during the bucket, in bytes.
-	MemoryPeakBytes int64 `json:"memory_peak_bytes"`
-
-	// NetworkReceivedBytes Bytes received over the network during the bucket.
-	NetworkReceivedBytes int64 `json:"network_received_bytes"`
-
-	// NetworkSentBytes Bytes sent over the network during the bucket.
-	NetworkSentBytes int64 `json:"network_sent_bytes"`
-
-	// StartAt Start of the bucket.
-	StartAt time.Time `json:"start_at"`
 }
 
 // UsagePeriodPage defines model for UsagePeriodPage.
@@ -7633,67 +7551,6 @@ type UsagePeriodPage struct {
 
 // UsagePeriodStatus defines model for UsagePeriodStatus.
 type UsagePeriodStatus string
-
-// UsageReport Project usage over a time range.
-type UsageReport struct {
-	// Available Whether usage reporting is available.
-	Available bool `json:"available"`
-
-	// EndAt End of the reported time range, exclusive.
-	EndAt *time.Time `json:"end_at,omitempty"`
-
-	// Items Usage grouped by sandbox and interval.
-	Items []UsageReportEntry `json:"items"`
-
-	// Resolution Effective bucket size. Omitted when usage reporting is unavailable.
-	Resolution *UsageReportResolution `json:"resolution,omitempty"`
-
-	// StartAt Start of the reported time range, inclusive.
-	StartAt *time.Time `json:"start_at,omitempty"`
-}
-
-// UsageReportEntry Usage for one sandbox and interval.
-type UsageReportEntry struct {
-	// IntervalStartAt Start of the aggregation interval.
-	IntervalStartAt time.Time `json:"interval_start_at"`
-
-	// Resources Resource consumption during the interval.
-	Resources UsageResources `json:"resources"`
-
-	// SandboxId The sandbox ID.
-	SandboxId string `json:"sandbox_id"`
-}
-
-// UsageReportResolution defines model for UsageReportResolution.
-type UsageReportResolution string
-
-// UsageResources Resource consumption within one interval.
-type UsageResources struct {
-	// CpuCoreSeconds CPU time used during the interval, in core-seconds (1 core = 2 vCPUs;
-	// a macOS core is one Mac CPU).
-	CpuCoreSeconds float64 `json:"cpu_core_seconds"`
-
-	// DiskReadBytes Bytes read from disk during the interval.
-	DiskReadBytes int64 `json:"disk_read_bytes"`
-
-	// DiskUsedBytes Highest disk space used during the interval, in bytes.
-	DiskUsedBytes int64 `json:"disk_used_bytes"`
-
-	// DiskWrittenBytes Bytes written to disk during the interval.
-	DiskWrittenBytes int64 `json:"disk_written_bytes"`
-
-	// MemoryByteSeconds Memory use integrated over the interval, in byte-seconds.
-	MemoryByteSeconds float64 `json:"memory_byte_seconds"`
-
-	// MemoryPeakBytes Peak physical memory use during the interval, in bytes.
-	MemoryPeakBytes int64 `json:"memory_peak_bytes"`
-
-	// NetworkReceivedBytes Bytes received over the network during the interval.
-	NetworkReceivedBytes int64 `json:"network_received_bytes"`
-
-	// NetworkSentBytes Bytes sent over the network during the interval.
-	NetworkSentBytes int64 `json:"network_sent_bytes"`
-}
 
 // User The signed-in user.
 type User struct {
@@ -9081,21 +8938,6 @@ type SetSandboxSecretsParams struct {
 	IfMatch string `json:"If-Match"`
 }
 
-// GetSandboxUsageHistoryParams defines parameters for GetSandboxUsageHistory.
-type GetSandboxUsageHistoryParams struct {
-	// StartAt Start of the time range, inclusive. Defaults to 24 hours before `end_at`.
-	StartAt *time.Time `form:"start_at,omitempty" json:"start_at,omitempty"`
-
-	// EndAt End of the time range, exclusive. Defaults to now.
-	EndAt *time.Time `form:"end_at,omitempty" json:"end_at,omitempty"`
-
-	// Resolution Bucket size. Defaults to `minute`.
-	Resolution *GetSandboxUsageHistoryParamsResolution `form:"resolution,omitempty" json:"resolution,omitempty"`
-}
-
-// GetSandboxUsageHistoryParamsResolution defines parameters for GetSandboxUsageHistory.
-type GetSandboxUsageHistoryParamsResolution string
-
 // ListSecretsParams defines parameters for ListSecrets.
 type ListSecretsParams struct {
 	// Limit Maximum number of items to return, 1–200 (default 100). A value below 1 is treated as 1, and a value above 200 as 200.
@@ -9236,21 +9078,6 @@ type GetSnapshotParams struct {
 	// IdOnly Resolve the path value strictly as an ID, without a name fallback.
 	IdOnly *IdOnly `form:"id_only,omitempty" json:"id_only,omitempty"`
 }
-
-// GetUsageReportParams defines parameters for GetUsageReport.
-type GetUsageReportParams struct {
-	// StartAt Start of the time range, inclusive. Defaults to 24 hours before `end_at`.
-	StartAt *time.Time `form:"start_at,omitempty" json:"start_at,omitempty"`
-
-	// EndAt End of the time range, exclusive. Defaults to now.
-	EndAt *time.Time `form:"end_at,omitempty" json:"end_at,omitempty"`
-
-	// Resolution Bucket size. Defaults to `hour`.
-	Resolution *GetUsageReportParamsResolution `form:"resolution,omitempty" json:"resolution,omitempty"`
-}
-
-// GetUsageReportParamsResolution defines parameters for GetUsageReport.
-type GetUsageReportParamsResolution string
 
 // ListVolumesParams defines parameters for ListVolumes.
 type ListVolumesParams struct {

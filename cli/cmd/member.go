@@ -59,7 +59,7 @@ func newMemberUpdateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update <user>",
 		Short: "Replace a member's roles",
-		Long:  "Replace a member's roles.\nExamples:\n  daytona member update user-123 --role admin\n  daytona member update user@example.com --role developer,auditor --dry-run",
+		Long:  "Replace a member's roles. --role takes a built-in role slug, or a custom role's id or name (see `daytona role list --custom`).\nExamples:\n  daytona member update user-123 --role admin\n  daytona member update user@example.com --role developer,auditor --dry-run",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			roles, err := splitCSV(roleCSV, "--role")
@@ -84,6 +84,9 @@ func newMemberUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if roles, err = resolveRoleRefs(ctx, mc, orgID, roles); err != nil {
+				return err
+			}
 			req := gen.UpdateMemberRequest{Roles: roles}
 			if dryRun {
 				preview, err := mgmt.PreviewMemberUpdate(ctx, mc, orgID, member.UserId.String(), gen.PreviewMemberUpdateRequest{Roles: roles})
@@ -99,7 +102,7 @@ func newMemberUpdateCmd() *cobra.Command {
 			return a.Printer().Object(updated, [][2]string{{"user_id", member.UserId.String()}, {"roles", joinComma(updated.V.Roles)}})
 		},
 	}
-	addCSVListFlag(cmd.Flags(), &roleCSV, "role", "role slug (required, at least one; repeatable or comma-separated); replaces the member's roles")
+	addCSVListFlag(cmd.Flags(), &roleCSV, "role", "role to grant: a built-in role slug, or a custom role's id or name (required, at least one; repeatable or comma-separated); replaces the member's roles")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview the revocation count without committing the role change")
 	return cmd
 }

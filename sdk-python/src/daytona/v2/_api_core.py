@@ -56,6 +56,8 @@ from .types import (
     ProjectApiKey,
     ProjectApiKeyContext,
     ProjectBudget,
+    Registry,
+    RegistryKind,
     SandboxLimits,
     SandboxResourceLimits,
     Secret,
@@ -184,6 +186,31 @@ def secret_from_wire(wire: _gen.api.Secret) -> Secret:
         updated_at=_timestamp(wire.updated_at),
         description=wire.description,
     )
+
+
+def registry_from_wire(wire: _gen.api.Registry) -> Registry:
+    raw_kind = str(wire.kind.value)
+    return Registry(
+        host=wire.host,
+        kind=_registry_kind(raw_kind),
+        raw_kind=raw_kind,
+        username=wire.username,
+        created_at=_timestamp(wire.created_at),
+        updated_at=_timestamp(wire.updated_at),
+        description=wire.description,
+    )
+
+
+# The registry kinds this release knows, from the contract.
+REGISTRY_SET_KINDS: tuple[str, ...] = tuple(
+    str(member.value) for member in _gen.api.RegistryKind if member.name != "UNKNOWN_DEFAULT_OPEN_API"
+)
+
+
+def _registry_kind(value: str) -> RegistryKind:
+    if value in REGISTRY_SET_KINDS:
+        return value
+    return "unknown"
 
 
 def mac_resources_from_wire(wire: _gen.api.MacResources) -> MacResources:
@@ -536,6 +563,23 @@ def expect_secret(value: TransportPayload) -> Secret:
     )
 
 
+def expect_registry(value: TransportPayload) -> Registry:
+    return registry_from_wire(
+        _expect_model_from_dict(
+            value, _gen.api.Registry, "registry metadata response", _gen.api.Registry.from_dict
+        )
+    )
+
+
+def expect_registry_page(value: TransportPayload) -> ListResult[Registry]:
+    page = _expect_model_from_dict(
+        value, _gen.api.RegistryPage, "registry list response", _gen.api.RegistryPage.from_dict
+    )
+    return ListResult(
+        items=[registry_from_wire(item) for item in page.registries], next_cursor=page.next_cursor
+    )
+
+
 def expect_signed_preview_url_resp(value: TransportPayload) -> SignedPreviewUrl:
     return _expect_model_from_dict(
         value,
@@ -552,6 +596,15 @@ def expect_sandbox_detail(value: TransportPayload) -> Sandbox:
             field = value.get(key)
             if isinstance(field, str) and not field.strip():
                 raise create_error(f"sandbox detail response is missing its {key}", 400, "BAD_REQUEST", "SDK")
+        # The contract's int32 bound, which the generated model does not check.
+        port = value.get("ssh_gateway_port")
+        if isinstance(port, int) and not isinstance(port, bool) and port > INT32_MAX:
+            raise create_error(
+                "sandbox detail response has an ssh_gateway_port that is not a non-negative 32-bit integer",
+                400,
+                "BAD_REQUEST",
+                "SDK",
+            )
     if isinstance(value, dict) and isinstance(value.get("lifecycle_policy"), dict):
         violation = _lifecycle_timestamp_violation(value["lifecycle_policy"])
         if violation is not None:

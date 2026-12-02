@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { callSignal } from './abort.js'
 import { badRequest } from './options.js'
 
 /** Parse without resolving or normalizing the sandbox's path. */
@@ -25,15 +26,7 @@ export function optionalBoolean(name: string, value: unknown): boolean | undefin
  * with a boolean `aborted` and `addEventListener` / `removeEventListener`.
  */
 export function transferOptions(signal: unknown, onProgress: unknown): void {
-  if (signal !== undefined) {
-    const candidate = signal as { aborted?: unknown; addEventListener?: unknown; removeEventListener?: unknown } | null
-    if (
-      typeof candidate !== 'object' || candidate === null || typeof candidate.aborted !== 'boolean'
-      || typeof candidate.addEventListener !== 'function' || typeof candidate.removeEventListener !== 'function'
-    ) {
-      throw badRequest('signal must be an AbortSignal')
-    }
-  }
+  callSignal(signal)
   if (onProgress !== undefined && typeof onProgress !== 'function') throw badRequest('onProgress must be a function')
 }
 

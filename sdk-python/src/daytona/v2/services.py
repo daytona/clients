@@ -23,6 +23,7 @@ import anyio
 
 from . import _clock
 from ._api_core import (
+    REGISTRY_SET_KINDS,
     expect_create_image_resp,
     expect_image,
     expect_images_page,
@@ -31,6 +32,8 @@ from ._api_core import (
     expect_list_volumes_resp,
     expect_mac_catalog,
     expect_mac_models,
+    expect_registry,
+    expect_registry_page,
     expect_secret,
     expect_snapshot,
     expect_volume,
@@ -73,6 +76,7 @@ from .build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCa
 from .errors import ClientTimeoutError, ConflictError, DaytonaError, NotFoundError, create_error
 from .image import ImageBuilder
 from .types import (
+    BucketOptions,
     CpuArch,
     CreateReservationRequest,
     CreateReservationsBulkRequest,
@@ -87,11 +91,13 @@ from .types import (
     MacReservationEndReason,
     MacReservationOrigin,
     MacReservationStatus,
+    Registry,
     SearchOrder,
     SearchResult,
     SearchTimestamp,
     Secret,
     SecretSearchSort,
+    SetRegistryKind,
     Snapshot,
     UpdateReservationRequest,
     Volume,
@@ -976,11 +982,18 @@ class AsyncVolumesService:
         name: str,
         size_gib: Optional[int] = None,
         type: Optional[Literal["disk", "bucket"]] = None,
+        bucket: Optional[BucketOptions] = None,
     ) -> Volume:
         """Create a volume.
 
         ``type`` omitted lets the server choose the volume's type; ``size_gib``
         (disk volumes only) omitted uses the server default.
+
+        ``bucket`` mounts an existing S3-compatible bucket of yours as a
+        bucket volume (``type`` omitted becomes ``"bucket"``); without it, a
+        bucket volume uses a platform-managed bucket. Its credentials are two
+        project secret names or an IAM role ARN, never both; ``size_gib`` does
+        not apply to a bucket volume. Each is checked before any request.
         """
         if not isinstance(name, str) or not name.strip():
             raise create_error("name must be a non-empty string", 400, "BAD_REQUEST", "SDK")
@@ -988,6 +1001,16 @@ class AsyncVolumesService:
         if type is not None and type not in _VOLUME_CREATE_TYPES:
             raise create_error(
                 f"type must be one of {', '.join(_VOLUME_CREATE_TYPES)}", 400, "BAD_REQUEST", "SDK"
+            )
+        bucket_body = _bucket_body(bucket, type) if bucket is not None else None
+        if bucket_body is not None:
+            type = "bucket"
+        if size_gib is not None and type == "bucket":
+            raise create_error(
+                "size_gib applies to disk volumes only; a bucket volume has no size",
+                400,
+                "BAD_REQUEST",
+                "SDK",
             )
         if size_gib is not None and (
             isinstance(size_gib, bool)
@@ -1007,6 +1030,8 @@ class AsyncVolumesService:
             body["type"] = type
         if size_gib is not None:
             body["size_gib"] = size_gib
+        if bucket_body is not None:
+            body["bucket"] = bucket_body
         created = _volume(
             expect_volume(await self._transport.send(RequestSpec("POST", "/volumes", json_body=body)))
         )
@@ -1023,6 +1048,51 @@ class AsyncVolumesService:
             raise create_error("id_only must be a boolean", 400, "BAD_REQUEST", "SDK")
         params: Dict[str, JsonValue] = {"id_only": True} if id_only else {}
         await self._transport.send(RequestSpec("DELETE", path, params=params))
+
+
+def _bucket_body(bucket: object, volume_type: Optional[str]) -> JsonObject:
+    """The wire ``bucket`` of a volume create, refusing what the API would."""
+
+    def refuse(message: str) -> DaytonaError:
+        return create_error(message, 400, "BAD_REQUEST", "SDK")
+
+    if not isinstance(bucket, BucketOptions):
+        raise refuse("bucket must be a BucketOptions")
+    if volume_type is not None and volume_type != "bucket":
+        raise refuse("bucket options need type bucket")
+    if not isinstance(bucket.name, str) or not bucket.name.strip():
+        raise refuse("bucket.name must be a non-empty string")
+    body: JsonObject = {"name": bucket.name}
+    for field in ("endpoint", "region", "prefix"):
+        value = getattr(bucket, field)
+        if value is not None:
+            if not isinstance(value, str):
+                raise refuse(f"bucket.{field} must be a string")
+            body[field] = value
+    if bucket.path_style is not None:
+        if not isinstance(bucket.path_style, bool):
+            raise refuse("bucket.path_style must be a boolean")
+        body["path_style"] = bucket.path_style
+    credentials: JsonObject = {}
+    for field in ("access_key_secret", "secret_key_secret", "role_arn"):
+        value = getattr(bucket, field)
+        if value is not None:
+            if not isinstance(value, str) or not value.strip():
+                raise refuse(f"bucket.{field} must be a non-empty string")
+            credentials[field] = value
+    if "role_arn" in credentials:
+        if len(credentials) > 1:
+            raise refuse(
+                "bucket.role_arn replaces bucket.access_key_secret and bucket.secret_key_secret; give one or the other"
+            )
+    elif not credentials:
+        raise refuse(
+            "bucket needs access_key_secret and secret_key_secret (project secret names), or role_arn"
+        )
+    elif len(credentials) == 1:
+        raise refuse("bucket.access_key_secret and bucket.secret_key_secret are required together")
+    body["credentials"] = credentials
+    return body
 
 
 class AsyncReservationsService:
@@ -1486,3 +1556,84 @@ class AsyncSecretsService:
         """Delete a secret."""
         _refuse_resource_search_name(name, "secret")
         await self._transport.send(RequestSpec("DELETE", f"/secrets/{_path(name, 'name')}"))
+
+
+class AsyncRegistriesService:
+    """Project container-registry credentials, which image pulls and builds
+    use to reach private registries.
+
+    Passwords are write-only: the API never returns them, and the SDK keeps no
+    copy of one it sends.
+    """
+
+    def __init__(self, _transport: AsyncTransport) -> None:
+        self._transport = _transport
+
+    async def list(
+        self, *, cursor: Optional[str] = None, limit: Optional[int] = None
+    ) -> ListResult[Registry]:
+        """List one page of registry credential metadata (never passwords)."""
+        params: Dict[str, JsonValue] = page_params(cursor, limit)
+        return expect_registry_page(
+            await self._transport.send(RequestSpec("GET", "/registries", params=params))
+        )
+
+    async def iter(
+        self, *, cursor: Optional[str] = None, limit: Optional[int] = None
+    ) -> AsyncIterator[Registry]:
+        async for item in iter_pages(lambda next_cursor: self.list(cursor=next_cursor, limit=limit), cursor):
+            yield item
+
+    async def get(self, host: str, /) -> Registry:
+        """Fetch one registry credential's metadata (never its password).
+
+        Daytona Cloud does not serve this read yet: until it does, it raises
+        :class:`NotFoundError` even for a credential that exists; use
+        :meth:`list` or :meth:`iter` there.
+        """
+        return expect_registry(
+            await self._transport.send(RequestSpec("GET", f"/registries/{_path(host, 'host')}"))
+        )
+
+    async def set(
+        self,
+        host: str,
+        /,
+        *,
+        username: str,
+        kind: SetRegistryKind,
+        password: Optional[str] = None,
+        description: Optional[str] = None,
+    ) -> Registry:
+        """Create or replace the credential for ``host`` and return its metadata.
+
+        The API replaces the whole credential, so each call states all of it,
+        with one request: ``kind`` is required (``basic`` for a plain username
+        and password), and ``description`` omitted (or ``None``) leaves the
+        credential without one. ``password`` (write-only, never returned) is
+        required for every kind but ``ecr_role``, whose ``username`` is the IAM
+        role ARN the platform assumes.
+        """
+        path = f"/registries/{_path(host, 'host')}"
+        if not isinstance(username, str) or not username.strip():
+            raise create_error("username must be a non-empty string", 400, "BAD_REQUEST", "SDK")
+        if kind not in REGISTRY_SET_KINDS:
+            raise create_error(
+                f"kind must be one of {', '.join(REGISTRY_SET_KINDS)}", 400, "BAD_REQUEST", "SDK"
+            )
+        if password is not None and (not isinstance(password, str) or not password):
+            raise create_error("password must be a non-empty string", 400, "BAD_REQUEST", "SDK")
+        if description is not None and not isinstance(description, str):
+            raise create_error("description must be a string", 400, "BAD_REQUEST", "SDK")
+        if password is None and kind != "ecr_role":
+            raise create_error("password is required unless kind is ecr_role", 400, "BAD_REQUEST", "SDK")
+        body: JsonObject = {"username": username, "kind": kind}
+        if password is not None:
+            body["password"] = password
+        if description is not None:
+            body["description"] = description
+        return expect_registry(await self._transport.send(RequestSpec("PUT", path, json_body=body)))
+
+    async def delete(self, host: str, /) -> None:
+        """Delete the credential for ``host``."""
+        await self._transport.send(RequestSpec("DELETE", f"/registries/{_path(host, 'host')}"))

@@ -21,6 +21,7 @@ func TestMemberCommands_JSONAndYesGuard(t *testing.T) {
 	f := newFakeAPI(t)
 	d := cfgDir(t)
 	f.on("GET", "/orgs/0000000a-0000-4000-8000-00000000a001/members", 200, map[string]any{"members": []map[string]any{organizationMemberFixture(testUserID, "a@example.com", "Alice")}})
+	f.on("GET", "/orgs/0000000a-0000-4000-8000-00000000a001/roles", 200, orgRolesFixture())
 	f.on("POST", "/orgs/0000000a-0000-4000-8000-00000000a001/members/"+testUserID+"/update-preview", 200, map[string]any{"revoked_api_keys": 2})
 	f.on("GET", "/orgs/0000000a-0000-4000-8000-00000000a001/members/"+testUserID+"/removal-preview", 200, map[string]any{"user_id": testUserID, "revoked_api_keys": 3})
 	f.on("DELETE", "/orgs/0000000a-0000-4000-8000-00000000a001/members/"+testUserID, 204, "")
@@ -33,8 +34,8 @@ func TestMemberCommands_JSONAndYesGuard(t *testing.T) {
 	if code != 0 || mustJSON(t, out)["revoked_api_keys"].(float64) != 2 {
 		t.Fatalf("update: %d %s", code, out)
 	}
-	if f.requests[2].Method != http.MethodPost || f.requests[2].Path != "/orgs/0000000a-0000-4000-8000-00000000a001/members/"+testUserID+"/update-preview" || f.requests[2].Body["roles"] == nil {
-		t.Fatalf("preview request: %+v", f.requests[2])
+	if preview := findRequest(t, f, http.MethodPost, "/orgs/0000000a-0000-4000-8000-00000000a001/members/"+testUserID+"/update-preview"); preview.Body["roles"] == nil {
+		t.Fatalf("preview request: %+v", preview)
 	}
 	out, _, code = runMgmt(t, f, d, "--org", "0000000a-0000-4000-8000-00000000a001", "member", "remove", testUserID, "--dry-run")
 	if code != 0 || mustJSON(t, out)["revoked_api_keys"].(float64) != 3 {
@@ -58,6 +59,7 @@ func TestMemberUpdate_withoutDryRunUsesCanonicalMemberResponse(t *testing.T) {
 	f := newFakeAPI(t)
 	d := cfgDir(t)
 	f.on("GET", "/orgs/0000000a-0000-4000-8000-00000000a001/members", 200, map[string]any{"members": []map[string]any{organizationMemberFixture(testUserID, "a@example.com", "Alice")}})
+	f.on("GET", "/orgs/0000000a-0000-4000-8000-00000000a001/roles", 200, orgRolesFixture())
 	f.on("PATCH", "/orgs/0000000a-0000-4000-8000-00000000a001/members/"+testUserID, 200, organizationMemberFixture(testUserID, "a@example.com", "Alice"))
 
 	out, errb, code := runMgmt(t, f, d, "--org", "0000000a-0000-4000-8000-00000000a001", "member", "update", "a@example.com", "--role", "developer")
@@ -138,6 +140,7 @@ func TestMemberDryRunTablesShowOnlyTheRevokedAPIKeyCount(t *testing.T) {
 	f := newFakeAPI(t)
 	d := cfgDir(t)
 	f.on("GET", "/orgs/0000000a-0000-4000-8000-00000000a001/members", 200, map[string]any{"members": []map[string]any{organizationMemberFixture(testUserID, "a@example.com", "Alice")}})
+	f.on("GET", "/orgs/0000000a-0000-4000-8000-00000000a001/roles", 200, orgRolesFixture())
 	f.on("POST", "/orgs/0000000a-0000-4000-8000-00000000a001/members/"+testUserID+"/update-preview", 200, map[string]any{"revoked_api_keys": 2})
 	f.on("GET", "/orgs/0000000a-0000-4000-8000-00000000a001/members/"+testUserID+"/removal-preview", 200, map[string]any{"user_id": testUserID, "revoked_api_keys": 3})
 	base := []string{"--api-url", f.srv.URL, "--api-key", testLoginBearer, "--org", "0000000a-0000-4000-8000-00000000a001", "-o", "table", "member"}

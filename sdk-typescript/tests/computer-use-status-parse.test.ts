@@ -65,6 +65,15 @@ describe('parseComputerUseStatus', () => {
     expect(Object.isFrozen(status.extraFields?.extra)).toBe(true)
   })
 
+  it.each([
+    ['gnome', { width: 1920, height: 1080 }],
+    [7, '1920x1080'],
+    [null, null],
+  ])('returns environment %p and resolution %p in extraFields, unchecked', (environment, resolution) => {
+    const status = parseComputerUseStatus({ status: 'active', desktop: 'ready', environment, resolution, future: 1 })
+    expect(status).toEqual({ status: 'active', desktop: 'ready', extraFields: { environment, resolution, future: 1 } })
+  })
+
   it('refuses a body that breaks the contract with the SDK BadRequestError', () => {
     expect(() => parseComputerUseStatus({ status: 'inactive', desktop: 'failed' })).toThrow(
       expect.objectContaining({

@@ -46,6 +46,7 @@ from .sandbox_volumes import SandboxVolumesService
 from .services import (
     ImagesService,
     MacModelsService,
+    RegistriesService,
     ReservationsService,
     SecretsService,
     SnapshotsService,
@@ -75,6 +76,7 @@ _rt.REGISTRY.update(
         _m_services.AsyncSnapshotsService: SnapshotsService,
         _m_services.AsyncVolumesService: VolumesService,
         _m_services.AsyncSecretsService: SecretsService,
+        _m_services.AsyncRegistriesService: RegistriesService,
         _m_services.AsyncReservationsService: ReservationsService,
         _m_services.AsyncMacModelsService: MacModelsService,
         _m_computer_use.AsyncComputerUseService: ComputerUseService,
@@ -108,6 +110,7 @@ __all__ = [
     "ProcessService",
     "PtyService",
     "RecordingService",
+    "RegistriesService",
     "ReservationsService",
     "Sandbox",
     "SandboxVolumesService",

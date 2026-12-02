@@ -47,6 +47,14 @@ uvx daytona-upgrade  # Python
 Each tool release migrates to the SDK release of the same version. The commands above
 run the latest stable release; to migrate to another SDK release, run the tool release
 of that version, e.g. `npx @daytona/upgrade@X.Y.Z` or `uvx daytona-upgrade@X.Y.Z`.
+With the `daytona` CLI installed, `daytona upgrade [path] [options...]` runs the tool
+that matches the project (both, for a project with both languages). A release CLI runs
+the newest tool release of its major at or below its version; a pre-release CLI
+(`X.Y.Z-alpha.N`) runs the newest pre-release of its own `X.Y.Z` at or below its
+version; a development build runs the latest release. The tool's options are passed
+through unchanged; `-h` / `--help` print the command's own help, and the CLI's global
+flags (`--api-key`, `--profile`, `-o`, ...) are refused, except `-y` / `--yes`.
+
 The TypeScript tool also migrates the script blocks of Vue, Svelte and Astro components
 and leaves their markup unchanged. A component whose Daytona client or its results could
 reach markup or other code is left unchanged with an `unsupported-file` item to migrate by hand.

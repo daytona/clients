@@ -414,6 +414,111 @@ reservation ends.
 intermediate `stopped` state. A fork of a paused or stopped source waits for
 `stopped`. `--timeout` bounds the wait; `--no-wait` returns once accepted.
 
+### Custom roles
+
+`role list` prints the built-in role catalog; `role list --custom` prints the
+selected organization's roles, built-in then custom, with their kind. A custom
+role grants the project and organization permissions you give it:
+
+```bash
+daytona role create --name "Sandbox operator" --project-permission read:sandboxes,write:sandboxes
+daytona role update "Sandbox operator" --project-permission read:sandboxes --dry-run   # who it affects, which keys it revokes
+daytona member update user@example.com --role "Sandbox operator"
+daytona invite create new@example.com --role developer --role "Sandbox operator"
+daytona role delete "Sandbox operator" --yes
+```
+
+`role get`, `update` and `delete` and every `--role` flag (`member update`,
+`invite create`, `service-account create` / `update`) take a role's id (a
+built-in role's slug, a custom role's UUID) or its name; a name is matched
+case-insensitively when it is not exact, and an unknown or ambiguous name is
+a usage error (exit 2) before the change is sent. Ids are matched before
+names, so a custom role whose name is also a built-in role's slug (in any
+case) or a UUID, or whose name contains a comma, is passed by its id. A
+`--role` value that is not a UUID (a built-in slug included) needs one read
+of the organization's roles first, and is never sent unresolved. When the
+login may not read them (403), the built-in catalog is read instead: built-in
+slugs and names still resolve, and any other value is refused (exit 4) before
+the change is sent, so pass a custom role by its UUID. Any other failed read
+stops the command before the change is sent too. `role get`, `create`,
+`update`, `delete` and `role list --custom` need a `daytona login` session;
+`role list` also takes an API key.
+
+### Organization regions
+
+`org region` manages the regions an organization runs on its own
+infrastructure, and their runners. It takes a login session or an
+organization API key (with `--org`).
+
+```bash
+daytona org region create --name factory-1 --parent us
+daytona org region installation <region-id>      # chart, images and addresses an installation needs
+daytona org region registration-token create <region-id> --name rack-1 --expires-in 24h --max-uses 10
+daytona org region proxy-token create <region-id> --name edge --expires 720h
+daytona org region proxy-token rotate <region-id> <token-id> --expires 720h --overlap 1h
+daytona org region runner list <region-id>
+daytona org region runner cordon <region-id> <runner-id>   # no new sandboxes; running ones stay
+```
+
+A registration or proxy token's secret is printed once, by the `create` or
+`rotate` that makes it (`Token (shown once): …` in a table, `token` in JSON
+and YAML); the API never returns it again and the `list` commands never print
+it. Deleting a region, a token or a runner asks first (`--yes` off a
+terminal, or pass `--yes` / `DAYTONA_YES=1`), and so does a `proxy-token
+rotate` with no or a zero `--overlap` (the default is `0s`): the
+replaced token stops working at once, unless `--overlap` keeps it working
+while the proxy switches over. An organization API key works with `--org`;
+a project API key is refused (401).
+
+### Telemetry from code in a sandbox
+
+A Linux sandbox exports its own OpenTelemetry signals with no setup: a span for
+each request into the sandbox (`sandbox exec`, `sandbox cp` and the other
+in-sandbox commands, for example), the output of its processes as log
+records, and CPU, memory and disk metrics. They are what your organization
+receives when it forwards sandbox telemetry to its own OpenTelemetry
+endpoint.
+
+Code you run in the sandbox does not export by itself: a current sandbox
+sets no `OTEL_EXPORTER_OTLP_*` variable for it (older sandboxes can, see the
+last point below). `DAYTONA_OTEL_ENDPOINT`, which every
+process in the sandbox sees, is the sandbox's endpoint for OpenTelemetry
+data. To send a program's own traces, logs and metrics there, opt in for
+that program by pointing its OpenTelemetry SDK at it. `sandbox exec` runs
+the words after `--` as an argument list, not a shell command, so run the
+assignments through a shell (single quotes keep your local shell from
+expanding the variable):
+
+```bash
+daytona sandbox exec <id> -- sh -c 'OTEL_EXPORTER_OTLP_ENDPOINT="$DAYTONA_OTEL_ENDPOINT" OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf python app.py'
+```
+
+- The endpoint accepts OTLP over HTTP with uncompressed protobuf bodies only:
+  no gRPC, no JSON, no gzip. Turn compression off if your exporter is
+  configured to compress (`OTEL_EXPORTER_OTLP_COMPRESSION=none`).
+- What your program exports travels with the sandbox's own signals, so
+  organization telemetry forwarding (set up for the organization in the
+  Daytona dashboard's settings) delivers it too. The platform labels
+  everything it receives with the sandbox and its organization, replacing
+  the service name and any sandbox or organization identity your program
+  sets.
+- When `DAYTONA_OTEL_ENDPOINT` is unset or empty, a current sandbox exports
+  no telemetry and there is nothing to opt into. macOS sandboxes never set it
+  and export no telemetry.
+- Sandboxes used to get `OTEL_EXPORTER_OTLP_ENDPOINT` and
+  `OTEL_EXPORTER_OTLP_PROTOCOL` set for every process, and a sandbox whose
+  memory state predates that change can still set them: one booted before
+  it, one resumed from a pause taken before it, or one created (`sandbox create-from-snapshot`)
+  or forked from a memory snapshot captured before it. Check with `env` in
+  the sandbox. A program you opt in sets both variables itself, as above, so
+  it is unaffected; to keep another program from exporting, unset them for
+  it (`env -u OTEL_EXPORTER_OTLP_ENDPOINT -u OTEL_EXPORTER_OTLP_PROTOCOL …`).
+  Booting the sandbox fresh, by stopping and starting it or with
+  `sandbox restart`, or capturing the snapshot again, should leave them unset; check
+  with `env` afterwards.
+
+The CLI itself sends no telemetry of its own.
+
 ## Command reference
 
 `daytona docs --full` prints every command, flag and default. The tree:
@@ -436,27 +541,59 @@ intermediate `stopped` state. A fork of a paused or stopped source waits for
 | `reservation` | `create`, `get`, `list`, `renew`, `update` |
 | `region`, `cpu-type`, `mac-model` | `list` |
 | `org` | `list`, `get`, `limits`, `use`, `create`, `update`, `delete`, `leave` |
+| `org region` | `list`, `get`, `create`, `update`, `delete`, `installation`; `registration-token list/create/delete`; `proxy-token list/create/rotate/delete`; `runner list/get/delete/cordon/uncordon` |
 | `project` | `list`, `get`, `use`, `create`, `update`, `delete`; `budget get`, `budget set`, `budget remove`; `member list`, `member add`, `member remove`; `service-account list`, `service-account add`, `service-account remove` |
 | `project lifecycle` | `get [PROJECT]`, `set [PROJECT]` (login session only) |
 | `member` | `list`, `update`, `remove` |
 | `invite` | `create`, `list`, `revoke`, `get`, `accept`, `decline` |
-| `role` | `list` |
+| `role` | `list` (`--custom`), `get`, `create`, `update` (`--dry-run`), `delete` |
 | `key`, `org-key` | `mint`, `list`, `revoke` |
 | `service-account` | `create`, `list`, `get`, `update`, `delete` |
 | `secret` | `set`, `list`, `get`, `delete` |
 | `registry` | `set`, `list`, `get`, `delete` |
 | `billing` | `wallet`, `balances`, `usage`, `usage-periods`, `payment-methods`, `charges`, `invoices`, `invoice pdf`, `invoice payment-session`, `top-up`, `portal-session`, `payment-method-session`, `automatic-top-up get/set/delete`, `balance-notification get/set/delete`, `coupon redeem`, `plan get/list/set`, `contact get/set`, `profile` |
 | `audit` | `list` |
+| `upgrade` | run the migration tool that moves a project's SDK 0.x code to SDK 2.x (below) |
 | `version`, `docs`, `completion` | the CLI's and the API's versions, the reference, shell completion scripts |
 
 Flags every command takes: `--api-url`, `--api-key`, `--profile`, `--org`,
-`--project`, `-o/--output`, `-y/--yes`, `-q/--quiet`, `--debug`.
+`--project`, `-o/--output`, `-y/--yes`, `-q/--quiet`, `--debug`
+(`upgrade` refuses all but `-y/--yes`; see below).
 `--file/-f`, `--no-wait`, `--timeout` and `--region` exist only on the
 commands that use them; any other command rejects them as unknown flags
 (exit 2). `--region` is on `sandbox create*`, `sandbox list`, `sandbox
 search`, `image list`, `image create`, `image build`, `reservation create`,
 `cpu-type list` and `mac-model list`. A renamed flag's old spelling is
 refused with a hint that names the new one.
+
+`daytona upgrade [path] [options...]` runs the SDK migration tool for the
+project at `path` (default: the current directory): `npx @daytona/upgrade` for
+TypeScript and JavaScript, `uvx daytona-upgrade` for Python. A release CLI
+runs the newest tool release of its major at or below its version (a CLI-only
+release publishes no tool of its own version); a pre-release CLI
+(`X.Y.Z-alpha.N`) runs the newest pre-release of `X.Y.Z` at or below its
+version, and when none is published the runner fails and the error names
+`npx @daytona/upgrade` / `uvx daytona-upgrade` for the latest release; a
+development build runs the latest release. The language comes from a
+`package.json` or Python manifest that requires the Daytona SDK, or from a
+source file or notebook that imports it (else from any Node or Python project
+file); `node_modules`, `.git`, virtual environments, caches and build output
+are not searched. A project with both runs the TypeScript tool and then the
+Python tool. When the SDK selected both, a refusal (exit 2) of the first stops
+there, and after a first run that succeeded (and so checked the Git tree) the
+second gets `--force`. After any other exit of the first (its runner may have
+failed before starting it), or when no SDK reference selected the tools, the
+second checks the Git tree itself and refuses changes the first left
+uncommitted; without an SDK reference the first's refusal does not stop it.
+Every argument is passed to the tool unchanged
+(`--dry`, `--suggest-v2`, `--json`, …; see
+[`upgrade/MIGRATION.md`](../upgrade/MIGRATION.md)); `-h` / `--help` print the
+command's help, `--yes` also tells `npx` not to ask before installing the
+tool, and `--dry` also prints each command on stderr. It needs `npx` or `uvx`
+on `PATH` (exit 2 when missing),
+reads no CLI configuration or credential and sends no request to the Daytona
+API. The CLI's global flags are refused (exit 2, naming the flag, never its
+value), except `-y` / `--yes`, which is also the tool's option.
 
 `daytona completion bash|zsh|fish|powershell` prints a completion script.
 Completion is local: it offers the values of flags and arguments with a
@@ -478,8 +615,9 @@ never prompts:
   alias for `yaml`). Other spellings are refused (exit 2).
 - Only these commands ask for confirmation: `delete`, `remove`, `revoke`,
   `leave`, billing setting deletes, `billing plan set`, `billing
-  automatic-top-up set`, Mac purchases, `reservation renew` and `reservation
-  update --auto-renew=true`. They prompt at a
+  automatic-top-up set`, Mac purchases, `reservation renew`, `reservation
+  update --auto-renew=true` and `org region proxy-token rotate` with no or a
+  zero `--overlap` (the default, `0s`: the old token stops at once). They prompt at a
   terminal; in non-interactive mode (no terminal, `-o json|yaml`, or `CI`
   set) they refuse unless `--yes` or `DAYTONA_YES=1` is given, before
   anything reaches the server. The `--dry-run` previews (`member remove
@@ -798,7 +936,8 @@ without any changes is a usage error.
   before waiting for approval with JSON/YAML output or non-terminal stdout
   (even with `-o table`); `profile list` rows (`credential` omitted when
   empty); `config get` / `config path`; `reservation create
-  --dry-run`; `region list` items, which are the API's region objects with
+  --dry-run`; `role list --custom`, which adds `max_custom_roles` to the list
+  envelope; `region list` items, which are the API's region objects with
   `price_multiplier` added; and acknowledgements (below). They omit what they
   do not know rather than print empty values.
 - A command with no resource to print acknowledges with the identifier under
@@ -807,7 +946,9 @@ without any changes is a usage error.
   - `ref`: `image`, `snapshot`, `volume delete` (`deleted`): they take an id
     or a name, send it as given in one request, and repeat it (`volume
     delete` prints the API's operation when it returns one);
-  - `id`: `org`, `project delete` (`deleted`), `key` /
+  - `id`: `org`, `project delete`, `role delete`, `org region delete`,
+    `org region registration-token` / `proxy-token` / `runner delete`
+    (`deleted`), `key` /
     `org-key` / `invite revoke` (`revoked`), `service-account delete`
     (`archived`), `project service-account remove` (`removed`), `org leave`
     (`left`), `sandbox session delete` (`deleted`, the session's stable id);
@@ -858,8 +999,8 @@ without any changes is a usage error.
   `{"error": {"exit_code": 4, "code": "FORBIDDEN", "message": "…", "source": "DAYTONA_API", "trace_id": "…", "hint": "…"}}`.
   `code`, `source` and `trace_id` come from the server when it sent them and
   are omitted otherwise, so a server error is never attributed to the CLI; a
-  local error has `source` `CLI`, and a passed-through exit status `PROCESS`
-  or `SSH`. A partial list (exit 7) has no `code` or `source` of its own: each
+  local error has `source` `CLI`, and a passed-through exit status `PROCESS`,
+  `SSH` or `UPGRADE`. A partial list (exit 7) has no `code` or `source` of its own: each
   failed region's `status`, `code`, `source` and `trace_id` are in the list's
   `errors`, and the message names each region with its status and code. Both `code` and `source` are
   open vocabularies. With table output errors are an `error:` line and an
@@ -881,16 +1022,17 @@ without any changes is a usage error.
 | `130` | interrupted (Ctrl-C), or a confirmation prompt answered no |
 | `143` | terminated (SIGTERM) |
 
-Commands that run something in the sandbox pass its status through, as a
-shell does, so any number, including those above, can also come from the
-remote side. With JSON or YAML output such an exit still prints the error
-object on stderr, whose `source` (`PROCESS` or `SSH`) tells a passed-through
+Commands that run something in the sandbox, or another local program, pass
+its status through, as a shell does, so any number, including those above,
+can also come from the remote side or that program. With JSON or YAML output such an exit still prints the error
+object on stderr, whose `source` (`PROCESS`, `SSH` or `UPGRADE`) tells a passed-through
 status apart from the CLI's own:
 
 | Command | Exit status |
 |---|---|
 | `sandbox exec`, `session run`, `process wait`, `process logs --follow`, `process attach` | the process's exit code; for `sandbox exec`, a command that cannot be started → `127`; a process ended by a signal → `128` + its number for `HUP`, `INT`, `QUIT`, `ILL`, `TRAP`, `ABRT`, `FPE`, `KILL`, `SEGV`, `PIPE`, `ALRM`, `TERM`, `XCPU`, `XFSZ`, `VTALRM`, `PROF` and `WINCH`, whose numbers are the same on Linux and macOS (`SIGINT` → `130`, `SIGKILL` → `137`, `SIGTERM` → `143`); any other signal → `1`; its own timeout → `8`; `lost` / `failed` → its code, else `1` |
 | `sandbox ssh` | the `ssh` client's exit status |
+| `upgrade` | the migration tool's exit status (`0` done, `1` failed or `--strict` items left, `2` refused); for a project with both languages, the higher of the two |
 | `sandbox cp` | the remote `tar`'s exit status when the in-sandbox side of the copy fails |
 
 ### Request bodies (`--file`)
@@ -930,7 +1072,8 @@ integer seconds, as the API stores them.
 The CLI sends whatever credential you give it and lets the server decide what
 it may do, with one exception: the commands whose API routes admit only a login
 session — `billing`, `invite`, `key`, `member`, `org-key`, `project`,
-`service-account`, and `org` except `org limits` — refuse a static credential
+`service-account`, `org` except `org limits` and `org region`, and `role`
+except `role list` (`role list --custom` included) — refuse a static credential
 (`--api-key`, `DAYTONA_API_KEY`, `login --token`) before choosing an
 organization or sending a request (exit 3; a credential saved for another API
 URL is refused first, exit 2, as below), because the server would answer

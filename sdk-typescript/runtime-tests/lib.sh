@@ -30,6 +30,18 @@ install_sdk() {
   npm install --silent "$SDK_TARBALL"
 }
 
+# A build-context directory for the local-file image checks (runtime-checks.mjs
+# `localFiles`): `$PWD/context` with `hello.txt` and a `Dockerfile` that copies
+# `*.txt`. Exports its absolute path as RUNTIME_TEST_CONTEXT_DIR, and
+# RUNTIME_TEST_EXPECT_IMAGE_BUILD=1 so assert-result.mjs fails a runtime that
+# skipped the checks.
+make_context_dir() {
+  mkdir -p context
+  printf 'hello world\n' >context/hello.txt
+  printf 'FROM alpine:3.20\nCOPY *.txt /app/\n' >context/Dockerfile
+  export RUNTIME_TEST_CONTEXT_DIR="$PWD/context" RUNTIME_TEST_EXPECT_IMAGE_BUILD=1
+}
+
 # Check a runtime's JSON result (see assert-result.mjs). Capture the output in
 # an assignment first (`result="$(cmd)"`), so set -e fails the runtime when
 # the command itself fails.

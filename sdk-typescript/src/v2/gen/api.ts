@@ -52,7 +52,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange a sign-in token
-         * @description Returns a project-scoped token for `daytona:api` or an organization-scoped token for `daytona:analytics`.
+         * @description Returns a project-scoped token for `daytona:api`, an organization-scoped token for `daytona:analytics`, or a project-scoped analytics token for `daytona:analytics:project`.
          */
         post: operations["exchange_token"];
         delete?: never;
@@ -1275,7 +1275,7 @@ export interface paths {
         head?: never;
         /**
          * Update the preview warning setting
-         * @description Turns the preview warning page off or on for the organization's sandbox previews. When plan requirements are enforced, turning it off requires this setting to be included in the organization's plan; turning it on does not.
+         * @description Turns the preview warning page off or on for the organization's sandbox previews. Turning it off requires this setting to be included in the organization's plan; turning it on does not.
          */
         patch: operations["update_preview_warning"];
         trace?: never;
@@ -2784,26 +2784,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/sandboxes/{sandbox_id}/usage/history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get sandbox usage history
-         * @description Returns resource usage in minute or hour buckets for the requested half-open time range.
-         */
-        get: operations["get_sandbox_usage_history"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/secrets": {
         parameters: {
             query?: never;
@@ -2944,26 +2924,6 @@ export interface paths {
          * @description Returns the project's monthly spend budget and its current status. A recent change can take up to 30 seconds to appear.
          */
         get: operations["get_usage_budget"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/usage/report": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get a project usage report
-         * @description Returns sandbox usage for the project. Changes can take up to 30 seconds to appear.
-         */
-        get: operations["get_usage_report"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5008,8 +4968,9 @@ export interface components {
         ExchangeTokenRequest: {
             /**
              * @description Target audience. Omit it, or send `daytona:api`, for a project-scoped token;
-             *     send `daytona:analytics` for an organization-scoped token. Any other
-             *     value is refused; the parameter may not be repeated.
+             *     send `daytona:analytics` for an organization-scoped analytics token, or
+             *     `daytona:analytics:project` for a project-scoped analytics token. Any
+             *     other value is refused; the parameter may not be repeated.
              * @example daytona:analytics
              */
             audience?: string | null;
@@ -5026,8 +4987,9 @@ export interface components {
             org_id?: string | null;
             /**
              * Format: uuid
-             * @description The project for the API token. Required when `audience` is absent or `daytona:api`;
-             *     omitted (or `null`) when `audience` is `daytona:analytics`.
+             * @description The project for the token. Required when `audience` is absent,
+             *     `daytona:api`, or `daytona:analytics:project`; omitted (or `null`) when
+             *     `audience` is `daytona:analytics`.
              */
             project_id?: string | null;
             /**
@@ -6086,8 +6048,13 @@ export interface components {
             /** @description Whether traffic is denied unless an allow rule matches. */
             block_all: boolean;
             /**
+             * @description The forward proxy the sandbox's egress is sent through, or omitted
+             *     when egress is not proxied.
+             */
+            outbound_proxy?: components["schemas"]["OutboundProxy"];
+            /**
              * Format: int32
-             * @description Policy format version.
+             * @description Policy format version: `3` when `outbound_proxy` is set, else `2`.
              */
             version: number;
         };
@@ -6546,6 +6513,41 @@ export interface components {
              */
             updated_at: string | null;
         };
+        /** @description The forward proxy a network policy sends egress through. */
+        OutboundProxy: {
+            /**
+             * @description Name of the project secret that holds the proxy credentials, or
+             *     omitted when the proxy is used without credentials.
+             */
+            credentials_secret?: string;
+            /**
+             * @description The proxy URL in normalized form: `<scheme>://<host>:<port>`, with the
+             *     host lowercased, an IPv6 address in brackets, and the scheme's default
+             *     port filled in.
+             */
+            url: string;
+        };
+        /** @description The forward proxy a network policy sends egress through, as requested. */
+        OutboundProxySettings: {
+            /**
+             * @description Name of a project secret whose value is `username:password`, sent to
+             *     the proxy as HTTP basic proxy authorization. The value never enters
+             *     the sandbox. The secret's `allowed_domains` must include the proxy
+             *     host; an IP address host requires `["*"]`. Naming a secret requires
+             *     permission to read the project's secrets, except when a policy update
+             *     keeps the secret and `url` the current policy already has. Omitted or null
+             *     means the proxy is used without credentials.
+             */
+            credentials_secret?: string | null;
+            /**
+             * @description The proxy URL: `http://` or `https://`, a host, and an optional port
+             *     (default 80 for `http`, 443 for `https`). It must not contain
+             *     credentials, a path other than `/`, a query, or a fragment. A host that
+             *     is an IP address in a private or reserved range is rejected. `https`
+             *     is required when `credentials_secret` is set.
+             */
+            url: string;
+        };
         /** @description A parent region the organization may create a region under. */
         ParentRegion: {
             /** @description The parent region ID, for `parent_region_id`. */
@@ -6975,8 +6977,9 @@ export interface components {
              * @description Existing resources of the project the effective policy does not cover,
              *     at most 1000: a policy applies only to sandboxes created after it is
              *     set. These are the live sandboxes created under the standard policy,
-             *     and every image, snapshot and volume of the project. The list holds
-             *     the resources the organization's home region knows of.
+             *     and every image, snapshot and volume of the project, in every region.
+             *     A sandbox, image or snapshot created in the last few seconds may not
+             *     be listed yet.
              */
             not_covered: components["schemas"]["UncoveredResource"][];
             /**
@@ -7863,20 +7866,6 @@ export interface components {
             /** @description Latest resource measurements for the sandbox. */
             usage: components["schemas"]["SandboxUsageSample"][];
         };
-        /** @description Historical resource usage for a sandbox. */
-        SandboxUsageHistory: {
-            /**
-             * @description Whether usage history is available. When `false`, `periods` is empty
-             *     and `resolution` is absent.
-             */
-            available: boolean;
-            /** @description Usage buckets in chronological order. */
-            periods: components["schemas"]["UsagePeriod"][];
-            /** @description Effective bucket size. Omitted when usage history is unavailable. */
-            resolution?: null | components["schemas"]["UsageHistoryResolution"];
-            /** @description The sandbox ID. */
-            sandbox_id: string;
-        };
         SandboxUsageSample: {
             /**
              * Format: double
@@ -8114,6 +8103,13 @@ export interface components {
              *     null, omitted or null normalizes to `false`.
              */
             block_all?: boolean | null;
+            /**
+             * @description Sends the sandbox's web egress through this HTTP or HTTPS forward
+             *     proxy. Omitted or null means egress is not proxied. Combines with every
+             *     other rule in the policy; destinations inside `allow_cidrs` are still
+             *     reached directly.
+             */
+            outbound_proxy?: null | components["schemas"]["OutboundProxySettings"];
         };
         SetSandboxPortRequest: {
             /** @description Whether the port is accessible without a credential. */
@@ -8487,8 +8483,8 @@ export interface components {
         UpdatePreviewWarningRequest: {
             /**
              * @description `true` turns the preview warning page off for every sandbox preview of
-             *     the organization (needs the `preview_warning_opt_out` entitlement where
-             *     enforcement is on); `false` turns it back on.
+             *     the organization (needs the `preview_warning_opt_out` entitlement);
+             *     `false` turns it back on.
              */
             disabled: boolean;
         };
@@ -8651,7 +8647,6 @@ export interface components {
             /** @description The unit used for the billed quantity. */
             units: string;
         };
-        UsageHistoryResolution: ("minute" | "hour") | (string & {});
         UsageLimit: {
             /**
              * Format: int64
@@ -8666,61 +8661,6 @@ export interface components {
              */
             usage: number;
         };
-        /** @description Resource usage during one time bucket. */
-        UsagePeriod: {
-            /**
-             * Format: double
-             * @description CPU time consumed in the bucket, in core-seconds (1 core = 2 vCPUs; a
-             *     macOS core is one Mac CPU).
-             */
-            cpu_core_seconds: number;
-            /**
-             * Format: int64
-             * @description Bytes read from disk during the bucket.
-             */
-            disk_read_bytes: number;
-            /**
-             * Format: int64
-             * @description Disk space used, in bytes: the last sample in the bucket at `minute`
-             *     resolution, and the highest sample in the bucket at `hour` resolution.
-             */
-            disk_used_bytes: number;
-            /**
-             * Format: int64
-             * @description Bytes written to disk during the bucket.
-             */
-            disk_written_bytes: number;
-            /**
-             * Format: int64
-             * @description Wall-clock span the bucket actually covered, ms.
-             */
-            duration_ms: number;
-            /**
-             * Format: double
-             * @description Memory integral over the bucket, byte-seconds.
-             */
-            memory_byte_seconds: number;
-            /**
-             * Format: int64
-             * @description Peak physical memory use during the bucket, in bytes.
-             */
-            memory_peak_bytes: number;
-            /**
-             * Format: int64
-             * @description Bytes received over the network during the bucket.
-             */
-            network_received_bytes: number;
-            /**
-             * Format: int64
-             * @description Bytes sent over the network during the bucket.
-             */
-            network_sent_bytes: number;
-            /**
-             * Format: date-time
-             * @description Start of the bucket.
-             */
-            start_at: string;
-        };
         UsagePeriodPage: {
             /** @description The next page cursor, or `null` at the end. */
             next_cursor?: string | null;
@@ -8728,82 +8668,6 @@ export interface components {
             usage_periods: components["schemas"]["BillingUsagePeriod"][];
         };
         UsagePeriodStatus: ("open" | "closed") | (string & {});
-        /** @description Project usage over a time range. */
-        UsageReport: {
-            /** @description Whether usage reporting is available. */
-            available: boolean;
-            /**
-             * Format: date-time
-             * @description End of the reported time range, exclusive.
-             */
-            end_at?: string | null;
-            /** @description Usage grouped by sandbox and interval. */
-            items: components["schemas"]["UsageReportEntry"][];
-            /** @description Effective bucket size. Omitted when usage reporting is unavailable. */
-            resolution?: null | components["schemas"]["UsageReportResolution"];
-            /**
-             * Format: date-time
-             * @description Start of the reported time range, inclusive.
-             */
-            start_at?: string | null;
-        };
-        /** @description Usage for one sandbox and interval. */
-        UsageReportEntry: {
-            /**
-             * Format: date-time
-             * @description Start of the aggregation interval.
-             */
-            interval_start_at: string;
-            /** @description Resource consumption during the interval. */
-            resources: components["schemas"]["UsageResources"];
-            /** @description The sandbox ID. */
-            sandbox_id: string;
-        };
-        UsageReportResolution: ("hour" | "day") | (string & {});
-        /** @description Resource consumption within one interval. */
-        UsageResources: {
-            /**
-             * Format: double
-             * @description CPU time used during the interval, in core-seconds (1 core = 2 vCPUs;
-             *     a macOS core is one Mac CPU).
-             */
-            cpu_core_seconds: number;
-            /**
-             * Format: int64
-             * @description Bytes read from disk during the interval.
-             */
-            disk_read_bytes: number;
-            /**
-             * Format: int64
-             * @description Highest disk space used during the interval, in bytes.
-             */
-            disk_used_bytes: number;
-            /**
-             * Format: int64
-             * @description Bytes written to disk during the interval.
-             */
-            disk_written_bytes: number;
-            /**
-             * Format: double
-             * @description Memory use integrated over the interval, in byte-seconds.
-             */
-            memory_byte_seconds: number;
-            /**
-             * Format: int64
-             * @description Peak physical memory use during the interval, in bytes.
-             */
-            memory_peak_bytes: number;
-            /**
-             * Format: int64
-             * @description Bytes received over the network during the interval.
-             */
-            network_received_bytes: number;
-            /**
-             * Format: int64
-             * @description Bytes sent over the network during the interval.
-             */
-            network_sent_bytes: number;
-        };
         /** @description The signed-in user. */
         User: {
             /** @description The user's email address. */
@@ -10244,7 +10108,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
-            /** @description Build contexts are not available in the region, or are at capacity; retry (`SERVICE_UNAVAILABLE`) */
+            /** @description Build contexts are not available in the region or are at capacity, or a named source's image is not in the target region yet; retry (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -10460,9 +10324,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another resource still depends on the image (`CONFLICT`) */
+            /** @description Another resource still depends on the image (`CONFLICT`). The only sandboxes that reference it are still being deleted; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
             409: {
                 headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
                 };
@@ -11312,9 +11177,20 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The organization is a personal organization (`CONFLICT`). The organization still has a Mac reservation that has not ended (`CONFLICT`). The organization still owns live sandboxes, volumes, images or snapshots (`CONFLICT`). The organization still has sandboxes or operations winding down (`CONFLICT`). The organization still has sandbox creates in flight (`CONFLICT`). The organization owns a dedicated region or macro region (`CONFLICT`). Membership changes in the organization are paused (`MEMBERSHIP_EDITS_FROZEN`) */
+            /** @description The organization is a personal organization (`CONFLICT`). The organization is synced from Daytona v0; contact support to delete it (`CONFLICT`). The organization still has a Mac reservation that has not ended (`CONFLICT`). The organization still owns live sandboxes, volumes, images or snapshots (`CONFLICT`). The organization still has sandboxes or operations winding down (`CONFLICT`). The organization still has sandbox creates in flight (`CONFLICT`). The organization owns a dedicated region or macro region (`CONFLICT`). Membership changes in the organization are paused (`MEMBERSHIP_EDITS_FROZEN`). The organization has unpaid invoices (`CONFLICT`). The organization's balance is negative (`CONFLICT`). The organization has usage on its current invoice that has not been billed yet (`CONFLICT`). The organization has an outstanding balance (`CONFLICT`) */
             409: {
                 headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The billing check for deleting the organization is unavailable; try again (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
                 };
@@ -17692,6 +17568,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description The list of resources the policy does not cover is temporarily unavailable (`SEARCH_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     set_project_data_policy: {
@@ -17744,6 +17631,17 @@ export interface operations {
             /** @description Project not found */
             404: {
                 headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The list of resources the policy does not cover is temporarily unavailable (`SEARCH_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
                 };
@@ -19900,7 +19798,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support forking, or a macOS fork asked for memory (`NOT_SUPPORTED_FOR_CLASS`). The sandbox state or configuration cannot be forked (`CONFLICT`). The sandbox is still starting, stopping or pausing; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the fork later (`DISK_NOT_READY`). */
+            /** @description The sandbox class does not support forking, or a macOS fork asked for memory (`NOT_SUPPORTED_FOR_CLASS`). The sandbox state or configuration cannot be forked (`CONFLICT`). The sandbox is still starting, stopping or pausing, or its previous fork is still being recorded; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the fork later (`DISK_NOT_READY`). */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -20214,7 +20112,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Full replacement. Send a JSON object to set the policy, or `null` to reset the sandbox to open network access. An empty body is rejected. With a non-null `allow_domains`, `block_all` defaults to `true` and setting it to `false` is rejected (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). A non-empty `allow_cidrs` without default deny or a domain gate has no effect and is rejected (`400 BAD_REQUEST`). CIDRs with host bits set are rejected with the canonical network in the message. */
+        /** @description Full replacement. Send a JSON object to set the policy, or `null` to reset the sandbox to open network access. An empty body is rejected. With a non-null `allow_domains`, `block_all` defaults to `true` and setting it to `false` is rejected (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). A non-empty `allow_cidrs` without default deny or a domain gate has no effect and is rejected (`400 BAD_REQUEST`). CIDRs with host bits set are rejected with the canonical network in the message. An `outbound_proxy` is rejected on macOS sandboxes (`400 BAD_REQUEST`) and while the feature is not enabled (`503 SERVICE_UNAVAILABLE`). */
         requestBody?: {
             content: {
                 "application/json": null | components["schemas"]["SetSandboxNetworkPolicyRequest"];
@@ -21153,7 +21051,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support snapshots (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, its saved state is unavailable, it has an attached volume, or the snapshot name already exists (`CONFLICT`). Sandbox secrets changed during the operation; retry (`SECRETS_TRANSITION_IN_PROGRESS`). The sandbox is still starting; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
+            /** @description The sandbox class does not support snapshots (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, its saved state is unavailable, it has an attached volume, it is a GPU sandbox whose resources a checkpoint restore could not keep, or the snapshot name already exists (`CONFLICT`). Sandbox secrets changed during the operation; retry (`SECRETS_TRANSITION_IN_PROGRESS`). The sandbox is still starting; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -21326,59 +21224,6 @@ export interface operations {
             };
             /** @description Current usage is unavailable (`BAD_GATEWAY`) */
             502: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    get_sandbox_usage_history: {
-        parameters: {
-            query?: {
-                /** @description Start of the time range, inclusive. Defaults to 24 hours before `end_at`. */
-                start_at?: string;
-                /** @description End of the time range, exclusive. Defaults to now. */
-                end_at?: string;
-                /** @description Bucket size. Defaults to `minute`. */
-                resolution?: "minute" | "hour";
-            };
-            header?: never;
-            path: {
-                /** @description The sandbox ID */
-                sandbox_id: components["parameters"]["SandboxId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The sandbox usage history */
-            200: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SandboxUsageHistory"];
-                };
-            };
-            /** @description A time-range parameter or resolution is invalid (`BAD_REQUEST`) */
-            400: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            /** @description Sandbox not found */
-            404: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
@@ -22080,9 +21925,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A sandbox still references this snapshot (`CONFLICT`) */
+            /** @description A sandbox still references this snapshot (`CONFLICT`). The only sandboxes that reference it are still being deleted; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
             409: {
                 headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
                 };
@@ -22123,46 +21969,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-        };
-    };
-    get_usage_report: {
-        parameters: {
-            query?: {
-                /** @description Start of the time range, inclusive. Defaults to 24 hours before `end_at`. */
-                start_at?: string;
-                /** @description End of the time range, exclusive. Defaults to now. */
-                end_at?: string;
-                /** @description Bucket size. Defaults to `hour`. */
-                resolution?: "hour" | "day";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The usage report */
-            200: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UsageReport"];
-                };
-            };
-            /** @description A time-range parameter or resolution is invalid (`BAD_REQUEST`) */
-            400: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
         };
     };
     list_volumes: {

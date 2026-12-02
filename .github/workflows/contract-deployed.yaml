@@ -1,0 +1,83 @@
+name: Contract deployed
+
+# Contract files carry what the deployed API serves: the automated contract
+# refresh publishes a file only once the deployment runs the build it comes
+# from. This check holds a pull request that changes contract/ to the same
+# rule, so SDK code for an endpoint or field that is not live cannot be merged
+# and released by accident. Logic and rules: scripts/contract_deployed.py.
+#
+# - contract/api-openapi.json: what the change adds must be in the OpenAPI
+#   document the production API publishes (unauthenticated; no secrets), and
+#   it may not drop a requirement (a `required` member of a kept property,
+#   `required: true` on a kept parameter or request body) the deployment
+#   still has. Differences in wording only (descriptions, summaries) are notices: the
+#   deployment rewords its documentation often.
+# - the other contract files: the deployment publishes nothing to compare
+#   with, so only the automated refresh of that file passes (the sandbox
+#   events protocol has none).
+#
+# An API change that is not deployed stays red until it is (re-run the check
+# then; `CI passed` re-runs itself when it completes). A maintainer can add
+# the `contract-ahead-of-deploy` label, which turns any failure into a
+# warning: for SDK work prepared ahead of a rollout, or a file other than the
+# API contract confirmed by other means. Adding or removing a label runs the
+# check again; every run reads the pull request's labels as they are then.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - 'contract/**'
+      - 'scripts/contract_deployed.py'
+      - '.github/workflows/contract-deployed.yaml'
+
+permissions:
+  contents: read # the commits that change a file, for a bot refresh
+  pull-requests: read # the pull request's labels
+
+concurrency:
+  group: contract-deployed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract-deployed:
+    name: contract changes are deployed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The pull request's merge commit: its first parent is the base branch.
+      # The whole history (commits and trees, no file contents up front), so
+      # every commit of the pull request that changes a contract file can be
+      # checked for a bot refresh.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Compare the contract change with the deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # The base branch's copy of the script when it has one, so a pull
+        # request cannot relax the check without editing this workflow, which
+        # CODEOWNERS covers (its own copy is tested by Tooling tests). A pull
+        # request that fixes a false failure in the script, or changes its
+        # options together with this step, is still checked by the base copy:
+        # it may need the label or a maintainer to merge it red.
+        # Fails closed: whether the base has the script is read from the trees
+        # (always local), and reading its content (fetched on demand from the
+        # partial clone) fails the step instead of falling back to the pull
+        # request's copy.
+        run: |
+          set -euo pipefail
+          script=scripts/contract_deployed.py
+          if git rev-parse --verify --quiet HEAD^1:scripts/contract_deployed.py > /dev/null; then
+            script="$RUNNER_TEMP/contract_deployed.py"
+            git show HEAD^1:scripts/contract_deployed.py > "$script"
+          fi
+          python3 "$script" --base HEAD^1 --head HEAD \
+            --pr="$PR" --pr-author="$PR_AUTHOR" --pr-head-repo="$PR_HEAD_REPO" \
+            --pr-head-ref="$PR_HEAD_REF" --pr-head-sha="$PR_HEAD_SHA"

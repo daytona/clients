@@ -104,6 +104,12 @@ on the wire is caught by `Content-Length` / chunked framing in both SDKs, but
 incomplete compressed data inside a complete HTTP message is refused by Python
 (`ConnectionError`; it decodes itself) and passed through by TypeScript, whose
 runtimes decode it and accept it.
+Cancelling a command, code run or git remote call: TypeScript takes a
+`signal` and rejects with `DaytonaError` 499 `REQUEST_CANCELLED` (source
+`SDK`, the signal's reason as `cause`; `src/v2/abort.ts`), where Python
+lets the caller's task cancellation propagate as `asyncio.CancelledError`, and
+Go returns an SDK `*Error` wrapping `context.Canceled` (`errors.Is(err,
+context.Canceled)`). In every SDK the sandbox-side operation keeps running.
 
 **Go follows the same 2.x contract** (operations, wire requests, validation,
 errors and waits). Applicable features and fixes land in Go with tests in the
@@ -156,6 +162,28 @@ the SDK does call fails as stale).
   exposure — unexposed spec is fine. Surface the SDKs already ship does not
   break; if a drift test fails without an SDK change, treat it as a bug and
   flag it.
+- **They carry what is deployed.** The automated contract refresh publishes
+  a file only once production runs the build it comes from. The
+  `Contract deployed` check (`scripts/contract_deployed.py`, counted by
+  `CI passed`) verifies every change to `contract/`:
+  - `api-openapi.json`: what the change adds must be in the OpenAPI document
+    the production API publishes (`/openapi.json`), and it may not drop a
+    requirement (a `required` member of a kept property, `required: true` on
+    a kept parameter or request body) that production still has. Removals
+    pass, and differences in wording only are notices. An addition that is
+    not deployed fails until it is (re-run the check then).
+  - The other files, which production does not publish: they pass only as
+    the automated refresh of that file: a pull request from the bot's own
+    branch in this repository, where the bot is both author and committer of
+    every commit on that branch that changes the file (the sandbox events
+    protocol has no refresh). Re-running does not clear a hand change to them, nor a rebase
+    or a merge that changes the file (a person commits it); a fresh bot run
+    or the label does.
+
+  The `contract-ahead-of-deploy` label is the exception a maintainer grants
+  to the rules above, not a way around "never hand-edit": it turns the
+  check's failure into a warning for SDK work prepared ahead of a rollout,
+  or for a file a maintainer has confirmed by other means.
 - **Vendored wire types are generated from them — never hand-edit those
   either.** `sdk-typescript/src/v2/gen/{toolbox,api}.ts`,
   `sdk-python/src/daytona/v2/_gen/{toolbox,api}/` (pydantic v2 models),
@@ -464,7 +492,7 @@ Paths below are inside the v2 namespace.
 | Process engine namespace | `process.py` | `Process.ts` |
 | Interpreter (kernel-backed code) | `interpreter.py` | `Interpreter.ts` |
 | fs / git | `filesystem.py`, `git.py` | `FileSystem.ts`, `Git.ts` |
-| Platform services | `services.py`, `snapshot.py`, `secret.py` | `Images.ts`, `Snapshots.ts`, `Volume.ts`, `Secret.ts` |
+| Platform services | `services.py`, `snapshot.py`, `secret.py`, `registry.py` | `Images.ts`, `Snapshots.ts`, `Volume.ts`, `Secret.ts`, `Registries.ts` |
 | Volume models / sandbox volume operations | `volume.py`, `sandbox_volumes.py` | `Volume.ts`, `SandboxVolumes.ts` |
 | Errors + code catalog | `errors.py`, `_codes.py` (public view `codes.py`) | `errors/DaytonaError.ts`, `codes.ts` |
 
@@ -699,7 +727,9 @@ TypeScript tool).
     `organizationId`, `captureImage()`'s `name` / `idleExpirySeconds`, each
     `updateLifecyclePolicy()` field, the image options of `images.build()` /
     `pull()` (`name`, `idleExpirySeconds`, `region`, `cpuArch`),
-    `secrets.set()`'s `description`, the reservations' `idempotencyKey`
+    `secrets.set()`'s `description`, `volumes.create()`'s `bucket` and each
+    optional field of it, `registries.set()`'s `password` /
+    `description`, the reservations' `idempotencyKey`
     (create, `createBulk()`, `renew()`) and `macModels.catalog()`'s `region`;
   - refused in both (`BadRequestError` before any request): every lifecycle
     and Docker wait budget (`start`, `stop`, `pause`, `resume`, `delete` by
@@ -707,8 +737,9 @@ TypeScript tool).
     fork `waitSeconds`, `wait()`'s `until`, `ifMatch`, `followBuildLogs()`'s
     `onLogs`, `images.pull()`'s `wait`, `images.list()` / `iter()`'s
     `anonymous`, `volumes.get()`'s `create` / `idOnly`, `volumes.create()`'s
-    `name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
-    `allowedDomains` / `ifNotExists`, the reservations' `region`,
+    `name` and `bucket.name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
+    `allowedDomains` / `ifNotExists`, `registries.set()`'s `username` / `kind`, the
+    reservations' `region`,
     `createBulk()`'s `count`, `reservations.update()`'s `autoRenew`,
     `ports.expose()`'s `public` and `sandbox.volumes.pull()`'s `requestId`;
   - TypeScript-only: `autoDelete` (create, `get()`, fork) refuses `null`;

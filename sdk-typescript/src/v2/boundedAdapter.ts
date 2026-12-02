@@ -9,7 +9,7 @@
  * runtime, and a file transfer's idle bound. See `boundedAdapter` below.
  */
 
-import axios, { AxiosError } from 'axios'
+import axios, { AxiosError, AxiosHeaders } from 'axios'
 import type { AxiosAdapter, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import { BodyTooLarge, IdleWatchdog, bytesAs, declaresMoreThan, discardBody, isSmallRequestBody, readCappedBody, tooLargeErrorStatusMessage, tooLargeMessage } from './bodyLimit.js'
 import { PAYLOAD_TOO_LARGE_AXIOS_CODE, axiosResponseHeader, createDaytonaError, isJsonMediaType } from './errors/DaytonaError.js'
@@ -97,6 +97,32 @@ function nodeHttpAdapter(): AxiosAdapter | null {
 /** Test seam: route requests through {@link fetchAdapter}, as in a runtime without Node's http module. */
 export function forceFetchAdapterForTests(force: boolean): void {
   httpAdapter = force ? null : undefined
+}
+
+let onDeno: boolean | undefined
+
+function runningOnDeno(): boolean {
+  onDeno ??= 'Deno' in globalThis
+  return onDeno
+}
+
+/** Test seam: behave as on Deno (`true`), as elsewhere (`false`), or detect it again (`undefined`). */
+export function forceDenoForTests(force: boolean | undefined): void {
+  onDeno = force
+}
+
+/**
+ * Deno's `node:https` keeps connections alive by default, and it can hand the
+ * next request a connection whose previous request was still ending its
+ * piped body when the response finished; that next request then never gets
+ * a response. axios pipes the body of every request that reports upload
+ * progress, which file transfers do, so on Deno a transfer that sends a body
+ * closes its connection after the response instead of returning it to the pool.
+ */
+function closesConnection(config: InternalAxiosRequestConfig, transfer: boolean): boolean {
+  if (!transfer || config.data === undefined || config.data === null) return false
+  const method = (config.method ?? 'get').toLowerCase()
+  return method !== 'get' && method !== 'head' && runningOnDeno()
 }
 
 /**
@@ -266,6 +292,10 @@ export async function boundedAdapter(config: InternalAxiosRequestConfig): Promis
     maxRedirects: 0,
     validateStatus: () => true,
     signal: watchdog?.signal ?? config.signal,
+  }
+  if (http && closesConnection(config, meta?.transfer === true)) {
+    // A copy: the caller's config (re-sent by a 401 retry) keeps its headers.
+    request.headers = AxiosHeaders.concat(config.headers, { Connection: 'close' })
   }
   if (watchdog !== undefined) {
     // Node's http adapter reports request body progress. fetch does not (a

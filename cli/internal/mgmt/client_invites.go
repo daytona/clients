@@ -14,7 +14,7 @@ import (
 
 func CreateInvitation(ctx context.Context, c *api.Client, orgID string, req gen.CreateInvitationRequest) (*api.Raw[gen.InvitationWithToken], error) {
 	var resp api.Raw[gen.InvitationWithToken]
-	if err := c.Do(ctx, http.MethodPost, "/orgs/"+url.PathEscape(orgID)+"/invitations", nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, "/orgs/"+url.PathEscape(orgID)+"/invitations", nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -26,7 +26,7 @@ func OrgInvitationsPage(ctx context.Context, c *api.Client, orgID string, cursor
 }
 
 func RevokeInvitation(ctx context.Context, c *api.Client, orgID, invitationID string) error {
-	return c.Do(ctx, http.MethodDelete, "/orgs/"+url.PathEscape(orgID)+"/invitations/"+url.PathEscape(invitationID), nil, nil, nil)
+	return do(ctx, c, http.MethodDelete, "/orgs/"+url.PathEscape(orgID)+"/invitations/"+url.PathEscape(invitationID), nil, nil, nil)
 }
 
 // The three invitee routes carry the single-use `dtni_` token in the request
@@ -34,7 +34,7 @@ func RevokeInvitation(ctx context.Context, c *api.Client, orgID, invitationID st
 
 func LookupInvitation(ctx context.Context, c *api.Client, token string) (*api.Raw[gen.InvitationLookup], error) {
 	var resp api.Raw[gen.InvitationLookup]
-	if err := c.Do(ctx, http.MethodPost, "/invitations/lookup", nil, gen.LookupInvitationRequest{Token: token}, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, "/invitations/lookup", nil, gen.LookupInvitationRequest{Token: token}, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -42,12 +42,12 @@ func LookupInvitation(ctx context.Context, c *api.Client, token string) (*api.Ra
 
 func AcceptInvitation(ctx context.Context, c *api.Client, token string) (*api.Raw[gen.OrganizationMember], error) {
 	var resp api.Raw[gen.OrganizationMember]
-	if err := c.Do(ctx, http.MethodPost, "/invitations/accept", nil, gen.AcceptInvitationRequest{Token: token}, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, "/invitations/accept", nil, gen.AcceptInvitationRequest{Token: token}, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
 
 func DeclineInvitation(ctx context.Context, c *api.Client, token string) error {
-	return c.Do(ctx, http.MethodPost, "/invitations/decline", nil, gen.DeclineInvitationRequest{Token: token}, nil)
+	return do(ctx, c, http.MethodPost, "/invitations/decline", nil, gen.DeclineInvitationRequest{Token: token}, nil)
 }
