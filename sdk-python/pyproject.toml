@@ -35,8 +35,9 @@ dependencies = [
   # Not imported directly: httpx's connection layer, floored here because
   # older releases break the SDK. Before 1.0.3 a stream whose cleanup times
   # out keeps holding its pooled connection; before 1.0.8 it fails to import
-  # on Python 3.14; 1.0.9 is the first to require h11 0.16, which fixes an
-  # advisory in the HTTP/1.1 parser every SDK request goes through.
+  # on Python 3.14; 1.0.9 is the first to require h11 0.16, which fixes a
+  # critical-rated advisory (GHSA-vqfr-h8mv-ghfj) in the HTTP/1.1 parser every
+  # SDK request goes through.
   "httpcore>=1.0.9,<2",
   "pydantic>=2.7,<3",
   # The first pydantic releases with pydantic-core wheels for these Pythons.

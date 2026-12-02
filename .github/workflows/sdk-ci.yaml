@@ -1,7 +1,10 @@
 name: SDK CI
 
-# Build + test both SDKs.
+# Build + test both SDKs. The weekly run catches a new release in range
+# (python-latest) that breaks the SDK while no SDK change is in flight.
 on:
+  schedule:
+    - cron: '17 6 * * 1'
   push:
     branches: [main]
     paths:

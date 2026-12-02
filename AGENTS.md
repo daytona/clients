@@ -1199,7 +1199,8 @@ causes a resolver conflict there.
   `httpcore>=1.0.9`).
 - **Security floors.** A floor never allows a release with a known advisory
   that the SDK's own use of that direct dependency reaches (Python
-  `httpcore>=1.0.9`, which requires the h11 release with the HTTP/1.1 parser fix; TypeScript `axios` and `ws`).
+  `httpcore>=1.0.9`, which requires the h11 release with the HTTP/1.1
+  parser fix; TypeScript `axios` and `ws`).
   An advisory in a code path the SDK does not use is not a reason to raise a
   floor. The one deliberate exception is defense in depth on the TLS path:
   Python `anyio>=4.14.2` fixes a TLS host-name encoding advisory in
@@ -1213,7 +1214,8 @@ causes a resolver conflict there.
   `<N+1` (`pydantic<3`, `websockets<18`), below `1` for a 0.x project
   (`httpx<1`); TypeScript `^` ranges; Go needs none (a new major is a new
   module path). No caps on minors: new releases in range reach users at once,
-  so `python-latest` runs the suite on them on every CI run, and the regular
+  so `python-latest` runs the suite on them on every CI run and weekly, and
+  the regular
   jobs get them through the weekly lockfile update.
   A new major arrives as its own Dependabot PR. For Python it moves only the
   ceiling (`websockets>=13,<19`). For npm it rewrites `^8.23.0` to `^9.0.0`,
@@ -1240,9 +1242,10 @@ causes a resolver conflict there.
   range in v0's root `package.json`, or to the version v0's `yarn.lock`
   resolves when that manifest does not declare it; an import with neither is
   left out and logged as "not declared" (Node built-ins and packages v0 gets
-  transitively). The published floors for
-  shared packages (`axios`, `ws`) can therefore be higher than the ones
-  `typescript-lowest` tests.
+  transitively). The published floors and ceilings for shared packages
+  (`axios`, `ws`) are therefore v0's, which can be higher than the floors
+  `typescript-lowest` tests; a major update there reaches npm users only
+  with a v0 pin that allows it.
 - **Go:** `go.mod` has no separate lockfile; its requirements are the
   versions every consumer builds with at least (minimal version selection).
   On the 2.x line (`main`), Dependabot version updates for `sdk-go/` are off;
