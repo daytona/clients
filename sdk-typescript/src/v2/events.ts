@@ -853,6 +853,8 @@ interface BatchSlot {
   readonly reader: AxiosInstance
   readonly query: ReadQuery
   readonly waiters: Waiter[]
+  /** The sandboxes it reads, by identity: the spelling its request carries and how many of its waiters wait on it. A sandbox costs its id bytes once, however many waits it has. */
+  readonly ids: Map<string, { readonly spelling: string; waits: number }>
   idBytes: number
   running: boolean
   /** A read of the batch is on the wire: waiters that join it are read in a re-issued request. */
@@ -871,6 +873,24 @@ interface BatchSlot {
   readonly gather: boolean
   readonly createdAt: number
   joinedAt: number
+}
+
+/** The id bytes `waiter` adds to `slot` (`0` when it already reads the sandbox), or `undefined` when it does not fit. */
+function slotCost(slot: BatchSlot, waiter: Waiter): number | undefined {
+  if (slot.ids.has(sandboxIdentity(waiter.sandboxId))) return 0
+  const cost = idCost(waiter.sandboxId)
+  return slot.ids.size >= BATCH_MAX_IDS || slot.idBytes + cost > BATCH_MAX_ID_BYTES ? undefined : cost
+}
+
+function slotAdd(slot: BatchSlot, waiter: Waiter): void {
+  slot.waiters.push(waiter)
+  const identity = sandboxIdentity(waiter.sandboxId)
+  const entry = slot.ids.get(identity)
+  if (entry === undefined) {
+    slot.ids.set(identity, { spelling: waiter.sandboxId, waits: 1 })
+    slot.idBytes += idCost(waiter.sandboxId)
+  } else entry.waits += 1
+  waiter.slot = slot
 }
 
 /** A new batch opened by a final check's one read waits until no waiter has joined it for this long, and at most BATCH_GATHER_MAX_MS, so final checks that fall due a few ms apart share it (other new batches read at once). */
@@ -1806,16 +1826,16 @@ export class WaitHub {
     // A batch on the wire takes newcomers too: they join its next round,
     // which re-issues the read with them (runBatch), so waits that register at
     // different times still share one request per query.
-    let slot = slots.find((each) => each.waiters.length < BATCH_MAX_IDS && each.idBytes + cost <= BATCH_MAX_ID_BYTES)
+    // A wait on a sandbox a batch already reads joins that batch at no cost.
+    const identity = sandboxIdentity(waiter.sandboxId)
+    let slot = slots.find((each) => each.ids.has(identity)) ?? slots.find((each) => slotCost(each, waiter) !== undefined)
     if (slot === undefined) {
       const now = Date.now()
-      slot = { key, reader: waiter.reader, query, waiters: [], idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map(), joinedDuringRound: false, gather: waiter.readOnce, createdAt: now, joinedAt: now }
+      slot = { key, reader: waiter.reader, query, waiters: [], ids: new Map(), idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map(), joinedDuringRound: false, gather: waiter.readOnce, createdAt: now, joinedAt: now }
       slots.push(slot)
     }
-    slot.waiters.push(waiter)
-    slot.idBytes += cost
+    slotAdd(slot, waiter)
     slot.joinedAt = Date.now()
-    waiter.slot = slot
     if (slot.inFlight) {
       slot.joinedDuringRound = true
       slot.joined?.()
@@ -1874,7 +1894,13 @@ export class WaitHub {
     const index = slot.waiters.indexOf(waiter)
     if (index >= 0) {
       slot.waiters.splice(index, 1)
-      slot.idBytes -= idCost(waiter.sandboxId)
+      const identity = sandboxIdentity(waiter.sandboxId)
+      const entry = slot.ids.get(identity)
+      if (entry !== undefined && --entry.waits <= 0) {
+        // The sandbox's last wait left: its bytes are free again.
+        slot.ids.delete(identity)
+        slot.idBytes -= idCost(entry.spelling)
+      }
     }
     if (slot.waiters.length === 0) {
       slot.abort?.abort()
@@ -2089,14 +2115,11 @@ export class WaitHub {
     for (const sibling of [...(this.slots.get(slot.key) ?? [])]) {
       if (sibling === slot || sibling.inFlight) continue
       for (const waiter of [...sibling.waiters]) {
-        const cost = idCost(waiter.sandboxId)
-        if (slot.waiters.length >= BATCH_MAX_IDS || slot.idBytes + cost > BATCH_MAX_ID_BYTES) return
+        if (slotCost(slot, waiter) === undefined) continue
         if (waiter.lastReadAt !== undefined && now - waiter.lastReadAt < this.batchMinIntervalMs) continue
         const readOnce = waiter.readOnce
         this.stopReading(waiter)
-        slot.waiters.push(waiter)
-        slot.idBytes += cost
-        waiter.slot = slot
+        slotAdd(slot, waiter)
         waiter.readOnce = readOnce
       }
     }
@@ -2114,7 +2137,13 @@ export class WaitHub {
     for (const waiter of waiters) {
       if (waiter.deadlineAtMs !== undefined) holdMs = Math.min(holdMs ?? Infinity, Math.max(1, Math.ceil(waiter.deadlineAtMs - Date.now())))
     }
-    return this.batchRequest(slot.reader, [...new Set(waiters.map((waiter) => waiter.sandboxId))], slot.query, { holdMs, signal, onSend })
+    // One spelling per sandbox, whatever the number of its waits.
+    const ids = new Map<string, string>()
+    for (const waiter of waiters) {
+      const identity = sandboxIdentity(waiter.sandboxId)
+      if (!ids.has(identity)) ids.set(identity, slot.ids.get(identity)?.spelling ?? waiter.sandboxId)
+    }
+    return this.batchRequest(slot.reader, [...ids.values()], slot.query, { holdMs, signal, onSend })
   }
 
   /** One `GET /sandboxes/batch-wait` of `ids`: held for `query` (at most `holdMs`), or unheld (undefined) with `timeoutMs`. Returns what `batchRead` does. */

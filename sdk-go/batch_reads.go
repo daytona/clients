@@ -81,9 +81,19 @@ type batchMember struct {
 	lastRead time.Time
 }
 
+// slotID is one sandbox a batch reads: the spelling its requests carry and
+// how many of its members wait on it.
+type slotID struct {
+	spelling string
+	waits    int
+}
+
 type batchSlot struct {
-	query    batchQuery
-	members  []*batchMember
+	query   batchQuery
+	members []*batchMember
+	// ids holds the sandboxes it reads, by identity: a sandbox costs its id
+	// bytes once, however many waits it has.
+	ids      map[string]*slotID
 	idBytes  int
 	running  bool
 	inFlight bool
@@ -195,29 +205,56 @@ func idTooLong(id string) error {
 	return nil
 }
 
+// fits reports whether member fits slot: a sandbox the slot already reads
+// costs nothing, another must fit its id and byte limits.
+func (slot *batchSlot) fits(member *batchMember) bool {
+	if slot.ids[sandboxIdentity(member.id)] != nil {
+		return true
+	}
+	return len(slot.ids) < batchMaxIDs && slot.idBytes+idCost(member.id) <= batchMaxIDBytes
+}
+
+// add makes member one of slot's.
+func (slot *batchSlot) add(member *batchMember) {
+	slot.members = append(slot.members, member)
+	identity := sandboxIdentity(member.id)
+	entry := slot.ids[identity]
+	if entry == nil {
+		entry = &slotID{spelling: member.id}
+		slot.ids[identity] = entry
+		slot.idBytes += idCost(member.id)
+	}
+	entry.waits++
+	member.slot = slot
+}
+
 func (b *batchReader) place(ctx context.Context, member *batchMember, query batchQuery) {
-	cost := idCost(member.id)
 	var slot *batchSlot
 	// A batch on the wire takes newcomers too: they join its next round,
 	// which re-issues the read with them (round), so waits that register at
-	// different times still share one request per query.
+	// different times still share one request per query. A wait on a
+	// sandbox a batch already reads joins that batch at no cost.
+	identity := sandboxIdentity(member.id)
 	for _, candidate := range b.slots[query] {
-		if len(candidate.members) < batchMaxIDs && candidate.idBytes+cost <= batchMaxIDBytes {
+		if candidate.ids[identity] != nil {
 			slot = candidate
 			break
+		}
+	}
+	for _, candidate := range b.slots[query] {
+		if slot == nil && candidate.fits(member) {
+			slot = candidate
 		}
 	}
 	if slot == nil {
 		slot = &batchSlot{
 			query: query, interval: batchMinInterval, statuses: make(map[string]string), createdAt: time.Now(),
-			joined: make(chan struct{}, 1),
+			joined: make(chan struct{}, 1), ids: make(map[string]*slotID),
 		}
 		b.slots[query] = append(b.slots[query], slot)
 	}
-	slot.members = append(slot.members, member)
-	slot.idBytes += cost
+	slot.add(member)
 	slot.joinedAt = time.Now()
-	member.slot = slot
 	if slot.inFlight {
 		slot.joinedDuringRound = true
 		select {
@@ -252,7 +289,14 @@ func (b *batchReader) remove(member *batchMember) {
 	for index, candidate := range slot.members {
 		if candidate == member {
 			slot.members = append(slot.members[:index], slot.members[index+1:]...)
-			slot.idBytes -= idCost(member.id)
+			identity := sandboxIdentity(member.id)
+			if entry := slot.ids[identity]; entry != nil {
+				if entry.waits--; entry.waits <= 0 {
+					// The sandbox's last wait left: its bytes are free again.
+					delete(slot.ids, identity)
+					slot.idBytes -= idCost(entry.spelling)
+				}
+			}
 			break
 		}
 	}
@@ -283,17 +327,14 @@ func (b *batchReader) absorb(slot *batchSlot, now time.Time) {
 			continue
 		}
 		for _, member := range append([]*batchMember(nil), sibling.members...) {
-			cost := idCost(member.id)
-			if len(slot.members) >= batchMaxIDs || slot.idBytes+cost > batchMaxIDBytes {
-				return
+			if !slot.fits(member) {
+				continue
 			}
 			if !member.lastRead.IsZero() && now.Sub(member.lastRead) < batchMinInterval {
 				continue
 			}
 			b.remove(member)
-			slot.members = append(slot.members, member)
-			slot.idBytes += cost
-			member.slot = slot
+			slot.add(member)
 		}
 	}
 }
@@ -424,9 +465,10 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	// This round's interval and retry pause are lengthened by up to 20% and
 	// never shortened: the minimum interval stays a floor.
 	rounds.spread = 1 + 2*batchJitter*b.random()
+	ids := slot.spellings(members)
 	b.mu.Unlock()
 
-	result, elapsed, reissued, err := b.readJoinable(readCtx, cancel, slot, &sent, query, members)
+	result, elapsed, reissued, err := b.readJoinable(readCtx, cancel, slot, &sent, query, members, ids)
 	cancel()
 
 	b.mu.Lock()
@@ -467,7 +509,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 // with the newcomer (reissued).
 func (b *batchReader) readJoinable(
 	ctx context.Context, cancel context.CancelFunc, slot *batchSlot, sent *atomic.Pointer[time.Time],
-	query batchQuery, members []*batchMember,
+	query batchQuery, members []*batchMember, ids []string,
 ) (result batchAnswer, elapsed time.Duration, reissued bool, err error) {
 	var joined atomic.Bool
 	done := make(chan struct{})
@@ -497,7 +539,7 @@ func (b *batchReader) readJoinable(
 		}
 	})
 	var once sync.Once
-	result, elapsed, err = b.read(ctx, query, members, func() {
+	result, elapsed, err = b.read(ctx, query, members, ids, func() {
 		now := time.Now()
 		sent.Store(&now)
 		once.Do(func() { close(wire) })
@@ -612,18 +654,41 @@ type batchAnswer struct {
 	refused map[string]error
 }
 
-// read is one batch-wait request.
-func (b *batchReader) read(
-	ctx context.Context, query batchQuery, members []*batchMember, onSend func(),
-) (batchAnswer, time.Duration, error) {
-	ids := make([]string, 0, len(members))
-	seen := make(map[string]bool, len(members))
-	hold := batchHold
+// spellings is the ids a request for members carries (under b.mu): one
+// spelling per sandbox, the slot's, whatever the number of its waits.
+func (slot *batchSlot) spellings(members []*batchMember) []string {
+	ids := make([]string, 0, len(slot.ids))
+	seen := make(map[string]bool, len(slot.ids))
 	for _, member := range members {
-		if !seen[member.id] {
-			seen[member.id] = true
+		identity := sandboxIdentity(member.id)
+		if seen[identity] {
+			continue
+		}
+		seen[identity] = true
+		if entry := slot.ids[identity]; entry != nil {
+			ids = append(ids, entry.spelling)
+		} else {
 			ids = append(ids, member.id)
 		}
+	}
+	return ids
+}
+
+// read is one batch-wait request of ids (nil: each member's own id, once).
+func (b *batchReader) read(
+	ctx context.Context, query batchQuery, members []*batchMember, ids []string, onSend func(),
+) (batchAnswer, time.Duration, error) {
+	if ids == nil {
+		seen := make(map[string]bool, len(members))
+		for _, member := range members {
+			if !seen[member.id] {
+				seen[member.id] = true
+				ids = append(ids, member.id)
+			}
+		}
+	}
+	hold := batchHold
+	for _, member := range members {
 		if !member.deadline.IsZero() {
 			hold = min(hold, max(time.Millisecond, time.Until(member.deadline)))
 		}

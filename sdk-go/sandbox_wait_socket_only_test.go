@@ -1751,3 +1751,60 @@ func TestSocketOnly_aNewBatchsGatherNeverPassesHalfItsEarliestBudget(t *testing.
 		require.LessOrEqual(t, sentAt[0], 4*time.Millisecond)
 	})
 }
+
+func TestSocketOnly_batchedReadsGrowWithSandboxesNotWaits(t *testing.T) {
+	for _, test := range []struct {
+		name               string
+		waits, sandboxes   int
+		requestsAfterStart int
+	}{{"1000 waits on one sandbox", 1000, 1, 1}, {"1000 waits on 250 sandboxes", 1000, 250, 2}} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given: the sandboxes boot while every wait registers, then run.
+			var running atomic.Bool
+			api := newSocketOnlyAPI(t, func(string) string {
+				if running.Load() {
+					return "running"
+				}
+				return "booting"
+			})
+			client := api.client(t, api.server(), false)
+			ids := make([]string, test.waits)
+			for index := range ids {
+				ids[index] = "sb" + strconv.Itoa(index%test.sandboxes) + "-region-a"
+			}
+			results := make([]error, len(ids))
+			var group sync.WaitGroup
+			for index, id := range ids {
+				sandbox, err := client.lifecycleSandbox(id)
+				require.NoError(t, err)
+				group.Go(func() { results[index] = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) })
+			}
+			time.Sleep(300 * time.Millisecond)
+			api.mu.Lock()
+			before := len(api.batches)
+			api.mu.Unlock()
+			// When
+			running.Store(true)
+			group.Wait()
+			for _, err := range results {
+				require.NoError(t, err)
+			}
+			// Then: a batch counts each sandbox once, however many waits it
+			// has: the round that sees them run carries each id once.
+			api.mu.Lock()
+			defer api.mu.Unlock()
+			after := api.batches[before:]
+			require.Len(t, after, test.requestsAfterStart)
+			read := map[string]int{}
+			for _, batch := range after {
+				for _, id := range strings.Split(batch["ids"][0], ",") {
+					read[id]++
+				}
+			}
+			require.Len(t, read, test.sandboxes)
+			for id, times := range read {
+				require.Equal(t, 1, times, id)
+			}
+		})
+	}
+}

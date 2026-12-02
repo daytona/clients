@@ -541,13 +541,26 @@ class _Waiter:
 
 
 @dataclass(eq=False)
+class _SlotId:
+    """One sandbox a batch reads: the spelling its request carries and how
+    many of the batch's waiters wait on it."""
+
+    spelling: str
+    waits: int = 1
+
+
+@dataclass(eq=False)
 class _BatchSlot:
-    """One batch of at most ``_BATCH_MAX_IDS`` waiters read together, held for
-    one status (``query``) or unheld (``None``)."""
+    """One batch of waiters on at most ``_BATCH_MAX_IDS`` sandboxes read
+    together, held for one status (``query``) or unheld (``None``)."""
 
     key: _SlotKey
     reader: _Reader
     waiters: List[_Waiter] = field(default_factory=list)
+    # The sandboxes it reads, by identity: the spelling the request carries
+    # and how many of its waiters wait on it. A sandbox costs its id bytes
+    # once, however many waits it has.
+    ids: Dict[str, _SlotId] = field(default_factory=dict)
     id_bytes: int = 0
     task: Optional[asyncio.Task[None]] = None
     # A read of the batch is on the wire: new waiters go to another batch,
@@ -1528,6 +1541,29 @@ class WaitHub:
         waiter.read_once = once
         self._place(waiter, None if once else waiter.read_query())
 
+    @staticmethod
+    def _slot_cost(slot: _BatchSlot, waiter: _Waiter) -> Optional[int]:
+        """The id bytes ``waiter`` adds to ``slot`` (``0`` when it already
+        reads the sandbox), or ``None`` when it does not fit."""
+        if sandbox_identity(waiter.sandbox_id) in slot.ids:
+            return 0
+        cost = len(quote(waiter.sandbox_id, safe="")) + 3
+        if len(slot.ids) >= _BATCH_MAX_IDS or slot.id_bytes + cost > _BATCH_MAX_ID_BYTES:
+            return None
+        return cost
+
+    @staticmethod
+    def _slot_add(slot: _BatchSlot, waiter: _Waiter) -> None:
+        slot.waiters.append(waiter)
+        identity = sandbox_identity(waiter.sandbox_id)
+        entry = slot.ids.get(identity)
+        if entry is None:
+            slot.ids[identity] = _SlotId(waiter.sandbox_id)
+            slot.id_bytes += len(quote(waiter.sandbox_id, safe="")) + 3
+        else:
+            entry.waits += 1
+        waiter.read_slot = slot
+
     def _place(self, waiter: _Waiter, query: ReadQuery) -> None:
         cost = len(quote(waiter.sandbox_id, safe="")) + 3
         if cost > _BATCH_MAX_ID_BYTES:
@@ -1540,18 +1576,19 @@ class WaitHub:
         # A batch on the wire takes newcomers too: they join its next round,
         # which re-issues the read with them (_run_batch), so waits that
         # register at different times still share one request per query.
-        for slot in slots:
-            if len(slot.waiters) < _BATCH_MAX_IDS and slot.id_bytes + cost <= _BATCH_MAX_ID_BYTES:
-                break
-        else:
-            slot = _BatchSlot(
+        # A wait on a sandbox a batch already reads joins that batch at no cost.
+        identity = sandbox_identity(waiter.sandbox_id)
+        found = next((slot for slot in slots if identity in slot.ids), None)
+        if found is None:
+            found = next((slot for slot in slots if self._slot_cost(slot, waiter) is not None), None)
+        if found is None:
+            found = _BatchSlot(
                 key=key, reader=reader, interval=self._batch_min_interval_s, gather=waiter.read_once
             )
-            slots.append(slot)
-        slot.waiters.append(waiter)
-        slot.id_bytes += cost
+            slots.append(found)
+        slot = found
+        self._slot_add(slot, waiter)
         slot.joined_at = _clock.monotonic()
-        waiter.read_slot = slot
         if slot.in_flight:
             slot.joined.set()
         if slot.task is None or slot.task.done():
@@ -1565,7 +1602,14 @@ class WaitHub:
             return
         with contextlib.suppress(ValueError):
             slot.waiters.remove(waiter)
-            slot.id_bytes -= len(quote(waiter.sandbox_id, safe="")) + 3
+            identity = sandbox_identity(waiter.sandbox_id)
+            entry = slot.ids.get(identity)
+            if entry is not None:
+                entry.waits -= 1
+                if entry.waits <= 0:
+                    # The sandbox's last wait left: its bytes are free again.
+                    del slot.ids[identity]
+                    slot.id_bytes -= len(quote(entry.spelling, safe="")) + 3
         if not slot.waiters:
             slots = self._slots.get(slot.key)
             if slots is not None and slot in slots:
@@ -1787,16 +1831,13 @@ class WaitHub:
             if sibling is slot or sibling.in_flight:
                 continue
             for waiter in list(sibling.waiters):
-                cost = len(quote(waiter.sandbox_id, safe="")) + 3
-                if len(slot.waiters) >= _BATCH_MAX_IDS or slot.id_bytes + cost > _BATCH_MAX_ID_BYTES:
-                    return
+                if self._slot_cost(slot, waiter) is None:
+                    continue
                 if waiter.last_read_at is not None and now - waiter.last_read_at < self._batch_min_interval_s:
                     continue
                 read_once = waiter.read_once
                 self._stop_reading(waiter)
-                slot.waiters.append(waiter)
-                slot.id_bytes += cost
-                waiter.read_slot = slot
+                self._slot_add(slot, waiter)
                 waiter.read_once = read_once
 
     async def _batch_read(
@@ -1809,9 +1850,15 @@ class WaitHub:
         item no request named), and the items that broke the contract, by
         identity."""
         remaining = [w.deadline_at - _clock.monotonic() for w in waiters if w.deadline_at is not None]
+        # One spelling per sandbox, whatever the number of its waits.
+        ids: Dict[str, str] = {}
+        for w in waiters:
+            identity = sandbox_identity(w.sandbox_id)
+            entry = slot.ids.get(identity)
+            ids.setdefault(identity, entry.spelling if entry is not None else w.sandbox_id)
         return await self._batch_request(
             slot.reader,
-            list(dict.fromkeys(w.sandbox_id for w in waiters)),
+            list(ids.values()),
             slot.key[2],
             hold_s=min(remaining) if remaining else None,
             on_send=on_send,

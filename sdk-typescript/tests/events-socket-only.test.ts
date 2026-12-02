@@ -266,6 +266,22 @@ describe('the batched reads', () => {
     expect(api.batches).toHaveLength(2)
   })
 
+  it.each([[1_000, 1, 1], [1_000, 250, 2]] as const)('grow with sandboxes, not waits (%d waits on %d sandboxes)', async (waits, sandboxes, requests) => {
+    // Many waits on few sandboxes: a batch counts (and charges id bytes for)
+    // each sandbox once, however many waits it has.
+    const api = fakeApi(() => 'running')
+    const h = hub(api, [], {}, { enabled: false })
+    try {
+      const ids = Array.from({ length: waits }, (_, index) => `sb${index % sandboxes}-regiona`)
+      await Promise.all(ids.map((id) => h.wait(id, started(), { timeout: 30_000, reader: api.instance })))
+      expect(api.batches).toHaveLength(requests)
+      const asked = api.batches.flatMap((batch) => String(batch['ids']).split(','))
+      expect(asked.sort()).toEqual(Array.from({ length: sandboxes }, (_, index) => `sb${index}-regiona`).sort())
+    } finally {
+      await h.detach()
+    }
+  })
+
   it('treat an omitted id as not found, and a delete as destroyed', async () => {
     const api = fakeApi(() => undefined)
     const h = hub(api, [], {}, { enabled: false })

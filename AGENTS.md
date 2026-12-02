@@ -1208,7 +1208,12 @@ skipping exist only in the TypeScript tool).
   and query (Python `_BatchSlot.joined` /
   `_read_round`, TypeScript `raceJoin`, Go `batchSlot.joined` /
   `readJoinable`); idle batches of one query also merge before their next
-  round. Answers are matched to waits by identity, not spelling: the API
+  round. A batch counts sandboxes, not waits: its limits and id bytes are
+  charged once per sandbox identity, a wait on a sandbox a batch already
+  reads joins it at no cost, and the cost is released when the sandbox's
+  last wait there leaves (Python `_BatchSlot.ids`, TypeScript
+  `BatchSlot.ids`, Go `batchSlot.ids`), so 1,000 waits on one sandbox are
+  one request carrying one id. Answers are matched to waits by identity, not spelling: the API
   accepts a sandbox id as a bare UUID or base58 of its 16 bytes, with or
   without `sbx_` and the region tag, and answers with its canonical spelling
   (Python `sandbox_identity`, TypeScript `sandboxIdentity`, Go

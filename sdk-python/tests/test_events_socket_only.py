@@ -362,6 +362,31 @@ async def test_disabled_events_use_the_same_batched_reads(monkeypatch: pytest.Mo
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(("waits", "sandboxes", "requests"), [(1000, 1, 1), (1000, 250, 2)])
+async def test_batched_reads_grow_with_sandboxes_not_waits(
+    monkeypatch: pytest.MonkeyPatch, waits: int, sandboxes: int, requests: int
+) -> None:
+    # Many waits on few sandboxes: a batch counts (and charges id bytes for)
+    # each sandbox once, however many waits it has.
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    fc = FakeConnector()
+    client = _client(monkeypatch, fc)
+    api = _Api(lambda _sid: "running")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            handles = [lazy_sandbox(client, f"sb{index % sandboxes}-region-a") for index in range(waits)]
+            await asyncio.wait_for(
+                asyncio.gather(*(handle.wait(timeout=30) for handle in handles)), timeout=20
+            )
+        assert len(api.batches) == requests
+        asked = [sandbox_id for batch in api.batches for sandbox_id in batch["ids"][0].split(",")]
+        assert sorted(asked) == sorted(f"sb{index}-region-a" for index in range(sandboxes))
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
 async def test_an_id_the_batch_omits_is_not_found_and_destroyed_for_a_delete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
