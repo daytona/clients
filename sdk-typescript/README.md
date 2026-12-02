@@ -1520,9 +1520,13 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   has never seen the sandbox (a not-found with `was_known=false`, for
   example right after a create, before the sandbox is visible to it) and the
   client has not seen it on the stream either, the wait keeps waiting: it
-  reads the sandbox in batches, as below, instead of failing. A not-found
-  for a sandbox the stream knew (`was_known=true`), or one the client has
-  already seen a snapshot or event of, is final: the wait ends with
+  reads the sandbox in batches, as below, instead of failing. Any not-found
+  from a stream the client chose for that sandbox from an earlier API
+  response, rather than by its region, is not taken as an answer, whatever
+  `was_known` says: the client forgets that stream for the sandbox and asks
+  once more on the stream of its region. Otherwise a not-found for a sandbox
+  the stream knew (`was_known=true`), or one the client has already seen a
+  snapshot or event of, is final: the wait ends with
   `NotFoundError` (for `delete()`, done).
 - **A target state the stream already held** when the wait began ends the
   wait as it is (`start()` / `resume()` of a macOS sandbox still reads it once for
