@@ -662,16 +662,11 @@ class AsyncFileSystemService:
         before any request. A timeout ends the call, not the work in the
         sandbox.
         """
-        params: Dict[str, JsonValue] = {"path": sandbox_path(path)}
-        # ``None`` is omitted, as TypeScript omits ``null``; another non-boolean
-        # is refused, never truth-tested.
-        if recursive is not None:
-            params["recursive"] = boolean_option(recursive, "recursive")
         await self._transport.send(
             RequestSpec(
                 "DELETE",
                 "/files",
-                params=params,
+                params={"path": sandbox_path(path), "recursive": recursive},
                 timeout=wait_budget(timeout),
             )
         )

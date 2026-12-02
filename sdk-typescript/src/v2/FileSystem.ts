@@ -513,8 +513,6 @@ export class FileSystemService {
   public async remove(path: string, options: RemoveOptions = {}): Promise<void> {
     sandboxPath('path', path)
     assertKnownOptions('RemoveOptions', options, REMOVE_OPTION_KEYS)
-    // `null` keeps its earlier meaning (omitted); another type is refused.
-    if (options.recursive != null && typeof options.recursive !== 'boolean') throw badRequest('recursive must be a boolean')
     await this.transport.delete<void>('/files', { params: { path, recursive: options.recursive }, ...callTimeout(options.timeoutSeconds) })
   }
 

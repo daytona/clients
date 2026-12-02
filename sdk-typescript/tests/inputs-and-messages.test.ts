@@ -100,7 +100,7 @@ describe('transfer inputs (#575)', () => {
   })
 })
 
-describe('file reads and removals (#570)', () => {
+describe('file reads (#570)', () => {
   afterEach(() => { jest.restoreAllMocks() })
 
   it('throws BadRequestError naming the path for text that is not UTF-8, with the decoder error as its cause', async () => {
@@ -111,21 +111,6 @@ describe('file reads and removals (#570)', () => {
     expect(error).toBeInstanceOf(BadRequestError)
     expect(error).toMatchObject({ message: 'file /tmp/data.bin is not valid UTF-8; use readBytes() for its bytes', statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
     expect((error as { cause?: unknown }).cause).toMatchObject({ name: 'TypeError' })
-  })
-
-  it('refuses a non-boolean recursive before any request and reads null as omitted', async () => {
-    const transport = new HttpTransport('https://toolbox.invalid', 'token')
-    const remove = jest.spyOn(transport, 'delete').mockResolvedValue(undefined as never)
-    const fs = new FileSystemService(INTERNAL, transport)
-    await refused(() => fs.remove('/tmp/x', { recursive: 'yes' as never }), 'recursive must be a boolean')
-    await refused(() => fs.remove('/tmp/x', { recursive: 1 as never }), 'recursive must be a boolean')
-    expect(remove).not.toHaveBeenCalled()
-    await fs.remove('/tmp/x', { recursive: null as never })
-    await fs.remove('/tmp/x', { recursive: true })
-    expect(remove.mock.calls.map((call) => (call[1] as { params?: unknown }).params)).toEqual([
-      { path: '/tmp/x', recursive: null },
-      { path: '/tmp/x', recursive: true },
-    ])
   })
 })
 

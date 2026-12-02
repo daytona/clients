@@ -193,27 +193,6 @@ async def test_read_text_of_invalid_utf8_names_the_path_with_the_decoder_error_a
     assert isinstance(caught.value.__cause__, UnicodeDecodeError)
 
 
-@pytest.mark.parametrize("recursive", ["yes", 1, 0])
-async def test_remove_refuses_a_non_boolean_recursive_before_any_request(recursive: object) -> None:
-    transport = _Recorder()
-    fs = AsyncFileSystemService(transport)  # type: ignore[arg-type]
-    await _refused(lambda: fs.remove("/tmp/x", recursive=recursive), "recursive must be a boolean")  # type: ignore[arg-type]
-    assert transport.specs == []
-
-
-async def test_remove_sends_a_boolean_recursive_and_omits_none() -> None:
-    transport = _Recorder([None, None, None])
-    fs = AsyncFileSystemService(transport)  # type: ignore[arg-type]
-    await fs.remove("/tmp/x")
-    await fs.remove("/tmp/x", recursive=True)
-    await fs.remove("/tmp/x", recursive=None)  # type: ignore[arg-type]
-    assert [spec.params for spec in transport.specs] == [
-        {"path": "/tmp/x", "recursive": False},
-        {"path": "/tmp/x", "recursive": True},
-        {"path": "/tmp/x"},
-    ]
-
-
 # --- #575: screenshot region ---------------------------------------------------
 
 
