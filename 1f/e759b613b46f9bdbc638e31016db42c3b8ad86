@@ -1,0 +1,23 @@
+scripts/ax-evals/mcp-hook.test.js
+  s_4e3f9dcca99e0b::t_1ecec655b802dd 120-133
+scripts/ax-evals/mcp.test.js
+  s_4e3f9dcca99e0b::t_27a4eda41d7632 100-104
+scripts/ax-evals/sync.py
+  s_4e3f9dcca99e0b::t_0122961b9bf77a 149-150,152,156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1fe759b613b46f9bdbc638e31016db42c3b8ad86",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
