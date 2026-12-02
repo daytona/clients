@@ -1,7 +1,10 @@
 name: SDK CI
 
-# Build + test both SDKs.
+# Build + test both SDKs. The weekly run catches a new release in range
+# (python-latest) that breaks the SDK while no SDK change is in flight.
 on:
+  schedule:
+    - cron: '17 6 * * 1'
   push:
     branches: [main]
     paths:
@@ -366,6 +369,103 @@ jobs:
       # Verify the publishable tarball contents (dist + README), no upload.
       - run: npm pack --dry-run
 
+  # The tests again on the oldest dependency versions the manifest allows
+  # (lowest-direct: each direct dependency at its floor; transitive ones
+  # resolve to their newest), on every supported Python, so a floor is never
+  # a guess (see "Dependency ranges" in AGENTS.md).
+  python-lowest:
+    name: Python (${{ matrix.python }}, lowest dependencies)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.11', '3.12', '3.13', '3.14']
+    defaults:
+      run:
+        working-directory: sdk-python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install every direct dependency at its floor
+        run: |
+          set -euo pipefail
+          uv pip install --system --resolution lowest-direct --constraint lowest-constraints.txt -e ".[dev,otel]"
+          uv pip list --system
+          python ../scripts/check-python-floors.py lowest-constraints.txt
+      - name: Test
+        run: |
+          pytest -n 8 -m "not timing"
+          pytest -m timing
+
+  # The tests on the newest release each range allows, as a fresh
+  # `pip install daytona` gets it today: the regular jobs run uv.lock, which
+  # trails new releases by Dependabot's cooldown and schedule.
+  python-latest:
+    name: Python (${{ matrix.python }}, latest dependencies)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.14']
+    defaults:
+      run:
+        working-directory: sdk-python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install the newest release in every range
+        run: |
+          set -euo pipefail
+          uv pip install --system --resolution highest -e ".[dev,otel]"
+          uv pip list --system
+      - name: Test
+        run: |
+          pytest -n 8 -m "not timing"
+          pytest -m timing
+
+  typescript-lowest:
+    name: TypeScript (Node 22.15, lowest dependencies)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk-typescript
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.15'
+          cache: npm
+          cache-dependency-path: sdk-typescript/package-lock.json
+      - run: npm ci
+      # Replace each runtime and peer dependency with the lowest version its
+      # range allows (scripts/dependency-floors.mjs), then type-check and test.
+      - name: Install every runtime and peer dependency at its floor
+        run: |
+          set -euo pipefail
+          # A command substitution, so a failing script fails the step.
+          floors_list=$(node scripts/dependency-floors.mjs)
+          mapfile -t floors <<<"$floors_list"
+          npm install --no-save --no-audit --no-fund "${floors[@]}"
+          for floor in "${floors[@]}"; do
+            installed=$(node -p "require('./node_modules/${floor%@*}/package.json').version")
+            [ "$installed" = "${floor##*@}" ] || { echo "${floor%@*}: installed $installed, floor ${floor##*@}" >&2; exit 1; }
+            echo "$floor"
+          done
+      - run: npm run typecheck
+      - run: npm test
+
   python:
     name: Python (${{ matrix.python }})
     runs-on: ubuntu-latest
@@ -381,8 +481,16 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - name: Install (with dev extras)
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      # The locked versions (uv.lock, kept current by Dependabot); the
+      # python-lowest job covers the floors.
+      - name: Install (with dev extras) from uv.lock
+        env:
+          UV_PYTHON: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          uv sync --locked --extra dev
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Lint
         run: ruff check .
       - name: Type check
@@ -403,6 +511,6 @@ jobs:
           retention-days: 14
       - name: Build + validate metadata
         run: |
-          python -m pip install --upgrade build twine
+          uv pip install build twine
           python -m build
           python -m twine check dist/*

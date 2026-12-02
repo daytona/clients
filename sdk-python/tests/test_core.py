@@ -9457,7 +9457,8 @@ def test_transport_decodes_json_bytes_errors_streams_and_request_helpers():
     assert transport.put("/helper").json() == {"method": "PUT"}
     assert transport.patch("/helper").json() == {"method": "PATCH"}
     assert transport.delete("/helper").json() == {"method": "DELETE"}
-    assert requests[0].url.query == b"q=a+b"
+    # httpx < 0.28 encodes the space as %20, later releases as +; both decode the same.
+    assert requests[0].url.params["q"] == "a b"
     transport.close()
 
 
