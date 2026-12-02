@@ -63,7 +63,6 @@ type batchResult struct {
 	found   bool
 	unknown bool
 	err     error
-	elapsed time.Duration
 }
 
 type batchMember struct {
@@ -187,7 +186,7 @@ func (c *Client) batches() *batchReader {
 }
 
 // join reads id in every round of its batch until leave; each round's answer
-// replaces any the member has not taken yet.
+// is queued for the member, in order, until it takes it (deliver).
 // ctx lends its values (not its cancellation) to the batch it starts.
 func (b *batchReader) join(
 	ctx context.Context, id string, query func() batchQuery, deadline time.Time,
@@ -558,7 +557,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	slot.wired.Store(nil)
 	b.mu.Unlock()
 
-	result, elapsed, reissued, err := b.readJoinable(readCtx, cancel, slot, &sent, query, members, ids)
+	result, _, reissued, err := b.readJoinable(readCtx, cancel, slot, &sent, query, members, ids)
 	cancel()
 
 	b.mu.Lock()
@@ -584,7 +583,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 		b.failed(rounds, err)
 		b.mu.Unlock()
 		for _, member := range members {
-			deliver(member, batchResult{err: err, elapsed: elapsed})
+			deliver(member, batchResult{err: err})
 		}
 		return true
 	}
@@ -592,7 +591,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	slot.answered(result, members)
 	b.settle(result, members)
 	b.mu.Unlock()
-	deliverAnswer(result, members, elapsed)
+	deliverAnswer(result, members)
 	return true
 }
 
@@ -644,22 +643,22 @@ func (b *batchReader) readJoinable(
 }
 
 // deliverAnswer hands each member its part of a batch-wait answer.
-func deliverAnswer(result batchAnswer, members []*batchMember, elapsed time.Duration) {
+func deliverAnswer(result batchAnswer, members []*batchMember) {
 	for _, member := range members {
 		identity := sandboxIdentity(member.id)
 		if refusal, ok := result.refused[identity]; ok {
 			// Its own item broke the contract: only this wait fails.
-			deliver(member, batchResult{err: refusal, elapsed: elapsed})
+			deliver(member, batchResult{err: refusal})
 			continue
 		}
 		observation, ok := result.found[identity]
 		if !ok && result.partial {
 			// Some endpoints went unread: the id is unknown, read again next
 			// round.
-			deliver(member, batchResult{unknown: true, elapsed: elapsed})
+			deliver(member, batchResult{unknown: true})
 			continue
 		}
-		deliver(member, batchResult{detail: observation, found: ok, elapsed: elapsed})
+		deliver(member, batchResult{detail: observation, found: ok})
 	}
 }
 

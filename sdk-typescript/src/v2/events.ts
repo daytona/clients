@@ -649,11 +649,6 @@ function boundTimeoutMs(boundAtMs: number): number | undefined {
   return boundAtMs === Infinity ? undefined : Math.max(1, boundAtMs - Date.now())
 }
 
-/** A confirm re-read back-off's lengthening: 0-20%, never shorter, drawn once per confirming request. */
-function confirmJitter(): number {
-  return 1 + Math.random() * 2 * RECONCILE_JITTER
-}
-
 /** A batch round's jitter: the interval is lengthened by up to 20% and never shortened, so the minimum interval stays a floor. */
 function batchSpread(): number {
   return 1 + Math.random() * 2 * RECONCILE_JITTER
@@ -823,7 +818,6 @@ interface Waiter {
   readonly predicate: Predicate
   readonly resolve: (outcome: WaitOutcome) => void
   readonly reject: (err: Error) => void
-  readonly registeredAtMs: number
   readonly deadlineAtMs: number | undefined
   readonly observe?: (outcome: WaitOutcome) => void
   /** The transport the waiter's batched reads go through (its client's). */
@@ -1622,7 +1616,6 @@ export class WaitHub {
       predicate,
       resolve: outerResolve,
       reject: outerReject,
-      registeredAtMs: Date.now(),
       deadlineAtMs: deadline,
       observe,
       reader: options.reader ?? this.api,
@@ -1962,7 +1955,8 @@ export class WaitHub {
   /**
    * One batch's rounds: a read of its ids, then the next no sooner than its
    * interval after this one began (1 s, growing to 2 s while none of its
-   * sandboxes changed, ±10% per round), never before a shared 429/503 pause
+   * sandboxes changed, each round lengthened by 0-20% and never shortened),
+   * never before a shared 429/503 pause
    * ends. A waiter that joins while a read is on the wire is read in a
    * re-issued request, no sooner than the minimum interval after the read on
    * the wire began.
@@ -2921,7 +2915,7 @@ export class WaitHub {
     }
     if (sock.refuted.get(sandboxId) === key) return
     if (current !== undefined) cancelConfirm(current)
-    const confirm: Confirm = { key, report, reads: 0, judged: new Set(), cancelled: false, done: false, factor: confirmJitter() }
+    const confirm: Confirm = { key, report, reads: 0, judged: new Set(), cancelled: false, done: false, factor: batchSpread() }
     sock.confirms.set(sandboxId, confirm)
     this.cover(sandboxId, report)
     void this.confirmReads(sock, sandboxId, confirm)
@@ -2997,7 +2991,6 @@ export class WaitHub {
 
   /** One confirming read: `refuted` when some wait goes on through the report, `retry` when the read's own client refused it and other waits remain (read again through one of theirs), else `done`. */
   private async confirmRead(sock: SocketState, sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): Promise<'refuted' | 'done' | 'retry'> {
-    const report = confirm.report
     const reader = waiters[0]?.reader ?? this.api
     let detail: SandboxDto
     let fullRead: boolean
@@ -3050,7 +3043,7 @@ export class WaitHub {
     const key = sock.key
     let window = byReader.get(key)
     if (window === undefined) {
-      const created: ConfirmWindow = { reader, entries: new Map(), factor: confirmJitter() }
+      const created: ConfirmWindow = { reader, entries: new Map(), factor: batchSpread() }
       window = created
       byReader.set(key, created)
       created.timer = setTimeout(() => {

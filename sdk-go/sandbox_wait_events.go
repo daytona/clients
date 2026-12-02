@@ -597,7 +597,7 @@ func (o *waitObserver) reportAtDeadline(ctx context.Context) (bool, error) {
 	book := o.w.sandbox.client.confirmations()
 	book.mu.Lock()
 	if s := book.ids[sandboxIdentity(o.w.sandbox.id)]; s != nil && s.report != nil &&
-		s.report.key == o.reportKey && s.report.has && s.report.busy == nil {
+		s.report.key == o.reportKey && s.report.has && s.report.fetch == nil {
 		r := s.report
 		shared := sharedRead{r.fresh, r.err, r.read, r.lastAt}
 		judgedBefore := o.judged == r && o.judgedReads == r.reads
@@ -619,7 +619,7 @@ func (o *waitObserver) unjudgedReadOf(event stateObservation) bool {
 		return false
 	}
 	r := s.report
-	return r.key == reportKey(event) && r.has && r.busy == nil && (o.judged != r || o.judgedReads != r.reads)
+	return r.key == reportKey(event) && r.has && r.fetch == nil && (o.judged != r || o.judgedReads != r.reads)
 }
 
 // drainDelivered takes the frames queued for the wait and those the watch has

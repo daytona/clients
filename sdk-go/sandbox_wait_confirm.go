@@ -64,9 +64,8 @@ type confirmReport struct {
 	// read it.
 	lastAt time.Time
 	factor float64
-	// busy is closed when the read on the wire (fetch) ends; every wait on
-	// the report waits for it as one of its members.
-	busy  chan struct{}
+	// fetch is the read on the wire, nil when none is; every wait on the
+	// report waits for it as one of its members.
 	fetch *confirmFetch
 	has   bool
 	fresh stateObservation
@@ -214,7 +213,7 @@ func (o *waitObserver) next(s *confirmSandbox, reread bool) confirmStep {
 		r = s.report
 	}
 	switch {
-	case r.busy != nil:
+	case r.fetch != nil:
 		return stepAwait
 	case r.has && (o.judged != r || o.judgedReads != r.reads):
 		// A read this wait has not judged: another wait's read stands for
@@ -274,7 +273,7 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 		r := s.report
 		// The read is the client's, not this wait's: it outlives the wait
 		// while another member waits for it.
-		r.busy, r.fetch = make(chan struct{}), w.startConfirm() //nolint:contextcheck // see above
+		r.fetch = w.startConfirm() //nolint:contextcheck // see above
 		r.reads++
 		fetch := r.fetch
 		book.mu.Unlock()
@@ -377,8 +376,6 @@ func (o *waitObserver) await(
 		r.has, r.fresh, r.err, r.lastAt, r.factor = true, fresh, readErr, time.Now(), fetch.factor
 		r.read = fetch
 		r.fetch = nil
-		close(r.busy)
-		r.busy = nil
 	}
 	book.mu.Unlock()
 	decided, err = o.judge(ctx, fresh, readErr, true)
@@ -397,8 +394,6 @@ func (o *waitObserver) unread(r *confirmReport, fetch *confirmFetch) {
 	}
 	r.reads--
 	r.fetch = nil
-	close(r.busy)
-	r.busy = nil
 }
 
 // queuedTargetWins takes the frames the watch queued while this wait was busy

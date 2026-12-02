@@ -533,7 +533,6 @@ class _Waiter:
     future: asyncio.Future[WaitOutcome]
     observe: Optional[Callable[[WaitOutcome], None]] = None
     deadline_at: Optional[float] = None
-    registered_at: float = 0.0
     read_query: Callable[[], ReadQuery] = lambda: None
     # The transport the waiter's batched reads go through (its client's).
     reader: Optional[_Reader] = None
@@ -546,9 +545,8 @@ class _Waiter:
     # budget runs out first.
     pending_report: Optional[WaitOutcome] = None
     final_check_task: Optional[asyncio.Task[None]] = None
-    # While the final check waits for its re-subscribe's answer: when the
-    # re-subscribe went out, and set when the id is refused with LIMIT.
-    final_resubscribed_at: Optional[float] = None
+    # While the final check waits for its re-subscribe's answer: set when the
+    # id is refused with LIMIT.
     final_limited: Optional[asyncio.Event] = None
     # The batch the waiter is read in, when it is.
     read_slot: Optional[_BatchSlot] = None
@@ -680,7 +678,6 @@ class _SocketState:
     credential_refusals: int = 0
     reconnect_attempt: int = 0
     mint_refusals: int = 0
-    fallback_until: Optional[float] = None
     permanent_fallback: bool = False
     # The socket's waiters are read with batched reads (fallback, or a mint
     # refused) until the socket opens.
@@ -1367,7 +1364,6 @@ class WaitHub:
             future=future,
             observe=on_observed,
             deadline_at=deadline,
-            registered_at=start,
             reader=reader,
             confirm_held=confirm_held,
             region_hint=region_hint,
@@ -1510,7 +1506,7 @@ class WaitHub:
         # answering the re-subscribe. Another id's frame, a pong or a LIMIT
         # does not; a LIMIT for the id (it gets no snapshot) reads at once.
         limited = asyncio.Event()
-        waiter.final_resubscribed_at, waiter.final_limited = resubscribed_at, limited
+        waiter.final_limited = limited
         if sock.limited_at.get(waiter.sandbox_id, float("-inf")) >= resubscribed_at:
             limited.set()
         try:
@@ -1519,7 +1515,7 @@ class WaitHub:
                     limited.wait(), timeout=max(0.0, resubscribed_at + silence - _clock.monotonic())
                 )
         finally:
-            waiter.final_resubscribed_at = waiter.final_limited = None
+            waiter.final_limited = None
         if not self._waiter_still_pending(waiter) or waiter.read_slot is not None:
             return False
         # A reconnect keeps the socket (an answer on its new connection
@@ -2193,10 +2189,8 @@ class WaitHub:
             # tried after the fallback window (jittered, never sooner), or
             # after the server's retry hint when that is longer.
             pause = max(_fallback_retry_pause(), retry_after)
-            sock.fallback_until = _clock.monotonic() + pause
             self._start_socket_reads(sock)
             await _sleep(pause)
-            sock.fallback_until = None
             sock.consecutive_failures = 0
             return
         pause = _backoff(sock.reconnect_attempt)

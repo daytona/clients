@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ClientTimeoutError, ConnectionError, DaytonaError, RequestTimeoutError } from './errors/DaytonaError.js'
+import { ClientTimeoutError, ConnectionError, DaytonaError } from './errors/DaytonaError.js'
 import { sleep } from './http.js'
 import { MAX_TIMER_DELAY_MS } from './options.js'
 import { retryAfterHeaderMs } from './retryAfterHint.js'

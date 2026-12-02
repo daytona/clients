@@ -5,7 +5,7 @@
 
 import { strip } from './pyText.js'
 import type { AxiosInstance } from 'axios'
-import { AuthenticationError, BadRequestError, ClientClosedError, DaytonaError, ForbiddenError, NotFoundError, RequestTimeoutError, SandboxTerminalStateError } from './errors/DaytonaError.js'
+import { BadRequestError, ClientClosedError, DaytonaError, NotFoundError, RequestTimeoutError, SandboxTerminalStateError } from './errors/DaytonaError.js'
 import { isBatchRequestFailure, targetPredicate, waitQueryKey } from './events.js'
 import type { ReadQuery, WaitHub, WaitOutcome } from './events.js'
 import { sleep } from './http.js'

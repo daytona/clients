@@ -1701,7 +1701,7 @@ async def test_a_final_check_whose_id_moves_starts_over_on_the_new_socket(
     new = events_module._SocketState(key="new", region="region-a")
     old.subscriptions.add("abc-region-a")
     waiter = events_module._Waiter(
-        sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future(), registered_at=0.0
+        sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future()
     )
     waiter.read_query = lambda: None
     hub._waiters["abc-region-a"] = [waiter]
@@ -2961,7 +2961,7 @@ async def test_a_final_check_read_that_becomes_the_batched_reads_holds_again() -
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     loop = asyncio.get_running_loop()
     waiter = events_module._Waiter(
-        sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future(), registered_at=0.0
+        sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future()
     )
     waiter.read_query = lambda: ("wait", "running")
     hub._waiters["abc-region-a"] = [waiter]
@@ -3594,7 +3594,6 @@ async def test_a_new_batch_gathers_its_first_read_but_not_past_its_earliest_budg
             sandbox_id=sandbox_id,
             predicate=predicate,
             future=loop.create_future(),
-            registered_at=now,
             deadline_at=now + budget,
             reader=reader,  # type: ignore[arg-type]
         )
@@ -3688,7 +3687,7 @@ async def test_a_refuted_reports_back_off_is_only_ever_lengthened(
     sock.subscriptions.add("abc-region-a")
     hub._sockets = {"region-a": sock}
     waiter = events_module._Waiter(
-        sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future(), registered_at=0.0
+        sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future()
     )
     hub._waiters["abc-region-a"] = [waiter]
     confirm = events_module._Confirm(key=("failed", 1), report=WaitOutcome("error", "failed", None))
