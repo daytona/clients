@@ -251,6 +251,7 @@
         "properties": {
           "sandbox": {
             "description": "Sandbox ID.",
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -292,10 +293,12 @@
             "description": "File path; relative to workdir only when running.",
             "maxLength": 4096,
             "minLength": 1,
+            "pattern": "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
             "type": "string"
           },
           "sandbox": {
             "description": "Sandbox ID.",
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -675,6 +678,7 @@
           },
           "sandbox": {
             "description": "Sandbox ID.",
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -1014,10 +1018,12 @@
             "description": "File path; relative to workdir only when running.",
             "maxLength": 4096,
             "minLength": 1,
+            "pattern": "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
             "type": "string"
           },
           "sandbox": {
             "description": "Sandbox ID.",
+            "minLength": 1,
             "type": "string"
           }
         },

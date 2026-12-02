@@ -11,6 +11,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// linkPathPattern refuses the characters validLinkPath refuses (control and
+// format characters, line and paragraph separators), as the shared tools'
+// path pattern does.
+const linkPathPattern = "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$"
+
 // sandboxStatuses are the API's sandbox statuses, the values sandbox_list
 // filters on. The SDKs' public states (such as "error") are not among them.
 var sandboxStatuses = []gen.SandboxStatus{
@@ -38,11 +43,12 @@ func add[In, Out any](s *mcp.Server, t *mcp.Tool, handler mcp.ToolHandlerFor[In,
 	if err != nil {
 		return err
 	}
-	if _, ok := schema.Properties["sandbox"]; ok {
+	if property, ok := schema.Properties["sandbox"]; ok {
 		if fixed {
 			delete(schema.Properties, "sandbox")
 		} else {
 			schema.Required = append(schema.Required, "sandbox")
+			property.MinLength = jsonschema.Ptr(1)
 		}
 	}
 	for key, property := range schema.Properties {
@@ -66,6 +72,7 @@ func add[In, Out any](s *mcp.Server, t *mcp.Tool, handler mcp.ToolHandlerFor[In,
 			property.Minimum, property.Maximum = jsonschema.Ptr(1.0), jsonschema.Ptr(65535.0)
 		case "path":
 			property.MinLength, property.MaxLength = jsonschema.Ptr(1), jsonschema.Ptr(4096)
+			property.Pattern = linkPathPattern
 		case "labels":
 			if t.Name == "sandbox_create" {
 				property.MaxProperties = jsonschema.Ptr(99)

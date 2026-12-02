@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	gen "github.com/daytona/clients/cli/gen/api"
+	"github.com/daytona/clients/mcp/v2/sandboxtools"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -110,4 +112,48 @@ func TestSandboxListNamesItsStatusesAndKeepsTheFilterOpen(t *testing.T) {
 		require.Contains(t, schema.Properties.Status.Description, string(status))
 	}
 	require.Empty(t, schema.Properties.Status.Items.Enum)
+}
+
+func TestProjectToolsHoldSandboxAndPathToTheSharedToolsConstraints(t *testing.T) {
+	// Given the project mode's own tools and the shared tools' path schema.
+	_, definitions := projectClient(t, testRuntime(t, func(http.ResponseWriter, *http.Request) {}))
+	type property struct {
+		MinLength *int   `json:"minLength"`
+		Pattern   string `json:"pattern"`
+	}
+	properties := func(tool *mcp.Tool) map[string]property {
+		raw, err := json.Marshal(tool.InputSchema)
+		require.NoError(t, err)
+		var schema struct {
+			Properties map[string]property `json:"properties"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &schema))
+		return schema.Properties
+	}
+	var shared string
+	for _, tool := range sandboxtools.Definitions(true) {
+		if tool.Name == "sandbox_read_file" {
+			shared = properties(tool)["path"].Pattern
+		}
+	}
+	require.NotEmpty(t, shared)
+	sandboxes := 0
+	for name, tool := range definitions {
+		for key, value := range properties(tool) {
+			switch key {
+			case "sandbox":
+				// Then a sandbox ID is never empty, as the handlers require.
+				require.NotNil(t, value.MinLength, name)
+				require.Equal(t, 1, *value.MinLength, name)
+				sandboxes++
+			case "path":
+				// Then a path refuses the characters the shared tools refuse.
+				require.Equal(t, shared, value.Pattern, name)
+			}
+		}
+	}
+	require.Positive(t, sandboxes)
+	for _, name := range []string{"sandbox_upload_url", "sandbox_download_url"} {
+		require.Equal(t, shared, properties(definitions[name])["path"].Pattern, name)
+	}
 }
