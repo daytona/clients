@@ -1597,7 +1597,9 @@ class WaitHub:
                         self._fail_waiter(waiter, error)
                     continue
                 status = error.status_code
-                if retryable_read_error(error):
+                # Every 429 from batch-wait is transient (contract
+                # fallback.rule; the route never answers LIMIT_EXCEEDED).
+                if retryable_read_error(error) or status == 429:
                     for waiter in members:
                         waiter.last_error = error
                         if waiter.read_once:

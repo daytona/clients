@@ -1578,7 +1578,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   one that names no sandbox is skipped. A sandbox the answer omits is missing
   (`NotFoundError`; for a delete, done), unless the answer could not cover every
   region or carried an item naming no sandbox (or no known one): then it is
-  read again in the next round. A request that fails transiently (see below)
+  read again in the next round. A request that fails transiently (see
+  below; here every 429 counts as transient)
   is retried in the next round; any other failure ends the waits it read with
   that error, never as a missing sandbox. The final check's one read is the
   exception: it is never retried (see above).

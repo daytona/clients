@@ -1046,9 +1046,8 @@ skipping exist only in the TypeScript tool).
   within a 20 ms collection window for ids of one socket, through one client,
   go out as one unheld `GET /sandboxes/batch-wait?ids=…` (at most 200 ids and
   11,000 encoded id bytes per request), which the API answers at once from
-  the same view as the single read; a window holding one id keeps the plain
-  `GET /sandboxes/{id}` (a plain read costs the server less than a batch
-  read).
+  the same view as the single read; a window holding one id uses the plain
+  `GET /sandboxes/{id}`, which also refreshes every detail field.
   The answer decides each id as its plain read would: its item, or, when the
   answer omits it, not found (a read that could not be had when the answer is
   partial: `X-Daytona-Cells-Failed`, or an item naming no id); a failed

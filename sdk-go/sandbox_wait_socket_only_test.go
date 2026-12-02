@@ -630,6 +630,18 @@ func TestSocketOnly_theClientConstantsFollowTheContract(t *testing.T) {
 	require.Equal(t, fmt.Sprintf("+0-%d%%", 2*pct), jitters.Jitter)
 	require.NoError(t, json.Unmarshal(contract.ClientRules["final_check"], &jitters))
 	require.Equal(t, fmt.Sprintf("+-%d%%", pct), jitters.Jitter)
+	// The confirming reads' collection window, and the two retry jitters.
+	require.Contains(t, confirm, fmt.Sprintf("fall due within a %d ms collection window", confirmWindow.Milliseconds()))
+	require.Contains(t, confirm, "at most fallback.batch_max_ids ids")
+	var mintRefused string
+	require.NoError(t, json.Unmarshal(contract.ClientRules["mint_refused"], &mintRefused))
+	require.Contains(t, mintRefused, fmt.Sprintf("the Retry-After lengthened by a random 0-%d%%", 2*pct))
+	require.Contains(t, mintRefused, "the backoff resets only when a socket opens")
+	var retry struct {
+		Jitter string `json:"socket_retry_jitter"`
+	}
+	require.NoError(t, json.Unmarshal(contract.ClientRules["fallback"], &retry))
+	require.Equal(t, fmt.Sprintf("+0-%d%%", 2*pct), retry.Jitter)
 }
 
 func TestSocketOnly_anIDAPartialBatchOmitsKeepsWaitingAndIsReadAgain(t *testing.T) {
@@ -1186,6 +1198,8 @@ func TestSocketOnly_aFailedBatchRequestIsRetriedOnlyWhenTransient(t *testing.T) 
 		ends   bool
 	}{
 		{http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", false},
+		// Every 429 from batch-wait is transient, whatever its code.
+		{http.StatusTooManyRequests, "LIMIT_EXCEEDED", false},
 		{http.StatusBadRequest, "BAD_REQUEST", true},
 		{http.StatusNotImplemented, "WORKLOAD_PLANE_ELSEWHERE", true},
 	} {

@@ -207,7 +207,16 @@ async def test_the_transport_keeps_the_retry_after_header() -> None:
 # --- sandbox waits --------------------------------------------------------------
 
 
-@pytest.mark.parametrize("make", [p.values[0] for p in _TRANSIENT], ids=[p.id for p in _TRANSIENT])
+# A sandbox wait's reads are batch-wait reads: every 429 there is transient
+# (the route never answers LIMIT_EXCEEDED), unlike other reads.
+_BATCH_LIMIT = [p for p in _PERMANENT if p.id == "limit"]
+_BATCH_TRANSIENT = _TRANSIENT + [pytest.param(p.values[0], id=p.id) for p in _BATCH_LIMIT]
+_BATCH_PERMANENT = [p for p in _PERMANENT if p.id != "limit"]
+
+
+@pytest.mark.parametrize(
+    "make", [p.values[0] for p in _BATCH_TRANSIENT], ids=[p.id for p in _BATCH_TRANSIENT]
+)
 async def test_a_polling_wait_retries_one_transient_read_failure(make) -> None:  # type: ignore[no-untyped-def]
     transport = _Scripted([make(), _sandbox_detail_payload("sbx", "running")])
     sandbox = _sandbox(transport)
@@ -217,7 +226,9 @@ async def test_a_polling_wait_retries_one_transient_read_failure(make) -> None: 
     assert _gaps(transport)[0] >= READ_RETRY_MIN_DELAY_S - 0.01
 
 
-@pytest.mark.parametrize(("make", "raised"), [p.values for p in _PERMANENT], ids=[p.id for p in _PERMANENT])
+@pytest.mark.parametrize(
+    ("make", "raised"), [p.values for p in _BATCH_PERMANENT], ids=[p.id for p in _BATCH_PERMANENT]
+)
 async def test_a_polling_wait_raises_a_permanent_read_failure_at_once(make, raised) -> None:  # type: ignore[no-untyped-def]
     failure = make()
     transport = _Scripted([failure, _sandbox_detail_payload("sbx", "running")])

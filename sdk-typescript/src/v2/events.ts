@@ -579,8 +579,10 @@ export const CONFIRM_RULES = {
   rereadMaxMs: CONFIRM_REREAD_MAX_MS,
   /** Each re-read and the final-check mark: ±this. */
   jitter: RECONCILE_JITTER,
-  /** Each batch interval: lengthened by 0 to twice this. */
+  /** Each batch interval, the socket retry and a refused mint's retry hint: lengthened by 0 to twice this. */
   batchJitterMax: 2 * RECONCILE_JITTER,
+  /** The confirming reads' collection window. */
+  windowMs: CONFIRM_WINDOW_MS,
 } as const
 
 /** The confirming reads of one terminal report of one sandbox on one socket (contract `client_rules.confirm`). */
@@ -1909,7 +1911,9 @@ export class WaitHub {
           }
           const failure: DaytonaError = error
           // Annotated, so the check does not narrow `failure` in the branch after it.
-          const retryable: boolean = isRetryableReadError(failure)
+          // Every 429 from batch-wait is transient (contract fallback.rule;
+          // the route never answers LIMIT_EXCEEDED).
+          const retryable: boolean = error.statusCode === 429 || isRetryableReadError(failure)
           if (retryable) {
             for (const waiter of members) {
               waiter.lastError = failure

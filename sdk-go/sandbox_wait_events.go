@@ -354,7 +354,7 @@ func (o *waitObserver) checkResubscribeSent() {
 
 // readFailed handles a batch request that failed for this member.
 func (o *waitObserver) readFailed(ctx context.Context, err error) (bool, error) {
-	if o.once && readRetryable(err) && !batchFailureDecisive(err) {
+	if o.once && batchReadRetryable(err) && !batchFailureDecisive(err) {
 		// The final check's one read is not retried: a transient failure
 		// leaves the wait to run out, with it as the cause. Any other failure
 		// ends the wait with that error, never as a not-found.
@@ -362,8 +362,11 @@ func (o *waitObserver) readFailed(ctx context.Context, err error) (bool, error) 
 		o.stopReading()
 		return false, nil
 	}
-	if stopped := o.w.retryReadError(ctx, err, o.retry); stopped != nil {
+	if stopped := o.w.check(ctx); stopped != nil {
 		return true, stopped
+	}
+	if !o.retry.missedBatch(err) {
+		return true, err
 	}
 	return false, nil
 }

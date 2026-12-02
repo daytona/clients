@@ -473,9 +473,9 @@ class _RepeatingApi(_Api):
     [
         create_error("upstream timed out", 408, "REQUEST_TIMEOUT", "DAYTONA_API"),
         create_error("not implemented", 501, "NOT_IMPLEMENTED", "DAYTONA_API"),
-        create_error("limit", 429, "LIMIT_EXCEEDED", "DAYTONA_API"),
     ],
-    ids=["server-408", "server-501", "limit-exceeded"],
+    # (A 429 from batch-wait, whatever its code, is transient: retried.)
+    ids=["server-408", "server-501"],
 )
 async def test_a_failed_read_after_a_successful_create_or_fork_returns_the_handle(failure: Exception) -> None:
     # The create (or fork) request succeeded, so the sandbox exists: a failed

@@ -494,6 +494,14 @@ def test_the_client_constants_follow_the_contract() -> None:
     )
     assert fallback["jitter"] == f"+0-{round(2 * events_module._RECONCILE_JITTER * 100)}%"
     assert rules["final_check"]["jitter"] == f"+-{pct}%"
+    # The confirming reads' collection window, and the two retry jitters.
+    window_ms = round(events_module._CONFIRM_WINDOW_S * 1000)
+    assert f"fall due within a {window_ms} ms collection window" in rules["confirm"]
+    assert "at most fallback.batch_max_ids ids" in rules["confirm"]
+    spread = round(2 * events_module._RECONCILE_JITTER * 100)
+    assert f"the Retry-After lengthened by a random 0-{spread}%" in rules["mint_refused"]
+    assert "the backoff resets only when a socket opens" in rules["mint_refused"]
+    assert fallback["socket_retry_jitter"] == f"+0-{spread}%"
 
 
 @pytest.mark.anyio
@@ -1740,6 +1748,8 @@ async def test_an_item_naming_no_id_is_skipped_and_decides_nothing() -> None:
     ("status", "code", "ends"),
     [
         (503, "SERVICE_UNAVAILABLE", False),
+        # Every 429 from batch-wait is transient, whatever its code.
+        (429, "LIMIT_EXCEEDED", False),
         (400, "BAD_REQUEST", True),
         (501, "WORKLOAD_PLANE_ELSEWHERE", True),
     ],

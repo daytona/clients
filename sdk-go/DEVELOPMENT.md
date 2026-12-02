@@ -289,8 +289,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   handle by `mergeBatchItem` (a field the item carries with a non-null value
   replaces the handle's; an omitted or null one keeps it; for `error`, an
   omitted one keeps the handle's and a null clears it), a shared pause on
-  the retry hint of a retryable 429 or 503 (each batch resuming up to 10% of
-  it later; a 429 `LIMIT_EXCEEDED` is not retried and takes no pause), and the
+  the retry hint of a 429 or 503 (each batch resuming up to 10% of it
+  later; every 429 from batch-wait is transient, `batchReadRetryable`, while
+  other reads keep `readRetryable`, where a 429 `LIMIT_EXCEEDED` is final), and the
   read back-off on transient failures. A wait that joins a batch on the wire
   signals `batchSlot.joined`; `readJoinable` cancels the request once 1s has
   passed since it began and the round re-issues it with the newcomer. A new

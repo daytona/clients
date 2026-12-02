@@ -32,12 +32,6 @@ type confirmFetch struct {
 	err   error
 }
 
-// confirmBatcher collects a client's confirming reads by socket endpoint.
-// Reads that fall due within one window go out as one unheld batch-wait
-// request (at most batchMaxIDs ids and batchMaxIDBytes encoded id bytes each),
-// first reads and back-off re-reads alike; a window holding one id keeps its
-// plain GET /sandboxes/{id} (a plain read costs the server less than a batch
-// read).
 // confirmRequest is one chunk of a window and its request context.
 type confirmRequest struct {
 	ctx     context.Context
@@ -51,6 +45,11 @@ type confirmChunk struct {
 	live   int
 }
 
+// confirmBatcher collects a client's confirming reads by socket endpoint.
+// Reads that fall due within one window go out as one unheld batch-wait
+// request (at most batchMaxIDs ids and batchMaxIDBytes encoded id bytes each),
+// first reads and back-off re-reads alike; a window holding one id uses the
+// plain GET /sandboxes/{id}, which also refreshes every detail field.
 type confirmBatcher struct {
 	mu      sync.Mutex
 	windows map[string][]*confirmFetch

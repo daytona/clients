@@ -402,6 +402,14 @@ describe('the client constants', () => {
     expect(confirm).toContain(`a back-off of ${steps}, then every ${CONFIRM_RULES.rereadMaxMs / 1000} s (each +-${pct}%)`)
     expect((fallback as unknown as Record<string, string>)['jitter']).toBe(`+0-${Math.round(CONFIRM_RULES.batchJitterMax * 100)}%`)
     expect((rules['final_check'] as unknown as Record<string, string>)['jitter']).toBe(`+-${pct}%`)
+    // The confirming reads' collection window, and the two retry jitters.
+    expect(confirm).toContain(`fall due within a ${CONFIRM_RULES.windowMs} ms collection window`)
+    expect(confirm).toContain('at most fallback.batch_max_ids ids')
+    const spread = Math.round(CONFIRM_RULES.batchJitterMax * 100)
+    const mintRefused = (contract.client_rules as unknown as Record<string, string>)['mint_refused']!
+    expect(mintRefused).toContain(`the Retry-After lengthened by a random 0-${spread}%`)
+    expect(mintRefused).toContain('the backoff resets only when a socket opens')
+    expect((fallback as unknown as Record<string, string>)['socket_retry_jitter']).toBe(`+0-${spread}%`)
   })
 })
 
@@ -1191,7 +1199,7 @@ describe('review round 3', () => {
     expect(round).toBe(2)
   })
 
-  it.each([[503, 'SERVICE_UNAVAILABLE', false], [400, 'BAD_REQUEST', true], [501, 'WORKLOAD_PLANE_ELSEWHERE', true]] as const)('retries a failed batch request only when transient (%s)', async (status, code, ends) => {
+  it.each([[503, 'SERVICE_UNAVAILABLE', false], [429, 'LIMIT_EXCEEDED', false], [400, 'BAD_REQUEST', true], [501, 'WORKLOAD_PLANE_ELSEWHERE', true]] as const)('retries a failed batch request only when transient (%s)', async (status, code, ends) => {
     const api = fakeApi(() => 'running')
     const original = (api.instance.get as jest.Mock).getMockImplementation()!
     let round = 0

@@ -40,6 +40,14 @@ func readRetryable(err error) bool {
 	return detail.StatusCode >= 500 && detail.StatusCode < 600 && detail.StatusCode != http.StatusNotImplemented
 }
 
+// batchReadRetryable is readRetryable for a batch-wait request (contract
+// fallback.rule): every 429 there is transient. The route never answers
+// LIMIT_EXCEEDED, so a 429 that names it is retried like any other.
+func batchReadRetryable(err error) bool {
+	var detail *Error
+	return readRetryable(err) || (errors.As(err, &detail) && detail.StatusCode == http.StatusTooManyRequests)
+}
+
 // readRetryDelay returns the next backoff after previous and the pause before
 // the next read, which honors the server's RetryAfter.
 func readRetryDelay(previous time.Duration, err error) (backoff, pause time.Duration) {

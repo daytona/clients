@@ -517,7 +517,7 @@ func deliverAnswer(result batchAnswer, members []*batchMember, elapsed time.Dura
 // hint holds every batch back until it has passed.
 func (b *batchReader) failed(rounds *batchRounds, err error) {
 	var detail *Error
-	if !readRetryable(err) || !errors.As(err, &detail) {
+	if !batchReadRetryable(err) || !errors.As(err, &detail) {
 		return
 	}
 	limited := detail.StatusCode == http.StatusTooManyRequests || detail.StatusCode == http.StatusServiceUnavailable
