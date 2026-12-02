@@ -8,6 +8,8 @@ Drives SDK image pull/build, sandbox create, a toolbox process round-trip,
 get/list/delete, and error contracts, through the root client (`Daytona().v2`).
 
 Self-contained: every sandbox and image is uniquely named and torn down on exit.
+Teardown deletes only what this run created: the sandboxes and images it
+tracked, and sandboxes that carry the run's label.
 
 Env:
     DAYTONA_V2_API_URL API root (default https://api.daytona.com; the SDK
@@ -31,12 +33,24 @@ from typing import Callable
 
 from daytona import Daytona as RootDaytona
 from daytona import DaytonaConfig, DaytonaV2Client
-from daytona.v2 import DaytonaError, ImageBuilder, RequestTimeoutError, Sandbox, UnsupportedOperationError
+from daytona.v2 import (
+    DaytonaError,
+    ImageBuilder,
+    NotFoundError,
+    RequestTimeoutError,
+    Sandbox,
+    UnsupportedOperationError,
+)
 
 IMAGE = os.environ.get("SMOKE_IMAGE", "python:3.12-slim")
 RUN = uuid.uuid4().hex[:8]
 SNAP = f"daytona-py-{RUN}"
 DFSNAP = f"daytona-py-df-{RUN}"
+# Labels every sandbox of this run carries, so teardown can find one whose
+# create raised after the server accepted it.
+RUN_LABELS = {"purpose": "pysdk-e2e", "e2e-run": RUN}
+# How long teardown polls search for such a sandbox after an aborted run.
+UNTRACKED_SEARCH_S = 10
 # Dockerfile that layers a marker file on top of the base image so a sandbox
 # booted from the built snapshot can prove the RUN layer took effect.
 DOCKERFILE = f"FROM {IMAGE}\nRUN echo daytona-built-{RUN} > /etc/daytona-marker\n"
@@ -126,6 +140,7 @@ def main() -> int:
         )
     ).v2
 
+    aborted = True
     try:
         log("images: pull")
         t0 = time.time()
@@ -163,7 +178,7 @@ def main() -> int:
 
         log("sandboxes: create from image -> started")
         t0 = time.time()
-        box = daytona.create(SNAP)
+        box = daytona.create(SNAP, name=f"daytona-py-box-{RUN}", labels=RUN_LABELS)
         _boxes.append(box)
         check(
             "sandbox started",
@@ -253,7 +268,7 @@ def main() -> int:
         if df_image is not None:
             log("sandboxes: boot the Dockerfile-built image -> RUN layer applied")
             t0 = time.time()
-            df_box = daytona.create(DFSNAP)
+            df_box = daytona.create(DFSNAP, name=f"daytona-py-df-box-{RUN}", labels=RUN_LABELS)
             _boxes.append(df_box)
             check(
                 "dockerfile sandbox started",
@@ -275,11 +290,12 @@ def main() -> int:
             DaytonaError,
             404,
         )
+        aborted = False
     except Exception:
         check("unexpected exception", False)
         traceback.print_exc()
     finally:
-        teardown(daytona)
+        teardown(daytona, aborted)
 
     log("results")
     print(
@@ -288,18 +304,29 @@ def main() -> int:
     return 0 if FAIL == 0 else 1
 
 
-def teardown(daytona: DaytonaV2Client) -> None:
+def teardown(daytona: DaytonaV2Client, aborted: bool) -> None:
     global FAIL
     if KEEP:
         log("teardown: skipped (DAYTONA_KEEP)")
         return
     log("teardown")
+    undeleted = 0
     for b in _boxes:
         try:
             daytona.delete(b)
         except Exception as e:
             FAIL += 1
-            print(f"    box delete failed: {str(e)[:80]}")
+            undeleted += 1
+            print(f"    sandbox {b.id} delete failed: {e}")
+    for b in untracked_boxes(daytona, aborted):
+        try:
+            daytona.delete(b)
+        except NotFoundError:
+            pass  # a create that raised may also have failed on the server
+        except Exception as e:
+            FAIL += 1
+            undeleted += 1
+            print(f"    untracked sandbox {b.id} of this run delete failed: {e}")
     # Image references can still be releasing after sandbox deletion has
     # completed; retry conflicts for a bounded time.
     for image in _images:
@@ -310,9 +337,34 @@ def teardown(daytona: DaytonaV2Client) -> None:
             except DaytonaError as e:
                 if getattr(e, "status_code", None) != 409 or attempt == 59:
                     FAIL += 1
-                    print(f"    image delete failed: {str(e)[:80]}")
+                    held = " (a sandbox of this run did not finish deleting, see above)" if undeleted else ""
+                    print(f"    image {image.name} delete failed{held}: {e}")
                     break
                 time.sleep(2)
+
+
+def untracked_boxes(daytona: DaytonaV2Client, aborted: bool) -> list[Sandbox]:
+    """Best effort: sandboxes of this run that `_boxes` misses, i.e. a create
+    that raised after the server accepted it. Found by the run's label, so
+    never another run's. Search trails writes by a few seconds, so after an
+    aborted run it polls briefly; a failed search is reported and skipped."""
+    # Match names too: a search item can carry the id in another (region-tagged) form.
+    tracked = {b.id for b in _boxes} | {b.name for b in _boxes if b.name is not None}
+    deadline = time.time() + (UNTRACKED_SEARCH_S if aborted else 0)
+    while True:
+        try:
+            found = daytona.search(labels=RUN_LABELS, limit=50).items
+        except Exception as e:
+            print(f"    search for this run's sandboxes failed, skipped: {e}")
+            return []
+        untracked = [
+            s
+            for s in found
+            if s.id not in tracked and s.name not in tracked and s.state not in ("destroying", "destroyed")
+        ]
+        if untracked or time.time() >= deadline:
+            return untracked
+        time.sleep(1)
 
 
 if __name__ == "__main__":
