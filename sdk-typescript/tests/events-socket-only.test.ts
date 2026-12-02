@@ -1663,10 +1663,14 @@ describe('review round 5', () => {
     let release!: () => void
     const released = new Promise<void>((resolve) => { release = resolve })
     const sent: string[][] = []
+    const sentAt: number[] = []
+    // When each newcomer was registered, by sandbox id.
+    const registered = new Map<string, number>()
     ;(api.instance.get as jest.Mock).mockImplementation(async (_url: string, config: { params: Record<string, unknown>; signal?: AbortSignal; daytona?: { onSend?: () => void } }) => {
       config.daytona?.onSend?.()
       const ids = String(config.params['ids']).split(',')
       sent.push(ids)
+      sentAt.push(Date.now())
       await new Promise<void>((resolve, reject) => {
         void released.then(resolve)
         config.signal?.addEventListener('abort', () => reject(new ClientClosedError()), { once: true })
@@ -1680,9 +1684,12 @@ describe('review round 5', () => {
       const began = Date.now()
       for (let index = 0; index < 15; index++) {
         await new Promise((r) => setTimeout(r, 100))
-        waits.push(h.wait(sameId ? 'same-regiona' : `sb${index}-regiona`, newcomer, { timeout: 10_000, reader: api.instance, confirmHeld: kind === 'confirmHeld' }))
+        const id = sameId ? 'same-regiona' : `sb${index}-regiona`
+        waits.push(h.wait(id, newcomer, { timeout: 10_000, reader: api.instance, confirmHeld: kind === 'confirmHeld' }))
+        registered.set(id, Date.now())
       }
       await new Promise((r) => setTimeout(r, Math.max(0, 1_600 - (Date.now() - began))))
+      const whileHeld = sent.length
       release()
       const outcomes = await Promise.all(waits)
       expect(outcomes.map((outcome) => outcome.state)).toEqual(Array(16).fill('started'))
@@ -1690,6 +1697,15 @@ describe('review round 5', () => {
       // Newcomers on other sandboxes, and those that never ride, still
       // re-issue it.
       else expect(sent.length).toBeGreaterThanOrEqual(2)
+      if (kind === 'other') {
+        // Each re-issue while the request was held carries every newcomer
+        // registered before it went out (a 20 ms margin for the scheduler),
+        // sb0 included.
+        expect(sent[1]).toContain('sb0-regiona')
+        for (let request = 1; request < whileHeld; request++) {
+          for (const [id, at] of registered) if (at < sentAt[request]! - 20) expect(sent[request]).toContain(id)
+        }
+      }
     } finally {
       await h.detach()
     }

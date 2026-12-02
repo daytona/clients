@@ -530,12 +530,15 @@ func TestWaitANewcomerOnASandboxTheHeldRequestCarriesRidesIt(t *testing.T) {
 				// Given: a held request (2 s, the first wait's budget) on the
 				// wire, answered at 1.6 s.
 				release := make(chan struct{})
+				began := time.Now()
 				var mu sync.Mutex
 				var sent []string
+				var sentAt []time.Duration
 				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
 					ids := r.URL.Query().Get("ids")
 					mu.Lock()
 					sent = append(sent, ids)
+					sentAt = append(sentAt, time.Since(began))
 					mu.Unlock()
 					select {
 					case <-release:
@@ -567,6 +570,7 @@ func TestWaitANewcomerOnASandboxTheHeldRequestCarriesRidesIt(t *testing.T) {
 				synctest.Wait()
 				mu.Lock()
 				whileHeld := append([]string(nil), sent...)
+				heldAt := append([]time.Duration(nil), sentAt...)
 				mu.Unlock()
 				close(release)
 				for range 16 {
@@ -577,8 +581,19 @@ func TestWaitANewcomerOnASandboxTheHeldRequestCarriesRidesIt(t *testing.T) {
 				// re-issued with them.
 				if sameID {
 					require.Equal(t, []string{"sbx"}, whileHeld)
-				} else {
-					require.GreaterOrEqual(t, len(whileHeld), 2)
+					return
+				}
+				// Each re-issue carries every newcomer that registered before
+				// it went out (newcomer i at (i+1) × 100 ms), sb0 included.
+				require.GreaterOrEqual(t, len(whileHeld), 2)
+				require.Contains(t, strings.Split(whileHeld[1], ","), "sb0")
+				for request := 1; request < len(whileHeld); request++ {
+					carried := strings.Split(whileHeld[request], ",")
+					for index := range 15 {
+						if time.Duration(index+1)*100*time.Millisecond < heldAt[request] {
+							require.Contains(t, carried, "sb"+strconv.Itoa(index), "request %d at %v", request, heldAt[request])
+						}
+					}
 				}
 			})
 		})

@@ -3120,6 +3120,9 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: s
     loop = asyncio.get_running_loop()
     release = asyncio.Event()
     sent: List[List[str]] = []
+    sent_at: List[float] = []
+    # When each newcomer was registered, by sandbox id.
+    registered: Dict[str, float] = {}
 
     class Reader:
         async def send(self, spec: RequestSpec) -> Dict[str, object]:
@@ -3127,6 +3130,7 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: s
                 spec.on_send()
             ids = str((spec.params or {})["ids"]).split(",")
             sent.append(ids)
+            sent_at.append(loop.time())
             await release.wait()
             return {"sandboxes": [_sandbox_detail_payload(sid, "running") for sid in ids]}
 
@@ -3155,7 +3159,10 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: s
                     )
                 )
             )
+            await asyncio.sleep(0)
+            registered[sandbox_id] = loop.time()
         await asyncio.sleep(max(0.0, 1.6 - (loop.time() - began)))
+        while_held = len(sent)
         release.set()
         outcomes = await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
         assert [outcome.state for outcome in outcomes] == ["started"] * 16
@@ -3165,6 +3172,15 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: s
             # Newcomers on other sandboxes, and those that never ride, still
             # re-issue it.
             assert len(sent) >= 2
+        if kind == "other":
+            # Each re-issue while the request was held carries every newcomer
+            # registered before it went out (a 20 ms margin for the
+            # scheduler), sb0 included.
+            assert "sb0-region-a" in sent[1]
+            for request in range(1, while_held):
+                for sandbox_id, at in registered.items():
+                    if at < sent_at[request] - 0.02:
+                        assert sandbox_id in sent[request], (request, sandbox_id)
     finally:
         for task in tasks:
             task.cancel()
