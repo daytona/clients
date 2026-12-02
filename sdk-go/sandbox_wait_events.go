@@ -512,6 +512,11 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 	target := w.target(event.State)
 	terminal := slices.Contains(w.terminal, event.State)
 	switch {
+	case target && o.repeatsRefuted(event):
+		// A repeat of a report a read refuted decides nothing, not even for
+		// a wait whose target it is: the wait judges that stored read
+		// instead (Python and TypeScript return for the whole id).
+		return o.confirmTerminal(ctx, event)
 	case o.answers(event):
 		// A snapshot of a subscribe sent since then: it decides a target; a
 		// terminal state is confirmed by a read like any other.

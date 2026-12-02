@@ -71,6 +71,10 @@ type confirmReport struct {
 	has   bool
 	fresh stateObservation
 	err   error
+	// refuted: a read of the report refuted it for some wait; a frame that
+	// repeats it decides nothing for any wait, a target of another wait
+	// included (as in Python and TypeScript).
+	refuted bool
 	// read is the fetch that answered the latest read: a wait that joins
 	// after it takes its sandbox into its own handle (every field the read
 	// carried), as the members did.
@@ -129,6 +133,16 @@ func (o *waitObserver) confirmTerminal(ctx context.Context, event stateObservati
 	}
 	o.report, o.reportKey = event, reportKey(event)
 	return o.confirmRead(ctx, false)
+}
+
+// repeatsRefuted reports whether event repeats the sandbox's report that a
+// read refuted: it decides nothing, for a wait whose target it is too.
+func (o *waitObserver) repeatsRefuted(event stateObservation) bool {
+	book := o.w.sandbox.client.confirmations()
+	book.mu.Lock()
+	defer book.mu.Unlock()
+	s := book.ids[sandboxIdentity(o.w.sandbox.id)]
+	return s != nil && s.report != nil && s.report.refuted && s.report.key == reportKey(event)
 }
 
 // newerThan reports whether this wait, or the sandbox's latest report, is
@@ -426,6 +440,7 @@ func (o *waitObserver) queuedTargetWins() bool {
 // refutedBy records that r's latest read refuted the report for this wait,
 // and arms its next re-read (entered with the book locked).
 func (o *waitObserver) refutedBy(r *confirmReport) {
+	r.refuted = true
 	o.judged, o.judgedReads = r, r.reads
 	o.scheduleReread(r)
 }

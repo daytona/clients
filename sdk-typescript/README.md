@@ -1494,7 +1494,7 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   wait, a terminal state no lag can
   show (or the reported one again) throws `SandboxTerminalStateError` with the
   read's state and reason, and any other state refutes the report, so the
-  wait stays on the stream and frames repeating that report decide nothing.
+  wait stays on the stream and frames repeating that report decide nothing, for any wait on the sandbox (also one whose target that state is, which judges the read instead).
   While the stream keeps repeating a refuted report, it is read again on a
   back-off of 2 s, 4 s, 8 s and 16 s, then every 30 s (each lengthened by a
   random 0–20%, never shortened, counted from the end of the last read), shared and batched the same way as the

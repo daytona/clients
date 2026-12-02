@@ -2485,3 +2485,51 @@ func TestWait_aNewerStateQueuedDuringAConfirmingReadSupersedesTheReport(t *testi
 		})
 	}
 }
+
+func TestWait_aRepeatOfARefutedReportDecidesNothingForAWaitWhoseTargetItIs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a wait for started sees destroyed@2; its read shows booting,
+		// which refutes the report.
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			item := sandboxFixture("sbx")
+			item["status"] = "booting"
+			writeJSON(t, w, item)
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		first := make(chan error, 1)
+		go func() { first <- sandbox.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateDestroyed, RawState: "deleted", Version: 2})
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		require.Equal(t, 1, reads)
+		// When: a wait for destroyed registers and the report is repeated.
+		other, err := sandbox.client.lifecycleSandbox("sbx")
+		require.NoError(t, err)
+		second := make(chan error, 1)
+		go func() {
+			second <- other.Wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateDestroyed}, Timeout: WaitForever})
+		}()
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateDestroyed, RawState: "deleted", Version: 2})
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		// Then: the repeat decides nothing for it either (the read refuted
+		// it), and no new read is made; a newer report does decide.
+		select {
+		case secondErr := <-second:
+			t.Fatalf("the repeat of a refuted report ended the wait: %v", secondErr)
+		default:
+		}
+		require.Equal(t, 1, reads)
+		source.send(stateObservation{State: SandboxStateDestroyed, RawState: "deleted", Version: 3})
+		require.NoError(t, <-second)
+		cancel()
+		<-first
+	})
+}
