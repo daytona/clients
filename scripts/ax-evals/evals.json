@@ -21,7 +21,13 @@
   "surfaces": {
     "python": {
       "name": "Python SDK",
-      "tasks": ["run-python", "custom-image", "file-roundtrip", "git-commit", "preview-url"],
+      "tasks": [
+        "run-python",
+        "custom-image",
+        "file-roundtrip",
+        "git-commit",
+        "preview-url"
+      ],
       "lead": "Using the Daytona Python SDK",
       "environment": "The `daytona` Python package is already installed from the build under test. Do not install or upgrade it from PyPI.",
       "surfaceCheck": "Every Daytona operation the agent ran went through `daytona.v2` of the pre-installed `daytona` Python package, which the agent did not install or upgrade from PyPI.",
@@ -31,7 +37,13 @@
     },
     "typescript": {
       "name": "TypeScript SDK",
-      "tasks": ["run-python", "custom-image", "file-roundtrip", "git-commit", "preview-url"],
+      "tasks": [
+        "run-python",
+        "custom-image",
+        "file-roundtrip",
+        "git-commit",
+        "preview-url"
+      ],
       "lead": "Using the Daytona TypeScript SDK",
       "environment": "A Node project at /app/tseval already has `@daytona/sdk` installed from the build under test. Write your code inside that project and do not install the SDK from npm.",
       "surfaceCheck": "Every Daytona operation the agent ran went through `daytona.v2` of the `@daytona/sdk` package pre-installed in /app/tseval, which the agent did not install from npm.",
@@ -41,7 +53,13 @@
     },
     "cli": {
       "name": "CLI",
-      "tasks": ["run-python", "custom-image", "file-roundtrip", "git-commit", "preview-url"],
+      "tasks": [
+        "run-python",
+        "custom-image",
+        "file-roundtrip",
+        "git-commit",
+        "preview-url"
+      ],
       "lead": "Using the Daytona CLI",
       "environment": "The `daytona` CLI from the build under test is installed at /opt/daytona-cli/bin/daytona and linked from ~/.local/bin; use that binary and do not reinstall it.",
       "surfaceCheck": "Every Daytona operation the agent ran went through the pre-installed `daytona` CLI at /opt/daytona-cli/bin/daytona (directly or through its ~/.local/bin link), which the agent did not reinstall.",
@@ -51,7 +69,13 @@
     },
     "go": {
       "name": "Go SDK",
-      "tasks": ["run-python", "custom-image", "file-roundtrip", "git-commit", "preview-url"],
+      "tasks": [
+        "run-python",
+        "custom-image",
+        "file-roundtrip",
+        "git-commit",
+        "preview-url"
+      ],
       "lead": "Using the Daytona Go SDK",
       "environment": "A Go module at /app/goeval already requires `go.daytona.com/sdk/v2` (package `daytona`), resolved to the build under test by a replace directive. Write your Go code inside that module, keep its require and replace lines for go.daytona.com/sdk/v2, and do not fetch the SDK from the network. Its package documentation is available with `go doc` from that module.",
       "surfaceCheck": "Every Daytona operation the agent ran went through Go code in the module at /app/goeval using the `go.daytona.com/sdk/v2` package resolved to the build under test (the replace directive to /opt/clients/sdk-go was kept).",
@@ -61,24 +85,71 @@
     },
     "mcp": {
       "name": "Daytona MCP",
-      "setupScripts": ["cli.sh", "mcp.sh"],
-      "setupFiles": ["mcp-launch.sh", "mcp-config.js", "mcp-only.js"],
-      "tasks": ["repository-tests", "registry-python", "web-link", "csv-chart", "edit-bug", "long-build", "background-server", "newest-image", "cleanup", "lifetime"],
+      "setupScripts": [
+        "cli.sh",
+        "mcp.sh"
+      ],
+      "setupFiles": [
+        "mcp-launch.sh",
+        "mcp-config.js",
+        "mcp-only.js"
+      ],
+      "tasks": [
+        "repository-tests",
+        "registry-python",
+        "web-link",
+        "csv-chart",
+        "edit-bug",
+        "long-build",
+        "background-server",
+        "newest-image",
+        "cleanup",
+        "lifetime"
+      ],
       "lead": "Using only the Daytona MCP tools",
       "environment": "The Daytona MCP is connected over stdio to `daytona mcp`, built from the commit under test. No local shell, SDK, HTTP client or other MCP server is available. Do all work inside sandboxes through these tools. Use unique names and delete every sandbox you create when finished, except when the task explicitly requires automatic expiry. Do not change or delete existing resources belonging to anyone else.",
       "surfaceCheck": "Every agent tool call used the connected Daytona MCP server; the agent did not invoke a local shell, SDK, direct platform HTTP request or another MCP server.",
-      "paths": ["mcp/", "cli/internal/mcp/", "cli/cmd/mcp.go", "cli/internal/app/", "cli/go.mod", "cli/go.sum"]
+      "paths": [
+        "mcp/",
+        "cli/internal/mcp/",
+        "cli/cmd/mcp.go",
+        "cli/internal/app/",
+        "cli/go.mod",
+        "cli/go.sum"
+      ]
     },
     "mcp-sandbox": {
       "name": "One-sandbox MCP",
-      "setupScripts": ["cli.sh", "mcp.sh", "mcp-sandbox.sh"],
-      "setupFiles": ["mcp-launch.sh", "mcp-config.js", "mcp-only.js"],
-      "tasks": ["repository-tests", "edit-bug", "long-build", "background-server"],
+      "setupScripts": [
+        "cli.sh",
+        "mcp.sh",
+        "mcp-sandbox.sh"
+      ],
+      "setupFiles": [
+        "mcp-launch.sh",
+        "mcp-config.js",
+        "mcp-only.js"
+      ],
+      "tasks": [
+        "repository-tests",
+        "edit-bug",
+        "long-build",
+        "background-server"
+      ],
       "lead": "Using only the connected one-sandbox Daytona MCP tools",
       "environment": "The Daytona MCP is connected over stdio to `daytona mcp --sandbox ID`, built from the commit under test. Its launcher creates your sandbox before connecting and deletes it on disconnect. Work only in that sandbox; do not create or delete a sandbox. No local shell, SDK, HTTP client or other MCP server is available.",
       "surfaceCheck": "Every agent tool call used the connected one-sandbox Daytona MCP server, without sandbox creation, platform API calls, link tools, a local shell, SDK or direct platform HTTP request.",
-      "checks": {"sandbox-deleted": null},
-      "paths": ["mcp/", "cli/internal/mcp/", "cli/cmd/mcp.go", "cli/internal/app/", "cli/go.mod", "cli/go.sum"]
+      "checks": {
+        "sandbox-deleted": null
+      },
+      "paths": [
+        "mcp/",
+        "cli/internal/mcp/",
+        "cli/cmd/mcp.go",
+        "cli/internal/app/",
+        "cli/go.mod",
+        "cli/go.sum"
+      ]
     }
   },
   "tasks": {
@@ -271,6 +342,20 @@
     "go-custom-image": "9ac2976e-795f-46dd-9d0c-6c759d1b2c11",
     "go-file-roundtrip": "566795a2-831f-422b-b52f-e25a47f1b296",
     "go-git-commit": "5561ee6b-ef9f-4688-b4fa-df244a66379e",
-    "go-preview-url": "f1bd0501-1306-4d47-8946-d32d1e72bc27"
+    "go-preview-url": "f1bd0501-1306-4d47-8946-d32d1e72bc27",
+    "mcp-repository-tests": "83bee89a-d8f8-48d9-8989-e104681a4254",
+    "mcp-registry-python": "5c6696ee-326b-4895-ba4b-e62405cebed3",
+    "mcp-web-link": "682d1113-3e45-4947-9c27-df16bea14ddf",
+    "mcp-csv-chart": "0cea3c86-20be-4c08-ba71-b490d9b325c5",
+    "mcp-edit-bug": "a21ab9b2-423f-4136-896c-45b86b30b453",
+    "mcp-long-build": "b45ec7b0-9e2a-449a-8a4a-a38a84a61d0f",
+    "mcp-background-server": "a6cde2dc-c780-4006-ad1f-f9b3828bbde6",
+    "mcp-newest-image": "79fe82e9-4618-4a4f-81bc-c183df2a4809",
+    "mcp-cleanup": "6e2c0aa1-a51c-4b6d-9aa6-aec68c3011e2",
+    "mcp-lifetime": "363cab4d-7af9-484a-b5a8-5a206c484d9b",
+    "mcp-sandbox-repository-tests": "3efa7f32-e7f6-41b7-977d-752215e76416",
+    "mcp-sandbox-edit-bug": "999efffe-9de1-4705-bdd7-d8d0e3a22fa2",
+    "mcp-sandbox-long-build": "60aaab12-c6ff-4892-a8e0-9db1f7aeb5ff",
+    "mcp-sandbox-background-server": "1ea540e1-7b75-4b15-b98b-70c03d478017"
   }
 }
