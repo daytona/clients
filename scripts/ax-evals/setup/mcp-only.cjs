@@ -1,12 +1,13 @@
 // Copyright Daytona Platforms Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Claude Code PreToolUse boundary: in the coding agent's session, reject every
-// tool outside this eval's server. Firegoat sets a prompt's environment,
-// DAYTONA_API_KEY included, on the coding agent's process only, so a session
-// without it, such as the one that grades the run, keeps its own tools.
-// WaitForMcpServers only waits for MCP servers to connect.
-if (!process.env.DAYTONA_API_KEY) process.exit(0)
+// Claude Code PreToolUse boundary: in the evaluated agent's session, reject
+// every tool outside this eval's server; the session that grades the run keeps
+// its own tools (mcp-agent.cjs tells them apart). WaitForMcpServers only waits
+// for MCP servers to connect.
+const { isAgentSession } = require('./mcp-agent.cjs')
+
+if (!isAgentSession()) process.exit(0)
 
 let input = ''
 process.stdin.setEncoding('utf8')

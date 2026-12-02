@@ -92,6 +92,7 @@
       "setupFiles": [
         "mcp-launch.sh",
         "mcp-config.cjs",
+        "mcp-agent.cjs",
         "mcp-only.cjs"
       ],
       "tasks": [
@@ -128,6 +129,7 @@
       "setupFiles": [
         "mcp-launch.sh",
         "mcp-config.cjs",
+        "mcp-agent.cjs",
         "mcp-only.cjs"
       ],
       "tasks": [

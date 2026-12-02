@@ -14,20 +14,24 @@ binary. Only that binary comes from the checkout under test.
 
 Both MCP surfaces configure Claude Code in the project the agent starts in
 (`/app`): `.mcp.json` runs `/opt/daytona-mcp/launch.sh`, and
-`.claude/settings.json` adds a `PreToolUse` hook that, in the coding agent's
-session, rejects **every** tool name outside `mcp__daytona__*`: built-in shell,
-file, network and delegation tools, future built-ins and other MCP servers
-(only `WaitForMcpServers`, which waits for the server to connect, passes).
-`ENABLE_TOOL_SEARCH=false` loads all tools upfront without a search tool.
+`.claude/settings.json` adds a `PreToolUse` hook that, in the evaluated
+agent's session, rejects **every** tool name outside `mcp__daytona__*`:
+built-in shell, file, network and delegation tools, future built-ins and other
+MCP servers (only `WaitForMcpServers`, which waits for the server to connect,
+passes). `ENABLE_TOOL_SEARCH=false` loads all tools upfront without a search
+tool. Claude Code's managed settings (`/etc/claude-code/managed-settings.json`)
+approve the server and permit its tools, which a project file cannot do for a
+`claude -p` or SDK session.
+
 Firegoat grades the run with another Claude Code session in the same project,
-which must keep its own tools, and the harness points the agent's user
-configuration elsewhere (`CLAUDE_CONFIG_DIR`) and rewrites it. So the setup
-adds no deny rules, and the hook restricts only a session that has
-`DAYTONA_API_KEY`, which Firegoat sets from the prompt on the coding agent's
-process alone. Claude Code's managed settings
-(`/etc/claude-code/managed-settings.json`) approve the server and permit its
-tools, which a project file cannot do for a `claude -p` or SDK session. These
-settings are for the disposable eval environment, not a developer's machine.
+with the same credentials, which must keep its own tools and must not start
+fixtures. `setup/mcp-agent.cjs` tells the two apart: the harness launches the
+agent through `/app/.acpxrc.json`, which gives it its own `CLAUDE_CONFIG_DIR`.
+The hook restricts, and the launcher serves, only that session; without a
+usable launch file every session counts as the agent's, so the restrictions
+fail closed. No deny rules are written, since every session in the project
+would read them. These settings are for the disposable eval environment, not a
+developer's machine.
 
 Firegoat setup cannot read prompt credentials: it runs before the agent's
 environment is installed. The launcher therefore provisions its fixture on

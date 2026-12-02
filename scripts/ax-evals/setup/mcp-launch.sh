@@ -26,6 +26,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
+# The session that grades the run reads the same .mcp.json: it gets no server,
+# so it creates no fixture of its own and calls nothing.
+if ! node "$state/mcp-agent.cjs"; then
+  echo "the eval's Daytona MCP serves only the evaluated agent's session" >&2
+  exit 1
+fi
 case "$mode" in
   sandbox|csv)
     label="ax_eval_fixture=$mode"

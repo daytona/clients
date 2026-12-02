@@ -124,10 +124,10 @@ test('MCP-only hook accepts Daytona tools and rejects all alternative execution 
     ['Bash', 2], ['Agent', 2], ['Read', 2], ['WebFetch', 2], ['StructuredOutput', 2],
     ['mcp__other__sandbox_exec', 2], ['mcp__daytona_evil__sandbox_exec', 2], ['UnknownFutureTool', 2],
   ]
-  // When the actual PreToolUse program receives each call in the coding
-  // agent's session, which holds the eval's DAYTONA_API_KEY.
+  // When the actual PreToolUse program receives each call in a session it
+  // cannot tell from the agent's (no harness launch file), which it restricts.
   const statuses = cases.map(([name]) => spawnSync(process.execPath, [path.join(setup, 'mcp-only.cjs')], {
-    input: JSON.stringify({ tool_name: name }), encoding: 'utf8', env: { ...process.env, DAYTONA_API_KEY: 'local-fixture' },
+    input: JSON.stringify({ tool_name: name }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: os.tmpdir() },
   }).status)
   // Then only the configured server can execute tools; waiting for it to
   // connect is allowed.
@@ -222,7 +222,7 @@ test('the installed helpers run under a parent package.json of type module', (t)
     encoding: 'utf8',
   })
   const allowed = spawnSync(process.execPath, [path.join(installed, 'mcp-only.cjs')], {
-    input: JSON.stringify({ tool_name: 'mcp__daytona__sandbox_list' }), encoding: 'utf8', env: { ...process.env, DAYTONA_API_KEY: 'local-fixture' },
+    input: JSON.stringify({ tool_name: 'mcp__daytona__sandbox_list' }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: root },
   })
   // Then both run as CommonJS: the helper configures Claude Code, and the hook
   // allows a Daytona tool.
@@ -239,6 +239,7 @@ for (const [mode, serverStatus] of [['project', 0], ['sandbox', 0], ['csv', 0], 
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
     const binary = path.join(dir, 'daytona')
     fs.writeFileSync(path.join(dir, 'mode'), mode)
+    fs.copyFileSync(path.join(setup, 'mcp-agent.cjs'), path.join(dir, 'mcp-agent.cjs'))
     fs.writeFileSync(binary, `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\\n' "$*" >> "$AX_CALLS"
@@ -258,7 +259,7 @@ esac
     const protocol = '{"jsonrpc":"2.0","id":1,"method":"initialize"}\n'
     // When connecting the MCP client and then disconnecting.
     const result = spawnSync('bash', [path.join(setup, 'mcp-launch.sh')], {
-      env: { ...process.env, DAYTONA_AX_BINARY: binary, DAYTONA_AX_STATE: dir,
+      env: { ...process.env, DAYTONA_AX_BINARY: binary, DAYTONA_AX_STATE: dir, CLAUDE_PROJECT_DIR: dir,
         AX_CALLS: path.join(dir, 'calls'), AX_UPLOAD: path.join(dir, 'upload'),
         AX_OWNED: path.join(dir, 'owned'), AX_SERVER_STATUS: String(serverStatus) },
       input: protocol, encoding: 'utf8',
@@ -281,5 +282,32 @@ esac
         assert.equal(fs.readFileSync(path.join(dir, 'upload'), 'utf8').trim().split('\n').length, 5)
       }
     }
+  })
+}
+
+for (const mode of ['project', 'sandbox', 'csv']) {
+  test(`launcher serves no other session than the agent's in ${mode} mode`, (t) => {
+    // Given the session that grades the run: the harness launch file gives the
+    // agent another configuration directory.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-mcp-launch-grader-'))
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+    fs.writeFileSync(path.join(dir, 'mode'), mode)
+    fs.copyFileSync(path.join(setup, 'mcp-agent.cjs'), path.join(dir, 'mcp-agent.cjs'))
+    fs.writeFileSync(path.join(dir, '.acpxrc.json'), JSON.stringify({
+      agents: { target: { args: ['CLAUDE_CONFIG_DIR=/logs/agent/sessions'] } }, defaultAgent: 'target',
+    }))
+    const binary = path.join(dir, 'daytona')
+    fs.writeFileSync(binary, '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$AX_CALLS"\n', { mode: 0o755 })
+    // When it connects.
+    const result = spawnSync('bash', [path.join(setup, 'mcp-launch.sh')], {
+      env: { ...process.env, DAYTONA_AX_BINARY: binary, DAYTONA_AX_STATE: dir, CLAUDE_PROJECT_DIR: dir,
+        CLAUDE_CONFIG_DIR: '/logs/verifier/claude', AX_CALLS: path.join(dir, 'calls') },
+      input: '{"jsonrpc":"2.0","id":1,"method":"initialize"}\n', encoding: 'utf8',
+    })
+    // Then the launcher refuses before creating a fixture or starting a server.
+    assert.equal(result.status, 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /serves only the evaluated agent's session/)
+    assert.equal(fs.existsSync(path.join(dir, 'calls')), false)
   })
 }

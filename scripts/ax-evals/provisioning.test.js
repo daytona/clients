@@ -113,6 +113,22 @@ print(json.dumps(checks))
   assert.equal(typeof checks['mcp-long-build']['sandbox-deleted'], 'string')
 })
 
+test('every stored setup command fits Firegoat\'s limit', () => {
+  // Given every eval's composed setup command.
+  const script = `
+import importlib.util, json
+spec = importlib.util.spec_from_file_location("ax_sync", ${JSON.stringify(path.join(__dirname, 'sync.py'))})
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+config = json.loads(module.CONFIG.read_text())
+print(json.dumps({name: len(module.prompt_fields(config, name)[1]["setupCommand"]) for name in module.eval_names(config)}))
+`
+  // When measuring them.
+  const lengths = JSON.parse(execFileSync('python3', ['-c', script], { encoding: 'utf8' }))
+  // Then each is within the 16,384 characters Firegoat accepts.
+  for (const [name, length] of Object.entries(lengths)) assert.ok(length <= 16384, `${name}: ${length}`)
+})
+
 test('legacy setup commands retain their original shell composition', () => {
   // Given the same source scripts used before adding task-specific MCP setup.
   const script = `
