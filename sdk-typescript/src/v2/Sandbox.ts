@@ -458,7 +458,7 @@ export class Sandbox {
 
   /** @internal */
   public learnEventDestination(destination: string | undefined): void {
-    if (destination && this._hub !== undefined) this._hub.learn(this.id, destination)
+    if (destination && this._hub !== undefined) this._hub.learn(this.id, destination, this.region)
   }
 
   /** @internal */
@@ -1307,8 +1307,9 @@ export class Sandbox {
    * batched reads with no stream, the macOS read after `started`) is described
    * in the README's "How waits work"; with the budget spent, or when the
    * confirming read fails, the reported state is thrown. The same rules hold for the other lifecycle waits and the
-   * create and fork waits. The handle takes a report's state and error message,
-   * keeping its other fields as of the last read (`refreshData()` reloads them).
+   * create and fork waits. The handle takes a stream report's state and error
+   * message, keeping its other fields as of the last read (`refreshData()`
+   * reloads them); a batched read also replaces every field it carries.
    */
   public async wait(options: WaitOptions = {}): Promise<this> {
     assertKnownOptions('WaitOptions', options, WAIT_KEYS)

@@ -92,11 +92,18 @@ func (s *session[T]) move(id string, target *session[T]) {
 		s.entries[id] = &entry[T]{sent: true}
 	}
 	if held := target.entries[id]; held != nil && len(held.listeners) > 0 {
+		// Its watches now follow held: wake any waiting on e's next send.
+		e.signalSent()
 		for w := range e.listeners {
 			held.listeners[w] = struct{}{}
 			w.session = target
 		}
 		held.fresh, held.cached = true, nil
+		// The merged watch is as old as its oldest listener: the stale sweep
+		// keeps treating a long wait as long.
+		if !e.watchedSince.IsZero() && (held.watchedSince.IsZero() || e.watchedSince.Before(held.watchedSince)) {
+			held.watchedSince = e.watchedSince
+		}
 	} else {
 		e.sent, e.fresh, e.cached, e.refusedAt, e.sentAt, e.lastSent = false, true, nil, time.Time{}, nil, time.Time{}
 		target.entries[id] = e

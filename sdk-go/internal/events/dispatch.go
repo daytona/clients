@@ -53,8 +53,14 @@ func (s *session[T]) dispatchState(f frame) {
 	s.publish(e, update)
 }
 
-// answered pops when the subscribe a snapshot or a per-id error answers went
-// out.
+// answered pops when the subscribe a snapshot or a per-id NOT_FOUND answers
+// went out. Per the contract's subscribe semantics one socket answers an id's
+// subscribes in order and may drop a superseded queued snapshot, so pairing
+// with the oldest outstanding send never takes a snapshot as fresher than it
+// is. A LIMIT or MALFORMED refusal travels apart from the snapshot answers
+// and carries no order (subscribe #2's LIMIT can arrive before subscribe #1's
+// queued snapshot), so it pops nothing: an extra old entry only delays a
+// confirmation, and a retried subscribe appends its own send time.
 func (e *entry[T]) answered() time.Time {
 	if len(e.sentAt) == 0 {
 		return time.Time{}
@@ -92,7 +98,12 @@ func (s *session[T]) dispatchError(f frame) {
 	if e == nil || len(e.listeners) == 0 {
 		return
 	}
-	e.answered()
+	if f.Code == "NOT_FOUND" {
+		// Only NOT_FOUND is ordered with the snapshots it stands in for; a
+		// per-id LIMIT or MALFORMED travels apart from them and pops nothing
+		// (answered).
+		e.answered()
+	}
 	switch f.Code {
 	case "LIMIT":
 		if e.refusedAt.IsZero() {

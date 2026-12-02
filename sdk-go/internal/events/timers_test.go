@@ -287,7 +287,8 @@ func TestEachNewSocketStartsWithTheFullSubscribeBurst(t *testing.T) {
 	nextFrame(t, reconnected, "subscribe")
 	f.hub.mu.Lock()
 	defer f.hub.mu.Unlock()
-	require.Greater(t, s.tokens, float64(subscribeBurst-10))
+	// The full burst less the one id the resubscribe spent.
+	require.InDelta(t, float64(subscribeBurst-1), s.tokens, 0)
 }
 
 func TestReconnectWaitsOutTheWholeRetryHint(t *testing.T) {
@@ -415,4 +416,54 @@ func TestStaleThresholdScalesWithTheWatchsAge(t *testing.T) {
 		require.Equal(t, test.want, staleThreshold(now, now.Add(-test.age)), test.age)
 	}
 	require.Equal(t, staleAfter, staleThreshold(now, time.Time{}))
+}
+
+func TestAPerIDLimitPopsNoSubscribeSendTime(t *testing.T) {
+	// Given: subscribe #1 went out unanswered, then a re-subscribe (#2).
+	f := newFixture(t, 0)
+	first := f.clock.Now()
+	ch, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	send(t, p, `{"type":"event","id":"sbx","status":"running","version":1}`)
+	receive(t, ch)
+	f.clock.advance(time.Second)
+	live.Resubscribe()
+	f.clock.advance(flushDelay)
+	nextFrame(t, p, "subscribe")
+
+	// When: the server refuses #2 with a LIMIT before #1's queued snapshot.
+	send(t, p, `{"type":"error","id":"sbx","code":"LIMIT"}`)
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"running","version":1}`)
+
+	// Then: the snapshot answers #1, as of before the re-subscribe.
+	require.Equal(t, first, receive(t, ch).Answered)
+}
+
+func TestSentAtSignalsTheNextSubscribeOfTheWatchedID(t *testing.T) {
+	// Given: a watch whose first subscribe went out.
+	f := newFixture(t, 0)
+	_, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	first, next := live.SentAt()
+	require.False(t, first.IsZero())
+	select {
+	case <-next:
+		t.Fatal("signalled before the next subscribe went out")
+	default:
+	}
+
+	// When: a re-subscribe goes out.
+	f.clock.advance(time.Second)
+	live.Resubscribe()
+	f.clock.advance(flushDelay)
+	nextFrame(t, p, "subscribe")
+
+	// Then: the channel is closed and SentAt reports the new send.
+	expectClosed(t, next)
+	sent, _ := live.SentAt()
+	require.True(t, sent.After(first))
 }

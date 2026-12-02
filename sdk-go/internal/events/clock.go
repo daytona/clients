@@ -17,7 +17,11 @@ const (
 	staleSlowAfter = time.Minute
 	staleSlow      = 15 * time.Second
 	sweepInterval  = time.Second
-	refusedDelay   = 2 * time.Second
+	// readWhileConnectAway: a socket whose next connect is further away than
+	// this (the batched reads' minimum interval) has its watches read in
+	// batches meanwhile.
+	readWhileConnectAway = time.Second
+	refusedDelay         = 2 * time.Second
 	// While a socket has waiters it sends one ping after pingAfter of silence;
 	// no frame within pongDeadline of the ping means the socket is dead.
 	pingAfter    = 5 * time.Second

@@ -730,8 +730,16 @@ describe('review round 2', () => {
     }
   }
 
-  it.each([['deleted', 'destroyed'], ['running', undefined]] as const)('confirms a live destroyed event with one read (the read shows %s)', async (readStatus, raised) => {
+  it.each([['deleted', 'destroyed'], ['gone', 'destroyed'], ['running', undefined]] as const)('confirms a live destroyed event with one read (the read shows %s)', async (readStatus, raised) => {
     const api = fakeApi(() => readStatus)
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: unknown) => {
+      if (readStatus === 'gone' && url !== '/sandboxes/batch-wait') {
+        api.singleReads.push(url.split('/').pop() ?? '')
+        throw new NotFoundError('gone', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' })
+      }
+      return original(url, config)
+    })
     const ws = new FakeWebSocket()
     const h = hub(api, [ws])
     const waiting = waitForSandboxState(context(api, h), ['started'], { timeoutSeconds: 10 })
@@ -739,8 +747,13 @@ describe('review round 2', () => {
     ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
     ws.inject({ type: 'event', id: 'abc-regiona', status: 'deleted', version: 2 })
     if (raised === undefined) await expect(waiting).resolves.toBeUndefined()
-    else await expect(waiting).rejects.toMatchObject({ state: raised })
-    expect(api.singleReads).toEqual(['abc-regiona'])
+    // A 404 of the confirming read confirms a reported `destroyed`: the report
+    // throws, never a NotFoundError.
+    else await expect(waiting).rejects.toMatchObject({ state: raised, rawState: 'deleted' })
+    // Exactly one plain read of the sandbox, never a batched read.
+    const calls = (api.instance.get as jest.Mock).mock.calls as Array<[string, { params?: unknown }?]>
+    expect(calls.map(([url, config]) => [url, config?.params])).toEqual([['/sandboxes/abc-regiona', undefined]])
+    expect(api.batches).toHaveLength(0)
   })
 
   it.each(['deleted', 'failed'])('confirms a held %s state with one read', async (heldStatus) => {
@@ -1092,4 +1105,158 @@ it('rethrows a closed client from the macOS read after the target', async () => 
     adopt: () => {},
   }
   await expect(waitForSandboxState(context, ['started'], { timeoutSeconds: 10, readAfterTarget: () => true })).rejects.toBeInstanceOf(ClientClosedError)
+})
+
+describe('review round 4', () => {
+  it('does not let an older snapshot confirm a newer subscribe after a per-id LIMIT', async () => {
+    // Subscribe #1 goes out; an event makes the hub hold `running`. A restart
+    // step's held target re-subscribes (#2). The server refuses #2 with a
+    // LIMIT before #1's queued snapshot: that snapshot predates the step and
+    // must not confirm it.
+    const api = fakeApi(() => 'running')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const keeper = h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['stopped']), new Set<SandboxState>()), { timeout: 10_000 }).catch(() => undefined)
+    await until(() => ws.subscribed().length === 1)
+    ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 1 })
+    await new Promise((r) => setTimeout(r, 20))
+    let done = false
+    const step = h.wait('abc-regiona', started(), { timeout: 10_000, confirmHeld: true }).then(() => { done = true }, () => { done = true })
+    await until(() => ws.subscribed().length === 2)
+    ws.inject({ type: 'error', id: 'abc-regiona', code: 'LIMIT' })
+    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+    await new Promise((r) => setTimeout(r, 200))
+    expect(done).toBe(false)
+    await h.detach()
+    await Promise.all([keeper, step])
+  })
+
+  it.each([30, 2])('reads waits in batches while the next connect is far away (Retry-After %s)', async (retryAfter) => {
+    // The mint answers 503 with a retry hint: the next connect is more than
+    // the batch minimum interval away, so the wait is read in batches within
+    // about a second. Once a socket opens, its first frame stops the reads.
+    const api = fakeApi(() => 'booting')
+    let mints = 0
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      mints++
+      if (mints === 1) throw new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API', retryAfterSeconds: retryAfter })
+      return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const began = Date.now()
+    const waiting = h.wait('abc-regiona', started(), { timeout: 60_000, reader: api.instance }).catch(() => undefined)
+    await until(() => api.batches.length >= 1, 3_000)
+    expect(Date.now() - began).toBeLessThan(1_500)
+    expect(ws.subscribed()).toHaveLength(0)
+    if (retryAfter === 2) {
+      await until(() => ws.subscribed().length === 1, 5_000)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      await new Promise((r) => setTimeout(r, 50))
+      const afterFrame = api.batches.length
+      await new Promise((r) => setTimeout(r, 2_500))
+      expect(api.batches).toHaveLength(afterFrame)
+    }
+    await h.detach()
+    await waiting
+  }, 15_000)
+
+  it('learns the region endpoint of a sandbox whose id has no region tag', async () => {
+    const h = hub(fakeApi(() => 'running'), [])
+    const bare = '0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e7f'
+    const keyFor = (id: string, region?: string): [string, string] => (h as unknown as { socketKeyFor(id: string, region?: string): [string, string] }).socketKeyFor(id, region)
+    h.learn(bare, 'cell-b', 'regiona')
+    // A wait on it, and on a tagged id of its region, rides that cell.
+    expect(keyFor(bare, 'regiona')).toEqual(['cell-b', 'regiona'])
+    expect(keyFor('abc-regiona')).toEqual(['cell-b', 'regiona'])
+    // An id with no tag and no known region learns nothing.
+    h.learn('0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70', 'cell-c')
+    expect(keyFor('0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70')).toEqual(['_', '_'])
+    await h.detach()
+  })
+
+  /** The hub's waiter record, opaque to these tests. */
+  interface OpaqueWaiter { readonly sandboxId: string }
+  interface FinalCheckInternals {
+    readonly waiters: Map<string, OpaqueWaiter[]>
+    readonly subscribeSentListeners: Set<() => void>
+    whenSubscribeSent(waiter: OpaqueWaiter, since: number, then: (sentAt: number) => void): void
+  }
+
+  it('stops waiting for the final check re-subscribe when the waiter settles', async () => {
+    const api = fakeApi(() => 'running')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const internals = h as unknown as FinalCheckInternals
+    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000 })
+    await until(() => ws.subscribed().length === 1)
+    const waiter = internals.waiters.get('abc-regiona')![0]!
+    // A re-subscribe that has not gone out yet (a send time in the future).
+    internals.whenSubscribeSent(waiter, Date.now() + 60_000, () => {})
+    expect(internals.subscribeSentListeners.size).toBe(1)
+    ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 1 })
+    await waiting
+    expect(internals.subscribeSentListeners.size).toBe(0)
+    await h.detach()
+  })
+
+  it('sees the final check re-subscribe go out on a socket created after it was queued', async () => {
+    const api = fakeApi(() => 'booting')
+    const first = new FakeWebSocket()
+    const second = new FakeWebSocket()
+    const h = hub(api, [first, second], { finalCheckReserveMs: 0 })
+    const internals = h as unknown as FinalCheckInternals
+    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000 }).catch(() => undefined)
+    await until(() => first.subscribed().length === 1)
+    // The first learned endpoint keeps the socket (it is only re-keyed).
+    h.learn('abc-regiona', 'cell-x')
+    await new Promise((r) => setTimeout(r, 10))
+    const waiter = internals.waiters.get('abc-regiona')![0]!
+    let sentAt: number | undefined
+    internals.whenSubscribeSent(waiter, Date.now(), (at) => { sentAt = at })
+    // A changed endpoint moves the id to a new socket, which subscribes it.
+    h.learn('abc-regiona', 'cell-y')
+    await until(() => second.subscribed().length === 1)
+    await until(() => sentAt !== undefined, 1_000)
+    await h.detach()
+    await waiting
+  })
+
+  it('does not settle a wait with a batch answer that arrives after its deadline', async () => {
+    // The answer arrives 60 ms after the deadline, before the wait's own
+    // timer has run (the event loop was busy): the timeout still decides.
+    const api = fakeApi(() => 'running')
+    let deadline = 0
+    ;(api.instance.get as jest.Mock).mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, Math.max(0, deadline - Date.now() - 20)))
+      while (Date.now() < deadline + 60) { /* the event loop is busy */ }
+      return { data: { sandboxes: [detail('abc-regiona', 'running')] }, headers: {} }
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    deadline = Date.now() + 300
+    await expect(h.wait('abc-regiona', started(), { timeout: 300, reader: api.instance })).rejects.toBeInstanceOf(RequestTimeoutError)
+    await h.detach()
+  })
+
+  it('subscribes nothing for a wait whose short budget is spent at registration', async () => {
+    const api = fakeApi(() => 'running')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    const realNow = Date.now.bind(Date)
+    const t0 = realNow()
+    let calls = 0
+    // The clock moves 5 ms between the deadline's computation and the
+    // waiter's registration: a 1 ms budget is already spent there.
+    const now = jest.spyOn(Date, 'now').mockImplementation(() => (calls++ === 0 ? t0 : t0 + 5 + (realNow() - t0)))
+    try {
+      await expect(h.wait('abc-regiona', started(), { timeout: 1 })).rejects.toBeInstanceOf(RequestTimeoutError)
+    } finally {
+      now.mockRestore()
+    }
+    const sockets = (h as unknown as { sockets: Map<string, { subscriptions: Set<string> }> }).sockets
+    expect([...sockets.values()].some((sock) => sock.subscriptions.has('abc-regiona'))).toBe(false)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(ws.subscribed()).toHaveLength(0)
+    await h.detach()
+  })
 })

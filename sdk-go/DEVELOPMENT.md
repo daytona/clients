@@ -249,8 +249,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   left) of the re-subscribe going out (`finalCheckSchedule`;
   `WatchLiveness.SentAt`; `FrameStamp.LastReceivedAt`, which opening a socket
   does not set). A session reads in batches until a new socket's first frame.
-  While a session reads (three failed connects, a refused mint, events off or
-  a permanently unavailable endpoint, where `watch` returns a nil channel),
+  While a session reads (three failed connects, a refused mint, any next
+  connect more than `readWhileConnectAway` (1s) away for a retry hint or the
+  back-off, events off or a permanently unavailable endpoint, where `watch`
+  returns a nil channel),
   the wait joins the client's batched reads (`batch_reads.go`,
   `batchReader`): `GET /sandboxes/batch-wait`, at most 200 ids and 11,000
   encoded id bytes per request, one batch family per (socket endpoint,

@@ -5,6 +5,7 @@ package events
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -119,4 +120,28 @@ func TestRegionalNameDoesNotAliasOpaqueDestination(t *testing.T) {
 	require.Equal(t, []subscription{{ID: "second"}}, subscriptions(t, nextFrame(t, regional, "subscribe")))
 	send(t, regional, `{"type":"snapshot","id":"second","status":"running","version":1}`)
 	require.Equal(t, "running", receive(t, ch).Status)
+}
+
+func TestMovingAWatchIntoAWatchedTargetKeepsTheOldestWatchStart(t *testing.T) {
+	// Given: the moving entry has been watched for a minute; the target's
+	// entry for the same id only just started.
+	f := newFixture(t, 0)
+	f.hub.mu.Lock()
+	source := f.hub.session(endpointKey{value: "a"}, "a")
+	target := f.hub.session(endpointKey{value: "cell", learned: true}, "a")
+	oldest := f.clock.Now().Add(-time.Minute)
+	moving := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: source}
+	staying := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: target}
+	source.entries["sbx"] = &entry[Update]{
+		region: "a", listeners: map[*listener[Update]]struct{}{moving: {}}, watchedSince: oldest, version: -1,
+	}
+	target.entries["sbx"] = &entry[Update]{
+		region: "a", listeners: map[*listener[Update]]struct{}{staying: {}}, watchedSince: f.clock.Now(), version: -1,
+	}
+	// When
+	source.move("sbx", target)
+	got := target.entries["sbx"].watchedSince
+	f.hub.mu.Unlock()
+	// Then: the stale sweep keeps treating it as a long wait.
+	require.Equal(t, oldest, got)
 }

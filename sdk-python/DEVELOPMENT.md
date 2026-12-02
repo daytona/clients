@@ -187,7 +187,9 @@ Reads in `_wait_for_state`:
   repeating it decide nothing (`repeated_at` makes the final check still
   read), and it is read once more `_CONFIRM_REREAD_S` (±10%) after the first
   read. A waiter whose budget runs out while its report is being read raises
-  the report (`pending_report`); a failed read raises it too. With
+  the report (`pending_report`); an ordinary failed read raises it too,
+  while refused credentials, a closed client and a not-found (except after a
+  reported `destroyed`, which it confirms) raise their own errors. With
   `confirm_held` (restart), a held target is confirmed by re-subscribing the
   id: only a snapshot answering a subscribe sent since `confirm_since`
   decides (`sent_at` keeps each id's unanswered subscribe times, paired
@@ -198,8 +200,10 @@ Reads in `_wait_for_state`:
   `_subscribe_sent`, `last_received_at`), on the socket that holds the id
   then.
 - When no socket can decide (events off, a mint refused with 404 or 501
-  `WORKLOAD_PLANE_ELSEWHERE`, three failed connects, a 429 mint, and until a
-  new socket's first frame), the hub reads its waiters in batches
+  `WORKLOAD_PLANE_ELSEWHERE`, three failed connects, a 429 mint, any pause
+  before the next connect longer than the batch minimum interval
+  (`_pause_before_connect`: a retry hint, the reconnect back-off), and until
+  a new socket's first frame), the hub reads its waiters in batches
   (`_run_batch`, `GET /sandboxes/batch-wait`, slots keyed by reader
   transport, socket endpoint and read query); a batched read evaluates the
   state at once, with no confirming read (a target returns, a terminal state
@@ -209,8 +213,10 @@ Reads in `_wait_for_state`:
   the interval lengthened by 0-20% (`_batch_spread`), never shortened. An id
   too long for any request fails `wait()` up front (`_id_too_long`). An id
   omitted under `X-Daytona-Cells-Failed`, or next to an item that names no id
-  (skipped), is read again next round; a transient batch failure is retried
-  next round, and any other fails the round's waiters, marked
+  (skipped), is read again in the next ordinary round (the final check's one
+  read is not retried: it stops there and the wait runs out); a transient
+  batch failure is retried next round (again not for the final check), and
+  any other fails the round's waiters, marked
   (`mark_batch_request_failure`) so a 404 there is never a missing sandbox.
 - The macOS post-target read: only `start()` / `resume()` pass
   `read_after_target=self._is_macos`, checked when the report arrives, for

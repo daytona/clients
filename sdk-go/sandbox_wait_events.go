@@ -19,10 +19,6 @@ import (
 // budget left at the re-subscribe).
 const waitPongDeadline = 10 * time.Second
 
-// resubscribeSentPoll is how often the final check looks whether its queued
-// re-subscribe has gone out (it is batched into the next subscribe frame).
-const resubscribeSentPoll = 10 * time.Millisecond
-
 // finalCheckSchedule is when a wait of budget re-subscribes its id (after it
 // began: when min(waitFinalCheck, budget/4) is left, jittered ±10%), and how
 // long the socket may then stay silent before the one read:
@@ -79,6 +75,9 @@ type waitObserver struct {
 	reportKey  string
 	rereadAt   time.Time
 	repeatedAt time.Time
+	// sent is closed when the id's next subscribe goes out, while the final
+	// check's queued re-subscribe has not (WatchLiveness.SentAt).
+	sent <-chan struct{}
 }
 
 // observe decides the wait from the events socket. A terminal state that is
@@ -167,8 +166,7 @@ func (o *waitObserver) nextTimer() time.Duration {
 		switch {
 		case !o.queuedAt.IsZero():
 			// Waiting for the re-subscribe to go out (the flush delay, the
-			// subscribe budget).
-			consider(time.Now().Add(resubscribeSentPoll))
+			// subscribe budget): o.sent wakes the step.
 		case o.resubscribedAt.IsZero():
 			consider(o.finalAt)
 		default:
@@ -190,6 +188,10 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 	if o.member != nil {
 		results = o.member.results
 	}
+	var sent <-chan struct{}
+	if o.member == nil && !o.queuedAt.IsZero() {
+		sent = o.sent
+	}
 	select {
 	case <-ctx.Done():
 		return true, transportError(ctx, ctx.Err())
@@ -200,6 +202,9 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 		return false, nil
 	case <-timer:
 		return o.onTimer(ctx)
+	case <-sent:
+		o.checkResubscribeSent()
+		return false, nil
 	case result := <-results:
 		return o.onRead(ctx, result)
 	case event, ok := <-o.watch.events:
@@ -226,7 +231,6 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	if !o.queuedAt.IsZero() {
-		o.checkResubscribeSent()
 		return false, nil
 	}
 	if o.resubscribedAt.IsZero() {
@@ -261,20 +265,21 @@ func (o *waitObserver) queueFinalResubscribe() {
 	}
 	if o.watch.activity.SentAt == nil {
 		o.queuedAt, o.resubscribedAt = time.Time{}, time.Now()
+		return
 	}
+	o.checkResubscribeSent()
 }
 
 // checkResubscribeSent starts the final check's silence window once its
 // re-subscribe has gone out: min(the pong deadline, half the budget left then).
 func (o *waitObserver) checkResubscribeSent() {
-	sent := time.Time{}
-	if o.watch.activity.SentAt != nil {
-		sent = o.watch.activity.SentAt()
-	}
+	sent, next := o.watch.activity.SentAt()
 	if sent.Before(o.queuedAt) {
+		// Not out yet: wake when the id's next subscribe goes out.
+		o.sent = next
 		return
 	}
-	o.queuedAt, o.resubscribedAt = time.Time{}, sent
+	o.queuedAt, o.resubscribedAt, o.sent = time.Time{}, sent, nil
 	if !o.w.deadline.IsZero() {
 		o.silence = min(o.silence, max(0, o.w.deadline.Sub(sent))/2)
 	}

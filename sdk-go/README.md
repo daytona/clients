@@ -465,6 +465,12 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   failure leaves the wait to time out with it as the cause, and so does an
   answer that could not cover every region; any other failure ends the wait
   with that error.
+- **A silent or dropped stream** is pinged after 5 s of silence and replaced
+  when no frame follows within 10 s; its waits stay registered and are
+  resubscribed on the new stream. Whenever the next connect is more than 1 s
+  away (a retry hint, a refused ticket, the reconnect back-off), the waits
+  are read in batches meanwhile, as below, until the new stream's first
+  frame.
 - **With no working stream** (events off, a stream ticket refused with 404 or
   501, three failed connects in a row, or a rate-limited ticket), the
   client's waits are read together, up to 200 sandboxes per request (fewer
@@ -472,7 +478,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   shortened), separately per event endpoint and kind of wait. A wait for one
   target state holds its request up to 30 s for it; a wait for several target
   states is read with requests that are not held. A wait that starts while
-  such a request is on the wire joins it. Such a read decides at once. The
+  such a request is on the wire joins it. Such a read decides at once (an
+  answer that could not cover every region leaves the sandboxes it omits to
+  the next round). The
   handle takes the state and error message from it, and every other field
   the answer carries; a field it omits or sends as null (these answers carry
   no labels, lifecycle policy, spot, run timestamps, macOS boot mode or

@@ -1177,3 +1177,47 @@ func TestSocketOnly_anIDTooLongForAnyRequestFailsBeforeASubscribe(t *testing.T) 
 	single, batches, mints, sockets := api.counts()
 	require.Zero(t, single+batches+mints+sockets)
 }
+
+func TestSocketOnly_waitsReadInBatchesWhileTheNextConnectIsFarAway(t *testing.T) {
+	for _, retryAfter := range []int{30, 2} {
+		t.Run(strconv.Itoa(retryAfter), func(t *testing.T) {
+			// Given: the mint answers 503 with a retry hint, then a ticket.
+			api := newSocketOnlyAPI(t, func(string) string { return "booting" })
+			api.mint = func(count int) (int, http.Header) {
+				if count == 1 {
+					return http.StatusServiceUnavailable, http.Header{"Retry-After": {strconv.Itoa(retryAfter)}}
+				}
+				return http.StatusOK, nil
+			}
+			client := api.client(t, api.server(), true)
+			sandbox, err := client.lifecycleSandbox("sbx-region-a")
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			began := time.Now()
+			go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: time.Minute}) }()
+			// When / Then: the next connect is far away, so the wait is read
+			// in batches within about a second.
+			require.Eventually(t, func() bool {
+				_, batches, _, _ := api.counts()
+				return batches >= 1
+			}, 3*time.Second, 5*time.Millisecond)
+			require.Less(t, time.Since(began), 1500*time.Millisecond)
+			if retryAfter == 2 {
+				// The socket opens and its snapshot (the first frame) stops
+				// the batched reads.
+				require.Eventually(t, func() bool {
+					_, _, _, sockets := api.counts()
+					return sockets == 1
+				}, 5*time.Second, 5*time.Millisecond)
+				time.Sleep(200 * time.Millisecond)
+				_, afterFrame, _, _ := api.counts()
+				time.Sleep(2500 * time.Millisecond)
+				_, later, _, _ := api.counts()
+				require.Equal(t, afterFrame, later)
+			}
+			cancel()
+			<-done
+		})
+	}
+}

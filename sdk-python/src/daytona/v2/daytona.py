@@ -379,9 +379,12 @@ class AsyncDaytona:
         (``wait_cap_seconds``) used up a finite ``wait_seconds``. Otherwise
         it waits as every wait does (the README's "How waits work"): a target
         state the sandbox events stream reports ends it with no further
-        request, and no read it makes fills these fields in. The wait ends
-        with the handle on a terminal state, a spent budget or a failed read,
-        rather than raising. So call :meth:`AsyncSandbox.refresh_data` before
+        request; a terminal report is confirmed by one read only while budget
+        remains (with the budget spent, or when that read fails, the reported
+        state stands); a wait still undecided goes on through the stream, its
+        final check and the batched reads; and no read it makes fills these
+        fields in. The wait ends with the handle on a terminal state, a spent
+        budget or a failed read, rather than raising. So call :meth:`AsyncSandbox.refresh_data` before
         reading them. The same holds
         for :meth:`create_from_snapshot`, :meth:`create_from_build` and
         :meth:`create_macos`.

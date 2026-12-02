@@ -69,13 +69,16 @@ func TestLivenessKeepsASocketWhoseFrameAnswersThePing(t *testing.T) {
 	f.clock.advance(pingAfter)
 	nextFrame(t, p, "ping")
 
-	// When the pong (and nothing else) arrives within the pong deadline: the
-	// loop re-arms its ping timer for a new silence window once it took it.
-	for len(f.clock.armed) > 0 {
-		<-f.clock.armed
-	}
+	// When the pong (and nothing else) arrives within the pong deadline. The
+	// clock moves only once the loop has taken it (its receive time and the
+	// cleared ping are set together, under the hub lock): a timer armed
+	// before that is no sign the pong was processed.
 	send(t, p, `{"type":"pong"}`)
-	receive(t, f.clock.armed)
+	require.Eventually(t, func() bool {
+		f.hub.mu.Lock()
+		defer f.hub.mu.Unlock()
+		return !f.hub.regions[endpointKey{value: "a"}].frame.LastReceivedAt.IsZero()
+	}, 5*time.Second, time.Millisecond)
 	f.clock.advance(pongDeadline)
 
 	// Then the socket outlives the first ping's deadline, and the next ping

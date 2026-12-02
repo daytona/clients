@@ -116,6 +116,11 @@ func (s *session[T]) failed(connection Connection, err error) {
 		// after the fallback window (jittered, never sooner).
 		delay = max(delay, fallbackDelay+time.Duration(float64(fallbackDelay)*0.1*h.random()))
 		s.failures = 0
+	}
+	if delay > readWhileConnectAway {
+		// The next connect is far away (a retry hint, the back-off, the
+		// fallback window): the watches are read in batches meanwhile, until
+		// the next socket's first frame.
 		s.setReading(true)
 	}
 	s.retryAt = h.clock.Now().Add(delay)

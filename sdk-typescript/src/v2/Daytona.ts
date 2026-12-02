@@ -211,9 +211,13 @@ export class Daytona {
    * reports the sandbox started, when `waitSeconds` is 0, or when the server's
    * hold (`wait_cap_seconds`) used up a finite `waitSeconds`. Otherwise it
    * waits as every wait does (the README's "How waits work"): a target state
-   * the events stream reports ends it with no further request, no read it
-   * makes fills these fields in, and a terminal state, a spent budget or a
-   * failed read ends it with the handle rather than an error. So call
+   * the events stream reports ends it with no further request; a terminal
+   * report is confirmed by one read only while budget remains (with the
+   * budget spent, or when that read fails, the reported state stands); a wait
+   * still undecided goes on through the stream, its final check and the
+   * batched reads; no read it makes fills these fields in; and a terminal
+   * state, a spent budget or a failed read ends it with the handle rather than
+   * an error. So call
    * `sandbox.refreshData()` before reading them. The
    * same holds for {@link createFromSnapshot}, {@link createFromBuild} and
    * {@link createMacos}.

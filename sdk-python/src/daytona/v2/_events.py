@@ -888,12 +888,16 @@ class WaitHub:
     # Endpoint discovery (called by Sandbox / Daytona on mutation responses)
     # ------------------------------------------------------------------
 
-    def learn(self, sandbox_id: str, endpoint: str) -> None:
-        """Record a region's service endpoint; no-op if the endpoint is empty."""
+    def learn(self, sandbox_id: str, endpoint: str, region_hint: Optional[str] = None) -> None:
+        """Record a region's service endpoint; no-op if the endpoint is empty.
+
+        The region is keyed as :meth:`_socket_key_for` keys a wait (the id's
+        tag, else ``region_hint``), so a sandbox whose id carries no tag
+        learns its region's endpoint too; with neither, nothing is learned."""
         if not endpoint:
             return
-        region = region_of(sandbox_id)
-        if region == "_":
+        _, region = self._socket_key_for(sandbox_id, region_hint)
+        if region == "_" or region.strip().lower() == "local":
             return
         previous_endpoint = self._learned.get(region)
         if previous_endpoint == endpoint:
@@ -1457,8 +1461,13 @@ class WaitHub:
             found, partial, refused = answer
             backoff = retry_pause = 0.0
             changed = False
+            answered_at = _clock.monotonic()
             for waiter in waiters:
                 if waiter.read_slot is not slot or waiter.future.done():
+                    continue
+                if waiter.deadline_at is not None and answered_at >= waiter.deadline_at:
+                    # An answer that arrives once the budget is spent does not
+                    # decide the wait: its own timeout ends it.
                     continue
                 identity = sandbox_identity(waiter.sandbox_id)
                 if identity in refused:
@@ -1674,7 +1683,7 @@ class WaitHub:
                 self._start_socket_reads(sock)
                 pause = max(exc.retry_after, _backoff(sock.mint_refusals))
                 sock.mint_refusals += 1
-                await _sleep(pause)
+                await self._pause_before_connect(sock, pause)
             except _ReconnectError as exc:
                 if not exc.credential_refused:
                     # Any failure that is not a credential refusal breaks the
@@ -1699,7 +1708,7 @@ class WaitHub:
                             ),
                         )
                         break
-                    await _sleep(_backoff(sock.credential_refusals - 1))
+                    await self._pause_before_connect(sock, _backoff(sock.credential_refusals - 1))
                     continue
                 await self._after_failure(sock, exc.retry_after)
             except Exception:
@@ -1723,9 +1732,18 @@ class WaitHub:
         sock.reconnect_attempt += 1
         if retry_after > 0:
             # The server's retry hint is a floor: only the backoff itself is
-            # capped. The socket is reconnecting meanwhile: nothing reads its
-            # waiters.
+            # capped.
             pause = max(pause, retry_after)
+        await self._pause_before_connect(sock, pause)
+
+    async def _pause_before_connect(self, sock: _SocketState, pause: float) -> None:
+        """Wait ``pause`` before the next connect. When that is more than the
+        batch minimum interval away (a retry hint, a refused mint, the
+        reconnect back-off), the socket's waiters are read in batches
+        meanwhile: no wait sits idle while the next connect is far away. The
+        first frame on the next socket stops those reads (``_run_ws``)."""
+        if pause > self._batch_min_interval_s:
+            self._start_socket_reads(sock)
         await _sleep(pause)
 
     async def _connect_and_run(self, sock: _SocketState) -> None:
@@ -1948,7 +1966,10 @@ class WaitHub:
             elif ftype == "error":
                 sid = frame.get("id")
                 code = frame.get("code")
-                if isinstance(sid, str):
+                if isinstance(sid, str) and code == "NOT_FOUND":
+                    # Only NOT_FOUND is ordered with the snapshots it stands
+                    # in for; a per-id LIMIT or MALFORMED travels apart from
+                    # them and pops nothing (_answered_subscribe).
                     self._answered_subscribe(sock, sid)
                 if code == "LIMIT" and sid is None:
                     self._retry_socket_level_limit(sock)
@@ -1985,7 +2006,8 @@ class WaitHub:
     # ------------------------------------------------------------------
 
     def _answered_subscribe(self, sock: _SocketState, sandbox_id: str) -> Optional[float]:
-        """When the subscribe a snapshot (or a per-id error) answers went out.
+        """When the subscribe a snapshot (or a per-id ``NOT_FOUND``) answers
+        went out.
 
         Per the contract's ``subscribe`` semantics, one socket sends an id's
         snapshots in the order of its subscribes, and may drop a queued
@@ -1996,10 +2018,13 @@ class WaitHub:
         confirmation waits for the next one. ("Arrival order is unspecified"
         in the contract is about snapshots versus live events, which versions
         order.) The queue is per socket and cleared when the socket closes.
-        An error without an id (a socket-level ``LIMIT``, a rejected frame's
-        ``MALFORMED``) pops nothing: its frame's ids are not known, and an
-        extra old entry only delays a confirmation, while popping the wrong
-        one could pair a snapshot with a newer subscribe."""
+        Only ``NOT_FOUND`` among the errors is ordered with the snapshots, so
+        only it pops. A ``LIMIT`` or ``MALFORMED`` refusal, per id or not,
+        travels apart from the snapshot answers and carries no order (the
+        server can write subscribe #2's ``LIMIT`` before subscribe #1's
+        queued snapshot), so it pops nothing: an extra old entry only delays a
+        confirmation, while popping one could pair a snapshot with a newer
+        subscribe. A retried subscribe appends its own send time."""
         sent = sock.sent_at.get(sandbox_id)
         if not sent:
             return None
@@ -2342,13 +2367,17 @@ class WaitHub:
             # waiting on this one (which has already read the sets).
             if sock.subscribe_flush_task is asyncio.current_task():
                 sock.subscribe_flush_task = None
-            if sock.ws is None:
+            # The sets were read for this connection: a send still waiting
+            # once a replacement opened is dropped (the replacement
+            # resubscribes what it needs).
+            bound = sock.ws
+            if bound is None:
                 return
             async with sock.flush_send_lock:
                 if subscribe_ids:
-                    await self._send_subscribe_ids(sock, subscribe_ids)
+                    await self._send_subscribe_ids(sock, subscribe_ids, bound=bound)
                 if unsubscribe_ids:
-                    await self._send_unsubscribe_ids(sock, unsubscribe_ids)
+                    await self._send_unsubscribe_ids(sock, unsubscribe_ids, bound=bound)
         finally:
             with contextlib.suppress(RuntimeError):
                 if sock.subscribe_flush_task is asyncio.current_task():
@@ -2408,8 +2437,14 @@ class WaitHub:
     # Subscribe / unsubscribe helpers
     # ------------------------------------------------------------------
 
-    async def _send_subscribe_ids(self, sock: _SocketState, ids: List[str]) -> None:
-        if sock.ws is None:
+    async def _send_subscribe_ids(
+        self, sock: _SocketState, ids: List[str], *, bound: Optional[_WsConn] = None
+    ) -> None:
+        """Send subscribe frames on the connection open now (or ``bound``).
+        A send that waited past a reconnect is dropped, never sent on the
+        replacement: the replacement resubscribes its ids itself."""
+        bound = sock.ws if bound is None else bound
+        if bound is None or sock.ws is not bound:
             return
         now = _clock.monotonic()
         for sandbox_id in ids:
@@ -2424,7 +2459,7 @@ class WaitHub:
             for chunk in _frame_chunks(entries, "subscribe"):
                 await self._take_subscribe_budget(sock, len(chunk))
                 ws = sock.ws
-                if ws is None:
+                if ws is None or ws is not bound:
                     return
                 sent = _clock.monotonic()
                 for entry in chunk:
@@ -2449,13 +2484,20 @@ class WaitHub:
         if sock.subscribe_tokens < 0:
             await _sleep(-sock.subscribe_tokens / _SUBSCRIBE_IDS_PER_S)
 
-    async def _send_unsubscribe_ids(self, sock: _SocketState, ids: List[str]) -> None:
-        if sock.ws is None:
+    async def _send_unsubscribe_ids(
+        self, sock: _SocketState, ids: List[str], *, bound: Optional[_WsConn] = None
+    ) -> None:
+        """Send unsubscribe frames on the connection open now (or ``bound``).
+        One queued for a connection that closed meanwhile is dropped: sent on
+        the replacement it would remove a subscription the replacement
+        made."""
+        bound = sock.ws if bound is None else bound
+        if bound is None:
             return
         async with sock.send_lock:
             for chunk in _frame_chunks(list[object](ids), "unsubscribe"):
                 ws = sock.ws
-                if ws is None:
+                if ws is None or ws is not bound:
                     return
                 with contextlib.suppress(Exception):
                     await ws.send(_frame_json({"type": "unsubscribe", "ids": chunk}))

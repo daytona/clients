@@ -1390,7 +1390,7 @@ class AsyncSandbox:
     def _learn_endpoint(self, endpoint_header: Optional[str]) -> None:
         hub = self._events_hub()
         if endpoint_header and hub is not None:
-            hub.learn(self.id, endpoint_header)
+            hub.learn(self.id, endpoint_header, region_hint=self.region)
 
     def _learn_endpoint_from_headers(self, headers: Mapping[str, str]) -> None:
         self._learn_endpoint(endpoint_from_headers(headers))

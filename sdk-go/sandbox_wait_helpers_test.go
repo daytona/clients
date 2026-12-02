@@ -76,16 +76,19 @@ func (s *waitTestSource) watch(
 			return events.FrameStamp{LastFrameAt: s.lastFrame(), LastReceivedAt: s.lastFrame()}
 		},
 		Resubscribe: func() {
+			// Record under the lock; run the hook and deliver the answer
+			// after it, so a hook may flip modes or inspect the source.
 			s.mu.Lock()
-			defer s.mu.Unlock()
 			s.resubscribed = append(s.resubscribed, time.Now())
-			if s.onResubscribe != nil {
-				s.onResubscribe()
+			hook, answer := s.onResubscribe, s.answer
+			s.mu.Unlock()
+			if hook != nil {
+				hook()
 			}
-			if s.answer == nil {
+			if answer == nil {
 				return
 			}
-			for index, frame := range s.answer() {
+			for index, frame := range answer() {
 				if index == 0 {
 					frame.Answered = time.Now()
 				}
@@ -96,7 +99,14 @@ func (s *waitTestSource) watch(
 	if s.jitter != nil {
 		activity.Jitter = s.jitter
 	}
-	activity.SentAt = s.sentAt
+	if s.sentAt != nil {
+		activity.SentAt = func() (time.Time, <-chan struct{}) {
+			// The fake has no send to signal: wake the caller to look again.
+			next := make(chan struct{})
+			time.AfterFunc(time.Millisecond, func() { close(next) })
+			return s.sentAt(), next
+		}
+	}
 	activity.Reading = func() (bool, <-chan struct{}) {
 		s.mu.Lock()
 		defer s.mu.Unlock()

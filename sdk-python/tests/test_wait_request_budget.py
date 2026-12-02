@@ -173,3 +173,19 @@ async def test_a_wait_for_several_states_spaces_out_reads_of_an_unchanged_state(
     # after the first, doubling to 2 s while the sandbox stays `pending`.
     assert all(_query(request.path) == {"ids": ["sbx"]} for request in api.requests)
     assert pauses == pytest.approx([1.0, 2.0, 2.0, 2.0])
+
+
+@pytest.mark.anyio
+async def test_a_malformed_batch_answer_is_the_contract_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The fake server wraps only a planned sandbox detail into a batch: a
+    # planned `{}` reaches the wait as it is, a batch without `sandboxes`.
+    from daytona.v2 import BadRequestError
+
+    with FakeApi([PlannedResponse(200, {})]) as api:
+        monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
+        async with _client() as root:
+            sandbox = lazy_sandbox(root.v2, "sbx")
+            with pytest.raises(BadRequestError) as raised:
+                await sandbox.wait(until="started", timeout=10)
+    assert "sandboxes" in str(raised.value)
+    assert [urlsplit(request.path).path for request in api.requests] == ["/sandboxes/batch-wait"]

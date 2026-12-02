@@ -76,8 +76,14 @@ func TestWait_whenDestroyedEvent_aTargetDecidesAndAnotherWaitReadsOnce(t *testin
 				var terminal *SandboxTerminalStateError
 				require.ErrorAs(t, err, &terminal)
 				require.Equal(t, SandboxStateDestroyed, terminal.State)
+				// The platform's wire status, not only the normalized state.
+				require.Equal(t, "deleted", terminal.RawState)
 			}
 			require.Len(t, fake.requests(), test.reads)
+			for _, request := range fake.requests() {
+				require.Equal(t, "/sandboxes/sbx", request.Path)
+				require.Empty(t, request.Query)
+			}
 		})
 	}
 }

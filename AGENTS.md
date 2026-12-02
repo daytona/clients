@@ -1032,8 +1032,10 @@ skipping exist only in the TypeScript tool).
   `sent_at`, TypeScript `sentAt`, Go `entry.sentAt`, paired oldest first: per
   the contract's subscribe semantics, one socket answers an id's subscribes
   in order and may drop a queued snapshot a newer subscribe superseded, so
-  the pairing never takes a snapshot as fresher than it is; an error with an
-  id pops that id's entry, one without an id pops nothing). Every terminal
+  the pairing never takes a snapshot as fresher than it is; a per-id
+  `NOT_FOUND`, ordered with the snapshots, pops that id's entry, while a
+  `LIMIT` or `MALFORMED`, which travels apart from them with no order, pops
+  nothing). Every terminal
   state that is not the wait's target, `destroyed` included, whether a frame
   reports it or the hub held it when the wait registered, is provisional
   until the platform commits it: it is confirmed by ONE plain
@@ -1086,8 +1088,11 @@ skipping exist only in the TypeScript tool).
   overtakes a subscribe still waiting for budget. **When no socket can
   decide** (the mint answers 404, or 501 `WORKLOAD_PLANE_ELSEWHERE`, three
   connects in a row failed, a mint was refused with 429, or
-  `DAYTONA_SANDBOX_EVENTS=0` / events off; and from a reconnect until the new
-  socket's first frame), the waits
+  `DAYTONA_SANDBOX_EVENTS=0` / events off; whenever the socket is not open and
+  its next connect is more than 1 s, the batch minimum interval, away, for a
+  retry hint, a refused mint or the reconnect back-off (Python / TypeScript
+  `_pause_before_connect` / `pauseBeforeConnect`, Go `readWhileConnectAway`);
+  and from a reconnect until the new socket's first frame), the waits
   are read together with `GET /sandboxes/batch-wait?ids=…` (at most 200 ids
   and 11,000 encoded id bytes per request, the API refusing a query string
   over 12,288 bytes), grouped by the socket endpoint each id would ride (the

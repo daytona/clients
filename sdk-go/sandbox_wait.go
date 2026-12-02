@@ -25,8 +25,9 @@ import (
 // the budget spent, or when the confirming read fails (other than refused
 // credentials, a closed client or a missing sandbox), the wait returns
 // *SandboxTerminalStateError for the reported state. The handle takes a
-// report's state and error message, keeping its other fields as of the last
-// read (Refresh reloads them). Caller cancellation is never hidden.
+// stream report's state and error message, keeping its other fields as of the
+// last read (Refresh reloads them); a batched read also replaces every field
+// it carries. Caller cancellation is never hidden.
 // A transient read failure (no response, a client read timeout, HTTP 429
 // other than LIMIT_EXCEEDED, or a 5xx other than 501) is retried after a
 // backoff of 200 ms doubling to 5 s, or RetryAfter when longer, within the

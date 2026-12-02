@@ -39,8 +39,10 @@ type WatchLiveness struct {
 	Resubscribe  func()
 	Reading      func() (bool, <-chan struct{})
 	// SentAt is when the latest subscribe of the watched id went out on the
-	// watch's current socket (zero before one has).
-	SentAt func() time.Time
+	// watch's current socket (zero before one has), and a channel closed when
+	// the next one goes out (or the watch moves to another entry), so a
+	// caller waiting for a queued re-subscribe needs no polling.
+	SentAt func() (time.Time, <-chan struct{})
 }
 
 // Watch subscribes until ctx ends or release is called. Release is idempotent.

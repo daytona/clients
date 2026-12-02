@@ -476,3 +476,19 @@ func TestWait_whenTwoWaitsSeeOneRefutedReport_theyAgree(t *testing.T) {
 		require.LessOrEqual(t, reads, 2)
 	})
 }
+
+func TestWaitTestSource_aResubscribeHookMayUseTheSource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the final check's re-subscribe flips the session to batched
+		// reads through the source itself.
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		source := &waitTestSource{events: make(chan stateObservation), lastFrame: time.Now}
+		source.onResubscribe = func() { source.setReading(true) }
+		sandbox.client.stateSource = source
+		// When / Then: no deadlock; the batched read decides.
+		require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 8 * time.Second}))
+		require.Len(t, source.resubscribes(), 1)
+	})
+}

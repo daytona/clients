@@ -105,14 +105,25 @@ type entry[T any] struct {
 	// pairing it with the oldest (answered) is conservative: a snapshot is
 	// never taken as fresher than it is; at worst a confirmation waits for the
 	// next one. ("Arrival order is unspecified" in the contract is about
-	// snapshots versus live events, which versions order.) An error without an
-	// id (a socket-level LIMIT, a rejected frame's MALFORMED) pops nothing: its
-	// frame's ids are not known, and an extra old entry only delays a
-	// confirmation, while popping the wrong one could pair a snapshot with a
-	// newer subscribe.
+	// snapshots versus live events, which versions order.) Of the errors, only
+	// a per-id NOT_FOUND, ordered with the snapshots, pops; a LIMIT or
+	// MALFORMED (per id or not) travels apart from them with no order and pops
+	// nothing: an extra old entry only delays a confirmation, while popping one
+	// could pair a snapshot with a newer subscribe.
 	sentAt []time.Time
 	// lastSent is when the id's latest subscribe went out on this socket.
 	lastSent time.Time
+	// sentSignal, while a watch waits for the id's next subscribe to go out,
+	// is closed when it does (signalSent).
+	sentSignal chan struct{}
+}
+
+// signalSent wakes the watches waiting for the id's next subscribe.
+func (e *entry[T]) signalSent() {
+	if e.sentSignal != nil {
+		close(e.sentSignal)
+		e.sentSignal = nil
+	}
 }
 
 type session[T any] struct {
@@ -318,13 +329,19 @@ func (h *Hub[T]) liveness(w *listener[T], id string) WatchLiveness {
 			defer h.mu.Unlock()
 			return w.session.reading, w.session.changes
 		},
-		SentAt: func() time.Time {
+		SentAt: func() (time.Time, <-chan struct{}) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			if current := w.session.entries[id]; current != nil {
-				return current.lastSent
+			current := w.session.entries[id]
+			if current == nil {
+				closed := make(chan struct{})
+				close(closed)
+				return time.Time{}, closed
 			}
-			return time.Time{}
+			if current.sentSignal == nil {
+				current.sentSignal = make(chan struct{})
+			}
+			return current.lastSent, current.sentSignal
 		},
 	}
 }

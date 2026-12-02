@@ -15,7 +15,8 @@ long poll of at most 60 s whatever the budget, and `create_from_build()` had
 no build timeout of its own); running out raises `RequestTimeoutError` (source
 `SDK`), even when a held read is still unanswered at the deadline, and a
 terminal state raises `SandboxTerminalStateError` with its wire status
-(`raw_state` / `rawState`) and the server's `reason`. How a terminal state the
+(`raw_state` / `rawState`) and, when one is available (from the report or
+the read that confirmed it), the server's `reason`. How a terminal state the
 events stream reports is confirmed, and when it is not (a spent budget, a
 failed confirming read), is described in each SDK README's "How waits work";
 a `delete()` right after a sandbox ended in `error` returns once the sandbox
