@@ -179,6 +179,18 @@ describe('sandbox MCP endpoint', () => {
     expect(Reflect.set(endpoint.headers, 'Authorization', 'replacement')).toBe(false)
   })
 
+  it('redacts credentials in a toolbox URL override from inspection only', async () => {
+    // Given
+    const secret = ['override', 'secret'].join('-')
+    const { sandbox } = fixture(`https://user:${secret}@proxy.example/toolbox/sbx/`)
+    // When
+    const endpoint = await sandbox.mcp.endpoint()
+    // Then: inspection hides them; the URL a framework is given keeps them.
+    expect(inspect(endpoint)).not.toContain(secret)
+    expect(inspect(endpoint)).toContain('https://[REDACTED]@proxy.example/toolbox/sbx/mcp')
+    expect(endpoint.url).toBe(`https://user:${secret}@proxy.example/toolbox/sbx/mcp`)
+  })
+
   it('requires internal construction of the MCP namespace', () => {
     // Given / When / Then
     expect(() => Reflect.construct(SandboxMcpService, [undefined, {}])).toThrow(TypeError)
