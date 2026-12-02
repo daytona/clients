@@ -1679,6 +1679,10 @@ describe('review round 5', () => {
     let upgrades = 0
     const server = createServer((_req, res) => res.writeHead(404).end())
     server.on('upgrade', (_req, socket) => {
+      // The hub closes a socket still connecting when it detaches, which can
+      // reset this side of the connection: the server's socket must handle
+      // that, or the reset escapes the test.
+      socket.on('error', () => undefined)
       upgrades += 1
       const status = upgrades <= 2 ? '429 Too Many Requests\r\nRetry-After: 0.01' : '503 Service Unavailable'
       socket.end(`HTTP/1.1 ${status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`)
@@ -2476,4 +2480,38 @@ describe('review round 5', () => {
       await h.detach()
     }
   })
+
+  it.each(['before the handshake answer', 'after the socket opened'] as const)('keeps waiting when the server resets the connection %s', async (when) => {
+    // A reset connection reaches the hub as a failed connect or a dropped
+    // socket: no error escapes, and the hub tries again.
+    const { createHash } = await import('node:crypto')
+    let upgrades = 0
+    const server = createServer((_req, res) => res.writeHead(404).end())
+    server.on('upgrade', (req, socket) => {
+      socket.on('error', () => undefined)
+      upgrades += 1
+      if (when === 'before the handshake answer') {
+        ;(socket as unknown as { resetAndDestroy: () => void }).resetAndDestroy()
+        return
+      }
+      // Accept the WebSocket handshake, then reset the open connection.
+      const accept = createHash('sha1').update(`${String(req.headers['sec-websocket-key'])}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
+      const protocol = String(req.headers['sec-websocket-protocol'] ?? '').split(',')[0]!.trim()
+      socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: ${protocol}\r\n\r\n`)
+      setTimeout(() => (socket as unknown as { resetAndDestroy: () => void }).resetAndDestroy(), 20)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const api = fakeApi(() => 'booting')
+    const h = new WaitHub(url, 'key', { enabled: true, reconcileIntervalMs: 0 }, defaultWsFactory, api.instance, { subscribeFlushMs: 5, staleSweepTickMs: 0 })
+    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance }).catch((error: unknown) => error)
+    try {
+      await until(() => upgrades >= 2, 8_000)
+    } finally {
+      await h.detach()
+      await waiting
+      server.closeAllConnections()
+      await new Promise((resolve) => server.close(resolve))
+    }
+  }, 15_000)
 })
