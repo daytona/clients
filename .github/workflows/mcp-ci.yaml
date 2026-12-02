@@ -54,12 +54,24 @@ jobs:
           version: v2.13.1
           working-directory: mcp
       - name: Tool contract remains compatible with the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # The newest stable release this branch contains: a pre-release, or
-          # a tag cut from another branch, is not a baseline.
-          latest=$(git tag --merged HEAD --list 'mcp/v*' --sort=-version:refname |
-            grep -E '^mcp/v[0-9]+\.[0-9]+\.[0-9]+$' | sed -n '1p' || true)
+          # The newest published stable release this branch contains: a
+          # pre-release, a draft left by a cancelled publish, or a tag cut from
+          # another branch is not a baseline. A module tag is cut with the CLI
+          # release of the same version.
+          published=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --exclude-pre-releases \
+            --json tagName --jq '.[].tagName')
+          latest=""
+          for tag in $(git tag --merged HEAD --list 'mcp/v*' --sort=-version:refname |
+            grep -E '^mcp/v[0-9]+\.[0-9]+\.[0-9]+$' || true); do
+            if grep -qxF "${tag#mcp/}" <<<"$published"; then
+              latest=$tag
+              break
+            fi
+          done
           if [ -z "$latest" ]; then
             echo "::notice::No mcp/v* release tag exists; skipping the released-tool compatibility check"
             exit 0
@@ -69,10 +81,15 @@ jobs:
           git show "${latest}:mcp/sandboxtools/testdata/tools.json" > "$previous"
           go run ./internal/compatcheck "$previous" sandboxtools/testdata/tools.json
       - name: Daytona MCP tools remain compatible with the latest CLI release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # Published stable CLI releases on this branch, newest first.
+          published=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --exclude-pre-releases \
+            --json tagName --jq '.[].tagName')
           releases=$(git tag --merged HEAD --list 'v*' --sort=-version:refname |
-            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -xF -f <(printf '%s\n' "$published") || true)
           previous=$(mktemp)
           trap 'rm -f "$previous"' EXIT
           for golden in project project-tools project-writes one-sandbox; do
