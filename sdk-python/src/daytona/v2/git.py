@@ -64,7 +64,17 @@ class AsyncGitService:
         password: Optional[str] = None,
         timeout: Optional[float] = None,
     ) -> None:
-        """Clone a repository, optionally shallow and with per-call TLS relaxation."""
+        """Clone a repository, optionally shallow and with per-call TLS relaxation.
+
+        ``timeout`` bounds the whole request in seconds (default 1800, ``0``
+        for no limit). The sandbox uses ``username`` and ``password`` only as a
+        pair: with just one of them the clone runs without credentials. A
+        timeout (or, on the async client, cancelling the awaiting task) ends
+        the SDK's wait, not the clone: a clone that times out can keep running
+        and leave ``path`` behind, and a retry into the same path then fails
+        because it is not empty. Clone into a new path, or remove the old one
+        first.
+        """
         body: JsonObject = {"url": url, "path": path}
         for key, value in {
             "branch": branch,
@@ -127,7 +137,7 @@ class AsyncGitService:
         return ListResult(items=[_git_remote(remote) for remote in raw])
 
     async def history(self, path: str, /) -> ListResult[GitCommit]:
-        """List commits, newest first."""
+        """List commits, newest first: the whole log in one page, with no paging."""
         items, next_cursor = list_shape(
             await _json_payload(self._transport, RequestSpec("GET", "/git/history", params={"path": path})),
             description="git history response",
@@ -183,6 +193,11 @@ class AsyncGitService:
         target: Optional[str] = None,
         files: Optional[Sequence[str]] = None,
     ) -> None:
+        """Reset the repository or the given paths.
+
+        ``mode`` is one of ``mixed`` (Git's default), ``soft``, ``hard``,
+        ``merge`` or ``keep``.
+        """
         body: JsonObject = {"path": path}
         if mode is not None:
             body["mode"] = mode
@@ -252,7 +267,20 @@ class AsyncGitService:
         remote: Optional[str] = None,
         timeout: Optional[float] = None,
     ) -> None:
-        """Pull from the configured or named remote."""
+        """Pull from the configured or named remote.
+
+        Fast-forward only: when the histories have diverged it fails instead
+        of merging. With neither ``branch`` nor ``remote`` it pulls the
+        checked-out branch's configured upstream; otherwise it pulls the
+        checked-out branch from ``remote`` (default ``origin``), and
+        ``branch``, when given, must name the checked-out branch (else
+        ``BadRequestError``). ``remote`` names a remote configured in the
+        repository, not a URL. The sandbox uses ``username`` and ``password``
+        only as a pair: with just one of them the pull runs without
+        credentials. ``timeout`` bounds the whole request in seconds (default
+        1800, ``0`` for no limit); a timeout ends the SDK's wait, not the pull
+        in the sandbox.
+        """
         await self._with_credentials(
             "/git/pull",
             path,
@@ -276,7 +304,15 @@ class AsyncGitService:
         set_upstream: bool = False,
         timeout: Optional[float] = None,
     ) -> None:
-        """Push to the configured or named remote."""
+        """Push to the configured or named remote.
+
+        Pushes ``branch`` (default: the checked-out branch) to ``remote``
+        (default ``origin``), a remote configured in the repository, not a
+        URL. The sandbox uses ``username`` and ``password`` only as a pair:
+        with just one of them the push runs without credentials. ``timeout``
+        bounds the whole request in seconds (default 1800, ``0`` for no
+        limit); a timeout ends the SDK's wait, not the push in the sandbox.
+        """
         _git_bool(set_upstream, "set_upstream")
         await self._with_credentials(
             "/git/push",

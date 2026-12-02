@@ -1390,7 +1390,14 @@ export interface InterpreterRunOptions {
   readonly isolated?: boolean
   readonly cwd?: string
   readonly env?: Readonly<Record<string, string>>
-  /** Caller wait budget in seconds; omitted or `0` waits unbounded. */
+  /**
+   * Caller wait budget in seconds; omitted or `0` waits unbounded. It is
+   * enforced client-side: on expiry the SDK interrupts the kernel (like ^C)
+   * and waits up to about 10 more seconds for the run to stop before
+   * returning the interrupted result, so a run can take up to about 10
+   * seconds longer than `timeoutSeconds` (up to about 20 when the sandbox
+   * cannot take the interrupt at once and the SDK keeps retrying it).
+   */
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the call: the in-flight request is cancelled and the
@@ -1408,7 +1415,11 @@ export interface InterpreterRunOptions {
 /** Options of `context.run()`: the context fixes the language and environment. */
 export interface InterpreterContextRunOptions {
   readonly cwd?: string
-  /** Caller wait budget in seconds; omitted or `0` waits unbounded. */
+  /**
+   * Caller wait budget in seconds; omitted or `0` waits unbounded. On expiry
+   * the SDK interrupts the kernel and waits up to about 10 more seconds for
+   * the run to stop, as for `interpreter.run()`.
+   */
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the call: the in-flight request is cancelled, nothing

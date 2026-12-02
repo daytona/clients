@@ -245,7 +245,10 @@ export class ProcessHandle {
    * (default `KILL`) after `escalateAfterSeconds`. Signals are bare names
    * (`TERM`, not `SIGTERM`; case-insensitive). `escalateAfterSeconds` is at
    * most 600, and `escalateTo` needs `escalateAfterSeconds`; anything else
-   * throws `BadRequestError` before any request.
+   * throws `BadRequestError` before any request. An interactive shell (a PTY
+   * started with no command) ignores `TERM`: stop one with `{ signal: 'HUP' }`
+   * or `{ signal: 'KILL' }`, or pass `escalateAfterSeconds` to follow `TERM`
+   * with `KILL`.
    */
   public async kill(options: KillOptions = {}): Promise<void> {
     assertKnownOptions('KillOptions', options, KILL_OPTION_KEYS)

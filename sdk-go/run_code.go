@@ -47,6 +47,10 @@ type RunCodeOptions struct {
 	// Timeout bounds queueing, setup and execution; expiry interrupts the kernel.
 	// Zero waits indefinitely while keeping the client's setup request timeout.
 	// WaitForever, NoTimeout and durations above the timer maximum remove both bounds.
+	// On expiry the SDK interrupts the kernel (like ^C) and waits up to about 10
+	// more seconds for the run to stop, so a run can take about 10 seconds longer
+	// than Timeout (up to about 20 when the sandbox cannot take the interrupt at
+	// once and the SDK keeps retrying it).
 	Timeout time.Duration
 	// Stdout receives stdout frames as they arrive, while still retaining Logs.
 	Stdout io.Writer

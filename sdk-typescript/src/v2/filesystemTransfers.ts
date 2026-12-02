@@ -14,6 +14,12 @@ export interface TransferProgressCallback {
 export interface UploadFileOptions {
   readonly onProgress?: TransferProgressCallback
   readonly signal?: AbortSignal
+  /**
+   * Write to a temporary file and rename it into place. Without it the upload
+   * writes the destination in place, so a cancelled or failed upload can leave
+   * it truncated; set it when readers must see either the old file or the
+   * whole new one.
+   */
   readonly atomic?: boolean
 }
 

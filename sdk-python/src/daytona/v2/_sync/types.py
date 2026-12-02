@@ -78,7 +78,9 @@ class InterpreterContext:
         reached a kernel raises
         :class:`~daytona.v2.errors.KernelUnavailableError`, as
         :meth:`InterpreterService.run` describes. ``timeout`` is the
-        caller wait budget in seconds; ``0`` waits unbounded.
+        caller wait budget in seconds; ``0`` waits unbounded. On expiry the
+        SDK interrupts the kernel and waits up to about 10 more seconds for
+        the run to stop, as :meth:`InterpreterService.run` describes.
         """
         return self._bridge.call(lambda: self._impl.run(code, cwd=cwd, timeout=timeout))
 

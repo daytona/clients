@@ -48,7 +48,9 @@ type InterpreterContextRunOptions struct {
 	Cwd string
 	// Timeout bounds queueing, submission and execution. Zero waits indefinitely
 	// but keeps the client's request timeout for submission. WaitForever and
-	// NoTimeout also remove the submission timeout. Expiry interrupts the kernel.
+	// NoTimeout also remove the submission timeout. Expiry interrupts the kernel
+	// and waits up to about 10 more seconds for the run to stop, as described on
+	// RunCodeOptions.Timeout.
 	Timeout time.Duration
 	// Stdout receives stdout as it arrives. Nil buffers output only.
 	Stdout io.Writer

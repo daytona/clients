@@ -267,7 +267,11 @@ class FileSystemService:
         """Stream a local file into the sandbox without buffering it whole in memory.
 
         ``cancel`` is any object with ``is_set()`` and raises
-        ``TransferCancelledError``, as for :meth:`download_file`.
+        ``TransferCancelledError``, as for :meth:`download_file`. Without
+        ``atomic=True`` the upload writes the destination in place, so a
+        cancelled or failed upload can leave it truncated; use
+        ``atomic=True`` (a temporary file renamed into place) when readers
+        must see either the old file or the whole new one.
         """
         return self._bridge.call(
             lambda: self._impl.upload_file(

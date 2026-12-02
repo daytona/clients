@@ -1283,10 +1283,13 @@ is one of `mixed`, the default, `soft`, `hard`, `merge` or `keep`),
 first, in one page; there is no paging.
 
 `pull()` is fast-forward only: when the histories have diverged it fails
-instead of merging. Without `branch` it pulls the branch's configured
-upstream; with `branch` (which must name the checked-out branch, else
-`BadRequestError`) and for `push()` the remote defaults to `origin`. `remote` names a remote configured in the repository (see
-`listRemotes()` / `addRemote()`), not a URL. The SDK sends `username`
+instead of merging. With neither `branch` nor `remote` it pulls the
+checked-out branch's configured upstream; otherwise it pulls the checked-out
+branch from `remote` (default `origin`), and `branch` must name the
+checked-out branch, else `BadRequestError`. `push()` pushes `branch` (default:
+the checked-out branch) to `remote` (default `origin`). `remote` names a
+remote configured in the repository (see `listRemotes()` / `addRemote()`),
+not a URL. The SDK sends `username`
 and `password` as given, but the sandbox uses credentials only as a pair: with
 just one of them the git operation runs without credentials.
 
