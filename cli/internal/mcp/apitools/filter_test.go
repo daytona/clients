@@ -140,6 +140,38 @@ func TestFilterRedactsWhenANewOpenEnumValueCouldBelongToARedactingAlternative(t 
 	}
 }
 
+func TestFilterRedactsForEveryAlternativeANewOpenEnumValueCouldBelongTo(t *testing.T) {
+	open := func(value string) []json.RawMessage { return []json.RawMessage{json.RawMessage(`"` + value + `"`)} }
+	untagged := &apiindex.Schema{Type: "object", Open: true, Properties: map[string]*apiindex.Schema{"type": {Type: "string"}}}
+	tagged := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"type": {Type: "string", Enum: open("s3"), OpenEnum: true}, "status": {Type: "string", Enum: open("ok"), OpenEnum: true},
+		"blob": {Type: "string", Redact: true},
+	}}
+	byKind := &apiindex.Schema{Type: "object", Open: true, Properties: map[string]*apiindex.Schema{
+		"kind": {Type: "string", Enum: open("a"), OpenEnum: true},
+	}}
+	byStatus := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"status": {Type: "string", Enum: open("ok"), OpenEnum: true}, "blob": {Type: "string", Redact: true},
+	}}
+	for name, tc := range map[string]struct {
+		schema *apiindex.Schema
+		input  string
+	}{
+		"new value beside an untagged sibling":           {&apiindex.Schema{OneOf: []*apiindex.Schema{tagged, untagged}}, `{"type":"gcs","status":"ok","blob":"secret"}`},
+		"listed value with a new field beside a sibling": {&apiindex.Schema{OneOf: []*apiindex.Schema{tagged, untagged}}, `{"type":"s3","status":"degraded","blob":"secret"}`},
+		"alternatives told apart by different fields":    {&apiindex.Schema{OneOf: []*apiindex.Schema{byKind, byStatus}}, `{"kind":"a","status":"new","blob":"secret"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When
+			out := filteredFixture(t, tc.input, tc.schema)
+			// Then: the response could belong to the redacting alternative,
+			// since no alternative lists its new value, so redaction wins.
+			require.NotContains(t, string(out.Body), "secret", string(out.Body))
+			require.Contains(t, string(out.Body), `"blob":"[redacted]"`)
+		})
+	}
+}
+
 func TestFilterLetsAListedOpenEnumValuePickItsAlternative(t *testing.T) {
 	// Given: alternatives told apart by an open enum, one of them an open
 	// object that keeps undeclared fields.

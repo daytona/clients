@@ -4,6 +4,7 @@
 package apitools
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -129,35 +130,79 @@ func (schemas schemaSet) expand(n *responseNode) schemaSet {
 }
 
 // matchingAlternatives returns the alternatives a node matches. An open enum
-// lists the values known when the index was generated. A value one of them
-// lists identifies a known alternative, so the alternatives are chosen as with
-// closed enums. Any other value may be one added later: every alternative it
-// could belong to applies, so the alternatives combine and redaction still
-// wins.
+// lists the values known when the index was generated. A value that one of the
+// alternatives lists at a property identifies its alternatives there, as a
+// closed enum would. A value none of them lists there may have been added
+// later: it rules out no alternative, so the alternatives it could belong to
+// combine and redaction still wins.
 func matchingAlternatives(n *responseNode, alternatives []*apiindex.Schema) []*apiindex.Schema {
-	var closed, open []*apiindex.Schema
-	known := false
+	known := make(map[string][]json.RawMessage)
 	for _, child := range alternatives {
-		listed := false
-		if matchesResponseSchema(n, child, make(map[*apiindex.Schema]bool), false, &listed) {
-			closed = append(closed, child)
-			known = known || listed
-		}
-		if matchesResponseSchema(n, child, make(map[*apiindex.Schema]bool), true, new(bool)) {
-			open = append(open, child)
+		listedValues(child, "", known, make(map[*apiindex.Schema]bool))
+	}
+	var matched []*apiindex.Schema
+	for _, child := range alternatives {
+		if matchesResponseSchema(n, child, make(map[*apiindex.Schema]bool), known, "") {
+			matched = append(matched, child)
 		}
 	}
-	if known {
-		return closed
-	}
-	return open
+	return matched
 }
 
-// matchesResponseSchema reports whether a node fits a schema. With openEnums,
-// an open enum accepts a value it does not list. On a match, listed is set when
-// the match relied on an open enum that lists the node's value.
+// listedValues records the values the open enums in a schema list, by the
+// property path they describe ("" for the node itself), following the parts
+// matchesResponseSchema reads.
+func listedValues(schema *apiindex.Schema, path string, known map[string][]json.RawMessage, seen map[*apiindex.Schema]bool) {
+	if schema == nil || seen[schema] {
+		return
+	}
+	seen[schema] = true
+	if schema.OpenEnum {
+		known[path] = append(known[path], schema.Enum...)
+	}
+	for name, child := range schema.Properties {
+		if child != nil && len(child.Enum) > 0 {
+			listedValues(child, propertyPath(path, name), known, seen)
+		}
+	}
+	for _, parts := range [][]*apiindex.Schema{schema.AllOf, schema.AnyOf, schema.OneOf} {
+		for _, part := range parts {
+			listedValues(part, path, known, seen)
+		}
+	}
+}
+
+func propertyPath(path, name string) string {
+	if path == "" {
+		return name
+	}
+	return path + "/" + name
+}
+
+// enumAdmits reports whether an enum admits a node's value. A closed enum
+// admits only the values it lists; an open one also admits a value no
+// alternative lists at its path.
+func enumAdmits(n *responseNode, schema *apiindex.Schema, known []json.RawMessage) bool {
+	for _, value := range schema.Enum {
+		if matchesResponseEnum(n, value) {
+			return true
+		}
+	}
+	if !schema.OpenEnum {
+		return false
+	}
+	for _, value := range known {
+		if matchesResponseEnum(n, value) {
+			return false
+		}
+	}
+	return true
+}
+
+// matchesResponseSchema reports whether a node at a property path fits a
+// schema; known holds the values the alternatives' open enums list, by path.
 func matchesResponseSchema(
-	n *responseNode, schema *apiindex.Schema, seen map[*apiindex.Schema]bool, openEnums bool, listed *bool,
+	n *responseNode, schema *apiindex.Schema, seen map[*apiindex.Schema]bool, known map[string][]json.RawMessage, path string,
 ) bool {
 	if !schemaTypeMatches(n, schema) {
 		return false
@@ -167,31 +212,19 @@ func matchesResponseSchema(
 	}
 	seen[schema] = true
 	defer delete(seen, schema)
-	found := false
-	if len(schema.Enum) > 0 {
-		match := false
-		for _, value := range schema.Enum {
-			if matchesResponseEnum(n, value) {
-				match = true
-			}
-		}
-		switch {
-		case match && schema.OpenEnum:
-			found = true
-		case !match && !(openEnums && schema.OpenEnum):
-			return false
-		}
+	if len(schema.Enum) > 0 && !enumAdmits(n, schema, known[path]) {
+		return false
 	}
 	for name, child := range schema.Properties {
 		// Enum properties distinguish object alternatives without depending on
 		// undeclared fields or guessing a discriminator property name.
 		if actual := n.object[name]; actual != nil && len(child.Enum) > 0 &&
-			!matchesResponseSchema(actual, child, seen, openEnums, &found) {
+			!matchesResponseSchema(actual, child, seen, known, propertyPath(path, name)) {
 			return false
 		}
 	}
 	for _, child := range schema.AllOf {
-		if !matchesResponseSchema(n, child, seen, openEnums, &found) {
+		if !matchesResponseSchema(n, child, seen, known, path) {
 			return false
 		}
 	}
@@ -201,16 +234,11 @@ func matchesResponseSchema(
 		}
 		matched := false
 		for _, child := range alternatives {
-			if matchesResponseSchema(n, child, seen, openEnums, &found) {
-				matched = true
-			}
+			matched = matched || matchesResponseSchema(n, child, seen, known, path)
 		}
 		if !matched {
 			return false
 		}
-	}
-	if found {
-		*listed = true
 	}
 	return true
 }
