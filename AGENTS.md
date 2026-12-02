@@ -1199,10 +1199,12 @@ causes a resolver conflict there.
   `httpcore>=1.0.9`).
 - **Security floors.** A floor never allows a release with a known advisory
   that the SDK's own use of that direct dependency reaches (Python
-  `anyio>=4.14.2` for its TLS host-name check, which the async transport and
-  so the sync client bridged to it go through; TypeScript `axios` and `ws`).
+  `httpcore>=1.0.9` for h11's HTTP/1.1 parser; TypeScript `axios` and `ws`).
   An advisory in a code path the SDK does not use is not a reason to raise a
-  floor. With `increase-if-necessary`, a Dependabot security update inside the
+  floor. The one deliberate exception is defense in depth on the TLS path:
+  Python `anyio>=4.14.2` fixes a critical TLS host-name encoding advisory in
+  the layer every async (and bridged sync) connection goes through, although
+  httpx already encodes host names itself before they reach anyio. With `increase-if-necessary`, a Dependabot security update inside the
   range moves only the lockfile: raise the floor by hand in the same PR when
   this rule applies.
 - **Upper bounds only on a known break**, the next major at most
