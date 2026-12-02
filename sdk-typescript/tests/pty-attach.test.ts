@@ -138,8 +138,15 @@ describe('PTY attach', () => {
     socket.accept()
     const { connection } = await pending
     socket.serverClose(1005)
-    // Then
-    await expect(readAll(connection)).resolves.toBe('first second last')
+    // Then: the log is read a page at a time, as the caller reads.
+    const iterator = connection.readable[Symbol.asyncIterator]()
+    await expect(iterator.next()).resolves.toMatchObject({ done: false })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(get).toHaveBeenCalledTimes(1)
+    const second = await iterator.next()
+    expect(decoder.decode(second.value)).toBe('second ')
+    expect(get).toHaveBeenCalledTimes(2)
+    await expect(readAll(connection)).resolves.toBe('last')
     expect(get.mock.calls.map((call) => call[0])).toEqual([
       '/processes/p/logs?encoding=base64',
       '/processes/p/logs?cursor=c1&encoding=base64',

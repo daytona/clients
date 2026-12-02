@@ -328,7 +328,7 @@ export class ProcessHandle {
       // A socket that closes before it opens must not leave attach() pending.
       socket.addEventListener('close', () => refuse(new ConnectionError('WebSocket closed before the attach completed')))
     })
-    return terminalConnection(socket, initial, cursor === undefined ? undefined : () => this.logTail(cursor))
+    return terminalConnection(socket, initial, cursor, (from) => this.logTailPage(from))
   }
 
   /**
@@ -350,20 +350,23 @@ export class ProcessHandle {
   }
 
   /**
-   * The log after `cursor`, for a replaying connection the sandbox closed
-   * before sending anything: a process that ended before the connection
-   * opened gets no replay over it, so its last output is read from the log.
+   * One page of the log after `cursor`, for a replaying connection the
+   * sandbox closed before sending anything: a process that ended before the
+   * connection opened gets no replay over it, so its last output is read
+   * from the log, a page at a time as the caller reads. `next` is absent at
+   * the end of the log.
    */
-  private async logTail(cursor: string): Promise<Uint8Array[]> {
-    const chunks: Uint8Array[] = []
-    let next = cursor
-    for (;;) {
-      const page = await this.logs({ cursor: next, encoding: 'base64' })
-      for (const frame of page.items) chunks.push(logFrameBytes(frame.data))
-      if (page.eof || page.nextCursor === '' || page.nextCursor === next) return chunks
-      next = page.nextCursor
-    }
+  private async logTailPage(cursor: string): Promise<TailPage> {
+    const page = await this.logs({ cursor, encoding: 'base64' })
+    const chunks = page.items.map((frame) => logFrameBytes(frame.data))
+    const done = page.eof || page.nextCursor === '' || page.nextCursor === cursor
+    return done ? { chunks } : { chunks, next: page.nextCursor }
   }
+}
+
+interface TailPage {
+  readonly chunks: readonly Uint8Array[]
+  readonly next?: string
 }
 
 /** Close codes that end a terminal connection normally: a normal close, going away, and a close frame with no status. */
@@ -375,7 +378,8 @@ function closeError(code: number | undefined, reason: string | undefined): Conne
 }
 
 function terminalConnection(
-  socket: WebSocketLike, initial: readonly Uint8Array[], readTail: (() => Promise<Uint8Array[]>) | undefined,
+  socket: WebSocketLike, initial: readonly Uint8Array[], cursor: string | undefined,
+  readTailPage: (cursor: string) => Promise<TailPage>,
 ): PtyDuplex {
   const queue: Uint8Array[] = initial.filter((chunk) => chunk.byteLength > 0)
   const waiters: Array<{ resolve: (value: IteratorResult<Uint8Array>) => void; reject: (error: unknown) => void }> = []
@@ -383,6 +387,9 @@ function terminalConnection(
   let closedLocally = false
   let ended = false
   let failure: Error | undefined
+  // The log position still to read once the socket closed, and whether a page read is in flight.
+  let tail: string | undefined
+  let reading = false
   const deliver = (bytes: Uint8Array): void => {
     const waiter = waiters.shift()
     if (waiter) waiter.resolve({ value: bytes, done: false })
@@ -390,6 +397,7 @@ function terminalConnection(
   }
   const end = (error?: Error): void => {
     ended = true
+    tail = undefined
     const pending = waiters.splice(0)
     // The error is thrown once: to the reads waiting now, else to the next one.
     failure = pending.length === 0 ? error : undefined
@@ -398,6 +406,23 @@ function terminalConnection(
       else waiter.reject(error)
     }
   }
+  const readTail = (): void => {
+    if (reading || tail === undefined || waiters.length === 0) return
+    reading = true
+    readTailPage(tail).then((page) => {
+      reading = false
+      if (tail === undefined) return
+      for (const chunk of page.chunks) if (chunk.byteLength > 0) deliver(chunk)
+      if (page.next === undefined) end()
+      else {
+        tail = page.next
+        readTail()
+      }
+    }, (error: unknown) => {
+      reading = false
+      end(error instanceof Error ? error : new ConnectionError('the terminal log could not be read'))
+    })
+  }
   socket.addEventListener('message', (event) => {
     received = true
     deliver(bytesFromMessage(event.data))
@@ -405,11 +430,9 @@ function terminalConnection(
   socket.addEventListener('close', (event) => {
     if (closedLocally) return end()
     if (event.code !== undefined && !NORMAL_CLOSE_CODES.has(event.code)) return end(closeError(event.code, event.reason))
-    if (readTail === undefined || received) return end()
-    readTail().then((chunks) => {
-      for (const chunk of chunks) if (chunk.byteLength > 0) deliver(chunk)
-      end()
-    }, (error: unknown) => end(error instanceof Error ? error : closeError(event.code, event.reason)))
+    if (cursor === undefined || received) return end()
+    tail = cursor
+    readTail()
   })
   return {
     readable: {
@@ -423,7 +446,10 @@ function terminalConnection(
               failure = undefined
               return error === undefined ? Promise.resolve({ value: new Uint8Array(), done: true }) : Promise.reject(error)
             }
-            return new Promise((resolve, reject) => waiters.push({ resolve, reject }))
+            return new Promise((resolve, reject) => {
+              waiters.push({ resolve, reject })
+              readTail()
+            })
           },
         }
       },
@@ -431,6 +457,7 @@ function terminalConnection(
     write: (data) => socket.send(typeof data === 'string' ? data : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)),
     close: () => {
       closedLocally = true
+      if (tail !== undefined) end()
       socket.close()
     },
   }

@@ -37,6 +37,9 @@ type PTYConnection struct {
 	// cursor is the replay position the connection was opened with, if any.
 	cursor   string
 	received bool
+	// tail is the log position still to read after the socket closed, one
+	// page per Read that needs more; empty when there is none.
+	tail string
 }
 
 // PTYAttachOptions configures ProcessHandle.Attach. Nil selects live output only.
@@ -150,40 +153,46 @@ func (c *PTYConnection) Read(data []byte) (int, error) {
 			c.pending = c.pending[n:]
 			return n, nil
 		}
-		if c.readErr != nil {
-			return 0, c.readErr
-		}
-		if c.scope.ctx.Err() != nil {
-			c.readErr = transportError(c.scope.ctx, c.scope.ctx.Err())
-			return 0, c.readErr
-		}
-		if c.reader == nil {
-			_, reader, err := c.socket.Reader(c.scope.ctx)
-			if err != nil {
-				c.readErr = c.readFailure(err)
-				continue
-			}
-			c.reader = reader
-		}
-		n, err := c.reader.Read(data)
-		if n > 0 {
-			c.received = true
-		}
-		if errors.Is(err, io.EOF) {
-			c.reader = nil
-			if n > 0 {
-				return n, nil
+		if c.tail != "" {
+			if err := c.readTailPage(); err != nil {
+				c.tail, c.readErr = "", err
 			}
 			continue
 		}
+		if c.readErr != nil {
+			return 0, c.readErr
+		}
+		if n := c.readSocket(data); n > 0 {
+			return n, nil
+		}
+	}
+}
+
+// readSocket reads the next socket bytes into data; zero means it read none
+// (between messages, or a failure it recorded in readErr).
+func (c *PTYConnection) readSocket(data []byte) int {
+	if c.scope.ctx.Err() != nil {
+		c.readErr = transportError(c.scope.ctx, c.scope.ctx.Err())
+		return 0
+	}
+	if c.reader == nil {
+		_, reader, err := c.socket.Reader(c.scope.ctx)
 		if err != nil {
 			c.readErr = c.readFailure(err)
-			if n == 0 {
-				continue
-			}
+			return 0
 		}
-		return n, nil
+		c.reader = reader
 	}
+	n, err := c.reader.Read(data)
+	if n > 0 {
+		c.received = true
+	}
+	if errors.Is(err, io.EOF) {
+		c.reader = nil
+	} else if err != nil {
+		c.readErr = c.readFailure(err)
+	}
+	return n
 }
 
 // readFailure ends the connection. A close frame with no status is how the
@@ -198,33 +207,28 @@ func (c *PTYConnection) readFailure(err error) error {
 	if c.cursor != "" && !c.received {
 		// A process that ended before the connection opened gets no replay
 		// over it: its output after the cursor is read from the log.
-		tail, tailErr := c.logTail()
-		if tailErr != nil {
-			return tailErr
-		}
-		c.pending = tail
+		c.tail = c.cursor
 	}
 	return io.EOF
 }
 
-func (c *PTYConnection) logTail() ([]byte, error) {
-	var tail []byte
-	cursor := c.cursor
-	for {
-		page, err := c.handle.LogPage(c.scope.ctx, &ProcessLogsOptions{Cursor: cursor, Encoding: LogEncodingBase64})
-		if err != nil {
-			return nil, err
-		}
-		data, err := logFrameBytes(page.Items)
-		if err != nil {
-			return nil, err
-		}
-		tail = append(tail, data...)
-		if page.EOF || page.NextCursor == "" || page.NextCursor == cursor {
-			return tail, nil
-		}
-		cursor = page.NextCursor
+// readTailPage reads one page of the log tail into pending.
+func (c *PTYConnection) readTailPage() error {
+	page, err := c.handle.LogPage(c.scope.ctx, &ProcessLogsOptions{Cursor: c.tail, Encoding: LogEncodingBase64})
+	if err != nil {
+		return err
 	}
+	data, err := logFrameBytes(page.Items)
+	if err != nil {
+		return err
+	}
+	c.pending = data
+	if page.EOF || page.NextCursor == "" || page.NextCursor == c.tail {
+		c.tail = ""
+	} else {
+		c.tail = page.NextCursor
+	}
+	return nil
 }
 
 // logFrameBytes concatenates base64 log frames' exact bytes.
