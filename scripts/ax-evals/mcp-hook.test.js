@@ -10,7 +10,7 @@ test('MCP-only hook fails closed when input is malformed or has no event object'
   // Given unexpected hook payloads, including valid JSON with the wrong shape.
   const inputs = ['', '{', 'null', '[]', '"tool"', '{}', '{"tool_name":null}', '{"tool_name":12}']
   // When the real hook receives each event.
-  const statuses = inputs.map((input) => spawnSync(process.execPath, [path.join(__dirname, 'setup/mcp-only.js')], {
+  const statuses = inputs.map((input) => spawnSync(process.execPath, [path.join(__dirname, 'setup/mcp-only.cjs')], {
     input, encoding: 'utf8',
   }).status)
   // Then every event explicitly blocks; none crash with the nonblocking status 1.

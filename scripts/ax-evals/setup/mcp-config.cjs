@@ -31,7 +31,7 @@ settings.hooks = {
   ...settings.hooks,
   PreToolUse: [{
     matcher: '.*',
-    hooks: [{ type: 'command', command: 'node /opt/daytona-mcp/mcp-only.js' }],
+    hooks: [{ type: 'command', command: 'node /opt/daytona-mcp/mcp-only.cjs' }],
   }],
 }
 settings.disableClaudeAiConnectors = true

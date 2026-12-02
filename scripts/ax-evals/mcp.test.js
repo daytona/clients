@@ -95,8 +95,8 @@ test('sync resolves hyphenated surfaces and composes task-specific setup', () =>
     assert.equal(typeof prompt.checks[key], 'string')
   }
   execFileSync('bash', ['-n'], { input: prompt.setupCommand })
-  assert.ok(prompt.setupCommand.includes('node /opt/daytona-mcp/mcp-config.js --timeout 10000'))
-  assert.ok(prompt.setupCommand.includes('cat > /opt/daytona-mcp/mcp-only.js'))
+  assert.ok(prompt.setupCommand.includes('node /opt/daytona-mcp/mcp-config.cjs --timeout 10000'))
+  assert.ok(prompt.setupCommand.includes('cat > /opt/daytona-mcp/mcp-only.cjs'))
   assert.ok(!prompt.setupCommand.includes('source /opt/clients/scripts/ax-evals/'))
 })
 
@@ -125,7 +125,7 @@ test('MCP-only hook accepts Daytona tools and rejects all alternative execution 
     ['mcp__other__sandbox_exec', 2], ['mcp__daytona_evil__sandbox_exec', 2], ['UnknownFutureTool', 2],
   ]
   // When the actual PreToolUse program receives each call.
-  const statuses = cases.map(([name]) => spawnSync(process.execPath, [path.join(setup, 'mcp-only.js')], {
+  const statuses = cases.map(([name]) => spawnSync(process.execPath, [path.join(setup, 'mcp-only.cjs')], {
     input: JSON.stringify({ tool_name: name }), encoding: 'utf8',
   }).status)
   // Then only the configured server can execute tools.
@@ -141,7 +141,7 @@ test('configuration activates the restrictive hook and loads MCP tools without s
   fs.mkdirSync(path.join(home, '.claude'))
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ env: { EXISTING: 'preserved' } }), { mode: 0o644 })
   // When installing the MCP-only configuration for the long-build task.
-  execFileSync(process.execPath, [path.join(setup, 'mcp-config.js'), '--timeout', '10000'], { env: { ...process.env, HOME: home } })
+  execFileSync(process.execPath, [path.join(setup, 'mcp-config.cjs'), '--timeout', '10000'], { env: { ...process.env, HOME: home } })
   // Then only Daytona is registered, built-ins are denied, and the hook is active.
   const registered = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'))
   const settings = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'))
@@ -150,11 +150,34 @@ test('configuration activates the restrictive hook and loads MCP tools without s
   assert.deepEqual(settings.permissions.allow, ['mcp__daytona__*'])
   for (const tool of ['Bash', 'Read', 'Write', 'Agent', 'WebFetch', 'ToolSearch']) assert.ok(settings.permissions.deny.includes(tool))
   assert.equal(settings.hooks.PreToolUse[0].matcher, '.*')
-  assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, 'node /opt/daytona-mcp/mcp-only.js')
+  assert.equal(settings.hooks.PreToolUse[0].hooks[0].command, 'node /opt/daytona-mcp/mcp-only.cjs')
   assert.deepEqual(settings.env, { EXISTING: 'preserved', ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '120000', MCP_TOOL_TIMEOUT: '10000' })
   for (const file of ['.claude.json', '.claude/settings.json']) {
     assert.equal(fs.statSync(path.join(home, file)).mode & 0o777, 0o600)
   }
+})
+
+test('the installed helpers run under a parent package.json of type module', (t) => {
+  // Given the helpers installed as the stored setup writes them, below a
+  // directory whose package.json declares ES modules, as on the eval image.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-mcp-esm-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ type: 'module' }))
+  const installed = path.join(root, 'daytona-mcp')
+  fs.mkdirSync(installed)
+  for (const file of config.surfaces.mcp.setupFiles.filter((name) => name.endsWith('js'))) {
+    fs.copyFileSync(path.join(setup, file), path.join(installed, file))
+  }
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-mcp-esm-home-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  // When the configuration helper and the hook run there.
+  const configured = spawnSync(process.execPath, [path.join(installed, 'mcp-config.cjs')], { env: { ...process.env, HOME: home }, encoding: 'utf8' })
+  const allowed = spawnSync(process.execPath, [path.join(installed, 'mcp-only.cjs')], { input: JSON.stringify({ tool_name: 'mcp__daytona__sandbox_list' }), encoding: 'utf8' })
+  // Then both run as CommonJS: the helper configures Claude Code, and the hook
+  // allows a Daytona tool.
+  assert.equal(configured.status, 0, configured.stderr)
+  assert.ok(fs.existsSync(path.join(home, '.claude', 'settings.json')))
+  assert.equal(allowed.status, 0, allowed.stderr)
 })
 
 for (const [mode, serverStatus] of [['project', 0], ['sandbox', 0], ['csv', 0], ['sandbox', 7]]) {
