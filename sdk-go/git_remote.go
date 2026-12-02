@@ -23,9 +23,9 @@ type GitCloneOptions struct {
 	Depth int
 	// InsecureSkipTLS disables certificate checks only for this clone.
 	InsecureSkipTLS bool
-	// Username authenticates to the remote. The sandbox uses credentials only
-	// as a pair: with just one of Username and Password the clone runs without
-	// credentials.
+	// Username authenticates to the remote. The SDK sends a non-empty Username
+	// and Password as given, but the sandbox uses them only as a pair: with just
+	// one of them the clone runs without credentials.
 	Username string
 	// Password authenticates to the remote. For a personal access token, set
 	// Username to "git" and Password to the token.
@@ -38,9 +38,9 @@ type GitCloneOptions struct {
 
 // GitCredentialOptions selects a remote and its authentication.
 type GitCredentialOptions struct {
-	// Username authenticates to the remote. The sandbox uses credentials only
-	// as a pair: with just one of Username and Password the operation runs
-	// without credentials.
+	// Username authenticates to the remote. The SDK sends a non-empty Username
+	// and Password as given, but the sandbox uses them only as a pair: with just
+	// one of them the operation runs without credentials.
 	Username string
 	// Password authenticates to the remote. For a personal access token, set
 	// Username to "git" and Password to the token.

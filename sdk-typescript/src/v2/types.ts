@@ -1392,11 +1392,14 @@ export interface InterpreterRunOptions {
   readonly env?: Readonly<Record<string, string>>
   /**
    * Caller wait budget in seconds; omitted or `0` waits unbounded. It is
-   * enforced client-side: on expiry the SDK interrupts the kernel (like ^C)
-   * and waits up to about 10 more seconds for the run to stop before
-   * returning the interrupted result, so a run can take up to about 10
-   * seconds longer than `timeoutSeconds` (up to about 20 when the sandbox
-   * cannot take the interrupt at once and the SDK keeps retrying it).
+   * enforced client-side and includes time spent queued behind another run in
+   * the same context: a run whose budget runs out while queued returns a
+   * `timed_out` result without starting, and nothing is interrupted. When it
+   * runs out during the run, the SDK interrupts the kernel (like ^C) and waits
+   * up to about 10 more seconds for the run to stop before returning the
+   * interrupted result, so a run can take up to about 10 seconds longer than
+   * `timeoutSeconds` (up to about 20 when the sandbox cannot take the
+   * interrupt at once and the SDK keeps retrying it).
    */
   readonly timeoutSeconds?: number
   /**
@@ -1416,9 +1419,12 @@ export interface InterpreterRunOptions {
 export interface InterpreterContextRunOptions {
   readonly cwd?: string
   /**
-   * Caller wait budget in seconds; omitted or `0` waits unbounded. On expiry
-   * the SDK interrupts the kernel and waits up to about 10 more seconds for
-   * the run to stop, as for `interpreter.run()`.
+   * Caller wait budget in seconds; omitted or `0` waits unbounded. A run
+   * whose budget runs out while queued behind another run in this context
+   * returns a `timed_out` result without starting; one that runs out during
+   * the run is interrupted, and the SDK waits up to about 10 more seconds (up
+   * to about 20 when the interrupt has to be retried) for it to stop, as for
+   * `interpreter.run()`.
    */
   readonly timeoutSeconds?: number
   /**

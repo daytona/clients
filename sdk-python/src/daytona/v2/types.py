@@ -1573,9 +1573,12 @@ class AsyncInterpreterContext:
         reached a kernel raises
         :class:`~daytona.v2.errors.KernelUnavailableError`, as
         :meth:`AsyncInterpreterService.run` describes. ``timeout`` is the
-        caller wait budget in seconds; ``0`` waits unbounded. On expiry the
-        SDK interrupts the kernel and waits up to about 10 more seconds for
-        the run to stop, as :meth:`AsyncInterpreterService.run` describes.
+        caller wait budget in seconds; ``0`` waits unbounded. A run whose
+        budget runs out while queued behind another run in this context
+        returns a ``timed_out`` result without starting; one that runs out
+        during the run is interrupted, and the SDK waits up to about 10 more
+        seconds (up to about 20 when the interrupt has to be retried) for it
+        to stop, as :meth:`AsyncInterpreterService.run` describes.
         """
         return await self._require_binding().runner(code, cwd, timeout)
 

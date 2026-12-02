@@ -25,8 +25,9 @@ export interface CloneOptions {
   readonly depth?: number
   readonly insecureSkipTls?: boolean
   /**
-   * The sandbox uses `username` and `password` only as a pair: with just one
-   * of them the clone runs without credentials.
+   * The SDK sends `username` and `password` as given, but the sandbox uses
+   * them only as a pair: with just one of them the clone runs without
+   * credentials.
    */
   readonly username?: string
   /** Used only together with `username`. */
@@ -55,8 +56,9 @@ export interface InitOptions {
 
 export interface CredentialOptions {
   /**
-   * The sandbox uses `username` and `password` only as a pair: with just one
-   * of them the operation runs without credentials.
+   * The SDK sends `username` and `password` as given, but the sandbox uses
+   * them only as a pair: with just one of them the operation runs without
+   * credentials.
    */
   readonly username?: string
   /** Used only together with `username`. */

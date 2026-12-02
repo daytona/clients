@@ -64,8 +64,9 @@ class GitService:
         """Clone a repository, optionally shallow and with per-call TLS relaxation.
 
         ``timeout`` bounds the whole request in seconds (default 1800, ``0``
-        for no limit). The sandbox uses ``username`` and ``password`` only as a
-        pair: with just one of them the clone runs without credentials. A
+        for no limit). The SDK sends ``username`` and ``password`` as given,
+        but the sandbox uses them only as a pair: with just one of them the
+        clone runs without credentials. A
         timeout (or, on the async client, cancelling the awaiting task) ends
         the SDK's wait, not the clone: a clone that times out can keep running
         and leave ``path`` behind, and a retry into the same path then fails
@@ -149,9 +150,9 @@ class GitService:
         checked-out branch from ``remote`` (default ``origin``), and
         ``branch``, when given, must name the checked-out branch (else
         ``BadRequestError``). ``remote`` names a remote configured in the
-        repository, not a URL. The sandbox uses ``username`` and ``password``
-        only as a pair: with just one of them the pull runs without
-        credentials. ``timeout`` bounds the whole request in seconds (default
+        repository, not a URL. The SDK sends ``username`` and ``password`` as
+        given, but the sandbox uses them only as a pair: with just one of them
+        the pull runs without credentials. ``timeout`` bounds the whole request in seconds (default
         1800, ``0`` for no limit); a timeout ends the SDK's wait, not the pull
         in the sandbox.
         """
@@ -177,8 +178,9 @@ class GitService:
 
         Pushes ``branch`` (default: the checked-out branch) to ``remote``
         (default ``origin``), a remote configured in the repository, not a
-        URL. The sandbox uses ``username`` and ``password`` only as a pair:
-        with just one of them the push runs without credentials. ``timeout``
+        URL. The SDK sends ``username`` and ``password`` as given, but the
+        sandbox uses them only as a pair: with just one of them the push runs
+        without credentials. ``timeout``
         bounds the whole request in seconds (default 1800, ``0`` for no
         limit); a timeout ends the SDK's wait, not the push in the sandbox.
         """

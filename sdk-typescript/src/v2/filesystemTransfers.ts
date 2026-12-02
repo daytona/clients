@@ -18,7 +18,9 @@ export interface UploadFileOptions {
    * Write to a temporary file and rename it into place. Without it the upload
    * writes the destination in place, so a cancelled or failed upload can leave
    * it truncated; set it when readers must see either the old file or the
-   * whole new one.
+   * whole new one. On a filesystem that cannot rename atomically (a volume
+   * mount) it rejects with `AtomicUploadUnsupportedError`; the SDK never
+   * retries non-atomically.
    */
   readonly atomic?: boolean
 }

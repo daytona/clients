@@ -1202,12 +1202,14 @@ sandbox.interpreter.createContext({ language: 'python' })` deletes the context o
 scope exit, as `ctx.close()` does. If an explicit named context
 vanished, `interpreter.run(..., { context })` / `context.run()` surface the typed
 `SessionNotFoundError`; recreate the context yourself and decide what to rerun.
-`timeoutSeconds` is enforced client-side (omitted or `0` waits unbounded): on
-expiry the SDK interrupts the kernel (like ^C) and waits up to about 10 more
-seconds for the run to stop before returning the interrupted result, so a run
-can take up to about 10 seconds longer than `timeoutSeconds` (up to about 20
-when the sandbox cannot take the interrupt at once and the SDK keeps retrying
-it). `interpreter.run()`, `runCode()` and `context.run()` also take a `signal`
+`timeoutSeconds` is enforced client-side (omitted or `0` waits unbounded) and
+includes time queued behind another run in the same context: a run whose
+budget runs out while queued returns a `timed_out` result without starting.
+When it runs out during the run, the SDK interrupts the kernel (like ^C) and
+waits up to about 10 more seconds for the run to stop before returning the
+interrupted result, so a run can take up to about 10 seconds longer than
+`timeoutSeconds` (up to about 20 when the sandbox cannot take the interrupt at
+once and the SDK keeps retrying it). `interpreter.run()`, `runCode()` and `context.run()` also take a `signal`
 (an `AbortSignal`): aborting it closes the request in flight and rejects with
 the cancellation error (499, `REQUEST_CANCELLED`, see
 [Processes](#processes)), without interrupting the kernel, so code that started

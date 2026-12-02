@@ -271,7 +271,10 @@ class FileSystemService:
         ``atomic=True`` the upload writes the destination in place, so a
         cancelled or failed upload can leave it truncated; use
         ``atomic=True`` (a temporary file renamed into place) when readers
-        must see either the old file or the whole new one.
+        must see either the old file or the whole new one. On a filesystem
+        that cannot rename atomically (a volume mount) ``atomic=True`` raises
+        :class:`~daytona.v2.errors.AtomicUploadUnsupportedError`; the SDK
+        never retries non-atomically.
         """
         return self._bridge.call(
             lambda: self._impl.upload_file(
