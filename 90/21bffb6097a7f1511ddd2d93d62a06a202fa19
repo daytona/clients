@@ -1,0 +1,21 @@
+cli/internal/mcp/creds/redaction.go
+  s_4e3f9dcca99e0b::t_9e29c804ec66c6 8,46-48,55,57-70,74-91
+cli/internal/mcp/creds/redaction_test.go
+  s_4e3f9dcca99e0b::t_728d154c8143a4 8,87-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9021bffb6097a7f1511ddd2d93d62a06a202fa19",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
