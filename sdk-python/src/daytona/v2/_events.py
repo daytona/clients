@@ -651,7 +651,8 @@ class _SocketState:
     # When the liveness ping went out, if one is unanswered.
     ping_sent_at: Optional[float] = None
     # When each id's unanswered subscribes went out, oldest first: the
-    # server answers each with one snapshot (or error), in order. A snapshot
+    # server answers them in order, and one answer may stand for several
+    # (``_answered_subscribe`` pairs it with the oldest). A snapshot
     # confirms a state only when it answers a subscribe sent since the wait
     # registered, or since its confirmation began.
     sent_at: Dict[str, Deque[float]] = field(default_factory=dict)

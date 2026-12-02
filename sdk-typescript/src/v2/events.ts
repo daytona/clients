@@ -940,7 +940,8 @@ interface SocketState {
   /** When a frame repeating an id's refuted report last arrived, until one that does not: the final check then still reads. */
   readonly repeatedAt: Map<string, number>
   /** When each id's unanswered subscribes went out, oldest first: the server
-   *  answers each with one snapshot (or error), in order. */
+   *  answers them in order, and one answer may stand for several
+   *  (answeredSubscribe pairs it with the oldest). */
   readonly sentAt: Map<string, number[]>
   /** The send time of the latest subscribe of each id a snapshot or a per-id NOT_FOUND answered (answeredSubscribe): the final check's answer. */
   readonly answeredAt: Map<string, number>
