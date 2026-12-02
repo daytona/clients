@@ -1,0 +1,24 @@
+scripts/ax-evals/evals.json
+  h_e7759ddd73fa65 94-95,130-131
+scripts/ax-evals/mcp-hook.test.js
+  h_e7759ddd73fa65 13
+scripts/ax-evals/mcp.test.js
+  h_e7759ddd73fa65 98-99,128,144,153,160-182
+scripts/ax-evals/setup/mcp-config.cjs
+  h_e7759ddd73fa65 34
+scripts/ax-evals/setup/mcp-timeout.sh
+  h_e7759ddd73fa65 6
+scripts/ax-evals/setup/mcp.sh
+  h_e7759ddd73fa65 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7c3447539abfbad4b1594c7935536eb82fce3965",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
