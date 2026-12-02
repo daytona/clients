@@ -461,7 +461,32 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 	if o.queuedTargetWins() {
 		return true, nil
 	}
+	if o.queuedSupersedes() {
+		// A newer state arrived meanwhile: the report no longer stands (as
+		// Python and TypeScript drop a confirmation when a frame with another
+		// status or a higher version is applied). The queued frames decide
+		// next, in order; with the budget spent, the wait times out.
+		if waitRemaining(o.w.deadline) == 0 {
+			return true, o.w.expiredAt(ctx, o.w.deadline)
+		}
+		return false, nil
+	}
 	return true, o.w.terminalError(o.w.observeEvent(o.report, false))
+}
+
+// queuedSupersedes reports whether a frame the watch delivered while this
+// wait was busy with a confirming read reports a newer state than the report
+// (a higher version, or a correction of it at its own version, or the
+// sandbox gone). Call it after queuedTargetWins, which takes the frames off
+// the watch into o.queued.
+func (o *waitObserver) queuedSupersedes() bool {
+	for _, event := range o.queued {
+		if event.NotFound || event.Version > o.report.Version ||
+			(event.Version == o.report.Version && event.RawState != o.report.RawState) {
+			return true
+		}
+	}
+	return false
 }
 
 // judge decides the wait by a confirming read (own: this wait made it, and
@@ -486,10 +511,7 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 			// other response.
 			return true, err
 		}
-		if o.queuedTargetWins() {
-			return true, nil
-		}
-		return true, w.terminalError(w.observeEvent(o.report, false))
+		return o.reportDecides(ctx)
 	}
 	target := w.target(fresh.State)
 	lagFree := irreversibleState(fresh.State) || fresh.State == o.report.State
@@ -504,6 +526,12 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	case terminal:
 		if o.queuedTargetWins() {
 			return true, nil
+		}
+		if o.queuedSupersedes() {
+			// A newer state arrived while the read was on the wire: the report
+			// it confirmed no longer stands, and the queued frames decide next
+			// (Python and TypeScript cancel the read when that frame arrives).
+			return false, nil
 		}
 		return true, w.terminalError(fresh)
 	}

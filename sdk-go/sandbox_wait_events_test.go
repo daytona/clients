@@ -2432,3 +2432,46 @@ func TestWait_atTheDeadlineAFrameDeliveredBeforeItIsTakenFirst(t *testing.T) {
 		})
 	}
 }
+
+func TestWait_aNewerStateQueuedDuringAConfirmingReadSupersedesTheReport(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+	}{{"terminal read", http.StatusOK}, {"failed read", http.StatusServiceUnavailable}} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: failed@1 is being confirmed by a slow read that shows
+				// failed again (or fails).
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					time.Sleep(time.Second)
+					if test.status != http.StatusOK {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(test.status)
+						writeJSON(t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "message": "busy"})
+						return
+					}
+					item := sandboxFixture("sbx")
+					item["status"] = "failed"
+					writeJSON(t, w, item)
+				})
+				source := &broadcastSource{}
+				sandbox.client.stateSource = source
+				done := make(chan error, 1)
+				go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute}) }()
+				synctest.Wait()
+				source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+				time.Sleep(100 * time.Millisecond)
+				synctest.Wait()
+				// When: a newer state arrives while the read is on the wire,
+				// then the target.
+				source.send(stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2})
+				time.Sleep(2 * time.Second)
+				synctest.Wait()
+				source.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 3})
+				// Then: the newer state superseded the report, so neither the
+				// read nor the report ended the wait; the target did.
+				require.NoError(t, <-done)
+			})
+		})
+	}
+}
