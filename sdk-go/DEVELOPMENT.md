@@ -240,7 +240,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   ids of one endpoint go out as one unheld batch-wait, at most `batchMaxIDs`
   ids and `batchMaxIDBytes` per request, through the batch reader's `read`,
   and a lone one stays a plain `GET /sandboxes/{id}`; an omitted id is not
-  found, unknown when the answer is partial; each request runs under a
+  found, unknown when the answer is partial (`parseBatchItems`, the same rule
+  as the batched reads: a failed-region header, an item with no usable id,
+  an unrequested item whose id does not decode, or any unrequested item
+  beside a requested id that does not decode); each request runs under a
   context bounded by the latest deadline among its waits and cancelled when
   its last wait leaves (`confirmChunk`, `leave`); with no budget left, or when the read fails
   other than with refused credentials, a closed client, a not-found or a

@@ -1054,7 +1054,10 @@ skipping exist only in the TypeScript tool).
   `GET /sandboxes/{id}`, which also refreshes every detail field.
   The answer decides each id as its plain read would: its item, or, when the
   answer omits it, not found (a read that could not be had when the answer is
-  partial: `X-Daytona-Cells-Failed`, or an item naming no id); a failed
+  partial, by the same rule as the batched reads below:
+  `X-Daytona-Cells-Failed`, an item naming no id, an unrequested item whose
+  id decodes to no identity, or any unrequested item beside a requested id
+  the SDK cannot decode); a failed
   request is a failed read of each id, never a not-found. A request is
   bounded by the latest budget among its waits when it goes out (taken when
   the window flushes, so a wait that joined during the window counts; Python

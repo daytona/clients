@@ -1514,9 +1514,12 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   `GET /sandboxes/batch-wait` that is not held, up to 200 sandboxes and
   11,000 bytes of URL-encoded ids per request (so fewer long ids share one);
   a lone one stays a plain `GET /sandboxes/{id}`. A batched answer
-  decides each sandbox as its plain read would: a sandbox it omits is
-  missing, unless the answer could not cover every region (then the read is
-  not had).
+  decides each sandbox as its plain read would. A sandbox it omits is
+  missing only when the answer covered every region and carried no item the
+  client could not match (the same rule as the batched reads below: an item
+  naming no sandbox or no known one, or an item the request did not ask for
+  while one of its ids is a spelling the client cannot match); otherwise
+  the read is not had.
 - **A sandbox the stream does not know**: when the stream answers that it
   has never seen the sandbox (a not-found with `was_known=false`, for
   example right after a create, before the sandbox is visible to it) and the
