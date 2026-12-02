@@ -254,7 +254,8 @@ async def test_a_failed_final_read_keeps_the_wait_timeout(monkeypatch: pytest.Mo
     assert raised.value.source == "SDK"
     assert isinstance(raised.value.__cause__, ServiceUnavailableError)
     assert {spec.path for spec in api.specs} == {"/sandboxes/batch-wait"}
-    assert 1 <= len(api.specs) <= 2
+    # The final check's one read is never retried.
+    assert len(api.specs) == 1
 
 
 async def test_a_refused_credential_in_the_final_read_is_raised(monkeypatch: pytest.MonkeyPatch) -> None:

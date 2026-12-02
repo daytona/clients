@@ -1202,7 +1202,8 @@ class WaitHub:
         is open or reconnecting, only the socket decides. A terminal state that
         is not a target, ``destroyed`` included, whether a frame reports it or
         the hub already held it, is confirmed by one plain read of the sandbox
-        shared by every wait on the id (:meth:`_start_confirm`), and that read
+        shared by every wait on the id (:meth:`_report_terminal`,
+        :meth:`_confirm_reads`), and that read
         decides; a report it refuted decides nothing when repeated. With
         ``confirm_held``, a held target is confirmed by re-subscribing the id,
         whose snapshot decides. A

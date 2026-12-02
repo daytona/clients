@@ -224,8 +224,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   current socket's last incoming frame, following routing changes. Ping/pong,
   errors and frames for other IDs count even without a state transition.
   `WatchLiveness` also carries `Resubscribe` (subscribe the id again, batched
-  into the next subscribe frame) and `Reading` (whether the watch's session
-  can decide, with a channel closed when that flips). The wait engine
+  into the next subscribe frame) and `Reading` (true while the watch's
+  session cannot decide from the socket, so the wait uses the batched reads;
+  false while the socket decides; with a channel closed when that flips). The wait engine
   (`sandbox_wait_events.go`, `waitObserver`) follows the events contract's
   `client_rules`, as the README's "How waits work" states them: a target
   report decides with no read (a macOS start or resume then reads once while
@@ -279,9 +280,12 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   socket's per-id cooldown; `finalAnswered`). Other ids' frames and pongs do
   not count, and a move to another session (`WatchLiveness.Moves`) starts the
   check over there (`checkMoved`). A session reads in batches until a new socket's first frame.
-  While a session reads (three failed connects, any next
-  connect more than `readWhileConnectAway` (1s) away for a retry hint or the
-  back-off, events off or a permanently unavailable endpoint, where `watch`
+  While a session reads (three failed connects, or any next connect more
+  than `readWhileConnectAway` (1s) away for a retry hint or the back-off:
+  `Reading` reports true and the watch keeps its channel), when the
+  endpoint becomes permanently unavailable or refuses the credentials three
+  times (`releaseAll` closes the existing watches' channels), and for events
+  off or an endpoint already known to be permanently unavailable (`watch`
   returns a nil channel),
   the wait joins the client's batched reads (`batch_reads.go`,
   `batchReader`): `GET /sandboxes/batch-wait`, at most 200 ids and an id

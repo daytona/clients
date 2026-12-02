@@ -2985,3 +2985,37 @@ async def test_a_newcomer_reissue_keeps_the_floor_from_when_the_read_was_sent() 
         second.cancel()
         await asyncio.gather(first, second, return_exceptions=True)
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("status", "state"), [("deleting", "destroying"), ("deleted", "destroyed")])
+async def test_a_failed_report_whose_confirming_read_shows_a_deletion_raises_the_read(
+    status: str, state: str
+) -> None:
+    # The sandbox moved on between the frame and the read: the read decides,
+    # so the error is the read's state with the read's reason.
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+
+    async def fetch(*_args: object) -> Tuple[Dict[str, object], bool]:
+        return {"status": status, "error": "stale"}, True
+
+    hub._confirm_fetch = fetch  # type: ignore[method-assign,assignment]
+    # A started wait's default terminal states.
+    predicate = _TargetPredicate(
+        states=frozenset({"started"}), terminal_states=frozenset({"error", "destroying", "destroyed"})
+    )
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "booting").install(router, _ticket)
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
+            await _until(lambda: len(_subscribed(ws)) > 0)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "failed", "version": 2})
+            with pytest.raises(SandboxTerminalStateError) as raised:
+                await asyncio.wait_for(task, timeout=2)
+        assert (raised.value.state, raised.value.raw_state, raised.value.reason) == (state, status, "stale")
+    finally:
+        await hub._close_hub()

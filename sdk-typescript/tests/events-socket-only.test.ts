@@ -2275,4 +2275,22 @@ describe('review round 5', () => {
       await h.detach()
     }
   })
+
+  it.each([['deleting', 'destroying'], ['deleted', 'destroyed']] as const)('raises the read when a failed report is confirmed by a read showing %s', async (status, state) => {
+    // The sandbox moved on between the frame and the read: the read decides,
+    // so the error is the read's state with the read's reason.
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    fakeConfirms(h, async () => [{ ...detail('abc-regiona', status), error: 'stale' } as SandboxDto, true] as const)
+    try {
+      const waiting = h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['error', 'destroying', 'destroyed'])), { timeout: 10_000, reader: api.instance })
+      await until(() => ws.subscribed().length > 0)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 2 })
+      await expect(waiting).rejects.toMatchObject({ state, rawState: status, reason: 'stale' })
+    } finally {
+      await h.detach()
+    }
+  })
 })

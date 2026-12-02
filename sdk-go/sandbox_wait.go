@@ -35,7 +35,8 @@ import (
 // is retried after a backoff of 200 ms doubling to 5 s, or RetryAfter when
 // longer, within the budget; the last read failure is retained as the
 // timeout's cause. Other failures, including any other 4xx, 501, and
-// LIMIT_EXCEEDED, return at once. Two reads are never retried: the final
+// LIMIT_EXCEEDED, return at once, except that a batched read
+// (GET /sandboxes/batch-wait) retries every 429, LIMIT_EXCEEDED included. Two reads are never retried: the final
 // check's one read, and the read that confirms a terminal report (whose
 // failure returns the reported state, as above).
 func (s *Sandbox) Wait(ctx context.Context, opts *WaitOptions) error {

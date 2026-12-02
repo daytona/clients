@@ -1089,8 +1089,12 @@ skipping exist only in the TypeScript tool).
   refuted report (about 13 in five minutes), whatever the number of waits.
   At the final check a snapshot repeating a refuted report counts as no
   frame. With no budget left, or when the read
-  fails with anything but a 401 / 403 / 404 or a closed client, the report
-  itself raises (a 404 after a reported `destroyed` confirms it). A wait
+  fails with an SDK error other than a 401 / 403 / 404 or a closed client,
+  the report itself raises (a 404 after a reported `destroyed` confirms it);
+  an unexpected error that is not an SDK error is raised as it is, to every
+  wait on the report (Python / TypeScript `_apply_failure` /
+  `applyFailure`, which also hands a failed read to a wait that registers
+  later). A wait
   whose target is `destroyed` ends on it with no read. A
   bounded
   wait re-subscribes once more when min(15 s, budget / 4) of it is left, ±10%
@@ -1243,7 +1247,8 @@ skipping exist only in the TypeScript tool).
   which the loose form answers at once; before that the loose form stays, so
   a deletion already under way is seen at once. The handle takes the frame's
   state and error message verbatim, in all three SDKs (a frame without one
-  clears the handle's; a terminal frame is taken once a read confirms it;
+  clears the handle's; a terminal frame's state is taken at once, and the
+  confirming read then replaces it;
   only a 404 during a delete, which carries no error information, keeps a
   message held with `destroyed`); its other fields are as of the last read,
   among them those that do move on a transition: `spot_evicted_at` (set on an

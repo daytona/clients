@@ -169,7 +169,7 @@ Reads in `_wait_for_state`:
 
 - A wait decided by a target event makes no further request, except
   `start()` / `resume()` of a macOS sandbox (the last bullet)
-  (`_observe_outcome` takes the frame's state and error message verbatim, so
+  (`_on_observed` takes the frame's state and error message verbatim, so
   a frame without one clears the handle's; only `_observe_destroyed`, for a
   404 during a delete, keeps a message held with `destroyed` through
   `_kept_error`; `spot_evicted_at`, the lifecycle-policy deadlines and the

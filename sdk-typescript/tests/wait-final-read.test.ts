@@ -206,8 +206,8 @@ it('keeps the wait timeout when the final read fails', async () => {
   expect(result).toBeInstanceOf(RequestTimeoutError)
   expect(result).toMatchObject({ source: 'SDK', code: 'REQUEST_TIMEOUT' })
   expect((result as RequestTimeoutError).cause).toBeInstanceOf(ServiceUnavailableError)
-  expect(get.mock.calls.length).toBeGreaterThanOrEqual(1)
-  expect(get.mock.calls.length).toBeLessThanOrEqual(2)
+  // The final check's one read is never retried.
+  expect(get.mock.calls.length).toBe(1)
 })
 
 it('raises a refused credential from the final read', async () => {
