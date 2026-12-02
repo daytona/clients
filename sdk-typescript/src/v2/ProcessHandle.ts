@@ -342,9 +342,11 @@ export class ProcessHandle {
     try {
       info = await this.get()
     } catch (error) {
-      const refusal = error instanceof DaytonaError && error.source !== 'SDK' && error.statusCode !== undefined
-        && error.statusCode >= 400 && error.statusCode < 500
-      return refusal ? error : failure
+      if (!(error instanceof DaytonaError) || error.source === 'SDK' || error.statusCode === undefined
+        || error.statusCode < 400 || error.statusCode >= 500) return failure
+      // A fresh error of this read: the refused connection is its cause, unless it has one.
+      if (error.cause === undefined) Object.defineProperty(error, 'cause', { value: failure, writable: true, enumerable: true, configurable: true })
+      return error
     }
     return info.kind !== 'pty' && info.kind !== 'unknown' ? invalidPtyVerbError('attach', info.kind) : failure
   }
@@ -390,6 +392,8 @@ function terminalConnection(
   // The log position still to read once the socket closed, and whether a page read is in flight.
   let tail: string | undefined
   let reading = false
+  // Cursors the tail has read from: a repeated one ends it, as in every cursor walk.
+  const seen = new Set<string>()
   const deliver = (bytes: Uint8Array): void => {
     const waiter = waiters.shift()
     if (waiter) waiter.resolve({ value: bytes, done: false })
@@ -409,11 +413,12 @@ function terminalConnection(
   const readTail = (): void => {
     if (reading || tail === undefined || waiters.length === 0) return
     reading = true
+    seen.add(tail)
     readTailPage(tail).then((page) => {
       reading = false
       if (tail === undefined) return
       for (const chunk of page.chunks) if (chunk.byteLength > 0) deliver(chunk)
-      if (page.next === undefined) end()
+      if (page.next === undefined || seen.has(page.next)) end()
       else {
         tail = page.next
         readTail()

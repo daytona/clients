@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha1"
 	"encoding/base64"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/stretchr/testify/require"
@@ -188,6 +190,36 @@ func TestPTYCreate_whenTailHasAnEmptyPageBeforeTheEnd(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "late", string(output))
 	require.Len(t, fake.requests(), 6)
+}
+
+func TestPTYCreate_whenTailCursorsCycle(t *testing.T) {
+	// Given: pages whose cursors cycle c1 -> c2 -> c1 with no end of log.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /toolbox/sbx/processes": jsonHandler(t, ptyFixture("pty")),
+		"GET /toolbox/sbx/processes/p/logs": func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Query().Get("cursor") {
+			case "":
+				writeJSON(t, w, logPage("c1", false))
+			case "c1":
+				writeJSON(t, w, logPage("c2", false, "a"))
+			default:
+				writeJSON(t, w, logPage("c1", false, "b"))
+			}
+		},
+		"GET /toolbox/sbx/processes/p/attach": rawWebSocket(t, closeWithoutStatus),
+	})
+	sandbox := newPTYTestSandbox(t, fake.Server)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	// When
+	connection, err := sandbox.PTY().Create(ctx, "", nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, connection.Close()) })
+	output, err := io.ReadAll(connection)
+	// Then: the walk ends at the repeated cursor.
+	require.NoError(t, err)
+	require.Equal(t, "ab", string(output))
+	require.Len(t, fake.requests(), 5)
 }
 
 func TestPTYAttach_whenCursorIsGiven(t *testing.T) {

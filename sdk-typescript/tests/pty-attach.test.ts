@@ -171,6 +171,23 @@ describe('PTY attach', () => {
     expect(get).toHaveBeenCalledTimes(4)
   })
 
+  it('ends the log tail when its cursors repeat', async () => {
+    // Given: pages whose cursors cycle c1 -> c2 -> c1 with no end of log.
+    get.mockResolvedValueOnce(page('c1', false))
+      .mockResolvedValueOnce(page('c2', false, 'a'))
+      .mockResolvedValueOnce(page('c1', false, 'b'))
+      .mockResolvedValue(page('c2', false, 'again'))
+    const pending = pty().attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    // When
+    socket.serverClose(1005)
+    // Then
+    await expect(readAll(connection)).resolves.toBe('ab')
+    expect(get).toHaveBeenCalledTimes(3)
+  })
+
   it('reads no log for a replaying connection that delivered output', async () => {
     // Given
     get.mockResolvedValueOnce(page('c1', false))
@@ -299,7 +316,15 @@ describe('PTY attach', () => {
       const error = await refused(event)
       // Then
       expect(error).toBeInstanceOf(ProcessNotFoundError)
+      expect((error as { cause?: unknown }).cause).toBeInstanceOf(ConnectionError)
       expect(get.mock.calls.map((call) => call[0])).toEqual(['/processes/p'])
+    })
+
+    it('keeps the cause the process\'s own error already has', async () => {
+      const own = new Error('network detail')
+      get.mockRejectedValueOnce(createDaytonaError('forbidden', 403, 'FORBIDDEN', 'DAYTONA_PROXY', { cause: own }))
+      const error = await refused('error')
+      expect((error as { cause?: unknown }).cause).toBe(own)
     })
 
     it('raises UnsupportedOperationError for a process that is not a PTY', async () => {

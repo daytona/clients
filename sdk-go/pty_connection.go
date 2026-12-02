@@ -38,8 +38,11 @@ type PTYConnection struct {
 	cursor   string
 	received bool
 	// tail is the log position still to read after the socket closed, one
-	// page per Read that needs more; empty when there is none.
-	tail string
+	// page per Read that needs more; empty when there is none. tailSeen holds
+	// the cursors it has read from: a repeated one ends it, as in every
+	// cursor walk.
+	tail     string
+	tailSeen map[string]bool
 }
 
 // PTYAttachOptions configures ProcessHandle.Attach. Nil selects live output only.
@@ -214,6 +217,10 @@ func (c *PTYConnection) readFailure(err error) error {
 
 // readTailPage reads one page of the log tail into pending.
 func (c *PTYConnection) readTailPage() error {
+	if c.tailSeen == nil {
+		c.tailSeen = make(map[string]bool)
+	}
+	c.tailSeen[c.tail] = true
 	page, err := c.handle.LogPage(c.scope.ctx, &ProcessLogsOptions{Cursor: c.tail, Encoding: LogEncodingBase64})
 	if err != nil {
 		return err
@@ -223,7 +230,7 @@ func (c *PTYConnection) readTailPage() error {
 		return err
 	}
 	c.pending = data
-	if page.EOF || page.NextCursor == "" || page.NextCursor == c.tail {
+	if page.EOF || page.NextCursor == "" || c.tailSeen[page.NextCursor] {
 		c.tail = ""
 	} else {
 		c.tail = page.NextCursor

@@ -81,8 +81,9 @@ func (s *PTY) Create(ctx context.Context, command string, opts *PTYOptions) (*PT
 	return connection, err
 }
 
-// Connect attaches to an existing terminal by process ID or live alias.
-// The context bounds the returned connection's lifetime.
+// Connect attaches to an existing terminal by process ID or live alias, with
+// live output only; to replay earlier output, use ProcessHandle.Attach with
+// PTYAttachOptions.Cursor. The context bounds the returned connection's lifetime.
 func (s *PTY) Connect(ctx context.Context, id string) (*PTYConnection, error) {
 	handle, err := s.sandbox.Process().Connect(id)
 	if err != nil {
