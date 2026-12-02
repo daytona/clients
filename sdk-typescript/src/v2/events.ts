@@ -853,12 +853,13 @@ interface BatchSlot {
   joinedDuringRound: boolean
   /** Ends the pause before the batch's next round early (a newcomer joined an idle batch). */
   wake?: () => void
-  /** When the batch was created and when a waiter last joined it: its first read gathers the waiters that join meanwhile (gatherUntil). */
+  /** Whether a final check's one read opened the batch: its first read then gathers the waiters that join meanwhile (gatherUntil), counted from when the batch was created and when a waiter last joined it. */
+  readonly gather: boolean
   readonly createdAt: number
   joinedAt: number
 }
 
-/** A new batch's first read waits until no waiter has joined it for this long, and at most BATCH_GATHER_MAX_MS, so waits that fall due together (final checks included) share it. */
+/** A new batch opened by a final check's one read waits until no waiter has joined it for this long, and at most BATCH_GATHER_MAX_MS, so final checks that fall due a few ms apart share it (other new batches read at once). */
 const BATCH_GATHER_QUIET_MS = 5
 const BATCH_GATHER_MAX_MS = 50
 
@@ -1794,7 +1795,7 @@ export class WaitHub {
     let slot = slots.find((each) => each.waiters.length < BATCH_MAX_IDS && each.idBytes + cost <= BATCH_MAX_ID_BYTES)
     if (slot === undefined) {
       const now = Date.now()
-      slot = { key, reader: waiter.reader, query, waiters: [], idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map(), joinedDuringRound: false, createdAt: now, joinedAt: now }
+      slot = { key, reader: waiter.reader, query, waiters: [], idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map(), joinedDuringRound: false, gather: waiter.readOnce, createdAt: now, joinedAt: now }
       slots.push(slot)
     }
     slot.waiters.push(waiter)
@@ -1897,8 +1898,9 @@ export class WaitHub {
         // Each batch resumes after the shared pause with its own spread.
         if (due > Date.now()) due += Math.random() * RECONCILE_JITTER * this.batchPauseMs
         if (started === undefined) {
-          // The first read gathers the waiters that join meanwhile.
-          due = Math.max(due, gatherUntil(slot))
+          // The first read of a batch a final check opened gathers the
+          // waiters that join meanwhile.
+          if (slot.gather) due = Math.max(due, gatherUntil(slot))
         } else if (!reissue) {
           // A waiter that joined the last round is read at the minimum interval.
           const interval = slot.joinedDuringRound ? this.batchMinIntervalMs : slot.intervalMs * spread

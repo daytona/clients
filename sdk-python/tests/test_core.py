@@ -8505,12 +8505,10 @@ async def test_sandbox_wait_for_state_backs_off_when_the_server_answers_early(mo
     # ...but instant answers are spaced: the batch interval after the first,
     # doubled after a second one with the same state, each lengthened by up to
     # 20 % and never shortened.
-    # (The first read waits out the new batch's 5 ms gather.)
     assert len(api.specs) == 3
-    assert pauses[0] == pytest.approx(events_module._BATCH_GATHER_QUIET_S)
-    assert len(pauses) == 3
-    assert 1.0 <= pauses[1] <= 1.2
-    assert 2.0 <= pauses[2] <= 2.4
+    assert len(pauses) == 2
+    assert 1.0 <= pauses[0] <= 1.2
+    assert 2.0 <= pauses[1] <= 2.4
 
 
 @pytest.mark.anyio

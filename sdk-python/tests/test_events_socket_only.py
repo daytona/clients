@@ -3191,8 +3191,8 @@ async def test_a_batch_items_toolbox_url_is_adopted_when_present(monkeypatch: py
 
 @pytest.mark.anyio
 async def test_a_new_batch_gathers_its_first_read_but_not_past_its_earliest_budget() -> None:
-    # Waits that fall due a few ms apart share a new batch's first read; a
-    # wait with only a few ms left is read before its budget runs out.
+    # Final checks whose one reads fall due a few ms apart share a new batch's
+    # first read; one with only a few ms left is read before its budget ends.
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     loop = asyncio.get_running_loop()
@@ -3205,19 +3205,31 @@ async def test_a_new_batch_gathers_its_first_read_but_not_past_its_earliest_budg
             return {"sandboxes": [_sandbox_detail_payload(i, "running") for i in ids]}
 
     reader = Reader()
+
+    def final_check_read(sandbox_id: str, budget: float) -> asyncio.Future[WaitOutcome]:
+        now = events_module._clock.monotonic()
+        waiter = events_module._Waiter(
+            sandbox_id=sandbox_id,
+            predicate=predicate,
+            future=loop.create_future(),
+            registered_at=now,
+            deadline_at=now + budget,
+            reader=reader,  # type: ignore[arg-type]
+        )
+        hub._waiters.setdefault(sandbox_id, []).append(waiter)
+        hub._read_waiter(waiter, once=True)
+        return waiter.future
+
     try:
-        began = loop.time()
-        tasks = []
+        futures = []
         for index in range(5):
-            tasks.append(
-                asyncio.create_task(hub.wait(f"s{index}-region-a", predicate, timeout=10, reader=reader))
-            )  # type: ignore[arg-type]
+            futures.append(final_check_read(f"s{index}-region-a", 10))
             await asyncio.sleep(0.002)
-        await asyncio.wait_for(asyncio.gather(*tasks), timeout=2)
+        await asyncio.wait_for(asyncio.gather(*futures), timeout=2)
         assert len(sent) == 1 and len(sent[0][1]) == 5
         sent.clear()
         began = loop.time()
-        await asyncio.wait_for(hub.wait("short-region-a", predicate, timeout=0.006, reader=reader), timeout=1)  # type: ignore[arg-type]
+        await asyncio.wait_for(final_check_read("short-region-a", 0.006), timeout=1)
         assert sent and sent[0][0] - began < 0.006
     finally:
         await hub._close_hub()

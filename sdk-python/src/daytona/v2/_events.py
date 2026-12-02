@@ -118,10 +118,11 @@ _BATCH_HOLD_MS: Final = 30_000
 #: began, growing to the maximum while none of its sandboxes changed.
 _BATCH_MIN_INTERVAL_S: Final = 1.0
 _BATCH_MAX_INTERVAL_S: Final = 2.0
-#: A new batch's first read waits until no waiter has joined it for
-#: ``_BATCH_GATHER_QUIET_S``, and at most ``_BATCH_GATHER_MAX_S``, so waits
-#: that fall due together (final checks included) share it; never longer than
-#: half the budget its earliest waiter has left.
+#: A new batch opened by a final check's one read waits until no waiter has
+#: joined it for ``_BATCH_GATHER_QUIET_S``, and at most
+#: ``_BATCH_GATHER_MAX_S``, so final checks that fall due a few ms apart share
+#: it; never longer than half the budget its earliest waiter has left. (Other
+#: new batches read at once.)
 _BATCH_GATHER_QUIET_S: Final = 0.005
 _BATCH_GATHER_MAX_S: Final = 0.05
 #: The API refuses a query string longer than this many bytes ...
@@ -557,8 +558,10 @@ class _BatchSlot:
     # read is re-issued with it, no sooner than the minimum interval after
     # the read began.
     joined: asyncio.Event = field(default_factory=asyncio.Event)
-    # When the batch was created and when a waiter last joined it: its first
-    # read gathers the waiters that join meanwhile (``_gather_until``).
+    # Whether a final check's one read opened the batch: its first read then
+    # gathers the waiters that join meanwhile (``_gather_until``), counted
+    # from when the batch was created and when a waiter last joined it.
+    gather: bool = False
     created_at: float = field(default_factory=lambda: _clock.monotonic())
     joined_at: float = field(default_factory=lambda: _clock.monotonic())
 
@@ -1517,7 +1520,9 @@ class WaitHub:
             if len(slot.waiters) < _BATCH_MAX_IDS and slot.id_bytes + cost <= _BATCH_MAX_ID_BYTES:
                 break
         else:
-            slot = _BatchSlot(key=key, reader=reader, interval=self._batch_min_interval_s)
+            slot = _BatchSlot(
+                key=key, reader=reader, interval=self._batch_min_interval_s, gather=waiter.read_once
+            )
             slots.append(slot)
         slot.waiters.append(waiter)
         slot.id_bytes += cost
@@ -1610,7 +1615,7 @@ class WaitHub:
                 due += random.uniform(0, _RECONCILE_JITTER) * self._batch_pause_s
             gathering = False
             if started is None:
-                if gathered < _BATCH_GATHER_MAX_S:
+                if slot.gather and gathered < _BATCH_GATHER_MAX_S:
                     # The first read gathers the waiters that join meanwhile
                     # (at most the gather maximum of pauses in all, whatever
                     # the clock reads).

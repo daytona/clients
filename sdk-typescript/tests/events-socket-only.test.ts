@@ -2438,8 +2438,9 @@ describe('review round 5', () => {
   })
 
   it("gathers a new batch's first read, but not past half its earliest budget", async () => {
-    // Waits that fall due a few ms apart share a new batch's first read; a
-    // wait with only a few ms left is read before its budget runs out.
+    // Final checks whose one reads fall due a few ms apart share a new
+    // batch's first read; one with only a few ms left is read before its
+    // budget runs out.
     const api = fakeApi(() => 'running')
     const sent: Array<{ at: number; ids: string[] }> = []
     const original = (api.instance.get as jest.Mock).getMockImplementation()!
@@ -2448,18 +2449,28 @@ describe('review round 5', () => {
       return original(url, config)
     })
     const h = hub(api, [], {}, { enabled: false })
+    type Internals = {
+      registerWaiter: (id: string, predicate: unknown, deadline: number | undefined, observe: undefined, options: { reader: AxiosInstance }) => { promise: Promise<unknown> }
+      readWaiter: (waiter: unknown, once: boolean) => void
+    }
+    const inner = h as unknown as Internals
+    const finalCheckRead = (id: string, budgetMs: number): Promise<unknown> => {
+      const waiter = inner.registerWaiter(id, started(), Date.now() + budgetMs, undefined, { reader: api.instance })
+      inner.readWaiter(waiter, true)
+      return waiter.promise
+    }
     try {
-      const waits: Array<Promise<unknown>> = []
+      const reads: Array<Promise<unknown>> = []
       for (let index = 0; index < 5; index++) {
-        waits.push(h.wait(`s${index}-regiona`, started(), { timeout: 10_000, reader: api.instance }))
+        reads.push(finalCheckRead(`s${index}-regiona`, 10_000))
         await new Promise((r) => setTimeout(r, 2))
       }
-      await Promise.all(waits)
+      await Promise.all(reads)
       expect(sent).toHaveLength(1)
       expect(sent[0]!.ids).toHaveLength(5)
       sent.length = 0
       const began = Date.now()
-      await h.wait('short-regiona', started(), { timeout: 8, reader: api.instance })
+      await finalCheckRead('short-regiona', 8)
       expect(sent[0]!.at - began).toBeLessThan(8)
     } finally {
       await h.detach()

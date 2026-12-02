@@ -1117,7 +1117,11 @@ skipping exist only in the TypeScript tool).
   have not handled it, while it clears the socket's per-id cooldown), is the sandbox read once, through the batched
   reads, inside the budget, unheld (no target and no `timeout_ms`: the
   sandbox as it is now; Python / TypeScript `read_once` / `readOnce` places
-  it in the unheld batch, Go `waitObserver.unheld`), judged by the socket that holds the id then
+  it in the unheld batch, Go `waitObserver.unheld`; a new batch's first
+  read gathers the final checks that fall due within 5 ms of each other, at
+  most 50 ms and never past half the budget its earliest wait had left:
+  Python / TypeScript `_gather_until` / `gatherUntil` for a batch a final
+  check opened, Go `batchSlot.gatherUntil` for every new batch), judged by the socket that holds the id then
   (Python `final_check_schedule`, TypeScript
   `finalCheckSchedule`, Go `finalCheckSchedule`). Another id's frame, a pong
   and a socket opening do not count (Python / TypeScript `answered_at` /
