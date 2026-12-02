@@ -252,6 +252,17 @@ func (o *waitObserver) read(ctx context.Context, book *confirmBook, r *confirmRe
 	r.reads++
 	book.mu.Unlock()
 	fresh, err := o.w.confirmRead(ctx)
+	if err != nil && o.ownEnd(ctx, err) {
+		// The read ended with this wait (its caller's cancellation, or its
+		// own budget, which bounds the read): no read was had for the other
+		// waits on the report, and one of them reads again for itself.
+		book.mu.Lock()
+		r.reads--
+		r.busy = nil
+		close(busy)
+		book.mu.Unlock()
+		return o.reportDecides(ctx)
+	}
 	decided, outcomeErr := o.judge(ctx, fresh, err, true)
 	book.mu.Lock()
 	defer book.mu.Unlock()
@@ -263,6 +274,48 @@ func (o *waitObserver) read(ctx context.Context, book *confirmBook, r *confirmRe
 	}
 	close(busy)
 	return decided, outcomeErr
+}
+
+// ownEnd reports whether a confirming read failed because this wait ended:
+// its caller cancelled, or its budget (which bounds the read) ran out.
+func (o *waitObserver) ownEnd(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	return waitRemaining(o.w.deadline) == 0 &&
+		(errors.Is(err, ErrRequestTimeout) || errors.Is(err, context.DeadlineExceeded))
+}
+
+// queuedTargetWins takes the frames the watch queued while this wait was busy
+// with a confirming read: true when one reports a target newer than the
+// report (or, for a wait for destroyed, the sandbox's NOT_FOUND), which wins
+// over the read (the handle takes it), as Python and
+// TypeScript settle a target at once while a report is being confirmed. The
+// other frames are kept, in order, for the next steps (o.queued).
+func (o *waitObserver) queuedTargetWins() bool {
+	for o.watch.events != nil {
+		select {
+		case event, ok := <-o.watch.events:
+			if !ok {
+				o.watch.events, o.watchEnded = nil, true
+				return false
+			}
+			if event.NotFound && o.w.missingIsDestroyed {
+				// The sandbox is gone: a wait for destroyed has its target.
+				o.w.sandbox.observeGone()
+				return true
+			}
+			if !event.NotFound && event.Version > o.report.Version && o.w.target(event.State) &&
+				!(event.Held && o.w.confirmHeld) {
+				o.w.sandbox.observeWait(event)
+				return true
+			}
+			o.queued = append(o.queued, event)
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // refutedBy records that r's latest read refuted the report for this wait,
@@ -320,6 +373,9 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 		// context reports it): the caller's deadline wins, as cancellation.
 		return true, o.w.expiredAt(ctx, o.w.deadline)
 	}
+	if o.queuedTargetWins() {
+		return true, nil
+	}
 	return true, o.w.terminalError(o.w.observeEvent(o.report, false))
 }
 
@@ -341,6 +397,9 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 			errors.Is(err, ErrForbidden), errors.Is(err, ErrNotFound):
 			return true, err
 		}
+		if o.queuedTargetWins() {
+			return true, nil
+		}
 		return true, w.terminalError(w.observeEvent(o.report, false))
 	}
 	target := w.target(fresh.State)
@@ -354,6 +413,9 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	case target:
 		return true, nil
 	case terminal:
+		if o.queuedTargetWins() {
+			return true, nil
+		}
 		return true, w.terminalError(fresh)
 	}
 	return false, nil

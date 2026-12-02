@@ -1060,7 +1060,10 @@ skipping exist only in the TypeScript tool).
   per socket; Go `waitObserver.confirmTerminal` through the client's
   `confirmBook`, keyed by `sandboxIdentity`; the read goes through one wait's
   client, and a refusal of that client itself (401, 403, closed) fails only
-  that client's waits, the others reading again through theirs), and that
+  that client's waits, the others reading again through theirs; in Go the
+  wait that makes the read bounds it with its context and budget, and a
+  read that ends with that wait (`ownEnd`) counts as no read, so another
+  wait reads for itself), and that
   read decides. Its result belongs to the report and each wait judges it
   against its own targets (Python / TypeScript `_apply_read` / `applyRead`,
   each wait once per read; Go `judged` / `judgedReads`): a target returns, a

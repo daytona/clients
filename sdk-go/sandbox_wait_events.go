@@ -89,6 +89,11 @@ type waitObserver struct {
 	// meanwhile (WatchLiveness.Limited).
 	finalAnswered bool
 	limited       <-chan struct{}
+	// queued holds frames taken off the watch while the wait looked for a
+	// newer target during a confirming read (queuedTargetWins), handled
+	// first by the next steps; watchEnded, that the watch closed meanwhile.
+	queued     []stateObservation
+	watchEnded bool
 	// finalMoves is the watch's move count when the final check queued its
 	// re-subscribe: after a move, it re-subscribes on the new session.
 	finalMoves uint64
@@ -201,6 +206,20 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 		t := time.NewTimer(delay)
 		defer t.Stop()
 		timer = t.C
+	}
+	if len(o.queued) > 0 {
+		event := o.queued[0]
+		o.queued = o.queued[1:]
+		if stopped := w.ended(ctx); stopped != nil {
+			return true, stopped
+		}
+		return o.onEvent(ctx, event)
+	}
+	if o.watchEnded {
+		// No socket decides any more: read in batches.
+		o.watchEnded, o.changes = false, nil
+		o.startReading(ctx, false)
+		return false, nil
 	}
 	var results <-chan batchResult
 	if o.member != nil {

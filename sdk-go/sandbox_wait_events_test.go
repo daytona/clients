@@ -1360,3 +1360,141 @@ func TestWait_aMoveDiscardsOnlyTheFinalCheckAnswerNotTheReportedState(t *testing
 		})
 	}
 }
+
+func TestWait_aNewerTargetQueuedDuringItsConfirmingReadWins(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: failed@1 is being confirmed by a slow read, which then shows
+		// failed (as of before v2); meanwhile running@2 reaches the watch.
+		var reads atomic.Int32
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads.Add(1)
+			time.Sleep(10 * time.Second)
+			item := sandboxFixture("sbx")
+			item["status"] = "failed"
+			writeJSON(t, w, item)
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		time.Sleep(confirmWindow)
+		synctest.Wait()
+		// When
+		source.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
+		// Then: the newer target wins over the read that shows the report.
+		require.NoError(t, <-done)
+		require.Equal(t, SandboxStateStarted, sandbox.State())
+		require.Equal(t, int32(1), reads.Load())
+	})
+}
+
+func TestWait_aSharedConfirmingReadOutlivesTheWaitThatStartedIt(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		budget time.Duration
+	}{
+		{"cancelled", WaitForever},
+		{"out of budget", 2 * time.Second},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: wait A starts the confirming read of failed@1 (the read
+				// takes 10 s and shows running); wait B (no deadline) joins it.
+				var reads atomic.Int32
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					reads.Add(1)
+					select {
+					case <-time.After(10 * time.Second):
+					case <-r.Context().Done():
+						return
+					}
+					writeJSON(t, w, sandboxFixture("sbx"))
+				})
+				other, err := sandbox.client.lifecycleSandbox("sbx")
+				require.NoError(t, err)
+				source := &broadcastSource{}
+				sandbox.client.stateSource = source
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				first := make(chan error, 1)
+				go func() { first <- sandbox.Wait(ctx, &WaitOptions{Timeout: test.budget}) }()
+				synctest.Wait()
+				source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+				time.Sleep(confirmWindow)
+				synctest.Wait()
+				second := make(chan error, 1)
+				go func() { second <- other.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+				synctest.Wait()
+				source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1, Held: true})
+				synctest.Wait()
+				// When: A ends (cancelled, or its 2 s budget runs out).
+				if test.budget == WaitForever {
+					cancel()
+				}
+				require.Error(t, <-first)
+				// Then: B is not failed by A's end: it reads for itself and the
+				// read decides.
+				require.NoError(t, <-second)
+				require.Equal(t, int32(2), reads.Load())
+			})
+		})
+	}
+}
+
+func TestWait_aKnownNotFoundDuringAnInFlightConfirmingRead(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		until SandboxState
+		read  string
+	}{
+		// A delete: the not-found is its target, over a read that shows the
+		// report again.
+		{"a delete", SandboxStateDestroyed, "failed"},
+		// Any other wait: the read refutes the report, and the queued
+		// not-found then decides.
+		{"a wait for started", SandboxStateStarted, "booting"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: failed@1 is being confirmed by a slow read; the socket
+				// then reports the sandbox gone (a known NOT_FOUND).
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodDelete {
+						writeJSON(t, w, map[string]string{})
+						return
+					}
+					time.Sleep(10 * time.Second)
+					item := sandboxFixture("sbx")
+					item["status"] = test.read
+					writeJSON(t, w, item)
+				})
+				source := &broadcastSource{}
+				sandbox.client.stateSource = source
+				done := make(chan error, 1)
+				go func() {
+					if test.until == SandboxStateDestroyed {
+						done <- sandbox.Delete(t.Context(), &LifecycleWaitOptions{Timeout: WaitForever})
+						return
+					}
+					done <- sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{test.until}, Timeout: WaitForever})
+				}()
+				synctest.Wait()
+				source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+				time.Sleep(confirmWindow)
+				synctest.Wait()
+				// When
+				source.send(stateObservation{NotFound: true})
+				err := <-done
+				// Then
+				if test.until == SandboxStateDestroyed {
+					require.NoError(t, err)
+					require.Equal(t, SandboxStateDestroyed, sandbox.State())
+				} else {
+					require.ErrorIs(t, err, ErrNotFound)
+				}
+			})
+		})
+	}
+}

@@ -244,7 +244,13 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   report itself is returned). A read's result belongs to the report and is
   shared; each wait judges it against its own targets (`judged` /
   `judgedReads`), so one read can end one wait and refute the report for
-  another. A read showing a state the wait goes on through refutes the
+  another. The wait that makes a read bounds it with its own context and
+  budget; when the read ends because that wait ended (its cancellation or
+  its spent budget, `ownEnd`), no read was had, and another wait on the
+  report reads for itself. A target frame queued while a wait was busy with
+  a read, newer than the report, wins over a read that would raise
+  (`queuedTargetWins`; the other queued frames are handled next, `queued`).
+  A read showing a state the wait goes on through refutes the
   report for that wait (`raw status @ version`, `reportKey`): frames and held
   states repeating it decide nothing, and while it repeats it is re-read on a
   back-off from the end of the latest read (`confirmRereadAfter`, then every
