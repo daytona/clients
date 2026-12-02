@@ -1,0 +1,27 @@
+scripts/ax-evals/README.md
+  s_4e3f9dcca99e0b::t_473c8c040a1c94 17-25,32-40
+scripts/ax-evals/evals.json
+  s_4e3f9dcca99e0b::t_ae3fbdd96e255c 112,143
+scripts/ax-evals/mcp.test.js
+  s_4e3f9dcca99e0b::t_c66696a808177c 139,155,158,165-168,177,183,204
+scripts/ax-evals/setup/mcp-config.cjs
+  s_4e3f9dcca99e0b::t_3c0daf94178b53 4-9,49-51,54
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_af557923577683 663-665
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7ed486ac62ca6600c525d7ad69354fccdf40dc1",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
