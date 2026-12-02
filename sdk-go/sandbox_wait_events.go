@@ -567,6 +567,10 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 		switch {
 		case event.NotFound:
 			return w.eventNotFound()
+		case target && o.repeatsRefuted(event):
+			// A repeat of a report a read refuted decides nothing for a wait
+			// whose target it is, as in onEvent: it is judged like the report.
+			report = o.standingReport(event, report)
 		case target && (!event.Held || !w.confirmHeld):
 			return o.decide(ctx, event, true, terminal)
 		case target:
@@ -575,11 +579,8 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 			// Another state: an earlier report no longer stands.
 			report = nil
 		case o.newerThan(event):
-		case o.reportKey == reportKey(event) && o.judged != nil && !o.unjudgedReadOf(event):
-			// A report this wait's read already refuted, repeated, with no
-			// newer finished read of it this wait has not judged.
 		default:
-			report = &event
+			report = o.standingReport(event, report)
 		}
 	}
 	if report != nil {
@@ -587,6 +588,17 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 		return o.reportAtDeadline(ctx)
 	}
 	return true, w.expiredAt(ctx, w.deadline)
+}
+
+// standingReport is the report a terminal frame leaves standing at the
+// deadline: the frame's own, unless it repeats a report this wait's read
+// already refuted with no newer finished read of it this wait has not judged
+// (then current stays).
+func (o *waitObserver) standingReport(event stateObservation, current *stateObservation) *stateObservation {
+	if o.reportKey == reportKey(event) && o.judged != nil && !o.unjudgedReadOf(event) {
+		return current
+	}
+	return &event
 }
 
 // reportAtDeadline ends a wait on the report it holds once its deadline

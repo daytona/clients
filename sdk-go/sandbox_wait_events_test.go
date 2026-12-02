@@ -2733,3 +2733,50 @@ func TestWait_aWaitWhoseTargetIsARefutedReportNeverRaisesItsTarget(t *testing.T)
 		})
 	}
 }
+
+func TestWait_atTheDeadlineARepeatOfARefutedReportIsNoTarget(t *testing.T) {
+	// Given: a wait for started saw deleted@2 and its read showed booting,
+	// which refuted the report.
+	sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+		item := sandboxFixture("sbx")
+		item["status"] = "booting"
+		writeJSON(t, w, item)
+	})
+	source := &broadcastSource{}
+	sandbox.client.stateSource = source
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first := make(chan error, 1)
+	go func() { first <- sandbox.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+	require.Eventually(t, func() bool {
+		source.mu.Lock()
+		defer source.mu.Unlock()
+		return len(source.watches) == 1
+	}, time.Second, time.Millisecond)
+	source.send(stateObservation{State: SandboxStateDestroyed, RawState: "deleted", Version: 2})
+	book := sandbox.client.confirmations()
+	require.Eventually(t, func() bool {
+		book.mu.Lock()
+		defer book.mu.Unlock()
+		s := book.ids[sandboxIdentity("sbx")]
+		return s != nil && s.report != nil && s.report.refuted
+	}, time.Second, time.Millisecond)
+	// When: a wait for destroyed, whose deadline fired, has a repeat of that
+	// report queued.
+	other, err := sandbox.client.lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	wait, err := other.newWait([]SandboxState{SandboxStateDestroyed})
+	require.NoError(t, err)
+	time.Sleep(20 * time.Millisecond)
+	wait.deadline = time.Now().Add(-time.Millisecond)
+	events := make(chan stateObservation, 1)
+	events <- stateObservation{State: SandboxStateDestroyed, RawState: "deleted", Version: 2}
+	observer := &waitObserver{w: wait, watch: sandboxWatch{events: events}}
+	decided, err := observer.onTimer(t.Context())
+	// Then: the repeat is no target for it; the stored read (booting) leaves
+	// it to its timeout.
+	require.True(t, decided)
+	require.ErrorIs(t, err, ErrTimeout)
+	cancel()
+	<-first
+}
