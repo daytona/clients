@@ -740,8 +740,16 @@ func TestSocketOnly_aBatchWhoseIDsPassTheByteLimitIsSplit(t *testing.T) {
 	require.Len(t, api.batches, 2)
 	read := make([]string, 0, len(ids))
 	for index, batch := range api.batches {
-		read = append(read, strings.Split(batch["ids"][0], ",")...)
+		carried := strings.Split(batch["ids"][0], ",")
+		read = append(read, carried...)
 		require.Less(t, len(api.rawQueries[index]), batchMaxQueryBytes)
+		// At most 200 ids and the id byte budget per request.
+		cost := 0
+		for _, id := range carried {
+			cost += idCost(id)
+		}
+		require.LessOrEqual(t, len(carried), batchMaxIDs)
+		require.LessOrEqual(t, cost, batchMaxIDBytes)
 	}
 	slices.Sort(read)
 	expected := slices.Clone(ids)
@@ -1681,8 +1689,16 @@ func TestSocketOnly_aConfirmingBatchWhoseIDsPassTheByteLimitIsSplit(t *testing.T
 	require.Len(t, api.batches, 2)
 	read := make([]string, 0, len(ids))
 	for index, batch := range api.batches {
-		read = append(read, strings.Split(batch["ids"][0], ",")...)
+		carried := strings.Split(batch["ids"][0], ",")
+		read = append(read, carried...)
 		require.Less(t, len(api.rawQueries[index]), batchMaxQueryBytes)
+		// At most 200 ids and the id byte budget per request.
+		cost := 0
+		for _, id := range carried {
+			cost += idCost(id)
+		}
+		require.LessOrEqual(t, len(carried), batchMaxIDs)
+		require.LessOrEqual(t, cost, batchMaxIDBytes)
 	}
 	slices.Sort(read)
 	expected := slices.Clone(ids)

@@ -1609,6 +1609,8 @@ func TestWait_aRefutedBurstStaysBatchedThroughItsReReads(t *testing.T) {
 		// and re-read on the back-off. The jitter is the hub's ±10%.
 		var mu sync.Mutex
 		batches, singles := 0, 0
+		// Each request's id count and URL-encoded id bytes.
+		var sizes, idBytes []int
 		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/sandboxes/batch-wait" {
 				mu.Lock()
@@ -1619,10 +1621,15 @@ func TestWait_aRefutedBurstStaysBatchedThroughItsReReads(t *testing.T) {
 				writeJSON(t, w, item)
 				return
 			}
+			ids := strings.Split(r.URL.Query().Get("ids"), ",")
+			cost := 0
+			for _, id := range ids {
+				cost += idCost(id)
+			}
 			mu.Lock()
 			batches++
+			sizes, idBytes = append(sizes, len(ids)), append(idBytes, cost)
 			mu.Unlock()
-			ids := strings.Split(r.URL.Query().Get("ids"), ",")
 			items := make([]any, 0, len(ids))
 			for _, id := range ids {
 				item := sandboxFixture(id)
@@ -1662,6 +1669,12 @@ func TestWait_aRefutedBurstStaysBatchedThroughItsReReads(t *testing.T) {
 		steps := 1 + 4 + (300-30)/30
 		require.Zero(t, gotSingles)
 		require.LessOrEqual(t, gotBatches, steps*3+6)
+		mu.Lock()
+		for index := range sizes {
+			require.LessOrEqual(t, sizes[index], batchMaxIDs)
+			require.LessOrEqual(t, idBytes[index], batchMaxIDBytes)
+		}
+		mu.Unlock()
 		cancel()
 		for range ids {
 			<-done
