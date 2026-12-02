@@ -2394,4 +2394,23 @@ describe('review round 5', () => {
       await h.detach()
     }
   })
+
+  it('does not conclude an omitted id missing beside a malformed unrequested item', async () => {
+    // The batch answer omits the requested id and carries a malformed item no
+    // request named, in a spelling that names no sandbox identity: the
+    // omitted id may be its other spelling, so a delete does not succeed.
+    const api = fakeApi(() => undefined)
+    ;(api.instance.get as jest.Mock).mockImplementation(async (_url: string, config?: { params?: Record<string, unknown> }) => {
+      api.batches.push(config?.params ?? {})
+      return { data: { sandboxes: [{ id: 'unexpected' }] }, headers: {} }
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    try {
+      const outcome = await h.wait('victim-regiona', targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>(['error'])), { timeout: 1_500, reader: api.instance }).catch((error: unknown) => error)
+      expect(outcome).toBeInstanceOf(RequestTimeoutError)
+      expect(api.batches.length).toBeGreaterThanOrEqual(1)
+    } finally {
+      await h.detach()
+    }
+  })
 })

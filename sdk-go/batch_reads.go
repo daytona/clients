@@ -681,19 +681,20 @@ func parseBatchItems(items []json.RawMessage, ids []string) batchAnswer {
 			continue
 		}
 		identity := sandboxIdentity(*named.ID)
+		if !requested[identity] && identity == *named.ID {
+			// An item no request named, in a spelling that names no sandbox
+			// identity: an id the answer omits may be its other spelling, so
+			// none is concluded missing this round, whether or not the item
+			// itself is well formed. (One that decodes to another sandbox
+			// answers none of these waits.)
+			answer.partial = true
+		}
 		observation, parseErr := parseSandbox(item)
 		if parseErr != nil {
 			answer.refused[identity] = parseErr
 			continue
 		}
 		answer.found[identity] = observation
-		if !requested[identity] && identity == *named.ID {
-			// An item no request named, in a spelling that names no sandbox
-			// identity: an id the answer omits may be its other spelling, so
-			// none is concluded missing this round. (One that decodes to
-			// another sandbox answers none of these waits.)
-			answer.partial = true
-		}
 	}
 	return answer
 }

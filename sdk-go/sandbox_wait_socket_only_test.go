@@ -1680,3 +1680,22 @@ func TestSocketOnly_aBatchItemsSSHGatewayFollowsPresence(t *testing.T) {
 		})
 	}
 }
+
+func TestSocketOnly_aMalformedUnrequestedItemDoesNotMakeAnOmittedIDMissing(t *testing.T) {
+	// Given: the batch answer omits the requested id and carries a malformed
+	// item no request named, in a spelling that names no sandbox identity.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"DELETE /sandboxes/victim":  jsonHandler(t, map[string]string{}),
+		"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{map[string]any{"id": "unexpected"}}}),
+	})
+	disabled := false
+	client := newTestClient(t, fake.Server, WithSandboxEvents(SandboxEventsConfig{Enabled: &disabled}))
+	sandbox, err := client.lifecycleSandbox("victim")
+	require.NoError(t, err)
+	// When
+	err = sandbox.Delete(t.Context(), &LifecycleWaitOptions{Timeout: 1500 * time.Millisecond})
+	// Then: the omitted id may be the item's other spelling: the delete does
+	// not succeed.
+	require.ErrorIs(t, err, ErrRequestTimeout)
+	require.NotEqual(t, SandboxStateDestroyed, sandbox.State())
+}

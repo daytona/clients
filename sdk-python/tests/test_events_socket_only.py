@@ -3112,3 +3112,28 @@ async def test_a_confirming_read_that_breaks_the_contract_fails_its_waits_with_i
                     await asyncio.wait_for(task, timeout=2)
     finally:
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_malformed_unrequested_item_does_not_make_an_omitted_id_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The batch answer omits the requested id and carries a malformed item no
+    # request named, in a spelling that names no sandbox identity. The omitted
+    # id may be its other spelling, so it is not concluded missing: a delete
+    # does not report success.
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    client = _client(monkeypatch, FakeConnector())
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.delete(f"{_API_URL}/sandboxes/victim").respond(202, json={})
+            batch = router.get(f"{_API_URL}/sandboxes/batch-wait").respond(
+                200, json={"sandboxes": [{"id": "unexpected"}]}
+            )
+            sandbox = lazy_sandbox(client, "victim")
+            with pytest.raises(RequestTimeoutError):
+                await sandbox.delete(timeout=1.5)
+        assert sandbox.state != "destroyed"
+        assert batch.call_count >= 1
+    finally:
+        await client.close()

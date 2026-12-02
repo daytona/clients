@@ -1810,17 +1810,18 @@ class WaitHub:
                 partial = True
                 continue
             identity = sandbox_identity(item_id)
+            if identity not in requested and identity == item_id:
+                # An item no request named, in a spelling that names no
+                # sandbox identity: an id the answer omits may be its other
+                # spelling, so none is concluded missing this round, whether
+                # or not the item itself is well formed. (One that decodes to
+                # another sandbox answers none of these waits.)
+                partial = True
             try:
                 found[identity] = sandbox_detail_wire(item)
             except DaytonaError as error:
                 refused[identity] = error
                 continue
-            if identity not in requested and identity == item_id:
-                # An item no request named, in a spelling that names no
-                # sandbox identity: an id the answer omits may be its other
-                # spelling, so none is concluded missing this round. (One that
-                # decodes to another sandbox answers none of these waits.)
-                partial = True
         return found, partial, refused
 
     def _observe_read(self, waiter: _Waiter, detail: JsonObject) -> None:

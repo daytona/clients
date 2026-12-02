@@ -2118,6 +2118,12 @@ export class WaitHub {
         continue
       }
       const identity = sandboxIdentity(itemId)
+      // An item no request named, in a spelling that names no sandbox
+      // identity: an id the answer omits may be its other spelling, so none is
+      // concluded missing this round, whether or not the item itself is well
+      // formed. (One that decodes to another sandbox answers none of these
+      // waits.)
+      if (!requested.has(identity) && identity === itemId) partial = true
       try {
         // The whole sandbox, as a handle takes it: a field that breaks the
         // contract refuses the item before any wait shares it.
@@ -2128,11 +2134,6 @@ export class WaitHub {
         continue
       }
       found.set(identity, item)
-      // An item no request named, in a spelling that names no sandbox
-      // identity: an id the answer omits may be its other spelling, so none is
-      // concluded missing this round. (One that decodes to another sandbox
-      // answers none of these waits.)
-      if (!requested.has(identity) && identity === itemId) partial = true
     }
     return { found, partial, refused }
   }
