@@ -144,7 +144,8 @@ func TestLogFollow_whenRunningProcessHasNoOutputOpensTheStream(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	require.Equal(t, "text/event-stream", response.Header.Get("Content-Type"))
 	cancel()
-	_, _ = io.Copy(io.Discard, response.Body)
+	_, err = io.Copy(io.Discard, response.Body)
+	require.ErrorIs(t, err, context.Canceled)
 	require.NoError(t, response.Body.Close())
 }
 

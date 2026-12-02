@@ -36,10 +36,7 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 		return
 	}
 	d.afterLogPage(r.PathValue("id"))
-	d.write(w, r, response{status: 200, media: "text/event-stream"})
-	// Send the headers now: a running process may have no output yet, and the
-	// client must see the stream open, and be able to cancel it, meanwhile.
-	if http.NewResponseController(w).Flush() != nil {
+	if !d.openStream(w, r) {
 		return
 	}
 	for {
@@ -58,16 +55,9 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 			case <-snapshot.changed:
 			}
 		}
-		snapshot, err = d.readLogs(r.PathValue("id"), options)
-		for err != nil && err.Code == "CURSOR_EXPIRED" && r.Context().Err() == nil {
-			warning := streamError{
-				Cursor: options.cursor, Message: err.Message, FirstAvailableCursor: err.FirstAvailableCursor,
-			}
-			if !writeEvent(w, "warning", err.FirstAvailableCursor, encode(d, warning)) {
-				return
-			}
-			options.cursor = err.FirstAvailableCursor
-			snapshot, err = d.readLogs(r.PathValue("id"), options)
+		var gone bool
+		if snapshot, err, gone = d.readRetained(w, r, &options); gone {
+			return
 		}
 		switch {
 		case r.Context().Err() != nil:
@@ -78,6 +68,34 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 		}
 		d.afterLogPage(r.PathValue("id"))
 	}
+}
+
+// readRetained reads the next page, moving past output that log retention
+// evicted with a warning event for each move, as the daemon does. gone means
+// the client went away while a warning was sent.
+func (d *Daemon) readRetained(
+	w http.ResponseWriter, r *http.Request, options *logOptions,
+) (logSnapshot, *failure, bool) {
+	snapshot, err := d.readLogs(r.PathValue("id"), *options)
+	for err != nil && err.Code == "CURSOR_EXPIRED" && r.Context().Err() == nil {
+		warning := streamError{
+			Cursor: options.cursor, Message: err.Message, FirstAvailableCursor: err.FirstAvailableCursor,
+		}
+		if !writeEvent(w, "warning", err.FirstAvailableCursor, encode(d, warning)) {
+			return snapshot, err, true
+		}
+		options.cursor = err.FirstAvailableCursor
+		snapshot, err = d.readLogs(r.PathValue("id"), *options)
+	}
+	return snapshot, err, false
+}
+
+// openStream sends the stream's headers at once: a running process may have no
+// output yet, and the client must see the stream open, and be able to cancel
+// it, meanwhile. false means the client is gone.
+func (d *Daemon) openStream(w http.ResponseWriter, r *http.Request) bool {
+	d.write(w, r, response{status: 200, media: "text/event-stream"})
+	return http.NewResponseController(w).Flush() == nil
 }
 
 // writeSnapshot sends frames before the final terminal state; false means
