@@ -45,7 +45,6 @@ from daytona.v2.errors import (
     NotFoundError,
     RequestTimeoutError,
     SandboxTerminalStateError,
-    create_error,
 )
 from daytona.v2.types import SandboxEventsConfig
 
