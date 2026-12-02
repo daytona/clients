@@ -22,7 +22,9 @@ ends on a terminal state, a spent budget or a failed read; wait on the handle
 to get the error. Each SDK README's "How waits work" describes how a
 terminal state the events stream reports is confirmed, and what happens when
 it cannot be (a spent budget, a failed confirming read: the reported state is
-raised). A `delete()` right after a sandbox ended in `error` returns once the
+raised, except that refused credentials, a closed client, a missing sandbox,
+a response that breaks the API contract and an unexpected error that is not an
+SDK error raise their own error). A `delete()` right after a sandbox ended in `error` returns once the
 sandbox is gone. Once the target state has been observed, a failed metadata
 refresh afterwards no longer turns that success into an error, unless the
 client was closed or the call cancelled. The lifecycle

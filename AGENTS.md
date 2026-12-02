@@ -1041,7 +1041,11 @@ skipping exist only in the TypeScript tool).
   state that is not the wait's target, `destroyed` included, whether a frame
   reports it or the hub held it when the wait registered, is provisional
   until the platform commits it: it is confirmed by ONE read while budget
-  remains, shared by every wait on the id that follows the same socket.
+  remains, shared by every wait on the id in the client: Python and
+  TypeScript keep it per socket (a move to another socket drops it, and
+  the new socket's report is confirmed again), Go per client, keyed by
+  `sandboxIdentity` (its report key, status and version, is the sandbox's,
+  whatever socket carried it).
   Confirming reads (first reads and back-off re-reads alike) that fall due
   within a 20 ms collection window for ids of one socket, through one client,
   go out as one unheld `GET /sandboxes/batch-wait?ids=…` (at most 200 ids and
@@ -1096,8 +1100,11 @@ skipping exist only in the TypeScript tool).
   whatever the number of waits.
   At the final check a snapshot repeating a refuted report counts as no
   frame. With no budget left, or when the read
-  fails with an SDK error other than a 401 / 403 / 404 or a closed client,
-  the report itself raises (a 404 after a reported `destroyed` confirms it);
+  fails with an SDK error other than a 401 / 403 / 404, a closed client or a
+  response that breaks the contract (the SDK's own 400, raised as itself:
+  Python `_breaks_contract`, TypeScript `BadRequestError` of source `SDK`,
+  Go `breaksContract`), the report itself raises (a 404 after a reported
+  `destroyed` confirms it);
   an unexpected error that is not an SDK error is raised as it is, to every
   wait on the report (Python / TypeScript `_apply_failure` /
   `applyFailure`, which also hands a failed read to a wait that registers
@@ -1226,7 +1233,10 @@ skipping exist only in the TypeScript tool).
   Go `batchRouteMissing`), so a delete never reports `destroyed` and a wait
   never raises not-found because of it.
   A NOT_FOUND frame with `was_known=false` on a healthy socket moves that wait
-  to the batched reads. A batched read decides at once (target returns,
+  to the batched reads, unless the SDK itself has already seen a real
+  snapshot or event for the id (its own knowledge outranks a stale echo, as
+  the contract's `error_not_found` says): that NOT_FOUND is terminal (Python
+  `_known`, TypeScript `known`, Go the hub's `remember`). A batched read decides at once (target returns,
   terminal raises with the read's state and reason); batch-wait items are
   sparse (no labels, lifecycle policy, spot fields, macOS boot mode or
   reservation; the run timestamps come as null), so the handle
@@ -1237,7 +1247,10 @@ skipping exist only in the TypeScript tool).
   handle's, while an omitted or null one keeps it (Python `AsyncSandbox._adopt_batch_item` / `_BATCH_ITEM_FIELDS`,
   TypeScript `adoptBatchItem`, Go `mergeBatchItem`); a toolbox proxy URL,
   absent from batch items, is validated and adopted only when present. The socket is tried
-  again 60 s after three failed connects, lengthened by a random 0–20%
+  again 60 s after three failed connects in a row (the count starts over on
+  a socket's first frame, not when it opens: one that opens and then sends
+  nothing still counts; Python `consecutive_failures`, TypeScript
+  `consecutiveFailures`, Go `session.failures`), lengthened by a random 0–20%
   (Python `_fallback_retry_pause`, TypeScript `fallbackRetryPauseMs`, Go
   `fallbackRetryDelay`); a 429 from the mint or from the upgrade (the socket
   cap) is no failed connect: each wait is the larger of the `Retry-After`

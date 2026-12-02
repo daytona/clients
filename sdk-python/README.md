@@ -1557,7 +1557,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   start that joined another caller's), whether the stream reports it live or
   already held it when the wait began, is provisional until the platform
   commits it. One read of the sandbox, made while budget remains and shared
-  by every wait on that sandbox that follows the same stream, confirms it,
+  by every wait on that sandbox in the client that follows the same stream
+  (a sandbox that moves to another stream is confirmed there again), confirms it,
   and that read decides, for each wait by its own targets: a target ends the
   wait, a terminal state no lag can
   show (or the reported one again) raises `SandboxTerminalStateError` with the
@@ -1572,8 +1573,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   the sandbox's last wait ends. With no budget left the read is skipped, and when it fails with an SDK
   error the wait ends with the reported state (an unexpected error
   that is not an SDK error is raised as it is; refused credentials end it with
-  their own error, a closed client with `ClientClosedError`, and a missing
-  sandbox with `NotFoundError`, except after a reported `destroyed`). A wait
+  their own error, a closed client with `ClientClosedError`, a missing
+  sandbox with `NotFoundError`, except after a reported `destroyed`, and a
+  response that breaks the API contract with that `BadRequestError`). A wait
   whose target is `destroyed` (`delete()`) ends on a reported `destroyed`
   with no read, and `destroying` is not terminal for it.
   Confirming reads that fall due within 20 ms of each other for sandboxes on
@@ -1585,9 +1587,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   not had).
 - **A target state the stream already held** when the wait began ends the
   wait as it is (`start()` / `resume()` of a macOS sandbox still reads it once for
-  its boot mode and reservation, as above), except for `restart()`, which ends
-  in the state it began in: its steps confirm a held target with a fresh
-  snapshot from the stream.
+  its boot mode and reservation, as above), except in the steps of `restart()`:
+  there a held target counts only once a fresh snapshot from the stream
+  confirms it, since it may be from before the restart.
 - **A spent budget** raises `RequestTimeoutError`, except while a terminal report is
   still unconfirmed: then the wait ends with that reported state
   (`SandboxTerminalStateError`). The handle keeps the last state it was told.
