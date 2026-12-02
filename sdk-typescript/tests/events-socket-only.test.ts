@@ -2599,4 +2599,77 @@ describe('review round 5', () => {
       jest.useRealTimers()
     }
   })
+
+  it('treats a frame version_rule drops as no report', async () => {
+    // failed@2 is refuted by its read (booting). Older frames with other
+    // statuses (lost@1, booting@1) are dropped by version_rule: they trigger
+    // no read and leave the back-off as it is (the next re-read is still due
+    // on schedule).
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0)
+    const api = fakeApi(() => 'booting')
+    const readAt: number[] = []
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: unknown) => {
+      if (url !== '/sandboxes/batch-wait') readAt.push(Date.now())
+      return original(url, config)
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, confirmRereadMs: [200, 400, 800, 1_600], confirmRereadMaxMs: 3_000 })
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      waiting.catch(() => undefined)
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 2 })
+      await until(() => readAt.length === 1)
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'lost', version: 1 })
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'booting', version: 1 })
+      await new Promise((r) => setTimeout(r, 50))
+      expect(readAt).toHaveLength(1)
+      const sock = [...(h as unknown as { sockets: Map<string, { confirms: Map<string, unknown> }> }).sockets.values()][0]!
+      expect(sock.confirms.has('abc-regiona')).toBe(true)
+      await until(() => readAt.length === 2, 3_000)
+      expect(readAt[1]! - readAt[0]!).toBeGreaterThanOrEqual(200)
+    } finally {
+      random.mockRestore()
+      await h.detach()
+    }
+  })
+
+  it('falls back for the socket whose mint answered a permanent 404 only, and never mints it again', async () => {
+    // The mint for regiona answers 404: only regiona's waits are read in
+    // batches, and that socket is never minted again, even past the socket
+    // retry; a wait on regionb still rides its socket.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    const api = fakeApi(() => 'running')
+    const mints = new Map<string, number>()
+    ;(api.instance.post as jest.Mock).mockImplementation(async (url: string) => {
+      const region = url.split('/').at(-2)!
+      mints.set(region, (mints.get(region) ?? 0) + 1)
+      if (region === 'regiona') throw new NotFoundError('no events', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' })
+      return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+    })
+    const wsB = new FakeWebSocket()
+    const h = hub(api, [wsB])
+    try {
+      const onA = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+      await jest.advanceTimersByTimeAsync(50)
+      await expect(onA).resolves.toMatchObject({ state: 'started' })
+      expect(api.batches).toHaveLength(1)
+      const onB = h.wait('def-regionb', started(), { timeout: 10_000, reader: api.instance })
+      await jest.advanceTimersByTimeAsync(50)
+      expect(wsB.subscribed()).toEqual([['def-regionb']])
+      wsB.inject({ type: 'snapshot', id: 'def-regionb', status: 'running', version: 1 })
+      await expect(onB).resolves.toMatchObject({ state: 'started' })
+      expect(api.batches).toHaveLength(1)
+      // Past the socket retry (60-72 s), regiona is still not minted again.
+      const again = h.wait('ghi-regiona', started(), { timeout: 100_000, reader: api.instance })
+      await jest.advanceTimersByTimeAsync(80_000)
+      await expect(again).resolves.toMatchObject({ state: 'started' })
+      expect(Object.fromEntries(mints)).toEqual({ regiona: 1, regionb: 1 })
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
 })

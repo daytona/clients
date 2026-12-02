@@ -485,14 +485,18 @@ def test_the_client_constants_follow_the_contract() -> None:
     assert events_module._BATCH_MAX_INTERVAL_S * 1000 == fallback["max_interval_ms"]
     assert f"{events_module._BATCH_MAX_QUERY_BYTES}-byte query-string limit" in fallback["rule"]
     # The mint's only permanent 501 is the code the hub keys on.
-    assert "or 501 with code WORKLOAD_PLANE_ELSEWHERE (this base URL serves no sandboxes), all permanent for that" in (
-        fallback["rule"]
+    assert (
+        "or 501 with code WORKLOAD_PLANE_ELSEWHERE (this base URL serves no sandboxes), all permanent for that"
+        in (fallback["rule"])
     )
     # The fallback is per socket; a permanent one is never tried again, and a
     # frame version_rule drops is no report.
     assert "the socket's waiters, and only that socket's" in fallback["rule"]
     assert "a socket whose mint answered a permanent 404 or 501 is not tried again" in fallback["rule"]
-    assert "A frame version_rule drops is no report: it triggers no read and leaves the back-off" in rules["confirm"]
+    assert (
+        "A frame version_rule drops is no report: it triggers no read and leaves the back-off"
+        in rules["confirm"]
+    )
     assert "a 501 with another code included, counts as a failed connect" in fallback["rule"]
     assert "X-Daytona-Cells-Failed" in fallback["rule"]
     assert (
@@ -517,8 +521,9 @@ def test_the_client_constants_follow_the_contract() -> None:
         f"a back-off of {steps}, then every {events_module._CONFIRM_REREAD_MAX_S:g} s, each step lengthened"
         f" by a random 0-{spread}%, never shortened"
     ) in rules["confirm"]
-    assert "The lengthening is drawn once per confirming request and shared by every id that request read" in (
-        rules["confirm"]
+    assert (
+        "The lengthening is drawn once per confirming request and shared by every id that request read"
+        in (rules["confirm"])
     )
     assert fallback["jitter"] == f"+0-{round(2 * events_module._RECONCILE_JITTER * 100)}%"
     assert rules["final_check"]["jitter"] == f"+-{pct}%"
@@ -3349,4 +3354,91 @@ async def test_a_refuted_reports_back_off_is_only_ever_lengthened(
         await asyncio.gather(task, return_exceptions=True)
         hub._waiters.clear()
         waiter.future.cancel()
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_frame_version_rule_drops_is_no_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    # failed@2 is refuted by its read (booting). Older frames with other
+    # statuses (lost@1, booting@1) are dropped by version_rule: they trigger no
+    # read and leave the back-off as it is (the next re-read is still due on
+    # schedule).
+    _scaled_rereads(monkeypatch, 0.05)
+    monkeypatch.setattr(events_module.random, "uniform", lambda a, b: a)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    loop = asyncio.get_running_loop()
+    read_at: List[float] = []
+    original = api.status
+
+    def status(sandbox_id: str) -> Optional[str]:
+        read_at.append(loop.time())
+        return original(sandbox_id)
+
+    api.status = status
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "failed", "version": 2})
+            await _until(lambda: len(read_at) == 1)
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "lost", "version": 1})
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "booting", "version": 1})
+            await asyncio.sleep(0.05)
+            assert len(read_at) == 1
+            sock = next(iter(hub._sockets.values()))
+            assert "abc-region-a" in sock.confirms
+            await _until(lambda: len(read_at) == 2, timeout=2)
+            assert read_at[1] - read_at[0] >= 0.1
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_permanent_mint_404_falls_back_for_that_socket_only_and_is_never_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The mint for region-a answers 404 (permanent): only region-a's waits are
+    # read in batches, and that socket is never minted again, even past the
+    # socket retry; a wait on region-b still rides its socket.
+    monkeypatch.setattr(events_module, "_fallback_retry_pause", lambda: 0.05)
+    fc = FakeConnector()
+    ws_b = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "running")
+    mints: Dict[str, int] = collections.defaultdict(int)
+
+    def mint(request: httpx.Request) -> httpx.Response:
+        region = request.url.path.split("/")[-2]
+        mints[region] += 1
+        if region == "region-a":
+            return httpx.Response(404, json={"code": "NOT_FOUND", "message": "no events"})
+        return _ticket()
+
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(side_effect=mint)
+            outcome = await asyncio.wait_for(hub.wait("abc-region-a", predicate, timeout=10), timeout=5)
+            assert outcome.state == "started"
+            assert len(api.batches) == 1
+            on_b = asyncio.create_task(hub.wait("def-region-b", predicate, timeout=10))
+            await _until(lambda: _subscribed(ws_b) == [["def-region-b"]])
+            ws_b.inject({"type": "snapshot", "id": "def-region-b", "status": "running", "version": 1})
+            assert (await asyncio.wait_for(on_b, timeout=2)).state == "started"
+            assert len(api.batches) == 1
+            # Past the socket retry, region-a is still not minted again.
+            await asyncio.wait_for(hub.wait("ghi-region-a", predicate, timeout=10), timeout=5)
+            await asyncio.sleep(0.3)
+            assert mints == {"region-a": 1, "region-b": 1}
+    finally:
         await hub._close_hub()

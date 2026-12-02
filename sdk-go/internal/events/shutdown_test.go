@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -113,4 +114,40 @@ func TestPermanentFallbackRetainsOnlyEndpointMetadata(t *testing.T) {
 		require.True(t, session.permanent)
 		require.Empty(t, session.entries)
 	}
+}
+
+func TestAPermanentFallbackIsPerSocketAndNeverTriedAgain(t *testing.T) {
+	// Given: region a's mint is permanently unavailable; region b's works.
+	f := newFixture(t, 0)
+	connect := f.hub.config.Connect
+	var mu sync.Mutex
+	connects := map[string]int{}
+	f.hub.config.Connect = func(ctx context.Context, region string) (Connection, error) {
+		mu.Lock()
+		connects[region]++
+		mu.Unlock()
+		if region == "a" {
+			return Connection{Permanent: true}, errors.New("endpoint unavailable")
+		}
+		return connect(ctx, region)
+	}
+
+	// When: a watch on each region.
+	onA, releaseA := f.hub.Watch(t.Context(), "sbx", "a")
+	defer releaseA()
+	expectClosed(t, onA)
+	_, releaseB := f.hub.Watch(t.Context(), "other", "b")
+	defer releaseB()
+
+	// Then: b still rides its socket, and a is never connected again, even
+	// past the socket retry, nor by a new watch.
+	p := receive(t, f.accepted)
+	require.Equal(t, []subscription{{ID: "other"}}, subscriptions(t, nextFrame(t, p, "subscribe")))
+	f.clock.advance(2 * time.Minute)
+	again, releaseAgain := f.hub.Watch(t.Context(), "sbx2", "a")
+	defer releaseAgain()
+	require.Nil(t, again)
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, map[string]int{"a": 1, "b": 1}, connects)
 }

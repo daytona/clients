@@ -2017,3 +2017,49 @@ type sourceFunc func(ctx context.Context, id, region string) (<-chan stateObserv
 func (f sourceFunc) watch(ctx context.Context, id, region string) (<-chan stateObservation, func(), events.WatchLiveness) {
 	return f(ctx, id, region)
 }
+
+func TestWait_aFrameVersionRuleDropsIsNoReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: failed@2 is refuted by its read (booting).
+		var mu sync.Mutex
+		var readAt []time.Time
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			readAt = append(readAt, time.Now())
+			mu.Unlock()
+			item := sandboxFixture("sbx")
+			item["status"] = "booting"
+			writeJSON(t, w, item)
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 2})
+		time.Sleep(time.Second)
+		synctest.Wait()
+		// When: older frames with other statuses arrive.
+		source.send(stateObservation{State: SandboxStateError, RawState: "lost", Version: 1})
+		source.send(stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 1})
+		synctest.Wait()
+		// Then: no read, and the back-off goes on as it was: the next re-read
+		// is at its step (2 s after the first read ended, plus the window),
+		// while failed@2 keeps repeating.
+		mu.Lock()
+		require.Len(t, readAt, 1)
+		mu.Unlock()
+		for range 6 {
+			source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 2})
+			time.Sleep(500 * time.Millisecond)
+			synctest.Wait()
+		}
+		mu.Lock()
+		require.Len(t, readAt, 2)
+		require.Equal(t, 2*time.Second+confirmWindow, readAt[1].Sub(readAt[0]))
+		mu.Unlock()
+		cancel()
+		<-done
+	})
+}
