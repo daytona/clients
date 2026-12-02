@@ -142,7 +142,10 @@ func matchesResponseSchema(n *responseNode, schema *apiindex.Schema, seen map[*a
 	}
 	seen[schema] = true
 	defer delete(seen, schema)
-	if len(schema.Enum) > 0 {
+	// An open enum lists known values, not every value: one it does not list
+	// may be a later addition, so it matches; ambiguous alternatives then
+	// combine, and redaction still wins.
+	if len(schema.Enum) > 0 && !schema.OpenEnum {
 		match := false
 		for _, value := range schema.Enum {
 			if matchesResponseEnum(n, value) {
@@ -156,7 +159,8 @@ func matchesResponseSchema(n *responseNode, schema *apiindex.Schema, seen map[*a
 	for name, child := range schema.Properties {
 		// Enum properties distinguish object alternatives without depending on
 		// undeclared fields or guessing a discriminator property name.
-		if actual := n.object[name]; actual != nil && len(child.Enum) > 0 && !matchesResponseSchema(actual, child, seen) {
+		if actual := n.object[name]; actual != nil && len(child.Enum) > 0 && !child.OpenEnum &&
+			!matchesResponseSchema(actual, child, seen) {
 			return false
 		}
 	}

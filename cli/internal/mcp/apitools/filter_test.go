@@ -95,6 +95,26 @@ func TestFilterSelectsDiscriminatedUnionAlternatives(t *testing.T) {
 	}
 }
 
+func TestFilterKeepsAResponseWhoseOpenEnumValueIsNew(t *testing.T) {
+	// Given: alternatives told apart by an open enum, and a response with a
+	// value neither lists.
+	open := func(value string) []json.RawMessage { return []json.RawMessage{json.RawMessage(`"` + value + `"`)} }
+	public := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"kind": {Type: "string", Enum: open("public"), OpenEnum: true}, "value": {Type: "string"},
+	}}
+	private := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"kind": {Type: "string", Enum: open("private"), OpenEnum: true}, "value": {Type: "string", Redact: true},
+		"region": {Type: "string"},
+	}}
+	schema := &apiindex.Schema{OneOf: []*apiindex.Schema{public, private}}
+	// When
+	out := filteredFixture(t, `{"kind":"shared","value":"maybe","region":"r1","extra":1}`, schema)
+	// Then: the declared fields stay, as the alternatives combine, and
+	// redaction still wins.
+	require.JSONEq(t, `{"kind":"shared","value":"[redacted]","region":"r1"}`, string(out.Body))
+	require.Equal(t, 1, out.OmittedProperties)
+}
+
 func TestFilterRedactionWinsForAmbiguousUnion(t *testing.T) {
 	// Given
 	schema := &apiindex.Schema{AnyOf: []*apiindex.Schema{
