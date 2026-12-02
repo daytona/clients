@@ -3003,13 +3003,21 @@ async def _until_client_closes(api: object, wait: Awaitable[WaitOutcome]) -> Wai
         for task in (waiting, watcher):
             if not task.done():
                 task.cancel()
-    # A close that began wins, even over a wait that ended at the same time.
-    closed = watcher.done() and not watcher.cancelled() and watcher.exception() is None
+    # A close that began wins, even over a wait that ended at the same time:
+    # the watcher completes (``until_closed`` raises ClientClosedError) only
+    # once closing began.
+    closed = watcher.done() and not watcher.cancelled()
     if not closed and waiting.done() and not waiting.cancelled():
         return waiting.result()
-    with contextlib.suppress(asyncio.CancelledError, ClientClosedError):
-        await waiting
-    watcher.result()
+    if closed:
+        # Retrieved, so asyncio never reports it as unretrieved.
+        watcher.exception()
+    if waiting.done():
+        if not waiting.cancelled():
+            waiting.exception()
+    else:
+        with contextlib.suppress(asyncio.CancelledError, ClientClosedError):
+            await waiting
     raise ClientClosedError()
 
 

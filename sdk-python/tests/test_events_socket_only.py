@@ -2740,20 +2740,25 @@ async def test_a_confirming_batch_ends_once_every_wait_riding_it_has_left() -> N
 
 
 @pytest.mark.anyio
-async def test_a_close_that_began_wins_over_a_wait_that_ended_with_it() -> None:
+@pytest.mark.parametrize("ending", ["result", "terminal"])
+async def test_a_close_that_began_wins_over_a_wait_that_ended_with_it(ending: str) -> None:
     # The client began closing as the hub wait finished: both are done when
-    # the waiter looks. The wait raises ClientClosedError, not its result.
+    # the waiter looks. The wait raises ClientClosedError, not its result or
+    # its own error. The transport's real close watcher raises
+    # ClientClosedError once closing begins.
+    from daytona.v2._transport import _StreamOwners
     from daytona.v2.sandbox import _until_client_closes
 
-    class Closing:
-        async def until_closed(self) -> None:
-            return None
-
+    owners = _StreamOwners()
+    owners.begin_close()
     loop = asyncio.get_running_loop()
     finished: asyncio.Future[WaitOutcome] = loop.create_future()
-    finished.set_result(WaitOutcome("started", "running"))
+    if ending == "result":
+        finished.set_result(WaitOutcome("started", "running"))
+    else:
+        finished.set_exception(SandboxTerminalStateError("abc-region-a", "error", raw_state="failed"))
     with pytest.raises(ClientClosedError):
-        await _until_client_closes(Closing(), finished)
+        await _until_client_closes(owners, finished)
 
 
 def test_a_limit_refusal_survives_the_socket_closing() -> None:
