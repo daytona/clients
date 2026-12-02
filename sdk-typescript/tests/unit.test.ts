@@ -3408,6 +3408,23 @@ describe('V2 model', () => {
   })
 })
 
+describe('unreadable sandbox ids', () => {
+  it('every lifecycle call refuses one before any request', async () => {
+    // Base58 of 16 bytes: a well-formed volume id, and an id no request can carry.
+    const volume = 'vol_4P3Qx8Yb2WkZ8n6fV1sJmT'
+    for (const id of [volume, 'x'.repeat(11_000)]) {
+      const client = new Daytona({ apiKey: 'key' })
+      const api = clientInstance(client)
+      const calls = [jest.spyOn(api, 'get'), jest.spyOn(api, 'post'), jest.spyOn(api, 'delete')]
+      for (const call of [client.start, client.stop, client.pause, client.resume, client.restart, client.delete]) {
+        await expect(call.call(client, id, { timeoutSeconds: 5 })).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+      }
+      for (const spy of calls) expect(spy).not.toHaveBeenCalled()
+      await client.close()
+    }
+  })
+})
+
 describe('list fallback detail reads', () => {
   it('keeps the page when one fallback detail read fails, and caps concurrent reads', async () => {
     jest.useRealTimers()

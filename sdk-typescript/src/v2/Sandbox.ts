@@ -43,7 +43,7 @@ import {
   parseSandboxLifecycle,
 } from './http.js'
 import { BadRequestError, ClientTimeoutError, DaytonaError, RequestTimeoutError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
-import { eventDestinationFromHeaders } from './events.js'
+import { eventDestinationFromHeaders, refuseUnreadableId } from './events.js'
 import type { WaitHub } from './events.js'
 import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
 import type { IfMatchOptions } from './options.js'
@@ -801,6 +801,7 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     let timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const deadline = waitDeadline(timeoutSeconds)
     await this.refreshData()
     if (this.state === 'stopping' || this.state === 'pausing') {
@@ -849,6 +850,7 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/stop`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     await this.waitForState(['stopped'], { timeoutSeconds })
@@ -869,6 +871,7 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/pause`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     await this.waitForState(['paused'], { timeoutSeconds, terminalStates: PAUSE_TERMINAL_STATES })
@@ -900,6 +903,7 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/resume`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // Asked when the events report arrives: a handle built from an id alone
@@ -924,7 +928,9 @@ export class Sandbox {
    * state is thrown; a target state the events stream already held when a step
    * began (possibly from before the restart) counts only once a fresh snapshot
    * shows it. Refused credentials, a closed client and a missing sandbox end
-   * the wait with their own error instead.
+   * the wait with their own error instead, except after a reported
+   * `destroyed`: a sandbox the read no longer finds confirms it, and
+   * `SandboxTerminalStateError` is thrown.
    *
    * Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so
    * does a return to `stopped` or `paused` once the wait has seen the start
@@ -946,6 +952,7 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/restart`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // The budget counts from acceptance, as for the other lifecycle verbs.
@@ -1151,6 +1158,7 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const r = await this.api.delete(`/sandboxes/${strictUriEncode(this.id)}`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     await this.waitForState(['destroyed'], { timeoutSeconds, terminalStates: ['error'], missingIsDestroyed: true })
@@ -1317,13 +1325,15 @@ export class Sandbox {
    * in the README's "How waits work"; with the budget spent, or when the
    * confirming read fails, the reported state is thrown. Refused credentials,
    * a closed client and a missing sandbox end the wait with their own error
-   * instead. The same rules hold for the other lifecycle waits and the
+   * instead (a missing sandbox after a reported `destroyed` confirms it: that
+   * throws `SandboxTerminalStateError`). The same rules hold for the other lifecycle waits and the
    * create and fork waits. The handle takes a stream report's state and error
    * message, keeping its other fields as of the last read (`refreshData()`
    * reloads them); a batched read also replaces every field it carries.
    */
   public async wait(options: WaitOptions = {}): Promise<this> {
     assertKnownOptions('WaitOptions', options, WAIT_KEYS)
+    refuseUnreadableId(this.id)
     // Only an omitted `until` defaults; `null` is refused, as Python refuses `None`.
     const until: unknown = options.until === undefined ? 'started' : options.until
     if (typeof until !== 'string' && !Array.isArray(until)) throw badRequest('until must be a sandbox wait state or an array of them')

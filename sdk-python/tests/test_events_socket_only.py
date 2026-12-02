@@ -34,7 +34,13 @@ import daytona.v2._events as events_module
 from daytona.v2._core import RequestSpec
 from daytona.v2._events import WaitHub, _TargetPredicate
 from daytona.v2.daytona import AsyncDaytona
-from daytona.v2.errors import ClientClosedError, NotFoundError, RequestTimeoutError, SandboxTerminalStateError
+from daytona.v2.errors import (
+    BadRequestError,
+    ClientClosedError,
+    NotFoundError,
+    RequestTimeoutError,
+    SandboxTerminalStateError,
+)
 from daytona.v2.types import DaytonaConfig, SandboxEventsConfig
 
 _API_URL = "https://api.test"
@@ -340,9 +346,12 @@ async def test_an_id_the_batch_omits_is_not_found_and_destroyed_for_a_delete(
 async def test_a_rate_limited_mint_is_not_a_failed_connect(monkeypatch: pytest.MonkeyPatch) -> None:
     # A 429 from the mint: the waits read through batch-wait meanwhile, and the
     # mint is tried again no sooner than its Retry-After. Three refused mints
-    # in a row do not open the 60 s fallback window of failed connects.
+    # in a row do not open the 60 s fallback window of failed connects. (The
+    # batch minimum interval is scaled down so the 1 s hint counts as far
+    # away: the waits read only while the next mint is more than that away.)
     fc = FakeConnector()
     monkeypatch.setattr(events_module, "_backoff", lambda _attempt: 0.0)
+    monkeypatch.setattr(events_module, "_BATCH_MIN_INTERVAL_S", 0.5)
     client = _client(monkeypatch, fc)
     status = {"value": "booting"}
     api = _Api(lambda _sid: status["value"])
@@ -448,6 +457,15 @@ def test_the_client_constants_follow_the_contract() -> None:
     backoff = rules["reconnect_backoff"]
     assert events_module._BACKOFF_BASE_S * 1000 == backoff["base_ms"]
     assert events_module._BACKOFF_CAP_S * 1000 == backoff["cap_ms"]
+    # The confirm back-off and the two jitters.
+    steps = ", ".join(f"{s:g} s" for s in events_module._CONFIRM_REREAD_S)
+    pct = round(events_module._RECONCILE_JITTER * 100)
+    assert (
+        f"a back-off of {steps}, then every {events_module._CONFIRM_REREAD_MAX_S:g} s (each +-{pct}%)"
+        in rules["confirm"]
+    )
+    assert fallback["jitter"] == f"+0-{round(2 * events_module._RECONCILE_JITTER * 100)}%"
+    assert rules["final_check"]["jitter"] == f"+-{pct}%"
 
 
 @pytest.mark.anyio
@@ -1120,6 +1138,7 @@ def _scaled_rereads(monkeypatch: pytest.MonkeyPatch, scale: float) -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.timing
 async def test_a_refuted_report_is_re_read_on_a_back_off_shared_by_its_waits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1457,7 +1476,9 @@ async def test_batched_reads_go_on_until_a_new_socket_sends_its_first_frame(
     # A refused mint moved the wait to the batched reads; the next socket
     # opens but says nothing yet: the reads go on until its first frame.
     monkeypatch.setattr(events_module, "_backoff", lambda _attempt: 0.0)
-    monkeypatch.setattr(events_module, "retry_after_seconds", lambda _error: 0.0)
+    # The next mint is further away than the (scaled) batch minimum interval,
+    # so the wait reads in batches meanwhile.
+    monkeypatch.setattr(events_module, "retry_after_seconds", lambda _error: 0.2)
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
     hub._batch_min_interval_s = 0.05
@@ -1941,6 +1962,32 @@ async def test_an_id_of_another_kind_fails_alone_and_never_poisons_a_batch() -> 
         await hub._close_hub()
 
 
+@pytest.mark.anyio
+async def test_every_lifecycle_call_refuses_an_unreadable_id_before_any_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import uuid
+
+    client = _client(monkeypatch, FakeConnector())
+    try:
+        for sandbox_id in ("vol_" + _base58(uuid.uuid4().bytes), "x" * 11000):
+            with respx.mock(assert_all_called=False) as router:
+                anything = router.route().mock(return_value=httpx.Response(500))
+                for call in (
+                    client.start,
+                    client.stop,
+                    client.pause,
+                    client.resume,
+                    client.restart,
+                    client.delete,
+                ):
+                    with pytest.raises(BadRequestError):
+                        await call(sandbox_id, timeout=5)
+                assert anything.calls.call_count == 0
+    finally:
+        await client.close()
+
+
 def test_only_well_formed_ids_of_another_kind_are_refused() -> None:
     import uuid
 
@@ -1949,7 +1996,15 @@ def test_only_well_formed_ids_of_another_kind_are_refused() -> None:
     assert events_module.other_kind(f"snap_{body}-region-a") == "snapshot"
     assert events_module.other_kind("img_" + body) == "image"
     assert events_module.other_kind("fn_" + body) == "function"
-    for sandbox_id in (f"sbx_{body}", body, "vol_short", "volume-region-a", str(uuid.uuid4())):
+    # A separator with no region tag after it is no well-formed id.
+    for sandbox_id in (
+        f"sbx_{body}",
+        body,
+        "vol_short",
+        "volume-region-a",
+        str(uuid.uuid4()),
+        f"vol_{body}-",
+    ):
         assert events_module.other_kind(sandbox_id) is None
 
 
@@ -2020,7 +2075,8 @@ async def test_the_confirming_read_rebinds_the_handle_to_a_new_toolbox_url(
             ws.inject({"type": "event", "id": "abc-region-a", "status": "failed", "version": 2})
             await asyncio.wait_for(task, timeout=5)
         assert sandbox.state == "started"
-        assert sandbox._toolbox_proxy_url.startswith("https://toolbox-new.test")
+        adopted = urlsplit(sandbox._toolbox_proxy_url)
+        assert (adopted.scheme, adopted.hostname) == ("https", "toolbox-new.test")
     finally:
         await client.close()
 
@@ -2075,4 +2131,101 @@ async def test_a_subscribe_send_time_is_recorded_once_the_frame_is_written() -> 
         assert sock.last_sent["abc-region-a"] >= began + 0.2
     finally:
         sock.ws = None
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_mint_that_succeeds_resets_the_refused_mint_back_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two refused mints grow the back-off; a mint that then succeeds resets
+    # it (contract mint_refused), even when the upgrade that follows fails.
+    monkeypatch.setattr(events_module, "_BACKOFF_BASE_S", 0.001)
+    upgrades = [0]
+    seen: List[int] = []
+
+    async def failing_connector(uri: str, subprotocols: List[str]) -> FakeWS:
+        upgrades[0] += 1
+        seen.append(hub._sockets["region-a"].mint_refusals)
+        raise ConnectionError("upgrade refused")
+
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=failing_connector)
+    answers = iter(
+        [
+            httpx.Response(429, json={"code": "RATE_LIMITED", "message": "slow"}),
+            httpx.Response(429, json={"code": "RATE_LIMITED", "message": "slow"}),
+        ]
+    )
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, lambda: next(answers, _ticket()))
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
+            await _until(lambda: upgrades[0] >= 1)
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        assert api.mints >= 3
+        # At the first upgrade, after two refusals and one successful mint.
+        assert seen[0] == 0
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_refused_mint_whose_next_mint_is_the_minimum_interval_away_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The waits read in batches only while the next connect is MORE than the
+    # batch minimum interval away (contract fallback / liveness).
+    monkeypatch.setattr(events_module, "_backoff", lambda _attempt: 0.0)
+    monkeypatch.setattr(events_module, "retry_after_seconds", lambda _error: 0.3)
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._batch_min_interval_s = 0.3
+    hub._final_check_reserve_s = 0
+    ws = fc.prepare()
+    answers = iter([httpx.Response(429, json={"code": "RATE_LIMITED", "message": "slow"})])
+    api = _Api(lambda _sid: "booting")
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, lambda: next(answers, _ticket()))
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
+            await asyncio.wait_for(task, timeout=5)
+        assert api.mints == 2
+        assert api.batches == []
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_wait_joining_a_refuted_report_judges_the_shared_read_for_itself() -> None:
+    # A wait for `stopped` sees `failed` (provisional); its read shows
+    # `running`, which refutes the report for it. A wait for `started` that
+    # registers while the socket holds that report takes the same read for
+    # itself: `running` is its target, so it ends at once, with no new read.
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    ws = fc.prepare()
+    for_stopped = _TargetPredicate(states=frozenset({"stopped"}), terminal_states=frozenset({"error"}))
+    for_started = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "running")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            first = asyncio.create_task(hub.wait("abc-region-a", for_stopped, timeout=0))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "failed", "version": 1})
+            await _until(lambda: len(api.single_reads) == 1)
+            await asyncio.sleep(0.05)
+            second = await asyncio.wait_for(hub.wait("abc-region-a", for_started, timeout=0), timeout=0.5)
+            assert second.state == "started"
+            assert len(api.single_reads) == 1
+            assert not first.done()
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+    finally:
         await hub._close_hub()

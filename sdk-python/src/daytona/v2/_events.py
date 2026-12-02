@@ -311,10 +311,27 @@ def other_kind(sandbox_id: str) -> Optional[str]:
     ``None`` for any other id."""
     for prefix, kind in _OTHER_KIND_PREFIXES:
         if sandbox_id.startswith(prefix):
-            body = sandbox_id[len(prefix) :].partition("-")[0]
+            body, separator, region = sandbox_id[len(prefix) :].partition("-")
+            # A separator needs a region tag after it.
+            if separator and not region:
+                return None
             if _base58_uuid(body) is not None:
                 return kind
     return None
+
+
+def refuse_unreadable_id(sandbox_id: str) -> None:
+    """Raise the ``BadRequestError`` a read of ``sandbox_id`` would give when
+    no request can carry it, or it is a well-formed id of another kind: every
+    wait and lifecycle call refuses it before any request."""
+    if len(quote(sandbox_id, safe="")) + 3 > _BATCH_MAX_ID_BYTES:
+        # No request can carry it (a subscribe frame or a batched read).
+        raise _id_too_long(sandbox_id)
+    kind = other_kind(sandbox_id)
+    if kind is not None:
+        # The API refuses a read of it with 400, and a batched read that
+        # carries it with 400 for every id in the batch.
+        raise _not_a_sandbox_id(sandbox_id, kind)
 
 
 def _events_disabled_env() -> bool:
@@ -678,6 +695,9 @@ class _Confirm:
     task: Optional[asyncio.Task[None]] = None
     # The latest read, which a wait registering later is judged by.
     read: Optional[WaitOutcome] = None
+    # The waits that judged the latest read for themselves: a read belongs
+    # to the report, and each wait judges it once against its own targets.
+    judged: List[_Waiter] = field(default_factory=list)
 
 
 _BATCH_REQUEST_FAILURE = "_daytona_batch_request_failure"
@@ -1130,15 +1150,8 @@ class WaitHub:
         """
         if self._closed:
             raise ClientClosedError()
-        if len(quote(sandbox_id, safe="")) + 3 > _BATCH_MAX_ID_BYTES:
-            # No request can carry it (a subscribe frame or a batched read):
-            # the wait fails up front, as a read of it would.
-            raise _id_too_long(sandbox_id)
-        kind = other_kind(sandbox_id)
-        if kind is not None:
-            # The API refuses a read of it with 400, and a batched read that
-            # carries it with 400 for every id in the batch: it fails up front.
-            raise _not_a_sandbox_id(sandbox_id, kind)
+        # The wait fails up front, as a read of the id would.
+        refuse_unreadable_id(sandbox_id)
         start = _clock.monotonic()
         deadline = None if (timeout is None or timeout == 0) else start + timeout
         if deadline is not None and timeout is not None and timeout <= 0:
@@ -1732,11 +1745,11 @@ class WaitHub:
                 self._start_socket_reads(sock)
                 break
             except _MintRefused as exc:
-                # Not a failed connect: the waiters are read in batches until
-                # the socket opens, and the mint backs off (reconnect_backoff,
-                # full jitter) with its retry hint as the floor; the count
-                # resets when a socket opens.
-                self._start_socket_reads(sock)
+                # Not a failed connect: the mint backs off (reconnect_backoff,
+                # full jitter) with its retry hint as the floor, and the count
+                # resets when a mint succeeds. The waiters are read in batches
+                # meanwhile when the next mint is more than the batch minimum
+                # interval away (_pause_before_connect).
                 pause = max(exc.retry_after, _backoff(sock.mint_refusals))
                 sock.mint_refusals += 1
                 await self._pause_before_connect(sock, pause)
@@ -1805,12 +1818,14 @@ class WaitHub:
     async def _connect_and_run(self, sock: _SocketState) -> None:
         """Mint a ticket, open WS, resubscribe, run frame loop."""
         ticket, _ = await self._mint_ticket(sock)
+        # A mint that succeeds resets the refused-mint back-off (contract
+        # mint_refused), whatever the upgrade then does.
+        sock.mint_refusals = 0
         uri = _ws_url(self._api_url, sock.region)
         subprotocols = [_SUBPROTOCOL, f"{_TICKET_PROTOCOL_PREFIX}{ticket}"]
 
         ws = await self._connector(uri, subprotocols)
         sock.ws = ws
-        sock.mint_refusals = 0
         self._clear_pending_subscribe_ids(sock)
         sock.last_frame_at = _clock.monotonic()
         sock.ping_sent_at = None
@@ -2116,8 +2131,12 @@ class WaitHub:
             return
         if sock.refuted.get(sandbox_id) == (outcome.raw_state, version):
             # The report a read refuted, repeated (a stale sweep, a final
-            # check, a reconnect): it decides nothing; its re-reads go on.
+            # check, a reconnect): it decides nothing; its re-reads go on. A
+            # wait that has not judged the latest read yet judges it now.
             sock.repeated_at[sandbox_id] = _clock.monotonic()
+            current = sock.confirms.get(sandbox_id)
+            if current is not None and current.read is not None and not replay:
+                self._apply_read(sandbox_id, current, self._unjudged(sandbox_id, current))
             return
         sock.repeated_at.pop(sandbox_id, None)
         current = sock.confirms.get(sandbox_id)
@@ -2172,17 +2191,17 @@ class WaitHub:
         report a read already refuted decides nothing; one being read now
         waits for that read."""
         key = (report.raw_state, version)
-        if sock.refuted.get(sandbox_id) == key:
-            return
         current = sock.confirms.get(sandbox_id)
         if current is not None and current.key == key:
             if current.read is not None:
-                # Already read: that read decides for the waits since, too.
-                for w in self._live(sandbox_id, list(self._waiters.get(sandbox_id, []))):
-                    if _evaluate(w.predicate, report.state, sandbox_id) == "reject":
-                        self._judge(w, current.read, current.report)
+                # Already read: that read decides for the waits since, too,
+                # each by its own targets (a report it refuted for one wait
+                # may resolve another).
+                self._apply_read(sandbox_id, current, self._unjudged(sandbox_id, current))
             else:
                 self._cover(sandbox_id, current.report)
+            return
+        if sock.refuted.get(sandbox_id) == key:
             return
         if current is not None and current.task is not None and not current.task.done():
             current.task.cancel()
@@ -2248,11 +2267,13 @@ class WaitHub:
         except asyncio.CancelledError:
             raise
         except NotFoundError as error:
-            # A sandbox the read no longer finds confirms a `destroyed` report;
-            # after any other, it is a not-found (a delete reads it as done).
+            # A sandbox the read no longer finds confirms a `destroyed` report
+            # (each wait takes it by its own targets); after any other, it is
+            # a not-found (a delete reads it as done).
             for w in self._live(sandbox_id, waiters):
-                if report.state == "destroyed":
-                    self._settle(w, report, "reject")
+                verdict = _evaluate(w.predicate, report.state, sandbox_id)
+                if report.state == "destroyed" and verdict != "keep":
+                    self._settle(w, report, verdict)
                 else:
                     self._fail_waiter(w, error)
             return "done"
@@ -2264,9 +2285,11 @@ class WaitHub:
                     self._fail_waiter(w, error)
             return "retry" if self._live(sandbox_id, list(self._waiters.get(sandbox_id, []))) else "done"
         except DaytonaError:
-            # A read that decides nothing: the report itself is the outcome.
+            # A read that decides nothing: the report itself is the outcome,
+            # for the waits it is a terminal state of (the others wait on).
             for w in self._live(sandbox_id, waiters):
-                self._settle(w, report, "reject")
+                if _evaluate(w.predicate, report.state, sandbox_id) == "reject":
+                    self._settle(w, report, "reject")
             return "done"
         except Exception as error:
             for w in self._live(sandbox_id, waiters):
@@ -2282,8 +2305,30 @@ class WaitHub:
             full_read=True,
         )
         confirm.read = outcome
+        confirm.judged = []
+        refuted = self._apply_read(
+            sandbox_id, confirm, self._live(sandbox_id, list(self._waiters.get(sandbox_id, [])))
+        )
+        if refuted and sock.confirms.get(sandbox_id) is confirm:
+            sock.refuted[sandbox_id] = confirm.key
+        return "refuted" if refuted else "done"
+
+    def _unjudged(self, sandbox_id: str, confirm: _Confirm) -> List[_Waiter]:
+        return [
+            w
+            for w in self._live(sandbox_id, list(self._waiters.get(sandbox_id, [])))
+            if not any(w is judged for judged in confirm.judged)
+        ]
+
+    def _apply_read(self, sandbox_id: str, confirm: _Confirm, waiters: List[_Waiter]) -> bool:
+        """Each wait judges the report's latest read against its own targets;
+        whether the read refuted the report for some wait (its re-reads go
+        on)."""
+        outcome, report = confirm.read, confirm.report
+        assert outcome is not None
         refuted = False
-        for w in self._live(sandbox_id, list(self._waiters.get(sandbox_id, []))):
+        for w in waiters:
+            confirm.judged.append(w)
             if w.observe is not None:
                 w.observe(outcome)
             if _evaluate(w.predicate, report.state, sandbox_id) != "reject":
@@ -2293,9 +2338,7 @@ class WaitHub:
                     self._settle(w, outcome, "resolve")
                 continue
             refuted = self._judge(w, outcome, report) or refuted
-        if refuted and sock.confirms.get(sandbox_id) is confirm:
-            sock.refuted[sandbox_id] = confirm.key
-        return "refuted" if refuted else "done"
+        return refuted
 
     def _judge(self, w: _Waiter, outcome: WaitOutcome, report: WaitOutcome) -> bool:
         """Decide a wait by a confirming read; whether the read refuted the

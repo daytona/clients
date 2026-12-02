@@ -155,7 +155,11 @@ var otherKindPrefixes = []struct{ prefix, kind string }{
 func otherKind(id string) string {
 	for _, known := range otherKindPrefixes {
 		if body, ok := strings.CutPrefix(id, known.prefix); ok {
-			head, _, _ := strings.Cut(body, "-")
+			head, region, separated := strings.Cut(body, "-")
+			// A separator needs a region tag after it.
+			if separated && region == "" {
+				return ""
+			}
 			if base58UUID(head) != "" {
 				return known.kind
 			}

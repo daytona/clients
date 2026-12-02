@@ -404,7 +404,9 @@ class Sandbox:
         reported state is raised; a target state the events stream already held
         when a step began (possibly from before the restart) counts only once a
         fresh snapshot shows it. Refused credentials, a closed client and a
-        missing sandbox end the wait with their own error instead.
+        missing sandbox end the wait with their own error instead, except
+        after a reported ``destroyed``: a sandbox the read no longer finds
+        confirms it, and :class:`SandboxTerminalStateError` is raised.
 
         Reaching ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`; so does a return to ``stopped`` or
@@ -632,7 +634,9 @@ class Sandbox:
         terminal state the stream reports is confirmed by one read only while
         budget remains; with the budget spent, or when that read fails, the
         reported state is raised. Refused credentials, a closed client and a
-        missing sandbox end the wait with their own error instead. A
+        missing sandbox end the wait with their own error instead (a missing
+        sandbox after a reported ``destroyed`` confirms it: that raises
+        :class:`SandboxTerminalStateError`). A
         read that fails transiently (no response, a stalled read, HTTP 429
         other than ``LIMIT_EXCEEDED``, or a 5xx other than 501) is retried
         with back-off within the budget, and the timeout then carries the last

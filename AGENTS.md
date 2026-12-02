@@ -1045,17 +1045,22 @@ skipping exist only in the TypeScript tool).
   `confirmBook`, keyed by `sandboxIdentity`; the read goes through one wait's
   client, and a refusal of that client itself (401, 403, closed) fails only
   that client's waits, the others reading again through theirs), and that
-  read decides: a target returns, a state terminal
-  for the wait that no lag can show (or the reported state itself, shown
-  again) raises with the read's state and reason, and any other state
-  refutes the report. The refuted `(wire status, version)` is kept per id
+  read decides. Its result belongs to the report and each wait judges it
+  against its own targets (Python / TypeScript `_apply_read` / `applyRead`,
+  each wait once per read; Go `judged` / `judgedReads`): a target returns, a
+  state terminal for the wait that no lag can show (or the reported state
+  itself, shown again) raises with the read's state and reason, and any
+  other state refutes the report for that wait; the re-reads go on while
+  some wait finds it refuted. A read that fails decides only the waits the
+  report is a terminal state of. The refuted `(wire status, version)` is kept per id
   (Python / TypeScript `refuted` per socket, Go `confirmReport`, one per
   report, so a read still on the wire for an older report never writes into
   a newer one), cleared when the id is released: frames and held states
   repeating it trigger no read and decide nothing; a different status or a
   higher version is a new report, and ends the refuted one's re-reads. While
   a refuted report keeps repeating it is read again on a back-off of 2 s,
-  4 s, 8 s, 16 s, then every 30 s (each ±10%; Python `_CONFIRM_REREAD_S` /
+  4 s, 8 s, 16 s, then every 30 s (each ±10%, counted from the end of the
+  last read; Python `_CONFIRM_REREAD_S` /
   `_CONFIRM_REREAD_MAX_S`, TypeScript `CONFIRM_REREAD_MS` /
   `CONFIRM_REREAD_MAX_MS`, Go `confirmRereadAfter` / `confirmRereadMax`),
   shared by every wait on the id, because a read may have been answered
@@ -1098,8 +1103,8 @@ skipping exist only in the TypeScript tool).
   (Python `send_lock`, TypeScript `sendChain`), so an unsubscribe never
   overtakes a subscribe still waiting for budget. **When no socket can
   decide** (the mint answers 404, or 501 `WORKLOAD_PLANE_ELSEWHERE`, three
-  connects in a row failed, a mint was refused with 429, or
-  `DAYTONA_SANDBOX_EVENTS=0` / events off; whenever the socket is not open and
+  connects in a row failed, or `DAYTONA_SANDBOX_EVENTS=0` / events off;
+  whenever the socket is not open and
   its next connect is more than 1 s, the batch minimum interval, away, for a
   retry hint, a refused mint or the reconnect back-off (Python / TypeScript
   `_pause_before_connect` / `pauseBeforeConnect`, Go `readWhileConnectAway`);
@@ -1142,9 +1147,12 @@ skipping exist only in the TypeScript tool).
   encoded bytes: the 11,000-byte id budget less the 3-byte `%2C` separator,
   which is below the subscribe frame's limit), and a well-formed id of
   another kind (`vol_`, `img_`, `snap_` or `fn_` plus base58 of a UUID, with
-  or without a region tag: Python `other_kind`, TypeScript `otherKind`, Go
-  `otherKind`), fail their wait up front with the `BadRequestError` a read
-  of them would give, before any subscribe or read. The API refuses a whole
+  or without a region tag, a separator needing a non-empty tag after it:
+  Python `other_kind`, TypeScript `otherKind`, Go `otherKind`), are refused
+  with the `BadRequestError` a read of them would give by every wait and
+  lifecycle call before any request (Python / TypeScript
+  `refuse_unreadable_id` / `refuseUnreadableId` at each lifecycle method and
+  in the hub's `wait`; Go `newWait`, `NoWait` included). The API refuses a whole
   batch-wait with 400 when one token is an id of another kind, and such an
   id, with no region tag, would share a batch with every untagged sandbox
   id. An id the response omits is not found (`destroyed` for a delete),
@@ -1176,8 +1184,9 @@ skipping exist only in the TypeScript tool).
   again after 60 s (+0–10%) of failed connects; a mint refused with 429 is
   no failed connect: consecutive refusals back off with the reconnect
   back-off (250 ms doubling to 30 s, full jitter) with `Retry-After` as the
-  floor, the count resetting when a socket opens, and the waits are read in
-  batches meanwhile. A reconnect after a failure waits out the whole of the
+  floor, the count resetting when a mint succeeds (whatever the upgrade then
+  does), and the waits are read in batches meanwhile only while the next
+  mint is more than 1 s away. A reconnect after a failure waits out the whole of the
   server's retry hint; only the backoff is capped. A batched result that
   arrives once the budget is spent does not end the wait (Go checks the
   deadline first, as the Python and TypeScript timers settle it). Every `SandboxTerminalStateError` carries the wire status it

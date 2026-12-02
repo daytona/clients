@@ -235,15 +235,23 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `GET /sandboxes/{id}` shared through the client's `confirmBook` by every
   wait on the id, which decides; with no budget left, or when the read fails
   other than with refused credentials, a closed client or a not-found, the
-  report itself is returned). A read showing a state the wait goes on
-  through refutes the report (`raw status @ version`, `reportKey`): frames
-  and held states repeating it decide nothing, and while it repeats it is
-  re-read on a back-off (`confirmRereadAfter`, then every `confirmRereadMax`,
-  jittered) shared through `confirmBook` (keyed by `sandboxIdentity`; one
-  `confirmReport` per report, so an older read on the wire never writes into
-  a newer report), until another state arrives (`dropReport`), a read
-  decides or the id's last wait leaves; at the final check a snapshot
-  repeating it counts as no frame (`repeatedAt`). Under `confirmHeld` a held target re-subscribes, and
+  report itself is returned). A read's result belongs to the report and is
+  shared; each wait judges it against its own targets (`judged` /
+  `judgedReads`), so one read can end one wait and refute the report for
+  another. A read showing a state the wait goes on through refutes the
+  report for that wait (`raw status @ version`, `reportKey`): frames and held
+  states repeating it decide nothing, and while it repeats it is re-read on a
+  back-off from the end of the latest read (`confirmRereadAfter`, then every
+  `confirmRereadMax`, jittered) shared through `confirmBook` (keyed by
+  `sandboxIdentity`; one `confirmReport` per report, so an older read on the
+  wire never writes into a newer report). The re-reads stop when a read
+  decides, when the id's last wait leaves, or for one wait when the socket
+  reports a non-terminal state at least as new (`dropReport`, from
+  `decide`); a newer terminal report instead replaces the report being
+  confirmed (`confirmTerminal`, which ignores a report older than the one it
+  holds, so an older frame never stops a newer report's re-reads). At the
+  final check a snapshot repeating a refuted report counts as no frame
+  (`repeatedAt`). Under `confirmHeld` a held target re-subscribes, and
   only a snapshot whose `Update.Answered` (the send time of the subscribe it
   answers, `entry.sentAt` in the hub, paired oldest first) is no earlier than
   the confirmation decides. The final check re-subscribes at min(15s,

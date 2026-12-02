@@ -1787,7 +1787,9 @@ describe('WaitHub: a rate-limited ticket mint', () => {
         }
         return original?.(...args)
       })
-      const hub = makeHub(fc, { api, idleCloseMs: 0 })
+      // The batch minimum interval scaled down, so the 300 ms hint counts as
+      // far away: the waits read in batches only while the next mint is.
+      const hub = makeHub(fc, { api, idleCloseMs: 0, timings: { batchMinIntervalMs: 100 } })
       // A wait registered when the mint is refused is read at once...
       const first = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })
       await jest.advanceTimersByTimeAsync(1)

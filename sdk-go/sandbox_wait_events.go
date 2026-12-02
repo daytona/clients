@@ -75,9 +75,10 @@ type waitObserver struct {
 	reportKey  string
 	rereadAt   time.Time
 	repeatedAt time.Time
-	// rereadFor is how many reads the report had when this wait armed its
-	// re-read: a read by another wait since then stands for it.
-	rereadFor int
+	// judged is the report whose read judgedReads this wait judged last and
+	// found refuting it: a later read, by any wait, is judged in turn.
+	judged      *confirmReport
+	judgedReads int
 	// sent is closed when the id's next subscribe goes out, while the final
 	// check's queued re-subscribe has not (WatchLiveness.SentAt).
 	sent <-chan struct{}
@@ -388,11 +389,7 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 		// so one read of the sandbox confirms it.
 		return o.confirmTerminal(ctx, event)
 	default:
-		// Another state: a report being confirmed no longer stands, and its
-		// re-reads stop for this wait.
-		o.dropReport()
-		w.sandbox.observeWait(event)
-		return false, nil
+		return o.decide(ctx, event, target, terminal)
 	}
 }
 
@@ -415,6 +412,9 @@ func (o *waitObserver) confirm() {
 func (o *waitObserver) decide(ctx context.Context, event stateObservation, target, terminal bool) (bool, error) {
 	w := o.w
 	if !target && !terminal {
+		// Another state: a report being confirmed no longer stands, and its
+		// re-reads stop for this wait.
+		o.dropReport(event)
 		w.sandbox.observeWait(event)
 		return false, nil
 	}

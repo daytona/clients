@@ -480,11 +480,25 @@ const OTHER_KIND_PREFIXES: ReadonlyArray<readonly [string, string]> = [
 export function otherKind(sandboxId: string): string | undefined {
   for (const [prefix, kind] of OTHER_KIND_PREFIXES) {
     if (sandboxId.startsWith(prefix)) {
-      const body = sandboxId.slice(prefix.length).split('-')[0] ?? ''
+      const rest = sandboxId.slice(prefix.length)
+      const dash = rest.indexOf('-')
+      // A separator needs a region tag after it.
+      if (dash === rest.length - 1) return undefined
+      const body = dash < 0 ? rest : rest.slice(0, dash)
       if (base58UuidHex(body) !== undefined) return kind
     }
   }
   return undefined
+}
+
+/** Throws the `BadRequestError` a read of `sandboxId` would give when no request can carry it, or it is a well-formed id of another kind: every wait and lifecycle call refuses it before any request. */
+export function refuseUnreadableId(sandboxId: string): void {
+  // No request can carry it (a subscribe frame or a batched read).
+  if (idCost(sandboxId) > BATCH_MAX_ID_BYTES) throw idTooLong(sandboxId)
+  // The API refuses a read of an id of another kind with 400, and a batched
+  // read that carries it with 400 for every id in the batch.
+  const kind = otherKind(sandboxId)
+  if (kind !== undefined) throw new BadRequestError(`'${sandboxId}' is a ${kind} id, not a sandbox id`, { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
 }
 
 export function sandboxIdentity(sandboxId: string): string {
@@ -526,6 +540,16 @@ const IRREVERSIBLE: ReadonlySet<SandboxState> = new Set<SandboxState>(['destroyi
 const CONFIRM_REREAD_MS: readonly number[] = [2_000, 4_000, 8_000, 16_000]
 const CONFIRM_REREAD_MAX_MS = 30_000
 
+/** The confirm and jitter rules the client follows (contract `client_rules.confirm`, `fallback.jitter`, `final_check.jitter`), pinned by a drift test. */
+export const CONFIRM_RULES = {
+  rereadMs: CONFIRM_REREAD_MS,
+  rereadMaxMs: CONFIRM_REREAD_MAX_MS,
+  /** Each re-read and the final-check mark: ±this. */
+  jitter: RECONCILE_JITTER,
+  /** Each batch interval: lengthened by 0 to twice this. */
+  batchJitterMax: 2 * RECONCILE_JITTER,
+} as const
+
 /** The confirming reads of one terminal report of one sandbox on one socket (contract `client_rules.confirm`). */
 interface Confirm {
   readonly key: string
@@ -533,6 +557,8 @@ interface Confirm {
   reads: number
   /** The latest read, which a wait registering later is judged by. */
   read?: WaitOutcome
+  /** The waits that judged the latest read for themselves: a read belongs to the report, and each wait judges it once against its own targets. */
+  judged: Set<Waiter>
   timer?: ReturnType<typeof setTimeout>
   cancelled: boolean
 }
@@ -1309,13 +1335,8 @@ export class WaitHub {
   ): Promise<WaitOutcome> {
     const { timeout, regionHint, onObserved } = options
     if (this.closed || options.signal?.aborted === true) throw new ClientClosedError()
-    // No request can carry it (a subscribe frame or a batched read): the wait
-    // fails up front, as a read of it would.
-    if (idCost(sandboxId) > BATCH_MAX_ID_BYTES) throw idTooLong(sandboxId)
-    // The API refuses a read of an id of another kind with 400, and a batched
-    // read that carries it with 400 for every id in the batch: it fails up front.
-    const kind = otherKind(sandboxId)
-    if (kind !== undefined) throw new BadRequestError(`'${sandboxId}' is a ${kind} id, not a sandbox id`, { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+    // The wait fails up front, as a read of the id would.
+    refuseUnreadableId(sandboxId)
     const start = Date.now()
     const deadline = timeout === undefined || timeout === 0 ? undefined : start + timeout
     if (deadline !== undefined && timeout !== undefined && timeout < 0) throw timeoutError(sandboxId)
@@ -2021,11 +2042,11 @@ export class WaitHub {
           break
         }
         if (err instanceof MintRefusedError) {
-          // Not a failed connect: the waiters are read in batches until the
-          // socket opens, and the mint backs off (reconnect_backoff, full
-          // jitter) with its retry hint as the floor; the count resets when a
-          // socket opens.
-          this.startSocketReads(sock)
+          // Not a failed connect: the mint backs off (reconnect_backoff, full
+          // jitter) with its retry hint as the floor, and the count resets
+          // when a mint succeeds. The waiters are read in batches meanwhile
+          // when the next mint is more than the batch minimum interval away
+          // (pauseBeforeConnect).
           const pause = Math.max(err.retryAfterMs, backoffMs(sock.mintRefusals))
           sock.mintRefusals++
           await this.pauseBeforeConnect(sock, Math.min(pause, MAX_TIMER_DELAY_MS))
@@ -2081,6 +2102,9 @@ export class WaitHub {
 
   private async connectAndRun(sock: SocketState): Promise<void> {
     const ticket = await this.mintTicket(sock)
+    // A mint that succeeds resets the refused-mint back-off (contract
+    // mint_refused), whatever the upgrade then does.
+    sock.mintRefusals = 0
     if (this.closed) return
     const url = toWsUrl(this.apiUrl, sock.region)
     const protocols = [SUBPROTOCOL, `${TICKET_PROTOCOL_PREFIX}${ticket}`]
@@ -2097,7 +2121,6 @@ export class WaitHub {
     }
     sock.clientClosing = false
     sock.ws = ws
-    sock.mintRefusals = 0
     this.clearPendingSubscribeFlush(sock)
     sock.pingSentAt = undefined
     sock.lastFrameAt = Date.now()
@@ -2490,8 +2513,11 @@ export class WaitHub {
     if (!list) return
     if (sock.refuted.get(sandboxId) === reportKey(outcome.rawState, version)) {
       // The report a read refuted, repeated (a stale sweep, a final check, a
-      // reconnect): it decides nothing; its re-reads go on.
+      // reconnect): it decides nothing; its re-reads go on. A wait that has
+      // not judged the latest read yet judges it now.
       sock.repeatedAt.set(sandboxId, Date.now())
+      const current = sock.confirms.get(sandboxId)
+      if (current?.read !== undefined && !replay) this.applyRead(sandboxId, current, this.unjudged(sandboxId, current))
       return
     }
     sock.repeatedAt.delete(sandboxId)
@@ -2540,21 +2566,21 @@ export class WaitHub {
    */
   private reportTerminal(sock: SocketState, sandboxId: string, report: WaitOutcome, version: number): void {
     const key = reportKey(report.rawState, version)
-    if (sock.refuted.get(sandboxId) === key) return
     const current = sock.confirms.get(sandboxId)
     if (current !== undefined && current.key === key) {
       if (current.read !== undefined) {
-        // Already read: that read decides for the waits since, too.
-        for (const w of this.liveWaiters(sandboxId)) {
-          if (evaluate(w.predicate, report.state) === 'reject') this.judge(w, current.read, current.report)
-        }
+        // Already read: that read decides for the waits since, too, each by
+        // its own targets (a report it refuted for one wait may resolve
+        // another).
+        this.applyRead(sandboxId, current, this.unjudged(sandboxId, current))
       } else {
         this.cover(sandboxId, current.report)
       }
       return
     }
+    if (sock.refuted.get(sandboxId) === key) return
     if (current !== undefined) cancelConfirm(current)
-    const confirm: Confirm = { key, report, reads: 0, cancelled: false }
+    const confirm: Confirm = { key, report, reads: 0, judged: new Set(), cancelled: false }
     sock.confirms.set(sandboxId, confirm)
     this.cover(sandboxId, report)
     void this.confirmReads(sock, sandboxId, confirm)
@@ -2624,10 +2650,12 @@ export class WaitHub {
       if (confirm.cancelled) return 'done'
       const live = waiters.filter((w) => !w.settled)
       if (error instanceof NotFoundError) {
-        // A sandbox the read no longer finds confirms a `destroyed` report;
-        // after any other, it is a not-found (a delete reads it as done).
+        // A sandbox the read no longer finds confirms a `destroyed` report
+        // (each wait takes it by its own targets); after any other, it is a
+        // not-found (a delete reads it as done).
         for (const w of live) {
-          if (report.state === 'destroyed') this.settle(w, report, 'reject')
+          const verdict = evaluate(w.predicate, report.state)
+          if (report.state === 'destroyed' && verdict !== 'keep') this.settle(w, report, verdict)
           else this.failWaiter(w, error)
         }
       } else if (error instanceof AuthenticationError || error instanceof ForbiddenError || error instanceof ClientClosedError) {
@@ -2640,8 +2668,11 @@ export class WaitHub {
       } else if (!(error instanceof DaytonaError)) {
         for (const w of live) this.failWaiter(w, error instanceof Error ? error : new ConnectionError(String(error), { cause: error }))
       } else {
-        // A read that decides nothing: the report itself is the outcome.
-        for (const w of live) this.settle(w, report, 'reject')
+        // A read that decides nothing: the report itself is the outcome, for
+        // the waits it is a terminal state of (the others wait on).
+        for (const w of live) {
+          if (evaluate(w.predicate, report.state) === 'reject') this.settle(w, report, 'reject')
+        }
       }
       return 'done'
     }
@@ -2649,8 +2680,24 @@ export class WaitHub {
     const raw = String(detail.status ?? '')
     const outcome = withReason({ state: sandboxState(raw), rawState: raw, detail, fullRead: true }, typeof detail.error === 'string' && detail.error !== '' ? detail.error : undefined)
     confirm.read = outcome
+    confirm.judged = new Set()
+    const refuted = this.applyRead(sandboxId, confirm, this.liveWaiters(sandboxId))
+    if (refuted && sock.confirms.get(sandboxId) === confirm) sock.refuted.set(sandboxId, confirm.key)
+    return refuted ? 'refuted' : 'done'
+  }
+
+  private unjudged(sandboxId: string, confirm: Confirm): Waiter[] {
+    return this.liveWaiters(sandboxId).filter((w) => !confirm.judged.has(w))
+  }
+
+  /** Each wait judges the report's latest read against its own targets; whether the read refuted the report for some wait (its re-reads go on). */
+  private applyRead(sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): boolean {
+    const outcome = confirm.read
+    if (outcome === undefined) return false
+    const report = confirm.report
     let refuted = false
-    for (const w of this.liveWaiters(sandboxId)) {
+    for (const w of waiters) {
+      confirm.judged.add(w)
       w.observe?.(outcome)
       if (evaluate(w.predicate, report.state) !== 'reject') {
         // The report was no terminal state for this wait: only a target the
@@ -2660,8 +2707,7 @@ export class WaitHub {
       }
       refuted = this.judge(w, outcome, report) || refuted
     }
-    if (refuted && sock.confirms.get(sandboxId) === confirm) sock.refuted.set(sandboxId, confirm.key)
-    return refuted ? 'refuted' : 'done'
+    return refuted
   }
 
   /** Decide a wait by a confirming read; whether the read refuted the report for it (it waits on). */

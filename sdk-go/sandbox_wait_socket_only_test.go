@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -459,11 +460,12 @@ func TestSocketOnly_anIDTheBatchOmitsIsNotFoundAndDestroyedForADelete(t *testing
 }
 
 func TestSocketOnly_aRateLimitedMintIsNotAFailedConnect(t *testing.T) {
-	// Given: three mints refused with a one-second retry hint, then a ticket.
+	// Given: three mints refused with a two-second retry hint (the next mint
+	// more than a second away, so the waits read meanwhile), then a ticket.
 	api := newSocketOnlyAPI(t, func(string) string { return "booting" })
 	api.mint = func(count int) (int, http.Header) {
 		if count <= 3 {
-			return http.StatusTooManyRequests, http.Header{"Retry-After": {"1"}}
+			return http.StatusTooManyRequests, http.Header{"Retry-After": {"2"}}
 		}
 		return http.StatusOK, nil
 	}
@@ -477,7 +479,7 @@ func TestSocketOnly_aRateLimitedMintIsNotAFailedConnect(t *testing.T) {
 		api.mu.Lock()
 		defer api.mu.Unlock()
 		return len(api.subscribes) == 1
-	}, 10*time.Second, 5*time.Millisecond)
+	}, 15*time.Second, 5*time.Millisecond)
 	_, readsMeanwhile, _, _ := api.counts()
 	time.Sleep(1500 * time.Millisecond)
 	_, readsAfter, _, _ := api.counts()
@@ -495,7 +497,7 @@ func TestSocketOnly_aRateLimitedMintIsNotAFailedConnect(t *testing.T) {
 	api.mu.Lock()
 	defer api.mu.Unlock()
 	for index := 1; index < len(api.mints); index++ {
-		require.GreaterOrEqual(t, api.mints[index].Sub(api.mints[index-1]), 990*time.Millisecond)
+		require.GreaterOrEqual(t, api.mints[index].Sub(api.mints[index-1]), 1990*time.Millisecond)
 	}
 }
 
@@ -594,6 +596,23 @@ func TestSocketOnly_theClientConstantsFollowTheContract(t *testing.T) {
 	require.Equal(t, contract.Limits.SubscribeBurst, rules.SubscribeBurst)
 	require.Equal(t, backoff.Base, rules.BackoffBase.Milliseconds())
 	require.Equal(t, backoff.Cap, rules.BackoffCap.Milliseconds())
+	// The confirm back-off and the two jitters.
+	var confirm string
+	require.NoError(t, json.Unmarshal(contract.ClientRules["confirm"], &confirm))
+	steps := make([]string, 0, len(confirmRereadAfter))
+	for _, step := range confirmRereadAfter {
+		steps = append(steps, fmt.Sprintf("%g s", step.Seconds()))
+	}
+	pct := int(math.Round(batchJitter * 100))
+	require.Contains(t, confirm, fmt.Sprintf("a back-off of %s, then every %g s (each +-%d%%)",
+		strings.Join(steps, ", "), confirmRereadMax.Seconds(), pct))
+	var jitters struct {
+		Jitter string `json:"jitter"`
+	}
+	require.NoError(t, json.Unmarshal(contract.ClientRules["fallback"], &jitters))
+	require.Equal(t, fmt.Sprintf("+0-%d%%", 2*pct), jitters.Jitter)
+	require.NoError(t, json.Unmarshal(contract.ClientRules["final_check"], &jitters))
+	require.Equal(t, fmt.Sprintf("+-%d%%", pct), jitters.Jitter)
 }
 
 func TestSocketOnly_anIDAPartialBatchOmitsKeepsWaitingAndIsReadAgain(t *testing.T) {
@@ -1065,6 +1084,32 @@ func TestSocketOnly_anIDTooLongForAnyBatchFailsItsWaitWithoutARequest(t *testing
 	require.Empty(t, fake.requests())
 }
 
+func TestSocketOnly_everyLifecycleCallRefusesAnUnreadableIDBeforeAnyRequest(t *testing.T) {
+	raw, err := hex.DecodeString("1a2b4c3d9e8f0a1b2c3d4e5f60718293")
+	require.NoError(t, err)
+	for _, id := range []string{"vol_" + base58Encode(raw), strings.Repeat("x", 11000)} {
+		fake := newFakeServer(t, nil)
+		client := newTestClient(t, fake.Server, WithSandboxEvents(SandboxEventsConfig{Enabled: new(bool)}))
+		sandbox, lookupErr := client.lifecycleSandbox(id)
+		require.NoError(t, lookupErr)
+		noWait := &LifecycleWaitOptions{Timeout: NoWait}
+		calls := map[string]func() error{
+			"Start":         func() error { return sandbox.Start(t.Context(), nil) },
+			"Start NoWait":  func() error { return sandbox.Start(t.Context(), noWait) },
+			"Stop NoWait":   func() error { return sandbox.Stop(t.Context(), noWait) },
+			"Pause NoWait":  func() error { return sandbox.Pause(t.Context(), noWait) },
+			"Resume NoWait": func() error { return sandbox.Resume(t.Context(), noWait) },
+			"Restart":       func() error { return sandbox.Restart(t.Context(), nil) },
+			"Delete NoWait": func() error { return sandbox.Delete(t.Context(), noWait) },
+			"Client.Delete": func() error { return client.Delete(t.Context(), id, noWait) },
+		}
+		for name, call := range calls {
+			require.ErrorIs(t, call(), ErrBadRequest, name)
+		}
+		require.Empty(t, fake.requests())
+	}
+}
+
 func TestSocketOnly_noTwoRoundsOfABatchStartCloserThanTheMinimumInterval(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given: the draw that shortened the interval most under the old ±10%.
@@ -1281,7 +1326,10 @@ func TestSocketOnly_onlyWellFormedIDsOfAnotherKindAreRefused(t *testing.T) {
 	require.Equal(t, "snapshot", otherKind("snap_"+body+"-region-a"))
 	require.Equal(t, "image", otherKind("img_"+body))
 	require.Equal(t, "function", otherKind("fn_"+body))
-	for _, id := range []string{"sbx_" + body, body, "vol_short", "volume-region-a", "1a2b4c3d-9e8f-0a1b-2c3d-4e5f60718293"} {
+	// A separator with no region tag after it is no well-formed id.
+	for _, id := range []string{
+		"sbx_" + body, body, "vol_short", "volume-region-a", "1a2b4c3d-9e8f-0a1b-2c3d-4e5f60718293", "vol_" + body + "-",
+	} {
 		require.Empty(t, otherKind(id), id)
 	}
 }

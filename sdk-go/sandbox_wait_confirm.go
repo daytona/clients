@@ -51,18 +51,21 @@ type confirmSandbox struct {
 
 // confirmReport is the confirming reads of one terminal report. A newer report
 // replaces the pointer, never the contents: a read still on the wire for an
-// older report writes only into its own.
+// older report writes only into its own. The latest read's result (the state
+// it showed, or its error) belongs to the report and is shared; each wait
+// judges it against its own targets, and the re-reads go on while a wait
+// still finds the report refuted.
 type confirmReport struct {
 	key     string
 	version float64
 	reads   int
-	lastAt  time.Time
+	// lastAt is when the latest read ended: the re-read back-off runs from it.
+	lastAt time.Time
 	// busy is closed when the read on the wire ends.
-	busy    chan struct{}
-	has     bool
-	fresh   stateObservation
-	err     error
-	refuted bool
+	busy  chan struct{}
+	has   bool
+	fresh stateObservation
+	err   error
 }
 
 func (c *Client) confirmations() *confirmBook {
@@ -100,18 +103,40 @@ func reportKey(event stateObservation) string {
 }
 
 // confirmTerminal confirms a terminal report that is not the wait's target.
+// An older report than the one this wait (or the sandbox) is confirming
+// changes nothing: it never stops a newer report's re-reads.
 func (o *waitObserver) confirmTerminal(ctx context.Context, event stateObservation) (bool, error) {
+	if o.newerThan(event) {
+		return false, nil
+	}
 	if o.reportKey != reportKey(event) {
-		o.rereadAt = time.Time{}
+		o.rereadAt, o.judged, o.judgedReads = time.Time{}, nil, 0
 	}
 	o.report, o.reportKey = event, reportKey(event)
 	return o.confirmRead(ctx, false)
 }
 
+// newerThan reports whether this wait, or the sandbox's latest report, is
+// confirming a report newer than event.
+func (o *waitObserver) newerThan(event stateObservation) bool {
+	if o.reportKey != "" && o.report.Version > event.Version {
+		return true
+	}
+	book := o.w.sandbox.client.confirmations()
+	book.mu.Lock()
+	defer book.mu.Unlock()
+	s := book.ids[sandboxIdentity(o.w.sandbox.id)]
+	return s != nil && s.report != nil && s.report.version > event.Version
+}
+
 // dropReport ends this wait's part in its report's re-reads: the socket
-// reported another state, so the report no longer stands.
-func (o *waitObserver) dropReport() {
+// reported another state at least as new, so the report no longer stands.
+func (o *waitObserver) dropReport(event stateObservation) {
+	if o.reportKey == "" || event.Version < o.report.Version {
+		return
+	}
 	o.report, o.reportKey, o.rereadAt = stateObservation{}, "", time.Time{}
+	o.judged, o.judgedReads = nil, 0
 }
 
 // confirmStep is what confirmRead does next with the shared report.
@@ -120,9 +145,11 @@ type confirmStep int
 const (
 	// stepReport: the wait ends on the report itself.
 	stepReport confirmStep = iota
-	// stepShared: another wait's read decides this one.
+	// stepShared: a read this wait has not judged yet (another wait's, or
+	// one before this wait joined): the wait judges it against its targets.
 	stepShared
-	// stepRepeated: a report a read refuted, repeated; it decides nothing.
+	// stepRepeated: a report the latest read refuted for this wait,
+	// repeated; it decides nothing.
 	stepRepeated
 	// stepAwait: another wait's read of the report is on the wire.
 	stepAwait
@@ -149,11 +176,12 @@ func (o *waitObserver) next(s *confirmSandbox, reread bool) confirmStep {
 	switch {
 	case r.busy != nil:
 		return stepAwait
-	case r.has && !r.refuted:
+	case r.has && (o.judged != r || o.judgedReads != r.reads):
+		// A read this wait has not judged: another wait's read stands for
+		// its own (re-)read.
 		return stepShared
-	case r.refuted && (!reread || r.reads > o.rereadFor):
-		// A repeat, or another wait already made the re-read this wait was
-		// due to make: it waits for the next one.
+	case r.has && !reread:
+		// Refuted for this wait by the latest read, and repeated.
 		return stepRepeated
 	case waitRemaining(o.w.deadline) == 0:
 		if r.has {
@@ -182,9 +210,16 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 			book.mu.Unlock()
 			return o.reportDecides(ctx)
 		case stepShared:
-			fresh, err := s.report.fresh, s.report.err
+			r := s.report
+			fresh, err := r.fresh, r.err
 			book.mu.Unlock()
-			return o.judge(ctx, fresh, err, false)
+			decided, outcomeErr := o.judge(ctx, fresh, err, false)
+			if !decided {
+				book.mu.Lock()
+				o.refutedBy(r)
+				book.mu.Unlock()
+			}
+			return decided, outcomeErr
 		case stepRepeated:
 			o.repeatedAt = time.Now()
 			o.scheduleReread(s.report)
@@ -209,18 +244,26 @@ func (o *waitObserver) read(ctx context.Context, book *confirmBook, r *confirmRe
 	busy := make(chan struct{})
 	r.busy = busy
 	r.reads++
-	r.lastAt = time.Now()
 	book.mu.Unlock()
 	fresh, err := o.w.read(ctx, waitReadOptions{deadline: o.w.deadline})
 	decided, outcomeErr := o.judge(ctx, fresh, err, true)
 	book.mu.Lock()
 	defer book.mu.Unlock()
-	r.has, r.fresh, r.err, r.busy, r.refuted = true, fresh, err, nil, !decided
+	// The back-off runs from the read's end, so a slow read does not bring
+	// the next one forward.
+	r.has, r.fresh, r.err, r.busy, r.lastAt = true, fresh, err, nil, time.Now()
 	if !decided {
-		o.scheduleReread(r)
+		o.refutedBy(r)
 	}
 	close(busy)
 	return decided, outcomeErr
+}
+
+// refutedBy records that r's latest read refuted the report for this wait,
+// and arms its next re-read (entered with the book locked).
+func (o *waitObserver) refutedBy(r *confirmReport) {
+	o.judged, o.judgedReads = r, r.reads
+	o.scheduleReread(r)
 }
 
 // awaitRead waits for another wait's read of the same report; true when the
@@ -243,13 +286,13 @@ func (o *waitObserver) awaitRead(ctx context.Context, busy <-chan struct{}) bool
 }
 
 // scheduleReread arms this wait's next re-read of a refuted report, on the
-// back-off from the report's latest read (entered with the book locked).
+// back-off from the end of the report's latest read (entered with the book
+// locked).
 func (o *waitObserver) scheduleReread(r *confirmReport) {
 	jitter := func(d time.Duration) time.Duration { return d }
 	if o.watch.activity.Jitter != nil {
 		jitter = o.watch.activity.Jitter
 	}
-	o.rereadFor = r.reads
 	o.rereadAt = r.lastAt.Add(jitter(confirmRereadDelay(r.reads)))
 }
 

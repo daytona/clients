@@ -24,7 +24,8 @@ import (
 // socket, the macOS read after started) is described in the README's "How
 // waits work". A terminal report is confirmed only while budget remains: with
 // the budget spent, or when the confirming read fails (other than refused
-// credentials, a closed client or a missing sandbox), the wait returns
+// credentials, a closed client or a missing sandbox, which a reported
+// destroyed takes as its confirmation), the wait returns
 // *SandboxTerminalStateError for the reported state. The handle takes a
 // stream report's state and error message, keeping its other fields as of the
 // last read (Refresh reloads them); a batched read also replaces every field
@@ -78,6 +79,16 @@ func (s *Sandbox) newWait(states []SandboxState) (*sandboxWait, error) {
 	if err != nil {
 		return nil, err
 	}
+	// No request can carry the id, or the API refuses a read of an id of
+	// another kind with 400 (and a batched read that carries it with 400 for
+	// every id in the batch): every lifecycle call and wait refuses it up
+	// front, before any request, NoWait included.
+	if err = idTooLong(s.id); err != nil {
+		return nil, err
+	}
+	if err = notASandboxID(s.id); err != nil {
+		return nil, err
+	}
 	terminal := []SandboxState{SandboxStateDestroyed, SandboxStateError}
 	if !slices.Contains(states, SandboxStateDestroyed) {
 		terminal = append(terminal, SandboxStateDestroying)
@@ -89,17 +100,6 @@ func (s *Sandbox) newWait(states []SandboxState) (*sandboxWait, error) {
 
 func (w *sandboxWait) run(ctx context.Context) error {
 	if err := w.check(ctx); err != nil {
-		return err
-	}
-	// No request can carry the id: the wait fails up front, before any
-	// subscribe or read.
-	if err := idTooLong(w.sandbox.id); err != nil {
-		return err
-	}
-	// The API refuses a read of an id of another kind with 400, and a batched
-	// read that carries it with 400 for every id in the batch: it fails up
-	// front.
-	if err := notASandboxID(w.sandbox.id); err != nil {
 		return err
 	}
 	region := w.sandbox.Info().Region

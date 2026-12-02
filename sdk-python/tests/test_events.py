@@ -841,6 +841,9 @@ class TestHubReconnect:
         monkeypatch.setattr(events_module, "_backoff", lambda attempt: 0.0)
         fc = FakeConnector()
         hub = make_hub(fc)
+        # Scaled down so the 600 ms hint is further away than the minimum
+        # interval: the waits read only then.
+        hub._batch_min_interval_s = 0.3
         ws = fc.prepare()
         loop = asyncio.get_running_loop()
         mint_times: List[float] = []
@@ -893,9 +896,12 @@ class TestHubReconnect:
             await asyncio.wait_for(_wait_for(lambda: bool(ws.sent_frames())), timeout=5)
             ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
             assert (await asyncio.wait_for(third, timeout=5)).state == "started"
-            # Once the socket opened, the third wait was no longer read.
+            # The third wait was read during the pause; once the socket
+            # opened, nothing was read any more.
             reads = len(read_params)
-            assert reads == 3
+            assert reads >= 3
+            await asyncio.sleep(0.5)
+            assert len(read_params) == reads
         # The next mint waits for the hint.
         assert 0.6 <= mint_times[1] - mint_times[0] < 1.1
         await hub._close_hub()

@@ -1430,13 +1430,14 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   already held it when the wait began, is provisional until the platform
   commits it. One plain read of the sandbox (`GET /sandboxes/{id}`), made
   while budget remains and shared by every wait on that sandbox, confirms it,
-  and that read decides: a target ends the wait, a terminal state no lag can
+  and that read decides, for each wait by its own targets: a target ends the
+  wait, a terminal state no lag can
   show (or the reported one again) throws `SandboxTerminalStateError` with the
   read's state and reason, and any other state refutes the report, so the
   wait stays on the stream and frames repeating that report decide nothing.
   While the stream keeps repeating a refuted report, it is read again on a
-  back-off of 2 s, 4 s, 8 s and 16 s, then every 30 s (each ±10%), shared by
-  every wait on that sandbox: a read can predate the platform's commit, and
+  back-off of 2 s, 4 s, 8 s and 16 s, then every 30 s (each ±10%, counted
+  from the end of the last read), shared by every wait on that sandbox: a read can predate the platform's commit, and
   the commit of a status the stream already shows sends nothing new. The
   re-reads stop when the stream reports another state, a read decides, or
   the sandbox's last wait ends. With no budget left the read is skipped, and when it fails the wait
@@ -1446,10 +1447,13 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   whose target is `destroyed` (`delete()`) ends on a reported `destroyed`
   with no read, and `destroying` is not terminal for it.
 - **A target state the stream already held** when the wait began ends the
-  wait as it is, except for `restart()`, which ends in the state it began in:
-  its steps confirm a held target with a fresh snapshot from the stream.
-- **A spent budget** throws `RequestTimeoutError`; the handle keeps the last state
-  it was told.
+  wait as it is (`start()` / `resume()` of a macOS sandbox still reads it once for
+  its boot mode and reservation, as above), except for `restart()`, which ends
+  in the state it began in: its steps confirm a held target with a fresh
+  snapshot from the stream.
+- **A spent budget** throws `RequestTimeoutError`, except while a terminal report is
+  still unconfirmed: then the wait ends with that reported state
+  (`SandboxTerminalStateError`). The handle keeps the last state it was told.
 - **The final check:** with min(15 s, a quarter of the budget) left (±10%),
   a bounded wait asks the stream for a fresh snapshot. If no frame arrives
   within min(10 s, half the budget then left), counted from when that request
@@ -1461,16 +1465,16 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
 - **A silent or dropped stream** is pinged after 5 s of silence and replaced
   when no frame follows within 10 s; its waits stay registered and are
   resubscribed on the new stream. Whenever the next connect is more than 1 s
-  away (a retry hint, a refused ticket, the reconnect back-off), the waits
+  away (a retry hint, a rate-limited ticket, whose back-off starts over once
+  a ticket is issued, or the reconnect back-off), the waits
   are read in batches meanwhile, as below, until the new stream's first
   frame.
 - **With no working stream** (events off, a stream ticket refused with 404,
   or with 501 `WORKLOAD_PLANE_ELSEWHERE`; any other 501 is a failed connect
-  and is retried; three failed connects in a row, or a rate-limited ticket),
-  the
+  and is retried; or three failed connects in a row), the
   client's waits are read together, up to 200 sandboxes per request (fewer
-  for long ids), every 1–2 s (each interval lengthened by up to 20%, never
-  shortened), separately per event endpoint and kind of wait. A wait for one
+  for long ids), every 1–2 s, timed from when each request goes out (each
+  interval lengthened by up to 20%, never shortened), separately per event endpoint and kind of wait. A wait for one
   target state holds its request up to 30 s for it; a wait for several target
   states is read with requests that are not held. A wait that starts while
   such a request is on the wire makes the client re-issue it with the new
@@ -1491,10 +1495,10 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   exception: it is never retried (see above).
 - **A sandbox id too long for any request** (more than 10,997 encoded
   bytes), and **an id of another kind** (a volume, image, snapshot or
-  function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body),
-  fail their wait at once with `BadRequestError`, as a read of them would, before
-  any subscribe or read: such an id never shares a batched read with other
-  waits.
+  function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body and,
+  after a `-`, a region tag), are refused with `BadRequestError`, as a read of them
+  would be, by every wait and lifecycle call before any request: such an id
+  never shares a batched read with other waits.
 - **`create*()` and `fork()`** return the handle when their wait ends on a terminal state, a
   spent budget or a failed read, instead of failing; wait on the handle (for
   example `wait({ until: 'started' })`) to get the error.

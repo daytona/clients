@@ -472,10 +472,15 @@ async def test_restart_counts_its_budget_from_acceptance() -> None:
 
 
 @pytest.mark.anyio
-async def test_restart_confirms_a_live_terminal_event_with_one_read(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("read_status", [200, 500])
+async def test_restart_confirms_a_live_terminal_event_with_one_read(
+    monkeypatch: pytest.MonkeyPatch, read_status: int
+) -> None:
     # Events received during each step: stopping, booting, then stopped once
     # the start began. `stopped` is confirmed by one read of the sandbox,
-    # which shows it too: the restart raises it.
+    # which shows it too: the restart raises it. A read that fails (500)
+    # decides nothing either: the reported state itself is raised, after that
+    # one read.
     import daytona.v2._events as events_module
 
     monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
@@ -497,6 +502,8 @@ async def test_restart_confirms_a_live_terminal_event_with_one_read(monkeypatch:
             )
             read = respx.get(url__regex=rf"{_API_URL}/sandboxes/{sandbox_id}$").mock(
                 return_value=httpx.Response(200, json=_sandbox_detail_payload(sandbox_id, "stopped"))
+                if read_status == 200
+                else httpx.Response(500, json={"code": "INTERNAL_ERROR", "message": "busy"})
             )
             ws = connector.prepare()
             background = asyncio.create_task(_hold_subscription(client, sandbox_id))

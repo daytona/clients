@@ -673,3 +673,166 @@ func TestWait_whenTheBudgetRunsOutWhileATerminalReportIsRead_theReportRaises(t *
 		require.NoError(t, <-first)
 	})
 }
+
+func TestWait_whenOneConfirmingReadDecidesOneWaitOnly_eachWaitJudgesIt(t *testing.T) {
+	for _, readerTarget := range []SandboxState{SandboxStateStopped, SandboxStateStarted} {
+		t.Run(string(readerTarget), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a wait for stopped and a wait for started see failed@1;
+				// the first to see it makes the one read, which shows running.
+				release := make(chan struct{})
+				var mu sync.Mutex
+				reads := 0
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					mu.Lock()
+					reads++
+					first := reads == 1
+					mu.Unlock()
+					if first {
+						<-release
+					}
+					writeJSON(t, w, sandboxFixture("sbx"))
+				})
+				other, err := sandbox.client.lifecycleSandbox("sbx")
+				require.NoError(t, err)
+				source := &broadcastSource{}
+				sandbox.client.stateSource = source
+				sharerTarget := map[SandboxState]SandboxState{
+					SandboxStateStopped: SandboxStateStarted, SandboxStateStarted: SandboxStateStopped,
+				}[readerTarget]
+				reader, sharer := make(chan error, 1), make(chan error, 1)
+				go func() {
+					reader <- sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{readerTarget}, Timeout: WaitForever})
+				}()
+				synctest.Wait()
+				go func() {
+					sharer <- other.Wait(t.Context(), &WaitOptions{Until: []SandboxState{sharerTarget}, Timeout: WaitForever})
+				}()
+				synctest.Wait()
+				report := stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+				source.mu.Lock()
+				readerEvents, sharerEvents := source.watches[0], source.watches[1]
+				source.mu.Unlock()
+				readerEvents <- report
+				synctest.Wait()
+				sharerEvents <- report
+				synctest.Wait()
+				// When: the read answers running.
+				close(release)
+				synctest.Wait()
+				// Then: the wait for started ends at once, whichever wait read;
+				// the wait for stopped goes on, and its re-read comes 2 s later.
+				started, stopped := reader, sharer
+				if readerTarget == SandboxStateStopped {
+					started, stopped = sharer, reader
+				}
+				select {
+				case startedErr := <-started:
+					require.NoError(t, startedErr)
+				default:
+					t.Fatal("the read showing started did not end the wait for started")
+				}
+				time.Sleep(3 * time.Second)
+				synctest.Wait()
+				mu.Lock()
+				require.Equal(t, 2, reads)
+				mu.Unlock()
+				source.send(stateObservation{State: SandboxStateStopped, RawState: "stopped", Version: 2})
+				require.NoError(t, <-stopped)
+			})
+		})
+	}
+}
+
+func TestWait_theReReadBackOffRunsFromTheEndOfTheRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: every read takes 5 s and shows booting; the report repeats.
+		var mu sync.Mutex
+		var startedAt []time.Duration
+		began := time.Now()
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			startedAt = append(startedAt, time.Since(began))
+			mu.Unlock()
+			time.Sleep(5 * time.Second)
+			detail := sandboxFixture("sbx")
+			detail["status"] = "booting"
+			writeJSON(t, w, detail)
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		for range 20 {
+			source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+			time.Sleep(500 * time.Millisecond)
+			synctest.Wait()
+		}
+		// Then: the re-read starts 2 s after the first read ended (at 7 s),
+		// not as soon as it returns.
+		mu.Lock()
+		got := append([]time.Duration(nil), startedAt...)
+		mu.Unlock()
+		require.GreaterOrEqual(t, len(got), 2)
+		require.InDelta(t, 0, got[0].Seconds(), 0.01)
+		require.InDelta(t, 7, got[1].Seconds(), 0.6)
+		source.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
+		require.NoError(t, <-done)
+	})
+}
+
+func TestWaitObserver_anAnsweredSnapshotOfAnotherStateDropsTheReport(t *testing.T) {
+	sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
+		t.Fatal("no read expected")
+	})
+	w, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	o := &waitObserver{w: w, retry: &waitReadRetry{}}
+	report := stateObservation{State: SandboxStateError, RawState: "failed", Version: 2}
+	o.report, o.reportKey, o.rereadAt = report, reportKey(report), time.Now().Add(time.Hour)
+	// An older state changes nothing.
+	decided, err := o.decide(t.Context(), stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 1}, false, false)
+	require.False(t, decided)
+	require.NoError(t, err)
+	require.False(t, o.rereadAt.IsZero())
+	// A snapshot as new or newer, of a state the wait goes on through, ends
+	// the report and its re-reads.
+	decided, err = o.decide(t.Context(), stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 3}, false, false)
+	require.False(t, decided)
+	require.NoError(t, err)
+	require.True(t, o.rereadAt.IsZero())
+	require.Empty(t, o.reportKey)
+}
+
+func TestWaitObserver_anOlderTerminalReportNeverStopsANewerOnesReReads(t *testing.T) {
+	sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
+		t.Fatal("no read expected")
+	})
+	w, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	o := &waitObserver{w: w, retry: &waitReadRetry{}}
+	newer := stateObservation{State: SandboxStateError, RawState: "lost", Version: 8}
+	rereadAt := time.Now().Add(time.Hour)
+	o.report, o.reportKey, o.rereadAt = newer, reportKey(newer), rereadAt
+	// When: an older terminal report arrives.
+	decided, err := o.confirmTerminal(t.Context(), stateObservation{State: SandboxStateError, RawState: "failed", Version: 7})
+	// Then: nothing changes; the newer report's re-read stays armed.
+	require.False(t, decided)
+	require.NoError(t, err)
+	require.Equal(t, reportKey(newer), o.reportKey)
+	require.Equal(t, rereadAt, o.rereadAt)
+
+	// The same when only the sandbox's shared reads know the newer report.
+	book := sandbox.client.confirmations()
+	book.acquire("sbx")
+	defer book.release("sbx")
+	book.mu.Lock()
+	book.ids[sandboxIdentity("sbx")].report = &confirmReport{key: reportKey(newer), version: newer.Version}
+	book.mu.Unlock()
+	fresh := &waitObserver{w: w, retry: &waitReadRetry{}}
+	decided, err = fresh.confirmTerminal(t.Context(), stateObservation{State: SandboxStateError, RawState: "failed", Version: 7})
+	require.False(t, decided)
+	require.NoError(t, err)
+	require.Empty(t, fresh.reportKey)
+}

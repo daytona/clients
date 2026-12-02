@@ -79,6 +79,7 @@ from ._events import (
     _TargetPredicate,
     endpoint_from_headers,
     is_batch_request_failure,
+    refuse_unreadable_id,
     region_of,
     wait_query_key,
 )
@@ -1435,7 +1436,9 @@ class AsyncSandbox:
         terminal state the stream reports is confirmed by one read only while
         budget remains; with the budget spent, or when that read fails, the
         reported state is raised. Refused credentials, a closed client and a
-        missing sandbox end the wait with their own error instead. A
+        missing sandbox end the wait with their own error instead (a missing
+        sandbox after a reported ``destroyed`` confirms it: that raises
+        :class:`SandboxTerminalStateError`). A
         read that fails transiently (no response, a stalled read, HTTP 429
         other than ``LIMIT_EXCEEDED``, or a 5xx other than 501) is retried
         with back-off within the budget, and the timeout then carries the last
@@ -1444,6 +1447,7 @@ class AsyncSandbox:
         is raised at once.
         """
         timeout = _validate_timeout(timeout)
+        refuse_unreadable_id(self.id)
         await self._wait_for_state(_wait_states(until), timeout=timeout)
         return self
 
@@ -1482,6 +1486,7 @@ class AsyncSandbox:
         ``NO_MAC_AVAILABLE``, ``INSUFFICIENT_BALANCE`` or ``CHARGE_FAILED``.
         """
         timeout = _validate_timeout(timeout)
+        refuse_unreadable_id(self.id)
         deadline = _wait_deadline(timeout)
         await self.refresh_data()
         if self.state in ("stopping", "pausing"):
@@ -1528,6 +1533,7 @@ class AsyncSandbox:
         :meth:`start` it first.
         """
         timeout = _validate_timeout(timeout)
+        refuse_unreadable_id(self.id)
         await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/stop"))
         await self._wait_for_state(["stopped"], timeout=timeout)
 
@@ -1546,6 +1552,7 @@ class AsyncSandbox:
         before the reservation ends.
         """
         timeout = _validate_timeout(timeout)
+        refuse_unreadable_id(self.id)
         await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/pause"))
         await self._wait_for_state(["paused"], _PAUSE_TERMINAL_STATES, timeout=timeout)
 
@@ -1576,6 +1583,7 @@ class AsyncSandbox:
         take now :class:`ServiceUnavailableError`.
         """
         timeout = _validate_timeout(timeout)
+        refuse_unreadable_id(self.id)
         await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/resume"))
         await self._wait_for_state(
             ["started"],
@@ -1603,7 +1611,9 @@ class AsyncSandbox:
         reported state is raised; a target state the events stream already held
         when a step began (possibly from before the restart) counts only once a
         fresh snapshot shows it. Refused credentials, a closed client and a
-        missing sandbox end the wait with their own error instead.
+        missing sandbox end the wait with their own error instead, except
+        after a reported ``destroyed``: a sandbox the read no longer finds
+        confirms it, and :class:`SandboxTerminalStateError` is raised.
 
         Reaching ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`; so does a return to ``stopped`` or
@@ -1623,6 +1633,7 @@ class AsyncSandbox:
         budget :class:`ProjectBudgetExceededError`.
         """
         timeout = _validate_timeout(timeout)
+        refuse_unreadable_id(self.id)
         await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/restart"))
         # The budget counts from acceptance, as for the other lifecycle verbs.
         deadline = _wait_deadline(timeout)
@@ -1825,6 +1836,7 @@ class AsyncSandbox:
         ``CONFLICT`` at once.
         """
         timeout = _validate_timeout(timeout)
+        refuse_unreadable_id(self.id)
         await self._lifecycle_mutation(RequestSpec("DELETE", f"/sandboxes/{quote(self.id, safe='')}"))
         try:
             await self._wait_for_state(["destroyed"], timeout=timeout, missing_is_destroyed=True)

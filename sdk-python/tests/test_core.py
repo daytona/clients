@@ -9918,13 +9918,14 @@ def _is_single_read(path: str) -> bool:
 
 def batch_answer(response: object) -> object:
     """A scripted answer to a sandbox read, as ``GET /sandboxes/batch-wait``
-    answers it: a scripted sandbox detail in ``sandboxes``. An error (a 404
-    included, which is a failed batch request, never a missing sandbox) is
-    raised as is; a scripted batch, ``{"sandboxes": []}`` for an omitted id,
-    stays as it is."""
+    answers it: a scripted sandbox detail (a mapping with ``id`` and
+    ``status``) in ``sandboxes``. An error (a 404 included, which is a failed
+    batch request, never a missing sandbox) is raised as is; anything else (a
+    scripted batch, ``{"sandboxes": []}`` for an omitted id, or a malformed
+    body) stays as it is, so the batch parser sees it."""
     if isinstance(response, Exception):
         raise response
-    if isinstance(response, dict) and "sandboxes" not in response:
+    if isinstance(response, dict) and "id" in response and "status" in response:
         return {"sandboxes": [response]}
     return response
 

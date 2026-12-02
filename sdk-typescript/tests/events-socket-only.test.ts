@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { AxiosInstance } from 'axios'
-import { CLIENT_RULES, WaitHub, finalCheckSchedule, frameChunks, otherKind, sandboxIdentity, targetPredicate } from '../src/v2/events'
+import { CLIENT_RULES, CONFIRM_RULES, WaitHub, finalCheckSchedule, frameChunks, otherKind, sandboxIdentity, targetPredicate } from '../src/v2/events'
 import type { EventsHubConfig, WaitOutcome } from '../src/v2/events'
 import { waitForSandboxState } from '../src/v2/sandboxWait'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
@@ -368,6 +368,13 @@ describe('the client constants', () => {
     expect(CLIENT_RULES.subscribeBurst).toBe(contract.limits['subscribe_burst_per_socket'])
     expect(CLIENT_RULES.backoffBaseMs).toBe(rules['reconnect_backoff']!['base_ms'])
     expect(CLIENT_RULES.backoffCapMs).toBe(rules['reconnect_backoff']!['cap_ms'])
+    // The confirm back-off and the two jitters.
+    const confirm = (contract.client_rules as unknown as Record<string, string>)['confirm']!
+    const steps = CONFIRM_RULES.rereadMs.map((ms) => `${ms / 1000} s`).join(', ')
+    const pct = Math.round(CONFIRM_RULES.jitter * 100)
+    expect(confirm).toContain(`a back-off of ${steps}, then every ${CONFIRM_RULES.rereadMaxMs / 1000} s (each +-${pct}%)`)
+    expect((fallback as unknown as Record<string, string>)['jitter']).toBe(`+0-${Math.round(CONFIRM_RULES.batchJitterMax * 100)}%`)
+    expect((rules['final_check'] as unknown as Record<string, string>)['jitter']).toBe(`+-${pct}%`)
   })
 })
 
@@ -853,7 +860,8 @@ describe('review round 2', () => {
     let mints = 0
     ;(api.instance.post as jest.Mock).mockImplementation(async () => {
       mints++
-      if (mints === 1) throw new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 1 })
+      // The next mint is further away than the (scaled) minimum interval.
+      if (mints === 1) throw new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 200 })
       return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
     })
     const ws = new FakeWebSocket()
@@ -1052,7 +1060,13 @@ describe('review round 3', () => {
     const h = hub(api, [], { batchMinIntervalMs: 200, batchMaxIntervalMs: 200 }, { enabled: false })
     const starts: number[] = []
     const original = (api.instance.get as jest.Mock).getMockImplementation()!
-    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: unknown) => { starts.push(Date.now()); return original(url, config) })
+    // Measured where the SDK times its rounds: as each request goes out (the
+    // adapter's onSend).
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: { daytona?: { onSend?: () => void } }) => {
+      config.daytona?.onSend?.()
+      starts.push(Date.now())
+      return original(url, config)
+    })
     try {
       const multi = targetPredicate(new Set<SandboxState>(['started', 'stopped']), new Set<SandboxState>(['error']))
       await expect(h.wait('abc-regiona', multi, { timeout: 1_200, reader: api.instance })).rejects.toBeInstanceOf(RequestTimeoutError)
@@ -1337,7 +1351,8 @@ describe('review round 5', () => {
     expect(otherKind(`snap_${body}-regiona`)).toBe('snapshot')
     expect(otherKind(`img_${body}`)).toBe('image')
     expect(otherKind(`fn_${body}`)).toBe('function')
-    for (const id of [`sbx_${body}`, body, 'vol_short', 'volume-regiona', crypto.randomUUID()]) expect(otherKind(id)).toBeUndefined()
+    // A separator with no region tag after it is no well-formed id.
+    for (const id of [`sbx_${body}`, body, 'vol_short', 'volume-regiona', crypto.randomUUID(), `vol_${body}-`]) expect(otherKind(id)).toBeUndefined()
   })
 
   const scaled = { confirmRereadMs: [20, 40, 80, 160], confirmRereadMaxMs: 300 }
@@ -1502,5 +1517,106 @@ describe('review round 5', () => {
     }
     await h.detach()
     await waiting
+  })
+
+  it('resets the refused-mint back-off when a mint succeeds, even if the upgrade fails', async () => {
+    const api = fakeApi(() => 'booting')
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      api.mints += 1
+      if (api.mints <= 2) throw new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API' })
+      return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+    })
+    const seen: number[] = []
+    let h: WaitHub
+    const factory = (): WebSocket => {
+      const sockets = (h as unknown as { sockets: Map<string, { mintRefusals: number }> }).sockets
+      seen.push([...sockets.values()][0]!.mintRefusals)
+      throw new Error('upgrade refused')
+    }
+    h = new WaitHub(API_URL, 'key', { enabled: true, reconcileIntervalMs: 0 }, factory, api.instance, { subscribeFlushMs: 5, staleSweepTickMs: 0 })
+    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance }).catch(() => undefined)
+    await until(() => seen.length >= 1, 5_000)
+    // At the first upgrade, after two refusals and one successful mint.
+    expect(seen[0]).toBe(0)
+    await h.detach()
+    await waiting
+  })
+
+  it('reads nothing while a refused mint\'s next mint is only the minimum interval away', async () => {
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0)
+    const api = fakeApi(() => 'booting')
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      api.mints += 1
+      if (api.mints === 1) throw new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 300 })
+      return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { batchMinIntervalMs: 300, finalCheckReserveMs: 0 })
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+      await expect(waiting).resolves.toMatchObject({ state: 'started' })
+      expect(api.mints).toBe(2)
+      expect(api.batches).toEqual([])
+    } finally {
+      random.mockRestore()
+      await h.detach()
+    }
+  })
+
+  it('lets a wait joining a refuted report judge the shared read for itself', async () => {
+    // A wait for stopped sees failed (provisional); its read shows running,
+    // which refutes the report for it. A wait for started that registers while
+    // the socket holds that report takes the same read: running is its
+    // target, so it ends at once, with no new read.
+    const api = fakeApi(() => 'running')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const forStopped = targetPredicate(new Set<SandboxState>(['stopped']), new Set<SandboxState>(['destroying', 'destroyed', 'error']))
+    try {
+      const first = h.wait('abc-regiona', forStopped, { timeout: 0, reader: api.instance })
+      first.catch(() => undefined)
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 1 })
+      await until(() => api.singleReads.length === 1)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const second = await Promise.race([
+        h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance }),
+        new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('the joining wait did not end')), 500)),
+      ])
+      expect(second.state).toBe('started')
+      expect(api.singleReads).toHaveLength(1)
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('raises a report whose confirming read failed only for the waits it is a terminal state of', async () => {
+    const api = fakeApi(() => 'running')
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string) => {
+      api.singleReads.push(url.split('/').pop() ?? '')
+      throw createDaytonaError('busy', 500, 'INTERNAL_ERROR', 'DAYTONA_API')
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    // A wait the reported state does not concern (no terminal states).
+    const unconcerned = targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>())
+    try {
+      const other = h.wait('abc-regiona', unconcerned, { timeout: 0, reader: api.instance })
+      other.catch(() => undefined)
+      let otherSettled = false
+      void other.finally(() => { otherSettled = true }).catch(() => undefined)
+      const waiting = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 1 })
+      await expect(waiting).rejects.toMatchObject({ state: 'error', rawState: 'failed' })
+      await expect(waiting).rejects.toBeInstanceOf(SandboxTerminalStateError)
+      expect(api.singleReads).toHaveLength(1)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(otherSettled).toBe(false)
+    } finally {
+      await h.detach()
+    }
   })
 })
