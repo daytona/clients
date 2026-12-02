@@ -4,6 +4,7 @@
 package sandboxtest
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 )
@@ -91,9 +92,11 @@ func (d *Daemon) writeSnapshot(w http.ResponseWriter, snapshot logSnapshot) bool
 }
 
 // writeEvent sends one event with the cursor to resume after as its ID, as the
-// daemon does, so a client's Last-Event-ID resumes a dropped stream.
+// daemon does, so a client's Last-Event-ID resumes a dropped stream. The stream
+// is text/event-stream; the constant field prefix keeps it from being sniffed
+// as HTML.
 func writeEvent(w http.ResponseWriter, event, id string, data []byte) bool {
-	if _, err := io.WriteString(w, "event: "+event+"\nid: "+id+"\ndata: "); err != nil {
+	if _, err := fmt.Fprintf(w, "event: %s\nid: %s\ndata: ", event, id); err != nil {
 		return false
 	}
 	if _, err := w.Write(data); err != nil {
