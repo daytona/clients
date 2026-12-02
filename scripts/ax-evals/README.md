@@ -27,7 +27,8 @@ Firegoat grades the run with another Claude Code session in the same project,
 with the same credentials, which must keep its own tools and must not start
 fixtures. The hook restricts only the first session in the environment to call
 a tool, the agent's, which it records atomically (`agent-session` beside the
-hook); every later session keeps its tools. The launcher serves only the
+hook); every later session keeps its tools and only reads the record (the
+grading session runs as another user, which cannot write there). The launcher serves only the
 session the harness launches the agent as: `setup/mcp-agent.cjs` compares the
 session's `CLAUDE_CONFIG_DIR` with the one `/app/.acpxrc.json` gives the agent.
 Both fail closed: a hook that cannot record the session blocks, and without a

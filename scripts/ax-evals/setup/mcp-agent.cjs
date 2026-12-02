@@ -7,7 +7,6 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-/** @param {string} project */
 function agentConfigDir(project) {
   let launch
   try {

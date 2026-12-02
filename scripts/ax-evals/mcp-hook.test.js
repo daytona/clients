@@ -87,6 +87,23 @@ test('MCP-only hook restricts the first session to call a tool and leaves later 
   assert.deepEqual(statuses, [2, 0, 0, 0, 0, 0, 2, 2])
 })
 
+test('MCP-only hook lets a later session that cannot write the record keep its tools', (t) => {
+  // Given the agent's recorded session, and a state directory the grading
+  // session, which runs as another user, cannot write to.
+  const state = stateDir(t)
+  assert.equal(call(state, 'agent', 'Bash'), 2)
+  fs.chmodSync(state, 0o555)
+  let statuses
+  try {
+    // When the grading session, and the agent again, call tools.
+    statuses = [call(state, 'grader', 'Read'), call(state, 'grader', 'StructuredOutput'), call(state, 'agent', 'Bash')]
+  } finally {
+    fs.chmodSync(state, 0o755)
+  }
+  // Then the grader only reads the record and keeps its tools; the agent stays restricted.
+  assert.deepEqual(statuses, [0, 0, 2])
+})
+
 test('MCP-only hook records one session when several call tools at once', async (t) => {
   // Given ten sessions whose first tool calls race.
   const state = stateDir(t)

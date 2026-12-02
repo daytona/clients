@@ -8,18 +8,32 @@ const path = require('node:path')
 
 const record = path.join(process.env.DAYTONA_AX_STATE || __dirname, 'agent-session')
 
-/** @param {string} session Whether it is the agent's, recording it if no session is. */
-function agentSession(session) {
-  const claim = `${record}.${process.pid}`
-  fs.writeFileSync(claim, session)
+const recorded = () => {
   try {
-    fs.linkSync(claim, record)
+    return fs.readFileSync(record, 'utf8')
   } catch (error) {
-    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') throw error
-  } finally {
-    fs.rmSync(claim, { force: true })
+    if (error.code === 'ENOENT') return undefined
+    throw error
   }
-  return fs.readFileSync(record, 'utf8') === session
+}
+
+// Whether session is the agent's, recording it when no session is.
+function agentSession(session) {
+  // A later session, such as the grader's, which runs as another user, only reads.
+  let agent = recorded()
+  if (agent === undefined) {
+    const claim = `${record}.${process.pid}`
+    fs.writeFileSync(claim, session)
+    try {
+      fs.linkSync(claim, record)
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+    } finally {
+      fs.rmSync(claim, { force: true })
+    }
+    agent = fs.readFileSync(record, 'utf8')
+  }
+  return agent === session
 }
 
 let input = ''

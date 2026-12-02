@@ -12,18 +12,15 @@ const path = require('node:path')
 const project = process.env.DAYTONA_AX_PROJECT || '/app'
 const managedPath = process.env.DAYTONA_AX_MANAGED_SETTINGS || '/etc/claude-code/managed-settings.json'
 
-/** @param {string} file */
 const read = (file) => {
   const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
   return text.trim() === '' ? {} : JSON.parse(text)
 }
-/** @param {string} file @param {unknown} value */
 const write = (file, value) => {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { mode: 0o644 })
   fs.chmodSync(file, 0o644)
 }
-/** @param {string[] | undefined} list @param {string[]} values */
 const union = (list, values) => [...new Set([...(list || []), ...values])]
 
 let timeout
@@ -45,7 +42,7 @@ write(serversPath, servers)
 const managed = read(managedPath)
 managed.enabledMcpjsonServers = union(managed.enabledMcpjsonServers, ['daytona'])
 if (managed.disabledMcpjsonServers) {
-  managed.disabledMcpjsonServers = managed.disabledMcpjsonServers.filter((/** @type {string} */ name) => name !== 'daytona')
+  managed.disabledMcpjsonServers = managed.disabledMcpjsonServers.filter((name) => name !== 'daytona')
 }
 managed.permissions = { ...managed.permissions, allow: union(managed.permissions?.allow, ['mcp__daytona__*']) }
 write(managedPath, managed)
