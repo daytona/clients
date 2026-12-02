@@ -1,10 +1,13 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""A terminal state the events hub reports is confirmed by the snapshot of a
-fresh subscribe, never by an HTTP read: a target state returns, a terminal
-state raises with the snapshot's state and reason, and any other state means
-the report was stale, so the wait goes on.
+"""A terminal state the events hub reports that is not a wait's target is
+confirmed by one plain read of the sandbox, whether a live frame reported it
+or the hub already held it when the wait began: a target state returns, a
+terminal state no lag can show (or the reported one again) raises with the
+read's state and reason, and any other state means the report was
+provisional, so the wait goes on, and frames repeating that report decide
+nothing.
 
 The hub can report a state it held before the new request's frames arrive: an
 ``error`` from an earlier wait, while a DELETE already moves the sandbox to
@@ -16,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator
+from typing import Optional
 
 import httpx
 import pytest
@@ -54,13 +58,16 @@ class _Held:
 
 
 @contextlib.asynccontextmanager
-async def _holding(monkeypatch: pytest.MonkeyPatch, state: str) -> AsyncIterator[_Held]:
+async def _holding(
+    monkeypatch: pytest.MonkeyPatch, state: str, read: Optional[str] = "running", reason: Optional[str] = None
+) -> AsyncIterator[_Held]:
     monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "1")
     monkeypatch.setenv("DAYTONA_V2_API_URL", "https://api.test")
     fc = FakeConnector()
     monkeypatch.setattr(events_module, "_default_connector", fc)
     client = AsyncDaytona(DaytonaConfig(api_key="dtn_test_key"))
-    api = _Api(lambda _sid: "running")
+    api = _Api(lambda _sid: read)
+    api.reason = lambda _sid: reason
     ws = fc.prepare()
     with respx.mock(assert_all_called=False) as router:
         api.install(router, _ticket)
@@ -68,6 +75,8 @@ async def _holding(monkeypatch: pytest.MonkeyPatch, state: str) -> AsyncIterator
         router.post(f"https://api.test/sandboxes/{_ID}/pause").mock(return_value=httpx.Response(202, json={}))
         hub = client._acquire_hub()
         assert hub is not None
+        # No final check: its read would add to the counts.
+        hub._final_check_reserve_s = 0.0
         keeper: asyncio.Task[object] = asyncio.create_task(
             hub.wait(
                 _ID,
@@ -89,83 +98,79 @@ async def _holding(monkeypatch: pytest.MonkeyPatch, state: str) -> AsyncIterator
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await keeper
             await client.close()
-    # No sandbox was read over HTTP: the socket decided every case.
-    assert api.single_reads == []
+    # Nothing was read in batches: the socket worked throughout.
     assert api.batches == []
 
 
-async def test_a_held_error_then_destroying_waits_on_until_the_delete_finishes(
+async def test_a_held_error_then_deleting_waits_on_until_the_delete_finishes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async with _holding(monkeypatch, "failed") as held:
+    async with _holding(monkeypatch, "failed", read="deleting") as held:
         sandbox = held.sandbox()
         task = asyncio.create_task(sandbox.delete(timeout=10))
-        # The held `error` is confirmed by re-subscribing the id...
-        await _until(lambda: len(_subscribed(held.ws)) == 2)
-        # ...and the snapshot shows the deletion going on: the report was stale.
-        held.frame("snapshot", "deleting", 2)
+        # The held `error` is confirmed by one read, which shows the deletion
+        # going on: the report was stale.
+        await _until(lambda: len(held.api.single_reads) == 1)
         await asyncio.sleep(0.05)
         assert not task.done()
         held.frame("event", "deleted", 3)
         await asyncio.wait_for(task, timeout=5)
         assert sandbox.state == "destroyed"
+        assert held.api.single_reads == [_ID]
 
 
 async def test_a_held_error_then_not_found_is_a_finished_delete(monkeypatch: pytest.MonkeyPatch) -> None:
-    async with _holding(monkeypatch, "failed") as held:
+    async with _holding(monkeypatch, "failed", read=None) as held:
         sandbox = held.sandbox()
-        task = asyncio.create_task(sandbox.delete(timeout=10))
-        await _until(lambda: len(_subscribed(held.ws)) == 2)
-        held.ws.inject({"type": "error", "id": _ID, "code": "NOT_FOUND", "was_known": True})
-        await asyncio.wait_for(task, timeout=5)
+        await asyncio.wait_for(sandbox.delete(timeout=10), timeout=5)
         assert sandbox.state == "destroyed"
+        assert held.api.single_reads == [_ID]
 
 
 @pytest.mark.parametrize(("confirmed", "reason"), [("failed", "deletion did not finish"), ("lost", None)])
-async def test_a_held_error_confirmed_by_the_snapshot_raises_with_the_snapshot_state(
+async def test_a_held_error_confirmed_by_the_read_raises_with_the_reads_state(
     monkeypatch: pytest.MonkeyPatch, confirmed: str, reason: str | None
 ) -> None:
-    async with _holding(monkeypatch, "failed") as held:
+    async with _holding(monkeypatch, "failed", read=confirmed, reason=reason) as held:
         sandbox = held.sandbox()
-        task = asyncio.create_task(sandbox.wait(until="destroyed", timeout=10))
-        await _until(lambda: len(_subscribed(held.ws)) == 2)
-        held.frame("snapshot", confirmed, 2, reason)
         with pytest.raises(SandboxTerminalStateError) as raised:
-            await asyncio.wait_for(task, timeout=5)
-        # The snapshot's wire status and reason, never the held report's.
+            await asyncio.wait_for(sandbox.wait(until="destroyed", timeout=10), timeout=5)
+        # The read's wire status and reason, never the held report's.
         assert (raised.value.state, raised.value.raw_state, raised.value.reason) == (
             "error",
             confirmed,
             reason,
         )
         assert (sandbox.state, sandbox.raw_state, sandbox.error) == ("error", confirmed, reason)
+        assert held.api.single_reads == [_ID]
 
 
-async def test_a_held_terminal_state_then_starting_waits_on_until_started(
+async def test_a_held_terminal_state_then_booting_waits_on_until_started(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async with _holding(monkeypatch, "lost") as held:
+    async with _holding(monkeypatch, "lost", read="booting") as held:
         sandbox = held.sandbox()
         task = asyncio.create_task(sandbox.wait(until="started", timeout=10))
-        await _until(lambda: len(_subscribed(held.ws)) == 2)
-        held.frame("snapshot", "booting", 2)
+        await _until(lambda: len(held.api.single_reads) == 1)
+        # Frames repeating the refuted report decide nothing.
+        held.frame("snapshot", "lost", 1)
         await asyncio.sleep(0.05)
         assert not task.done()
         held.frame("event", "running", 3)
         await asyncio.wait_for(task, timeout=5)
         assert sandbox.state == "started"
+        assert held.api.single_reads == [_ID]
 
 
-async def test_a_held_state_before_a_pause_is_its_failure_only_once_a_snapshot_shows_it(
+async def test_a_held_state_before_a_pause_is_its_failure_only_once_a_read_shows_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # For a pause, `started` is the failure state and also the state before
-    # it: the hub's held `running` is confirmed by a snapshot first.
-    async with _holding(monkeypatch, "running") as held:
+    # it: the hub's held `running` is confirmed by one read first.
+    async with _holding(monkeypatch, "running", read="pausing") as held:
         sandbox = held.sandbox()
         task = asyncio.create_task(sandbox.pause(timeout=10))
-        await _until(lambda: len(_subscribed(held.ws)) == 2)
-        held.frame("snapshot", "pausing", 2)
+        await _until(lambda: len(held.api.single_reads) == 1)
         await asyncio.sleep(0.05)
         assert not task.done()
         held.frame("event", "paused", 3)
@@ -191,20 +196,16 @@ async def test_a_terminal_event_during_a_wait_is_confirmed_by_one_read_before_it
         held.api.single_reads.clear()
 
 
-async def test_an_unconfirmed_terminal_report_runs_the_wait_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The confirming snapshot never comes: the report alone decides nothing,
-    # and the wait times out (the live socket keeps its waiters off HTTP).
+async def test_a_terminal_report_whose_read_fails_raises_the_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The confirming read fails with a 503 (decides nothing): the report
+    # itself raises, with its reason.
     async with _holding(monkeypatch, "failed") as held:
-        hub = held.client._acquire_hub()
-        assert hub is not None
-        # No final check: its read would decide this short wait.
-        hub._final_check_reserve_s = 0.0
+        held.api.single_status = 503
         sandbox = held.sandbox()
-        with pytest.raises(Exception) as raised:
-            await asyncio.wait_for(sandbox.wait(until="started", timeout=0.4), timeout=5)
-        assert getattr(raised.value, "code", None) == "REQUEST_TIMEOUT"
-        # An unconfirmed held state never reaches the handle.
-        assert (sandbox.state, sandbox.raw_state) == ("unknown", None)
+        with pytest.raises(SandboxTerminalStateError) as raised:
+            await asyncio.wait_for(sandbox.wait(until="started", timeout=10), timeout=5)
+        assert (raised.value.raw_state, raised.value.reason) == ("failed", "an earlier failure")
+        assert held.api.single_reads == [_ID]
 
 
 @pytest.mark.parametrize("events", ["off", "refused-mint"])

@@ -35,9 +35,12 @@ import (
 // reports the sandbox started, with NoWait, or when the server's hold
 // (wait_cap_seconds) used up a finite wait. Otherwise it waits as every wait
 // does (the README's "How waits work"): a target state the events stream
-// reports ends it with no further request, no read it makes fills the detail
-// fields in, and a terminal state, a spent budget or a failed read ends it
-// with the handle rather than an error.
+// reports ends it with no further request; a terminal report gets one
+// confirming read while budget remains (none with the budget spent, and a
+// failed read keeps the reported state); a bounded wait's final check may read
+// once; and the batched reads poll while no socket can decide. No read it
+// makes fills the detail fields in, and a terminal state, a spent budget or a
+// failed read ends it with the handle rather than an error.
 // Call Refresh before reading Info().Resources, Info().Labels or other detail
 // fields. Inside the sandbox, nproc reports the CPU limit
 // (Resources.CPUMax * 2 vCPUs), while memory can start near

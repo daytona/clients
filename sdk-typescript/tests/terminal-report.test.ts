@@ -5,19 +5,20 @@
 
 import type { AxiosInstance } from 'axios'
 import { WaitHub, targetPredicate } from '../src/v2/events'
-import { SandboxTerminalStateError } from '../src/v2/errors/DaytonaError'
+import { NotFoundError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
 import type { Sandbox } from '../src/v2/Sandbox'
 import type { SandboxDto, SandboxState } from '../src/v2/types'
 import { createSandbox } from './helpers/sandbox'
 
-// A terminal state the events hub already held when a wait registered is
-// confirmed by the snapshot of a fresh subscribe: a target state returns, a
-// terminal state throws with the snapshot's state and reason, and any other
-// state means the report was stale, so the wait goes on. The hub can report a
-// state it held before the new request's frames arrive: an `error` from an
-// earlier wait, while a DELETE already moves the sandbox to `destroying`. A
-// terminal state a live event reports is confirmed by one read of the sandbox
-// instead. The Python twin is tests/test_terminal_report.py.
+// A terminal state the events hub reports that is not a wait's target is
+// confirmed by one plain read of the sandbox, whether a live frame reported
+// it or the hub already held it when the wait began: a target state returns,
+// a terminal state no lag can show (or the reported one again) throws with
+// the read's state and reason, and any other state means the report was
+// provisional, so the wait goes on, and frames repeating it decide nothing.
+// The hub can report a state it held before the new request's frames arrive:
+// an `error` from an earlier wait, while a DELETE already moves the sandbox to
+// `destroying`. The Python twin is tests/test_terminal_report.py.
 
 const ID = 'abc-regiona'
 
@@ -33,8 +34,10 @@ class FakeWebSocket {
     this.sent.push(data)
   }
 
-  close(): void {
+  close(code = 1000): void {
+    if (this.readyState === 3) return
     this.readyState = 3
+    this.onclose?.({ code, reason: '', wasClean: code === 1000 } as CloseEvent)
   }
 
   frame(type: string, status: string, version: number, error?: string): void {
@@ -72,7 +75,8 @@ interface Held {
 }
 
 /** A hub that holds `state` for the sandbox from an earlier wait (a background waiter keeps the subscription). */
-async function holding(state: string, readStatus = 'running'): Promise<Held> {
+/** `readStatus` is what the confirming read answers (`gone`: a 404). */
+async function holding(state: string, readStatus = 'running', readReason?: string): Promise<Held> {
   const ws = new FakeWebSocket()
   let reads = 0
   const api = {
@@ -81,10 +85,12 @@ async function holding(state: string, readStatus = 'running'): Promise<Held> {
     delete: jest.fn(async () => ({ data: {}, headers: {} })),
     get: jest.fn(async (url: string) => {
       reads += 1
-      return { data: url === '/sandboxes/batch-wait' ? { sandboxes: [detail(ID, readStatus)] } : detail(ID, readStatus), headers: {} }
+      if (readStatus === 'gone') throw new NotFoundError('gone', { statusCode: 404, code: 'NOT_FOUND' })
+      const item = { ...detail(ID, readStatus), error: readReason }
+      return { data: url === '/sandboxes/batch-wait' ? { sandboxes: [item] } : item, headers: {} }
     }),
   } as unknown as AxiosInstance
-  const hub = new WaitHub('https://api.test', 'key', { enabled: true, reconcileIntervalMs: 0 }, () => ws as unknown as WebSocket, api, { subscribeFlushMs: 5, staleSweepTickMs: 0 })
+  const hub = new WaitHub('https://api.test', 'key', { enabled: true, reconcileIntervalMs: 0 }, () => ws as unknown as WebSocket, api, { subscribeFlushMs: 5, staleSweepTickMs: 0, finalCheckReserveMs: 0 })
   const keeper = hub.wait(ID, targetPredicate(new Set<SandboxState>(['destroyed']), new Set()), { timeout: 60_000 }).catch(() => undefined)
   await until(() => ws.subscribes() === 1)
   ws.frame('snapshot', state, 1, 'an earlier failure')
@@ -111,32 +117,28 @@ afterEach(() => {
   else process.env['DAYTONA_SANDBOX_EVENTS'] = savedEnv
 })
 
-it('waits on after a held error the snapshot shows destroying, until the delete finishes', async () => {
-  const held = await holding('failed')
+it('waits on after a held error a read shows deleting, until the delete finishes', async () => {
+  const held = await holding('failed', 'deleting')
   try {
     const deleting = held.sandbox.delete({ timeoutSeconds: 10 })
-    // The held `error` is confirmed by re-subscribing the id...
-    await until(() => held.ws.subscribes() === 2)
-    // ...and the snapshot shows the deletion going on: the report was stale.
-    held.ws.frame('snapshot', 'deleting', 2)
+    // The held `error` is confirmed by one read, which shows the deletion
+    // going on: the report was stale.
+    await until(() => held.reads() === 1)
     held.ws.frame('event', 'deleted', 3)
     await deleting
     expect(held.sandbox.state).toBe('destroyed')
-    expect(held.reads()).toBe(0)
+    expect(held.reads()).toBe(1)
   } finally {
     await held.close()
   }
 })
 
-it('ends a delete when the confirming subscribe finds the sandbox gone', async () => {
-  const held = await holding('failed')
+it('ends a delete when the confirming read finds the sandbox gone', async () => {
+  const held = await holding('failed', 'gone')
   try {
-    const deleting = held.sandbox.delete({ timeoutSeconds: 10 })
-    await until(() => held.ws.subscribes() === 2)
-    held.ws.inject({ type: 'error', id: ID, code: 'NOT_FOUND', was_known: true })
-    await deleting
-    expect([held.sandbox.state, held.sandbox.rawState]).toEqual(['destroyed', 'deleted'])
-    expect(held.reads()).toBe(0)
+    await held.sandbox.delete({ timeoutSeconds: 10 })
+    expect(held.sandbox.state).toBe('destroyed')
+    expect(held.reads()).toBe(1)
   } finally {
     await held.close()
   }
@@ -145,50 +147,61 @@ it('ends a delete when the confirming subscribe finds the sandbox gone', async (
 it.each([
   ['failed', 'deletion did not finish'],
   ['lost', undefined],
-] as const)('throws with the snapshot\'s state when it confirms the error (%s)', async (confirmed, reason) => {
-  const held = await holding('failed')
+] as const)('throws with the read\'s state when it confirms the error (%s)', async (confirmed, reason) => {
+  const held = await holding('failed', confirmed, reason)
   try {
-    const waiting = held.sandbox.wait({ until: 'destroyed', timeoutSeconds: 10 }).catch((caught: unknown) => caught)
-    await until(() => held.ws.subscribes() === 2)
-    held.ws.frame('snapshot', confirmed, 2, reason)
-    const error = await waiting
+    const error = await held.sandbox.wait({ until: 'destroyed', timeoutSeconds: 10 }).catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(SandboxTerminalStateError)
     expect(error).toMatchObject({ state: 'error', rawState: confirmed })
     expect((error as { reason?: string }).reason).toBe(reason)
     expect([held.sandbox.state, held.sandbox.rawState, held.sandbox.error]).toEqual(['error', confirmed, reason])
-    expect(held.reads()).toBe(0)
+    expect(held.reads()).toBe(1)
   } finally {
     await held.close()
   }
 })
 
-it('waits on after a held terminal state the snapshot shows starting, until started', async () => {
-  const held = await holding('lost')
+it('waits on after a held terminal state a read shows booting, until started', async () => {
+  const held = await holding('lost', 'booting')
   try {
     const waiting = held.sandbox.wait({ until: 'started', timeoutSeconds: 10 })
-    await until(() => held.ws.subscribes() === 2)
-    held.ws.frame('snapshot', 'booting', 2)
+    await until(() => held.reads() === 1)
+    // A frame repeating the refuted report decides nothing.
+    held.ws.frame('snapshot', 'lost', 1)
     held.ws.frame('event', 'running', 3)
     await waiting
     expect(held.sandbox.state).toBe('started')
-    expect(held.reads()).toBe(0)
+    expect(held.reads()).toBe(1)
   } finally {
     await held.close()
   }
 })
 
-it('takes a held state before a pause as its failure only once a snapshot shows it', async () => {
+it('takes a held state before a pause as its failure only once a read shows it', async () => {
   // For a pause, `started` is the failure state and also the state before it:
-  // the hub's held `running` is confirmed by a snapshot first.
-  const held = await holding('running')
+  // the hub's held `running` is confirmed by one read first.
+  const held = await holding('running', 'pausing')
   try {
     const pausing = held.sandbox.pause({ timeoutSeconds: 10 })
-    await until(() => held.ws.subscribes() === 2)
-    held.ws.frame('snapshot', 'pausing', 2)
+    await until(() => held.reads() === 1)
     held.ws.frame('event', 'paused', 3)
     await pausing
     expect(held.sandbox.state).toBe('paused')
-    expect(held.reads()).toBe(0)
+    expect(held.reads()).toBe(1)
+  } finally {
+    await held.close()
+  }
+})
+
+it('throws the report itself when its confirming read fails', async () => {
+  const held = await holding('failed')
+  ;(held.api.get as jest.Mock).mockImplementation(async () => {
+    throw new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE' })
+  })
+  try {
+    const error = await held.sandbox.wait({ until: 'started', timeoutSeconds: 10 }).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(SandboxTerminalStateError)
+    expect(error).toMatchObject({ rawState: 'failed', reason: 'an earlier failure' })
   } finally {
     await held.close()
   }

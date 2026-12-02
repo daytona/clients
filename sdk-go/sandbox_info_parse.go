@@ -12,6 +12,9 @@ import (
 type sandboxObservation struct {
 	info       SandboxInfo
 	toolboxURL string
+	// carried names the wire fields the response carried with a value (not
+	// absent, not null).
+	carried map[string]bool
 }
 
 func parseSandbox(data json.RawMessage) (sandboxObservation, error) {
@@ -19,7 +22,12 @@ func parseSandbox(data json.RawMessage) (sandboxObservation, error) {
 	if err != nil {
 		return sandboxObservation{}, err
 	}
-	var result sandboxObservation
+	result := sandboxObservation{carried: make(map[string]bool, len(object))}
+	for key, value := range object {
+		if present(value) {
+			result.carried[key] = true
+		}
+	}
 	if fieldErr := sandboxStrings(object, &result); fieldErr != nil {
 		return result, fieldErr
 	}

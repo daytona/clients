@@ -6,6 +6,7 @@ package daytona
 import (
 	"errors"
 	"net/http"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -23,8 +24,14 @@ func TestWait_whenAConfirmedEventHasAReason_updatesObservedReason(t *testing.T) 
 		{"healthy", stateObservation{State: SandboxStateStarted, RawState: "running"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			// Given: the last read's reason belongs to an older observation.
-			sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			// Given: the last read's reason belongs to an older observation;
+			// the read that confirms a terminal report fails.
+			var mu sync.Mutex
+			var queries []string
+			sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				queries = append(queries, r.URL.Path+"?"+r.URL.RawQuery)
+				mu.Unlock()
 				w.WriteHeader(http.StatusServiceUnavailable)
 			})
 			sandbox.info.State, sandbox.info.RawState, sandbox.info.Error = SandboxStateError, "failed", "old reason"
@@ -37,10 +44,16 @@ func TestWait_whenAConfirmedEventHasAReason_updatesObservedReason(t *testing.T) 
 			err := sandbox.Wait(t.Context(), nil)
 
 			// Then: both the handle and the returned failure describe this
-			// event, as the snapshot that confirms it.
+			// event. A target makes no request; a terminal report, even one
+			// that carries its reason, gets exactly one plain confirming read
+			// (here failed, so the report itself raises).
+			mu.Lock()
+			defer mu.Unlock()
 			if test.event.State == SandboxStateStarted {
 				require.NoError(t, err)
+				require.Empty(t, queries)
 			} else {
+				require.Equal(t, []string{"/sandboxes/sbx?"}, queries)
 				var terminal *SandboxTerminalStateError
 				require.ErrorAs(t, err, &terminal)
 				require.Equal(t, test.event.Reason, terminal.Reason)

@@ -88,10 +88,11 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   context still applies). How the wait ends:
   - It counts started only after it has seen the sandbox leave it (stopping,
     stopped or a start state), so the started before the restart never ends it.
-  - Each step waits as [How waits work](#how-waits-work) describes; a state
-    the events stream already held when a step began (possibly from before
-    the restart), target or terminal, counts only once a fresh snapshot shows
-    it.
+  - Each step waits as [How waits work](#how-waits-work) describes (a
+    terminal report is confirmed by one read while budget remains, and a
+    skipped or failed read ends the wait with the reported state); a target
+    state the events stream already held when a step began (possibly from
+    before the restart) counts only once a fresh snapshot shows it.
   - Reaching error, destroying or destroyed returns `*SandboxTerminalStateError`; so
     does a return to stopped or paused once the wait has seen the start begin.
   - The wait runs out (`ErrRequestTimeout`) when the start after the stop is
@@ -417,10 +418,10 @@ Every duration is a `time.Duration`:
   keeps retrying until the server answers,
   the context ends or the client is closed. `Images.Get` / `Snapshots.Get`
   with `Wait` but no `Timeout` make a single server-default hold and do not
-  retry. Any other failure returns at once, with one exception: the one read
-  of a sandbox wait's final check (see [How waits work](#how-waits-work))
-  keeps the wait going through any failure other than 401, 403 or a closed
-  client, and the wait's timeout then wraps that failure.
+  retry. Any other failure returns at once. The one read of a sandbox wait's
+  final check (see [How waits work](#how-waits-work)) is not retried: a
+  transient failure of it leaves the wait to time out, and the timeout then
+  wraps that failure.
 
 The caller's context always applies, including to unbounded waits.
 
@@ -434,38 +435,55 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   while budget remains, for its boot mode and reservation.
 - **A terminal state that is not the target** (`error`, `destroying`,
   `destroyed`, or the state an operation fails on, such as `stopped` for a
-  start that joined another caller's), reported live, is provisional until
-  the platform commits it: one read of the sandbox (`GET /sandboxes/{id}`)
-  while budget remains confirms it, and that read decides. A target ends the
-  wait, a terminal state returns `*daytona.SandboxTerminalStateError` with the read's state and
-  reason, any other state keeps the wait on the stream. With no budget left,
-  or when that read fails, the wait ends with the reported state (refused
-  credentials end it with their own error, and a missing sandbox with
+  start that joined another caller's), whether the stream reports it live or
+  already held it when the wait began, is provisional until the platform
+  commits it. One plain read of the sandbox (`GET /sandboxes/{id}`), made
+  while budget remains and shared by every wait on that sandbox in the
+  client, confirms it, and that read decides: a target ends the wait, a
+  terminal state no lag can show (or the reported one again) returns
+  `*daytona.SandboxTerminalStateError` with the read's state and reason, and
+  any other state refutes the report, so the wait stays on the stream and
+  frames repeating that report decide nothing. A refuted report is read once
+  more about 2 s later (±10%), since the first read can predate the
+  platform's commit; after that only the final check reads. With no budget
+  left the read is skipped, and when it fails the wait ends with the reported
+  state either way (refused credentials end it with their own error, a closed
+  client with `daytona.ErrClientClosed`, and a missing sandbox with
   `daytona.ErrNotFound`, except after a reported `destroyed`). A wait whose
   target is `destroyed` (`Delete`) ends on a reported `destroyed` with no
   read, and `destroying` is not terminal for it.
-- **A state the stream already held** when the wait began may predate the
-  operation. A held terminal state that is not the target, `destroyed`
-  included, is confirmed by a fresh snapshot from the stream for every wait.
-  A held target ends the wait as it is, except for `Restart`, which ends in
-  the state it began in and confirms it the same way.
+- **A target state the stream already held** when the wait began ends the
+  wait as it is, except for `Restart`, which ends in the state it began in:
+  its steps confirm a held target with a fresh snapshot from the stream.
 - **A spent budget** returns `daytona.ErrRequestTimeout`; the handle keeps the last state
   it was told.
 - **The final check:** with min(15 s, a quarter of the budget) left (±10%),
   a bounded wait asks the stream for a fresh snapshot. If no frame arrives
   within min(10 s, half the budget then left), counted from when that request
-  went out, the sandbox is read once, in a batch. That read is never retried:
-  a failure other than 401 or 403 leaves the wait to time out with it as the
-  cause, and so does an answer that could not cover every region.
+  went out (a snapshot repeating a refuted report does not count), the
+  sandbox is read once, in a batch. That read is never retried: a transient
+  failure leaves the wait to time out with it as the cause, and so does an
+  answer that could not cover every region; any other failure ends the wait
+  with that error.
 - **With no working stream** (events off, a stream ticket refused with 404 or
   501, three failed connects in a row, or a rate-limited ticket), the
   client's waits are read together, up to 200 sandboxes per request (fewer
-  for long ids), every 1–2 s (±10%), separately per event endpoint and kind
-  of wait. A wait for one target state holds its request up to 30 s for it; a
-  wait for several states is not held. A wait that starts while such a
-  request is on the wire joins it. Such a read decides at once, and the
-  handle takes the state and error message from it, plus any field it did
-  not know yet.
+  for long ids), every 1–2 s (each interval lengthened by up to 20%, never
+  shortened), separately per event endpoint and kind of wait. A wait for one
+  target state holds its request up to 30 s for it; a wait for several target
+  states is read with requests that are not held. A wait that starts while
+  such a request is on the wire joins it. Such a read decides at once. The
+  handle takes the state and error message from it, and every other field
+  the answer carries; a field it omits or sends as null (these answers carry
+  no labels, lifecycle policy, spot, run timestamps, macOS boot mode or
+  reservation) keeps the handle's value. An answer item that breaks the
+  contract fails only its own wait; one that names no sandbox is skipped,
+  and the sandboxes that answer omits are read again rather than reported
+  missing. A request that fails transiently (see below) is retried in the
+  next round; any other failure ends the waits it read with that error, never
+  as a missing sandbox.
+- **A sandbox id too long for any request** fails its wait at once with
+  `daytona.ErrBadRequest`, as a read of it would, with no request sent.
 - **`Create*` and `Fork`** return the handle when their wait ends on a terminal state, a
   spent budget or a failed read, instead of failing; wait on the handle (for
   example `Sandbox.Wait`) to get the error.

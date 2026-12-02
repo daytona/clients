@@ -105,13 +105,15 @@ class _Scripted:
         self.specs.append(spec)
         self.times.append(time.monotonic())
         response = self.responses.pop(0) if len(self.responses) > 1 else self.responses[0]
-        if spec.path == "/sandboxes/batch-wait":
-            # A sandbox wait reads in batches: the batch omits an id it
-            # cannot find instead of answering 404.
-            if isinstance(response, NotFoundError):
-                return {"sandboxes": []}
-            if isinstance(response, dict):
-                return {"sandboxes": [response]}
+        if (
+            spec.path == "/sandboxes/batch-wait"
+            and isinstance(response, dict)
+            and "sandboxes" not in response
+        ):
+            # A sandbox wait reads in batches: a scripted sandbox detail is
+            # its batch's one item; a scripted batch stays as it is, and an
+            # error (a 404 included) is the batch request's.
+            return {"sandboxes": [response]}
         if isinstance(response, BaseException):
             raise response
         return response
@@ -221,11 +223,17 @@ async def test_a_polling_wait_raises_a_permanent_read_failure_at_once(make, rais
     transport = _Scripted([failure, _sandbox_detail_payload("sbx", "running")])
     with pytest.raises(raised) as caught:
         await _sandbox(transport).wait(until="started", timeout=20)
-    if raised is NotFoundError:
-        # The batch omitted the id: not found, as the SDK reports it.
-        assert (caught.value.status_code, caught.value.code, caught.value.source) == (404, "NOT_FOUND", "SDK")
-    else:
-        assert caught.value is failure
+    # The batch request's own failure (a 404 included), never a not-found.
+    assert caught.value is failure
+    assert len(transport.specs) == 1
+
+
+async def test_a_polling_wait_whose_batch_omits_the_id_is_not_found() -> None:
+    transport = _Scripted([{"sandboxes": []}, _sandbox_detail_payload("sbx", "running")])
+    with pytest.raises(NotFoundError) as caught:
+        await _sandbox(transport).wait(until="started", timeout=20)
+    # Not found, as the SDK reports it.
+    assert (caught.value.status_code, caught.value.code, caught.value.source) == (404, "NOT_FOUND", "SDK")
     assert len(transport.specs) == 1
 
 

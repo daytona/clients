@@ -126,7 +126,7 @@ func virtualWaitSandbox(t *testing.T, handler http.HandlerFunc) *Sandbox {
 	server := &httptest.Server{URL: "http://wait.example"}
 	client := newTestClient(t, server, WithHTTPClient(&http.Client{Transport: waitTestTransport{handler: handler}}))
 	// No jitter on the batched reads, so their timing is exact.
-	client.batches().random = func() float64 { return 0.5 }
+	client.batches().random = func() float64 { return 0 }
 	sandbox, err := client.lifecycleSandbox("sbx")
 	require.NoError(t, err)
 	return sandbox
@@ -151,7 +151,7 @@ func virtualBatchSandbox(t *testing.T, handler http.HandlerFunc) *Sandbox {
 	t.Helper()
 	server := &httptest.Server{URL: "http://wait.example"}
 	client := newTestClient(t, server, WithHTTPClient(&http.Client{Transport: rawBatchTransport{handler: handler}}))
-	client.batches().random = func() float64 { return 0.5 }
+	client.batches().random = func() float64 { return 0 }
 	sandbox, err := client.lifecycleSandbox("sbx")
 	require.NoError(t, err)
 	return sandbox

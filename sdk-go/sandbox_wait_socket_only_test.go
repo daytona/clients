@@ -63,7 +63,10 @@ type socketOnlyAPI struct {
 	// called with mu held); batchStatus, when set, fails the request.
 	batchHeaders func(n int) http.Header
 	batchStatus  int
-	finished     sync.WaitGroup
+	// failureCode, when set, is the code of a refused mint or batch request
+	// (else the status text).
+	failureCode string
+	finished    sync.WaitGroup
 }
 
 func newSocketOnlyAPI(t *testing.T, status func(string) string) *socketOnlyAPI {
@@ -80,14 +83,18 @@ func (a *socketOnlyAPI) server() *httptest.Server {
 		a.mu.Lock()
 		a.mints = append(a.mints, time.Now())
 		status, header := a.mint(len(a.mints))
+		code := a.failureCode
 		a.mu.Unlock()
+		if code == "" {
+			code = http.StatusText(status)
+		}
 		for key, values := range header {
 			w.Header()[key] = values
 		}
 		if status != http.StatusOK {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(status)
-			writeJSON(a.t, w, map[string]string{"code": http.StatusText(status), "message": "refused", "source": "API"})
+			writeJSON(a.t, w, map[string]string{"code": code, "message": "refused", "source": "API"})
 			return
 		}
 		writeJSON(a.t, w, map[string]string{"ticket": "test-ticket"})
@@ -98,7 +105,7 @@ func (a *socketOnlyAPI) server() *httptest.Server {
 		a.mu.Lock()
 		a.batches = append(a.batches, r.URL.Query())
 		a.rawQueries = append(a.rawQueries, r.URL.RawQuery)
-		hold, failure := a.holdBatch, a.batchStatus
+		hold, failure, code := a.holdBatch, a.batchStatus, a.failureCode
 		var headers http.Header
 		if a.batchHeaders != nil {
 			headers = a.batchHeaders(len(a.batches))
@@ -107,7 +114,10 @@ func (a *socketOnlyAPI) server() *httptest.Server {
 		if failure != 0 {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(failure)
-			writeJSON(a.t, w, map[string]string{"code": http.StatusText(failure), "message": "refused", "source": "API"})
+			if code == "" {
+				code = http.StatusText(failure)
+			}
+			writeJSON(a.t, w, map[string]string{"code": code, "message": "refused", "source": "API"})
 			return
 		}
 		for key, values := range headers {
@@ -342,13 +352,10 @@ func TestSocketOnly_aLiveTerminalEventIsConfirmedByOneRead(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			// Given: the socket reports failed; the read that confirms it shows
 			// test.read (the runner may push a provisional terminal state).
-			var api *socketOnlyAPI
-			api = newSocketOnlyAPI(t, func(string) string {
-				if len(api.singleReads) == 0 {
-					return "booting"
-				}
-				return test.read
-			})
+			// The snapshots say booting; only the confirming read is
+			// answered with test.read (status is then called with mu held).
+			api := newSocketOnlyAPI(t, func(string) string { return test.read })
+			api.answer = func(string) string { return "booting" }
 			client := api.client(t, api.server(), true)
 			sandbox, err := client.lifecycleSandbox("sbx-region-a")
 			require.NoError(t, err)
@@ -759,8 +766,15 @@ func TestSocketOnly_aBatchedReadKeepsTheFieldsItsSparseItemLacks(t *testing.T) {
 	full["status"], full["labels"], full["spot"], full["persistent"] = "booting", map[string]string{"team": "a"}, true, true
 	full["forked_from"], full["started_at"] = "src-region-a", "2026-12-01T10:00:00Z"
 	full["lifecycle_policy"] = map[string]any{"idle_expiry_seconds": 900, "on_idle_timeout": "stop", "wake_on_request": false}
+	// As the API serves it: no extras and no toolbox URL, the run timestamps
+	// null; a field it does carry (a changed cpu) replaces the handle's.
 	sparse := sandboxFixture("sbx")
-	sparse["status"] = "running"
+	sparse["status"], sparse["cpu"] = "running", 4
+	delete(sparse, "labels")
+	delete(sparse, "toolbox_proxy_url")
+	for _, key := range []string{"started_at", "stopped_at", "updated_at", "last_activity_at"} {
+		sparse[key] = nil
+	}
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"GET /sandboxes/sbx":        jsonHandler(t, full),
 		"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{sparse}}),
@@ -780,6 +794,35 @@ func TestSocketOnly_aBatchedReadKeepsTheFieldsItsSparseItemLacks(t *testing.T) {
 	require.Equal(t, "src-region-a", info.ForkedFrom)
 	require.False(t, info.StartedAt.IsZero())
 	require.NotNil(t, info.LifecyclePolicy)
+	require.InDelta(t, 4.0, info.Resources.CPU, 0)
+}
+
+func TestSocketOnly_aBatchedReadOfAHandleWithUnknownLabelsKeepsThemUnknown(t *testing.T) {
+	// Given: a lifecycle handle that has not read its labels; the batch-wait
+	// item omits them.
+	sparse := sandboxFixture("sbx")
+	delete(sparse, "labels")
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{sparse}}),
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	// When
+	require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second}))
+	// Then
+	require.Nil(t, sandbox.Info().Labels)
+}
+
+func TestSocketOnly_aBatchItemWithAMalformedToolboxURLFailsTheWait(t *testing.T) {
+	item := sandboxFixture("sbx")
+	item["toolbox_proxy_url"] = "ftp://toolbox.invalid"
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{item}}),
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	err = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
+	require.ErrorIs(t, err, ErrBadRequest)
 }
 
 func TestSocketOnly_aHandleIDInAnotherSpellingMatchesTheCanonicalAnswer(t *testing.T) {
@@ -815,7 +858,7 @@ func TestSocketOnly_aHandleIDInAnotherSpellingMatchesTheCanonicalAnswer(t *testi
 				},
 			})
 			client := newTestClient(t, fake.Server)
-			client.batches().random = func() float64 { return 0.5 }
+			client.batches().random = func() float64 { return 0 }
 			// When
 			require.NoError(t, client.Delete(t.Context(), handleID, &LifecycleWaitOptions{Timeout: 10 * time.Second}))
 			// Then: only the second (empty) answer found it gone.
@@ -1020,4 +1063,117 @@ func TestSocketOnly_anIDTooLongForAnyBatchFailsItsWaitWithoutARequest(t *testing
 	err = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second})
 	require.ErrorIs(t, err, ErrBadRequest)
 	require.Empty(t, fake.requests())
+}
+
+func TestSocketOnly_noTwoRoundsOfABatchStartCloserThanTheMinimumInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the draw that shortened the interval most under the old ±10%.
+		var starts []time.Time
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			starts = append(starts, time.Now())
+			detail := sandboxFixture("sbx")
+			detail["status"] = "booting"
+			writeJSON(t, w, map[string]any{"sandboxes": []any{detail}})
+		})
+		sandbox.client.batches().random = func() float64 { return 0 }
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
+		// Then: the minimum interval stays a floor.
+		require.ErrorIs(t, err, ErrRequestTimeout)
+		require.GreaterOrEqual(t, len(starts), 3)
+		for index := 1; index < len(starts); index++ {
+			require.GreaterOrEqual(t, starts[index].Sub(starts[index-1]), batchMinInterval)
+		}
+	})
+}
+
+func TestSocketOnly_anItemNamingNoIDIsSkippedAndDecidesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the first answer carries only an item without an id.
+		rounds := 0
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			rounds++
+			if rounds == 1 {
+				nameless := sandboxFixture("x")
+				delete(nameless, "id")
+				writeJSON(t, w, map[string]any{"sandboxes": []any{nameless}})
+				return
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+		})
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
+		// Then: the id was unknown (not missing) in that round, and read again.
+		require.NoError(t, err)
+		require.Equal(t, 2, rounds)
+	})
+}
+
+func TestSocketOnly_aFailedBatchRequestIsRetriedOnlyWhenTransient(t *testing.T) {
+	for _, test := range []struct {
+		status int
+		code   string
+		ends   bool
+	}{
+		{http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", false},
+		{http.StatusBadRequest, "BAD_REQUEST", true},
+		{http.StatusNotImplemented, "WORKLOAD_PLANE_ELSEWHERE", true},
+	} {
+		t.Run(strconv.Itoa(test.status), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rounds := 0
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					rounds++
+					if rounds == 1 {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(test.status)
+						writeJSON(t, w, map[string]string{"code": test.code, "message": "refused", "source": "API"})
+						return
+					}
+					writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+				})
+				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
+				if test.ends {
+					var detail *Error
+					require.ErrorAs(t, err, &detail)
+					require.Equal(t, test.code, detail.Code)
+					require.NotErrorIs(t, err, ErrNotFound)
+					require.Equal(t, 1, rounds)
+				} else {
+					require.NoError(t, err)
+					require.Equal(t, 2, rounds)
+				}
+			})
+		})
+	}
+}
+
+func TestSocketOnly_aMint501ThenABatch501EndsTheWaitAtOnce(t *testing.T) {
+	// Given: the mint answers 501 WORKLOAD_PLANE_ELSEWHERE, and so does the
+	// batched read that follows.
+	api := newSocketOnlyAPI(t, func(string) string { return "booting" })
+	api.mint = func(int) (int, http.Header) { return http.StatusNotImplemented, nil }
+	api.batchStatus, api.failureCode = http.StatusNotImplemented, "WORKLOAD_PLANE_ELSEWHERE"
+	client := api.client(t, api.server(), true)
+	sandbox, err := client.lifecycleSandbox("sbx-region-a")
+	require.NoError(t, err)
+	// When
+	err = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
+	// Then
+	var detail *Error
+	require.ErrorAs(t, err, &detail)
+	require.Equal(t, "WORKLOAD_PLANE_ELSEWHERE", detail.Code)
+	_, batches, _, _ := api.counts()
+	require.Equal(t, 1, batches)
+}
+
+func TestSocketOnly_anIDTooLongForAnyRequestFailsBeforeASubscribe(t *testing.T) {
+	api := newSocketOnlyAPI(t, func(string) string { return "running" })
+	client := api.client(t, api.server(), true)
+	sandbox, err := client.lifecycleSandbox(strings.Repeat("x", 11000))
+	require.NoError(t, err)
+	err = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second})
+	require.ErrorIs(t, err, ErrBadRequest)
+	single, batches, mints, sockets := api.counts()
+	require.Zero(t, single+batches+mints+sockets)
 }

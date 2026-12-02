@@ -154,11 +154,18 @@ async function confirmAHeldState(
   states: readonly string[],
   terminalStates: readonly SandboxState[],
   then: readonly Record<string, unknown>[],
+  read?: string,
 ): Promise<string | undefined> {
+  // A held target is confirmed by a fresh snapshot (`then` answers the
+  // re-subscribe); a held terminal state by one plain read answering `read`
+  // (a wire status, or `gone` for a 404).
   const id = 'abc-regiona'
   const api = createHttpClient('http://api.invalid')
   jest.spyOn(api, 'post').mockResolvedValue({ data: { ticket: 't0k3n', expires_in_ms: 30_000, subprotocol: 'daytona.events.v1' }, headers: {} })
-  const get = jest.spyOn(api, 'get').mockRejectedValue(new ServiceUnavailableError('no read', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' }))
+  const get = jest.spyOn(api, 'get')
+  if (read === undefined) get.mockRejectedValue(new ServiceUnavailableError('no read', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' }))
+  else if (read === 'gone') get.mockRejectedValue(new NotFoundError('gone', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' }))
+  else get.mockResolvedValue({ data: { ...detail(read), id }, headers: {} })
   const socket = new FakeSocket()
   const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, (() => socket) as never, api, { clientPingAfterMs: 60_000, subscribeFlushMs: 1, staleSweepTickMs: 0 })
   const background = hub
@@ -176,15 +183,19 @@ async function confirmAHeldState(
       () => ({ failure: undefined as unknown }),
       (failure: unknown) => ({ failure }),
     ).finally(() => { done = true })
-    while (socket.subscribes() < 2) await drain()
+    if (read === undefined) {
+      while (socket.subscribes() < 2) await drain()
+    } else {
+      while (get.mock.calls.length < 1 && !done) await drain()
+    }
     await drain()
-    expect(done).toBe(false)
     for (const [index, frame] of then.entries()) {
+      expect(done).toBe(false)
       socket.inject({ id, version: index + 2, error: null, ...frame })
       await drain()
     }
     const { failure } = await step
-    expect(get).not.toHaveBeenCalled()
+    expect(get.mock.calls.map((call) => call[0])).toEqual(read === undefined ? [] : [`/sandboxes/${id}`])
     if (failure !== undefined) throw failure
     return sandbox.state
   } finally {
@@ -206,23 +217,55 @@ it('ends on a held started a snapshot confirms', async () => {
   expect(state).toBe('started')
 })
 
-it('waits past a held stopped a snapshot contradicts', async () => {
-  const state = await confirmAHeldState('stopped', ['started'], JOINED_START_TERMINAL_STATES, [
-    { type: 'snapshot', status: 'booting' },
-    { type: 'event', status: 'running' },
-  ])
+it('waits past a held stopped a read contradicts', async () => {
+  const state = await confirmAHeldState('stopped', ['started'], JOINED_START_TERMINAL_STATES, [{ type: 'event', status: 'running' }], 'booting')
   expect(state).toBe('started')
 })
 
-it('throws a held stopped a snapshot confirms', async () => {
-  const error = await confirmAHeldState('stopped', ['started'], JOINED_START_TERMINAL_STATES, [{ type: 'snapshot', status: 'stopped' }]).catch((failure: unknown) => failure)
+it('throws a held stopped a read confirms', async () => {
+  const error = await confirmAHeldState('stopped', ['started'], JOINED_START_TERMINAL_STATES, [], 'stopped').catch((failure: unknown) => failure)
   expect(error).toBeInstanceOf(SandboxTerminalStateError)
   expect((error as SandboxTerminalStateError).state).toBe('stopped')
 })
 
 it('throws NotFoundError for a held stopped the server no longer finds', async () => {
-  const error = await confirmAHeldState('stopped', ['started'], JOINED_START_TERMINAL_STATES, [{ type: 'error', code: 'NOT_FOUND', was_known: true }]).catch((failure: unknown) => failure)
+  const error = await confirmAHeldState('stopped', ['started'], JOINED_START_TERMINAL_STATES, [], 'gone').catch((failure: unknown) => failure)
   expect(error).toBeInstanceOf(NotFoundError)
+})
+
+it('throws the live terminal report itself when its confirming read fails', async () => {
+  // A failed confirming read decides nothing: the restart throws the
+  // reported `stopped`, and neither resolves nor polls.
+  const id = 'abc-regiona'
+  const api = createHttpClient('http://api.invalid')
+  jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
+    if (url.endsWith('/ticket')) return { data: { ticket: 't0k3n', expires_in_ms: 30_000, subprotocol: 'daytona.events.v1' }, headers: {} }
+    return { data: { id, status: 'stopping' }, headers: {} }
+  })
+  const get = jest.spyOn(api, 'get').mockRejectedValue(new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' }))
+  const socket = new FakeSocket()
+  const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, (() => socket) as never, api, { clientPingAfterMs: 60_000, subscribeFlushMs: 1, staleSweepTickMs: 0 })
+  const background = hub
+    .wait(id, targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>()), { timeout: 0 })
+    .catch(() => undefined)
+  try {
+    while (socket.subscribes() < 1) await drain()
+    socket.inject({ type: 'snapshot', id, status: 'running', version: 1, error: null })
+    await drain()
+    const sandbox = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    const restart = sandbox.restart({ timeoutSeconds: 20 }).then(() => undefined, (failure: unknown) => failure)
+    for (const [index, status] of ['stopping', 'booting', 'stopped'].entries()) {
+      await drain()
+      socket.inject({ type: 'event', id, status, version: index + 2, error: null })
+    }
+    const error = await restart
+    expect(error).toBeInstanceOf(SandboxTerminalStateError)
+    expect((error as SandboxTerminalStateError).state).toBe('stopped')
+    expect(get.mock.calls.map((call) => call[0])).toEqual([`/sandboxes/${id}`])
+  } finally {
+    await hub.detach()
+    await background
+  }
 })
 
 it('counts its budget from acceptance', async () => {

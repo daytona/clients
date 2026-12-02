@@ -607,20 +607,22 @@ export class Sandbox {
   }
 
   /**
-   * Take a batched read's item the way a socket frame is taken: its state,
-   * wire status and error message, plus the fields it carries that the handle
-   * does not know yet. The API builds batch-wait items without the detail
-   * extras (labels, the lifecycle policy, spot, the run timestamps, the macOS
-   * boot mode and reservation, ...), so the handle keeps every other field.
+   * Take a batched read's item: its state, wire status and error message, and
+   * every other field it carries (present and not null), which replaces the
+   * handle's. A field it omits, or sends as null, keeps the handle's: the API
+   * builds batch-wait items without the detail extras (labels, the lifecycle
+   * policy, spot, the run timestamps, the macOS boot mode and reservation,
+   * ...). Batch-wait items carry no toolbox proxy URL; one that does is
+   * adopted as a full read's is.
    */
   private adoptBatchItem(sandbox: SandboxDto): void {
     const fresh = metadataFromSandbox(sandbox)
     const merged: Record<string, unknown> = { ...this.observed }
     for (const [key, value] of Object.entries(fresh)) {
       if (key === 'labels') continue
-      if (merged[key] === undefined && value !== undefined) merged[key] = value
+      if (value !== undefined) merged[key] = value
     }
-    if (this.observed.labels === undefined && sandbox.labels !== undefined) merged['labels'] = fresh.labels
+    if (sandbox.labels !== undefined && sandbox.labels !== null) merged['labels'] = fresh.labels
     merged['state'] = fresh.state
     merged['rawState'] = fresh.rawState
     merged['error'] = fresh.error
@@ -755,6 +757,7 @@ export class Sandbox {
         this.observed.error = outcome.reason
       },
       adopt: (detail) => { this.adoptBatchItem(detail) },
+      adoptRead: (detail) => { this.adoptRead(detail) },
       api: this.api,
       closed: this.httpOptions?.closed,
     }, states, options)
@@ -909,9 +912,11 @@ export class Sandbox {
    * The wait counts `started` only after it has seen the sandbox leave it
    * (`stopping`, `stopped` or a start state), so the `started` before the
    * restart never ends it. Each step waits as the README's "How waits work"
-   * describes; a state the events stream already held when a step began
-   * (possibly from before the restart), target or terminal, counts only once a
-   * fresh snapshot shows it.
+   * describes: a terminal report is confirmed by one read only while budget
+   * remains, and with the budget spent, or when that read fails, the reported
+   * state is thrown; a target state the events stream already held when a step
+   * began (possibly from before the restart) counts only once a fresh snapshot
+   * shows it.
    *
    * Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so
    * does a return to `stopped` or `paused` once the wait has seen the start
@@ -1126,7 +1131,8 @@ export class Sandbox {
    * Delete the sandbox and wait until destroyed (or no longer found). An
    * `error` state throws {@link SandboxTerminalStateError}; one the events hub
    * reports is confirmed with one read first, while the wait has budget left
-   * and unless it already came from a full read.
+   * and unless it already came from a full read; with the budget spent, or
+   * when that read fails, the reported state is thrown.
    * Deleting the sandbox's image or snapshot right afterwards may still be
    * refused with 409 for a while: `images.delete()` and `snapshots.delete()`
    * retry it when the API answers `SANDBOX_TRANSITION_IN_PROGRESS`, and throw a
@@ -1297,9 +1303,10 @@ export class Sandbox {
    * or a value above about 24.8 days (the timer maximum), waits without a deadline. Timeout raises {@link RequestTimeoutError}, and
    * a terminal state before the target raises {@link SandboxTerminalStateError}.
    * How the wait observes the sandbox (the events stream, the one read that
-   * confirms a live terminal report, the final check, the batched reads with no
-   * stream, the macOS read after `started`) is described in the README's "How
-   * waits work"; the same rules hold for the other lifecycle waits and the
+   * confirms a terminal report while budget remains, the final check, the
+   * batched reads with no stream, the macOS read after `started`) is described
+   * in the README's "How waits work"; with the budget spent, or when the
+   * confirming read fails, the reported state is thrown. The same rules hold for the other lifecycle waits and the
    * create and fork waits. The handle takes a report's state and error message,
    * keeping its other fields as of the last read (`refreshData()` reloads them).
    */

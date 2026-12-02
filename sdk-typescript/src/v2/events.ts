@@ -13,7 +13,7 @@
 import { nestedDeeperThan } from './jsonDepth.js'
 import type { AxiosHeaderValue, AxiosInstance } from 'axios'
 import { credentialSafeDiagnostics } from '../diagnostics.js'
-import { createHttpClient, inBrowser, sandboxState } from './http.js'
+import { createHttpClient, inBrowser, sandboxState, strictUriEncode } from './http.js'
 import {
   BadRequestError,
   ClientClosedError,
@@ -496,12 +496,27 @@ function answeredAtOnce(query: ReadQuery, raw: string): boolean {
   return (key === 'wait_exact' ? EXACT_WAIT_ANSWERS : LOOSE_WAIT_ANSWERS).has(raw)
 }
 
-/** Terminal states a live socket report showed: one read of the sandbox confirms them (the runner may push a provisional one). */
-const liveReports = new WeakSet<object>()
+/** Terminal states no lag can show: a confirming read that shows one decides. */
+const IRREVERSIBLE: ReadonlySet<SandboxState> = new Set<SandboxState>(['destroying', 'destroyed', 'error'])
+/** A refuted report is read once more this long after the first read (±10%): that read may have been answered before the platform committed the report. */
+const CONFIRM_REREAD_MS = 2_000
+/** Reads of one report per socket: the first and the re-read. */
+const CONFIRM_MAX_READS = 2
 
-/** Whether a terminal-state error came from a live socket report rather than a read or a confirming snapshot. */
-export function isLiveReport(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && liveReports.has(error)
+/** The confirming reads of one terminal report of one sandbox on one socket (contract `client_rules.confirm`). */
+interface Confirm {
+  readonly key: string
+  readonly report: WaitOutcome
+  reads: number
+  /** The latest read, which a wait registering later is judged by. */
+  read?: WaitOutcome
+  timer?: ReturnType<typeof setTimeout>
+  cancelled: boolean
+}
+
+/** A batch round's jitter: the interval is lengthened by up to 20% and never shortened, so the minimum interval stays a floor. */
+function batchSpread(): number {
+  return 1 + Math.random() * 2 * RECONCILE_JITTER
 }
 
 function backoffMs(attempt: number): number {
@@ -635,8 +650,9 @@ export interface WaitOutcome {
   readonly reason?: string
   /** Resolved from the state the hub already held when the wait registered, not a frame received since. */
   readonly held?: boolean
-  /** The sandbox as a batched read returned it (a full read, unlike a frame, which carries only the state and the error message). */
+  /** The sandbox as a read returned it (unlike a frame, which carries only the state and the error message): a batched read's item, or with `fullRead` the plain read that confirmed a terminal report. */
   readonly detail?: SandboxDto
+  readonly fullRead?: boolean
 }
 
 /** What a batched read holds for: the query key and the wire status, or none for an unheld read. */
@@ -663,6 +679,8 @@ interface Waiter {
   readonly confirmHeld: boolean
   /** Since when the waiter waits for a snapshot to confirm a state. */
   confirmSince: number | undefined
+  /** A terminal report a read is confirming for this waiter: it throws if the budget runs out first. */
+  pendingReport: WaitOutcome | undefined
   timeoutTimer: ReturnType<typeof setTimeout> | undefined
   finalCheckTimer: ReturnType<typeof setTimeout> | undefined
   /** The batch the waiter is read in, when it is. */
@@ -788,6 +806,12 @@ interface SocketState {
   sendChain: Promise<void>
   /** Called whenever a subscribe frame goes out on this socket. */
   readonly onSubscribeSent: Set<() => void>
+  /** The terminal report of each id a confirming read refuted (wire status and version): a frame or held state repeating it decides nothing. */
+  readonly refuted: Map<string, string>
+  /** The confirming reads under way (or done) for each id's latest report. */
+  readonly confirms: Map<string, Confirm>
+  /** When a frame repeating an id's refuted report last arrived, until one that does not: the final check then still reads. */
+  readonly repeatedAt: Map<string, number>
   /** When each id's unanswered subscribes went out, oldest first: the server
    *  answers each with one snapshot (or error), in order. */
   readonly sentAt: Map<string, number[]>
@@ -1105,6 +1129,7 @@ export class WaitHub {
     }
     source.sentAt.clear()
     source.lastSent.clear()
+    dropConfirms(source)
     // Batched reads follow the waiters to their new socket's mode.
     for (const sid of movedIds) {
       for (const waiter of this.waiters.get(sid) ?? []) {
@@ -1183,6 +1208,9 @@ export class WaitHub {
         lastSent: new Map(),
         sendChain: Promise.resolve(),
         onSubscribeSent: new Set(),
+        refuted: new Map(),
+        confirms: new Map(),
+        repeatedAt: new Map(),
         sentAt: new Map(),
         subscribeTokens: SUBSCRIBE_BURST,
         subscribeTokensAt: Date.now(),
@@ -1207,11 +1235,12 @@ export class WaitHub {
    * Wait for a predicate on `sandboxId`.
    *
    * While the waiter's socket is open or reconnecting, only the socket
-   * decides: a state it already held when the wait registered (a terminal
-   * one, and with `confirmHeld` a target too) is confirmed by re-subscribing
-   * the id, whose snapshot decides, and a terminal state a live report shows
-   * rejects the wait as a live report (`isLiveReport`), which the caller
-   * confirms with one read. A bounded wait
+   * decides. A terminal state that is not a target, `destroyed` included,
+   * whether a frame reports it or the hub already held it, is confirmed by
+   * one plain read of the sandbox shared by every wait on the id
+   * (`reportTerminal`), and that read decides; a report it refuted decides
+   * nothing when repeated. With `confirmHeld`, a held target is confirmed by
+   * re-subscribing the id, whose snapshot decides. A bounded wait
    * still pending when min(15 s, budget / 4) is left re-subscribes its id once
    * (the final check), and is read once through the batched reads if its
    * socket then stays silent for min(the pong deadline, half the budget left). When the socket cannot
@@ -1237,12 +1266,13 @@ export class WaitHub {
       readonly reader?: AxiosInstance
       /** The owning client's closed signal: ends the wait with `ClientClosedError`. */
       readonly signal?: AbortSignal
-      /** Ignore the state the hub holds (one a read already refuted). */
-      readonly skipHeld?: boolean
     } = {},
   ): Promise<WaitOutcome> {
     const { timeout, regionHint, onObserved } = options
     if (this.closed || options.signal?.aborted === true) throw new ClientClosedError()
+    // No request can carry it (a subscribe frame or a batched read): the wait
+    // fails up front, as a read of it would.
+    if (idCost(sandboxId) > BATCH_MAX_ID_BYTES) throw idTooLong(sandboxId)
     const start = Date.now()
     const deadline = timeout === undefined || timeout === 0 ? undefined : start + timeout
     if (deadline !== undefined && timeout !== undefined && timeout < 0) throw timeoutError(sandboxId)
@@ -1255,7 +1285,7 @@ export class WaitHub {
     } else {
       const [key, region] = this.socketKeyFor(sandboxId, regionHint)
       const sock = this.ensureSocket(key, region)
-      const held = sock.subscriptions.has(sandboxId) && !sock.snapshotPending.has(sandboxId) && options.skipHeld !== true
+      const held = sock.subscriptions.has(sandboxId) && !sock.snapshotPending.has(sandboxId)
         ? sock.states.get(sandboxId)
         : undefined
       if (held !== undefined) {
@@ -1265,12 +1295,16 @@ export class WaitHub {
           this.dropWaiter(waiter)
           return outcome
         }
-        if (verdict !== 'keep') {
-          // The held state may be from before the operation, and a terminal
-          // one (`destroyed` included) may be a runner's provisional report:
-          // the snapshot of a fresh subscribe decides.
+        if (verdict === 'resolve') {
+          // A held target of an operation that ends where it began (restart)
+          // may predate it: the snapshot of a fresh subscribe decides.
           waiter.confirmSince = start
           this.enqueueSubscribeIds(sock, [sandboxId])
+        } else if (verdict === 'reject') {
+          // A held terminal state, `destroyed` included, may be a runner's
+          // provisional report: one read decides (none for a report a read
+          // already refuted).
+          this.reportTerminal(sock, sandboxId, outcome, sock.versions.get(sandboxId) ?? -1)
         }
       }
       this.clearIdleClose(sock)
@@ -1332,6 +1366,7 @@ export class WaitHub {
       readQuery: () => undefined,
       confirmHeld: options.confirmHeld === true,
       confirmSince: undefined,
+      pendingReport: undefined,
       timeoutTimer: undefined,
       finalCheckTimer: undefined,
       slot: undefined,
@@ -1350,7 +1385,11 @@ export class WaitHub {
     this.armWaiterPin()
     if (deadline !== undefined) {
       armTimerUntilDeadline(deadline, (t) => { waiter.timeoutTimer = t }, () => {
-        this.failWaiter(waiter, timeoutError(sandboxId, waiter.lastError))
+        const report = waiter.pendingReport
+        // The budget ran out before the confirming read decided: the report
+        // itself is the outcome.
+        if (report !== undefined) this.settle(waiter, report, 'reject')
+        else this.failWaiter(waiter, timeoutError(sandboxId, waiter.lastError))
       })
     }
     const signal = options.signal
@@ -1383,16 +1422,14 @@ export class WaitHub {
     this.maybeUnsubscribeForId(waiter.sandboxId)
   }
 
-  private settle(waiter: Waiter, outcome: WaitOutcome, verdict: EvalResult, liveReport = false): void {
+  private settle(waiter: Waiter, outcome: WaitOutcome, verdict: EvalResult): void {
     if (verdict === 'keep' || waiter.settled) return
     this.finishWaiter(waiter)
     if (verdict === 'resolve') {
       waiter.resolve(outcome)
       return
     }
-    const error = new SandboxTerminalStateError(waiter.sandboxId, outcome.state, { rawState: outcome.rawState || undefined, reason: outcome.reason })
-    if (liveReport) liveReports.add(error)
-    waiter.reject(error)
+    waiter.reject(new SandboxTerminalStateError(waiter.sandboxId, outcome.state, { rawState: outcome.rawState || undefined, reason: outcome.reason }))
   }
 
   private failWaiter(waiter: Waiter, error: Error): void {
@@ -1439,7 +1476,11 @@ export class WaitHub {
         // endpoint may have moved it, and a frame on the current one counts.
         const current = this.findSocketForSandbox(waiter.sandboxId)
         if (current === undefined || current.reading) return
-        if (current.lastReceivedAt <= resubscribedAt) this.readWaiter(waiter, true)
+        // A snapshot repeating a refuted report answers nothing: the read
+        // still runs.
+        if (current.lastReceivedAt <= resubscribedAt || (current.repeatedAt.get(waiter.sandboxId) ?? -Infinity) >= resubscribedAt) {
+          this.readWaiter(waiter, true)
+        }
       }, Math.max(0, resubscribedAt + Math.min(silenceMs, left) - Date.now()))
       unrefTimer(t)
       waiter.finalCheckTimer = t
@@ -1551,10 +1592,11 @@ export class WaitHub {
       let timer: ReturnType<typeof setTimeout> | undefined
       const done = (): void => {
         if (timer !== undefined) clearTimeout(timer)
-        slot.joined = undefined
+        // Only this call's callback: a re-issued request may have installed
+        // its own by the time this (aborted) one settles.
+        if (slot.joined === joined) slot.joined = undefined
       }
-      request.then((value) => { done(); resolve(value) }, (error: unknown) => { done(); reject(error instanceof Error ? error : new ConnectionError(String(error), { cause: error })) })
-      slot.joined = () => {
+      const joined = (): void => {
         const left = startedMs + this.batchMinIntervalMs - Date.now()
         if (left <= 0) {
           done()
@@ -1564,6 +1606,8 @@ export class WaitHub {
           unrefTimer(timer)
         }
       }
+      slot.joined = joined
+      request.then((value) => { done(); resolve(value) }, (error: unknown) => { done(); reject(error instanceof Error ? error : new ConnectionError(String(error), { cause: error })) })
     })
   }
 
@@ -1633,7 +1677,7 @@ export class WaitHub {
         reissue = false
         slot.joinedDuringRound = false
         started = Date.now()
-        spread = spreadFactor()
+        spread = batchSpread()
         for (const waiter of waiters) waiter.lastReadAt = started
         let found: Map<string, SandboxDto>
         let partial: boolean
@@ -1686,20 +1730,12 @@ export class WaitHub {
             retryPauseMs = Math.max(hint, backoffMs)
             continue
           }
-          // The batch request failed: a failed read of every id in it, never a
-          // not-found (a delete must not report `destroyed`).
+          // The batch request failed for good (any answer that is not 2xx and
+          // not transient): every waiter of it fails with that error at once,
+          // the final check's included, never as a not-found (a delete must
+          // not report `destroyed`).
           batchRequestFailures.add(failure)
-          const decisive = failure instanceof AuthenticationError || failure instanceof ForbiddenError || failure instanceof ClientClosedError
-          for (const waiter of members) {
-            if (waiter.readOnce && !decisive) {
-              // The final check's one read: a failure that decides nothing
-              // leaves the wait to run out, with it as the cause.
-              waiter.lastError = failure
-              this.stopReading(waiter)
-            } else {
-              this.failWaiter(waiter, failure)
-            }
-          }
+          for (const waiter of members) this.failWaiter(waiter, failure)
           continue
         }
         slot.inFlight = false
@@ -1815,7 +1851,12 @@ export class WaitHub {
     let partial = headerValue(response.headers, CELLS_FAILED_HEADER) !== ''
     for (const item of items) {
       const itemId = item !== null && typeof item === 'object' ? (item as { id?: unknown }).id : undefined
-      if (typeof itemId !== 'string') throw new BadRequestError('malformed response: a sandbox has no id', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+      if (typeof itemId !== 'string' || itemId === '') {
+        // No wait can tell it answers it: it is skipped, and an id the answer
+        // omits may be the one it was, so none is concluded missing this round.
+        partial = true
+        continue
+      }
       const identity = sandboxIdentity(itemId)
       try {
         assertSandboxResponse(item)
@@ -1824,9 +1865,11 @@ export class WaitHub {
         continue
       }
       found.set(identity, item)
-      // An item no request named: an id the answer omits may be its other
-      // spelling, so none is concluded missing this round.
-      if (!requested.has(identity)) partial = true
+      // An item no request named, in a spelling that names no sandbox
+      // identity: an id the answer omits may be its other spelling, so none is
+      // concluded missing this round. (One that decodes to another sandbox
+      // answers none of these waits.)
+      if (!requested.has(identity) && identity === itemId) partial = true
     }
     return { found, partial, refused }
   }
@@ -2084,6 +2127,7 @@ export class WaitHub {
     // A closed socket answers none of its subscribes.
     sock.sentAt.clear()
     sock.lastSent.clear()
+    dropConfirms(sock)
     for (const sid of sock.subscriptions) {
       sock.states.delete(sid)
       sock.rawStates.delete(sid)
@@ -2226,7 +2270,7 @@ export class WaitHub {
             if (answered !== undefined && sock.subscriptions.has(sid) && heldState !== undefined) {
               // An older snapshot still answers the subscribe: the newer
               // state the socket holds is current.
-              this.dispatchState(sock, sid, withReason({ state: heldState, rawState: sock.rawStates.get(sid) ?? '' }, sock.reasons.get(sid)), answered, true)
+              this.dispatchState(sock, sid, withReason({ state: heldState, rawState: sock.rawStates.get(sid) ?? '' }, sock.reasons.get(sid)), answered, held, true)
             }
             return
           }
@@ -2243,7 +2287,7 @@ export class WaitHub {
           const reason = typeof frame['error'] === 'string' && frame['error'] !== '' ? frame['error'] : undefined
           if (reason === undefined) sock.reasons.delete(sid)
           else sock.reasons.set(sid, reason)
-          this.dispatchState(sock, sid, withReason({ state: decoded, rawState: wireState }, reason), answered)
+          this.dispatchState(sock, sid, withReason({ state: decoded, rawState: wireState }, reason), answered, version)
           return
         }
 
@@ -2346,20 +2390,27 @@ export class WaitHub {
   }
 
   /**
-   * Resolve or reject waiters on a frame. A target state decides. A state the
-   * hub held when a waiter registered is confirmed first: the id is
-   * re-subscribed and the snapshot that answers that subscribe decides. A
-   * terminal state a live report shows (`destroyed` included: the runner's
-   * report is provisional until the platform commits it) rejects the waiter
-   * as a live report (`isLiveReport`), which its caller confirms with one read
-   * of the sandbox. `answered` is
-   * when the subscribe a snapshot answers went out (undefined for an event);
-   * `replay` re-evaluates the state the socket holds for an older snapshot
-   * that answered a subscribe.
+   * Resolve or reject waiters on a frame. A target state decides. A terminal
+   * state that is not a waiter's target, `destroyed` included, is provisional
+   * until the platform commits it: one plain read of the sandbox, shared by
+   * every wait on the id, decides (`reportTerminal`); a frame repeating a
+   * report a read refuted decides nothing. With `confirmHeld`, a held target
+   * is confirmed first: the id is re-subscribed and the snapshot that answers
+   * that subscribe decides. `answered` is when the subscribe a snapshot
+   * answers went out (undefined for an event); `replay` re-evaluates the
+   * state the socket holds for an older snapshot that answered a subscribe.
    */
-  private dispatchState(sock: SocketState, sandboxId: string, outcome: WaitOutcome, answered: number | undefined, replay = false): void {
+  private dispatchState(sock: SocketState, sandboxId: string, outcome: WaitOutcome, answered: number | undefined, version: number, replay = false): void {
     const list = this.waiters.get(sandboxId)
     if (!list) return
+    if (sock.refuted.get(sandboxId) === reportKey(outcome.rawState, version)) {
+      // The report a read refuted, repeated (a stale sweep, a final check, a
+      // reconnect): it decides nothing.
+      sock.repeatedAt.set(sandboxId, Date.now())
+      return
+    }
+    sock.repeatedAt.delete(sandboxId)
+    let report = false
     for (const w of [...list]) {
       if (!replay) {
         w.lastRaw = outcome.rawState || w.lastRaw
@@ -2370,23 +2421,150 @@ export class WaitHub {
         // The snapshot of a subscribe sent since the confirmation began.
         w.confirmSince = undefined
         if (replay && verdict !== 'keep') w.observe?.(outcome)
-        this.settle(w, outcome, verdict)
+        if (verdict === 'reject') report = true
+        else this.settle(w, outcome, verdict)
       } else if (replay) {
         continue
       } else if (w.confirmHeld && w.confirmSince !== undefined && answered !== undefined && answered < w.confirmSince) {
         // A snapshot as of before this wait: it confirms nothing.
         continue
       } else if (verdict === 'resolve') {
-        // A target, or a sandbox gone for good, decides at once, also while
-        // another report is being confirmed.
+        // A target decides at once, also while a report is being confirmed.
         this.settle(w, outcome, verdict)
-      } else if (verdict === 'reject' && (answered === undefined || w.confirmSince === undefined)) {
-        // A live report: the runner may push a terminal state that is
-        // provisional, and a fresh snapshot shows the same, so one read of
-        // the sandbox confirms it (the caller's).
-        this.settle(w, outcome, verdict, true)
+      } else if (verdict === 'reject') {
+        report = true
       }
     }
+    if (report) this.reportTerminal(sock, sandboxId, outcome, version)
+  }
+
+  // ------------------------------------------------------------------
+  // Confirming reads (client_rules.confirm)
+  // ------------------------------------------------------------------
+
+  /**
+   * Confirm a terminal report (a frame's, or a state the hub held) with one
+   * plain read of the sandbox, shared by every wait on the id. A report a read
+   * already refuted decides nothing; one being read now waits for that read.
+   */
+  private reportTerminal(sock: SocketState, sandboxId: string, report: WaitOutcome, version: number): void {
+    const key = reportKey(report.rawState, version)
+    if (sock.refuted.get(sandboxId) === key) return
+    const current = sock.confirms.get(sandboxId)
+    if (current !== undefined && current.key === key) {
+      if (current.read !== undefined) {
+        // Already read: that read decides for the waits since, too.
+        for (const w of this.liveWaiters(sandboxId)) {
+          if (evaluate(w.predicate, report.state) === 'reject') this.judge(w, current.read, current.report)
+        }
+      } else {
+        this.cover(sandboxId, current.report)
+      }
+      return
+    }
+    if (current !== undefined) cancelConfirm(current)
+    const confirm: Confirm = { key, report, reads: 0, cancelled: false }
+    sock.confirms.set(sandboxId, confirm)
+    this.cover(sandboxId, report)
+    void this.confirmReads(sock, sandboxId, confirm)
+  }
+
+  /** Mark the waits a report is pending for: they throw it if their budget runs out before the confirming read decides. */
+  private cover(sandboxId: string, report: WaitOutcome): void {
+    for (const w of this.liveWaiters(sandboxId)) {
+      if (evaluate(w.predicate, report.state) === 'reject') w.pendingReport = report
+    }
+  }
+
+  private liveWaiters(sandboxId: string): Waiter[] {
+    return [...(this.waiters.get(sandboxId) ?? [])].filter((w) => !w.settled)
+  }
+
+  /**
+   * The confirming reads of one report: one at once and, when it refutes the
+   * report, one more about 2 s later (the first may have been answered before
+   * the platform committed the report). After those, only the final check reads.
+   */
+  private async confirmReads(sock: SocketState, sandboxId: string, confirm: Confirm): Promise<void> {
+    while (confirm.reads < CONFIRM_MAX_READS) {
+      if (confirm.reads > 0) {
+        await new Promise<void>((resolve) => {
+          confirm.timer = setTimeout(resolve, CONFIRM_REREAD_MS * (1 + (Math.random() * 2 - 1) * RECONCILE_JITTER))
+          unrefTimer(confirm.timer)
+        })
+        confirm.timer = undefined
+        if (confirm.cancelled || this.closed || sock.confirms.get(sandboxId) !== confirm) return
+      }
+      const waiters = this.liveWaiters(sandboxId)
+      if (waiters.length === 0) return
+      confirm.reads++
+      if (!(await this.confirmRead(sock, sandboxId, confirm, waiters))) return
+    }
+  }
+
+  /** One confirming read; whether the report stays refuted (some wait goes on). */
+  private async confirmRead(sock: SocketState, sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): Promise<boolean> {
+    const report = confirm.report
+    const reader = waiters[0]?.reader ?? this.api
+    const deadlines = waiters.map((w) => w.deadlineAtMs)
+    const timeout = deadlines.some((d) => d === undefined) ? undefined : Math.max(1, Math.max(...deadlines.map((d) => (d ?? 0) - Date.now())))
+    let detail: SandboxDto
+    try {
+      const response = await reader.get<SandboxDto>(`/sandboxes/${strictUriEncode(sandboxId)}`, timeout === undefined ? {} : { timeout })
+      detail = response.data
+      assertSandboxResponse(detail)
+    } catch (error) {
+      if (confirm.cancelled) return false
+      const live = waiters.filter((w) => !w.settled)
+      if (error instanceof NotFoundError) {
+        // A sandbox the read no longer finds confirms a `destroyed` report;
+        // after any other, it is a not-found (a delete reads it as done).
+        for (const w of live) {
+          if (report.state === 'destroyed') this.settle(w, report, 'reject')
+          else this.failWaiter(w, error)
+        }
+      } else if (error instanceof AuthenticationError || error instanceof ForbiddenError || error instanceof ClientClosedError || !(error instanceof DaytonaError)) {
+        for (const w of live) this.failWaiter(w, error instanceof Error ? error : new ConnectionError(String(error), { cause: error }))
+      } else {
+        // A read that decides nothing: the report itself is the outcome.
+        for (const w of live) this.settle(w, report, 'reject')
+      }
+      return false
+    }
+    if (confirm.cancelled) return false
+    const raw = String(detail.status ?? '')
+    const outcome = withReason({ state: sandboxState(raw), rawState: raw, detail, fullRead: true }, typeof detail.error === 'string' && detail.error !== '' ? detail.error : undefined)
+    confirm.read = outcome
+    let refuted = false
+    for (const w of this.liveWaiters(sandboxId)) {
+      w.observe?.(outcome)
+      if (evaluate(w.predicate, report.state) !== 'reject') {
+        // The report was no terminal state for this wait: only a target the
+        // read shows decides it.
+        if (evaluate(w.predicate, outcome.state) === 'resolve') this.settle(w, outcome, 'resolve')
+        continue
+      }
+      refuted = this.judge(w, outcome, report) || refuted
+    }
+    if (refuted && sock.confirms.get(sandboxId) === confirm) sock.refuted.set(sandboxId, confirm.key)
+    return refuted
+  }
+
+  /** Decide a wait by a confirming read; whether the read refuted the report for it (it waits on). */
+  private judge(w: Waiter, outcome: WaitOutcome, report: WaitOutcome): boolean {
+    const verdict = evaluate(w.predicate, outcome.state)
+    if (verdict === 'resolve') {
+      this.settle(w, outcome, verdict)
+      return false
+    }
+    if (verdict === 'reject' && (IRREVERSIBLE.has(outcome.state) || outcome.state === report.state)) {
+      // A terminal state no lag can show, or the reported one again (an
+      // operation's own failure state): the read's state and reason decide.
+      this.settle(w, outcome, verdict)
+      return false
+    }
+    w.pendingReport = undefined
+    return true
   }
 
   private dispatchNotFound(sock: SocketState, sandboxId: string, wasKnown: boolean): void {
@@ -2675,6 +2853,11 @@ export class WaitHub {
     sock.snapshotPending.delete(sandboxId)
     sock.sentAt.delete(sandboxId)
     sock.lastSent.delete(sandboxId)
+    sock.refuted.delete(sandboxId)
+    sock.repeatedAt.delete(sandboxId)
+    const confirm = sock.confirms.get(sandboxId)
+    if (confirm !== undefined) cancelConfirm(confirm)
+    sock.confirms.delete(sandboxId)
     sock.refusedRetryIds.delete(sandboxId)
     this.enqueueUnsubscribeIds(sock, [sandboxId], held)
     this.armIdleClose(sock)
@@ -2868,6 +3051,7 @@ export class WaitHub {
     sock.snapshotPending.clear()
     sock.sentAt.clear()
     sock.lastSent.clear()
+    dropConfirms(sock)
     sock.refusedRetryIds.clear()
     this.clearPendingSubscribeFlush(sock)
     sock.pingSentAt = undefined
@@ -3037,3 +3221,23 @@ export async function detachHub(
 
 /** @internal Exported for testing only. */
 export const _hubRegistryForTest = HUB_REGISTRY
+
+function reportKey(rawState: string, version: number): string {
+  return `${version}:${rawState}`
+}
+
+function cancelConfirm(confirm: Confirm): void {
+  confirm.cancelled = true
+  if (confirm.timer !== undefined) clearTimeout(confirm.timer)
+}
+
+function idTooLong(sandboxId: string): BadRequestError {
+  return new BadRequestError(`sandbox id is too long to read: ${idCost(sandboxId) - 3} encoded bytes, at most ${BATCH_MAX_ID_BYTES - 3}`, { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+}
+
+function dropConfirms(sock: SocketState): void {
+  for (const confirm of sock.confirms.values()) cancelConfirm(confirm)
+  sock.confirms.clear()
+  sock.refuted.clear()
+  sock.repeatedAt.clear()
+}

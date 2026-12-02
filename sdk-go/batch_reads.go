@@ -122,11 +122,10 @@ func (c *Client) batches() *batchReader {
 // ctx lends its values (not its cancellation) to the batch it starts.
 func (b *batchReader) join(ctx context.Context, id string, query func() batchQuery, deadline time.Time) *batchMember {
 	member := &batchMember{id: id, query: query, deadline: deadline, results: make(chan batchResult, 1)}
-	if cost := idCost(id); cost > batchMaxIDBytes {
+	if err := idTooLong(id); err != nil {
 		// No batch can carry it, and the API refuses the query string: the
 		// wait fails, with no request sent.
-		member.results <- batchResult{err: newSDKError(CodeBadRequest, http.StatusBadRequest, fmt.Sprintf(
-			"sandbox id is too long to read: %d encoded bytes, at most %d", cost-3, batchMaxIDBytes-3))}
+		member.results <- batchResult{err: err}
 		return member
 	}
 	b.mu.Lock()
@@ -142,6 +141,16 @@ func (b *batchReader) leave(member *batchMember) {
 }
 
 func idCost(id string) int { return len(url.QueryEscape(id)) + 3 }
+
+// idTooLong is the error of an id no request can carry (a subscribe frame or a
+// batched read), as a read of it gives; nil for any other id.
+func idTooLong(id string) error {
+	if cost := idCost(id); cost > batchMaxIDBytes {
+		return newSDKError(CodeBadRequest, http.StatusBadRequest, fmt.Sprintf(
+			"sandbox id is too long to read: %d encoded bytes, at most %d", cost-3, batchMaxIDBytes-3))
+	}
+	return nil
+}
 
 func (b *batchReader) place(ctx context.Context, member *batchMember, query batchQuery) {
 	cost := idCost(member.id)
@@ -280,7 +289,7 @@ func (b *batchReader) run(base context.Context, slot *batchSlot) {
 		paused := b.paused
 		if time.Now().Before(paused) {
 			// Each batch resumes after the shared pause with its own spread.
-			paused = paused.Add(time.Duration(batchJitter * max(0, 2*b.random()-1) * float64(b.pauseHint)))
+			paused = paused.Add(time.Duration(batchJitter * b.random() * float64(b.pauseHint)))
 		}
 		interval := slot.interval
 		if slot.joinedDuringRound {
@@ -366,8 +375,9 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	readCtx, cancel := context.WithCancel(ctx)
 	slot.cancel = cancel
 	rounds.started, rounds.reissue = time.Now(), false
-	// ±10% on this round's interval and retry pause.
-	rounds.spread = 1 + batchJitter*(2*b.random()-1)
+	// This round's interval and retry pause are lengthened by up to 20% and
+	// never shortened: the minimum interval stays a floor.
+	rounds.spread = 1 + 2*batchJitter*b.random()
 	b.mu.Unlock()
 
 	result, elapsed, reissued, err := b.readJoinable(readCtx, cancel, slot, rounds.started, query, members)
@@ -558,21 +568,28 @@ func (b *batchReader) read(
 	if err != nil {
 		return batchAnswer{}, elapsed, err
 	}
+	answer := parseBatchItems(items, ids)
+	answer.partial = answer.partial || headers.Get(batchCellsFailedHeader) != ""
+	return answer, elapsed, nil
+}
+
+// parseBatchItems maps a batch-wait answer's items to the requested ids.
+func parseBatchItems(items []json.RawMessage, ids []string) batchAnswer {
 	requested := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		requested[sandboxIdentity(id)] = true
 	}
-	answer := batchAnswer{
-		found: make(map[string]sandboxObservation, len(items)), refused: map[string]error{},
-		partial: headers.Get(batchCellsFailedHeader) != "",
-	}
+	answer := batchAnswer{found: make(map[string]sandboxObservation, len(items)), refused: map[string]error{}}
 	for _, item := range items {
 		var named struct {
 			ID *string `json:"id"`
 		}
-		if json.Unmarshal(item, &named) != nil || named.ID == nil {
-			return batchAnswer{}, elapsed, newSDKError(CodeBadRequest, http.StatusBadRequest,
-				"malformed response: a sandbox has no id")
+		if json.Unmarshal(item, &named) != nil || named.ID == nil || *named.ID == "" {
+			// No wait can tell it answers it: it is skipped, and an id the
+			// answer omits may be the one it was, so none is concluded missing
+			// this round.
+			answer.partial = true
+			continue
 		}
 		identity := sandboxIdentity(*named.ID)
 		observation, parseErr := parseSandbox(item)
@@ -581,13 +598,15 @@ func (b *batchReader) read(
 			continue
 		}
 		answer.found[identity] = observation
-		if !requested[identity] {
-			// An item no request named: an id the answer omits may be its
-			// other spelling, so none is concluded missing this round.
+		if !requested[identity] && identity == *named.ID {
+			// An item no request named, in a spelling that names no sandbox
+			// identity: an id the answer omits may be its other spelling, so
+			// none is concluded missing this round. (One that decodes to
+			// another sandbox answers none of these waits.)
 			answer.partial = true
 		}
 	}
-	return answer, elapsed, nil
+	return answer
 }
 
 func latest(times ...time.Time) time.Time {

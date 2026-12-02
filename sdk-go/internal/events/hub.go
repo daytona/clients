@@ -28,6 +28,8 @@ type Update struct {
 	// event or a held state. A snapshot answering a subscribe sent after some
 	// instant shows the state as of no earlier than that instant.
 	Answered time.Time
+	// Version is the frame's version.
+	Version float64
 }
 
 // Connection includes the retry policy of a failed ticket mint or upgrade.

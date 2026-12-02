@@ -11,9 +11,10 @@ import (
 )
 
 // confirmedBySnapshot makes send report a frame as the state the source held
-// when the wait registered, and source's re-subscribes answer with it, as a
-// snapshot that confirms it. (A terminal state a live event reports is
-// confirmed by a read instead: TestWait_whenEventTerminal_isConfirmedByOneRead.)
+// when the wait registered, and source's re-subscribes answer with it. A held
+// terminal state is confirmed by one read
+// (TestWait_whenEventTerminal_isConfirmedByOneRead); the tests here fail that
+// read, so the report itself raises.
 func confirmedBySnapshot(source *waitTestSource) (send func(stateObservation)) {
 	var last stateObservation
 	source.answer = func() []stateObservation { return []stateObservation{last} }
@@ -52,11 +53,12 @@ func TestWait_whenPriorEventHasReason_doesNotBorrowForSlimTerminalEvent(t *testi
 func TestWait_whenFullReadFollowsEvent_restoresReasonProvenance(t *testing.T) {
 	for _, read := range []string{"refresh", "wait"} {
 		t.Run(read, func(t *testing.T) {
-			// Given: event-backed state followed by an authoritative read.
+			// Given: event-backed state (whose confirming read fails) followed
+			// by an authoritative read.
 			reads := 0
 			sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 				reads++
-				if reads != 1 {
+				if reads != 2 {
 					w.WriteHeader(http.StatusServiceUnavailable)
 					return
 				}
@@ -135,7 +137,8 @@ func TestWait_whenTerminalEventHasNoReason_handleTakesItVerbatim(t *testing.T) {
 			require.ErrorAs(t, err, &terminal)
 			require.Equal(t, test.borrowed, terminal.Reason)
 			require.Equal(t, test.handle, sandbox.Info().Error)
-			require.Equal(t, 1, reads)
+			// The full read, then the failed confirming read.
+			require.Equal(t, 2, reads)
 		})
 	}
 }

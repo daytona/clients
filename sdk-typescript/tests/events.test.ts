@@ -15,7 +15,6 @@ import {
   toWsUrl,
   attachHub,
   detachHub,
-  isLiveReport,
   targetPredicate,
   regionOf,
   eventDestinationFromHeaders,
@@ -148,6 +147,10 @@ function sandboxDetail(id: string, status: string): Record<string, unknown> {
   return { id, name: id, status, class: 'linux', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 2048, port_map: [], region_id: 'regiona' }
 }
 
+function hubApi(hub: WaitHub): AxiosInstance {
+  return (hub as unknown as { api: AxiosInstance }).api
+}
+
 function mockAxios(
   opts: { ticketStatus?: number; sandboxStatus?: string; ticketDelayMs?: number; getStatus?: number } = {},
 ): AxiosInstance {
@@ -226,9 +229,9 @@ function makeHub(
     config,
     fc.factory.bind(fc) as unknown as (url: string, protocols: readonly string[]) => WebSocket,
     api,
-    // No final check unless a test asks for it: its read would decide a
-    // silent socket's short waits.
-    { finalCheckReserveMs: 0, ...opts.timings },
+    // The production final check; a test whose silent socket's short wait
+    // must not be read opts out with `timings: { finalCheckReserveMs: 0 }`.
+    opts.timings ?? {},
   )
 }
 
@@ -383,7 +386,9 @@ describe('WaitHub: snapshot then live', () => {
 
   test("a terminal frame's error message reaches the raised error, live and held", async () => {
     const fc = makeFakeConnector()
-    const hub = makeHub(fc)
+    const api = mockAxios()
+    ;(api.get as jest.Mock).mockResolvedValue({ data: { ...sandboxDetail(SANDBOX_ID, 'failed'), error: 'the guest crashed' }, headers: {} })
+    const hub = makeHub(fc, { api })
     const ws = fc.prepare()
     const background = hub.wait(SANDBOX_ID, targetPredicate(new Set(['destroyed']), new Set()), { timeout: 5000 })
     void background.catch(() => undefined)
@@ -393,14 +398,12 @@ describe('WaitHub: snapshot then live', () => {
     const failed = { type: 'snapshot', id: SANDBOX_ID, status: 'failed', version: 1, error: 'the guest crashed' }
     await waitUntil(() => subscribes() === 1)
     ws.inject(failed)
-    // A terminal state is confirmed by the snapshot of a fresh subscribe.
-    await waitUntil(() => subscribes() === 2)
-    ws.inject(failed)
+    // The live frame is confirmed by one read; a wait that starts later
+    // while the hub holds that report is judged by the same read.
     await expect(live).rejects.toMatchObject({ rawState: 'failed', reason: 'the guest crashed' })
     const held = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })
-    await waitUntil(() => subscribes() === 3)
-    ws.inject(failed)
     await expect(held).rejects.toMatchObject({ rawState: 'failed', reason: 'the guest crashed' })
+    expect((api.get as jest.Mock).mock.calls).toHaveLength(1)
     await hub.detach()
   })
 
@@ -480,16 +483,17 @@ describe('WaitHub: snapshot then live', () => {
 
   test('target predicate: terminal state rejects', async () => {
     const fc = makeFakeConnector()
-    const hub = makeHub(fc)
+    const hub = makeHub(fc, { api: mockAxios({ sandboxStatus: 'failed' }) })
     const ws = fc.prepare()
     const prom = hub.wait(SANDBOX_ID, targetPredicate(new Set(['started']), new Set(['destroying', 'destroyed', 'error'])), { timeout: 5000 })
     const subscribes = (): number => ws.sentFrames().filter((f) => f['type'] === 'subscribe').length
     await waitUntil(() => subscribes() === 1)
     ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'failed', version: 1 })
-    // A live report: its caller confirms it with one read.
+    // Confirmed by exactly one plain read (no `wait` query), which shows it.
     const error = await prom.catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(SandboxTerminalStateError)
-    expect(isLiveReport(error)).toBe(true)
+    const get = (hubApi(hub).get as jest.Mock).mock.calls as Array<[string, { params?: unknown }?]>
+    expect(get.map(([url, config]) => [url, config?.params])).toEqual([[`/sandboxes/${SANDBOX_ID}`, undefined]])
   })
 
   test('stopped is not terminal with default terminal set', async () => {
@@ -2578,13 +2582,28 @@ describe('a terminal state the hub reports, on the real hub', () => {
   }
   const subscribes = (ws: FakeWebSocket): number => ws.sentFrames().filter((f) => f['type'] === 'subscribe').length
 
-  test.each(['failed', 'lost'])('a wait rejected from a held %s state carries its wire status', async (state) => {
-    const { hub, keeper, ws } = await hold(state)
+  test('runs the final check by default and reads once when the socket stays silent', async () => {
+    // The production final check: with min(15 s, budget / 4) left the wait
+    // re-subscribes; no frame follows, so it reads once, in a batch.
+    const fc = makeFakeConnector()
+    const ws = fc.prepare()
+    const api = mockAxios()
+    const hub = makeHub(fc, { api, timings: { pongDeadlineMs: 50 } })
     try {
-      const waiting = hub.wait(SANDBOX_ID, targetPredicate(new Set(['started']), new Set(['destroying', 'destroyed', 'error'])), { timeout: 5_000 }).catch((caught: unknown) => caught)
-      await waitUntil(() => subscribes(ws) === 2)
-      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: state, version: 1 })
-      const error: unknown = await waiting
+      const outcome = await hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 400 })
+      expect(outcome.state).toBe('started')
+      expect(subscribes(ws)).toBe(2)
+      expect((api.get as jest.Mock).mock.calls.map((call) => call[0])).toEqual(['/sandboxes/batch-wait'])
+    } finally {
+      await hub.detach()
+    }
+  })
+
+  test.each(['failed', 'lost'])('a wait rejected from a held %s state carries its wire status', async (state) => {
+    const { hub, keeper } = await hold(state, mockAxios({ sandboxStatus: state }))
+    try {
+      // The held state is confirmed by one plain read, which shows it too.
+      const error: unknown = await hub.wait(SANDBOX_ID, targetPredicate(new Set(['started']), new Set(['destroying', 'destroyed', 'error'])), { timeout: 5_000 }).catch((caught: unknown) => caught)
       expect(error).toBeInstanceOf(SandboxTerminalStateError)
       expect(error).toMatchObject({ state: 'error', rawState: state })
     } finally {
@@ -2593,17 +2612,14 @@ describe('a terminal state the hub reports, on the real hub', () => {
     }
   })
 
-  test('a held terminal state is confirmed by a snapshot, with no read', async () => {
+  test('a held terminal state whose confirming read fails throws the held state', async () => {
     const { createSandbox } = await import('./helpers/sandbox')
     const api = mockAxios({ getStatus: 503 })
-    const { hub, keeper, ws } = await hold('lost', api)
+    const { hub, keeper } = await hold('lost', api)
     try {
       const sandbox = createSandbox({ id: SANDBOX_ID, class: 'linux', status: 'running', region_id: 'regiona' }, api, undefined, 'key', undefined, {}, undefined, undefined, hub)
-      const waiting = sandbox.wait({ until: 'started', timeoutSeconds: 5 }).catch((caught: unknown) => caught)
-      await waitUntil(() => subscribes(ws) === 2)
-      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'lost', version: 1 })
-      const error: unknown = await waiting
-      expect((api.get as jest.Mock).mock.calls).toHaveLength(0)
+      const error: unknown = await sandbox.wait({ until: 'started', timeoutSeconds: 5 }).catch((caught: unknown) => caught)
+      expect((api.get as jest.Mock).mock.calls.map((call) => call[0])).toEqual([`/sandboxes/${SANDBOX_ID}`])
       expect(error).toBeInstanceOf(SandboxTerminalStateError)
       expect(error).toMatchObject({ state: 'error', rawState: 'lost' })
       expect((error as { reason?: string }).reason).toBeUndefined()

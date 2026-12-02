@@ -176,19 +176,22 @@ Reads in `_wait_for_state`:
   activity clock stay as of the last read).
 - The rules themselves are in the README's "How waits work"; this is where
   they live. While the socket works, the sandbox is read only to confirm a
-  terminal report (`WaitHub`, contract `client_rules`). A state the hub held
-  when the waiter registered (a terminal one, `destroyed` included; with
-  `confirm_held`, for restart, a target too) is confirmed by re-subscribing
-  the id: only a snapshot answering a subscribe sent since `confirm_since`
+  terminal report (`WaitHub`, contract `client_rules`). A terminal report
+  that is not a target (`error`, `destroyed`, and `destroying` unless the
+  wait targets `destroyed`, as a delete does), whether a frame brings it or
+  the hub held it when the waiter registered, goes to `_report_terminal`:
+  one plain read per report and socket (`_confirm_reads` / `_confirm_read`,
+  shared by every waiter on the id, judged per waiter by `_judge`) decides.
+  A read that shows a state to wait on refutes the report: its
+  `(wire status, version)` goes into `refuted`, frames and held states
+  repeating it decide nothing (`repeated_at` makes the final check still
+  read), and it is read once more `_CONFIRM_REREAD_S` (±10%) after the first
+  read. A waiter whose budget runs out while its report is being read raises
+  the report (`pending_report`); a failed read raises it too. With
+  `confirm_held` (restart), a held target is confirmed by re-subscribing the
+  id: only a snapshot answering a subscribe sent since `confirm_since`
   decides (`sent_at` keeps each id's unanswered subscribe times, paired
-  oldest first: `_answered_subscribe`). A live terminal report that is not a
-  target (`error`, `destroyed`, and `destroying` unless the wait targets
-  `destroyed`, as a delete does) rejects the waiter marked `is_live_report`;
-  `AsyncSandbox._wait_for_state` confirms it with one read
-  (`_confirm_live_report`), and a read that shows a state to wait on
-  re-enters the hub with `skip_held`. With no budget left, or a failed read,
-  the report raises; a spent budget raises the timeout and the handle keeps
-  the last reported state. A target decides at once. The final check
+  oldest first: `_answered_subscribe`). A target decides at once. The final check
   re-subscribes at min(15 s, budget / 4) left (±10%) and joins one batched
   read only when no frame arrives within min(the pong deadline, half the
   budget left) of the re-subscribe going out (`final_check_schedule`,
@@ -201,12 +204,14 @@ Reads in `_wait_for_state`:
   transport, socket endpoint and read query); a batched read evaluates the
   state at once, with no confirming read (a target returns, a terminal state
   raises, any other state is read again next round), and the handle takes
-  the item's state and error, plus the fields it lacks
-  (`_adopt_batch_item`). An id too long for any batch fails its wait with no
-  request. An id omitted
-  under `X-Daytona-Cells-Failed` is read again next round; a failed batch
-  request is marked (`mark_batch_request_failure`) so a 404 there is never a
-  missing sandbox.
+  the item's state and error, and every other field it carries present and
+  not null (`_adopt_batch_item`, `_BATCH_ITEM_FIELDS`). Rounds are spaced by
+  the interval lengthened by 0-20% (`_batch_spread`), never shortened. An id
+  too long for any request fails `wait()` up front (`_id_too_long`). An id
+  omitted under `X-Daytona-Cells-Failed`, or next to an item that names no id
+  (skipped), is read again next round; a transient batch failure is retried
+  next round, and any other fails the round's waiters, marked
+  (`mark_batch_request_failure`) so a 404 there is never a missing sandbox.
 - The macOS post-target read: only `start()` / `resume()` pass
   `read_after_target=self._is_macos`, checked when the report arrives, for
   the boot mode and the reservation. It happens while budget remains and

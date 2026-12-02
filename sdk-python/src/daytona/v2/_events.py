@@ -245,6 +245,12 @@ def _frame_chunks(entries: List[object], kind: str) -> List[List[object]]:
     return frames
 
 
+def _batch_spread() -> float:
+    """A batch round's jitter: the interval is lengthened by up to 20% and
+    never shortened, so the minimum interval stays a floor."""
+    return 1.0 + random.uniform(0.0, 2 * _RECONCILE_JITTER)
+
+
 def _spread() -> float:
     """A ±10% jitter factor for one round of a shared timer."""
     return 1.0 + random.uniform(-_RECONCILE_JITTER, _RECONCILE_JITTER)
@@ -390,9 +396,11 @@ class WaitOutcome:
     # Resolved from the state the hub already held when the wait registered,
     # not from a frame received since.
     held: bool = False
-    # The sandbox as a batched read returned it (a full read, unlike a frame,
-    # which carries only the state and the error message).
+    # The sandbox as a read returned it (unlike a frame, which carries only
+    # the state and the error message): a batched read's item, or with
+    # ``full_read`` the plain read that confirmed a terminal report.
     detail: Optional[Dict[str, JsonValue]] = None
+    full_read: bool = False
 
 
 #: What a wait's batched read holds for: the query key (``wait`` or
@@ -426,6 +434,9 @@ class _Waiter:
     confirm_held: bool = False
     # Since when the waiter waits for a snapshot to confirm a state.
     confirm_since: Optional[float] = None
+    # A terminal report a read is confirming for this waiter: it raises if the
+    # budget runs out first.
+    pending_report: Optional[WaitOutcome] = None
     final_check_task: Optional[asyncio.Task[None]] = None
     # The batch the waiter is read in, when it is.
     read_slot: Optional[_BatchSlot] = None
@@ -570,6 +581,14 @@ class _SocketState:
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # When each id's latest subscribe went out on this socket.
     last_sent: Dict[str, float] = field(default_factory=dict)
+    # The terminal report of each id a confirming read refuted: (wire status,
+    # version). A frame or held state repeating it decides nothing.
+    refuted: Dict[str, Tuple[str, int]] = field(default_factory=dict)
+    # The confirming reads under way (or done) for each id's latest report.
+    confirms: Dict[str, _Confirm] = field(default_factory=dict)
+    # When a frame repeating an id's refuted report last arrived, until a
+    # frame that does not repeat it: the final check then still reads.
+    repeated_at: Dict[str, float] = field(default_factory=dict)
     subscribe_tokens: float = float(_SUBSCRIBE_BURST)
     subscribe_tokens_at: float = field(default_factory=_clock.monotonic)
 
@@ -609,14 +628,26 @@ def _answered_at_once(query: ReadQuery, raw: str) -> bool:
     return raw in (_EXACT_WAIT_ANSWERS if key == "wait_exact" else _LOOSE_WAIT_ANSWERS)
 
 
-_LIVE_REPORT = "_daytona_live_report"
+#: Terminal states no lag can show: a confirming read that shows one decides.
+_IRREVERSIBLE: Final = frozenset({"destroying", "destroyed", "error"})
+#: A refuted report is read once more this long after the first read (±10%):
+#: that read may have been answered before the platform committed the report.
+_CONFIRM_REREAD_S: Final = 2.0
+#: Reads of one report per socket: the first and the re-read.
+_CONFIRM_MAX_READS: Final = 2
 
 
-def is_live_report(error: BaseException) -> bool:
-    """Whether a terminal state came from a live socket report (an event, or a
-    snapshot that answers no confirmation): one read of the sandbox confirms
-    it, since the runner may push a provisional terminal state."""
-    return getattr(error, _LIVE_REPORT, False) is True
+@dataclass
+class _Confirm:
+    """The confirming reads of one terminal report of one sandbox on one
+    socket (contract ``client_rules.confirm``)."""
+
+    key: Tuple[str, int]
+    report: WaitOutcome
+    reads: int = 0
+    task: Optional[asyncio.Task[None]] = None
+    # The latest read, which a wait registering later is judged by.
+    read: Optional[WaitOutcome] = None
 
 
 _BATCH_REQUEST_FAILURE = "_daytona_batch_request_failure"
@@ -776,6 +807,7 @@ class WaitHub:
             sock.pending_unsubscribe_ids.clear()
             sock.unsubscribe_replaced_ids.clear()
             sock.refused_retry_ids.clear()
+            self._drop_confirms(sock)
         # The hub closes when its last client does.
         err = ClientClosedError()
         for waiters in self._waiters.values():
@@ -786,6 +818,15 @@ class WaitHub:
         self._waiters.clear()
         self._cancel_batches()
         await self._api.close()
+
+    @staticmethod
+    def _drop_confirms(sock: _SocketState) -> None:
+        for confirm in sock.confirms.values():
+            if confirm.task is not None and not confirm.task.done():
+                confirm.task.cancel()
+        sock.confirms.clear()
+        sock.refuted.clear()
+        sock.repeated_at.clear()
 
     def _cancel_batches(self) -> None:
         for slots in self._slots.values():
@@ -938,6 +979,7 @@ class WaitHub:
         source.snapshot_pending.clear()
         source.sent_at.clear()
         source.last_sent.clear()
+        self._drop_confirms(source)
         self._clear_pending_subscribe_ids(source)
         source.refused_retry_ids.clear()
         if source.refused_retry_task is not None and not source.refused_retry_task.done():
@@ -1018,17 +1060,17 @@ class WaitHub:
         confirm_held: bool = False,
         read_query: Optional[Callable[[], ReadQuery]] = None,
         reader: Optional[_Reader] = None,
-        skip_held: bool = False,
     ) -> WaitOutcome:
         """Wait for a predicate on sandbox_id.
 
         Returns the resolving :class:`WaitOutcome`. While the waiter's socket
-        is open or reconnecting, only the socket decides: a state it already
-        held when the wait registered (a terminal one, and with
-        ``confirm_held`` a target too) is confirmed by re-subscribing the id,
-        whose snapshot decides, and a terminal state a live report shows
-        (``destroyed`` included) rejects the wait as a live report
-        (:func:`is_live_report`), which the caller confirms with one read. A
+        is open or reconnecting, only the socket decides. A terminal state that
+        is not a target, ``destroyed`` included, whether a frame reports it or
+        the hub already held it, is confirmed by one plain read of the sandbox
+        shared by every wait on the id (:meth:`_start_confirm`), and that read
+        decides; a report it refuted decides nothing when repeated. With
+        ``confirm_held``, a held target is confirmed by re-subscribing the id,
+        whose snapshot decides. A
         bounded wait still pending when min(15 s, budget / 4) (±10%) is left
         re-subscribes its id once (the final check), and is read once through
         the batched reads if no frame then arrives for min(the pong deadline,
@@ -1042,11 +1084,14 @@ class WaitHub:
         next round). A failed batch request is a failed read of every id in
         it, never a not-found. The reads go
         through ``reader``, the waiting client's transport (the hub's own when
-        none is given). ``skip_held`` ignores the state the hub holds (one a
-        read already refuted).
+        none is given).
         """
         if self._closed:
             raise ClientClosedError()
+        if len(quote(sandbox_id, safe="")) + 3 > _BATCH_MAX_ID_BYTES:
+            # No request can carry it (a subscribe frame or a batched read):
+            # the wait fails up front, as a read of it would.
+            raise _id_too_long(sandbox_id)
         start = _clock.monotonic()
         deadline = None if (timeout is None or timeout == 0) else start + timeout
         if deadline is not None and timeout is not None and timeout <= 0:
@@ -1076,9 +1121,7 @@ class WaitHub:
             sock.idle_since = None
             held = (
                 sock.states.get(sandbox_id)
-                if sandbox_id in sock.subscriptions
-                and sandbox_id not in sock.snapshot_pending
-                and not skip_held
+                if sandbox_id in sock.subscriptions and sandbox_id not in sock.snapshot_pending
                 else None
             )
             if held is not None:
@@ -1089,13 +1132,17 @@ class WaitHub:
                 if verdict == "resolve" and not confirm_held:
                     _remove_waiter(self._waiters, waiter)
                     return outcome
-                if verdict != "keep":
-                    # The held state may be from before the operation, and a
-                    # terminal one (``destroyed`` included) may be a runner's
-                    # provisional report: the snapshot of a fresh subscribe
-                    # decides.
+                if verdict == "resolve":
+                    # A held target of an operation that ends where it began
+                    # (restart) may predate it: the snapshot of a fresh
+                    # subscribe decides.
                     waiter.confirm_since = start
                     self._enqueue_subscribe_ids(sock, [sandbox_id])
+                elif verdict == "reject":
+                    # A held terminal state, `destroyed` included, may be a
+                    # runner's provisional report: one read decides (none for
+                    # a report a read already refuted).
+                    self._report_terminal(sock, sandbox_id, outcome, sock.versions.get(sandbox_id, -1))
             # The newest waiter's start: a fresh wait (a start() next to an old
             # background wait, say) gets the young schedule, not the old wait's.
             sock.waited_since[sandbox_id] = start
@@ -1124,6 +1171,13 @@ class WaitHub:
             return await future
         except asyncio.TimeoutError:
             self._finish_waiter(waiter)
+            report = waiter.pending_report
+            if report is not None:
+                # The budget ran out before the confirming read decided: the
+                # report itself is the outcome.
+                raise SandboxTerminalStateError(
+                    sandbox_id, report.state, raw_state=report.raw_state or None, reason=report.reason
+                ) from None
             raise _timeout_error(sandbox_id) from waiter.last_error
         except asyncio.CancelledError:
             self._finish_waiter(waiter)
@@ -1137,9 +1191,7 @@ class WaitHub:
         # it since this wait registered.
         self._maybe_unsubscribe_for_id(waiter.sandbox_id)
 
-    def _settle(
-        self, waiter: _Waiter, outcome: WaitOutcome, verdict: _EvalResult, *, live_report: bool = False
-    ) -> None:
+    def _settle(self, waiter: _Waiter, outcome: WaitOutcome, verdict: _EvalResult) -> None:
         if verdict == "keep" or waiter.future.done():
             return
         self._finish_waiter(waiter)
@@ -1152,8 +1204,6 @@ class WaitHub:
                 raw_state=outcome.raw_state or None,
                 reason=outcome.reason,
             )
-            if live_report:
-                setattr(error, _LIVE_REPORT, True)
             waiter.future.set_exception(error)
 
     def _find_socket_for_sandbox(self, sandbox_id: str) -> Optional[_SocketState]:
@@ -1190,7 +1240,12 @@ class WaitHub:
         current = self._find_socket_for_sandbox(waiter.sandbox_id)
         if current is None or current.reading:
             return
-        if current.last_received_at <= resubscribed_at:
+        # A snapshot repeating a refuted report answers nothing: the read
+        # still runs.
+        if (
+            current.last_received_at <= resubscribed_at
+            or current.repeated_at.get(waiter.sandbox_id, float("-inf")) >= resubscribed_at
+        ):
             self._read_waiter(waiter, once=True)
 
     async def _subscribe_sent(self, waiter: _Waiter, since: float) -> Optional[float]:
@@ -1233,18 +1288,7 @@ class WaitHub:
     def _place(self, waiter: _Waiter, query: ReadQuery) -> None:
         cost = len(quote(waiter.sandbox_id, safe="")) + 3
         if cost > _BATCH_MAX_ID_BYTES:
-            # No batch can carry it, and the API refuses the query string: the
-            # wait fails, with no request sent.
-            self._fail_waiter(
-                waiter,
-                create_error(
-                    f"sandbox id is too long to read: {cost - 3} encoded bytes, at most "
-                    f"{_BATCH_MAX_ID_BYTES - 3}",
-                    400,
-                    "BAD_REQUEST",
-                    "SDK",
-                ),
-            )
+            self._fail_waiter(waiter, _id_too_long(waiter.sandbox_id))
             return
         reader: _Reader = waiter.reader if waiter.reader is not None else self._api
         endpoint, _ = self._socket_key_for(waiter.sandbox_id, waiter.region_hint)
@@ -1360,7 +1404,7 @@ class WaitHub:
             if not waiters:
                 break
             started = _clock.monotonic()
-            spread = _spread()
+            spread = _batch_spread()
             for waiter in waiters:
                 waiter.last_read_at = started
             slot.in_flight = True
@@ -1397,19 +1441,13 @@ class WaitHub:
                     backoff = min(max(READ_RETRY_MIN_DELAY_S, backoff * 2), READ_RETRY_MAX_DELAY_S)
                     retry_pause = max(hint, backoff)
                     continue
-                # The batch request failed: a failed read of every id in it,
-                # never a not-found (a delete must not report ``destroyed``).
+                # The batch request failed for good (any answer that is not 2xx
+                # and not transient): every waiter of it fails with that error
+                # at once, the final check's included, never as a not-found (a
+                # delete must not report ``destroyed``).
                 mark_batch_request_failure(error)
-                decisive = isinstance(error, (AuthenticationError, ForbiddenError, ClientClosedError))
                 for waiter in members:
-                    if waiter.read_once and not decisive:
-                        # The final check's one read: a failure that decides
-                        # nothing leaves the wait to run out, with it as the
-                        # cause.
-                        waiter.last_error = error
-                        self._stop_reading(waiter)
-                    else:
-                        self._fail_waiter(waiter, error)
+                    self._fail_waiter(waiter, error)
                 continue
             if answer is None:
                 # A waiter joined: re-issue at once with it (the minimum
@@ -1527,17 +1565,23 @@ class WaitHub:
         refused: Dict[str, DaytonaError] = {}
         for item in items:
             item_id = item.get("id") if isinstance(item, dict) else None
-            if not isinstance(item_id, str):
-                raise create_error("malformed response: a sandbox has no id", 400, "BAD_REQUEST", "SDK")
+            if not isinstance(item_id, str) or not item_id:
+                # No wait can tell it answers it: it is skipped, and an id the
+                # answer omits may be the one it was, so none is concluded
+                # missing this round.
+                partial = True
+                continue
             identity = sandbox_identity(item_id)
             try:
                 found[identity] = sandbox_detail_wire(item)
             except DaytonaError as error:
                 refused[identity] = error
                 continue
-            if identity not in requested:
-                # An item no request named: an id the answer omits may be its
-                # other spelling, so none is concluded missing this round.
+            if identity not in requested and identity == item_id:
+                # An item no request named, in a spelling that names no
+                # sandbox identity: an id the answer omits may be its other
+                # spelling, so none is concluded missing this round. (One that
+                # decodes to another sandbox answers none of these waits.)
                 partial = True
         return found, partial, refused
 
@@ -1880,6 +1924,7 @@ class WaitHub:
                                 sock.states[sid], sock.raw_states.get(sid, ""), sock.reasons.get(sid)
                             ),
                             answered=answered,
+                            version=sock.versions.get(sid, -1),
                             replay=True,
                         )
                     continue
@@ -1897,7 +1942,9 @@ class WaitHub:
                     sock.reasons.pop(sid, None)
                 else:
                     sock.reasons[sid] = reason
-                self._dispatch_state(sock, sid, WaitOutcome(decoded, raw, reason), answered=answered)
+                self._dispatch_state(
+                    sock, sid, WaitOutcome(decoded, raw, reason), answered=answered, version=version
+                )
             elif ftype == "error":
                 sid = frame.get("id")
                 code = frame.get("code")
@@ -1968,23 +2015,31 @@ class WaitHub:
         outcome: WaitOutcome,
         *,
         answered: Optional[float],
+        version: int,
         replay: bool = False,
     ) -> None:
         """Resolve or reject waiters on a frame.
 
-        A target state decides. A state the hub held when a waiter registered
-        is confirmed first: the id is re-subscribed and the snapshot that
-        answers that subscribe decides. A terminal state a live report shows
-        (``destroyed`` included: the runner's report is provisional until the
-        platform commits it) rejects the waiter as a live report
-        (:func:`is_live_report`), which its caller confirms with one read of
-        the sandbox. ``answered`` is when the
-        subscribe a snapshot answers went out (``None`` for an event);
-        ``replay`` re-evaluates the state the socket holds for an older
-        snapshot that answered a subscribe."""
+        A target state decides. A terminal state that is not a waiter's
+        target, ``destroyed`` included, is provisional until the platform
+        commits it: one plain read of the sandbox, shared by every wait on the
+        id, decides (:meth:`_report_terminal`); a frame repeating a report a
+        read refuted decides nothing. With ``confirm_held``, a held target is
+        confirmed first: the id is re-subscribed and the snapshot that answers
+        that subscribe decides. ``answered`` is when the subscribe a snapshot
+        answers went out (``None`` for an event); ``replay`` re-evaluates the
+        state the socket holds for an older snapshot that answered a
+        subscribe."""
         waiters = self._waiters.get(sandbox_id)
         if not waiters:
             return
+        if sock.refuted.get(sandbox_id) == (outcome.raw_state, version):
+            # The report a read refuted, repeated (a stale sweep, a final
+            # check, a reconnect): it decides nothing.
+            sock.repeated_at[sandbox_id] = _clock.monotonic()
+            return
+        sock.repeated_at.pop(sandbox_id, None)
+        report = False
         for w in list(waiters):
             if not replay:
                 w.last_raw = outcome.raw_state or w.last_raw
@@ -1996,7 +2051,10 @@ class WaitHub:
                 w.confirm_since = None
                 if replay and verdict != "keep" and w.observe is not None:
                     w.observe(outcome)
-                self._settle(w, outcome, verdict)
+                if verdict == "reject":
+                    report = True
+                else:
+                    self._settle(w, outcome, verdict)
             elif replay:
                 continue
             elif (
@@ -2008,14 +2066,155 @@ class WaitHub:
                 # A snapshot as of before this wait: it confirms nothing.
                 continue
             elif verdict == "resolve":
-                # A target decides at once, also while another report is
-                # being confirmed.
+                # A target decides at once, also while a report is being
+                # confirmed.
                 self._settle(w, outcome, verdict)
-            elif verdict == "reject" and (answered is None or w.confirm_since is None):
-                # A live report: the runner may push a terminal state that is
-                # provisional, and a fresh snapshot shows the same, so one
-                # read of the sandbox confirms it (the caller's).
-                self._settle(w, outcome, verdict, live_report=True)
+            elif verdict == "reject":
+                report = True
+        if report:
+            self._report_terminal(sock, sandbox_id, outcome, version)
+
+    # ------------------------------------------------------------------
+    # Confirming reads (client_rules.confirm)
+    # ------------------------------------------------------------------
+
+    def _report_terminal(
+        self, sock: _SocketState, sandbox_id: str, report: WaitOutcome, version: int
+    ) -> None:
+        """Confirm a terminal report (a frame's, or a state the hub held) with
+        one plain read of the sandbox, shared by every wait on the id. A
+        report a read already refuted decides nothing; one being read now
+        waits for that read."""
+        key = (report.raw_state, version)
+        if sock.refuted.get(sandbox_id) == key:
+            return
+        current = sock.confirms.get(sandbox_id)
+        if current is not None and current.key == key:
+            if current.read is not None:
+                # Already read: that read decides for the waits since, too.
+                for w in self._live(sandbox_id, list(self._waiters.get(sandbox_id, []))):
+                    if _evaluate(w.predicate, report.state, sandbox_id) == "reject":
+                        self._judge(w, current.read, current.report)
+            else:
+                self._cover(sandbox_id, current.report)
+            return
+        if current is not None and current.task is not None and not current.task.done():
+            current.task.cancel()
+        confirm = _Confirm(key=key, report=report)
+        sock.confirms[sandbox_id] = confirm
+        self._cover(sandbox_id, report)
+        confirm.task = asyncio.get_running_loop().create_task(self._confirm_reads(sock, sandbox_id, confirm))
+
+    def _cover(self, sandbox_id: str, report: WaitOutcome) -> None:
+        """Mark the waits a report is pending for: they raise it if their
+        budget runs out before the confirming read decides."""
+        for w in self._waiters.get(sandbox_id, []):
+            if not w.future.done() and _evaluate(w.predicate, report.state, sandbox_id) == "reject":
+                w.pending_report = report
+
+    async def _confirm_reads(self, sock: _SocketState, sandbox_id: str, confirm: _Confirm) -> None:
+        """The confirming reads of one report: one at once and, when it
+        refutes the report, one more about 2 s later (the first may have been
+        answered before the platform committed the report). After those, only
+        the final check reads."""
+        while confirm.reads < _CONFIRM_MAX_READS:
+            if confirm.reads > 0:
+                await _sleep(_jittered(_CONFIRM_REREAD_S))
+                if sock.confirms.get(sandbox_id) is not confirm:
+                    return
+            waiters = [w for w in self._waiters.get(sandbox_id, []) if not w.future.done()]
+            if not waiters:
+                return
+            confirm.reads += 1
+            if not await self._confirm_read(sock, sandbox_id, confirm, waiters):
+                return
+
+    async def _confirm_read(
+        self, sock: _SocketState, sandbox_id: str, confirm: _Confirm, waiters: List[_Waiter]
+    ) -> bool:
+        """One confirming read; whether the report stays refuted (some wait
+        goes on)."""
+        from ._api_core import sandbox_detail_wire  # a cycle at import time
+
+        report = confirm.report
+        reader: _Reader = next((w.reader for w in waiters if w.reader is not None), self._api)
+        remaining = [w.deadline_at - _clock.monotonic() for w in waiters if w.deadline_at is not None]
+        timeout = None if len(remaining) < len(waiters) else max(0.0, max(remaining))
+        try:
+            detail = sandbox_detail_wire(
+                expect_object(
+                    await reader.send(
+                        RequestSpec("GET", f"/sandboxes/{quote(sandbox_id, safe='')}", timeout=timeout)
+                    )
+                )
+            )
+        except asyncio.CancelledError:
+            raise
+        except NotFoundError as error:
+            # A sandbox the read no longer finds confirms a `destroyed` report;
+            # after any other, it is a not-found (a delete reads it as done).
+            for w in self._live(sandbox_id, waiters):
+                if report.state == "destroyed":
+                    self._settle(w, report, "reject")
+                else:
+                    self._fail_waiter(w, error)
+            return False
+        except (AuthenticationError, ForbiddenError, ClientClosedError) as error:
+            for w in self._live(sandbox_id, waiters):
+                self._fail_waiter(w, error)
+            return False
+        except DaytonaError:
+            # A read that decides nothing: the report itself is the outcome.
+            for w in self._live(sandbox_id, waiters):
+                self._settle(w, report, "reject")
+            return False
+        except Exception as error:
+            for w in self._live(sandbox_id, waiters):
+                self._fail_waiter(w, error)
+            return False
+        raw = str(detail.get("status") or "")
+        reason = detail.get("error")
+        outcome = WaitOutcome(
+            sandbox_state(raw),
+            raw,
+            reason if isinstance(reason, str) and reason else None,
+            detail=detail,
+            full_read=True,
+        )
+        confirm.read = outcome
+        refuted = False
+        for w in self._live(sandbox_id, list(self._waiters.get(sandbox_id, []))):
+            if w.observe is not None:
+                w.observe(outcome)
+            if _evaluate(w.predicate, report.state, sandbox_id) != "reject":
+                # The report was no terminal state for this wait: only a
+                # target the read shows decides it.
+                if _evaluate(w.predicate, outcome.state, sandbox_id) == "resolve":
+                    self._settle(w, outcome, "resolve")
+                continue
+            refuted = self._judge(w, outcome, report) or refuted
+        if refuted and sock.confirms.get(sandbox_id) is confirm:
+            sock.refuted[sandbox_id] = confirm.key
+        return refuted
+
+    def _judge(self, w: _Waiter, outcome: WaitOutcome, report: WaitOutcome) -> bool:
+        """Decide a wait by a confirming read; whether the read refuted the
+        report for it (it waits on)."""
+        verdict = _evaluate(w.predicate, outcome.state, w.sandbox_id)
+        if verdict == "resolve":
+            self._settle(w, outcome, verdict)
+            return False
+        if verdict == "reject" and (outcome.state in _IRREVERSIBLE or outcome.state == report.state):
+            # A terminal state no lag can show, or the reported one again (an
+            # operation's own failure state): the read's state and reason
+            # decide.
+            self._settle(w, outcome, verdict)
+            return False
+        w.pending_report = None
+        return True
+
+    def _live(self, sandbox_id: str, waiters: List[_Waiter]) -> List[_Waiter]:
+        return [w for w in waiters if not w.future.done() and w in self._waiters.get(sandbox_id, [])]
 
     def _dispatch_not_found(self, sock: _SocketState, sandbox_id: str, *, was_known: bool) -> None:
         """Handle NOT_FOUND error frame."""
@@ -2293,6 +2492,11 @@ class WaitHub:
         sock.snapshot_pending.pop(sandbox_id, None)
         sock.sent_at.pop(sandbox_id, None)
         sock.last_sent.pop(sandbox_id, None)
+        sock.refuted.pop(sandbox_id, None)
+        sock.repeated_at.pop(sandbox_id, None)
+        confirm = sock.confirms.pop(sandbox_id, None)
+        if confirm is not None and confirm.task is not None and not confirm.task.done():
+            confirm.task.cancel()
         sock.refused_retry_ids.discard(sandbox_id)
         self._enqueue_unsubscribe_ids(sock, [sandbox_id], held)
         if not self._has_any_waiter_for(sock):
@@ -2420,6 +2624,16 @@ class WaitHub:
 # ---------------------------------------------------------------------------
 # Waiter utilities
 # ---------------------------------------------------------------------------
+
+
+def _id_too_long(sandbox_id: str) -> DaytonaError:
+    cost = len(quote(sandbox_id, safe=""))
+    return create_error(
+        f"sandbox id is too long to read: {cost} encoded bytes, at most {_BATCH_MAX_ID_BYTES - 3}",
+        400,
+        "BAD_REQUEST",
+        "SDK",
+    )
 
 
 def _timeout_error(sandbox_id: str) -> RequestTimeoutError:

@@ -237,22 +237,22 @@ func TestRestart_whenTheSourceHoldsStartedAndASnapshotContradictsIt_waits(t *tes
 // heldStoppedAtTheLastPhase is a source that reports stopped to phase 1,
 // starting to phase 2 and, to phase 3, the stopped it held from the stop,
 // which a re-subscribe answers with answer.
-func heldStoppedAtTheLastPhase(answer ...stateObservation) *heldStateSource {
+func heldStoppedAtTheLastPhase(after ...stateObservation) *heldStateSource {
 	stopped := stateObservation{State: SandboxStateStopped, RawState: "stopped"}
 	held := stateObservation{State: SandboxStateStopped, RawState: "stopped", Held: true}
 	return &heldStateSource{
-		watches: [][]stateObservation{{stopped}, {{State: SandboxStateStarting, RawState: "booting"}}, {held}},
-		answers: [][]stateObservation{answer},
+		watches: [][]stateObservation{{stopped}, {{State: SandboxStateStarting, RawState: "booting"}}, append([]stateObservation{held}, after...)},
 	}
 }
 
 func TestRestart_whenAHeldStopped(t *testing.T) {
 	for name, test := range map[string]struct {
-		answer []stateObservation
-		check  func(t *testing.T, sandbox *Sandbox, err error)
+		read  string
+		after []stateObservation
+		check func(t *testing.T, sandbox *Sandbox, err error)
 	}{
 		"is confirmed, raises it": {
-			answer: []stateObservation{{State: SandboxStateStopped, RawState: "stopped"}},
+			read: "stopped",
 			check: func(t *testing.T, _ *Sandbox, err error) {
 				var terminal *SandboxTerminalStateError
 				require.ErrorAs(t, err, &terminal)
@@ -260,16 +260,15 @@ func TestRestart_whenAHeldStopped(t *testing.T) {
 			},
 		},
 		"is contradicted, waits on": {
-			answer: []stateObservation{
-				{State: SandboxStateStarting, RawState: "booting"}, {State: SandboxStateStarted, RawState: "running"},
-			},
+			read:  "booting",
+			after: []stateObservation{{State: SandboxStateStarted, RawState: "running"}},
 			check: func(t *testing.T, sandbox *Sandbox, err error) {
 				require.NoError(t, err)
 				require.Equal(t, SandboxStateStarted, sandbox.State())
 			},
 		},
 		"is no longer found, raises not found": {
-			answer: []stateObservation{{NotFound: true}},
+			read: "404",
 			check: func(t *testing.T, _ *Sandbox, err error) {
 				require.ErrorIs(t, err, ErrNotFound)
 				var terminal *SandboxTerminalStateError
@@ -281,16 +280,18 @@ func TestRestart_whenAHeldStopped(t *testing.T) {
 			var seen []string
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
 				"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
-				"GET /sandboxes/sbx":          restartReads(t, &seen, "500"),
+				"GET /sandboxes/sbx":          restartReads(t, &seen, test.read),
 			})
 			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 			require.NoError(t, err)
-			sandbox.client.stateSource = heldStoppedAtTheLastPhase(test.answer...)
+			source := heldStoppedAtTheLastPhase(test.after...)
+			sandbox.client.stateSource = source
 			// When
 			err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
-			// Then: the snapshot of a fresh subscribe decides, with no read.
+			// Then: one plain read of the sandbox decides, with no re-subscribe.
 			test.check(t, sandbox, err)
-			require.Empty(t, seen)
+			require.Equal(t, []string{test.read}, seen)
+			require.Zero(t, source.resubscribes)
 		})
 	}
 }

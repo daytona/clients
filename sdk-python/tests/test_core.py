@@ -8090,11 +8090,23 @@ async def test_sandbox_wait_reads_after_a_socket_decided_outcome_only_when_asked
     await sandbox._wait_for_state(["started"], timeout=60, read_after_target=lambda: True)
     assert refreshes == 1, "a batched read carries no boot mode or reservation"
 
+    # The hub confirms a terminal report itself, with one plain read shared by
+    # every wait on the id (tests/test_events.py,
+    # test_target_rejects_on_terminal); the handle adds none.
     hub.mode = "terminal"
     refreshes = 0
     with pytest.raises(SandboxTerminalStateError):
         await sandbox._wait_for_state(["started"], timeout=60)
-    assert refreshes == 0, "a terminal state a read reported needs no confirming read"
+    assert refreshes == 0, "the hub's error is already decided"
+
+    # A closed client ends the wait even after its target was observed.
+    async def closed_refresh(**_kwargs: object) -> None:
+        raise ClientClosedError()
+
+    sandbox._refresh_data_within = closed_refresh  # type: ignore[method-assign]
+    hub.mode = "socket"
+    with pytest.raises(ClientClosedError):
+        await sandbox._wait_for_state(["started"], timeout=60, read_after_target=lambda: True)
 
 
 @pytest.mark.anyio
@@ -8485,11 +8497,12 @@ async def test_sandbox_wait_for_state_backs_off_when_the_server_answers_early(mo
     # Every read still asks the API to hold for the target...
     assert all(spec.params.get("wait") == "running" for spec in api.specs)
     # ...but instant answers are spaced: the batch interval after the first,
-    # doubled after a second one with the same state, each with ±10 % jitter.
+    # doubled after a second one with the same state, each lengthened by up to
+    # 20 % and never shortened.
     assert len(api.specs) == 3
     assert len(pauses) == 2
-    assert 0.9 <= pauses[0] <= 1.1
-    assert 1.8 <= pauses[1] <= 2.2
+    assert 1.0 <= pauses[0] <= 1.2
+    assert 2.0 <= pauses[1] <= 2.4
 
 
 @pytest.mark.anyio

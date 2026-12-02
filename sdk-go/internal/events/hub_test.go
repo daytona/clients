@@ -23,7 +23,7 @@ func TestWatchDeliversLatestStateWhenFramesArrive(t *testing.T) {
 	send(t, p, `{"type":"snapshot","id":"sbx","status":"failed","version":3,"error":"boot failed"}`)
 
 	// Then: the snapshot answers the subscribe sent when the watch registered.
-	require.Equal(t, Update{Status: "failed", Reason: "boot failed", At: f.clock.Now(), Answered: f.clock.Now()}, receive(t, ch))
+	require.Equal(t, Update{Status: "failed", Reason: "boot failed", At: f.clock.Now(), Answered: f.clock.Now(), Version: 3}, receive(t, ch))
 }
 
 func TestFramesSkipUnknownAndMalformedWhenFollowedByValidState(t *testing.T) {

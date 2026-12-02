@@ -377,29 +377,28 @@ func TestLifecycle_whenMacOSTargetEventReadShowsPreOperationState_waitsForTarget
 	}
 }
 
-func TestLifecycle_whenTheHubReportsThePreOperationState_aSnapshotDecides(t *testing.T) {
+func TestLifecycle_whenTheHubReportsThePreOperationState_aReadDecides(t *testing.T) {
 	for _, test := range preOperationCases {
 		for _, confirmed := range []bool{false, true} {
 			t.Run(test.name+map[bool]string{false: "/contradicted", true: "/confirmed"}[confirmed], func(t *testing.T) {
-				// Given: the hub reports the state before the operation, which for
-				// a pause or a joined start is also its failure state; the fresh
-				// subscribe answers either the target or that state again.
+				// Given: the hub held the state before the operation, which for a
+				// pause or a joined start is also its failure state; the one read
+				// that confirms it shows that state again, or the operation going
+				// on (then the socket reports the target).
 				stale := stateObservation{State: map[string]SandboxState{
 					"running": SandboxStateStarted, "stopped": SandboxStateStopped, "paused": SandboxStatePaused,
 				}[test.stale], RawState: test.stale, Held: true}
-				source := eventSource(stale)
+				source := &waitTestSource{events: make(chan stateObservation, 4)}
+				source.events <- stale
+				confirming := test.stale
 				if !confirmed {
-					source.answer = func() []stateObservation { return []stateObservation{test.frame} }
+					confirming = map[string]string{"pause": "pausing", "start": "booting"}[test.verb]
+					source.events <- test.frame
 				}
 				fake := newFakeServer(t, map[string]http.HandlerFunc{
-					"GET /sandboxes/sbx":               scriptedReads(t, test.before...),
+					"GET /sandboxes/sbx":               scriptedReads(t, append(append([]string{}, test.before...), confirming)...),
 					"POST /sandboxes/sbx/" + test.verb: jsonHandler(t, map[string]string{}),
 				})
-				if len(test.before) == 0 {
-					fake = newFakeServer(t, map[string]http.HandlerFunc{
-						"POST /sandboxes/sbx/" + test.verb: jsonHandler(t, map[string]string{}),
-					})
-				}
 				sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 				require.NoError(t, err)
 				sandbox.client.stateSource = source
@@ -410,7 +409,7 @@ func TestLifecycle_whenTheHubReportsThePreOperationState_aSnapshotDecides(t *tes
 				} else {
 					err = sandbox.Start(t.Context(), options)
 				}
-				// Then: the snapshot decides; no read follows the report.
+				// Then: the read decides; no snapshot is asked for.
 				if confirmed {
 					var terminal *SandboxTerminalStateError
 					require.ErrorAs(t, err, &terminal)
@@ -419,8 +418,10 @@ func TestLifecycle_whenTheHubReportsThePreOperationState_aSnapshotDecides(t *tes
 					require.NoError(t, err)
 					require.Equal(t, test.target, sandbox.State())
 				}
-				require.Len(t, source.resubscribes(), 1)
-				require.Len(t, reads(fake), len(test.before))
+				require.Empty(t, source.resubscribes())
+				got := reads(fake)
+				require.Len(t, got, len(test.before)+1)
+				require.Empty(t, got[len(got)-1].Query)
 			})
 		}
 	}

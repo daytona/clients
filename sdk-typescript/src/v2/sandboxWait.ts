@@ -6,7 +6,7 @@
 import { strip } from './pyText.js'
 import type { AxiosInstance } from 'axios'
 import { AuthenticationError, BadRequestError, ClientClosedError, DaytonaError, ForbiddenError, NotFoundError, RequestTimeoutError, SandboxTerminalStateError } from './errors/DaytonaError.js'
-import { isBatchRequestFailure, isLiveReport, targetPredicate, waitQueryKey } from './events.js'
+import { isBatchRequestFailure, targetPredicate, waitQueryKey } from './events.js'
 import type { ReadQuery, WaitHub, WaitOutcome } from './events.js'
 import { sleep } from './http.js'
 import { MAX_TIMER_DELAY_MS, optionalSeconds, waitDeadline } from './options.js'
@@ -50,8 +50,10 @@ export interface SandboxWaitContext {
   readonly current: () => SandboxReadOutcome
   /** Records an observed state, wire status and error message (absent: none). */
   readonly observe: (outcome: WaitOutcome) => void
-  /** Takes a batched read's item: its state and error, and the fields the handle lacks. */
+  /** Takes a batched read's item: its state and error, and every other field it carries. */
   readonly adopt: (detail: SandboxDto) => void
+  /** Takes a full read of the sandbox (the one that confirms a terminal report); `adopt` when absent. */
+  readonly adoptRead?: (detail: SandboxDto) => void
   /** The client's API instance, which the hub's batched reads go through. */
   readonly api?: AxiosInstance
   /** The owning client's closed signal: ends the wait and a retry pause (readRetry.ts). */
@@ -67,7 +69,8 @@ export interface SandboxStateWaitOptions {
   /**
    * Take a target state the events hub already held when the wait registered
    * only once a fresh snapshot shows it (restart's phases): that state may be
-   * from before the operation. A held terminal state is always confirmed so.
+   * from before the operation. A held terminal state is confirmed by one read,
+   * as a live one is.
    * A frame received after the wait registered is taken as for any wait.
    */
   readonly confirmHeld?: boolean
@@ -223,7 +226,8 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     let lastRead: SandboxReadOutcome | undefined
     const onObserved = (outcome: WaitOutcome): void => {
       if (outcome.detail !== undefined) {
-        context.adopt(outcome.detail)
+        if (outcome.fullRead === true && context.adoptRead !== undefined) context.adoptRead(outcome.detail)
+        else context.adopt(outcome.detail)
         lastRead = context.current()
         return
       }
@@ -233,68 +237,29 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       if (waitValue === undefined) return undefined
       return [waitQueryKey(waitValue, effectiveTerminal, context.current().rawState), waitValue]
     }
-    // Confirm a terminal state a live socket report showed with one read
-    // (client_rules.confirm): a target ends the wait, a terminal state no lag
-    // can show (or the reported state itself, shown again) throws, any other
-    // state waits on. 'report': no budget for the read, or it failed.
-    const confirmLiveReport = async (report: SandboxTerminalStateError): Promise<'done' | 'wait' | 'report'> => {
-      const left = remaining()
-      if (left !== undefined && left <= 0) return 'report'
-      let outcome: SandboxReadOutcome
-      try {
-        outcome = await read(left === undefined ? undefined : Math.min(Math.ceil(left), MAX_TIMER_DELAY_MS))
-      } catch (error) {
-        if (error instanceof AuthenticationError || error instanceof ForbiddenError || error instanceof ClientClosedError) throw error
-        // A sandbox the read no longer finds confirms a `destroyed` report.
-        if (error instanceof NotFoundError) {
-          if (report.state === 'destroyed') return 'report'
-          throw error
-        }
-        if (error instanceof DaytonaError) return 'report'
-        throw error
-      }
-      if (states.some((target) => target === outcome.state)) return 'done'
-      if (confirmedTerminal.includes(outcome.state) || outcome.state === report.state) throw terminalError(outcome)
-      return 'wait'
-    }
     let resolved: WaitOutcome
-    // After a read refuted a live report, the state the hub still holds is
-    // that report: the next wait does not take it as held.
-    let skipHeld = false
-    for (;;) {
-      const budget = remaining()
-      if (budget !== undefined && budget <= 0) throw timeoutError()
-      try {
-        resolved = await hub.wait(context.id, targetPredicate(new Set<SandboxState>(states), new Set(effectiveTerminal)), {
-          timeout: budget ?? 0,
-          regionHint: context.region !== undefined && strip(context.region).toLowerCase() === 'local' ? undefined : context.region,
-          onObserved,
-          confirmHeld: options.confirmHeld === true,
-          readQuery,
-          reader: context.api,
-          signal: context.closed,
-          skipHeld,
-        })
-        break
-      } catch (error) {
-        if (options.missingIsDestroyed && error instanceof NotFoundError && !isBatchRequestFailure(error)) {
-          context.observe(destroyedOutcome(context))
-          return
-        }
-        if (error instanceof RequestTimeoutError && error.source === 'SDK') throw timeoutError(error.cause)
-        if (!(error instanceof SandboxTerminalStateError)) throw error
-        if (isLiveReport(error)) {
-          const verdict = await confirmLiveReport(error)
-          if (verdict === 'done') return
-          if (verdict === 'wait') {
-            skipHeld = true
-            continue
-          }
-        }
-        // The report's error message, verbatim (none clears the handle's).
-        context.observe({ state: error.state, rawState: error.rawState ?? '', reason: error.reason })
-        throw lastRead === undefined ? error : withReason(error, lastRead)
+    const budget = remaining()
+    if (budget !== undefined && budget <= 0) throw timeoutError()
+    try {
+      resolved = await hub.wait(context.id, targetPredicate(new Set<SandboxState>(states), new Set(effectiveTerminal)), {
+        timeout: budget ?? 0,
+        regionHint: context.region !== undefined && strip(context.region).toLowerCase() === 'local' ? undefined : context.region,
+        onObserved,
+        confirmHeld: options.confirmHeld === true,
+        readQuery,
+        reader: context.api,
+        signal: context.closed,
+      })
+    } catch (error) {
+      if (options.missingIsDestroyed && error instanceof NotFoundError && !isBatchRequestFailure(error)) {
+        context.observe(destroyedOutcome(context))
+        return
       }
+      if (error instanceof RequestTimeoutError && error.source === 'SDK') throw timeoutError(error.cause)
+      if (!(error instanceof SandboxTerminalStateError)) throw error
+      // The report's error message, verbatim (none clears the handle's).
+      context.observe({ state: error.state, rawState: error.rawState ?? '', reason: error.reason })
+      throw lastRead === undefined ? error : withReason(error, lastRead)
     }
     if (resolved.detail === undefined) context.observe(resolved)
     // An events frame (or a batched read's item) carries the state and the
@@ -311,7 +276,9 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     try {
       outcome = await read(left === undefined ? undefined : Math.min(Math.ceil(left), MAX_TIMER_DELAY_MS))
     } catch (error) {
-      if (!(error instanceof DaytonaError)) throw error
+      // A closed client ends the wait, whatever it observed; any other failed
+      // read keeps the observed success.
+      if (error instanceof ClientClosedError || !(error instanceof DaytonaError)) throw error
       return
     }
     // The read the handle now carries decides: a lifecycle wait never returns

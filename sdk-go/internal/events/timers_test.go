@@ -17,6 +17,7 @@ import (
 func TestStaleSweepResubscribesOnlySilentIDsWhenSocketIsBusy(t *testing.T) {
 	// Given
 	f := newFixture(t, 0)
+	start := f.clock.Now()
 	first, release := f.hub.Watch(t.Context(), "silent", "a")
 	defer release()
 	p := receive(t, f.accepted)
@@ -28,12 +29,16 @@ func TestStaleSweepResubscribesOnlySilentIDsWhenSocketIsBusy(t *testing.T) {
 	send(t, p, `{"type":"snapshot","id":"silent","status":"pending","version":1}`)
 	receive(t, first)
 
-	// When
-	f.clock.advance(2 * time.Second)
+	// When: busy hears an event half a second before the sweep at 2 s, when
+	// both watches are about 2 s old (a 1 s stale threshold); the sweep at 1 s
+	// found both fresh.
+	f.clock.advance(950 * time.Millisecond)
+	awaitTimer(t, f.clock, start.Add(2*sweepInterval))
+	f.clock.advance(500 * time.Millisecond)
 	send(t, p, `{"type":"event","id":"busy","status":"running","version":4}`)
 	send(t, p, `{"type":"ping"}`)
 	nextFrame(t, p, "pong")
-	f.clock.advance(time.Second)
+	f.clock.advance(500 * time.Millisecond)
 
 	// Then
 	require.Equal(t, []subscription{{ID: "silent", Known: true}}, subscriptions(t, nextFrame(t, p, "subscribe")))
@@ -155,17 +160,20 @@ func TestReconcileIncludesRecentlyHeardIDsWhenIntervalExpires(t *testing.T) {
 	f := newFixture(t, 0)
 	f.hub.config.ReconcileInterval = 2 * time.Second
 	reconcileAt := f.clock.Now().Add(2 * time.Second)
+	sweepAt := f.clock.Now().Add(sweepInterval)
 	ch, release := f.hub.Watch(t.Context(), "sbx", "a")
 	defer release()
 	p := receive(t, f.accepted)
 	nextFrame(t, p, "subscribe")
-	f.clock.advance(time.Second)
-	// The sweep re-arms the socket timer for the reconcile instant; wait for
-	// it, then for its re-arm after the event, so the clock never moves while
-	// the socket loop is between computing a delay and arming its timer.
-	awaitTimer(t, f.clock, reconcileAt)
+	f.clock.advance(900 * time.Millisecond)
+	// The event arrives just before the first sweep, so that sweep finds the
+	// id fresh. Wait for the socket timer's re-arm after the event, then for
+	// the sweep's re-arm for the reconcile instant, so the clock never moves
+	// while the socket loop is between computing a delay and arming its timer.
 	send(t, p, `{"type":"event","id":"sbx","status":"running","version":1}`)
 	receive(t, ch)
+	awaitTimer(t, f.clock, sweepAt)
+	f.clock.advance(100 * time.Millisecond)
 	awaitTimer(t, f.clock, reconcileAt)
 
 	// When
@@ -389,4 +397,22 @@ func TestAHeldReplayCarriesNoAnsweredTime(t *testing.T) {
 	held := receive(t, second)
 	require.True(t, held.Held)
 	require.True(t, held.Answered.IsZero())
+}
+
+func TestStaleThresholdScalesWithTheWatchsAge(t *testing.T) {
+	now := time.Unix(1_000, 0)
+	for _, test := range []struct {
+		age, want time.Duration
+	}{
+		{0, staleAfterMin},
+		{time.Second, staleAfterMin},
+		{4 * time.Second, 2 * time.Second},
+		{10 * time.Second, staleAfter},
+		{staleSlowAfter - time.Second, staleAfter},
+		{staleSlowAfter, staleSlow},
+		{10 * time.Minute, staleSlow},
+	} {
+		require.Equal(t, test.want, staleThreshold(now, now.Add(-test.age)), test.age)
+	}
+	require.Equal(t, staleAfter, staleThreshold(now, time.Time{}))
 }

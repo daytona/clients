@@ -19,17 +19,20 @@ import (
 // reason, never an earlier event's explanation.
 // An event reporting a known sandbox's disappearance returns ErrNotFound with source SDK.
 // How the wait observes the sandbox (the events socket, the one read that
-// confirms a live terminal report, the final check, the batched reads with no
+// confirms a terminal report, the final check, the batched reads with no
 // socket, the macOS read after started) is described in the README's "How
-// waits work". The handle takes a report's state and error message, keeping
-// its other fields as of the last read (Refresh reloads them). Caller
-// cancellation is never hidden.
+// waits work". A terminal report is confirmed only while budget remains: with
+// the budget spent, or when the confirming read fails (other than refused
+// credentials, a closed client or a missing sandbox), the wait returns
+// *SandboxTerminalStateError for the reported state. The handle takes a
+// report's state and error message, keeping its other fields as of the last
+// read (Refresh reloads them). Caller cancellation is never hidden.
 // A transient read failure (no response, a client read timeout, HTTP 429
 // other than LIMIT_EXCEEDED, or a 5xx other than 501) is retried after a
 // backoff of 200 ms doubling to 5 s, or RetryAfter when longer, within the
-// budget; the last read failure is retained as the timeout's cause. Other
-// failures, including any other 4xx, 501, and LIMIT_EXCEEDED, return at once,
-// except on the final check's one read, where only 401 and 403 do.
+// budget; the last read failure is retained as the timeout's cause (the final
+// check's one read is not retried). Other failures, including any other 4xx,
+// 501, and LIMIT_EXCEEDED, return at once.
 func (s *Sandbox) Wait(ctx context.Context, opts *WaitOptions) error {
 	if err := s.client.ensureOpen(); err != nil {
 		return err
@@ -84,6 +87,11 @@ func (s *Sandbox) newWait(states []SandboxState) (*sandboxWait, error) {
 
 func (w *sandboxWait) run(ctx context.Context) error {
 	if err := w.check(ctx); err != nil {
+		return err
+	}
+	// No request can carry the id: the wait fails up front, before any
+	// subscribe or read.
+	if err := idTooLong(w.sandbox.id); err != nil {
 		return err
 	}
 	region := w.sandbox.Info().Region

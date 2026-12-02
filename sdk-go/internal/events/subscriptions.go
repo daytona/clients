@@ -45,14 +45,27 @@ func (l *socketLoop[T]) schedule(now time.Time) {
 	}
 }
 
+// staleThreshold is how long a watched id may stay silent before it is
+// re-subscribed: half its watch's age, at least staleAfterMin, at most the
+// ceiling (staleAfter, or staleSlow once the watch is older than
+// staleSlowAfter; the ceiling when the watch's start is unknown).
+func staleThreshold(now, watchedSince time.Time) time.Duration {
+	if watchedSince.IsZero() {
+		return staleAfter
+	}
+	age := now.Sub(watchedSince)
+	ceiling := staleAfter
+	if age >= staleSlowAfter {
+		ceiling = staleSlow
+	}
+	return min(ceiling, max(staleAfterMin, age/2))
+}
+
 func (s *session[T]) sweep(now time.Time) {
 	stale := make([]string, 0, len(s.entries))
 	for id, e := range s.entries {
-		threshold := staleAfter
-		if now.Sub(e.watchedSince) >= staleSlowAfter {
-			threshold = staleSlow
-		}
-		if len(e.listeners) > 0 && !e.fresh && e.refusedAt.IsZero() && now.Sub(e.heardAt) >= threshold {
+		silent := now.Sub(e.heardAt) >= staleThreshold(now, e.watchedSince)
+		if len(e.listeners) > 0 && !e.fresh && e.refusedAt.IsZero() && silent {
 			stale = append(stale, id)
 		}
 	}

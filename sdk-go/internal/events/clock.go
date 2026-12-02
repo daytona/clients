@@ -7,10 +7,13 @@ import "time"
 
 const (
 	flushDelay = 50 * time.Millisecond
-	staleAfter = 3 * time.Second
-	// An id watched longer than staleSlowAfter is re-subscribed after
-	// staleSlow of silence instead, as the Python and TypeScript hubs do: a
-	// long wait costs no more than one snapshot per id every 15 s.
+	// A watched id is re-subscribed after half its watch's age of silence, at
+	// least staleAfterMin and at most staleAfter, as the Python and TypeScript
+	// hubs do: a young wait recovers a missed event within about a second.
+	staleAfterMin = time.Second
+	staleAfter    = 3 * time.Second
+	// An id watched longer than staleSlowAfter has staleSlow as its ceiling
+	// instead: a long wait costs no more than one snapshot per id every 15 s.
 	staleSlowAfter = time.Minute
 	staleSlow      = 15 * time.Second
 	sweepInterval  = time.Second

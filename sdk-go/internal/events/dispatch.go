@@ -47,7 +47,7 @@ func (s *session[T]) dispatchState(f frame) {
 		return
 	}
 	e.version, e.heardAt, e.refusedAt = f.Version, s.hub.clock.Now(), time.Time{}
-	update := Update{Status: f.Status, Reason: f.Reason, At: e.heardAt}
+	update := Update{Status: f.Status, Reason: f.Reason, At: e.heardAt, Version: f.Version}
 	e.cached = &update
 	update.Answered = answered
 	s.publish(e, update)

@@ -23,6 +23,8 @@ type stateObservation struct {
 	// Answered is when the subscribe a snapshot answers was sent (zero for an
 	// event or a held state).
 	Answered time.Time
+	// Version is the frame's version: with RawState, it names one report.
+	Version float64
 }
 
 // watch's release is idempotent. A nil channel means no event source is

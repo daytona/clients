@@ -219,14 +219,14 @@ it('raises a refused credential from the final read', async () => {
   expect(result).toBe(refused)
 })
 
-it('keeps the wait timeout when the final read gets a server 408', async () => {
+it('ends the wait with a server 408 in the final read', async () => {
+  // A server's 408 is a 4xx other than 429: not transient, so it ends the wait
+  // at once (only a client timeout is retried).
   const h = harness(new ServerSandbox('booting', 'running', undefined), 1)
   const sandbox = handle(h)
   const server408 = new RequestTimeoutError('server timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'DAYTONA_API' })
   const get = jest.spyOn(h.api, 'get').mockRejectedValue(server408)
   const { result } = await timed(h, () => sandbox.wait({ until: 'started', timeoutSeconds: 2 }).then(() => undefined, (error: unknown) => error))
-  expect(result).toBeInstanceOf(RequestTimeoutError)
-  expect(result).toMatchObject({ source: 'SDK' })
-  expect((result as RequestTimeoutError).cause).toBe(server408)
+  expect(result).toBe(server408)
   expect(get).toHaveBeenCalledTimes(1)
 })

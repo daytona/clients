@@ -36,6 +36,8 @@ type Client struct {
 	version                string
 	batchOnce              sync.Once
 	batchReader            *batchReader
+	confirmOnce            sync.Once
+	confirmBook            *confirmBook
 }
 
 // New resolves options and environment without making a network request.

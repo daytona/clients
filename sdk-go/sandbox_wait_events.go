@@ -72,23 +72,33 @@ type waitObserver struct {
 	// batchRaw is the wire status this wait's latest batched read showed (the
 	// batch reader reads it from its own goroutine).
 	batchRaw atomic.Pointer[string]
+	// report is the terminal report being confirmed (reportKey names it);
+	// rereadAt is when its one re-read is due, and repeatedAt when a frame
+	// last repeated it after a read refuted it.
+	report     stateObservation
+	reportKey  string
+	rereadAt   time.Time
+	repeatedAt time.Time
 }
 
-// observe decides the wait from the events socket. A state the socket already
-// held when the wait registered (a terminal one, and under confirmHeld a
-// target too) is confirmed by re-subscribing the id: the snapshot that
-// answers decides. A terminal state a live report shows (other than
-// destroyed) is confirmed by one read of the sandbox (confirmLiveReport). A
+// observe decides the wait from the events socket. A terminal state that is
+// not a target, destroyed included, whether a frame reports it or the socket
+// held it when the wait registered, is confirmed by one plain read of the
+// sandbox shared by every wait on it (confirmTerminal); a report that read
+// refuted decides nothing when repeated. Under confirmHeld, a held target is
+// confirmed by re-subscribing the id: the snapshot that answers decides. A
 // bounded wait re-subscribes once more when min(15 s, budget/4) (±10%) is
-// left, and is read once in
-// a batch when the socket then stays silent for min(the pong deadline, half
-// the budget left), inside the budget. When no
+// left, and is read once in a batch when the socket then stays silent for
+// min(the pong deadline, half the budget left), inside the budget. When no
 // socket can decide (events off, the socket refused, failed or not yet open
 // after a refused mint), the sandbox is read in batches; a read decides at
 // once.
 func (w *sandboxWait) observe(ctx context.Context, watch sandboxWatch, retry *waitReadRetry) error {
 	o := &waitObserver{w: w, watch: watch, retry: retry}
 	defer o.stopReading()
+	book := w.sandbox.client.confirmations()
+	book.acquire(w.sandbox.id)
+	defer book.release(w.sandbox.id)
 	if remaining := waitRemaining(w.deadline); remaining > 0 && watch.events != nil {
 		resubscribeAfter, silence := finalCheckSchedule(remaining, watch.activity.Jitter)
 		o.finalAt, o.silence = time.Now().Add(resubscribeAfter), silence
@@ -152,6 +162,7 @@ func (o *waitObserver) nextTimer() time.Duration {
 		}
 	}
 	consider(o.w.deadline)
+	consider(o.rereadAt)
 	if o.member == nil {
 		switch {
 		case !o.queuedAt.IsZero():
@@ -207,6 +218,10 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	if waitRemaining(w.deadline) == 0 {
 		return true, w.expiredAt(ctx, w.deadline)
 	}
+	if !o.rereadAt.IsZero() && !time.Now().Before(o.rereadAt) {
+		o.rereadAt = time.Time{}
+		return o.confirmRead(ctx, true)
+	}
 	if o.member != nil {
 		return false, nil
 	}
@@ -223,7 +238,10 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	if time.Now().Before(o.resubscribedAt.Add(o.silence)) {
 		return false, nil
 	}
-	if frame := o.watch.activity.Frame; frame != nil && frame().LastReceivedAt.After(o.resubscribedAt) {
+	// A snapshot repeating a refuted report answers nothing: the read still
+	// runs.
+	if frame := o.watch.activity.Frame; frame != nil && frame().LastReceivedAt.After(o.resubscribedAt) &&
+		!o.repeatedAt.After(o.resubscribedAt) {
 		// The socket spoke since: it decides.
 		o.finalAt, o.resubscribedAt = time.Time{}, time.Time{}
 		return false, nil
@@ -264,10 +282,10 @@ func (o *waitObserver) checkResubscribeSent() {
 
 // readFailed handles a batch request that failed for this member.
 func (o *waitObserver) readFailed(ctx context.Context, err error) (bool, error) {
-	if o.once && !batchFailureDecisive(err) {
-		// The final check's one read: a failure that decides nothing leaves
-		// the wait to run out, with it as the cause. A failed batch request
-		// is never a not-found.
+	if o.once && readRetryable(err) && !batchFailureDecisive(err) {
+		// The final check's one read is not retried: a transient failure
+		// leaves the wait to run out, with it as the cause. Any other failure
+		// ends the wait with that error, never as a not-found.
 		o.retry.lastErr = err
 		o.stopReading()
 		return false, nil
@@ -298,7 +316,10 @@ func (o *waitObserver) onRead(ctx context.Context, result batchResult) (bool, er
 	}
 	var outcome stateObservation
 	if result.found {
-		outcome = w.acceptBatchItem(result.detail)
+		var err error
+		if outcome, err = w.acceptBatchItem(result.detail); err != nil {
+			return true, err
+		}
 		raw := outcome.RawState
 		o.batchRaw.Store(&raw)
 	} else {
@@ -336,26 +357,28 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 	terminal := slices.Contains(w.terminal, event.State)
 	switch {
 	case o.answers(event):
-		// A snapshot of a subscribe sent since then: it decides.
+		// A snapshot of a subscribe sent since then: it decides a target; a
+		// terminal state is confirmed by a read like any other.
 		o.confirmSince = time.Time{}
-		return o.decide(ctx, event, target, terminal)
-	case event.Held:
-		if o.heldNeedsConfirming(event, target, terminal) {
-			// May be from before the operation: a fresh snapshot decides.
-			o.confirm()
-			return false, nil
+		if terminal && !target {
+			return o.confirmTerminal(ctx, event)
 		}
 		return o.decide(ctx, event, target, terminal)
+	case event.Held && target && w.confirmHeld:
+		// A held target of an operation that ends where it began (restart)
+		// may predate it: a fresh snapshot decides.
+		o.confirm()
+		return false, nil
 	case w.confirmHeld && !o.confirmSince.IsZero() && !event.Answered.IsZero():
 		// A snapshot as of before this wait: it confirms nothing.
 		return false, nil
 	case target:
 		return o.decide(ctx, event, target, terminal)
 	case terminal:
-		// A live report: the runner may push a terminal state that is
-		// provisional (destroyed included), and a fresh snapshot shows the
-		// same, so one read of the sandbox confirms it.
-		return o.confirmLiveReport(ctx, event)
+		// A terminal report, live or held, destroyed included: the runner may
+		// push one that is provisional, and a fresh snapshot shows the same,
+		// so one read of the sandbox confirms it.
+		return o.confirmTerminal(ctx, event)
 	default:
 		w.sandbox.observeWait(event)
 		return false, nil
@@ -366,45 +389,6 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 // since the wait's confirmation began.
 func (o *waitObserver) answers(event stateObservation) bool {
 	return !o.confirmSince.IsZero() && !event.Answered.IsZero() && !event.Answered.Before(o.confirmSince)
-}
-
-// heldNeedsConfirming reports whether a state the source held when the wait
-// registered needs a fresh snapshot: a terminal one (destroyed included: a
-// runner's report is provisional until the platform commits it), and under
-// confirmHeld (restart) a target too.
-func (o *waitObserver) heldNeedsConfirming(_ stateObservation, target, terminal bool) bool {
-	return terminal || target && o.w.confirmHeld
-}
-
-// confirmLiveReport confirms a terminal state a live socket report showed
-// with one read of the sandbox while budget remains (contract
-// client_rules.confirm): a target returns, a terminal state no lag can show
-// (or the reported state itself, shown again) fails with the read's state and
-// reason, and any other state keeps the wait on the socket. Without budget,
-// or when the read fails with anything but refused credentials, a missing
-// sandbox or a closed client, the report itself fails the wait.
-func (o *waitObserver) confirmLiveReport(ctx context.Context, event stateObservation) (bool, error) {
-	w := o.w
-	if waitRemaining(w.deadline) != 0 {
-		fresh, err := w.read(ctx, waitReadOptions{deadline: w.deadline})
-		switch {
-		case err == nil:
-			if w.target(fresh.State) {
-				return true, nil
-			}
-			lagFree := irreversibleState(fresh.State) || fresh.State == event.State
-			if slices.Contains(w.terminal, fresh.State) && lagFree {
-				return true, w.terminalError(fresh)
-			}
-			return false, nil
-		case errors.Is(err, ErrNotFound) && event.State == SandboxStateDestroyed:
-			// A sandbox the read no longer finds confirms a destroyed report.
-		case ctx.Err() != nil, errors.Is(err, ErrClientClosed), errors.Is(err, ErrAuthentication),
-			errors.Is(err, ErrForbidden), errors.Is(err, ErrNotFound):
-			return true, err
-		}
-	}
-	return true, w.terminalError(w.observeEvent(event, false))
 }
 
 func (o *waitObserver) confirm() {

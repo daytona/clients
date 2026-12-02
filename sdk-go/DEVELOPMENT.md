@@ -228,12 +228,19 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   can decide, with a channel closed when that flips). The wait engine
   (`sandbox_wait_events.go`, `waitObserver`) follows the events contract's
   `client_rules`, as the README's "How waits work" states them: a target
-  report decides with no read; while the socket decides, the sandbox is read
-  only to confirm a live terminal report that is not a target, `destroyed`
-  included (`confirmLiveReport`, one plain `GET /sandboxes/{id}`, which
-  decides; with no budget left or a failed read the report itself is
-  returned). A held terminal state (`destroyed` included), and under
-  `confirmHeld` a held target, re-subscribes (`heldNeedsConfirming`), and
+  report decides with no read (a macOS start or resume then reads once while
+  budget remains); while the socket decides, the sandbox is read only to
+  confirm a terminal report that is not a target, live or held, `destroyed`
+  included (`sandbox_wait_confirm.go`: `confirmTerminal`, one plain
+  `GET /sandboxes/{id}` shared through the client's `confirmBook` by every
+  wait on the id, which decides; with no budget left, or when the read fails
+  other than with refused credentials, a closed client or a not-found, the
+  report itself is returned). A read showing a state the wait goes on
+  through refutes the report (`raw status @ version`, `reportKey`): frames
+  and held states repeating it decide nothing, it is re-read once about 2 s
+  after the first read (`confirmRereadAfter`, jittered), and after that only
+  the final check reads, for which a snapshot repeating it counts as no
+  frame (`repeatedAt`). Under `confirmHeld` a held target re-subscribes, and
   only a snapshot whose `Update.Answered` (the send time of the subscribe it
   answers, `entry.sentAt` in the hub, paired oldest first) is no earlier than
   the confirmation decides. The final check re-subscribes at min(15s,
@@ -251,10 +258,15 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   learned `X-Daytona-Cell` value, else the region tag; an id whose last read
   the held query answers at once moves to the unheld query,
   `answeredAtOnce`), answers matched by `sandboxIdentity`, an id omitted
-  under `X-Daytona-Cells-Failed` (or next to an item no request named) read
-  again next round, a malformed item failing only its own wait, a failed
-  request never a not-found (`batchFailureDecisive`), rounds at least 1s
-  apart growing to 2s while nothing changed (±10% jitter), a shared pause on
+  under `X-Daytona-Cells-Failed` (or next to an item that names no id, or an
+  unrequested id that decodes to no identity) read again next round, a
+  malformed item that names its id failing only its own wait (an item naming
+  no id is skipped), a transient request failure retried next round and any
+  other failing that round's waits with that error, never as a not-found,
+  rounds at least 1s apart growing to 2s while nothing changed (each interval
+  lengthened by 0-20%, never shortened, so 1s stays a floor), merged into the
+  handle by `mergeBatchItem` (every field the item carries replaces the
+  handle's; an omitted or null one keeps it), a shared pause on
   a 429/503 retry hint (each batch resuming up to 10% of it later), and the
   read back-off on transient failures. A wait that joins a batch on the wire
   signals `batchSlot.joined`; `readJoinable` cancels the request once 1s has

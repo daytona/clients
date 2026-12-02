@@ -273,7 +273,9 @@ async def test_a_refused_credential_in_the_final_read_is_raised(monkeypatch: pyt
     assert raised.value is refused
 
 
-async def test_a_server_408_in_the_final_read_keeps_the_wait_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_server_408_in_the_final_read_ends_the_wait_with_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A server's 408 is a 4xx other than 429: not transient, so it ends the
+    # wait at once (only a client timeout is retried).
     sandbox = _Sandbox("booting", "running", None)
     server_408 = create_error("server timeout", 408, "REQUEST_TIMEOUT", "DAYTONA_API")
     async with _client(monkeypatch, sandbox, answers=1) as (client, api):
@@ -285,6 +287,5 @@ async def test_a_server_408_in_the_final_read_keeps_the_wait_timeout(monkeypatch
         monkeypatch.setattr(api, "send", timing_out)
         with pytest.raises(RequestTimeoutError) as raised:
             await _handle(client).wait(until="started", timeout=2)
-    assert raised.value.source == "SDK"
-    assert raised.value.__cause__ is server_408
+    assert raised.value is server_408
     assert len(api.specs) == 1

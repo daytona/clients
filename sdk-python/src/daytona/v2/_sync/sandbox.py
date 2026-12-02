@@ -161,7 +161,9 @@ class Sandbox:
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
         value above about 24.8 days, = no deadline); running out raises :class:`RequestTimeoutError`, and an
         ``error`` state raises :class:`SandboxTerminalStateError` (one the
-        events stream reports is confirmed by one read first). A
+        events stream reports is confirmed by one read first while budget
+        remains; with the budget spent, or when that read fails, the reported
+        state is raised; a batched read decides at once, with no further read). A
         sandbox the server no longer finds while waiting counts as destroyed. Deleting the sandbox's image or snapshot
         right afterwards may still be refused with 409 for a while:
         ``images.delete()`` and ``snapshots.delete()`` retry it when the API
@@ -396,9 +398,11 @@ class Sandbox:
         The wait counts ``started`` only after it has seen the sandbox leave it
         (``stopping``, ``stopped`` or a start state), so the ``started`` before the
         restart never ends it. Each step waits as the README's "How waits work"
-        describes; a state the events stream already held when a step began
-        (possibly from before the restart), target or terminal, counts only once
-        a fresh snapshot shows it.
+        describes: a terminal report is confirmed by one read only while budget
+        remains, and with the budget spent, or when that read fails, the
+        reported state is raised; a target state the events stream already held
+        when a step began (possibly from before the restart) counts only once a
+        fresh snapshot shows it.
 
         Reaching ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`; so does a return to ``stopped`` or
@@ -623,6 +627,9 @@ class Sandbox:
         (the events stream, the confirming read of a terminal report, the
         final check, the batched reads without a stream, the macOS read after
         ``started``) is described in the README's "How waits work" section. A
+        terminal state the stream reports is confirmed by one read only while
+        budget remains; with the budget spent, or when that read fails, the
+        reported state is raised. A
         read that fails transiently (no response, a stalled read, HTTP 429
         other than ``LIMIT_EXCEEDED``, or a 5xx other than 501) is retried
         with back-off within the budget, and the timeout then carries the last
