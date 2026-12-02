@@ -603,6 +603,8 @@ export const CONFIRM_RULES = {
 interface Confirm {
   readonly key: string
   readonly report: WaitOutcome
+  /** The spellings of the sandbox whose waits share these reads (confirms are keyed by identity: a report under another spelling joins them). */
+  readonly ids: string[]
   reads: number
   /** The latest read, which a wait registering later is judged by. */
   read?: WaitOutcome
@@ -626,6 +628,8 @@ interface ConfirmEntry {
   readonly reject: (error: unknown) => void
   /** The deadline (epoch ms; `Infinity`: none of its own) bounding the request that reads it, set when the window flushes from the waits on the id then: the latest of their budgets. */
   boundAtMs: number
+  /** The confirmation the read is for (its waits bound the request). */
+  readonly confirm: Confirm
   left: boolean
   /** Called when the entry leaves: its request is aborted once every entry riding it has left. */
   onLeave?: () => void
@@ -1752,7 +1756,7 @@ export class WaitHub {
         // A snapshot repeating a refuted report answers nothing: the read
         // still runs.
         const answered = (current.answeredAt.get(waiter.sandboxId) ?? -Infinity) >= resubscribedAt
-        if (limited || !answered || (current.repeatedAt.get(waiter.sandboxId) ?? -Infinity) >= resubscribedAt) {
+        if (limited || !answered || (current.repeatedAt.get(sandboxIdentity(waiter.sandboxId)) ?? -Infinity) >= resubscribedAt) {
           this.readWaiter(waiter, true)
         }
       }
@@ -2836,17 +2840,22 @@ export class WaitHub {
   private dispatchState(sock: SocketState, sandboxId: string, outcome: WaitOutcome, answered: number | undefined, version: number, replay = false): void {
     const list = this.waiters.get(sandboxId)
     if (!list) return
-    if (sock.refuted.get(sandboxId) === reportKey(outcome.rawState, version)) {
+    const identity = sandboxIdentity(sandboxId)
+    if (sock.refuted.get(identity) === reportKey(outcome.rawState, version)) {
       // The report a read refuted, repeated (a stale sweep, a final check, a
-      // reconnect): it decides nothing; its re-reads go on. A wait that has
-      // not judged the latest read yet judges it now.
-      sock.repeatedAt.set(sandboxId, Date.now())
-      const current = sock.confirms.get(sandboxId)
-      if (current?.read !== undefined && !replay) this.applyRead(sandboxId, current, this.unjudged(sandboxId, current))
+      // reconnect, another spelling of the sandbox): it decides nothing; its
+      // re-reads go on. A wait that has not judged the latest read yet judges
+      // it now.
+      sock.repeatedAt.set(identity, Date.now())
+      const current = sock.confirms.get(identity)
+      if (current?.read !== undefined && !replay) {
+        if (!current.ids.includes(sandboxId)) current.ids.push(sandboxId)
+        this.applyRead(current, this.unjudged(current))
+      }
       return
     }
-    sock.repeatedAt.delete(sandboxId)
-    const current = sock.confirms.get(sandboxId)
+    sock.repeatedAt.delete(identity)
+    const current = sock.confirms.get(identity)
     if (current !== undefined && current.key !== reportKey(outcome.rawState, version)) {
       // The report changed (another status, a higher version): its
       // confirming reads stop. A new terminal report starts its own.
@@ -2891,38 +2900,41 @@ export class WaitHub {
    */
   private reportTerminal(sock: SocketState, sandboxId: string, report: WaitOutcome, version: number): void {
     const key = reportKey(report.rawState, version)
-    const current = sock.confirms.get(sandboxId)
+    const identity = sandboxIdentity(sandboxId)
+    const current = sock.confirms.get(identity)
     if (current !== undefined && current.key === key) {
+      // Another spelling of the sandbox shares the reads of its report.
+      if (!current.ids.includes(sandboxId)) current.ids.push(sandboxId)
       if (current.failed !== undefined) {
         // The latest read failed: that failed read is the outcome for the
         // waits since, too.
-        this.applyFailure(sandboxId, current, this.unjudged(sandboxId, current))
+        this.applyFailure(current, this.unjudged(current))
         return
       }
       if (current.read !== undefined) {
         // Already read: that read decides for the waits since, too, each by
         // its own targets (a report it refuted for one wait may resolve
         // another).
-        this.applyRead(sandboxId, current, this.unjudged(sandboxId, current))
+        this.applyRead(current, this.unjudged(current))
         return
       }
       if (!current.done) {
-        this.cover(sandboxId, current.report)
+        this.cover(current)
         return
       }
       // No read under way and none had (its waits all left, or every client
       // it read through refused it): the report is read again.
     }
-    if (sock.refuted.get(sandboxId) === key) return
+    if (sock.refuted.get(identity) === key) return
     if (current !== undefined) cancelConfirm(current)
-    const confirm: Confirm = { key, report, reads: 0, judged: new Set(), cancelled: false, done: false, factor: batchSpread() }
-    sock.confirms.set(sandboxId, confirm)
-    this.cover(sandboxId, report)
+    const confirm: Confirm = { key, report, ids: [sandboxId], reads: 0, judged: new Set(), cancelled: false, done: false, factor: batchSpread() }
+    sock.confirms.set(identity, confirm)
+    this.cover(confirm)
     void this.confirmReads(sock, sandboxId, confirm)
       .catch((error: unknown) => {
         // Never a floating rejection: the report's remaining waits take it.
         const failure = error instanceof Error ? error : new ConnectionError(String(error), { cause: error })
-        for (const w of this.liveWaiters(sandboxId)) {
+        for (const w of this.confirmWaiters(confirm)) {
           if (evaluate(w.predicate, report.state) === 'reject') this.failWaiter(w, failure)
         }
       })
@@ -2939,18 +2951,24 @@ export class WaitHub {
   }
 
   private dropConfirm(sock: SocketState, sandboxId: string): void {
-    const confirm = sock.confirms.get(sandboxId)
+    const identity = sandboxIdentity(sandboxId)
+    const confirm = sock.confirms.get(identity)
     if (confirm !== undefined) cancelConfirm(confirm)
-    sock.confirms.delete(sandboxId)
-    sock.refuted.delete(sandboxId)
-    for (const w of this.waiters.get(sandboxId) ?? []) w.pendingReport = undefined
+    sock.confirms.delete(identity)
+    sock.refuted.delete(identity)
+    for (const w of confirm !== undefined ? this.confirmWaiters(confirm) : this.liveWaiters(sandboxId)) w.pendingReport = undefined
   }
 
   /** Mark the waits a report is pending for: they throw it if their budget runs out before the confirming read decides. */
-  private cover(sandboxId: string, report: WaitOutcome): void {
-    for (const w of this.liveWaiters(sandboxId)) {
-      if (evaluate(w.predicate, report.state) === 'reject') w.pendingReport = report
+  private cover(confirm: Confirm): void {
+    for (const w of this.confirmWaiters(confirm)) {
+      if (evaluate(w.predicate, confirm.report.state) === 'reject') w.pendingReport = confirm.report
     }
+  }
+
+  /** The waits still waiting on a confirmation, every spelling's. */
+  private confirmWaiters(confirm: Confirm): Waiter[] {
+    return confirm.ids.flatMap((id) => this.liveWaiters(id))
   }
 
   private liveWaiters(sandboxId: string): Waiter[] {
@@ -2976,9 +2994,9 @@ export class WaitHub {
           unrefTimer(confirm.timer)
         })
         confirm.timer = undefined
-        if (confirm.cancelled || this.closed || sock.confirms.get(sandboxId) !== confirm) return
+        if (confirm.cancelled || this.closed || sock.confirms.get(sandboxIdentity(sandboxId)) !== confirm) return
       }
-      const waiters = this.liveWaiters(sandboxId)
+      const waiters = this.confirmWaiters(confirm)
       if (waiters.length === 0) return
       if (!retryAtOnce) confirm.reads++
       const verdict = await this.confirmRead(sock, sandboxId, confirm, waiters)
@@ -3004,10 +3022,10 @@ export class WaitHub {
       if (error instanceof AuthenticationError || error instanceof ForbiddenError || error instanceof ClientClosedError) {
         // The read's own client refused it (or is closed): only the waits
         // reading through it fail; the others read through their own.
-        for (const w of this.liveWaiters(sandboxId)) {
+        for (const w of this.confirmWaiters(confirm)) {
           if ((w.reader ?? this.api) === reader) this.failWaiter(w, error)
         }
-        return this.liveWaiters(sandboxId).length > 0 ? 'retry' : 'done'
+        return this.confirmWaiters(confirm).length > 0 ? 'retry' : 'done'
       }
       // The failed read is the outcome for every wait on the id now, those
       // that joined while it was on the wire included, and for a wait that
@@ -3015,7 +3033,7 @@ export class WaitHub {
       confirm.read = undefined
       confirm.failed = error
       confirm.judged = new Set()
-      this.applyFailure(sandboxId, confirm, this.unjudged(sandboxId, confirm))
+      this.applyFailure(confirm, this.unjudged(confirm))
       return 'done'
     }
     if (confirm.cancelled) return 'done'
@@ -3024,8 +3042,9 @@ export class WaitHub {
     confirm.read = outcome
     confirm.failed = undefined
     confirm.judged = new Set()
-    const refuted = this.applyRead(sandboxId, confirm, this.liveWaiters(sandboxId))
-    if (refuted && sock.confirms.get(sandboxId) === confirm) sock.refuted.set(sandboxId, confirm.key)
+    const refuted = this.applyRead(confirm, this.confirmWaiters(confirm))
+    const identity = sandboxIdentity(sandboxId)
+    if (refuted && sock.confirms.get(identity) === confirm) sock.refuted.set(identity, confirm.key)
     return refuted ? 'refuted' : 'done'
   }
 
@@ -3060,8 +3079,9 @@ export class WaitHub {
         resolve,
         // Cut short by its bound: no read for a wait whose budget did not set
         // it (one that joined after the request went out).
-        reject: (error) => reject(error instanceof ClientTimeoutError && this.liveWaiters(sandboxId).some((w) => (w.deadlineAtMs ?? Infinity) > entry.boundAtMs) ? CUT_SHORT : error),
+        reject: (error) => reject(error instanceof ClientTimeoutError && this.confirmWaiters(confirm).some((w) => (w.deadlineAtMs ?? Infinity) > entry.boundAtMs) ? CUT_SHORT : error),
         boundAtMs: Infinity,
+        confirm,
         left: false,
       }
       entries.set(sandboxId, entry)
@@ -3095,7 +3115,7 @@ export class WaitHub {
     if (entries.length === 0) return
     // Each request is bounded by the latest budget among the waits on its ids
     // when it goes out (those that joined during the window included).
-    for (const [sandboxId, entry] of entries) entry.boundAtMs = this.confirmBound(sandboxId)
+    for (const [, entry] of entries) entry.boundAtMs = this.confirmBound(entry.confirm)
     // One read per sandbox, whatever the number of spellings its waits use:
     // the answer reaches every spelling (by identity).
     const spellings = new Map<string, string[]>()
@@ -3145,9 +3165,9 @@ export class WaitHub {
     )
   }
 
-  /** The latest budget among the waits on `sandboxId` now, an epoch-ms deadline (`Infinity`: one of them has none). */
-  private confirmBound(sandboxId: string): number {
-    const waits = this.liveWaiters(sandboxId)
+  /** The latest budget among the waits on a confirmation (every spelling's) now, an epoch-ms deadline (`Infinity`: one of them has none). */
+  private confirmBound(confirm: Confirm): number {
+    const waits = this.confirmWaiters(confirm)
     if (waits.some((w) => w.deadlineAtMs === undefined)) return Infinity
     return waits.length === 0 ? Date.now() : Math.max(...waits.map((w) => w.deadlineAtMs!))
   }
@@ -3180,12 +3200,12 @@ export class WaitHub {
     }
   }
 
-  private unjudged(sandboxId: string, confirm: Confirm): Waiter[] {
-    return this.liveWaiters(sandboxId).filter((w) => !confirm.judged.has(w))
+  private unjudged(confirm: Confirm): Waiter[] {
+    return this.confirmWaiters(confirm).filter((w) => !confirm.judged.has(w))
   }
 
   /** Each wait takes the report's failed latest read. */
-  private applyFailure(sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): void {
+  private applyFailure(confirm: Confirm, waiters: readonly Waiter[]): void {
     const error = confirm.failed
     const report = confirm.report
     for (const w of waiters) {
@@ -3213,7 +3233,7 @@ export class WaitHub {
   }
 
   /** Each wait judges the report's latest read against its own targets; whether the read refuted the report for some wait (its re-reads go on). */
-  private applyRead(sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): boolean {
+  private applyRead(confirm: Confirm, waiters: readonly Waiter[]): boolean {
     const outcome = confirm.read
     if (outcome === undefined) return false
     const report = confirm.report
@@ -3549,11 +3569,16 @@ export class WaitHub {
     sock.lastSent.delete(sandboxId)
     sock.answeredAt.delete(sandboxId)
     sock.limitedAt.delete(sandboxId)
-    sock.refuted.delete(sandboxId)
-    sock.repeatedAt.delete(sandboxId)
-    const confirm = sock.confirms.get(sandboxId)
-    if (confirm !== undefined) cancelConfirm(confirm)
-    sock.confirms.delete(sandboxId)
+    const identity = sandboxIdentity(sandboxId)
+    const confirm = sock.confirms.get(identity)
+    if (confirm !== undefined && confirm.ids.includes(sandboxId)) confirm.ids.splice(confirm.ids.indexOf(sandboxId), 1)
+    if (confirm === undefined || confirm.ids.length === 0) {
+      // The sandbox's last spelling on this socket left: its report goes.
+      sock.refuted.delete(identity)
+      sock.repeatedAt.delete(identity)
+      if (confirm !== undefined) cancelConfirm(confirm)
+      sock.confirms.delete(identity)
+    }
     sock.refusedRetryIds.delete(sandboxId)
     this.enqueueUnsubscribeIds(sock, [sandboxId], held)
     this.armIdleClose(sock)

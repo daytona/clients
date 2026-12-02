@@ -1051,7 +1051,9 @@ skipping exist only in the TypeScript tool).
   go out as one unheld `GET /sandboxes/batch-wait?ids=…` (at most 200 ids and
   11,000 encoded id bytes per request; a sandbox counts once whatever the
   spellings its waits use, and the answer reaches every spelling by
-  identity), which the API answers at once from
+  identity: confirmations, refuted reports and their repeats are keyed by
+  identity in all three SDKs, so a report under another spelling joins the
+  read under way or takes the stored one), which the API answers at once from
   the same view as the single read; a window holding one id uses the plain
   `GET /sandboxes/{id}`, which also refreshes every detail field.
   The answer decides each id as its plain read would: its item, or, when the

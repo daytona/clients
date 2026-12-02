@@ -811,6 +811,9 @@ class _Confirm:
 
     key: Tuple[str, int]
     report: WaitOutcome
+    # The spellings of the sandbox whose waits share these reads (confirms are
+    # keyed by identity: a report under another spelling joins them).
+    ids: List[str] = field(default_factory=list)
     reads: int = 0
     task: Optional[asyncio.Task[None]] = None
     # The latest read, which a wait registering later is judged by; or, when
@@ -839,6 +842,8 @@ class _ConfirmEntry:
 
     # The read's result: the detail and whether it is a plain read.
     future: asyncio.Future[Tuple[JsonObject, bool]]
+    # The confirmation the read is for (its waits bound the request).
+    confirm: Optional[_Confirm] = None
     # The monotonic deadline bounding the request that reads it (``inf``: no
     # bound of its own), set when the window flushes from the waits on the
     # id then: the latest of their budgets.
@@ -1062,11 +1067,12 @@ class WaitHub:
         await self._api.close()
 
     def _drop_confirm(self, sock: _SocketState, sandbox_id: str) -> None:
-        confirm = sock.confirms.pop(sandbox_id, None)
+        identity = sandbox_identity(sandbox_id)
+        confirm = sock.confirms.pop(identity, None)
         if confirm is not None and confirm.task is not None and not confirm.task.done():
             confirm.task.cancel()
-        sock.refuted.pop(sandbox_id, None)
-        for w in self._waiters.get(sandbox_id, []):
+        sock.refuted.pop(identity, None)
+        for w in self._confirm_waiters(confirm) if confirm is not None else self._waiters.get(sandbox_id, []):
             w.pending_report = None
 
     def _drop_confirms(self, sock: _SocketState) -> None:
@@ -1531,7 +1537,7 @@ class WaitHub:
         if (
             limited.is_set()
             or not answered
-            or current.repeated_at.get(waiter.sandbox_id, float("-inf")) >= resubscribed_at
+            or current.repeated_at.get(sandbox_identity(waiter.sandbox_id), float("-inf")) >= resubscribed_at
         ):
             self._read_waiter(waiter, once=True)
         return False
@@ -2556,17 +2562,21 @@ class WaitHub:
         waiters = self._waiters.get(sandbox_id)
         if not waiters:
             return
-        if sock.refuted.get(sandbox_id) == (outcome.raw_state, version):
+        identity = sandbox_identity(sandbox_id)
+        if sock.refuted.get(identity) == (outcome.raw_state, version):
             # The report a read refuted, repeated (a stale sweep, a final
-            # check, a reconnect): it decides nothing; its re-reads go on. A
-            # wait that has not judged the latest read yet judges it now.
-            sock.repeated_at[sandbox_id] = _clock.monotonic()
-            current = sock.confirms.get(sandbox_id)
+            # check, a reconnect, another spelling of the sandbox): it decides
+            # nothing; its re-reads go on. A wait that has not judged the
+            # latest read yet judges it now.
+            sock.repeated_at[identity] = _clock.monotonic()
+            current = sock.confirms.get(identity)
             if current is not None and current.read is not None and not replay:
-                self._apply_read(sandbox_id, current, self._unjudged(sandbox_id, current))
+                if sandbox_id not in current.ids:
+                    current.ids.append(sandbox_id)
+                self._apply_read(current, self._unjudged(current))
             return
-        sock.repeated_at.pop(sandbox_id, None)
-        current = sock.confirms.get(sandbox_id)
+        sock.repeated_at.pop(identity, None)
+        current = sock.confirms.get(identity)
         if current is not None and current.key != (outcome.raw_state, version):
             # The report changed (another status, a higher version): its
             # confirming reads stop. A new terminal report starts its own.
@@ -2618,39 +2628,48 @@ class WaitHub:
         report a read already refuted decides nothing; one being read now
         waits for that read."""
         key = (report.raw_state, version)
-        current = sock.confirms.get(sandbox_id)
+        identity = sandbox_identity(sandbox_id)
+        current = sock.confirms.get(identity)
         if current is not None and current.key == key:
+            # Another spelling of the sandbox shares the reads of its report.
+            if sandbox_id not in current.ids:
+                current.ids.append(sandbox_id)
             if current.failed is not None:
                 # The latest read failed: that failed read is the outcome for
                 # the waits since, too.
-                self._apply_failure(sandbox_id, current, self._unjudged(sandbox_id, current))
+                self._apply_failure(current, self._unjudged(current))
                 return
             if current.read is not None:
                 # Already read: that read decides for the waits since, too,
                 # each by its own targets (a report it refuted for one wait
                 # may resolve another).
-                self._apply_read(sandbox_id, current, self._unjudged(sandbox_id, current))
+                self._apply_read(current, self._unjudged(current))
                 return
             if current.task is not None and not current.task.done():
-                self._cover(sandbox_id, current.report)
+                self._cover(current)
                 return
             # No read under way and none had (its waits all left, or every
             # client it read through refused it): the report is read again.
-        if sock.refuted.get(sandbox_id) == key:
+        if sock.refuted.get(identity) == key:
             return
         if current is not None and current.task is not None and not current.task.done():
             current.task.cancel()
-        confirm = _Confirm(key=key, report=report)
-        sock.confirms[sandbox_id] = confirm
-        self._cover(sandbox_id, report)
+        confirm = _Confirm(key=key, report=report, ids=[sandbox_id])
+        sock.confirms[identity] = confirm
+        self._cover(confirm)
         confirm.task = asyncio.get_running_loop().create_task(self._confirm_reads(sock, sandbox_id, confirm))
 
-    def _cover(self, sandbox_id: str, report: WaitOutcome) -> None:
+    def _cover(self, confirm: _Confirm) -> None:
         """Mark the waits a report is pending for: they raise it if their
         budget runs out before the confirming read decides."""
-        for w in self._waiters.get(sandbox_id, []):
-            if not w.future.done() and _evaluate(w.predicate, report.state, sandbox_id) == "reject":
+        report = confirm.report
+        for w in self._confirm_waiters(confirm):
+            if _evaluate(w.predicate, report.state, w.sandbox_id) == "reject":
                 w.pending_report = report
+
+    def _confirm_waiters(self, confirm: _Confirm) -> List[_Waiter]:
+        """The waits still waiting on a confirmation, every spelling's."""
+        return [w for sid in confirm.ids for w in self._waiters.get(sid, []) if not w.future.done()]
 
     async def _confirm_reads(self, sock: _SocketState, sandbox_id: str, confirm: _Confirm) -> None:
         """The confirming reads of one report: one at once and, while each
@@ -2665,9 +2684,9 @@ class WaitHub:
         while True:
             if confirm.reads > 0 and not retry_at_once:
                 await _sleep(_confirm_reread_after(confirm.reads) * confirm.factor)
-                if sock.confirms.get(sandbox_id) is not confirm:
+                if sock.confirms.get(sandbox_identity(sandbox_id)) is not confirm:
                     return
-            waiters = [w for w in self._waiters.get(sandbox_id, []) if not w.future.done()]
+            waiters = self._confirm_waiters(confirm)
             if not waiters:
                 return
             if not retry_at_once:
@@ -2700,16 +2719,16 @@ class WaitHub:
         except (AuthenticationError, ForbiddenError, ClientClosedError) as error:
             # The read's own client refused it (or is closed): only the waits
             # reading through it fail; the others read through their own.
-            for w in self._live(sandbox_id, list(self._waiters.get(sandbox_id, []))):
+            for w in self._confirm_waiters(confirm):
                 if self._reader_of(w) is reader:
                     self._fail_waiter(w, error)
-            return "retry" if self._live(sandbox_id, list(self._waiters.get(sandbox_id, []))) else "done"
+            return "retry" if self._confirm_waiters(confirm) else "done"
         except Exception as error:
             # The failed read is the outcome for every wait on the id now,
             # those that joined while it was on the wire included, and for a
             # wait that joins later (``_report_terminal``).
             confirm.read, confirm.failed, confirm.judged = None, error, []
-            self._apply_failure(sandbox_id, confirm, self._unjudged(sandbox_id, confirm))
+            self._apply_failure(confirm, self._unjudged(confirm))
             return "done"
         raw = str(detail.get("status") or "")
         reason = detail.get("error")
@@ -2721,11 +2740,10 @@ class WaitHub:
             full_read=full_read,
         )
         confirm.read, confirm.failed, confirm.judged = outcome, None, []
-        refuted = self._apply_read(
-            sandbox_id, confirm, self._live(sandbox_id, list(self._waiters.get(sandbox_id, [])))
-        )
-        if refuted and sock.confirms.get(sandbox_id) is confirm:
-            sock.refuted[sandbox_id] = confirm.key
+        refuted = self._apply_read(confirm, self._confirm_waiters(confirm))
+        identity = sandbox_identity(sandbox_id)
+        if refuted and sock.confirms.get(identity) is confirm:
+            sock.refuted[identity] = confirm.key
         return "refuted" if refuted else "done"
 
     async def _confirm_fetch(
@@ -2743,9 +2761,9 @@ class WaitHub:
             self._confirm_windows[key] = window
             window.task = asyncio.get_running_loop().create_task(self._flush_confirm_window(key, window))
         future: asyncio.Future[Tuple[JsonObject, bool]] = asyncio.get_running_loop().create_future()
-        entry = _ConfirmEntry(future)
+        confirm = sock.confirms.get(sandbox_identity(sandbox_id))
+        entry = _ConfirmEntry(future, confirm)
         window.entries[sandbox_id] = entry
-        confirm = sock.confirms.get(sandbox_id)
         if confirm is not None:
             confirm.factor = window.factor
         try:
@@ -2759,15 +2777,24 @@ class WaitHub:
             # set it (one that joined after the request went out).
             if any(
                 (math.inf if w.deadline_at is None else w.deadline_at) > entry.bound_at
-                for w in self._live(sandbox_id, list(self._waiters.get(sandbox_id, [])))
+                for w in (
+                    self._confirm_waiters(confirm)
+                    if confirm is not None
+                    else self._live(list(self._waiters.get(sandbox_id, [])))
+                )
             ):
                 raise _CutShort() from None
             raise
 
-    def _confirm_bound(self, sandbox_id: str) -> float:
-        """The latest budget among the waits on ``sandbox_id`` now, a
-        monotonic deadline (``inf``: one of them has none)."""
-        waits = [w for w in self._waiters.get(sandbox_id, []) if not w.future.done()]
+    def _confirm_bound(self, sandbox_id: str, confirm: Optional[_Confirm]) -> float:
+        """The latest budget among the waits on ``sandbox_id`` (every spelling
+        sharing its confirmation) now, a monotonic deadline (``inf``: one of
+        them has none)."""
+        waits = (
+            self._confirm_waiters(confirm)
+            if confirm is not None
+            else [w for w in self._waiters.get(sandbox_id, []) if not w.future.done()]
+        )
         if any(w.deadline_at is None for w in waits):
             return math.inf
         return max((w.deadline_at for w in waits if w.deadline_at is not None), default=_clock.monotonic())
@@ -2789,7 +2816,7 @@ class WaitHub:
         # Each request is bounded by the latest budget among the waits on its
         # ids when it goes out (those that joined during the window included).
         for sandbox_id, entry in entries.items():
-            entry.bound_at = self._confirm_bound(sandbox_id)
+            entry.bound_at = self._confirm_bound(sandbox_id, entry.confirm)
         # One read per sandbox, whatever the number of spellings its waits
         # use: the answer reaches every spelling (by identity).
         spellings: Dict[str, List[str]] = {}
@@ -2924,20 +2951,18 @@ class WaitHub:
                     )
                 )
 
-    def _unjudged(self, sandbox_id: str, confirm: _Confirm) -> List[_Waiter]:
+    def _unjudged(self, confirm: _Confirm) -> List[_Waiter]:
         return [
-            w
-            for w in self._live(sandbox_id, list(self._waiters.get(sandbox_id, [])))
-            if not any(w is judged for judged in confirm.judged)
+            w for w in self._confirm_waiters(confirm) if not any(w is judged for judged in confirm.judged)
         ]
 
-    def _apply_failure(self, sandbox_id: str, confirm: _Confirm, waiters: List[_Waiter]) -> None:
+    def _apply_failure(self, confirm: _Confirm, waiters: List[_Waiter]) -> None:
         """Each wait takes the report's failed latest read."""
         error, report = confirm.failed, confirm.report
         assert error is not None
         for w in waiters:
             confirm.judged.append(w)
-            verdict = _evaluate(w.predicate, report.state, sandbox_id)
+            verdict = _evaluate(w.predicate, report.state, w.sandbox_id)
             if _breaks_contract(error):
                 # A response that breaks the contract is that error for every
                 # wait sharing the read, as for any other response.
@@ -2959,7 +2984,7 @@ class WaitHub:
             else:
                 self._fail_waiter(w, error)
 
-    def _apply_read(self, sandbox_id: str, confirm: _Confirm, waiters: List[_Waiter]) -> bool:
+    def _apply_read(self, confirm: _Confirm, waiters: List[_Waiter]) -> bool:
         """Each wait judges the report's latest read against its own targets;
         whether the read refuted the report for some wait (its re-reads go
         on)."""
@@ -2970,10 +2995,10 @@ class WaitHub:
             confirm.judged.append(w)
             if not self._observe(w, outcome):
                 continue
-            if _evaluate(w.predicate, report.state, sandbox_id) != "reject":
+            if _evaluate(w.predicate, report.state, w.sandbox_id) != "reject":
                 # The report was no terminal state for this wait: only a
                 # target the read shows decides it.
-                if _evaluate(w.predicate, outcome.state, sandbox_id) == "resolve":
+                if _evaluate(w.predicate, outcome.state, w.sandbox_id) == "resolve":
                     self._settle(w, outcome, "resolve")
                 continue
             refuted = self._judge(w, outcome, report) or refuted
@@ -2995,8 +3020,8 @@ class WaitHub:
         w.pending_report = None
         return True
 
-    def _live(self, sandbox_id: str, waiters: List[_Waiter]) -> List[_Waiter]:
-        return [w for w in waiters if not w.future.done() and w in self._waiters.get(sandbox_id, [])]
+    def _live(self, waiters: List[_Waiter]) -> List[_Waiter]:
+        return [w for w in waiters if not w.future.done() and w in self._waiters.get(w.sandbox_id, [])]
 
     def _dispatch_not_found(self, sock: _SocketState, sandbox_id: str, *, was_known: bool) -> None:
         """Handle NOT_FOUND error frame."""
@@ -3329,11 +3354,17 @@ class WaitHub:
         sock.last_sent.pop(sandbox_id, None)
         sock.answered_at.pop(sandbox_id, None)
         sock.limited_at.pop(sandbox_id, None)
-        sock.refuted.pop(sandbox_id, None)
-        sock.repeated_at.pop(sandbox_id, None)
-        confirm = sock.confirms.pop(sandbox_id, None)
-        if confirm is not None and confirm.task is not None and not confirm.task.done():
-            confirm.task.cancel()
+        identity = sandbox_identity(sandbox_id)
+        confirm = sock.confirms.get(identity)
+        if confirm is not None and sandbox_id in confirm.ids:
+            confirm.ids.remove(sandbox_id)
+        if confirm is None or not confirm.ids:
+            # The sandbox's last spelling on this socket left: its report goes.
+            sock.refuted.pop(identity, None)
+            sock.repeated_at.pop(identity, None)
+            sock.confirms.pop(identity, None)
+            if confirm is not None and confirm.task is not None and not confirm.task.done():
+                confirm.task.cancel()
         sock.refused_retry_ids.discard(sandbox_id)
         self._enqueue_unsubscribe_ids(sock, [sandbox_id], held)
         if not self._has_any_waiter_for(sock):

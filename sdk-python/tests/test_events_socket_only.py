@@ -3690,7 +3690,9 @@ async def test_a_refuted_reports_back_off_is_only_ever_lengthened(
         sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future()
     )
     hub._waiters["abc-region-a"] = [waiter]
-    confirm = events_module._Confirm(key=("failed", 1), report=WaitOutcome("error", "failed", None))
+    confirm = events_module._Confirm(
+        key=("failed", 1), report=WaitOutcome("error", "failed", None), ids=["abc-region-a"]
+    )
     sock.confirms["abc-region-a"] = confirm
     task = asyncio.create_task(hub._confirm_reads(sock, "abc-region-a", confirm))
     try:
@@ -4022,7 +4024,10 @@ async def test_braced_and_urn_uuid_spellings_carry_no_region_tag(spelling: str) 
 async def test_confirming_reads_count_sandboxes_not_spellings(sandboxes: int, spellings: int) -> None:
     # Waits on several case spellings of each sandbox see one terminal report
     # per spelling: the confirming read carries each sandbox once (a lone one
-    # as a plain read), and its answer reaches every spelling.
+    # as a plain read), and its answer reaches every spelling. The reports
+    # after the first arrive after its collection window (and its read)
+    # ended: they share the stored read of the sandbox's report, whatever the
+    # spelling, instead of starting reads of their own.
     def spell(sandbox: int, index: int) -> str:
         hex_text = f"{'abcdef' * 5}a{sandbox}"
         return "".join(c.upper() if i < 8 and index & (1 << i) else c for i, c in enumerate(hex_text))
@@ -4051,12 +4056,17 @@ async def test_confirming_reads_count_sandboxes_not_spellings(sandboxes: int, sp
             router.get(url__regex=r"/sandboxes/[^/]+$").mock(side_effect=read)
             tasks = [asyncio.create_task(hub.wait(sid, predicate, timeout=0)) for sid in ids]
             await _until(lambda: sum(map(len, _subscribed(ws))) >= len(ids))
-            for sid in ids:
-                ws.inject({"type": "event", "id": sid, "status": "failed", "version": 1})
+            ws.inject({"type": "event", "id": ids[0], "status": "failed", "version": 1})
             sock = next(iter(hub._sockets.values()))
-            await _until(lambda: len(sock.refuted) == len(ids))
-        assert len(asked) == 1
-        assert len(asked[0]) == sandboxes
+            await _until(lambda: len(sock.refuted) == 1)
+            for sid in ids[1:]:
+                ws.inject({"type": "event", "id": sid, "status": "failed", "version": 1})
+            await _until(lambda: len(sock.refuted) == sandboxes)
+            await _until(lambda: sum(len(confirm.judged) for confirm in sock.confirms.values()) == len(ids))
+        # One read for the first report; one batch for the other sandboxes'
+        # first reports (none for a sandbox whose report was already read).
+        assert sum(len(names) for names in asked) == sandboxes
+        assert all(len({events_module.sandbox_identity(n) for n in names}) == len(names) for names in asked)
     finally:
         for task in tasks:
             task.cancel()

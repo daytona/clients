@@ -3042,7 +3042,10 @@ describe('review round 5', () => {
   it.each([[1, 256], [2, 3]] as const)('counts sandboxes, not spellings, in a confirming read (%d sandboxes, %d spellings each)', async (sandboxes, spellings) => {
     // Waits on several case spellings of each sandbox see one terminal report
     // per spelling: the confirming read carries each sandbox once (a lone one
-    // as a plain read), and its answer reaches every spelling.
+    // as a plain read), and its answer reaches every spelling. The reports
+    // after the first arrive after its collection window (and its read)
+    // ended: they share the stored read of the sandbox's report, whatever the
+    // spelling, instead of starting reads of their own.
     const spell = (sandbox: number, index: number): string =>
       [...`${'abcdef'.repeat(5)}a${sandbox}`].map((c, i) => (i < 8 && index & (1 << i) ? c.toUpperCase() : c)).join('')
     const ids = Array.from({ length: sandboxes }, (_, sandbox) => Array.from({ length: spellings }, (_, index) => spell(sandbox, index))).flat()
@@ -3057,14 +3060,20 @@ describe('review round 5', () => {
     })
     const ws = new FakeWebSocket()
     const h = hub(api, [ws], { finalCheckReserveMs: 0 })
-    const sock = (): { refuted: Map<string, unknown> } => [...(h as unknown as { sockets: Map<string, { refuted: Map<string, unknown> }> }).sockets.values()][0]!
+    type Sock = { refuted: Map<string, unknown>; confirms: Map<string, { judged: Set<unknown> }> }
+    const sock = (): Sock => [...(h as unknown as { sockets: Map<string, Sock> }).sockets.values()][0]!
     try {
       for (const id of ids) h.wait(id, started(), { timeout: 0, reader: api.instance }).catch(() => undefined)
       await until(() => ws.subscribed().flat().length >= ids.length)
-      for (const id of ids) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
-      await until(() => sock().refuted.size === ids.length)
-      expect(asked).toHaveLength(1)
-      expect(asked[0]).toHaveLength(sandboxes)
+      ws.inject({ type: 'event', id: ids[0]!, status: 'failed', version: 1 })
+      await until(() => sock().refuted.size === 1)
+      for (const id of ids.slice(1)) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      await until(() => sock().refuted.size === sandboxes)
+      await until(() => [...sock().confirms.values()].reduce((sum, confirm) => sum + confirm.judged.size, 0) === ids.length)
+      // One read for the first report; one more for the other sandboxes'
+      // first reports (none for a sandbox whose report was already read).
+      expect(asked.flat()).toHaveLength(sandboxes)
+      for (const names of asked) expect(new Set(names.map(sandboxIdentity)).size).toBe(names.length)
     } finally {
       await h.detach()
     }
