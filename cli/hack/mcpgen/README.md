@@ -57,7 +57,8 @@ An unknown write, unsupported required header/cookie, or body without an
 `application/json` media type is omitted and named there. Generation succeeds, so a contract refresh can
 produce a reviewable change; the generated Go test requires the queue to
 be empty. Missing/unsupported schema references close the affected subtree
-and enter the queue. Cycles close with redaction, never an open schema.
+and enter the queue. Cycles and excessive depth close the subtree as an
+opaque schema, redacted in responses; never an open schema.
 
 ## Runtime metadata
 
@@ -82,7 +83,8 @@ without the flag. Presentation must use standard JSON Schema names.
 Request/parameter schemas stop at depth four and descriptions stop at 160
 Unicode characters. Response schemas retain full descriptions and resolved
 descendants for filtering at every depth. Cyclic/excessively deep branches
-are opaque and redacted. Objects with declared properties are closed to
-unknown response fields unless `additionalProperties` explicitly opens
-them. Untyped objects and free-form maps have `Open: true`; consumers must
-still redact sensitive dynamic keys and filter typed map values.
+are opaque, and redacted in responses. Objects with declared properties are
+closed to unknown response fields unless `additionalProperties` explicitly
+opens them. An object-typed schema without properties and a free-form map
+have `Open: true`; a schema without a type does not. Consumers must still
+redact sensitive dynamic keys and filter typed map values.

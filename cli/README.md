@@ -735,8 +735,11 @@ token in the URL. Tokens minted without a helper must explicitly name
   activity on every deployment; set lifetime and idle limits deliberately.
 - Signed file links last 15 minutes by default, at most one hour for an
   upload and one day for a download. Signed preview links last one hour by
-  default, at most one day. Treat links as credentials: they remain usable
-  until expiry unless the sandbox's signing key is rotated.
+  default, at most one day. Treat links as credentials: a link remains
+  usable until it expires, the sandbox's signing key is rotated, or, for
+  signed preview links, they are revoked (the API's
+  `revoke_sandbox_signed_preview_urls` operation, through
+  `daytona_api_write`).
 - A framework's sandbox token lives to its own expiry even if the key
   used to mint it is revoked. An SDK endpoint helper refuses a requested
   lifetime over one hour; when no lifetime is requested, the token gets

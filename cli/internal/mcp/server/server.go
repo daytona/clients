@@ -7,6 +7,7 @@ import (
 	"context"
 	"log/slog"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/daytona/clients/cli/internal/mcp/creds"
@@ -93,6 +94,15 @@ func New(opts Options) *mcp.Server {
 	return s
 }
 
+// logMethod is a request's method as logged: an MCP method name, or "other",
+// so nothing else a client sends reaches the log.
+func logMethod(method string) string {
+	if method == "" || len(method) > 64 || strings.Trim(method, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ/_") != "" {
+		return "other"
+	}
+	return method
+}
+
 // Recover answers a request whose handling panicked with a JSON-RPC internal
 // error. Requests are handled on the SDK's own goroutines, which nothing else
 // recovers, so without it one panic would end the process for every client.
@@ -103,7 +113,7 @@ func Recover(next mcp.MethodHandler) mcp.MethodHandler {
 			if recover() != nil {
 				// The stack names the code; the panic value is not logged, as
 				// it may hold request data.
-				slog.ErrorContext(ctx, "mcp request handler panicked", slog.String("method", method),
+				slog.ErrorContext(ctx, "mcp request handler panicked", slog.String("method", logMethod(method)),
 					slog.String("stack", string(debug.Stack())))
 				result, err = nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "internal error"}
 			}

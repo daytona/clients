@@ -91,6 +91,8 @@ func TestRateLimitPassesOnOnlyARetryAfterInItsOwnForms(t *testing.T) {
 		"Inf":                           "1",
 		"-5":                            "1",
 		"99999999999":                   "1",
+		"00000000030":                   "30",
+		"000":                           "0",
 	} {
 		t.Run(raw, func(t *testing.T) {
 			// When: an upstream answers 429 with this Retry-After.

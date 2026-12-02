@@ -66,3 +66,14 @@ func TestRecoverAnswersAPanickingHandlerWithAnInternalError(t *testing.T) {
 		require.EqualValues(t, jsonrpc.CodeInternalError, rpc.Code)
 	}
 }
+
+func TestRecoverLogsOnlyAnMCPMethodName(t *testing.T) {
+	for method, want := range map[string]string{
+		"tools/call":                     "tools/call",
+		"notifications/initialized":      "notifications/initialized",
+		"tools/call?key=dtn" + "_secret": "other",
+		"":                               "other",
+	} {
+		require.Equal(t, want, logMethod(method), method)
+	}
+}

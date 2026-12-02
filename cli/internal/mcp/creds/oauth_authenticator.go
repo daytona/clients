@@ -98,11 +98,16 @@ func authLimited(retry string) error {
 // sends there reaches the caller; any other value becomes one second.
 func retryAfterValue(raw string) string {
 	raw = strings.TrimSpace(raw)
-	switch {
-	case raw == "":
+	if raw == "" {
 		return ""
-	case len(raw) <= 10 && strings.Trim(raw, "0123456789") == "":
-		return raw
+	}
+	if strings.Trim(raw, "0123456789") == "" {
+		// Leading zeros carry no value; a delay of more than ten digits is
+		// no usable hint.
+		if digits := strings.TrimLeft(raw, "0"); len(digits) <= 10 {
+			return max(digits, "0")
+		}
+		return "1"
 	}
 	if date, err := http.ParseTime(raw); err == nil {
 		return date.UTC().Format(http.TimeFormat)
