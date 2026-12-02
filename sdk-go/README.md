@@ -288,7 +288,8 @@ omit the lifetime and use the deployment default (normally one hour).
 Ask for a new endpoint before `ExpiresAt` for longer runs. A delegated token
 lives until its expiry even if its minting API key is revoked, plus any
 server clock-skew allowance. It cannot renew itself or resume a paused
-sandbox: resume with your backend credential before handing it to an agent.
+sandbox: resume with your backend credential before handing it to an agent,
+unless the sandbox is configured to wake on request.
 Never log `Headers` or pass a project API key to Sandbox MCP.
 
 For fewer tools, use `CreateAccessToken` with explicit `Operations` containing
