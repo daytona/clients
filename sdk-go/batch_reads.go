@@ -108,6 +108,9 @@ type batchSlot struct {
 	// began. joinedDuringRound makes the next round due at batchMinInterval.
 	joined            chan struct{}
 	joinedDuringRound bool
+	// wake ends the pause before the next round early: a member joined the
+	// idle batch, and the round is due at batchMinInterval.
+	wake chan struct{}
 }
 
 type batchReader struct {
@@ -249,7 +252,7 @@ func (b *batchReader) place(ctx context.Context, member *batchMember, query batc
 	if slot == nil {
 		slot = &batchSlot{
 			query: query, interval: batchMinInterval, statuses: make(map[string]string), createdAt: time.Now(),
-			joined: make(chan struct{}, 1), ids: make(map[string]*slotID),
+			joined: make(chan struct{}, 1), wake: make(chan struct{}, 1), ids: make(map[string]*slotID),
 		}
 		b.slots[query] = append(b.slots[query], slot)
 	}
@@ -259,6 +262,14 @@ func (b *batchReader) place(ctx context.Context, member *batchMember, query batc
 		slot.joinedDuringRound = true
 		select {
 		case slot.joined <- struct{}{}:
+		default:
+		}
+	} else if slot.running {
+		// An idle batch whose interval grew: the newcomer pulls the next round
+		// in to the minimum interval after the last one began.
+		slot.joinedDuringRound = true
+		select {
+		case slot.wake <- struct{}{}:
 		default:
 		}
 	}
@@ -380,7 +391,13 @@ func (b *batchReader) run(base context.Context, slot *batchSlot) {
 		}
 		if wait := time.Until(rounds.due(paused, interval, gather)); wait > 0 {
 			b.mu.Unlock()
-			sleepContext(ctx, wait)
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+			case <-timer.C:
+			case <-slot.wake:
+			}
+			timer.Stop()
 			continue
 		}
 		members, ok := b.prepare(ctx, slot)

@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -467,4 +468,56 @@ func TestSandboxTokenRefreshItsOnlyCallerAbandonedIsNotRetriedAtOnce(t *testing.
 			require.Equal(t, "Bearer old", request.Header.Get("Authorization"))
 		}
 	}
+}
+
+func TestWaitANewcomerPullsAnIdleBatchsNextRoundInToTheMinimumInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a batch whose interval grew to 2 s (rounds at 0, 1 and 3 s).
+		began := time.Now()
+		type round struct {
+			at  time.Duration
+			ids string
+		}
+		var mu sync.Mutex
+		var rounds []round
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			ids := r.URL.Query().Get("ids")
+			mu.Lock()
+			rounds = append(rounds, round{time.Since(began), ids})
+			mu.Unlock()
+			split := strings.Split(ids, ",")
+			items := make([]any, 0, len(split))
+			for _, id := range split {
+				item := sandboxFixture(id)
+				item["status"] = "pending"
+				items = append(items, item)
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": items})
+		})
+		until := &WaitOptions{Until: []SandboxState{SandboxStateStopped, SandboxStatePaused}, Timeout: time.Minute}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 2)
+		go func() { done <- sandbox.Wait(ctx, until) }()
+		time.Sleep(3*time.Second + 20*time.Millisecond)
+		synctest.Wait()
+		// When: another wait joins the idle batch.
+		other, err := sandbox.client.lifecycleSandbox("other")
+		require.NoError(t, err)
+		go func() { done <- other.Wait(ctx, until) }()
+		time.Sleep(1500 * time.Millisecond)
+		synctest.Wait()
+		// Then: it is read at the minimum interval after the last round (4 s),
+		// not after the grown one (5 s).
+		mu.Lock()
+		got := append([]round(nil), rounds...)
+		mu.Unlock()
+		require.GreaterOrEqual(t, len(got), 4)
+		require.Equal(t, []time.Duration{0, time.Second, 3 * time.Second, 4 * time.Second},
+			[]time.Duration{got[0].at, got[1].at, got[2].at, got[3].at})
+		require.Equal(t, "sbx,other", got[3].ids)
+		cancel()
+		for range 2 {
+			require.ErrorIs(t, <-done, context.Canceled)
+		}
+	})
 }

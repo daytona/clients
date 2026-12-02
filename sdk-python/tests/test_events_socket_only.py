@@ -3076,6 +3076,48 @@ async def test_a_newcomer_reissue_keeps_the_floor_from_when_the_read_was_sent() 
 
 
 @pytest.mark.anyio
+async def test_a_newcomer_pulls_an_idle_batchs_next_round_in_to_the_minimum_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The batch's interval has grown (rounds at 0, 0.12, 0.36 s with the
+    # minimum 0.1 s, the maximum 0.2 s and every round lengthened by 20%); a
+    # wait that joins right after a round is read at the minimum interval
+    # after it (0.1 s), not after the grown one (0.24 s).
+    monkeypatch.setattr(events_module.random, "uniform", lambda a, b: b)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
+    hub._batch_min_interval_s, hub._batch_max_interval_s = 0.1, 0.2
+    loop = asyncio.get_running_loop()
+    rounds: List[Tuple[float, str]] = []
+
+    class Reader:
+        async def send(self, spec: RequestSpec) -> Dict[str, object]:
+            ids = str((spec.params or {})["ids"])
+            rounds.append((loop.time(), ids))
+            return {"sandboxes": [_sandbox_detail_payload(sid, "booting") for sid in ids.split(",")]}
+
+    predicate = _TargetPredicate(
+        states=frozenset({"started", "stopped"}), terminal_states=frozenset({"error"})
+    )
+    reader = Reader()
+    first = asyncio.create_task(hub.wait("a-region-a", predicate, timeout=10, reader=reader))  # type: ignore[arg-type]
+    second: Optional[asyncio.Task[WaitOutcome]] = None
+    try:
+        await _until(lambda: len(rounds) >= 3, timeout=3)
+        await asyncio.sleep(0.02)
+        second = asyncio.create_task(hub.wait("b-region-a", predicate, timeout=10, reader=reader))  # type: ignore[arg-type]
+        await _until(lambda: len(rounds) >= 4, timeout=3)
+        assert "b-region-a" in rounds[3][1]
+        gap = rounds[3][0] - rounds[2][0]
+        assert 0.1 - 0.005 <= gap < 0.18
+    finally:
+        tasks = [first] if second is None else [first, second]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(("status", "state"), [("deleting", "destroying"), ("deleted", "destroyed")])
 async def test_a_failed_report_whose_confirming_read_shows_a_deletion_raises_the_read(
     status: str, state: str

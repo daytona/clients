@@ -1194,7 +1194,10 @@ skipping exist only in the TypeScript tool).
   `apiRequest.OnSend`), growing to 2 s while none of its
   sandboxes changed (each round's interval lengthened by 0–20%, never
   shortened, so 1 s stays a floor: Python `_batch_spread`, TypeScript
-  `batchSpread`, Go `batchRounds.spread`); a transient failure backs off
+  `batchSpread`, Go `batchRounds.spread`); a wait that joins an idle batch
+  wakes it, and its next round is due 1 s after the previous one went out
+  rather than after the grown interval (Python `_BatchSlot.wake`, TypeScript
+  `BatchSlot.wake`, Go `batchSlot.wake`); a transient failure backs off
   (200 ms doubling to 5 s, at least the retry hint, lengthened the same
   way), and a 429 / 503
   with a retry hint holds every batch of the client back until it has

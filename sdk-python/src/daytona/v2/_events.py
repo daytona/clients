@@ -572,6 +572,9 @@ class _BatchSlot:
     # read is re-issued with it, no sooner than the minimum interval after
     # the read began.
     joined: asyncio.Event = field(default_factory=asyncio.Event)
+    # Set when a waiter joins the idle batch: ends the pause before its next
+    # round early, which is then due at the minimum interval.
+    wake: asyncio.Event = field(default_factory=asyncio.Event)
     # Whether a final check's one read opened the batch: its first read then
     # gathers the waiters that join meanwhile (``_gather_until``), counted
     # from when the batch was created and when a waiter last joined it.
@@ -1591,6 +1594,11 @@ class WaitHub:
         slot.joined_at = _clock.monotonic()
         if slot.in_flight:
             slot.joined.set()
+        elif slot.task is not None and not slot.task.done():
+            # An idle batch whose interval grew: the newcomer pulls the next
+            # round in to the minimum interval after the last one began.
+            slot.joined.set()
+            slot.wake.set()
         if slot.task is None or slot.task.done():
             slot.task = asyncio.get_running_loop().create_task(self._run_batch(slot))
 
@@ -1697,9 +1705,18 @@ class WaitHub:
                 due = max(due, started + interval, started + retry_pause * spread)
             pause = due - _clock.monotonic()
             if pause > 0:
+                slot.wake.clear()
+                sleeping = asyncio.ensure_future(_sleep(pause))
+                woken = asyncio.ensure_future(slot.wake.wait())
+                try:
+                    await asyncio.wait({sleeping, woken}, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    sleeping.cancel()
+                    woken.cancel()
                 if gathering:
-                    gathered += pause
-                await _sleep(pause)
+                    # The whole pause, or what passed of it before a newcomer
+                    # woke the batch.
+                    gathered += min(pause, max(0.0, pause - (due - _clock.monotonic())))
                 continue
             reissue = False
             slot.joined.clear()
