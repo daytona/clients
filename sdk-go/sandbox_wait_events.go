@@ -164,7 +164,7 @@ func (o *waitObserver) startReading(ctx context.Context, once bool) {
 		return w.batchQuery(&o.batchRaw, o.unheld.Load())
 	}, w.deadline, func(state SandboxState) bool {
 		return w.target(state) || slices.Contains(w.terminal, state)
-	})
+	}, !w.mayRide())
 }
 
 func (o *waitObserver) stopReading() {
@@ -599,6 +599,19 @@ func (o *waitObserver) drainDelivered() []stateObservation {
 		pending = append(pending, event)
 	}
 	return pending
+}
+
+// mayRide reports whether the wait may take the answer of a batched request
+// that was on the wire before it joined (batchSlot.rides). That answer may
+// predate the wait's own operation, so a wait it could mislead never does:
+// one confirming held states (Restart, whose steps end where the sandbox
+// began), and one with a terminal state a lagging read can show (an
+// operation's own failure state, such as started for a pause, which is also
+// the state before it).
+func (w *sandboxWait) mayRide() bool {
+	return !w.confirmHeld && !slices.ContainsFunc(w.terminal, func(state SandboxState) bool {
+		return !irreversibleState(state)
+	})
 }
 
 // receiveReady takes a value channel has ready, without waiting.

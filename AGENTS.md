@@ -1218,7 +1218,14 @@ skipping exist only in the TypeScript tool).
   carries, once it has gone out, whose budget outlasts that request's hold,
   rides it instead: no re-issue, and the answer reaches it too (Python
   `_rides_request` / `_answered`, TypeScript `ridesRequest` /
-  `answeredWaiters`, Go `batchSlot.rides` / `answeredMembers`); idle
+  `answeredWaiters`, Go `batchSlot.rides` / `answeredMembers`), except a
+  wait that answer could mislead because it may predate the wait's own
+  operation: one confirming held states (`restart()`'s steps) or one with a
+  terminal state a lagging read can show (an operation's own failure state,
+  such as `started` for a pause or `stopped` for a joined start); those
+  re-issue as before (Go `sandboxWait.mayRide`); a Go answer also takes the
+  members it decides out of their batch at once (`batchReader.settle`), as
+  Python and TypeScript settle theirs, so no extra round follows it; idle
   batches of one query also merge before their next
   round. A batch counts sandboxes, not waits: its limits and id bytes are
   charged once per sandbox identity, a wait on a sandbox a batch already

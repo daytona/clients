@@ -3106,12 +3106,16 @@ async def test_a_newcomer_reissue_keeps_the_floor_from_when_the_read_was_sent() 
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("same_id", [True, False])
-async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(same_id: bool) -> None:
+@pytest.mark.parametrize("kind", ["same", "other", "confirm_held", "lagging_terminal"])
+async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: str) -> None:
     # A held request (2 s, the first wait's budget) is on the wire; a new wait
     # arrives every 0.1 s for 1.5 s. On the same sandbox each rides that
     # request (no re-issue) and takes its answer; on other sandboxes they are
-    # re-issued with, no sooner than 1 s after it went out.
+    # re-issued with, no sooner than 1 s after it went out. A newcomer the
+    # answer could mislead because it may predate the newcomer's operation
+    # never rides: one confirming held states (restart), and one with a
+    # terminal state a lagging read can show (stopped for a joined start).
+    same_id = kind != "other"
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
     loop = asyncio.get_running_loop()
     release = asyncio.Event()
@@ -3135,15 +3139,31 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(same_id
         for index in range(15):
             await asyncio.sleep(0.1)
             sandbox_id = "same-region-a" if same_id else f"sb{index}-region-a"
-            tasks.append(asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=10, reader=reader)))  # type: ignore[arg-type]
+            newcomer = predicate
+            if kind == "lagging_terminal":
+                newcomer = _TargetPredicate(
+                    states=frozenset({"started"}), terminal_states=frozenset({"error", "stopped"})
+                )
+            tasks.append(
+                asyncio.create_task(
+                    hub.wait(
+                        sandbox_id,
+                        newcomer,
+                        timeout=10,
+                        reader=reader,  # type: ignore[arg-type]
+                        confirm_held=kind == "confirm_held",
+                    )
+                )
+            )
         await asyncio.sleep(max(0.0, 1.6 - (loop.time() - began)))
         release.set()
         outcomes = await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
         assert [outcome.state for outcome in outcomes] == ["started"] * 16
-        if same_id:
+        if kind == "same":
             assert sent == [["same-region-a"]]
         else:
-            # The control: newcomers on other sandboxes still re-issue it.
+            # Newcomers on other sandboxes, and those that never ride, still
+            # re-issue it.
             assert len(sent) >= 2
     finally:
         for task in tasks:

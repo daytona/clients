@@ -82,6 +82,9 @@ type batchMember struct {
 	// decides reports whether a read showing a state ends the member's wait
 	// (one of its targets or terminal states); nil: none is known.
 	decides func(SandboxState) bool
+	// noRide: the member never takes the answer of a request that was on the
+	// wire before it joined (rides).
+	noRide bool
 }
 
 // slotID is one sandbox a batch reads: the spelling its requests carry and
@@ -125,8 +128,16 @@ type batchSlot struct {
 
 // rides reports whether member can take the answer of the request slot has
 // on the wire (under the reader's lock): it carries member's sandbox, has
-// gone out, and its hold ends no later than member's budget.
+// gone out, and its hold ends no later than member's budget. That answer may
+// predate the member's own operation, so a member it could mislead never
+// rides (noRide): one confirming held states (Restart, whose steps end where
+// the sandbox began), and one with a terminal state a lagging read can show
+// (an operation's own failure state, such as started for a pause, which is
+// also the state before it).
 func (slot *batchSlot) rides(member *batchMember) bool {
+	if member.noRide {
+		return false
+	}
 	wired := slot.wired.Load()
 	if wired == nil || !slot.asked[sandboxIdentity(member.id)] {
 		return false
@@ -178,10 +189,12 @@ func (c *Client) batches() *batchReader {
 // replaces any the member has not taken yet.
 // ctx lends its values (not its cancellation) to the batch it starts.
 func (b *batchReader) join(
-	ctx context.Context, id string, query func() batchQuery, deadline time.Time, decides func(SandboxState) bool,
+	ctx context.Context, id string, query func() batchQuery, deadline time.Time,
+	decides func(SandboxState) bool, noRide bool,
 ) *batchMember {
 	member := &batchMember{
 		id: id, query: query, deadline: deadline, results: make(chan batchResult, 1), decides: decides,
+		noRide: noRide,
 	}
 	if err := idTooLong(id); err != nil {
 		// No batch can carry it, and the API refuses the query string: the

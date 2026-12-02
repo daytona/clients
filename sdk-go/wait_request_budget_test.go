@@ -584,3 +584,29 @@ func TestWaitANewcomerOnASandboxTheHeldRequestCarriesRidesIt(t *testing.T) {
 		})
 	}
 }
+
+func TestWaitANewcomerTheCarriedAnswerCouldMisleadNeverRides(t *testing.T) {
+	sandbox := virtualBatchSandbox(t, nil)
+	plain, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	plain.terminal = []SandboxState{SandboxStateError, SandboxStateDestroying, SandboxStateDestroyed}
+	restart, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	restart.confirmHeld = true
+	joined, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	joined.terminal = []SandboxState{SandboxStateError, SandboxStateStopped, SandboxStatePaused}
+	// Given: a held request on the wire carrying the sandbox.
+	now := time.Now()
+	slot := &batchSlot{asked: map[string]bool{sandboxIdentity("sbx"): true}, hold: time.Second}
+	slot.wired.Store(&now)
+	for _, test := range []struct {
+		name  string
+		wait  *sandboxWait
+		rides bool
+	}{{"plain", plain, true}, {"restart", restart, false}, {"joined start", joined, false}} {
+		member := &batchMember{id: "sbx", noRide: !test.wait.mayRide()}
+		// Then: only a wait the answer cannot mislead rides it.
+		require.Equal(t, test.rides, slot.rides(member), test.name)
+	}
+}

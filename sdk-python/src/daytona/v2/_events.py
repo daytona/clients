@@ -1629,7 +1629,14 @@ class WaitHub:
     def _rides_request(slot: _BatchSlot, waiter: _Waiter) -> bool:
         """Whether ``waiter`` can take the answer of the request ``slot`` has
         on the wire: it carries the waiter's sandbox, has gone out, and its
-        hold ends no later than the waiter's budget."""
+        hold ends no later than the waiter's budget. That answer may predate
+        the waiter's own operation, so a waiter it could mislead never rides:
+        one confirming held states (``restart()``, whose steps end where the
+        sandbox began), and one with a terminal state a lagging read can show
+        (an operation's own failure state, such as ``started`` for a pause,
+        which is also the state before it)."""
+        if waiter.confirm_held or not waiter.predicate.terminal_states <= _IRREVERSIBLE:
+            return False
         if slot.sent_at is None or sandbox_identity(waiter.sandbox_id) not in slot.asked:
             return False
         return waiter.deadline_at is None or waiter.deadline_at >= slot.sent_at + slot.hold_s

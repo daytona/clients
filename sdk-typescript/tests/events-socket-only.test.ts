@@ -1649,11 +1649,16 @@ describe('review round 5', () => {
     await h.detach()
   })
 
-  it.each([[true], [false]] as const)('lets a newcomer on a sandbox the held request carries ride it (same sandbox: %s)', async (sameId) => {
+  it.each(['same', 'other', 'confirmHeld', 'laggingTerminal'] as const)('lets a newcomer on a sandbox the held request carries ride it (%s)', async (kind) => {
     // A held request (2 s, the first wait's budget) is on the wire; a new wait
     // arrives every 100 ms for 1.5 s. On the same sandbox each rides that
     // request (no re-issue) and takes its answer; on other sandboxes they are
-    // re-issued with, no sooner than 1 s after it went out.
+    // re-issued with, no sooner than 1 s after it went out. A newcomer the
+    // answer could mislead because it may predate the newcomer's operation
+    // never rides: one confirming held states (restart), and one with a
+    // terminal state a lagging read can show (stopped for a joined start).
+    const sameId = kind !== 'other'
+    const newcomer = kind === 'laggingTerminal' ? targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['error', 'stopped'])) : started()
     const api = fakeApi(() => 'running')
     let release!: () => void
     const released = new Promise<void>((resolve) => { release = resolve })
@@ -1675,14 +1680,15 @@ describe('review round 5', () => {
       const began = Date.now()
       for (let index = 0; index < 15; index++) {
         await new Promise((r) => setTimeout(r, 100))
-        waits.push(h.wait(sameId ? 'same-regiona' : `sb${index}-regiona`, started(), { timeout: 10_000, reader: api.instance }))
+        waits.push(h.wait(sameId ? 'same-regiona' : `sb${index}-regiona`, newcomer, { timeout: 10_000, reader: api.instance, confirmHeld: kind === 'confirmHeld' }))
       }
       await new Promise((r) => setTimeout(r, Math.max(0, 1_600 - (Date.now() - began))))
       release()
       const outcomes = await Promise.all(waits)
       expect(outcomes.map((outcome) => outcome.state)).toEqual(Array(16).fill('started'))
-      if (sameId) expect(sent).toEqual([['same-regiona']])
-      // The control: newcomers on other sandboxes still re-issue it.
+      if (kind === 'same') expect(sent).toEqual([['same-regiona']])
+      // Newcomers on other sandboxes, and those that never ride, still
+      // re-issue it.
       else expect(sent.length).toBeGreaterThanOrEqual(2)
     } finally {
       await h.detach()

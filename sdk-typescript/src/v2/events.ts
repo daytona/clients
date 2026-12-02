@@ -886,8 +886,12 @@ function slotCost(slot: BatchSlot, waiter: Waiter): number | undefined {
   return slot.ids.size >= BATCH_MAX_IDS || slot.idBytes + cost > BATCH_MAX_ID_BYTES ? undefined : cost
 }
 
-/** Whether `waiter` can take the answer of the request `slot` has on the wire: it carries the waiter's sandbox, has gone out, and its hold ends no later than the waiter's budget. */
+/**
+ * Whether `waiter` can take the answer of the request `slot` has on the wire: it carries the waiter's sandbox, has gone out, and its hold ends no later than the waiter's budget.
+ * That answer may predate the waiter's own operation, so a waiter it could mislead never rides: one confirming held states (`restart()`, whose steps end where the sandbox began), and one with a terminal state a lagging read can show (an operation's own failure state, such as `started` for a pause, which is also the state before it).
+ */
 function ridesRequest(slot: BatchSlot, waiter: Waiter): boolean {
+  if (waiter.confirmHeld || [...waiter.predicate.terminalStates].some((state) => !IRREVERSIBLE.has(state))) return false
   if (slot.sentAt === undefined || !slot.asked.has(sandboxIdentity(waiter.sandboxId))) return false
   return waiter.deadlineAtMs === undefined || waiter.deadlineAtMs >= slot.sentAt + slot.holdMs
 }
