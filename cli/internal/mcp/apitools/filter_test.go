@@ -115,6 +115,31 @@ func TestFilterKeepsAResponseWhoseOpenEnumValueIsNew(t *testing.T) {
 	require.Equal(t, 1, out.OmittedProperties)
 }
 
+func TestFilterRedactsWhenANewOpenEnumValueCouldBelongToARedactingAlternative(t *testing.T) {
+	// Given: a broad alternative with no discriminator beside one told apart by
+	// an open enum that redacts its value.
+	open := func(value string) []json.RawMessage { return []json.RawMessage{json.RawMessage(`"` + value + `"`)} }
+	broad := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"kind": {Type: "string"}, "value": {Type: "string"},
+	}}
+	private := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"kind": {Type: "string", Enum: open("private"), OpenEnum: true}, "value": {Type: "string", Redact: true},
+	}}
+	schema := &apiindex.Schema{OneOf: []*apiindex.Schema{broad, private}}
+	for name, tc := range map[string]struct{ input, want string }{
+		"value no alternative lists": {`{"kind":"newer","value":"secret"}`, `{"kind":"newer","value":"[redacted]"}`},
+		"value the open enum lists":  {`{"kind":"private","value":"secret"}`, `{"kind":"private","value":"[redacted]"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When
+			out := filteredFixture(t, tc.input, schema)
+			// Then: the value could belong to the redacting alternative, so
+			// redaction wins.
+			require.JSONEq(t, tc.want, string(out.Body))
+		})
+	}
+}
+
 func TestFilterLetsAListedOpenEnumValuePickItsAlternative(t *testing.T) {
 	// Given: alternatives told apart by an open enum, one of them an open
 	// object that keeps undeclared fields.
