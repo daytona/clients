@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 )
 
@@ -39,38 +40,51 @@ func (comparison schemaComparison) compareSchemas(base, current json.RawMessage,
 	}
 	var changes []string
 	for _, key := range unionKeys(left, right) {
-		a, b := left[key], right[key]
-		location := path + "." + key
-		var differences []string
-		var err error
-		switch key {
-		case "description":
-			continue
-		case "properties", "$defs", "definitions":
-			differences, err = comparison.compareProperties(a, b, location)
-		case "patternProperties", "dependentSchemas":
-			differences, err = comparison.compareProperties(a, b, location)
-			if err == nil {
-				var additions []string
-				additions, err = comparison.compareProperties(b, a, location)
-				differences = append(differences, additions...)
-			}
-		case "required":
-			differences, err = comparison.compareRequired(a, b, location)
-		case "items", "additionalProperties", "unevaluatedProperties", "additionalItems",
-			"unevaluatedItems", "contains", "not", "if", "then", "else", "propertyNames", "contentSchema":
-			differences, err = comparison.compareOptionalSchemas(a, b, location)
-		case "allOf", "anyOf", "oneOf", "prefixItems":
-			differences, err = comparison.compareSchemaLists(a, b, location, key != "prefixItems")
-		default:
-			differences = compareConstraint(a, b, location)
-		}
+		differences, err := comparison.compareKeyword(left, key, left[key], right[key], path+"."+key)
 		if err != nil {
 			return nil, err
 		}
 		changes = append(changes, differences...)
 	}
 	return changes, nil
+}
+
+// compareKeyword compares one keyword of a schema object; baseSchema is the
+// whole base object, for keywords that depend on their siblings.
+func (comparison schemaComparison) compareKeyword(
+	baseSchema map[string]json.RawMessage, key string, a, b json.RawMessage, location string,
+) ([]string, error) {
+	switch key {
+	case "description":
+		return nil, nil
+	case "properties":
+		differences, err := comparison.compareProperties(a, b, location)
+		if err != nil {
+			return nil, err
+		}
+		narrowed, err := comparison.compareNewProperties(baseSchema, a, b, location)
+		return append(differences, narrowed...), err
+	case "$defs", "definitions":
+		return comparison.compareProperties(a, b, location)
+	case "patternProperties", "dependentSchemas":
+		differences, err := comparison.compareProperties(a, b, location)
+		if err != nil {
+			return nil, err
+		}
+		additions, err := comparison.compareProperties(b, a, location)
+		return append(differences, additions...), err
+	case "required":
+		return comparison.compareRequired(a, b, location)
+	case "enum":
+		return compareEnum(a, b, location)
+	case "items", "additionalProperties", "unevaluatedProperties", "additionalItems",
+		"unevaluatedItems", "contains", "not", "if", "then", "else", "propertyNames", "contentSchema":
+		return comparison.compareOptionalSchemas(a, b, location)
+	case "allOf", "anyOf", "oneOf", "prefixItems":
+		return comparison.compareSchemaLists(a, b, location, key != "prefixItems")
+	default:
+		return compareConstraint(a, b, location), nil
+	}
 }
 
 func (comparison schemaComparison) compareOptionalSchemas(
@@ -119,6 +133,101 @@ func (comparison schemaComparison) compareProperties(base, current json.RawMessa
 		changes = append(changes, differences...)
 	}
 	return changes, nil
+}
+
+// compareNewProperties checks each input property that current declares and
+// base did not against the schema base gave that name: the patternProperties
+// that match it, or else an additionalProperties schema (an open map). A value
+// base accepted under it must stay accepted. Without either, or when base
+// refused other names, a new optional property only widens the input.
+func (comparison schemaComparison) compareNewProperties(
+	baseSchema map[string]json.RawMessage, base, current json.RawMessage, path string,
+) ([]string, error) {
+	if comparison.output {
+		return nil, nil
+	}
+	left, right, patterns := map[string]json.RawMessage{}, map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	for _, item := range []struct {
+		raw json.RawMessage
+		dst *map[string]json.RawMessage
+	}{{base, &left}, {current, &right}, {baseSchema["patternProperties"], &patterns}} {
+		if len(item.raw) > 0 {
+			if err := json.Unmarshal(item.raw, item.dst); err != nil {
+				return nil, fmt.Errorf("%w: %s: %w", errInvalidContract, path, err)
+			}
+		}
+	}
+	additional := bytes.TrimSpace(baseSchema["additionalProperties"])
+	var changes []string
+	for _, key := range unionKeys(right, nil) {
+		if _, existed := left[key]; existed {
+			continue
+		}
+		governing, err := governingSchemas(patterns, additional, key)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s: %w", errInvalidContract, path, err)
+		}
+		for _, schema := range governing {
+			differences, compareErr := comparison.compareSchemas(schema, right[key], path+"."+key)
+			if compareErr != nil {
+				return nil, compareErr
+			}
+			changes = append(changes, differences...)
+		}
+	}
+	return changes, nil
+}
+
+// governingSchemas returns the schemas a base object gave a property name it
+// did not declare: the patternProperties that match it, or else an
+// additionalProperties schema.
+func governingSchemas(patterns map[string]json.RawMessage, additional []byte, key string) ([]json.RawMessage, error) {
+	var governing []json.RawMessage
+	for _, pattern := range unionKeys(patterns, nil) {
+		matcher, err := regexp.Compile(pattern)
+		if err != nil {
+			return nil, fmt.Errorf("pattern %q: %w", pattern, err)
+		}
+		if matcher.MatchString(key) {
+			governing = append(governing, patterns[pattern])
+		}
+	}
+	if len(governing) == 0 && bytes.HasPrefix(additional, []byte("{")) {
+		governing = append(governing, json.RawMessage(additional))
+	}
+	return governing, nil
+}
+
+// compareEnum compares enum members as a set: their order carries no meaning.
+func compareEnum(base, current json.RawMessage, path string) ([]string, error) {
+	var left, right []json.RawMessage
+	for _, item := range []struct {
+		raw json.RawMessage
+		dst *[]json.RawMessage
+	}{{base, &left}, {current, &right}} {
+		if len(item.raw) > 0 {
+			if err := json.Unmarshal(item.raw, item.dst); err != nil {
+				return nil, fmt.Errorf("%w: %s: %w", errInvalidContract, path, err)
+			}
+		}
+	}
+	if len(left) != len(right) || len(base) == 0 != (len(current) == 0) {
+		return []string{path + ": constraint changed"}, nil
+	}
+	used := make([]bool, len(right))
+	for _, member := range left {
+		found := false
+		for j, candidate := range right {
+			if !used[j] && equalJSON(member, candidate) {
+				used[j], found = true, true
+				break
+			}
+		}
+		if !found {
+			return []string{path + ": constraint changed"}, nil
+		}
+	}
+	return nil, nil
 }
 
 func (comparison schemaComparison) compareRequired(base, current json.RawMessage, path string) ([]string, error) {

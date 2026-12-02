@@ -38,6 +38,24 @@ func TestCompareSchemasChecksExistingInputsRecursively(t *testing.T) {
 		{"bound tightened", `{"maximum":100}`, `{"maximum":50}`, true},
 		{"bound widened", `{"maximum":100}`, `{"maximum":200}`, true},
 		{"enum changed", `{"enum":["a","b"]}`, `{"enum":["a"]}`, true},
+		{"enum reordered", `{"enum":["all","running"]}`, `{"enum":["running","all"]}`, false},
+		{"enum member replaced", `{"enum":["a","b"]}`, `{"enum":["a","c"]}`, true},
+		{
+			"open map property narrows", `{"properties":{"env":{"additionalProperties":{"type":"string"}}}}`,
+			`{"properties":{"env":{"additionalProperties":{"type":"string"},"properties":{"HOME":{"type":"string","minLength":1}}}}}`, true,
+		},
+		{
+			"open map property keeps the value schema", `{"properties":{"env":{"additionalProperties":{"type":"string"}}}}`,
+			`{"properties":{"env":{"additionalProperties":{"type":"string"},"properties":{"HOME":{"type":"string"}}}}}`, false,
+		},
+		{
+			"pattern property narrows", `{"patternProperties":{"^x-":{"type":"string"}}}`,
+			`{"patternProperties":{"^x-":{"type":"string"}},"properties":{"x-a":{"type":"string","maxLength":3}}}`, true,
+		},
+		{
+			"closed object property", `{"additionalProperties":false,"properties":{"a":{"type":"string"}}}`,
+			`{"additionalProperties":false,"properties":{"a":{"type":"string"},"b":{"type":"string","minLength":1}}}`, false,
+		},
 		{"schema type changed", `false`, `{"type":"string"}`, true},
 		{"schema to boolean", `{"type":"string"}`, `false`, true},
 		{"same boolean", `false`, `false`, false},

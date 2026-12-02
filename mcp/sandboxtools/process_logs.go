@@ -25,11 +25,19 @@ func handleProcessLogs(ctx context.Context, c *call, raw json.RawMessage) (resul
 	if err != nil {
 		return c.failure(err)
 	}
-	waited, err := c.waitProcess(ctx, input.ProcessID, time.Duration(input.WaitSeconds)*time.Second, output)
+	// A name is resolved to the process once, as kill does: the daemon
+	// releases a name when its process exits, so a later request by name
+	// would miss a process that ended during this call.
+	known, parsed, err := c.readProcess(ctx, input.ProcessID, logParseLimit-output.parsedBytes)
+	output.parsedBytes += parsed
 	if err != nil {
 		return c.failure(err)
 	}
-	record, err := output.read(ctx, c, input.ProcessID, processRecord{})
+	waited, err := c.waitProcess(ctx, known.ID, time.Duration(input.WaitSeconds)*time.Second, output)
+	if err != nil {
+		return c.failure(err)
+	}
+	record, err := output.read(ctx, c, known.ID, known)
 	if err != nil {
 		return c.failure(err)
 	}
