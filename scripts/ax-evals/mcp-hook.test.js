@@ -105,6 +105,18 @@ test('MCP-only hook lets a later session that cannot write the record keep its t
   assert.deepEqual(statuses, [0, 0, 2])
 })
 
+test('MCP-only hook makes its record readable by other users whatever the umask', (t) => {
+  // Given a hook started with umask 077, which would create its files 0600.
+  const state = stateDir(t)
+  const result = spawnSync('sh', ['-c', `umask 077; exec "$0" "$1"`, process.execPath, hook], {
+    input: JSON.stringify({ session_id: 'agent', tool_name: 'Bash' }), encoding: 'utf8', env: { ...process.env, DAYTONA_AX_STATE: state },
+  })
+  // When the agent's first call records its session.
+  assert.equal(result.status, 2, result.stderr)
+  // Then the record is readable by the grading session's user.
+  assert.equal(fs.statSync(path.join(state, 'agent-session')).mode & 0o777, 0o644)
+})
+
 test('MCP-only hook records one session when several call tools at once', async (t) => {
   // Given ten sessions whose first tool calls race.
   const state = stateDir(t)

@@ -25,6 +25,8 @@ function agentSession(session) {
     const claim = `${record}.${process.pid}`
     fs.writeFileSync(claim, session)
     try {
+      // Readable by the grader's user whatever the umask.
+      fs.chmodSync(claim, 0o644)
       fs.linkSync(claim, record)
     } catch (error) {
       if (error.code !== 'EEXIST') throw error
