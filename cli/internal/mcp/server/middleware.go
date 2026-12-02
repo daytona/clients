@@ -134,7 +134,8 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 }
 
 // redactResult removes this request's credentials from a tool result's text
-// and from its structured content, which keeps matching its JSON text.
+// and from its structured content. The structured content is scrubbed as
+// decoded JSON values, so a credential matches however the JSON escapes it.
 func redactResult(ctx context.Context, call *mcp.CallToolResult) {
 	for _, content := range call.Content {
 		if text, ok := content.(*mcp.TextContent); ok {
@@ -148,19 +149,69 @@ func redactResult(ctx context.Context, call *mcp.CallToolResult) {
 	if err != nil {
 		return
 	}
-	if redacted := creds.RedactTokens(ctx, string(raw)); redacted != string(raw) {
-		// json.Number keeps every number as written, large integers included.
-		decoder := json.NewDecoder(strings.NewReader(redacted))
-		decoder.UseNumber()
-		var value any
-		if decoder.Decode(&value) != nil {
-			// The credential sat where its replacement is not JSON: withhold
-			// the result rather than return it unscrubbed.
-			call.StructuredContent = nil
-			call.IsError = true
-			call.Content = []mcp.Content{&mcp.TextContent{Text: "The tool result contained a credential and was withheld."}}
-			return
+	// json.Number keeps every number as written, large integers included.
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.UseNumber()
+	var value any
+	if decoder.Decode(&value) != nil {
+		withholdResult(call)
+		return
+	}
+	scrubbed, changed, withheld := scrubValue(ctx, value)
+	switch {
+	case withheld:
+		withholdResult(call)
+	case changed:
+		call.StructuredContent = scrubbed
+	}
+}
+
+// withholdResult replaces a result whose credential cannot be scrubbed, such
+// as one written as a JSON number, rather than return it unscrubbed.
+func withholdResult(call *mcp.CallToolResult) {
+	call.StructuredContent = nil
+	call.IsError = true
+	call.Content = []mcp.Content{&mcp.TextContent{Text: "The tool result contained a credential and was withheld."}}
+}
+
+// scrubValue redacts this request's credentials from every string and object
+// key of a decoded JSON value. It reports whether anything changed, and
+// withheld when a credential cannot be replaced: inside a number, or in two
+// keys that would collide.
+func scrubValue(ctx context.Context, value any) (scrubbed any, changed, withheld bool) {
+	switch v := value.(type) {
+	case string:
+		redacted := creds.RedactTokens(ctx, v)
+		return redacted, redacted != v, false
+	case json.Number:
+		return v, false, creds.RedactTokens(ctx, string(v)) != string(v)
+	case []any:
+		for i, item := range v {
+			scrubbedItem, itemChanged, itemWithheld := scrubValue(ctx, item)
+			if itemWithheld {
+				return nil, false, true
+			}
+			if itemChanged {
+				v[i], changed = scrubbedItem, true
+			}
 		}
-		call.StructuredContent = value
+		return v, changed, false
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for key, item := range v {
+			scrubbedItem, itemChanged, itemWithheld := scrubValue(ctx, item)
+			if itemWithheld {
+				return nil, false, true
+			}
+			redactedKey := creds.RedactTokens(ctx, key)
+			if _, taken := out[redactedKey]; taken {
+				return nil, false, true
+			}
+			out[redactedKey] = scrubbedItem
+			changed = changed || itemChanged || redactedKey != key
+		}
+		return out, changed, false
+	default:
+		return value, false, false
 	}
 }

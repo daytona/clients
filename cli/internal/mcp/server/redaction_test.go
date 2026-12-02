@@ -101,3 +101,34 @@ func TestStructuredResultKeepsItsShapeWhenItsCredentialIsScrubbed(t *testing.T) 
 	require.NoError(t, err)
 	require.JSONEq(t, `{"message":"saw [redacted]","count":12345678901234567}`, string(raw))
 }
+
+func TestStructuredResultIsScrubbedWhateverItsJSONEscapes(t *testing.T) {
+	// Given: structured content whose credential reaches the JSON text through
+	// unicode escapes no text form of it matches, in a value and in a key.
+	ctx := creds.WithTokenRedaction(t.Context(), "secret-token")
+	call := &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: "ok"}},
+		StructuredContent: map[string]any{
+			"echo":   json.RawMessage(`"\u0073ecret-token"`),
+			"nested": json.RawMessage(`{"\u0073ecret-token":["x"]}`),
+		},
+	}
+	// When
+	redactResult(ctx, call)
+	// Then
+	raw, err := json.Marshal(call.StructuredContent)
+	require.NoError(t, err)
+	require.False(t, call.IsError)
+	require.JSONEq(t, `{"echo":"[redacted]","nested":{"[redacted]":["x"]}}`, string(raw))
+}
+
+func TestStructuredResultIsWithheldWhenTwoKeysRedactToOne(t *testing.T) {
+	// Given: two keys that differ only in the credential they hold.
+	ctx := creds.WithTokenRedaction(t.Context(), "secret-token")
+	call := &mcp.CallToolResult{StructuredContent: map[string]any{"a-secret-token": 1, "a-[redacted]": 2}}
+	// When
+	redactResult(ctx, call)
+	// Then
+	require.True(t, call.IsError)
+	require.Nil(t, call.StructuredContent)
+}
