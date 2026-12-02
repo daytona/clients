@@ -380,7 +380,10 @@ func (o *waitObserver) onRead(ctx context.Context, result batchResult) (bool, er
 	}
 	if result.unknown {
 		// Some endpoints went unread: the id is read again next round (the
-		// final check's one read ends here).
+		// final check's one read ends here). It is a read that was not had:
+		// the wait's timeout carries it as its cause, as in Python and
+		// TypeScript.
+		o.retry.lastErr = unreadError(w.sandbox.id)
 		if o.once {
 			o.stopReading()
 		}
@@ -455,6 +458,11 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 	default:
 		return o.decide(ctx, event, target, terminal)
 	}
+}
+
+// unreadError is the failed read of a sandbox a partial batch answer omitted.
+func unreadError(id string) error {
+	return newSDKError(CodeServiceUnavailable, 503, "sandbox "+id+" was not read: some endpoints went unread")
 }
 
 // noteFinalAnswer records a snapshot of this id answering the final check's

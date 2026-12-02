@@ -969,3 +969,39 @@ func TestWait_aLimitForTheResubscribedIDReadsAtOnce(t *testing.T) {
 		require.Equal(t, []time.Duration{46 * time.Second}, reads)
 	})
 }
+
+func TestWait_whenTheConfirmingReadIsRefused_theHandleKeepsTheReport(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		want   error
+	}{
+		{"unauthorized", http.StatusUnauthorized, ErrAuthentication},
+		{"forbidden", http.StatusForbidden, ErrForbidden},
+		{"missing", http.StatusNotFound, ErrNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: the socket reports failed with a reason; the read that
+				// would confirm it is refused.
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(test.status)
+					writeJSON(t, w, map[string]string{"code": http.StatusText(test.status), "message": "no", "source": "API"})
+				})
+				source := &broadcastSource{}
+				sandbox.client.stateSource = source
+				done := make(chan error, 1)
+				go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute}) }()
+				synctest.Wait()
+				source.send(stateObservation{State: SandboxStateError, RawState: "failed", Reason: "image pull failed", Version: 1})
+				// Then: the wait ends with the read's error, and the handle
+				// shows what the stream reported.
+				require.ErrorIs(t, <-done, test.want)
+				require.Equal(t, SandboxStateError, sandbox.State())
+				require.Equal(t, "failed", sandbox.Info().RawState)
+				require.Equal(t, "image pull failed", sandbox.Info().Error)
+			})
+		})
+	}
+}

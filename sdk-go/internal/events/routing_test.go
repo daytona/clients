@@ -128,7 +128,7 @@ func TestMovingAWatchIntoAWatchedTargetKeepsTheOldestWatchStart(t *testing.T) {
 	f := newFixture(t, 0)
 	f.hub.mu.Lock()
 	source := f.hub.session(endpointKey{value: "a"}, "a")
-	target := f.hub.session(endpointKey{value: "cell", learned: true}, "a")
+	target := f.hub.session(endpointKey{value: "endpoint", learned: true}, "a")
 	oldest := f.clock.Now().Add(-time.Minute)
 	moving := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: source}
 	staying := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: target}

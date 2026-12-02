@@ -843,6 +843,11 @@ function readerId(reader: AxiosInstance): number {
   return id
 }
 
+/** The failed read of a sandbox a partial batch answer omitted. */
+function unreadError(sandboxId: string): ServiceUnavailableError {
+  return new ServiceUnavailableError(`sandbox ${sandboxId} was not read: some endpoints went unread`, { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'SDK' })
+}
+
 function idCost(sandboxId: string): number {
   return encodeURIComponent(sandboxId).length + 3
 }
@@ -1938,7 +1943,9 @@ export class WaitHub {
           const detail = found.get(identity)
           if (detail === undefined && partial) {
             // Some endpoints went unread: the id is unknown, read again next
-            // round (the final check's one read ends here).
+            // round (the final check's one read ends here). A read that was
+            // not had: the wait's timeout carries it as its cause.
+            waiter.lastError = unreadError(waiter.sandboxId)
             if (waiter.readOnce) this.stopReading(waiter)
             continue
           }
@@ -2885,7 +2892,7 @@ export class WaitHub {
       const detail = answer.found.get(identity)
       if (refusal !== undefined) entry.reject(refusal)
       else if (detail !== undefined) entry.resolve([detail, false])
-      else if (answer.partial) entry.reject(new ServiceUnavailableError(`sandbox ${id} was not read: some endpoints went unread`, { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'SDK' }))
+      else if (answer.partial) entry.reject(unreadError(id))
       else entry.reject(new NotFoundError(`sandbox ${id} was not found`, { statusCode: 404, code: 'NOT_FOUND', source: 'SDK' }))
     }
   }

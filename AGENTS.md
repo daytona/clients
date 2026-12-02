@@ -1047,7 +1047,8 @@ skipping exist only in the TypeScript tool).
   go out as one unheld `GET /sandboxes/batch-wait?ids=…` (at most 200 ids and
   11,000 encoded id bytes per request), which the API answers at once from
   the same view as the single read; a window holding one id keeps the plain
-  `GET /sandboxes/{id}` (it reaches one cell, a batch reaches them all).
+  `GET /sandboxes/{id}` (a plain read costs the server less than a batch
+  read).
   The answer decides each id as its plain read would: its item, or, when the
   answer omits it, not found (a read that could not be had when the answer is
   partial: `X-Daytona-Cells-Failed`, or an item naming no id); a failed
@@ -1105,7 +1106,8 @@ skipping exist only in the TypeScript tool).
   Go the watch's `Update.Answered`).
   That read is not retried: an answer that omits the id with
   `X-Daytona-Cells-Failed` ends that read without concluding the sandbox is
-  missing, leaving the wait to run out, a transient failure of it leaves the
+  missing, leaving the wait to run out with that unread read (503
+  `SERVICE_UNAVAILABLE`, source `SDK`) as the timeout's cause, a transient failure of it leaves the
   wait to run out with it as the timeout's cause, and any other failure ends
   the wait with that error, as for every batched read. Liveness: one ping after 5 s of socket silence, and
   no frame within 10 s of it closes the socket and reconnects; its waits stay

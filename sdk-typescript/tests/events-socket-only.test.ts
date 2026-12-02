@@ -393,7 +393,7 @@ describe('round 2 contract rules', () => {
   it('keeps an id a partial batch omits waiting, and reads it again', async () => {
     let status: string | undefined
     const api = fakeApi(() => status)
-    api.batchHeaders = (n): Record<string, string> => (n === 1 ? { 'x-daytona-cells-failed': 'cell-b' } : {})
+    api.batchHeaders = (n): Record<string, string> => (n === 1 ? { 'x-daytona-cells-failed': 'endpoint-b' } : {})
     const h = hub(api, [], { batchMinIntervalMs: 10, batchMaxIntervalMs: 20 }, { enabled: false })
     const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
     await until(() => api.batches.length === 1)
@@ -402,7 +402,7 @@ describe('round 2 contract rules', () => {
     expect(api.batches).toHaveLength(2)
     // A delete wait does not report destroyed for an unknown id either.
     status = undefined
-    api.batchHeaders = () => ({ 'x-daytona-cells-failed': 'cell-b' })
+    api.batchHeaders = () => ({ 'x-daytona-cells-failed': 'endpoint-b' })
     let observed: WaitOutcome | undefined
     const context: SandboxWaitContext = {
       id: 'kept-regiona', hub: h, api: api.instance,
@@ -722,8 +722,11 @@ describe('review round', () => {
     api.batchHeaders = () => ({ 'x-daytona-cells-failed': 'b' })
     const ws = new FakeWebSocket()
     const h = hub(api, [ws], { pongDeadlineMs: 50, batchMinIntervalMs: 20 })
-    await expect(h.wait('abc-regiona', started(), { timeout: 1_000, reader: api.instance })).rejects.toBeInstanceOf(RequestTimeoutError)
+    const error = await h.wait('abc-regiona', started(), { timeout: 1_000, reader: api.instance }).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(RequestTimeoutError)
     expect(api.batches).toHaveLength(1)
+    // The partial answer is the timeout's cause.
+    expect((error as RequestTimeoutError).cause).toMatchObject({ code: 'SERVICE_UNAVAILABLE', message: expect.stringContaining('some endpoints went unread') })
   })
 
   it('keeps subscribe frames under the frame byte limit', () => {
@@ -1264,12 +1267,12 @@ describe('review round 4', () => {
     const h = hub(fakeApi(() => 'running'), [])
     const bare = '0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e7f'
     const keyFor = (id: string, region?: string): [string, string] => (h as unknown as { socketKeyFor(id: string, region?: string): [string, string] }).socketKeyFor(id, region)
-    h.learn(bare, 'cell-b', 'regiona')
-    // A wait on it, and on a tagged id of its region, rides that cell.
-    expect(keyFor(bare, 'regiona')).toEqual(['cell-b', 'regiona'])
-    expect(keyFor('abc-regiona')).toEqual(['cell-b', 'regiona'])
+    h.learn(bare, 'endpoint-b', 'regiona')
+    // A wait on it, and on a tagged id of its region, rides that endpoint.
+    expect(keyFor(bare, 'regiona')).toEqual(['endpoint-b', 'regiona'])
+    expect(keyFor('abc-regiona')).toEqual(['endpoint-b', 'regiona'])
     // An id with no tag and no known region learns nothing.
-    h.learn('0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70', 'cell-c')
+    h.learn('0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70', 'endpoint-c')
     expect(keyFor('0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70')).toEqual(['_', '_'])
     await h.detach()
   })
@@ -1308,13 +1311,13 @@ describe('review round 4', () => {
     const waiting = h.wait('abc-regiona', started(), { timeout: 10_000 }).catch(() => undefined)
     await until(() => first.subscribed().length === 1)
     // The first learned endpoint keeps the socket (it is only re-keyed).
-    h.learn('abc-regiona', 'cell-x')
+    h.learn('abc-regiona', 'endpoint-x')
     await new Promise((r) => setTimeout(r, 10))
     const waiter = internals.waiters.get('abc-regiona')![0]!
     let sentAt: number | undefined
     internals.whenSubscribeSent(waiter, Date.now(), (at) => { sentAt = at })
     // A changed endpoint moves the id to a new socket, which subscribes it.
-    h.learn('abc-regiona', 'cell-y')
+    h.learn('abc-regiona', 'endpoint-y')
     await until(() => second.subscribed().length === 1)
     await until(() => sentAt !== undefined, 1_000)
     await h.detach()

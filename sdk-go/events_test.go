@@ -190,20 +190,22 @@ func TestEventsLearnDestinationWhenMutationHasNoResult(t *testing.T) {
 }
 
 func TestEventsLearnDestinationForAnIDWithoutARegionTag(t *testing.T) {
-	// Given: a bare-UUID sandbox whose mutation names its cell and its region.
+	// Given: a bare-UUID sandbox whose mutation names its event endpoint and
+	// its region.
 	const id = "0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e7f"
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"POST /sandboxes/{id}/start": func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("X-Daytona-Cell", "cell-b")
+			w.Header().Set("X-Daytona-Cell", "endpoint-b")
 			writeJSON(t, w, map[string]string{"id": id, "region_id": "region-a"})
 		},
 	})
 	client := newEventsTestClient(t, fake.Server)
 	// When
 	require.NoError(t, client.api().do(t.Context(), apiRequest{Method: http.MethodPost, Path: "/sandboxes/" + id + "/start"}))
-	// Then: a wait on it (and on a tagged id of its region) rides that cell.
-	require.Equal(t, "cell:cell-b", client.sandboxEndpoint(id, "region-a"))
-	require.Equal(t, "cell:cell-b", client.sandboxEndpoint("sbx-region-a", ""))
+	// Then: a wait on it (and on a tagged id of its region) rides that
+	// endpoint.
+	require.Equal(t, "endpoint:endpoint-b", client.sandboxEndpoint(id, "region-a"))
+	require.Equal(t, "endpoint:endpoint-b", client.sandboxEndpoint("sbx-region-a", ""))
 	// An id with no tag and no known region learns nothing.
 	require.Equal(t, "region:_", client.sandboxEndpoint("0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70", ""))
 }

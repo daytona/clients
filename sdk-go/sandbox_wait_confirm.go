@@ -112,6 +112,12 @@ func (o *waitObserver) confirmTerminal(ctx context.Context, event stateObservati
 	if o.reportKey != reportKey(event) {
 		o.rereadAt, o.judged, o.judgedReads = time.Time{}, nil, 0
 	}
+	if !event.Held {
+		// The handle takes the report before its read, as Python and
+		// TypeScript do: a read refused (401, 403, a closed client) or a 404
+		// still leaves it showing what the stream reported.
+		o.w.sandbox.observeWait(event)
+	}
 	o.report, o.reportKey = event, reportKey(event)
 	return o.confirmRead(ctx, false)
 }
@@ -339,7 +345,8 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	target := w.target(fresh.State)
 	lagFree := irreversibleState(fresh.State) || fresh.State == o.report.State
 	terminal := slices.Contains(w.terminal, fresh.State) && lagFree
-	if !own && (target || terminal) {
+	if !own {
+		// Another wait's read: the handle takes it too, whatever it decides.
 		w.sandbox.observeWait(fresh)
 	}
 	switch {

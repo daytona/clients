@@ -229,10 +229,12 @@ Reads in `_wait_for_state`:
   recorded). Rounds are spaced by
   the interval lengthened by 0-20% (`_batch_spread`), never shortened. An id
   too long for any request, or a well-formed id of another kind, is refused
-by every wait and lifecycle call before any request (`refuse_unreadable_id`). An id
-  omitted under `X-Daytona-Cells-Failed`, or next to an item that names no id
-  (skipped), is read again in the next ordinary round (the final check's one
-  read is not retried: it stops there and the wait runs out); a transient
+  by every wait and lifecycle call before any request
+  (`refuse_unreadable_id`). An id omitted under `X-Daytona-Cells-Failed`, or
+  next to an item that names no id (skipped), is read again in the next
+  ordinary round, its unread read kept as the timeout's cause (the final
+  check's one read is not retried: it stops there and the wait runs out); a
+  transient
   batch failure is retried next round (again not for the final check), and
   any other fails the round's waiters, marked
   (`mark_batch_request_failure`) so a 404 there is never a missing sandbox.

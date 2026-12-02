@@ -6,7 +6,6 @@ package daytona
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"time"
 )
@@ -31,8 +30,8 @@ type confirmFetch struct {
 // Reads that fall due within one window go out as one unheld batch-wait
 // request (at most batchMaxIDs ids and batchMaxIDBytes encoded id bytes each),
 // first reads and back-off re-reads alike; a window holding one id keeps its
-// plain GET /sandboxes/{id}, which reaches one cell where a batch reaches them
-// all.
+// plain GET /sandboxes/{id} (a plain read costs the server less than a batch
+// read).
 type confirmBatcher struct {
 	mu      sync.Mutex
 	windows map[string][]*confirmFetch
@@ -146,7 +145,7 @@ func readConfirmChunk(client *Client, endpoint string, fetches []*confirmFetch) 
 		default:
 			fetch.item, fetch.found = answer.found[identity]
 			if !fetch.found && answer.partial {
-				fetch.err = fmt.Errorf("sandbox %s was not read: some endpoints went unread", fetch.id)
+				fetch.err = unreadError(fetch.id)
 			}
 		}
 		close(fetch.done)

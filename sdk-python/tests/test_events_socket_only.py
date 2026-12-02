@@ -568,7 +568,7 @@ async def test_an_id_a_partial_batch_omits_keeps_waiting_and_is_read_again(
     fc = FakeConnector()
     client = _client(monkeypatch, fc)
     api = _Api(lambda _sid: None if len(api.batches) <= 1 else "running")
-    api.batch_headers = lambda n: {"X-Daytona-Cells-Failed": "cell-b"} if n == 1 else {}
+    api.batch_headers = lambda n: {"X-Daytona-Cells-Failed": "endpoint-b"} if n == 1 else {}
     try:
         with respx.mock(assert_all_called=False) as router:
             api.install(router, _ticket)
@@ -579,7 +579,7 @@ async def test_an_id_a_partial_batch_omits_keeps_waiting_and_is_read_again(
             assert len(api.batches) == 2
             # A delete wait does not report destroyed for an unknown id either.
             api.status = lambda _sid: None
-            api.batch_headers = lambda _n: {"X-Daytona-Cells-Failed": "cell-b"}
+            api.batch_headers = lambda _n: {"X-Daytona-Cells-Failed": "endpoint-b"}
             with pytest.raises(RequestTimeoutError):
                 await lazy_sandbox(client, "kept-region-a").delete(timeout=0.5)
         assert api.single_reads == []
@@ -1042,9 +1042,13 @@ async def test_the_final_checks_read_stops_after_one_partial_answer() -> None:
                     200, json={"sandboxes": []}, headers={"X-Daytona-Cells-Failed": "b"}
                 )
             )
-            with pytest.raises(RequestTimeoutError):
+            with pytest.raises(RequestTimeoutError) as raised:
                 await hub.wait("abc-region-a", predicate, timeout=1.0)
         assert batch.call_count == 1
+        # The partial answer is the timeout's cause.
+        cause = raised.value.__cause__
+        assert getattr(cause, "code", None) == "SERVICE_UNAVAILABLE"
+        assert "some endpoints went unread" in str(cause)
     finally:
         await hub._close_hub()
 
@@ -1883,12 +1887,12 @@ async def test_a_sandbox_without_a_region_tag_learns_its_regions_endpoint() -> N
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
     bare = "0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e7f"
     try:
-        hub.learn(bare, "cell-b", region_hint="region-a")
-        # A wait on it, and on a tagged id of its region, rides that cell.
-        assert hub._socket_key_for(bare, "region-a") == ("cell-b", "region-a")
-        assert hub._socket_key_for("sbx-region-a") == ("cell-b", "region-a")
+        hub.learn(bare, "endpoint-b", region_hint="region-a")
+        # A wait on it, and on a tagged id of its region, rides that endpoint.
+        assert hub._socket_key_for(bare, "region-a") == ("endpoint-b", "region-a")
+        assert hub._socket_key_for("sbx-region-a") == ("endpoint-b", "region-a")
         # An id with no tag and no known region learns nothing.
-        hub.learn("0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70", "cell-c")
+        hub.learn("0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70", "endpoint-c")
         assert hub._socket_key_for("0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70") == ("_", "_")
     finally:
         await hub._close_hub()

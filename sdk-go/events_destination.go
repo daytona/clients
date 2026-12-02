@@ -51,7 +51,7 @@ func (t *transport) learnSandboxEvents(spec apiRequest, response *http.Response,
 // learnRegion keys a learned destination the way sandboxEndpoint keys a wait:
 // the id's region tag, else the region the response names. An id with
 // neither (or the local region) learns nothing, so no unknown-region sandbox
-// is grouped with another cell's.
+// is grouped with another endpoint's.
 func learnRegion(id string, body []byte) string {
 	region := regionOf(id)
 	if region == "" {

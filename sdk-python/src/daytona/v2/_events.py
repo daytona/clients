@@ -1640,6 +1640,9 @@ class WaitHub:
                 if detail is None and partial:
                     # Some endpoints went unread: the id is unknown, read
                     # again next round (the final check's one read ends here).
+                    # A read that was not had: the wait's timeout carries it
+                    # as its cause.
+                    waiter.last_error = _unread_error(waiter.sandbox_id)
                     if waiter.read_once:
                         self._stop_reading(waiter)
                     continue
@@ -2552,14 +2555,7 @@ class WaitHub:
             elif detail is not None:
                 future.set_result((detail, False))
             elif partial:
-                future.set_exception(
-                    create_error(
-                        f"sandbox {sandbox_id} was not read: some endpoints went unread",
-                        503,
-                        "SERVICE_UNAVAILABLE",
-                        "SDK",
-                    )
-                )
+                future.set_exception(_unread_error(sandbox_id))
             else:
                 future.set_exception(
                     NotFoundError(
@@ -3074,6 +3070,13 @@ class WaitHub:
 
 def _not_a_sandbox_id(sandbox_id: str, kind: str) -> DaytonaError:
     return create_error(f"{sandbox_id!r} is a {kind} id, not a sandbox id", 400, "BAD_REQUEST", "SDK")
+
+
+def _unread_error(sandbox_id: str) -> DaytonaError:
+    """The failed read of a sandbox a partial batch answer omitted."""
+    return create_error(
+        f"sandbox {sandbox_id} was not read: some endpoints went unread", 503, "SERVICE_UNAVAILABLE", "SDK"
+    )
 
 
 def _id_too_long(sandbox_id: str) -> DaytonaError:

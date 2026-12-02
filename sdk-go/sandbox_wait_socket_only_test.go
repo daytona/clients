@@ -644,7 +644,7 @@ func TestSocketOnly_anIDAPartialBatchOmitsKeepsWaitingAndIsReadAgain(t *testing.
 	})
 	api.batchHeaders = func(n int) http.Header {
 		if n == 1 {
-			return http.Header{"X-Daytona-Cells-Failed": {"cell-b"}}
+			return http.Header{"X-Daytona-Cells-Failed": {"endpoint-b"}}
 		}
 		return nil
 	}
@@ -660,7 +660,7 @@ func TestSocketOnly_anIDAPartialBatchOmitsKeepsWaitingAndIsReadAgain(t *testing.
 	// A delete wait does not report destroyed for an unknown id either.
 	api.mu.Lock()
 	api.status = func(string) string { return "" }
-	api.batchHeaders = func(int) http.Header { return http.Header{"X-Daytona-Cells-Failed": {"cell-b"}} }
+	api.batchHeaders = func(int) http.Header { return http.Header{"X-Daytona-Cells-Failed": {"endpoint-b"}} }
 	api.mu.Unlock()
 	kept, err := client.lifecycleSandbox("kept-region-a")
 	require.NoError(t, err)
@@ -1002,6 +1002,14 @@ func TestSocketOnly_theFinalChecksReadStopsAfterOnePartialAnswer(t *testing.T) {
 		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
 		require.ErrorIs(t, err, ErrRequestTimeout)
 		require.Equal(t, 1, reads)
+		// The partial answer is the timeout's cause, as in Python and
+		// TypeScript.
+		var timeout *Error
+		require.ErrorAs(t, err, &timeout)
+		var cause *Error
+		require.ErrorAs(t, timeout.Err, &cause)
+		require.Equal(t, CodeServiceUnavailable, cause.Code)
+		require.Contains(t, cause.Message, "some endpoints went unread")
 	})
 }
 

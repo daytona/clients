@@ -63,7 +63,7 @@ func (c *Client) sandboxEndpoint(id, region string) string {
 	}
 	if source, ok := c.stateSource.(*eventsStateSource); ok && source.hub != nil {
 		if destination := source.hub.Destination(region); destination != "" {
-			return "cell:" + destination
+			return "endpoint:" + destination
 		}
 	}
 	return "region:" + region
