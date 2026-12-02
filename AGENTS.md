@@ -1204,7 +1204,8 @@ causes a resolver conflict there.
   floor. The one deliberate exception is defense in depth on the TLS path:
   Python `anyio>=4.14.2` fixes a critical TLS host-name encoding advisory in
   the layer every async (and bridged sync) connection goes through, although
-  httpx already encodes host names itself before they reach anyio. With `increase-if-necessary`, a Dependabot security update inside the
+  httpx already encodes host names itself before they reach anyio.
+  With `increase-if-necessary`, a Dependabot security update inside the
   range moves only the lockfile: raise the floor by hand in the same PR when
   this rule applies.
 - **Upper bounds only on a known break**, the next major at most
@@ -1222,7 +1223,9 @@ causes a resolver conflict there.
   rewrites the published manifest's `dependencies`: it starts from this
   package's own, then sets every package the bundled v0 code needs to the
   range in v0's root `package.json`, or to the version v0's `yarn.lock`
-  resolves when that manifest does not declare it. The published floors for
+  resolves when that manifest does not declare it; an import with neither is
+  left out and logged as "not declared" (Node built-ins and packages v0 gets
+  transitively). The published floors for
   shared packages (`axios`, `ws`) can therefore be higher than the ones
   `typescript-lowest` tests.
 - **Go:** `go.mod` has no separate lockfile; its requirements are the
