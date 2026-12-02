@@ -29,9 +29,12 @@ classifiers = [
 dependencies = [
   "anyio>=4.14.2",
   "httpx>=0.25.1",
-  # Not imported directly: httpx's connection layer. Before 1.0.3 a stream
-  # whose cleanup times out keeps holding its pooled connection.
-  "httpcore>=1.0.3",
+  # Not imported directly: httpx's connection layer, floored here because
+  # older releases break the SDK. Before 1.0.3 a stream whose cleanup times
+  # out keeps holding its pooled connection; before 1.0.8 it fails to import
+  # on Python 3.14; 1.0.9 is the first to require h11 0.16, which fixes a
+  # critical advisory in the HTTP/1.1 parser every SDK request goes through.
+  "httpcore>=1.0.9",
   "pydantic>=2.7,<3",
   # The first pydantic releases with pydantic-core wheels for these Pythons.
   "pydantic>=2.8; python_version >= '3.13'",

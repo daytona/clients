@@ -368,16 +368,15 @@ jobs:
 
   # The tests again on the oldest dependency versions the manifest allows
   # (lowest-direct: each direct dependency at its floor; transitive ones
-  # resolve to their newest), so a floor is never a guess (see "Dependency
-  # ranges" in AGENTS.md). 3.13 and 3.14 have their own pydantic floors in
-  # pyproject.toml.
+  # resolve to their newest), on every supported Python, so a floor is never
+  # a guess (see "Dependency ranges" in AGENTS.md).
   python-lowest:
     name: Python (${{ matrix.python }}, lowest dependencies)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.10', '3.12', '3.13', '3.14']
+        python: ['3.10', '3.11', '3.12', '3.13', '3.14']
     defaults:
       run:
         working-directory: sdk-python

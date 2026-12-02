@@ -1192,10 +1192,11 @@ causes a resolver conflict there.
   (`sdk-typescript/scripts/dependency-floors.mjs`). Both run the suite. Lower a
   floor only together with a run that passes on it; raise one when the code
   starts needing a newer release (say why in the changelog fragment).
-- **Transitive dependencies resolve to their newest** in those jobs, so a
-  transitive release the SDK breaks on is invisible there. When one is known,
-  declare its floor directly with a comment saying why (Python
-  `httpcore>=1.0.3`).
+- **Transitive dependencies are not at their floors** in those jobs (Python
+  resolves them to their newest; TypeScript keeps the lockfile's versions), so
+  a transitive release the SDK breaks on is invisible there. When one is
+  known, declare its floor directly with a comment saying why (Python
+  `httpcore>=1.0.9`).
 - **Security floors.** A floor never allows a release with a known advisory
   that the SDK's own use of that direct dependency reaches (Python
   `anyio>=4.14.2` for its TLS host-name check, which the async transport and
