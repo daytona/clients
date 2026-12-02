@@ -33,3 +33,27 @@ func TestDeleteRetryHintRequiresTransitionConflict(t *testing.T) {
 		})
 	}
 }
+
+func TestAPIErrorTextKeepsAStableCodeAndAFiniteRetry(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err           *api.APIError
+		code, message string
+	}{
+		"unknown status":                    {&api.APIError{Status: 599}, "HTTP_599", ""},
+		"status text that is no identifier": {&api.APIError{Status: http.StatusTeapot}, "HTTP_418", ""},
+		"infinite retry": {
+			&api.APIError{Status: http.StatusTooManyRequests, Code: "RATE_LIMITED", RetryAfter: "Inf"},
+			"RATE_LIMITED", "Daytona is busy; retry shortly",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When.
+			code, message, _ := apiErrorText(tc.err)
+			// Then.
+			require.Equal(t, tc.code, code)
+			if tc.message != "" {
+				require.Equal(t, tc.message, message)
+			}
+		})
+	}
+}

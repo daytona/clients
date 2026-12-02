@@ -36,9 +36,10 @@ func trim(s string, limit int) string {
 }
 
 // trimError is trim for error text built from upstream values. Its cut never
-// splits a run of credential characters (letters, digits and "-._~+/="): it
-// moves back to the run's start, so a credential an upstream echoed reaches
-// the connection middleware whole, where it is redacted, or not at all.
+// splits a run of printable ASCII without spaces, the characters a credential
+// is made of: it moves back to the run's start, so a credential an upstream
+// echoed reaches the connection middleware whole, where it is redacted, or not
+// at all.
 func trimError(s string, limit int) string {
 	if utf8.RuneCountInString(s) <= limit {
 		return s
@@ -53,9 +54,7 @@ func trimError(s string, limit int) string {
 	return string(runes[:cut]) + "…"
 }
 
-func credentialRune(r rune) bool {
-	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || strings.ContainsRune("-._~+/=", r)
-}
+func credentialRune(r rune) bool { return '!' <= r && r <= '~' }
 
 // ErrorResult keeps trusted error codes separate from guest-controlled prose.
 func ErrorResult(err error) *mcp.CallToolResult {

@@ -7,7 +7,10 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
+
+	"github.com/daytona/clients/cli/internal/mcp/creds"
 )
 
 type traceKey struct{}
@@ -37,7 +40,7 @@ func (t TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return response, nil
 	}
 	id := response.Header.Get("X-Daytona-Trace-ID")
-	if !safeTraceID(id) {
+	if !safeTraceID(id) || holdsCredential(req, id) {
 		return response, nil
 	}
 	collector.mu.Lock()
@@ -61,6 +64,17 @@ func safeTraceID(id string) bool {
 		}
 	}
 	return true
+}
+
+// holdsCredential reports whether id contains, or is part of, a credential
+// this request or its call sent, so an echo that happens to fit the trace-ID
+// shape is not logged either.
+func holdsCredential(req *http.Request, id string) bool {
+	if creds.RedactTokens(req.Context(), id) != id {
+		return true
+	}
+	scheme, bearer, _ := strings.Cut(req.Header.Get("Authorization"), " ")
+	return strings.EqualFold(scheme, "Bearer") && bearer != "" && (strings.Contains(bearer, id) || strings.Contains(id, bearer))
 }
 
 func withTraces(ctx context.Context) (context.Context, *callTraces) {

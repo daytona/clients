@@ -6,6 +6,7 @@ package toolbox
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -155,26 +156,67 @@ func (d *Daemon) Do(ctx context.Context, req *http.Request, limit int64, opts sa
 	}
 	// GotConn precedes any application bytes (and follows TLS). A failure after
 	// it is conservatively unknown, even when no complete request was written.
-	var connected atomic.Bool
-	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
-	out = out.WithContext(httptrace.WithClientTrace(context.WithValue(callCtx, dialPolicyKey{}, policy), trace))
+	var connected, expired atomic.Bool
+	sendCtx, cancelSend := context.WithCancel(context.WithValue(callCtx, dialPolicyKey{}, policy))
+	stopExpiry := func() bool { return false }
+	if !d.expires.IsZero() {
+		// The token is never sent past its expiry, which for a hosted OAuth
+		// caller is its exchange's deadline: a connection still being set up
+		// then is abandoned before the request is written.
+		timer := time.AfterFunc(time.Until(d.expires), func() {
+			if !connected.Load() {
+				expired.Store(true)
+				cancelSend()
+			}
+		})
+		stopExpiry = timer.Stop
+	}
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
+		connected.Store(true)
+		stopExpiry()
+	}}
+	out = out.WithContext(httptrace.WithClientTrace(sendCtx, trace))
 	if opts.QueryAtSend != nil {
 		// The query as of sending, for a time budget in it.
 		out.URL.RawQuery = opts.QueryAtSend().Encode()
 	}
 	if !d.expires.IsZero() && !time.Now().Before(d.expires) {
-		// The token is never sent past its expiry, which for a hosted OAuth
-		// caller is its exchange's deadline; the caller mints another.
-		return nil, &sandboxtools.OutcomeError{Status: http.StatusUnauthorized, Code: "UNAUTHORIZED",
-			Message: "the sandbox token expired", Delivery: sandboxtools.NotDelivered}
+		stopExpiry()
+		cancelSend()
+		return nil, tokenExpired()
 	}
 	resp, err := d.pool.client.Do(out)
+	stopExpiry()
 	if err != nil {
+		cancelSend()
+		if expired.Load() && !connected.Load() {
+			// The caller mints another token; nothing was sent.
+			return nil, tokenExpired()
+		}
 		delivery := sandboxtools.DeliveryUnknown
 		if !connected.Load() {
 			delivery = sandboxtools.NotDelivered
 		}
 		return nil, &sandboxtools.OutcomeError{Code: "CONNECTION_FAILED", Message: creds.RedactTokens(callCtx, err.Error()), Delivery: delivery}
 	}
+	// The request's context lives until its body is closed.
+	resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancelSend}
 	return classify(callCtx, resp, limit)
+}
+
+func tokenExpired() error {
+	return &sandboxtools.OutcomeError{Status: http.StatusUnauthorized, Code: "UNAUTHORIZED",
+		Message: "the sandbox token expired", Delivery: sandboxtools.NotDelivered}
+}
+
+// cancelOnClose ends a request's context when its body is closed.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *cancelOnClose) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }

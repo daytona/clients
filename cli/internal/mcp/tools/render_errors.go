@@ -5,6 +5,7 @@ package tools
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,6 +20,11 @@ func apiErrorText(ae *api.APIError) (code, message, suffix string) {
 	code, message = ae.Code, ae.Message
 	if code == "" {
 		code = strings.ToUpper(strings.ReplaceAll(http.StatusText(ae.Status), " ", "_"))
+		// An unknown status, or a status text that is no identifier, keeps a
+		// stable code, as the API tools give it.
+		if code == "" || strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != "" {
+			code = "HTTP_" + strconv.Itoa(ae.Status)
+		}
 	}
 	switch {
 	case ae.Code == "LIMIT_EXCEEDED":
@@ -47,7 +53,7 @@ func apiErrorText(ae *api.APIError) (code, message, suffix string) {
 			retry = strconv.FormatFloat(seconds, 'f', -1, 64)
 		}
 		message = "Daytona is busy; retry shortly"
-		if seconds, err := strconv.ParseFloat(retry, 64); err == nil && seconds >= 0 {
+		if seconds, err := strconv.ParseFloat(retry, 64); err == nil && seconds >= 0 && !math.IsInf(seconds, 0) {
 			message = "Daytona is busy; retry after " + trimError(retry, 128) + " seconds"
 		} else if date, err := http.ParseTime(retry); err == nil {
 			message = fmt.Sprintf("Daytona is busy; retry after %.0f seconds", max(0, time.Until(date).Seconds()))

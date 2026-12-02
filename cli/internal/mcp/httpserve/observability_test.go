@@ -53,7 +53,8 @@ func TestToolCallLogNeverHoldsACredentialAnUpstreamEchoes(t *testing.T) {
 	// Given: upstreams that echo credentials as their trace ID, and one that
 	// sends an ordinary trace ID.
 	// Built at run time, so the secret scan does not read them as credentials.
-	echoes := []string{"dtn" + "_fixture", "eyJ" + "hbGciOiJSUzI1NiJ9.e30.c2lnbmF0dXJl", "4bf92f3577b34da6a3ce929d0e0e4736"}
+	hexBearer := strings.Repeat("0123456789abcdef", 3)
+	echoes := []string{"dtn" + "_fixture", "eyJ" + "hbGciOiJSUzI1NiJ9.e30.c2lnbmF0dXJl", hexBearer, "4bf92f3577b34da6a3ce929d0e0e4736"}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Daytona-Trace-ID", r.URL.Query().Get("id"))
 		w.WriteHeader(http.StatusNoContent)
@@ -68,6 +69,8 @@ func TestToolCallLogNeverHoldsACredentialAnUpstreamEchoes(t *testing.T) {
 		for _, id := range echoes {
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, upstream.URL+"?id="+url.QueryEscape(id), nil)
 			require.NoError(t, err)
+			// The hex-shaped credential is this request's own bearer.
+			req.Header.Set("Authorization", "Bearer "+hexBearer)
 			response, err := client.Do(req)
 			require.NoError(t, err)
 			require.NoError(t, response.Body.Close())
@@ -81,6 +84,7 @@ func TestToolCallLogNeverHoldsACredentialAnUpstreamEchoes(t *testing.T) {
 	require.Contains(t, logs.String(), `"trace_ids":["4bf92f3577b34da6a3ce929d0e0e4736"]`)
 	require.NotContains(t, logs.String(), echoes[0])
 	require.NotContains(t, logs.String(), "eyJ")
+	require.NotContains(t, logs.String(), hexBearer)
 }
 
 func TestToolObserverLogsOnlySelectedMetadata(t *testing.T) {

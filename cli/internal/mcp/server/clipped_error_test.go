@@ -59,7 +59,7 @@ func TestProjectToolErrorNeverShowsPartOfAnEchoedCredential(t *testing.T) {
 			require.True(t, result.IsError)
 			content, ok := result.Content[0].(*mcp.TextContent)
 			require.True(t, ok)
-			require.NotContains(t, content.Text, "dtn_", content.Text)
+			require.NotContains(t, content.Text, key[:2], content.Text)
 			require.Equal(t, tc.redacted, strings.Contains(content.Text, "[redacted]"), content.Text)
 		})
 	}

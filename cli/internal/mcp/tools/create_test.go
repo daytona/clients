@@ -189,8 +189,9 @@ func TestCreateFailureSaysWhenTheSandboxMayExist(t *testing.T) {
 		status int
 		note   bool
 	}{
-		"refused":      {http.StatusConflict, false},
-		"server error": {http.StatusBadGateway, true},
+		"refused":         {http.StatusConflict, false},
+		"server error":    {http.StatusBadGateway, true},
+		"request timeout": {http.StatusRequestTimeout, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given: the create request fails.

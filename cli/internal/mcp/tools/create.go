@@ -111,8 +111,9 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 			return failure[SandboxSummary](&copy)
 		}
 		result, zero, _ := failure[SandboxSummary](err)
-		if !errors.As(err, &ae) || ae.Status < 400 || ae.Status >= 500 {
-			// Only a refusal is known not to have created anything.
+		if !errors.As(err, &ae) || ae.Status < 400 || ae.Status >= 500 || ae.Status == http.StatusRequestTimeout {
+			// Only a refusal is known not to have created anything; a 408
+			// may come after the request was accepted.
 			note(result, "The sandbox may have been created; call sandbox_list before creating another.")
 		}
 		return result, zero, nil

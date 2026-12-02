@@ -5,6 +5,7 @@ package toolbox
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -118,6 +119,42 @@ func TestDaemonNeverSendsAnExpiredSandboxToken(t *testing.T) {
 			require.Equal(t, sandboxtools.NotDelivered, outcome.Delivery)
 		})
 	}
+}
+
+func TestDaemonNeverWritesATokenThatExpiresWhileConnecting(t *testing.T) {
+	// Given: a toolbox that accepts connections but never completes TLS, and a
+	// token that expires while the client waits for it.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		if conn, acceptErr := listener.Accept(); acceptErr == nil {
+			accepted <- conn
+		}
+	}()
+	daemon, err := localPool(t).Daemon(creds.SandboxAccess{
+		URL: "https://" + listener.Addr().String() + "/toolbox/sbox", Token: "sandbox-only",
+		ExpiresAt: time.Now().Add(300 * time.Millisecond),
+	})
+	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/files/upload", nil)
+	require.NoError(t, err)
+	started := time.Now()
+	// When.
+	_, err = daemon.Do(t.Context(), req, 1024, sandboxtools.DoOptions{})
+	elapsed := time.Since(started)
+	select {
+	case conn := <-accepted:
+		require.NoError(t, conn.Close())
+	case <-time.After(time.Second):
+	}
+	// Then: the request ends at the expiry, as a token that was not sent.
+	var outcome *sandboxtools.OutcomeError
+	require.ErrorAs(t, err, &outcome)
+	require.Equal(t, http.StatusUnauthorized, outcome.Status)
+	require.Equal(t, sandboxtools.NotDelivered, outcome.Delivery)
+	require.Less(t, elapsed, 5*time.Second)
 }
 
 func TestDaemonBodyLimitIsNotSilentEOF(t *testing.T) {

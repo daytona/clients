@@ -485,9 +485,11 @@ project.
 The project-wide server offers 16 tools, or 17 with general API writes
 enabled: sandbox create, list and delete; command execution, process
 listing, logs and killing; file read, write, edit and listing; preview,
-upload and download links; and API search and read. Add `?api_writes=1` to
-list `daytona_api_write`. This toggle controls only that API tool: ordinary
-sandbox writes, including execution and deletion, remain available.
+upload and download links; and API search and read. Add `?api_writes=1`
+(`--api-writes` for `daytona mcp`) to list `daytona_api_write`. The same
+setting lets `sandbox_create` attach a secret that permits any host, or
+keep one a snapshot restores, which it otherwise refuses. Ordinary sandbox
+writes, including execution and deletion, are available either way.
 
 ### Client setup
 
