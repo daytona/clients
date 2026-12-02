@@ -1580,8 +1580,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   with no read, and `destroying` is not terminal for it.
   Confirming reads that fall due within 20 ms of each other for sandboxes on
   one stream (first reads and re-reads alike) go out together as one
-  `GET /sandboxes/batch-wait` that is not held, up to 200 sandboxes per
-  request; a lone one stays a plain `GET /sandboxes/{id}`. A batched answer
+  `GET /sandboxes/batch-wait` that is not held, up to 200 sandboxes and
+  11,000 bytes of URL-encoded ids per request (so fewer long ids share one);
+  a lone one stays a plain `GET /sandboxes/{id}`. A batched answer
   decides each sandbox as its plain read would: a sandbox it omits is
   missing, unless the answer could not cover every region (then the read is
   not had).
@@ -1642,7 +1643,13 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   target state holds its request up to 30 s for it; a wait for several target
   states is read with requests that are not held. A wait that starts while
   such a request is on the wire makes the client re-issue it with the new
-  wait included (at least 1 s after the request on the wire went out). Such
+  wait included (at least 1 s after the request on the wire went out),
+  except when that request already carries the wait's sandbox, has gone
+  out, and its hold ends within the wait's budget: then the wait takes that
+  request's answer, with no re-issue. A step of `restart()`, and a wait that
+  fails on a state the sandbox was in before the call (such as `started`
+  for a pause or `stopped` for a start joined while another caller was starting the sandbox), never take such an answer, since
+  it may predate their own operation: they re-issue as above. Such
   a read decides at once. The handle takes the state from it; every other
   field the answer carries with a value replaces the handle's, while a field
   it omits or sends as null keeps the handle's (these answers carry no
