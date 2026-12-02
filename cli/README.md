@@ -569,9 +569,11 @@ the body, so a request without a valid credential makes it read nothing. It
 then receives the body, at most 4 MiB, before the request takes a shared
 slot: at most 16 bodies per caller address (an IPv4 address or IPv6 /64) are
 received at once, with up to 64 more waiting briefly, and the bodies of
-requests in progress take at most 64 MiB per process and 16 MiB per caller
-address. At most 64 requests per process are then decoded at a time, and at
-most 32 tool calls run per credential.
+requests in progress take at most 192 MiB per process and 6 MiB per caller
+address, until each request ends. A call keeps about three copies of its
+body while it runs, so give the process about 1 GiB of memory. At most 64
+requests per process are then decoded at a time, and at most 32 tool calls
+run per credential.
 
 **Migrating 0.x setup:** `daytona mcp start` is a deprecated alias for
 `daytona mcp`, with a one-line stderr notice. Replace it with arguments

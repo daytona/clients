@@ -155,6 +155,11 @@ func mcpPrivateDial(raw []string) ([]netip.Prefix, error) {
 		if !toolbox.IsNonPublicPrefix(prefix) {
 			return nil, cerr.Usage("--allow-private-dial %s includes public addresses; list only private ranges", value)
 		}
+		// The dial guard compares IPv4 addresses unmapped, so a mapped range
+		// is kept as the IPv4 range it holds.
+		if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
 		result = append(result, prefix.Masked())
 	}
 	return result, nil

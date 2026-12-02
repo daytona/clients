@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -141,12 +142,16 @@ func TestProjectDeleteReportsAsynchronousAndMissingStatuses(t *testing.T) {
 					_, _ = io.WriteString(w, `{"message":"operation refused"}`)
 				}
 			})
+			runtime.Workdirs.Set("s1", WorkingDirectory{Path: "/workspace"}, time.Now().Add(time.Hour))
 			client, definitions := projectClient(t, runtime)
 			// When.
 			result := callProject(t, client, definitions["sandbox_delete"], map[string]any{"sandbox": "s1"})
-			// Then.
+			// Then: only a delete that happened forgets the sandbox's shared
+			// entries; a caller who cannot see it changes nothing for others.
 			require.Equal(t, 1, deletes)
 			require.Equal(t, status == 409, result.IsError)
+			_, cached := runtime.Workdirs.Get("s1")
+			require.Equal(t, status != 202, cached)
 			if !result.IsError {
 				out := projectOutput[deleteOutput](t, result.StructuredContent)
 				expected := "deleting"

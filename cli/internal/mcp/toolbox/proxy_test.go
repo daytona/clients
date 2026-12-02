@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
+	"sync/atomic"
 	"testing"
 
 	"github.com/daytona/clients/cli/internal/mcp/creds"
@@ -66,4 +68,28 @@ func TestProxyEnvironmentIsStdioOnly(t *testing.T) {
 	hosted := NewPool(t.Context(), Config{})
 	defer hosted.CloseIdleConnections()
 	require.Nil(t, hosted.transport.Proxy)
+}
+
+func TestProxiedHTTPTargetOutsideThePrivateDialRuleIsNotDelivered(t *testing.T) {
+	// Given: a stdio pool whose proxy would carry plain HTTP to a public
+	// address the private-dial rule does not admit.
+	pool := NewPool(t.Context(), Config{Stdio: true})
+	defer pool.CloseIdleConnections()
+	var proxied atomic.Bool
+	pool.transport.Proxy = func(*http.Request) (*url.URL, error) {
+		proxied.Store(true)
+		return url.Parse("http://proxy.invalid:3128")
+	}
+	daemon, err := pool.Daemon(creds.SandboxAccess{URL: "http://203.0.113.10/toolbox", Token: "sandbox"})
+	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/files/upload", nil)
+	require.NoError(t, err)
+	// When
+	_, err = daemon.Do(t.Context(), req, 1024, sandboxtools.DoOptions{})
+	// Then: refused before any connection, so it reached nothing.
+	require.True(t, proxied.Load())
+	var outcome *sandboxtools.OutcomeError
+	require.ErrorAs(t, err, &outcome)
+	require.Equal(t, sandboxtools.NotDelivered, outcome.Delivery)
+	require.Contains(t, outcome.Message, "requires HTTPS")
 }

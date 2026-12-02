@@ -96,11 +96,12 @@ func (t oauthRetryTransport) RoundTrip(req *http.Request) (*http.Response, error
 	if err != nil || response.StatusCode != http.StatusUnauthorized {
 		return response, err
 	}
+	// A rejected token is dropped either way; only a read is sent again.
+	rejected := strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")
+	t.provider.InvalidateAPI(rejected)
 	if !readOnlyRequest(req) || req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
 		return response, nil
 	}
-	rejected := strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")
-	t.provider.InvalidateAPI(rejected)
 	fresh, err := t.provider.token(req.Context())
 	if err != nil {
 		response.Body.Close()

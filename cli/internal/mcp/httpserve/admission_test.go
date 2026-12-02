@@ -272,44 +272,62 @@ func stallBodies(t *testing.T, handler *Handler, callers []string, count int, fi
 }
 
 func TestBodyMemoryIsBoundedPerProcess(t *testing.T) {
-	// Given: eight addresses each hold four nearly 4 MiB bodies, twice the
-	// process's body budget.
+	// Given: more caller addresses than the process budget holds each send a
+	// nearly 4 MiB body and stall.
 	handler := testHandler(t, http.HandlerFunc(keyAPI))
 	finish := make(chan struct{})
 	release := sync.OnceFunc(func() { close(finish) })
 	defer release()
+	held := bodyBytesPerProcess / (4 << 20)
 	var callers []string
-	for i := range 8 {
-		callers = append(callers, "192.0.2."+strconv.Itoa(30+i))
+	for i := range held + 8 {
+		callers = append(callers, "10.1."+strconv.Itoa(i/250)+"."+strconv.Itoa(i%250+1))
 	}
-	_, wg := stallBodies(t, handler, callers, 4, finish)
+	statuses, wg := stallBodies(t, handler, callers, 1, finish)
 	// When
 	handler.receipts.mu.Lock()
-	held := handler.receipts.bytes
+	charged := handler.receipts.bytes
 	handler.receipts.mu.Unlock()
 	release()
 	wg.Wait()
-	// Then: the bodies held at once stayed within the budget, and all of it
-	// was refunded.
-	require.LessOrEqual(t, held, int64(bodyBytesPerProcess))
-	require.Greater(t, held, int64(bodyBytesPerProcess-bodyBytesPerCaller))
+	// Then: the bodies held at once stayed within the budget, the rest were
+	// refused, and all of it was refunded.
+	require.LessOrEqual(t, charged, int64(bodyBytesPerProcess))
+	require.Greater(t, charged, int64(bodyBytesPerProcess-bodyBytesPerCaller))
+	refused := 0
+	for range callers {
+		if <-statuses == http.StatusTooManyRequests {
+			refused++
+		}
+	}
+	require.GreaterOrEqual(t, refused, 8)
 	require.Zero(t, handler.receipts.bytes)
 	require.Empty(t, handler.receipts.callers)
 }
 
+func TestFillingTheBodyBudgetTakesManyAddresses(t *testing.T) {
+	// A caller's share holds one body of the largest size, and the process
+	// budget takes 32 callers' shares.
+	require.GreaterOrEqual(t, bodyBytesPerCaller, 4<<20)
+	require.GreaterOrEqual(t, bodyBytesPerProcess/bodyBytesPerCaller, 32)
+}
+
 func TestBodyMemoryIsBoundedPerCaller(t *testing.T) {
-	// Given: one address holds four nearly 4 MiB bodies, its share.
+	// Given: one address holds a nearly 4 MiB body, most of its share.
 	handler := testHandler(t, http.HandlerFunc(keyAPI))
 	finish := make(chan struct{})
 	release := sync.OnceFunc(func() { close(finish) })
 	defer release()
-	statuses, wg := stallBodies(t, handler, []string{"198.51.100.20"}, 4, finish)
+	statuses, wg := stallBodies(t, handler, []string{"198.51.100.20"}, 1, finish)
 	sent := make(chan struct{}, 1)
 	more := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28")
-	more.Body, more.ContentLength = &stalledBody{remaining: 64 << 10, sent: sent, finish: finish}, -1
+	more.Body, more.ContentLength = &stalledBody{remaining: (4 << 20) - 1, sent: sent, finish: finish}, -1
 	more.RemoteAddr = "198.51.100.20:23456"
-	moreRecorder, otherRecorder := httptest.NewRecorder(), httptest.NewRecorder()
-	// When: the same address sends one more body, and another address a request.
+	small := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28")
+	small.RemoteAddr = "198.51.100.20:34567"
+	moreRecorder, smallRecorder, otherRecorder := httptest.NewRecorder(), httptest.NewRecorder(), httptest.NewRecorder()
+	// When: the same address sends another large body and a small request,
+	// and another address a request.
 	answered := make(chan struct{})
 	go func() {
 		defer close(answered)
@@ -321,16 +339,78 @@ func TestBodyMemoryIsBoundedPerCaller(t *testing.T) {
 		release()
 		t.Fatal("the address's body past its share was accepted")
 	}
+	handler.ServeHTTP(smallRecorder, small)
 	handler.ServeHTTP(otherRecorder, protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28"))
 	release()
 	wg.Wait()
-	// Then: only the address past its share is refused.
+	// Then: only the large body past the address's share is refused.
 	require.Equal(t, http.StatusTooManyRequests, moreRecorder.Code)
 	require.Equal(t, "1", moreRecorder.Header().Get("Retry-After"))
+	require.Equal(t, http.StatusOK, smallRecorder.Code, smallRecorder.Body.String())
 	require.Equal(t, http.StatusOK, otherRecorder.Code, otherRecorder.Body.String())
-	for range 4 {
-		require.NotEqual(t, http.StatusTooManyRequests, <-statuses, "the share holds four whole bodies")
+	require.NotEqual(t, http.StatusTooManyRequests, <-statuses, "the share holds one whole body")
+}
+
+func TestLongCallsWithLargeBodiesLeaveRoomForOtherCallers(t *testing.T) {
+	// Given: four addresses each start four calls with 4 MiB bodies that the
+	// API holds open.
+	block := make(chan struct{})
+	releaseCalls := sync.OnceFunc(func() { close(block) })
+	defer releaseCalls()
+	entered := make(chan struct{}, 16)
+	handler := testHandler(t, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/api-keys/current" {
+			keyAPI(w, request)
+			return
+		}
+		entered <- struct{}{}
+		<-block
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"items":[],"total":0}`)
+	}))
+	pad := strings.Repeat(" ", (4<<20)-600)
+	statuses := make(chan int, 16)
+	var wg sync.WaitGroup
+	for caller := range 4 {
+		for range 4 {
+			wg.Go(func() {
+				body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+					`"io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"t","version":"1"}},` +
+					`"name":"sandbox_list","arguments":{` + pad + `}}}`
+				request := protocolRequest("https://mcp.example/mcp", "tools/call", "2026-07-28").WithContext(t.Context())
+				request.Body, request.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
+				request.RemoteAddr = "203.0.113." + strconv.Itoa(caller+1) + ":12345"
+				request.Header.Set("Mcp-Name", "sandbox_list")
+				recorder := httptest.NewRecorder()
+				handler.ServeHTTP(recorder, request)
+				statuses <- recorder.Code
+			})
+		}
 	}
+	for range 4 {
+		select {
+		case <-entered:
+		case <-time.After(20 * time.Second):
+			t.Fatal("calls did not reach the API")
+		}
+	}
+	// When: another caller connects while those calls run.
+	initialize, list := httptest.NewRecorder(), httptest.NewRecorder()
+	handler.ServeHTTP(initialize, protocolRequest("https://mcp.example/mcp", "initialize", "2025-06-18"))
+	handler.ServeHTTP(list, protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28"))
+	releaseCalls()
+	wg.Wait()
+	close(statuses)
+	// Then: it is served; each address ran one large call at a time.
+	require.Equal(t, http.StatusOK, initialize.Code, initialize.Body.String())
+	require.Equal(t, http.StatusOK, list.Code, list.Body.String())
+	refused := 0
+	for status := range statuses {
+		if status == http.StatusTooManyRequests {
+			refused++
+		}
+	}
+	require.Equal(t, 12, refused)
 }
 
 func TestUnknownLengthBodyIsBoundedDuringProtocolDecode(t *testing.T) {

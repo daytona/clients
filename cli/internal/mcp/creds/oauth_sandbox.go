@@ -89,8 +89,10 @@ func (s *hostedSandboxes) access(ctx context.Context, key hostedSandboxKey, sour
 	if !exists {
 		s.nextGeneration++
 		generation = s.nextGeneration
-		s.generations.Set(key.sandbox, generation, s.auth.options.Now().Add(10*time.Minute))
 	}
+	// Each use keeps the generation for ten more minutes, so a sandbox in use
+	// keeps its tokens until they near their own expiry.
+	s.generations.Set(key.sandbox, generation, s.auth.options.Now().Add(10*time.Minute))
 	key.generation = generation
 	cached, hit := s.tokens.Get(key)
 	epoch := s.epoch

@@ -82,13 +82,17 @@ func (r *Runtime) delete(ctx context.Context, _ *mcp.CallToolRequest, in sandbox
 		err = resolved.Client.Do(ctx, http.MethodDelete, sandboxPath(in.Sandbox), nil, nil, nil)
 	}
 	out := deleteOutput{ID: in.Sandbox, Status: "deleting"}
-	if apiStatus(err, 404) {
+	switch {
+	case apiStatus(err, 404):
+		// Not this caller's to delete: the shared caches stay, for callers
+		// who can see it.
 		out.Status = "not_found"
 		out.Note = "sandbox " + in.Sandbox + " was not found in this project; it may already be deleted, or the ID may be wrong"
-	} else if err != nil {
+	case err != nil:
 		return failure[deleteOutput](err)
+	default:
+		r.forgetSandbox(in.Sandbox)
 	}
-	r.forgetSandbox(in.Sandbox)
 	return boundedJSON(out)
 }
 

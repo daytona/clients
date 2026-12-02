@@ -20,15 +20,17 @@ import (
 // receipt; past the queue, or after the wait, a request is refused.
 //
 // The body's bytes are charged as they arrive, against a process budget and
-// its caller's share of it, and stay charged until the request ends: decoding
-// copies a body a few times, so this bounds the memory bodies take whatever
-// the number of callers, and no single address can take all of it.
+// its caller's share of it, and stay charged until the request ends: a call
+// keeps about three copies of its body until it returns (measured), so this
+// bounds the memory requests hold whatever the number of callers. A caller's
+// share holds one body of the largest size and many small ones, and filling
+// the process budget takes 32 caller addresses.
 const (
 	receiptsPerCaller   = 16
 	receiptQueue        = 64
 	receiptWait         = 5 * time.Second
-	bodyBytesPerProcess = 64 << 20
-	bodyBytesPerCaller  = 16 << 20
+	bodyBytesPerProcess = 192 << 20
+	bodyBytesPerCaller  = 6 << 20
 	bodyBlock           = 32 << 10
 )
 

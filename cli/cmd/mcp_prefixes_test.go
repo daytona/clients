@@ -54,16 +54,18 @@ func TestMCPPrivateDial(t *testing.T) {
 }
 
 func TestMCPPrivateDialAcceptsGuardedAddresses(t *testing.T) {
-	for _, raw := range []string{
-		"10.20.0.1/16", "127.0.0.1/32", "100.64.0.0/10", "fc00::/7",
-		"224.0.0.0/3", "::ffff:10.0.0.0/104", "64:ff9b::a00:0/104",
+	for raw, want := range map[string]string{
+		"10.20.0.1/16": "10.20.0.0/16", "127.0.0.1/32": "127.0.0.1/32", "100.64.0.0/10": "100.64.0.0/10",
+		"fc00::/7": "fc00::/7", "224.0.0.0/3": "224.0.0.0/3", "64:ff9b::a00:0/104": "64:ff9b::a00:0/104",
+		// The dial guard compares IPv4 addresses unmapped.
+		"::ffff:10.0.0.0/104": "10.0.0.0/8",
 	} {
 		t.Run(raw, func(t *testing.T) {
 			// Given / When.
 			got, err := mcpPrivateDial([]string{raw})
 			// Then.
 			require.NoError(t, err)
-			require.Equal(t, []netip.Prefix{netip.MustParsePrefix(raw).Masked()}, got)
+			require.Equal(t, []netip.Prefix{netip.MustParsePrefix(want)}, got)
 		})
 	}
 }

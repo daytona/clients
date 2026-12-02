@@ -111,3 +111,29 @@ func TestHostedKeyPermissionRecheckDropsSandboxToken(t *testing.T) {
 	require.False(t, allowed)
 	require.Equal(t, int32(1), mints.Load())
 }
+
+func TestHostedKeySandboxTokenOutlivesTenMinutesOfUse(t *testing.T) {
+	// Given: a sandbox token valid for an hour.
+	clock := newAuthClock()
+	var mints atomic.Int32
+	a, _ := keyAuthenticator(t, clock, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api-keys/current":
+			keyReply(w, `["write:sandboxes"]`)
+		case "/sandboxes/s1":
+			_, _ = io.WriteString(w, `{"id":"s1","class":"linux","status":"running","toolbox_proxy_url":"https://proxy.example.test"}`)
+		case "/sandboxes/s1/access-token":
+			_, _ = fmt.Fprintf(w, `{"access_token":"sandbox-%d","expires_at":%q}`, mints.Add(1), clock.now().Add(time.Hour).Format(time.RFC3339))
+		}
+	})
+	provider, _, err := a.Authenticate(t.Context(), AuthenticationRequest{Bearer: "dtn_test", Caller: netip.MustParseAddr("203.0.113.1")})
+	require.NoError(t, err)
+	// When: the sandbox is used every six minutes for eighteen minutes.
+	for range 4 {
+		_, err = provider.Sandbox(t.Context(), "s1")
+		require.NoError(t, err)
+		clock.add(6 * time.Minute)
+	}
+	// Then: one token served every use.
+	require.Equal(t, int32(1), mints.Load())
+}

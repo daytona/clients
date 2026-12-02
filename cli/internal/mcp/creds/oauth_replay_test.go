@@ -27,10 +27,16 @@ func TestHostedOAuthNeverReplaysWritesOnUnauthorized(t *testing.T) {
 				return client.Do(t.Context(), method, "/probe", nil, struct{}{}, nil)
 			})
 
-			// Then: the original rejection is returned without resubmission.
+			// Then: the original rejection is returned without resubmission,
+			// and the rejected project token is dropped: the next call
+			// exchanges a new one.
 			require.True(t, Unauthorized(err), "error: %v", err)
 			require.Equal(t, int32(1), r.probeCalls.Load())
 			require.Equal(t, int32(1), r.projectCalls.Load())
+			require.NoError(t, Do(t.Context(), provider, func(client *api.Client) error {
+				return client.Do(t.Context(), http.MethodGet, "/probe", nil, nil, nil)
+			}))
+			require.Equal(t, int32(2), r.projectCalls.Load())
 		})
 	}
 }
@@ -63,9 +69,13 @@ func TestProfileNeverReplaysWritesOnUnauthorized(t *testing.T) {
 				return client.Do(t.Context(), method, "/resource", nil, struct{}{}, nil)
 			})
 
-			// Then: even a renewable credential cannot cause write replay.
+			// Then: even a renewable credential cannot cause write replay, and
+			// the rejected one is dropped.
 			require.True(t, Unauthorized(err), "error: %v", err)
 			require.Equal(t, 1, calls)
+			client, err := profile.API(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, "fresh", client.Credential)
 		})
 	}
 }

@@ -137,16 +137,15 @@ func (d *Daemon) Do(ctx context.Context, req *http.Request, limit int64, opts sa
 		policy.proxy = proxy != nil
 	}
 	if policy.proxy && policy.insecure {
+		// Refused before any connection, so the request was not delivered.
+		refused := &sandboxtools.OutcomeError{Code: "CONNECTION_FAILED", Message: ErrHTTPS.Error(), Delivery: sandboxtools.NotDelivered}
 		addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", target.Hostname())
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrHTTPS, err)
-		}
-		if len(addresses) == 0 {
-			return nil, ErrHTTPS
+		if err != nil || len(addresses) == 0 {
+			return nil, refused
 		}
 		for _, address := range addresses {
 			if !d.pool.admitted(address) {
-				return nil, ErrHTTPS
+				return nil, refused
 			}
 		}
 	}
