@@ -2185,19 +2185,31 @@ func TestWait_aWaitThatReachesAStoredConfirmingReadPastItsBudgetDoesNotTakeIt(t 
 			s := book.ids[sandboxIdentity("sbx")]
 			return s != nil && s.report != nil && s.report.has
 		}, time.Second, time.Millisecond)
-		// When: a second wait (for started, 5 ms) is held up past its budget
-		// before it takes that read.
-		book.mu.Lock()
+		// When: a second wait (for started, 200 ms) takes the report inside
+		// its budget, and is held up (on the book) past its budget before it
+		// takes that read.
 		second, err := sandbox.client.lifecycleSandbox("sbx")
 		require.NoError(t, err)
 		shortDone := make(chan error, 1)
-		go func() { shortDone <- second.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Millisecond}) }()
-		require.Eventually(t, func() bool { return watches() == 2 }, time.Second, time.Millisecond)
+		go func() { shortDone <- second.Wait(t.Context(), &WaitOptions{Timeout: 200 * time.Millisecond}) }()
+		require.Eventually(t, func() bool {
+			book.mu.Lock()
+			defer book.mu.Unlock()
+			s := book.ids[sandboxIdentity("sbx")]
+			return watches() == 2 && s != nil && s.waits == 2
+		}, time.Second, time.Millisecond)
+		book.mu.Lock()
 		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
-		time.Sleep(15 * time.Millisecond)
+		time.Sleep(300 * time.Millisecond)
 		book.mu.Unlock()
-		// Then: its budget is spent; the read does not end it in success.
-		require.Error(t, <-shortDone)
+		// Then: its budget is spent; the read does not end it in success. The
+		// report was still unconfirmed for it, so it ends with the reported
+		// state, as a wait whose budget runs out with the read on the wire.
+		shortErr := <-shortDone
+		var terminal *SandboxTerminalStateError
+		require.ErrorAs(t, shortErr, &terminal)
+		require.Equal(t, "failed", terminal.RawState)
+		require.NotErrorIs(t, shortErr, ErrTimeout)
 		cancel()
 		require.ErrorIs(t, <-longDone, context.Canceled)
 	}

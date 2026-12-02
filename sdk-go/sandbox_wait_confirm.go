@@ -238,25 +238,9 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 		case stepShared:
 			r := s.report
 			fresh, err, read := r.fresh, r.err, r.read
+			judgedBefore := o.judged == r
 			book.mu.Unlock()
-			if stopped := w.check(ctx); stopped != nil {
-				// A wait that reaches a stored read past its budget (or once
-				// its client closed or its caller cancelled) does not take it.
-				return true, stopped
-			}
-			own := false
-			if read != nil && err == nil {
-				// The handle takes the shared read as its members' did.
-				fresh, err = w.takeConfirmRead(read)
-				own = true
-			}
-			decided, outcomeErr := o.judge(ctx, fresh, err, own)
-			if !decided {
-				book.mu.Lock()
-				o.refutedBy(r)
-				book.mu.Unlock()
-			}
-			return decided, outcomeErr
+			return o.takeShared(ctx, book, r, fresh, err, read, judgedBefore)
 		case stepRepeated:
 			o.repeatedAt = time.Now()
 			o.scheduleReread(s.report)
@@ -286,6 +270,43 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 		}
 		return decided, err
 	}
+}
+
+// takeShared judges a stored read of r this wait has not judged yet (another
+// wait's, or one made before it joined).
+func (o *waitObserver) takeShared(
+	ctx context.Context, book *confirmBook, r *confirmReport,
+	fresh stateObservation, err error, read *confirmFetch, judgedBefore bool,
+) (bool, error) {
+	w := o.w
+	if !judgedBefore && waitRemaining(w.deadline) == 0 {
+		// A wait that reaches a stored read of a report it has not judged
+		// once its budget is spent does not take it: the report is still
+		// unconfirmed for it, so it ends with the reported state (as when the
+		// budget runs out while a read is on the wire). A closed client or
+		// the caller's own deadline or cancellation still wins
+		// (reportDecides).
+		return o.reportDecides(ctx)
+	}
+	if stopped := w.check(ctx); stopped != nil {
+		// A re-read of a report this wait already refuted, reached past its
+		// budget (or once its client closed or its caller cancelled): the
+		// wait's own timeout ends it.
+		return true, stopped
+	}
+	own := false
+	if read != nil && err == nil {
+		// The handle takes the shared read as its members' did.
+		fresh, err = w.takeConfirmRead(read)
+		own = true
+	}
+	decided, outcomeErr := o.judge(ctx, fresh, err, own)
+	if !decided {
+		book.mu.Lock()
+		o.refutedBy(r)
+		book.mu.Unlock()
+	}
+	return decided, outcomeErr
 }
 
 // await waits, as one of its members, for the read on the wire for r. The
