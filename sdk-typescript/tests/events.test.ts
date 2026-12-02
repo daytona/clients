@@ -15,6 +15,7 @@ import {
   toWsUrl,
   attachHub,
   detachHub,
+  isLiveReport,
   targetPredicate,
   regionOf,
   eventDestinationFromHeaders,
@@ -485,10 +486,10 @@ describe('WaitHub: snapshot then live', () => {
     const subscribes = (): number => ws.sentFrames().filter((f) => f['type'] === 'subscribe').length
     await waitUntil(() => subscribes() === 1)
     ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'failed', version: 1 })
-    // Confirmed by the snapshot of one more subscribe.
-    await waitUntil(() => subscribes() === 2)
-    ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'failed', version: 1 })
-    await expect(prom).rejects.toBeInstanceOf(SandboxTerminalStateError)
+    // A live report: its caller confirms it with one read.
+    const error = await prom.catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(SandboxTerminalStateError)
+    expect(isLiveReport(error)).toBe(true)
   })
 
   test('stopped is not terminal with default terminal set', async () => {
@@ -2611,13 +2612,16 @@ describe('a terminal state the hub reports, on the real hub', () => {
 
   test('a stale error snapshot ends a delete once the sandbox is gone', async () => {
     // delete() sends the DELETE, subscribes, and the snapshot still says
-    // `failed` (taken before the DELETE moved the sandbox on). One more
-    // subscribe confirms it; its snapshot shows `deleting`, so the wait goes
-    // on to the sandbox's end. The Python twin is in tests/test_terminal_report.py.
+    // `failed` (taken before the DELETE moved the sandbox on). One read
+    // confirms it and shows `deleting`, so the wait goes on, on the socket,
+    // to the sandbox's end. The Python twin is in tests/test_terminal_report.py.
     const { createHttpClient } = await import('../src/v2/http')
     const { createSandbox } = await import('./helpers/sandbox')
     const { startFakeApi } = await import('./networkPolicyTestServer')
-    const api = await startFakeApi([{ status: 200, body: {} }])
+    const api = await startFakeApi([
+      { status: 200, body: {} },
+      { status: 200, body: { id: SANDBOX_ID, name: SANDBOX_ID, class: 'linux', status: 'deleting', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 2048, port_map: [], region_id: 'regiona' } },
+    ])
     const fc = makeFakeConnector()
     const ws = fc.prepare()
     const hub = makeHub(fc)
@@ -2626,12 +2630,13 @@ describe('a terminal state the hub reports, on the real hub', () => {
       const deleting = sandbox.delete({ timeoutSeconds: 5 })
       await waitUntil(() => subscribes(ws) === 1)
       ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'failed', version: 1, error: 'boom' })
-      await waitUntil(() => subscribes(ws) === 2)
-      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'deleting', version: 2 })
+      await waitUntil(() => api.requests.length === 2)
+      await drain()
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'deleting', version: 2 })
       await drain()
       ws.inject({ type: 'error', id: SANDBOX_ID, code: 'NOT_FOUND', was_known: true })
       await deleting
-      expect(api.requests.map((r) => `${r.method} ${r.path.split('?')[0]}`)).toEqual([`DELETE /sandboxes/${SANDBOX_ID}`])
+      expect(api.requests.map((r) => `${r.method} ${r.path.split('?')[0]}`)).toEqual([`DELETE /sandboxes/${SANDBOX_ID}`, `GET /sandboxes/${SANDBOX_ID}`])
       expect([sandbox.state, sandbox.rawState]).toEqual(['destroyed', 'deleted'])
     } finally {
       await hub.detach()

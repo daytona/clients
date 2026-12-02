@@ -8040,8 +8040,8 @@ async def test_sandbox_wait_reads_after_a_socket_decided_outcome_only_when_asked
     # A socket frame carries the state and the error message, and nothing else
     # the handle exposes changes on a transition: no GET follows it. A macOS
     # start or resume asks for one (`read_after_target`), within the wait's
-    # budget. A batched read already brought every field; a terminal report
-    # was confirmed by the hub's snapshot, so no read follows either.
+    # budget, also after a batched read (batch-wait items carry neither); a
+    # terminal state a full read reported needs no read either.
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     sandbox = lazy_sandbox(client, "abc-region-a")
     refreshes = 0
@@ -8088,13 +8088,13 @@ async def test_sandbox_wait_reads_after_a_socket_decided_outcome_only_when_asked
     hub.mode = "read"
     refreshes = 0
     await sandbox._wait_for_state(["started"], timeout=60, read_after_target=lambda: True)
-    assert refreshes == 0, "the batched read brought every field"
+    assert refreshes == 1, "a batched read carries no boot mode or reservation"
 
     hub.mode = "terminal"
     refreshes = 0
     with pytest.raises(SandboxTerminalStateError):
         await sandbox._wait_for_state(["started"], timeout=60)
-    assert refreshes == 0, "the hub confirmed the terminal state with a snapshot"
+    assert refreshes == 0, "a terminal state a read reported needs no confirming read"
 
 
 @pytest.mark.anyio
@@ -8206,6 +8206,7 @@ async def test_sandbox_wait_for_state_never_trusts_a_stale_cached_state(monkeypa
             {},
             _sandbox_detail_payload("sbx", "resuming", sandbox_class="macos", persistent=True),
             _sandbox_detail_payload("sbx", "running", sandbox_class="macos", persistent=True),
+            _sandbox_detail_payload("sbx", "running", sandbox_class="macos", persistent=True),
         ]
     )
     bind_api(client, api)
@@ -8215,7 +8216,10 @@ async def test_sandbox_wait_for_state_never_trusts_a_stale_cached_state(monkeypa
     sandbox._update(sandbox_class="macos")
     sandbox._update(persistent=True)
     await sandbox.resume(timeout=10)
-    assert [spec.method for spec in api.specs] == ["POST", "GET", "GET"]
+    # Two batched reads, then the macOS read after the target for the boot
+    # mode and the reservation, which batch-wait items do not carry.
+    assert [spec.method for spec in api.specs] == ["POST", "GET", "GET", "GET"]
+    assert api.specs[-1].path == "/sandboxes/sbx"
     assert sandbox.state == "started"
 
 
@@ -8481,12 +8485,11 @@ async def test_sandbox_wait_for_state_backs_off_when_the_server_answers_early(mo
     # Every read still asks the API to hold for the target...
     assert all(spec.params.get("wait") == "running" for spec in api.specs)
     # ...but instant answers are spaced: the batch interval after the first,
-    # doubled after a second one with the same state, each with up to 10 %
-    # jitter on top.
+    # doubled after a second one with the same state, each with ±10 % jitter.
     assert len(api.specs) == 3
     assert len(pauses) == 2
-    assert 1.0 <= pauses[0] <= 1.1
-    assert 2.0 <= pauses[1] <= 2.2
+    assert 0.9 <= pauses[0] <= 1.1
+    assert 1.8 <= pauses[1] <= 2.2
 
 
 @pytest.mark.anyio

@@ -92,9 +92,10 @@ async def test_waiting_create_preserves_known_persistence(
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         # When readiness reads replace the create handle's metadata.
         sandbox = await root.v2.create(persistent=True, wait_seconds=1)
-    # Then omitted persistence cannot erase a known value; an explicit bool wins.
+    # Then the handle keeps what it knows: a batched read is taken like a
+    # socket frame (its state and error, and only fields the handle lacks).
     assert sandbox.state == "started"
-    assert sandbox.persistent is (True if reported is None else reported)
+    assert sandbox.persistent is True
     assert read.call_count >= 1
 
 

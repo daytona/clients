@@ -158,7 +158,7 @@ async def test_a_wait_for_several_states_spaces_out_reads_of_an_unchanged_state(
         await asyncio.sleep(0)
 
     monkeypatch.setattr(events_module, "_sleep", advancing_sleep)
-    monkeypatch.setattr(events_module.random, "uniform", lambda low, _high: low)
+    monkeypatch.setattr(events_module.random, "uniform", lambda low, high: (low + high) / 2)
     monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: now[0])
     responses = [PlannedResponse(200, _detail("sbx", "pending")) for _ in range(4)]
     responses.append(PlannedResponse(200, _detail("sbx", "stopped")))

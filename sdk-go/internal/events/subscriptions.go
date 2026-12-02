@@ -48,7 +48,11 @@ func (l *socketLoop[T]) schedule(now time.Time) {
 func (s *session[T]) sweep(now time.Time) {
 	stale := make([]string, 0, len(s.entries))
 	for id, e := range s.entries {
-		if len(e.listeners) > 0 && !e.fresh && e.refusedAt.IsZero() && now.Sub(e.heardAt) >= staleAfter {
+		threshold := staleAfter
+		if now.Sub(e.watchedSince) >= staleSlowAfter {
+			threshold = staleSlow
+		}
+		if len(e.listeners) > 0 && !e.fresh && e.refusedAt.IsZero() && now.Sub(e.heardAt) >= threshold {
 			stale = append(stale, id)
 		}
 	}
@@ -69,7 +73,7 @@ func (s *session[T]) pending(now time.Time) []batch {
 	s.tokensAt = now
 	subscribe := batch{kind: "subscribe"}
 	unsubscribe := batch{kind: "unsubscribe"}
-	deferred := false
+	deferred := 0
 	for id, e := range s.entries {
 		if len(e.listeners) == 0 {
 			if e.sent {
@@ -80,7 +84,7 @@ func (s *session[T]) pending(now time.Time) []batch {
 		}
 		if e.fresh && e.refusedAt.IsZero() {
 			if s.tokens < 1 {
-				deferred = true
+				deferred++
 				continue
 			}
 			s.tokens--
@@ -90,8 +94,11 @@ func (s *session[T]) pending(now time.Time) []batch {
 			e.sentAt = append(e.sentAt, now)
 		}
 	}
-	if deferred {
-		s.flushAt = now.Add(time.Duration(float64(time.Second) / subscribeRate * (1 - s.tokens)))
+	if deferred > 0 {
+		// Wait until a full frame's worth (or every deferred id) has accrued,
+		// rather than flushing one id at a time.
+		want := float64(min(maxFrameIDs, deferred))
+		s.flushAt = now.Add(time.Duration(float64(time.Second) / subscribeRate * (want - s.tokens)))
 	}
 	// Free capacity before accepting fresh subscriptions.
 	return []batch{unsubscribe, subscribe}

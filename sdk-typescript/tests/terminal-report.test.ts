@@ -10,13 +10,14 @@ import type { Sandbox } from '../src/v2/Sandbox'
 import type { SandboxDto, SandboxState } from '../src/v2/types'
 import { createSandbox } from './helpers/sandbox'
 
-// A terminal state the events hub reports is confirmed by the snapshot of a
-// fresh subscribe, never by an HTTP read: a target state returns, a terminal
-// state throws with the snapshot's state and reason, and any other state means
-// the report was stale, so the wait goes on. The hub can report a state it held
-// before the new request's frames arrive: an `error` from an earlier wait,
-// while a DELETE already moves the sandbox to `destroying`. The Python twin is
-// tests/test_terminal_report.py.
+// A terminal state the events hub already held when a wait registered is
+// confirmed by the snapshot of a fresh subscribe: a target state returns, a
+// terminal state throws with the snapshot's state and reason, and any other
+// state means the report was stale, so the wait goes on. The hub can report a
+// state it held before the new request's frames arrive: an `error` from an
+// earlier wait, while a DELETE already moves the sandbox to `destroying`. A
+// terminal state a live event reports is confirmed by one read of the sandbox
+// instead. The Python twin is tests/test_terminal_report.py.
 
 const ID = 'abc-regiona'
 
@@ -193,19 +194,37 @@ it('takes a held state before a pause as its failure only once a snapshot shows 
   }
 })
 
-it('confirms a terminal event during a wait before it throws', async () => {
-  const held = await holding('booting')
+it('confirms a terminal event during a wait with one read before it throws', async () => {
+  const held = await holding('booting', 'failed')
   try {
     const waiting = held.sandbox.wait({ until: 'started', timeoutSeconds: 10 }).catch((caught: unknown) => caught)
     await until(() => held.ws.subscribes() === 1)
     held.ws.frame('event', 'failed', 2, 'the guest crashed')
-    await until(() => held.ws.subscribes() === 2)
-    held.ws.frame('snapshot', 'failed', 2, 'the guest crashed')
     const error = await waiting
-    expect(error).toMatchObject({ state: 'error', rawState: 'failed', reason: 'the guest crashed' })
-    expect(held.reads()).toBe(0)
+    expect(error).toMatchObject({ state: 'error', rawState: 'failed' })
+    expect(held.reads()).toBe(1)
+    expect((held.api.get as jest.Mock).mock.calls.map((call) => call[0])).toEqual([`/sandboxes/${ID}`])
   } finally {
     await held.close()
+  }
+})
+
+it.each([['lost', 'failed'], ['failed', 'lost']] as const)('never labels a %s reason onto a %s report', async (read, reported) => {
+  // A batched read showed `read` with its reason; a slim report of the other
+  // wire status (the same public `error`) borrows nothing from it.
+  const api = { defaults: { timeout: 30_000 }, post: jest.fn(), get: jest.fn() } as unknown as AxiosInstance
+  const hub = new WaitHub('https://api.test', 'key', { enabled: true, reconcileIntervalMs: 0 }, () => new FakeWebSocket() as unknown as WebSocket, api)
+  try {
+    jest.spyOn(hub, 'wait').mockImplementation(async (id, _predicate, options) => {
+      options?.onObserved?.({ state: 'error', rawState: read, reason: `${read} reason`, detail: { ...detail(id, read), error: `${read} reason` } })
+      throw new SandboxTerminalStateError(id, 'error', { rawState: reported })
+    })
+    const sandbox = createSandbox({ id: ID, class: 'linux', status: 'booting' }, api, undefined, 'key', undefined, {}, undefined, undefined, hub)
+    const error: unknown = await sandbox.wait({ until: 'started', timeoutSeconds: 5 }).catch((caught: unknown) => caught)
+    expect(error).toMatchObject({ rawState: reported })
+    expect((error as { reason?: string }).reason).toBeUndefined()
+  } finally {
+    await hub.detach()
   }
 })
 

@@ -85,10 +85,11 @@ func (s *session[T]) failed(connection Connection, err error) {
 		return
 	}
 	if connection.MintRefused {
-		// Not a failed connect: mint again no sooner than the hint, with
-		// full jitter on top; the watches are read in batches meanwhile.
+		// Not a failed connect: mint again after reconnect_backoff (full
+		// jitter) with the hint as its floor; the count resets when a socket
+		// opens, and the watches are read in batches meanwhile.
 		s.setReading(true)
-		s.retryAt = h.clock.Now().Add(connection.RetryAfter + h.backoff(s.mints))
+		s.retryAt = h.clock.Now().Add(max(connection.RetryAfter, h.backoff(s.mints)))
 		s.mints++
 		return
 	}

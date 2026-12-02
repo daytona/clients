@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"go.daytona.com/sdk/v2/internal/events"
@@ -19,11 +20,18 @@ import (
 const waitPongDeadline = 10 * time.Second
 
 // finalCheckSchedule is when a wait of budget re-subscribes its id (after it
-// began: when min(waitFinalCheck, budget/4) is left), and how long the socket
-// may then stay silent before the one read: min(waitPongDeadline, half the
-// budget left), so the read runs inside the budget.
-func finalCheckSchedule(budget time.Duration) (resubscribeAfter, silence time.Duration) {
+// began: when min(waitFinalCheck, budget/4) is left, jittered ±10%), and how
+// long the socket may then stay silent before the one read:
+// min(waitPongDeadline, half the budget left), so the read runs inside the
+// budget.
+func finalCheckSchedule(
+	budget time.Duration, jitter func(time.Duration) time.Duration,
+) (resubscribeAfter, silence time.Duration) {
 	left := min(waitFinalCheck, budget/4)
+	if jitter != nil {
+		// ±10% on the mark.
+		left = jitter(left)
+	}
 	return budget - left, min(waitPongDeadline, left/2)
 }
 
@@ -54,14 +62,18 @@ type waitObserver struct {
 	// silence is how long the socket may stay quiet after the final check's
 	// re-subscribe before the one read.
 	silence time.Duration
+	// batchRaw is the wire status this wait's latest batched read showed (the
+	// batch reader reads it from its own goroutine).
+	batchRaw atomic.Pointer[string]
 }
 
-// observe decides the wait from the events socket, with no read of the
-// sandbox while the socket works. A terminal state the socket reports (other
-// than destroyed), or a state it already held when the wait registered (a
-// terminal one, and under confirmHeld a target too), is confirmed by
-// re-subscribing the id: the snapshot that answers decides. A bounded wait
-// re-subscribes once more when min(15 s, budget/4) is left, and is read once in
+// observe decides the wait from the events socket. A state the socket already
+// held when the wait registered (a terminal one, and under confirmHeld a
+// target too) is confirmed by re-subscribing the id: the snapshot that
+// answers decides. A terminal state a live report shows (other than
+// destroyed) is confirmed by one read of the sandbox (confirmLiveReport). A
+// bounded wait re-subscribes once more when min(15 s, budget/4) (±10%) is
+// left, and is read once in
 // a batch when the socket then stays silent for min(the pong deadline, half
 // the budget left), inside the budget. When no
 // socket can decide (events off, the socket refused, failed or not yet open
@@ -71,7 +83,7 @@ func (w *sandboxWait) observe(ctx context.Context, watch sandboxWatch, retry *wa
 	o := &waitObserver{w: w, watch: watch, retry: retry}
 	defer o.stopReading()
 	if remaining := waitRemaining(w.deadline); remaining > 0 && watch.events != nil {
-		resubscribeAfter, silence := finalCheckSchedule(remaining)
+		resubscribeAfter, silence := finalCheckSchedule(remaining, watch.activity.Jitter)
 		o.finalAt, o.silence = time.Now().Add(resubscribeAfter), silence
 	}
 	if watch.events == nil {
@@ -109,7 +121,9 @@ func (o *waitObserver) startReading(ctx context.Context, once bool) {
 		return
 	}
 	o.once = once
-	o.member = o.w.sandbox.client.batches().join(ctx, o.w.sandbox.id, o.w.batchQuery, o.w.deadline)
+	o.member = o.w.sandbox.client.batches().join(ctx, o.w.sandbox.id, func() batchQuery {
+		return o.w.batchQuery(&o.batchRaw)
+	}, o.w.deadline)
 }
 
 func (o *waitObserver) stopReading() {
@@ -197,7 +211,7 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	if time.Now().Before(o.resubscribedAt.Add(o.silence)) {
 		return false, nil
 	}
-	if frame := o.watch.activity.Frame; frame != nil && frame().LastFrameAt.After(o.resubscribedAt) {
+	if frame := o.watch.activity.Frame; frame != nil && frame().LastReceivedAt.After(o.resubscribedAt) {
 		// The socket spoke since: it decides.
 		o.finalAt, o.resubscribedAt = time.Time{}, time.Time{}
 		return false, nil
@@ -223,16 +237,36 @@ func (o *waitObserver) onRead(ctx context.Context, result batchResult) (bool, er
 		}
 		return false, nil
 	}
-	read := waitReadResult{detail: result.detail, elapsed: result.elapsed}
-	if !result.found {
-		read = waitReadResult{err: newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")}
+	if result.unknown {
+		// Some endpoints went unread: the id is read again next round (the
+		// final check's one read ends here).
+		if o.once {
+			o.stopReading()
+		}
+		return false, nil
 	}
-	outcome, err := w.accept(read)
-	if err != nil {
-		return true, err
+	var outcome stateObservation
+	if result.found {
+		outcome = w.acceptBatchItem(result.detail)
+		raw := outcome.RawState
+		o.batchRaw.Store(&raw)
+	} else {
+		var err error
+		missing := newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")
+		outcome, err = w.accept(waitReadResult{err: missing})
+		if err != nil {
+			return true, err
+		}
 	}
 	o.retry.succeeded()
 	if decided, outcomeErr := w.readOutcome(outcome); decided {
+		if outcomeErr == nil && w.target(outcome.State) && outcome.State != SandboxStateDestroyed &&
+			w.needsReadAfterTarget() {
+			// A batch-wait item carries neither the boot mode nor the
+			// reservation a macOS start or resume changes.
+			o.stopReading()
+			return o.readAfterTarget(ctx)
+		}
 		return true, outcomeErr
 	}
 	o.confirmSince = time.Time{}
@@ -267,11 +301,10 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 	case target || event.State == SandboxStateDestroyed && terminal:
 		return o.decide(ctx, event, target, terminal)
 	case terminal:
-		// The handle takes it once a snapshot confirms it.
-		if o.confirmSince.IsZero() {
-			o.confirm()
-		}
-		return false, nil
+		// A live report: the runner may push a terminal state that is
+		// provisional, and a fresh snapshot shows the same, so one read of
+		// the sandbox confirms it.
+		return o.confirmLiveReport(ctx, event)
 	default:
 		w.sandbox.observeWait(event)
 		return false, nil
@@ -289,6 +322,35 @@ func (o *waitObserver) answers(event stateObservation) bool {
 // under confirmHeld (restart) a target too.
 func (o *waitObserver) heldNeedsConfirming(event stateObservation, target, terminal bool) bool {
 	return terminal && event.State != SandboxStateDestroyed || target && o.w.confirmHeld
+}
+
+// confirmLiveReport confirms a terminal state a live socket report showed
+// with one read of the sandbox while budget remains (contract
+// client_rules.confirm): a target returns, a terminal state no lag can show
+// (or the reported state itself, shown again) fails with the read's state and
+// reason, and any other state keeps the wait on the socket. Without budget,
+// or when the read fails with anything but refused credentials, a missing
+// sandbox or a closed client, the report itself fails the wait.
+func (o *waitObserver) confirmLiveReport(ctx context.Context, event stateObservation) (bool, error) {
+	w := o.w
+	if waitRemaining(w.deadline) != 0 {
+		fresh, err := w.read(ctx, waitReadOptions{deadline: w.deadline})
+		switch {
+		case err == nil:
+			if w.target(fresh.State) {
+				return true, nil
+			}
+			lagFree := irreversibleState(fresh.State) || fresh.State == event.State
+			if slices.Contains(w.terminal, fresh.State) && lagFree {
+				return true, w.terminalError(fresh)
+			}
+			return false, nil
+		case ctx.Err() != nil, errors.Is(err, ErrClientClosed), errors.Is(err, ErrAuthentication),
+			errors.Is(err, ErrForbidden), errors.Is(err, ErrNotFound):
+			return true, err
+		}
+	}
+	return true, w.terminalError(w.observeEvent(event, false))
 }
 
 func (o *waitObserver) confirm() {
@@ -348,7 +410,7 @@ func (o *waitObserver) readAfterTarget(ctx context.Context) (bool, error) {
 
 // batchQuery is what this wait's batched reads hold for: its one target's wire
 // status, or nothing for several targets.
-func (w *sandboxWait) batchQuery() batchQuery {
+func (w *sandboxWait) batchQuery(batchRaw *atomic.Pointer[string]) batchQuery {
 	query := batchQuery{endpoint: w.sandbox.client.sandboxEndpoint(w.sandbox.id, w.region)}
 	targets := slices.Compact(slices.Sorted(slices.Values(w.states)))
 	if len(targets) != 1 {
@@ -358,8 +420,31 @@ func (w *sandboxWait) batchQuery() batchQuery {
 	if err != nil {
 		return query
 	}
-	query.key, query.status = w.waitQueryKey(targets[0]), status
+	key := w.waitQueryKey(targets[0])
+	if raw := batchRaw.Load(); raw != nil && answeredAtOnce(key, status, *raw) {
+		// The server would answer a read held for this query at once while the
+		// sandbox stays like this: the id moves to the unheld reads, so one
+		// sandbox does not turn its held batch into polling.
+		return query
+	}
+	query.key, query.status = key, status
 	return query
+}
+
+// answeredAtOnce reports whether the server answers a read held with key for
+// status at once while the sandbox's wire status is raw: a loose wait answers
+// on stopping, stopped, deleting, deleted, failed and lost as well as the
+// target, wait_exact on failed and lost only.
+func answeredAtOnce(key, status, raw string) bool {
+	switch {
+	case raw == "" || raw == status:
+		return false
+	case raw == "failed" || raw == "lost":
+		return true
+	case key == "wait_exact":
+		return false
+	}
+	return raw == "stopping" || raw == "stopped" || raw == "deleting" || raw == "deleted"
 }
 
 // batchFailureDecisive reports whether a failed batch request ends a wait

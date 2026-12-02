@@ -183,3 +183,76 @@ func awaitTimer(t *testing.T, c *manualClock, at time.Time) {
 		}
 	}
 }
+
+func TestSubscribeBudgetDefersTheFlushUntilAFrameOfTokensHasAccrued(t *testing.T) {
+	// Given: an empty bucket and 2,500 ids to subscribe.
+	f := newFixture(t, 0)
+	now := f.clock.Now()
+	s := &session[Update]{hub: f.hub, entries: make(map[string]*entry[Update]), tokens: 0, tokensAt: now, flushAt: now}
+	for i := range 2500 {
+		s.entries[fmt.Sprintf("sbx-%04d", i)] = &entry[Update]{
+			listeners: map[*listener[Update]]struct{}{{}: {}}, fresh: true,
+		}
+	}
+
+	// When
+	batches := s.pending(now)
+
+	// Then: nothing goes out, and the next flush waits for a full frame's
+	// worth of tokens (1,000 at 8,000/s), not for the first one.
+	require.Empty(t, batches[1].ids)
+	require.Equal(t, now.Add(125*time.Millisecond), s.flushAt)
+	require.Empty(t, s.pending(now.Add(124*time.Millisecond)))
+	require.Len(t, s.pending(now.Add(125 * time.Millisecond))[1].ids, 1000)
+	// The last 500 wait for their own 500 tokens.
+	at := now.Add(125 * time.Millisecond)
+	require.Equal(t, at.Add(125*time.Millisecond), s.flushAt)
+	require.Len(t, s.pending(at.Add(125 * time.Millisecond))[1].ids, 1000)
+	at = at.Add(125 * time.Millisecond)
+	require.Equal(t, at.Add(62500*time.Microsecond), s.flushAt)
+	require.Len(t, s.pending(at.Add(62500 * time.Microsecond))[1].ids, 500)
+}
+
+func TestStaleSweepResubscribesLongWatchedIDsLessOften(t *testing.T) {
+	// Given: one id watched for a minute already, one just now; both silent.
+	f := newFixture(t, 0)
+	now := f.clock.Now()
+	s := &session[Update]{hub: f.hub, entries: make(map[string]*entry[Update])}
+	for id, since := range map[string]time.Time{"old": now.Add(-time.Minute), "new": now} {
+		s.entries[id] = &entry[Update]{
+			listeners: map[*listener[Update]]struct{}{{}: {}}, heardAt: now.Add(-4 * time.Second), watchedSince: since,
+		}
+	}
+
+	// When
+	s.sweep(now)
+
+	// Then: only the recent one is re-subscribed after 3 s of silence.
+	require.False(t, s.entries["old"].fresh)
+	require.True(t, s.entries["new"].fresh)
+	s.entries["old"].heardAt = now.Add(-staleSlow)
+	s.sweep(now)
+	require.True(t, s.entries["old"].fresh)
+}
+
+func TestRefusedMintsBackOffWithTheRetryHintAsTheFloor(t *testing.T) {
+	// Given: back-off without jitter (the window itself), and mints that keep
+	// answering 429 with a 1 s hint.
+	f := newFixture(t, 0)
+	f.hub.random = func() float64 { return 1 }
+	calls := make(chan struct{}, 8)
+	f.hub.config.Connect = func(context.Context, string) (Connection, error) {
+		calls <- struct{}{}
+		return Connection{RetryAfter: time.Second, MintRefused: true}, errors.New("HTTP 429")
+	}
+	_, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	receive(t, calls)
+
+	// Then: max(hint, back-off), not their sum: 1 s, 1 s, 1 s, 2 s.
+	for _, gap := range []time.Duration{time.Second, time.Second, time.Second, 2 * time.Second} {
+		awaitTimer(t, f.clock, f.clock.Now().Add(gap))
+		f.clock.advance(gap)
+		receive(t, calls)
+	}
+}

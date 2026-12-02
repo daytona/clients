@@ -443,10 +443,10 @@ async def test_restart_counts_its_budget_from_acceptance() -> None:
 
 
 @pytest.mark.anyio
-async def test_restart_confirms_a_live_terminal_event_with_a_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_restart_confirms_a_live_terminal_event_with_one_read(monkeypatch: pytest.MonkeyPatch) -> None:
     # Events received during each step: stopping, booting, then stopped once
-    # the start began. `stopped` is confirmed by re-subscribing; the snapshot
-    # that answers decides, and no sandbox is read.
+    # the start began. `stopped` is confirmed by one read of the sandbox,
+    # which shows it too: the restart raises it.
     import daytona.v2._events as events_module
 
     monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
@@ -466,7 +466,9 @@ async def test_restart_confirms_a_live_terminal_event_with_a_snapshot(monkeypatc
             respx.post(f"{_API_URL}/sandboxes/{sandbox_id}/restart").mock(
                 return_value=httpx.Response(202, json={"id": sandbox_id, "status": "stopping"})
             )
-            read = respx.get(url__regex=rf"{_API_URL}/sandboxes/.*").mock(return_value=httpx.Response(500))
+            read = respx.get(url__regex=rf"{_API_URL}/sandboxes/{sandbox_id}$").mock(
+                return_value=httpx.Response(200, json=_sandbox_detail_payload(sandbox_id, "stopped"))
+            )
             ws = connector.prepare()
             background = asyncio.create_task(_hold_subscription(client, sandbox_id))
             await asyncio.wait_for(_until(lambda: subscribes() == 1), timeout=5)
@@ -481,14 +483,10 @@ async def test_restart_confirms_a_live_terminal_event_with_a_snapshot(monkeypatc
                 ws.inject(
                     {"type": "event", "id": sandbox_id, "status": status, "version": version, "error": None}
                 )
-            await asyncio.wait_for(_until(lambda: subscribes() >= 2), timeout=5)
-            await asyncio.sleep(0.1)
-            assert not restart.done()
-            ws.inject({"type": "snapshot", "id": sandbox_id, "status": "stopped", "version": 4, "error": None})
             with pytest.raises(SandboxTerminalStateError) as exc:
                 await asyncio.wait_for(restart, timeout=10)
             assert exc.value.state == "stopped"
-            assert read.call_count == 0
+            assert read.call_count == 1
     finally:
         if background is not None:
             background.cancel()

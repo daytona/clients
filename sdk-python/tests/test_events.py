@@ -36,6 +36,7 @@ from daytona.v2._events import (
     _ws_url,
     attach_hub,
     detach_hub,
+    is_live_report,
     region_of,
 )
 from daytona.v2.errors import (
@@ -481,15 +482,14 @@ class TestHubSnapshotThenLive:
                 "error": "the guest crashed",
             }
             ws.inject(failed)
-            # Confirmed by the snapshot of a fresh subscribe.
-            await asyncio.wait_for(_wait_for(lambda: _subscribes(ws) == 2), timeout=2)
-            ws.inject(failed)
-            # The live frame, then the state the hub holds, each name it.
+            # The live frame (a live report, which the caller confirms with a
+            # read), then the state the hub holds, each name it.
             with pytest.raises(SandboxTerminalStateError) as from_frame:
                 await live
+            assert is_live_report(from_frame.value)
             held = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=5))
             # A held terminal state is confirmed by a fresh subscribe's snapshot.
-            await asyncio.wait_for(_wait_for(lambda: _subscribes(ws) == 3), timeout=2)
+            await asyncio.wait_for(_wait_for(lambda: _subscribes(ws) == 2), timeout=2)
             assert not held.done()
             ws.inject(
                 {
@@ -627,15 +627,12 @@ class TestHubSnapshotThenLive:
             ws.inject(
                 {"type": "snapshot", "id": "abc-region-a", "status": "failed", "version": 1, "error": None}
             )
-            # A terminal state is confirmed by the snapshot of a fresh subscribe.
-            await asyncio.wait_for(_wait_for(lambda: _subscribes(ws) == 2), timeout=2)
-            assert not task.done()
-            ws.inject(
-                {"type": "snapshot", "id": "abc-region-a", "status": "failed", "version": 1, "error": None}
-            )
+            # A terminal state a report shows rejects the wait as a live
+            # report, which the caller confirms with one read.
             with pytest.raises(SandboxTerminalStateError) as exc_info:
                 await task
         assert exc_info.value.state == "error"
+        assert is_live_report(exc_info.value)
 
 
 @pytest.mark.anyio
@@ -2140,18 +2137,11 @@ class TestProtocolParity:
                             assert result.state == "started"
                             assert result.raw_state == wire
                         elif expected_sdk == "error":
-                            # A terminal state is confirmed by the snapshot of a
-                            # fresh subscribe, never by an HTTP read.
-                            assert not task.done(), frame_def["name"]
-                            await asyncio.wait_for(
-                                _wait_for(lambda ws=ws: _subscribes(ws) == 2),  # type: ignore[misc]
-                                timeout=2,
-                            )
-                            # One snapshot answers each subscribe, in order.
-                            ws.inject({**frame, "type": "snapshot"})
-                            ws.inject({**frame, "type": "snapshot"})
-                            with pytest.raises(SandboxTerminalStateError):
+                            # A terminal state a report shows rejects the wait
+                            # as a live report: its caller reads the sandbox.
+                            with pytest.raises(SandboxTerminalStateError) as raised:
                                 await asyncio.wait_for(task, timeout=2)
+                            assert is_live_report(raised.value), frame_def["name"]
                         else:
                             assert not task.done(), frame_def["name"]
                             ws.inject(

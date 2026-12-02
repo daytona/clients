@@ -54,8 +54,9 @@ func TestWait_whenAConfirmedEventHasAReason_updatesObservedReason(t *testing.T) 
 	}
 }
 
-func TestWait_whenReasonBearingTerminalEventIsStale_aSnapshotDecides(t *testing.T) {
-	// Given: even an explained failure can predate the current operation.
+func TestWait_whenReasonBearingTerminalEventIsStale_aReadDecides(t *testing.T) {
+	// Given: even an explained failure can predate the current operation; the
+	// read that confirms it shows the sandbox running.
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"GET /sandboxes/sbx": jsonHandler(t, sandboxFixture("sbx")),
 	})
@@ -63,20 +64,17 @@ func TestWait_whenReasonBearingTerminalEventIsStale_aSnapshotDecides(t *testing.
 	require.NoError(t, err)
 	source := &waitTestSource{events: make(chan stateObservation, 4)}
 	source.events <- stateObservation{State: SandboxStateError, RawState: "failed", Reason: "earlier failure"}
-	source.answer = func() []stateObservation {
-		return []stateObservation{{State: SandboxStateStarted, RawState: "running"}}
-	}
 	sandbox.client.stateSource = source
 
 	// When
 	err = sandbox.Wait(t.Context(), nil)
 
-	// Then: the snapshot of a fresh subscribe decides, just as for a slim
-	// event, and nothing reads the sandbox.
+	// Then: one plain read decides, just as for a slim event.
 	require.NoError(t, err)
 	require.Equal(t, SandboxStateStarted, sandbox.State())
 	require.Empty(t, sandbox.Info().Error)
-	require.Empty(t, fake.requests())
+	require.Len(t, fake.requests(), 1)
+	require.Empty(t, fake.requests()[0].Query)
 }
 
 func TestWait_whenPollIsRateLimited_retriesAfterTheRetryHint(t *testing.T) {

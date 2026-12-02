@@ -50,7 +50,7 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 		reconcile: now.Add(h.jitter(h.config.ReconcileInterval)),
 	}
 	h.mu.Lock()
-	s.frame = FrameStamp{LastFrameAt: now, connection: conn}
+	s.frame = FrameStamp{LastFrameAt: now, LastReceivedAt: s.frame.LastReceivedAt, connection: conn}
 	s.flushAt = now // Reconnect resubscribes every live ID immediately.
 	s.mints = 0
 	// The socket is open: it decides for its watches again.
@@ -75,6 +75,7 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 			}
 			h.mu.Lock()
 			s.frame.LastFrameAt, loop.pingAt = h.clock.Now(), time.Time{}
+			s.frame.LastReceivedAt = s.frame.LastFrameAt
 			s.failures, s.refusals, s.attempt = 0, 0, 0
 			if message.valid {
 				s.dispatch(message.frame)

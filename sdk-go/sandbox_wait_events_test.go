@@ -13,50 +13,57 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWait_whenEventTerminal_isConfirmedByASnapshot(t *testing.T) {
-	for _, status := range []string{"running", "booting", "failed", "lost", "deleting", "gone"} {
+func TestWait_whenEventTerminal_isConfirmedByOneRead(t *testing.T) {
+	for _, status := range []string{"running", "booting", "failed", "lost", "deleting", "404", "500"} {
 		t.Run(status, func(t *testing.T) {
-			// Given: a failed frame, and a fresh subscribe that answers status.
+			// Given: a live failed frame; the read that confirms it answers
+			// status (booting keeps the wait on the socket, which then reports
+			// running).
 			var reads atomic.Int32
 			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
 				reads.Add(1)
-				w.WriteHeader(http.StatusInternalServerError)
+				switch status {
+				case "404":
+					w.WriteHeader(http.StatusNotFound)
+				case "500":
+					w.WriteHeader(http.StatusInternalServerError)
+				default:
+					detail := sandboxFixture("sbx")
+					detail["status"], detail["error"] = status, "fresh reason"
+					writeJSON(t, w, detail)
+				}
 			}})
 			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 			require.NoError(t, err)
 			source := &waitTestSource{events: make(chan stateObservation, 4)}
 			source.events <- stateObservation{State: SandboxStateError, RawState: "failed"}
-			source.answer = func() []stateObservation {
-				switch status {
-				case "gone":
-					return []stateObservation{{NotFound: true}}
-				case "booting":
-					return []stateObservation{
-						{State: SandboxStateStarting, RawState: "booting"},
-						{State: SandboxStateStarted, RawState: "running"},
-					}
-				}
-				return []stateObservation{{State: sandboxState(status), RawState: status, Reason: "fresh reason"}}
+			if status == "booting" {
+				source.events <- stateObservation{State: SandboxStateStarted, RawState: "running"}
 			}
 			sandbox.client.stateSource = source
 			// When
 			err = sandbox.Wait(t.Context(), nil)
-			// Then: the snapshot decides, with no read; a nonterminal one keeps
-			// the wait going.
+			// Then: one plain read, which decides.
 			switch status {
 			case "running", "booting":
 				require.NoError(t, err)
 				require.Equal(t, SandboxStateStarted, sandbox.State())
-			case "gone":
+			case "404":
 				require.ErrorIs(t, err, ErrNotFound)
+			case "500":
+				// The read failed: the report itself is the outcome.
+				var terminal *SandboxTerminalStateError
+				require.ErrorAs(t, err, &terminal)
+				require.Equal(t, "failed", terminal.RawState)
 			default:
 				var terminal *SandboxTerminalStateError
 				require.ErrorAs(t, err, &terminal)
 				require.Equal(t, status, terminal.RawState)
 				require.Equal(t, "fresh reason", terminal.Reason)
 			}
-			require.Len(t, source.resubscribes(), 1)
-			require.Zero(t, reads.Load())
+			require.Empty(t, fake.requests()[0].Query)
+			require.EqualValues(t, 1, reads.Load())
+			require.Empty(t, source.resubscribes())
 			require.EqualValues(t, 1, source.released.Load())
 		})
 	}
@@ -262,28 +269,6 @@ func TestWait_whenEventSourceCloses_fallsBackImmediately(t *testing.T) {
 	})
 }
 
-func TestWait_whenTheFirstSnapshotIsTerminal_confirmsItWithAnotherSubscribe(t *testing.T) {
-	// Given: the snapshot answering the wait's own subscribe shows failed, and
-	// the subscribe that confirms it shows the sandbox running.
-	sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	})
-	source := &waitTestSource{events: make(chan stateObservation, 4)}
-	// (Its subscribe went out after the wait registered.)
-	answered := time.Now().Add(time.Minute)
-	source.events <- stateObservation{State: SandboxStateError, RawState: "failed", Answered: answered}
-	source.answer = func() []stateObservation {
-		return []stateObservation{{State: SandboxStateStarted, RawState: "running"}}
-	}
-	sandbox.client.stateSource = source
-	// When
-	err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second})
-	// Then: as in Python and TypeScript, a terminal snapshot is confirmed once more.
-	require.NoError(t, err)
-	require.Equal(t, SandboxStateStarted, sandbox.State())
-	require.Len(t, source.resubscribes(), 1)
-}
-
 func TestWait_whenTheSocketStaysSilentAfterTheFinalCheck_readsOnceInsideTheBudget(t *testing.T) {
 	for _, test := range []struct {
 		budget, resubscribe, read time.Duration
@@ -311,6 +296,42 @@ func TestWait_whenTheSocketStaysSilentAfterTheFinalCheck_readsOnceInsideTheBudge
 				require.Len(t, resubscribes, 1)
 				require.Equal(t, test.resubscribe, resubscribes[0].Sub(began))
 				require.Equal(t, []time.Duration{test.read}, reads)
+			})
+		})
+	}
+}
+
+func TestWait_whenTheFinalChecksReadFails_keepsTheTimeoutCause(t *testing.T) {
+	for _, status := range []int{400, 401, 403, 404, 408, 500, 503} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a silent socket, and a final check whose one read fails.
+				began := time.Now()
+				reads := 0
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					reads++
+					w.WriteHeader(status)
+				})
+				sandbox.client.stateSource = &waitTestSource{
+					events: make(chan stateObservation), lastFrame: func() time.Time { return began },
+				}
+				// When
+				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
+				// Then: refused credentials decide; any other failure (a 404 of
+				// the batch request included) leaves the wait to run out, with
+				// the read's error as the cause. The read is not retried.
+				var sdkError *Error
+				require.ErrorAs(t, err, &sdkError)
+				require.Equal(t, 1, reads)
+				if status == 401 || status == 403 {
+					require.Equal(t, status, sdkError.StatusCode)
+					return
+				}
+				require.Equal(t, CodeRequestTimeout, sdkError.Code)
+				require.Equal(t, "SDK", sdkError.Source)
+				var cause *Error
+				require.ErrorAs(t, sdkError.Err, &cause)
+				require.Equal(t, status, cause.StatusCode)
 			})
 		})
 	}

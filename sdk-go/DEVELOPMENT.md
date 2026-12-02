@@ -227,26 +227,37 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   into the next subscribe frame) and `Reading` (whether the watch's session
   can decide, with a channel closed when that flips). The wait engine
   (`sandbox_wait_events.go`, `waitObserver`) follows the events contract's
-  `client_rules`: while the socket decides, nothing reads the sandbox; a
-  terminal report or a held state that needs confirming re-subscribes, and
-  only a snapshot whose `Update.Answered` (the send time of the subscribe it
-  answers, `entry.sentAt` in the hub) is no earlier than the confirmation
-  decides. The final check re-subscribes at min(15s, budget / 4) left and joins
-  one batched read only if no frame arrives within min(the 10s pong
-  deadline, half the budget left) (`finalCheckSchedule`).
+  `client_rules`: while the socket decides, the sandbox is read only to
+  confirm a live terminal report (`confirmLiveReport`, one plain
+  `GET /sandboxes/{id}`, which decides); a held state that needs confirming
+  re-subscribes, and only a snapshot whose `Update.Answered` (the send time
+  of the subscribe it answers, `entry.sentAt` in the hub) is no earlier than
+  the confirmation decides. The final check re-subscribes at min(15s,
+  budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one batched read
+  only if no frame arrives within min(the 10s pong deadline, half the budget
+  left) (`finalCheckSchedule`; `FrameStamp.LastReceivedAt`, which opening a
+  socket does not set).
   While a session reads (three failed connects, a refused mint, events off or
   a permanently unavailable endpoint, where `watch` returns a nil channel),
   the wait joins the client's batched reads (`batch_reads.go`,
   `batchReader`): `GET /sandboxes/batch-wait`, at most 200 ids and 11,000
   encoded id bytes per request, one batch family per (socket endpoint,
   `wait` / `wait_exact`, status) query (`batchQuery`; the endpoint is the
-  learned `X-Daytona-Cell` value, else the region tag), an id omitted under
-  `X-Daytona-Cells-Failed` read again next round, a failed request never a
-  not-found (`batchFailureDecisive`), rounds at least 1s apart growing to 2s while nothing
-  changed (+0-10% jitter), a shared pause on a 429/503 retry hint, and the
-  read back-off on transient failures. A batch on the wire is never joined; a
-  new batch waits up to 50ms for waits registering together (`newTestClient`
-  turns that off so virtual clocks advance). Test fakes written for single
+  learned `X-Daytona-Cell` value, else the region tag; an id whose last read
+  the held query answers at once moves to the unheld query,
+  `answeredAtOnce`), answers matched by `sandboxIdentity`, an id omitted
+  under `X-Daytona-Cells-Failed` (or next to an item no request named) read
+  again next round, a malformed item failing only its own wait, a failed
+  request never a not-found (`batchFailureDecisive`), rounds at least 1s
+  apart growing to 2s while nothing changed (±10% jitter), a shared pause on
+  a 429/503 retry hint (each batch resuming up to 10% of it later), and the
+  read back-off on transient failures. A wait that joins a batch on the wire
+  signals `batchSlot.joined`; `readJoinable` cancels the request once 1s has
+  passed since it began and the round re-issues it with the newcomer. A new
+  batch waits up to 50ms for waits registering together (`newTestClient`
+  turns that off so virtual clocks advance). An item is taken like a frame
+  (`acceptBatchItem` / `mergeSparseInfo`): its state and error, plus fields
+  the handle lacks. Test fakes written for single
   reads keep working: `helpers_test.go` `singleReads` answers a batch from
   the fake's `GET /sandboxes/{id}` handlers.
 - Tests share `newFakeServer`, `writeJSON`, `jsonHandler`, `sandboxFixture` and

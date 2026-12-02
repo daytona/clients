@@ -1018,29 +1018,52 @@ skipping exist only in the TypeScript tool).
   `_core.py`, TypeScript `waitDeadline` in `src/v2/options.ts`),
   raising `RequestTimeoutError` (source `SDK`) or
   `SandboxTerminalStateError`. **While the events socket works, a wait reads
-  no sandbox over HTTP** (`client_rules` in
+  the sandbox over HTTP only to confirm a terminal state** (`client_rules` in
   `contract/sandbox-events-protocol.json`; Python `_events.py` `WaitHub`,
   TypeScript `events.ts` `WaitHub`, Go `internal/events` plus
   `sandbox_wait_events.go` / `batch_reads.go`): a target state the socket
-  reports ends the wait, and so does `destroyed`. Any other terminal state it
-  reports, and a state the hub already held when the wait registered (a
-  terminal one; under restart's `confirm_held` / `confirmHeld` a target too),
-  is confirmed by re-subscribing the id: only the snapshot that answers a
-  subscribe sent since then decides (each id keeps the send times of its
-  unanswered subscribes, Python `sent_at`, TypeScript `sentAt`, Go
-  `entry.sentAt`), and a terminal frame meanwhile decides nothing. A bounded
-  wait re-subscribes once more when min(15 s, budget / 4) of it is left (the
-  final check, batched into the next subscribe frame), and only if the socket
-  then sends no frame of any kind within min(the pong deadline 10 s, half the
-  budget left) is the sandbox read once, through the batched reads, inside
-  the budget (Python `final_check_schedule`, TypeScript `finalCheckSchedule`,
-  Go `finalCheckSchedule`); that read is not retried, and a failure of it
-  that decides nothing (anything but a 401 / 403) leaves the wait to run out
-  with it as the timeout's cause. Liveness: one ping after 5 s of socket silence, and
+  reports ends the wait, and so does `destroyed`. A state the hub already
+  held when the wait registered (a terminal one; under restart's
+  `confirm_held` / `confirmHeld` a target too) is confirmed by re-subscribing
+  the id: only the snapshot that answers a subscribe sent since then decides
+  (each id keeps the send times of its unanswered subscribes, Python
+  `sent_at`, TypeScript `sentAt`, Go `entry.sentAt`; the server may fold
+  queued snapshots of one id into one frame, so that queue can run one entry
+  behind, which only makes a confirmation wait for the next snapshot). Any
+  other terminal state a live report shows (an event, or a snapshot that
+  answers no confirmation) is provisional, since the runner may push one that
+  a fresh snapshot shows the same: it is confirmed by ONE plain
+  `GET /sandboxes/{id}` while budget remains (Python `is_live_report` +
+  `AsyncSandbox._confirm_live_report`, TypeScript `isLiveReport` +
+  `confirmLiveReport` in `sandboxWait.ts`, Go
+  `waitObserver.confirmLiveReport`), and that read decides: a target returns,
+  a state terminal for the wait that no lag can show (or the reported state
+  itself, shown again) raises with the read's state and reason, and any other
+  state keeps the wait on the socket (the state the hub holds then counts as
+  refuted, Python `skip_held`, TypeScript `skipHeld`); with no budget left,
+  or when that read fails with anything but a 401 / 403 / 404 or a closed
+  client, the report itself raises. A bounded
+  wait re-subscribes once more when min(15 s, budget / 4) of it is left, ±10%
+  (the final check, batched into the next subscribe frame), and only if the
+  socket then receives no frame of any kind within min(the pong deadline
+  10 s, half the budget left) is the sandbox read once, through the batched
+  reads, inside the budget (Python `final_check_schedule`, TypeScript
+  `finalCheckSchedule`, Go `finalCheckSchedule`); opening a replacement
+  socket is no frame (Python `last_received_at`, TypeScript `lastReceivedAt`,
+  Go `FrameStamp.LastReceivedAt`; the open-time stamp only paces the ping).
+  That read is not retried: an answer that omits the id with
+  `X-Daytona-Cells-Failed` ends it too, and a failure of it that decides
+  nothing (anything but a 401 / 403) leaves the wait to run out with it as
+  the timeout's cause. Liveness: one ping after 5 s of socket silence, and
   no frame within 10 s of it closes the socket and reconnects; its waits stay
-  registered and are resubscribed. Subscribes respect the server's limits
-  (at most 1000 ids per frame, 8000 ids/s with a burst of 32000, a token
-  bucket per socket). **When no socket can decide** (the mint answers 404 or
+  registered and are resubscribed. A waiting id the socket has not heard
+  about for 3 s is re-subscribed (the stale sweep), after 15 s of silence
+  once it has been watched for a minute (Go `staleSlowAfter` / `staleSlow`);
+  each re-subscribe costs the server one snapshot row. Subscribes respect the
+  server's limits (at most 1000 ids and 65,536 encoded bytes per frame,
+  compact JSON; 8000 ids/s with a burst of 32000, a token bucket per socket
+  that, once spent, defers the next flush until min(1000, deferred) tokens
+  have accrued). **When no socket can decide** (the mint answers 404 or
   another permanent refusal, three connects in a row failed, a mint was
   refused with 429, or `DAYTONA_SANDBOX_EVENTS=0` / events off), the waits
   are read together with `GET /sandboxes/batch-wait?ids=…` (at most 200 ids
@@ -1049,27 +1072,49 @@ skipping exist only in the TypeScript tool).
   learned `X-Daytona-Cell` value, else its region tag), so one held request
   never mixes endpoints: waits for one status share a request held for it (`wait` or
   `wait_exact`, as below; `timeout_ms` 30000 or the shortest remaining budget
-  in the batch), waits for several statuses share an unheld one. A batch is
-  re-issued no sooner than 1 s after its previous request began, growing to
-  2 s while none of its sandboxes changed (jitter +0–10% per round); a
-  transient failure backs off (200 ms doubling to 5 s, at least the retry
-  hint), and a 429 / 503 with a retry hint holds every batch of the client
-  back until it has passed. An id the response omits is not found (`destroyed`
+  in the batch), waits for several statuses share an unheld one. An id
+  whose last read showed a state the server answers a held read at once on
+  (a loose `wait` on `stopping` / `stopped` / `deleting` / `deleted` /
+  `failed` / `lost`, `wait_exact` on `failed` / `lost`) but that its waiter
+  does not take moves to the unheld group, so one such id does not turn a
+  held request into polling (Python `_answered_at_once`, TypeScript
+  `answeredAtOnce`, Go `answeredAtOnce`). A batch is re-issued no sooner than
+  1 s after its previous request began, growing to 2 s while none of its
+  sandboxes changed (±10% per round); a transient failure backs off (200 ms
+  doubling to 5 s, at least the retry hint, ±10% per round), and a 429 / 503
+  with a retry hint holds every batch of the client back until it has
+  passed, each batch resuming up to 10% of the hint later. A wait that
+  registers while its query's batch is on the wire joins that batch: once
+  1 s has passed since the request began (at once if it has), the request is
+  cancelled and re-issued with the newcomers, so staggered waits still share
+  one held request per 200 ids and query (Python `_BatchSlot.joined` /
+  `_read_round`, TypeScript `raceJoin`, Go `batchSlot.joined` /
+  `readJoinable`); idle batches of one query also merge before their next
+  round. Answers are matched to waits by identity, not spelling: the API
+  accepts a sandbox id as a bare UUID or base58 of its 16 bytes, with or
+  without `sbx_` and the region tag, and answers with its canonical spelling
+  (Python `sandbox_identity`, TypeScript `sandboxIdentity`, Go
+  `sandboxIdentity`). An id the response omits is not found (`destroyed`
   for a delete), unless the response carries `X-Daytona-Cells-Failed` (the
-  API could not read some endpoints): then the id is unknown and is read again
-  in the next round. A response that is not 2xx (a 404 included) is a failed
+  API could not read some endpoints) or an item no request named: then the
+  id is unknown and is read again in the next round. An item that breaks the
+  contract fails only its own wait. A response that is not 2xx (a 404 included) is a failed
   read of every id in the batch, never a not-found (Python
   `is_batch_request_failure`, TypeScript `isBatchRequestFailure`, Go
   `batchFailureDecisive`): a delete never reports `destroyed` because of it.
   A NOT_FOUND frame with `was_known=false` on a healthy socket moves that wait
-  to the batched reads. A batch on the wire is not joined: a wait registered
-  meanwhile gets its own request at once, and idle batches of one query merge
-  before their next round. A batched read decides at once (target returns,
-  terminal raises with the read's state and reason) and its fields replace the
-  handle's. The socket is tried again after 60 s (+0–10%) of failed connects;
-  a mint refused with 429 is no failed connect: it is retried no sooner than
-  its `Retry-After` plus full-jitter backoff, the waits read in batches
-  meanwhile. Every `SandboxTerminalStateError` carries the wire status it
+  to the batched reads. A batched read decides at once (target returns,
+  terminal raises with the read's state and reason); batch-wait items are
+  sparse (no labels, lifecycle policy, spot fields, run timestamps, macOS
+  boot mode or reservation), so the handle takes an item like a frame: its
+  state and error message, plus any field it carries that the handle lacks,
+  keeping the rest (Python `AsyncSandbox._adopt_batch_item`, TypeScript
+  `adoptBatchItem`, Go `sandboxWait.acceptBatchItem`). The socket is tried
+  again after 60 s (+0–10%) of failed connects; a mint refused with 429 is
+  no failed connect: consecutive refusals back off with the reconnect
+  back-off (250 ms doubling to 30 s, full jitter) with `Retry-After` as the
+  floor, the count resetting when a socket opens, and the waits are read in
+  batches meanwhile. Every `SandboxTerminalStateError` carries the wire status it
   knows as `raw_state` / `rawState`, and one raised from a read or a
   reason-bearing frame the reason too (`failed` and `lost` share the public
   `error`, so a reason read for one never labels the other); a slim terminal
@@ -1082,7 +1127,7 @@ skipping exist only in the TypeScript tool).
   which the loose form answers at once; before that the loose form stays, so
   a deletion already under way is seen at once. The handle takes the frame's
   state and error message verbatim, in all three SDKs (a frame without one
-  clears the handle's; a terminal frame is taken once a snapshot confirms it;
+  clears the handle's; a terminal frame is taken once a read confirms it;
   only a 404 during a delete, which carries no error information, keeps a
   message held with `destroyed`); its other fields are as of the last read,
   among them those that do move on a transition: `spot_evicted_at` (set on an
@@ -1091,7 +1136,8 @@ skipping exist only in the TypeScript tool).
   themselves. The one exception is a macOS `start()` / `resume()` (Python
   `read_after_target`, TypeScript `readAfterTarget`, Go
   `sandboxWait.readAfterMacOSTarget`), whose boot mode and reservation change
-  and are in no response: one plain HTTP read follows the target report while
+  and are in neither a frame nor a batch-wait item: one plain HTTP read
+  follows the target report (a batched read's included) while
   budget remains (none after `destroyed`). The class is checked when the
   report arrives, so a handle built from an id alone (a by-id `resume()`)
   reads only when a read during the wait reported it macOS. Once the target
@@ -1112,7 +1158,7 @@ skipping exist only in the TypeScript tool).
   steps (left `started`, start begun, `started`) run with Python
   `confirm_held`, TypeScript `confirmHeld`, Go `sandboxWait.confirmHeld`: a
   target frame received during a step ends it and a terminal one is confirmed
-  as for any wait, while a state the hub held when a step registered (Python
+  by a read as for any wait, while a state the hub held when a step registered (Python
   `WaitOutcome.held`, TypeScript `held`, Go `stateObservation.Held`), target
   or terminal, is confirmed by re-subscribing (a held `destroyed` raises at
   once), since a restart ends in the state it began in; a snapshot answering
@@ -1126,7 +1172,7 @@ skipping exist only in the TypeScript tool).
   `ProjectBudgetExceededError` (Go `ErrOrgSuspended` /
   `ErrProjectBudgetExceeded`). An operation's own failure state (`started`
   for a pause, `stopped` / `paused` for a joined start) is also the state
-  before it, which a lagging report shows; the confirming snapshot decides it.
+  before it, which a lagging report shows; the confirming read decides it.
   When batched reads decide instead, the server holds a loose `wait=paused`
   on `started` and `wait=running` on `paused` for the whole slice, so such a
   failure is reported up to one 30-second slice later; a loose `wait=running`

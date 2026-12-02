@@ -10,7 +10,7 @@ waits with no deadline), and the CLI's `--timeout` (default 10 minutes) or
 `--no-wait`. The wait counts `started` only after it has seen the sandbox leave
 it, so the `started` before the restart never ends it. A target state the
 events stream reports during the wait ends a step with no read; a terminal
-state it reports is confirmed by a fresh snapshot from the stream, except
+state it reports is confirmed by one read of the sandbox, except
 `destroyed`; and a state the stream already held when a step began counts only
 once a fresh snapshot shows it, except a held `destroyed`. `error`, `destroying` or `destroyed`, and a return to
 `stopped` or `paused` once the wait has seen the start begin, raise

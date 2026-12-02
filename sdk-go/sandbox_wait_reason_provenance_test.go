@@ -10,13 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// confirmedBySnapshot makes source's re-subscribes answer with the frame last
-// sent through send, as a snapshot that confirms it.
+// confirmedBySnapshot makes send report a frame as the state the source held
+// when the wait registered, and source's re-subscribes answer with it, as a
+// snapshot that confirms it. (A terminal state a live event reports is
+// confirmed by a read instead: TestWait_whenEventTerminal_isConfirmedByOneRead.)
 func confirmedBySnapshot(source *waitTestSource) (send func(stateObservation)) {
 	var last stateObservation
 	source.answer = func() []stateObservation { return []stateObservation{last} }
 	return func(frame stateObservation) {
 		last = frame
+		frame.Held = true
 		source.events <- frame
 	}
 }

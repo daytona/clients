@@ -10444,9 +10444,12 @@ describe('macOS sandboxes and reservations', () => {
   it('reads the macOS sandbox class from metadata', async () => {
     const client = macClient()
     const sandbox = lazySandbox(client, 'mac')
-    // Only a returned `class` establishes the observed sandbox class.
+    // Only a returned `class` establishes the observed sandbox class. The
+    // batched read that reports `running` carries no boot mode or
+    // reservation: one plain read follows it.
     const get = jest.spyOn(clientInstance(client), 'get')
       .mockResolvedValueOnce({ data: { id: 'mac', status: 'stopped', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+      .mockResolvedValueOnce({ data: { id: 'mac', status: 'running', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { id: 'mac', status: 'running', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { id: 'mac', status: 'stopped', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockRejectedValueOnce(new NotFoundError('gone', { statusCode: 404, code: 'NOT_FOUND' }))
@@ -10534,13 +10537,15 @@ describe('macOS sandboxes and reservations', () => {
       .mockResolvedValueOnce({ data: { ...macResponse, status: sourceStatus } })
       .mockResolvedValueOnce({ data: { ...macResponse, status: 'stopped' } })
       .mockResolvedValueOnce({ data: macResponse })
+      .mockResolvedValueOnce({ data: macResponse })
     readsInBatches(api)
 
     await sandbox.start({ timeoutSeconds: 10 })
 
     expect(sandbox.state).toBe('started')
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
-    expect(get).toHaveBeenCalledTimes(3)
+    // The last one: the macOS read after a target a batched read reported.
+    expect(get).toHaveBeenCalledTimes(4)
   })
 
   it('does not send start or resume when the inflight stop never settles', async () => {

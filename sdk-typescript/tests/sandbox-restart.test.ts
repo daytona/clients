@@ -279,17 +279,20 @@ it('ends each step at an event received during it, with no read', async () => {
   }
 })
 
-it('confirms a live terminal event with a snapshot, with no read', async () => {
+it('confirms a live terminal event with one read', async () => {
   // Events received during each step: stopping, booting, then stopped once
-  // the start began. `stopped` is confirmed by re-subscribing; the snapshot
-  // that answers decides.
+  // the start began. `stopped` is confirmed by one read of the sandbox, which
+  // shows it too.
   const id = 'abc-regiona'
   const api = createHttpClient('http://api.invalid')
   jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
     if (url.endsWith('/ticket')) return { data: { ticket: 't0k3n', expires_in_ms: 30_000, subprotocol: 'daytona.events.v1' }, headers: {} }
     return { data: { id, status: 'stopping' }, headers: {} }
   })
-  const get = jest.spyOn(api, 'get')
+  const get = jest.spyOn(api, 'get').mockResolvedValue({
+    data: { id, class: 'linux', name: id, status: 'stopped', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, port_map: [], region_id: 'regiona' },
+    headers: {},
+  })
   const socket = new FakeSocket()
   const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, (() => socket) as never, api, { clientPingAfterMs: 60_000, subscribeFlushMs: 1, staleSweepTickMs: 0 })
   const background = hub
@@ -305,13 +308,11 @@ it('confirms a live terminal event with a snapshot, with no read', async () => {
       await drain()
       socket.inject({ type: 'event', id, status, version: index + 2, error: null })
     }
-    while (socket.subscribes() < 2) await drain()
-    socket.inject({ type: 'snapshot', id, status: 'stopped', version: 4, error: null })
     const error = await restart
 
     expect(error).toBeInstanceOf(SandboxTerminalStateError)
     expect((error as SandboxTerminalStateError).state).toBe('stopped')
-    expect(get).not.toHaveBeenCalled()
+    expect(get.mock.calls.map((call) => call[0])).toEqual([`/sandboxes/${id}`])
   } finally {
     await hub.detach()
     await background

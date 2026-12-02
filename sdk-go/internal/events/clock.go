@@ -6,10 +6,15 @@ package events
 import "time"
 
 const (
-	flushDelay    = 50 * time.Millisecond
-	staleAfter    = 3 * time.Second
-	sweepInterval = time.Second
-	refusedDelay  = 2 * time.Second
+	flushDelay = 50 * time.Millisecond
+	staleAfter = 3 * time.Second
+	// An id watched longer than staleSlowAfter is re-subscribed after
+	// staleSlow of silence instead, as the Python and TypeScript hubs do: a
+	// long wait costs no more than one snapshot per id every 15 s.
+	staleSlowAfter = time.Minute
+	staleSlow      = 15 * time.Second
+	sweepInterval  = time.Second
+	refusedDelay   = 2 * time.Second
 	// While a socket has waiters it sends one ping after pingAfter of silence;
 	// no frame within pongDeadline of the ping means the socket is dead.
 	pingAfter    = 5 * time.Second

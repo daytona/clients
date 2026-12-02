@@ -453,11 +453,11 @@ func TestRestart_onTheRealHub_confirmsTheStartedItHeldFromBeforeTheRestart(t *te
 
 func TestRestart_whenALiveTerminalEventIsConfirmed_returnsItsState(t *testing.T) {
 	// Given: events received during each step (none held): stopping, booting,
-	// then stopped once the start began, which a fresh subscribe confirms.
+	// then stopped once the start began, which one read confirms.
 	var seen []string
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
-		"GET /sandboxes/sbx":          restartReads(t, &seen, "500"),
+		"GET /sandboxes/sbx":          restartReads(t, &seen, "stopped"),
 	})
 	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 	require.NoError(t, err)
@@ -476,6 +476,6 @@ func TestRestart_whenALiveTerminalEventIsConfirmed_returnsItsState(t *testing.T)
 	var terminal *SandboxTerminalStateError
 	require.ErrorAs(t, err, &terminal)
 	require.Equal(t, SandboxStateStopped, terminal.State)
-	require.Equal(t, 1, source.resubscribes)
-	require.Empty(t, seen)
+	require.Zero(t, source.resubscribes)
+	require.Equal(t, []string{"stopped"}, seen)
 }

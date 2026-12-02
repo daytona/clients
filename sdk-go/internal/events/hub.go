@@ -90,8 +90,15 @@ type entry[T any] struct {
 	cached    *Update
 	heardAt   time.Time
 	refusedAt time.Time
+	// watchedSince is when the id's current run of listeners began: the
+	// stale sweep re-subscribes an id watched longer than staleSlowAfter less
+	// often.
+	watchedSince time.Time
 	// sentAt holds when each unanswered subscribe of the id went out, oldest
 	// first; the server answers each with one snapshot (or error), in order.
+	// The server may fold queued snapshots of one id into one frame, so this
+	// queue can run one entry behind: a confirmation then waits for the next
+	// snapshot, and an older snapshot is never taken for a newer one.
 	sentAt []time.Time
 }
 
@@ -165,6 +172,7 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 	}
 	if len(e.listeners) == 0 {
 		e.fresh, e.cached, e.version = true, nil, -1
+		e.watchedSince = h.clock.Now()
 	}
 	w := &listener[T]{out: make(chan T, 1), session: s}
 	activity := WatchLiveness{

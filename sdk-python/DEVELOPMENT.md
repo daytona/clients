@@ -174,16 +174,20 @@ Reads in `_wait_for_state`:
   404 during a delete, keeps a message held with `destroyed` through
   `_kept_error`; `spot_evicted_at`, the lifecycle-policy deadlines and the
   activity clock stay as of the last read).
-- While the socket works, nothing reads the sandbox (`WaitHub`, contract
-  `client_rules`). A terminal report (`error`, and `destroying` unless the
-  wait targets `destroyed`, as a delete does), and a state the hub held when
-  the waiter registered (a terminal one; with `confirm_held`, for restart, a
-  target too), is confirmed by re-subscribing the id: only a snapshot
+- While the socket works, the sandbox is read only to confirm a terminal
+  report (`WaitHub`, contract `client_rules`). A state the hub held when the
+  waiter registered (a terminal one; with `confirm_held`, for restart, a
+  target too) is confirmed by re-subscribing the id: only a snapshot
   answering a subscribe sent since `confirm_since` decides (`sent_at` keeps
-  each id's unanswered subscribe times). A target or `destroyed` decides at
-  once. The final check re-subscribes at min(15 s, budget / 4) left and
-  joins one batched read only when the socket then sends nothing within
-  min(the pong deadline, half the budget left) (`final_check_schedule`).
+  each id's unanswered subscribe times). A live terminal report (`error`,
+  and `destroying` unless the wait targets `destroyed`, as a delete does)
+  rejects the waiter marked `is_live_report`; `AsyncSandbox._wait_for_state`
+  confirms it with one read (`_confirm_live_report`), and a read that shows
+  a state to wait on re-enters the hub with `skip_held`. A target or
+  `destroyed` decides at once. The final check re-subscribes at min(15 s,
+  budget / 4) left (±10%) and joins one batched read only when no frame
+  arrives within min(the pong deadline, half the budget left)
+  (`final_check_schedule`, `last_received_at`).
 - When no socket can decide (events off, a permanently refused mint, three
   failed connects, a 429 mint), the hub reads its waiters in batches
   (`_run_batch`, `GET /sandboxes/batch-wait`, slots keyed by reader

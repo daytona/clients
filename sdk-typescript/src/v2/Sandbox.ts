@@ -606,7 +606,30 @@ export class Sandbox {
     }
   }
 
-  /** Take a validated full read's fields (a refresh, or a batched read of a wait). */
+  /**
+   * Take a batched read's item the way a socket frame is taken: its state,
+   * wire status and error message, plus the fields it carries that the handle
+   * does not know yet. The API builds batch-wait items without the detail
+   * extras (labels, the lifecycle policy, spot, the run timestamps, the macOS
+   * boot mode and reservation, ...), so the handle keeps every other field.
+   */
+  private adoptBatchItem(sandbox: SandboxDto): void {
+    const fresh = metadataFromSandbox(sandbox)
+    const merged: Record<string, unknown> = { ...this.observed }
+    for (const [key, value] of Object.entries(fresh)) {
+      if (key === 'labels') continue
+      if (merged[key] === undefined && value !== undefined) merged[key] = value
+    }
+    if (this.observed.labels === undefined && sandbox.labels !== undefined) merged['labels'] = fresh.labels
+    merged['state'] = fresh.state
+    merged['rawState'] = fresh.rawState
+    merged['error'] = fresh.error
+    // SAFETY: built from the handle's own metadata and a parsed one, key by key.
+    this.observed = merged as unknown as SandboxMetadata
+    this.refreshToolbox(sandbox)
+  }
+
+  /** Take a validated full read's fields (a refresh). */
   private adoptRead(sandbox: SandboxDto): void {
     const observed = metadataFromSandbox(sandbox)
     // A read that omits persistence or the fork origin keeps the value the
@@ -731,7 +754,7 @@ export class Sandbox {
         // has none, so it clears the handle's.
         this.observed.error = outcome.reason
       },
-      adopt: (detail) => { this.adoptRead(detail) },
+      adopt: (detail) => { this.adoptBatchItem(detail) },
       api: this.api,
       closed: this.httpOptions?.closed,
     }, states, options)
@@ -885,8 +908,7 @@ export class Sandbox {
    * (`stopping`, `stopped` or a start state), so the `started` before the
    * restart never ends it. A target state the events stream reports during the
    * wait ends a step of it with no read. A terminal state it reports is
-   * confirmed by a fresh snapshot from the stream, which decides, except
-   * `destroyed`. A state the events stream already held when a step began
+   * confirmed by one read of the sandbox, which decides, except `destroyed`. A state the events stream already held when a step began
    * (possibly from before the restart), target or terminal, counts only once a
    * fresh snapshot shows it, except a held `destroyed`; a spent budget is the
    * timeout.
@@ -1274,19 +1296,22 @@ export class Sandbox {
    * `timeoutSeconds` is a caller wait budget in seconds. The default is 60; `0`,
    * or a value above about 24.8 days (the timer maximum), waits without a deadline. Timeout raises {@link RequestTimeoutError}, and
    * a terminal state before the target raises {@link SandboxTerminalStateError}.
-   * While the sandbox events stream works, the wait reads nothing over HTTP: a target
-   * state it reports ends the wait, and a terminal state it reports (`error`,
-   * `destroying`) is confirmed by a fresh snapshot from the stream before the wait
-   * throws it. When no stream can decide (events off, or the stream unavailable), the
-   * client's waits are read together, up to 200 sandboxes per request. The handle takes an
+   * While the sandbox events stream works, the wait reads the sandbox over HTTP only to
+   * confirm a terminal state: a target state it reports ends the wait, and a terminal
+   * state it reports (`error`, `destroying`) is confirmed by one read of the sandbox,
+   * which decides (a target ends the wait, a terminal state throws, any other state
+   * keeps it waiting on the stream). When no stream can decide (events off, or the
+   * stream unavailable), the client's waits are read together, up to 200 sandboxes per
+   * request; such a read gives the handle the state and error message and any field it
+   * did not know yet, keeping its other fields. The handle takes an
    * event's state and error message (an event without one clears the handle's), and keeps
    * its other fields, `startedAt`, `stoppedAt`, `updatedAt`, `spotEvictedAt`, the
    * lifecycle-policy deadlines and the activity clock included, as of the last read
    * (`refreshData()` reloads them). Only `start()` and `resume()` of a macOS sandbox read
-   * once more after the target event, while budget remains and never after `destroyed`,
+   * once more after the target is reported, while budget remains and never after `destroyed`,
    * for the boot mode and the reservation; a failed read keeps the observed success.
    * When the events hub has reported nothing decisive by the last 15 s (at most a
-   * quarter) of a bounded budget, the wait asks the stream for a fresh snapshot, and
+   * quarter, ±10%) of a bounded budget, the wait asks the stream for a fresh snapshot, and
    * reads the sandbox once, inside the budget, if the stream then stays silent for
    * 10 s (at most half the budget left), so a state the
    * hub missed still ends the wait; the same holds for the other lifecycle waits and

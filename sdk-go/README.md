@@ -89,8 +89,8 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   - It counts started only after it has seen the sandbox leave it (stopping,
     stopped or a start state), so the started before the restart never ends it.
   - A target state the events stream reports during the wait ends a step of it
-    with no read. A terminal state it reports is confirmed by a fresh snapshot
-    from the stream, which decides, except destroyed.
+    with no read. A terminal state it reports is confirmed by one read of the
+    sandbox, which decides, except destroyed.
   - A state the events stream already held when a step began (possibly from
     before the restart), target or terminal, counts only once a fresh snapshot
     shows it, except a held destroyed. A spent budget is the timeout.
@@ -343,22 +343,30 @@ Every duration is a `time.Duration`:
   `daytona.WaitForever` removes the SDK's wait deadline. When `Sandbox.Wait`
   or a lifecycle operation returns nil, `State()` reports the target it
   observed. Waits and reads: while the sandbox events stream works, a wait
-  reads nothing over HTTP, except `Start` / `Resume` of a macOS sandbox
-  (below). A target state the stream reports ends the wait; a terminal state
-  it reports (error, destroying) is confirmed by a fresh snapshot from the
-  stream before the wait returns `*daytona.SandboxTerminalStateError`. A
-  bounded wait asks the stream for a fresh snapshot once more when the last
-  15 seconds (at most a quarter) of its budget begin, and reads the sandbox
-  once, still within the budget, only if the stream then stays silent for 10
-  seconds (at most half the budget left). When no stream
-  can decide (events off, or the stream unavailable), the client's waits are
-  read together, at most 200 sandboxes per request, about once a second, each
-  request held for the waits' target state. The handle takes an event's state and error
+  reads the sandbox over HTTP only to confirm a terminal state, and for
+  `Start` / `Resume` of a macOS sandbox (below). A target state the stream
+  reports ends the wait; a terminal state it reports (error, destroying) is
+  confirmed by one read of the sandbox before the wait returns
+  `*daytona.SandboxTerminalStateError` (the read decides: a target ends the
+  wait, a terminal state returns, any other state keeps it waiting on the
+  stream). A bounded wait asks the stream for a fresh snapshot once more when
+  the last 15 seconds (at most a quarter, give or take 10%) of its budget
+  begin, and reads the sandbox once, still within the budget, only if the
+  stream then stays silent for 10 seconds (at most half the budget left);
+  that read is not repeated, even when its answer could not cover every
+  region. When no stream can decide (events off, or the stream unavailable),
+  the client's waits are read together, at most 200 sandboxes per request,
+  about once a second, each request held for the waits' target state; a wait
+  that starts while such a request is on the wire joins it, and the request
+  is sent again with it (no sooner than 1 second after it began). Such a read
+  gives the handle the sandbox's state and error message and any field the
+  handle did not know yet; its other fields stay as they were. The handle
+  takes an event's state and error
   message verbatim (an event without one clears the handle's), and its other
   fields,
   `SpotEvictedAt`, the lifecycle-policy deadlines and the activity clock
   included, are as of the last read (`Refresh` reloads them). `Start` /
-  `Resume` of a macOS sandbox read it once more after the target event,
+  `Resume` of a macOS sandbox read it once more after the target is reported,
   while budget remains and never after destroyed, for the boot mode and the
   reservation (`Client.Resume` by ID knows the class only when a read during
   the wait reported it): a failed read keeps the observed success, and a read
@@ -367,7 +375,7 @@ Every duration is a `time.Duration`:
   stopped or paused, keeps the wait polling until the deadline). `Start` on a sandbox that
   is already starting (another caller started or resumed it) joins that
   operation and returns `*daytona.SandboxTerminalStateError` when the sandbox
-  returns to stopped or paused, once a fresh snapshot confirms it (up to one
+  returns to stopped or paused, once a read confirms it (up to one
   30-second held read without the events stream). A failed `Pause` is
   reported the same way. `Resume` of a paused macOS
   sandbox whose Mac reservation is ending returns
@@ -436,8 +444,8 @@ Every duration is a `time.Duration`:
   with `Wait` but no `Timeout` make a single server-default hold and do not
   retry. Any other failure returns at once, with one exception: the one read
   of a sandbox wait's final check (the events stream silent near the end of
-  the budget) keeps the wait going through any failure other than 401, 403,
-  404 or a closed client, and the wait's timeout then wraps that failure.
+  the budget) keeps the wait going through any failure other than 401, 403
+  or a closed client, and the wait's timeout then wraps that failure.
 
 The caller's context always applies, including to unbounded waits.
 

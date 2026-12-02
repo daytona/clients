@@ -71,7 +71,9 @@ class _Api:
                 status = self.status(sandbox_id)
                 if status is not None:
                     found.append(_sandbox_detail_payload(sandbox_id, status))
-            return httpx.Response(200, json={"sandboxes": found}, headers=self.batch_headers(len(self.batches)))
+            return httpx.Response(
+                200, json={"sandboxes": found}, headers=self.batch_headers(len(self.batches))
+            )
 
         def on_single(request: httpx.Request) -> httpx.Response:
             sandbox_id = request.url.path.rsplit("/", 1)[1]
@@ -179,12 +181,19 @@ async def test_the_final_check_snapshot_settles_a_transition_the_socket_missed(
 
 
 @pytest.mark.anyio
-async def test_a_terminal_event_is_confirmed_by_a_snapshot_not_a_read(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("read", "outcome"), [("failed", "raises"), ("running", "resolves"), ("booting", "waits")]
+)
+async def test_a_live_terminal_event_is_confirmed_by_one_read(
+    monkeypatch: pytest.MonkeyPatch, read: str, outcome: str
 ) -> None:
+    # The runner may push a terminal state that is provisional, and a fresh
+    # snapshot shows the same: one read of the sandbox confirms it. A terminal
+    # state the read shows raises, a target returns, any other state waits on
+    # the socket (which then decides).
     fc = FakeConnector()
     client = _client(monkeypatch, fc)
-    api = _Api(lambda _sid: "failed")
+    api = _Api(lambda _sid: read)
     ws = fc.prepare()
     try:
         with respx.mock(assert_all_called=False) as router:
@@ -196,39 +205,22 @@ async def test_a_terminal_event_is_confirmed_by_a_snapshot_not_a_read(
             ws.inject(
                 {"type": "event", "id": "abc-region-a", "status": "failed", "version": 2, "error": "boom"}
             )
-            # The report is confirmed by re-subscribing the id ...
-            await _until(lambda: len(_subscribed(ws)) == 2)
-            assert not task.done()
-            ws.inject(
-                {"type": "snapshot", "id": "abc-region-a", "status": "failed", "version": 2, "error": "boom"}
-            )
-            with pytest.raises(SandboxTerminalStateError) as raised:
+            if outcome == "raises":
+                with pytest.raises(SandboxTerminalStateError) as raised:
+                    await asyncio.wait_for(task, timeout=5)
+                assert (raised.value.state, raised.value.raw_state) == ("error", "failed")
+            elif outcome == "resolves":
                 await asyncio.wait_for(task, timeout=5)
-        assert raised.value.state == "error"
-        assert raised.value.reason == "boom"
-        assert api.single_reads == []
-    finally:
-        await client.close()
-
-
-@pytest.mark.anyio
-async def test_a_confirming_snapshot_that_shows_the_target_resolves(monkeypatch: pytest.MonkeyPatch) -> None:
-    fc = FakeConnector()
-    client = _client(monkeypatch, fc)
-    api = _Api(lambda _sid: "running")
-    ws = fc.prepare()
-    try:
-        with respx.mock(assert_all_called=False) as router:
-            api.install(router, _ticket)
-            sandbox = lazy_sandbox(client, "abc-region-a")
-            task = asyncio.create_task(sandbox.wait(timeout=10.0))
-            await _until(lambda: len(_subscribed(ws)) == 1)
-            ws.inject({"type": "event", "id": "abc-region-a", "status": "failed", "version": 2})
-            await _until(lambda: len(_subscribed(ws)) == 2)
-            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 3})
-            await asyncio.wait_for(task, timeout=5)
-        assert sandbox.state == "started"
-        assert api.single_reads == []
+                assert sandbox.state == "started"
+            else:
+                await _until(lambda: len(api.single_reads) == 1)
+                await asyncio.sleep(0.05)
+                assert not task.done()
+                ws.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 3})
+                await asyncio.wait_for(task, timeout=5)
+                assert sandbox.state == "started"
+        assert api.single_reads == ["abc-region-a"]
+        assert api.batches == []
     finally:
         await client.close()
 
@@ -424,8 +416,14 @@ def test_the_client_constants_follow_the_contract() -> None:
     assert events_module._BATCH_MAX_INTERVAL_S * 1000 == fallback["max_interval_ms"]
     assert f"{events_module._BATCH_MAX_QUERY_BYTES}-byte query-string limit" in fallback["rule"]
     assert "X-Daytona-Cells-Failed" in fallback["rule"]
-    assert f"min({int(events_module._FINAL_CHECK_RESERVE_S * 1000)} ms, budget/4)" in rules["final_check"]["rule"]
-    assert "min(client_pong_deadline_ms, half the budget left at the re-subscribe)" in rules["final_check"]["rule"]
+    assert (
+        f"min({int(events_module._FINAL_CHECK_RESERVE_S * 1000)} ms, budget/4)"
+        in rules["final_check"]["rule"]
+    )
+    assert (
+        "min(client_pong_deadline_ms, half the budget left at the re-subscribe)"
+        in rules["final_check"]["rule"]
+    )
     assert events_module._MAX_IDS_PER_FRAME == limits["max_ids_per_frame"]
     assert events_module._SUBSCRIBE_IDS_PER_S == limits["subscribe_ids_per_second_per_socket"]
     assert events_module._SUBSCRIBE_BURST == limits["subscribe_burst_per_socket"]
@@ -435,35 +433,41 @@ def test_the_client_constants_follow_the_contract() -> None:
 
 
 @pytest.mark.anyio
-async def test_a_wait_that_starts_while_a_batch_is_held_is_read_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_wait_that_starts_while_a_batch_is_held_joins_it() -> None:
     # A held batch can stay on the wire for up to 30 s: a wait registered
-    # meanwhile gets a request of its own instead of waiting for it.
-    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
-    fc = FakeConnector()
-    client = _client(monkeypatch, fc)
-    release = asyncio.Event()
+    # meanwhile joins it, and the request is re-issued with both ids once the
+    # minimum interval since it began has passed (the first one is cancelled).
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False))
+    hub._batch_min_interval_s = 0.2
     seen: List[str] = []
+    issued: List[float] = []
+    loop = asyncio.get_running_loop()
 
     async def on_batch(request: httpx.Request) -> httpx.Response:
         ids = parse_qs(urlsplit(str(request.url)).query)["ids"][0]
         seen.append(ids)
+        issued.append(loop.time())
         if ids == "held-region-a":
-            await release.wait()
-            return httpx.Response(200, json={"sandboxes": [_sandbox_detail_payload(ids, "running")]})
-        return httpx.Response(200, json={"sandboxes": [_sandbox_detail_payload(ids, "running")]})
+            await asyncio.sleep(30)
+        return httpx.Response(
+            200, json={"sandboxes": [_sandbox_detail_payload(i, "running") for i in ids.split(",")]}
+        )
 
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     try:
         with respx.mock(assert_all_called=False) as router:
             router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=on_batch)
-            held = asyncio.create_task(lazy_sandbox(client, "held-region-a").wait(timeout=30))
+            held = asyncio.create_task(hub.wait("held-region-a", predicate, timeout=30))
             await _until(lambda: seen == ["held-region-a"])
-            await asyncio.wait_for(lazy_sandbox(client, "late-region-a").wait(timeout=30), timeout=2)
-            assert seen == ["held-region-a", "late-region-a"]
-            assert not held.done()
-            release.set()
-            await asyncio.wait_for(held, timeout=5)
+            await asyncio.wait_for(hub.wait("late-region-a", predicate, timeout=30), timeout=2)
+            await asyncio.wait_for(held, timeout=2)
+        assert [sorted(ids.split(",")) for ids in seen] == [
+            ["held-region-a"],
+            ["held-region-a", "late-region-a"],
+        ]
+        assert issued[1] - issued[0] >= 0.2
     finally:
-        await client.close()
+        await hub._close_hub()
 
 
 @pytest.mark.anyio
@@ -500,7 +504,9 @@ async def test_the_final_check_reads_once_and_does_not_retry_a_transient_failure
     ("budget", "resubscribe_after", "read_after"),
     [(60.0, 45.0, 52.5), (10.0, 7.5, 8.75)],
 )
-def test_the_final_check_read_runs_inside_the_budget(budget: float, resubscribe_after: float, read_after: float) -> None:
+def test_the_final_check_read_runs_inside_the_budget(
+    budget: float, resubscribe_after: float, read_after: float
+) -> None:
     resubscribe, silence = events_module.final_check_schedule(
         budget, events_module._FINAL_CHECK_RESERVE_S, events_module._PONG_DEADLINE_S
     )
@@ -510,7 +516,9 @@ def test_the_final_check_read_runs_inside_the_budget(budget: float, resubscribe_
 
 
 @pytest.mark.anyio
-async def test_an_id_a_partial_batch_omits_keeps_waiting_and_is_read_again(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_an_id_a_partial_batch_omits_keeps_waiting_and_is_read_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # The first answer could not read some endpoints and omits the sandbox:
     # it is unknown, not missing. The next round finds it.
     monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
@@ -538,7 +546,9 @@ async def test_an_id_a_partial_batch_omits_keeps_waiting_and_is_read_again(monke
 
 
 @pytest.mark.anyio
-async def test_the_ids_of_two_endpoints_are_read_in_separate_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_ids_of_two_endpoints_are_read_in_separate_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
     fc = FakeConnector()
     client = _client(monkeypatch, fc)
@@ -577,7 +587,9 @@ async def test_a_batch_whose_ids_pass_the_byte_limit_is_split(monkeypatch: pytes
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("status", [400, 404])
-async def test_a_failed_batch_request_is_never_a_not_found(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+async def test_a_failed_batch_request_is_never_a_not_found(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
     # The batch request itself fails: a delete must not report destroyed.
     monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
     fc = FakeConnector()
@@ -586,7 +598,9 @@ async def test_a_failed_batch_request_is_never_a_not_found(monkeypatch: pytest.M
         with respx.mock(assert_all_called=False) as router:
             router.delete(url__regex=r"/sandboxes/[^/]+$").mock(return_value=httpx.Response(202, json={}))
             batch = router.get(f"{_API_URL}/sandboxes/batch-wait").mock(
-                return_value=httpx.Response(status, json={"code": "NOT_FOUND" if status == 404 else "BAD_REQUEST", "message": "no"})
+                return_value=httpx.Response(
+                    status, json={"code": "NOT_FOUND" if status == 404 else "BAD_REQUEST", "message": "no"}
+                )
             )
             sandbox = lazy_sandbox(client, "abc-region-a")
             with pytest.raises(Exception) as raised:
@@ -619,8 +633,371 @@ async def test_a_wait_that_leaves_with_a_re_subscribe_pending_still_unsubscribes
             with pytest.raises(asyncio.CancelledError):
                 await task
             await _until(
-                lambda: any(f.get("type") == "unsubscribe" and "abc-region-a" in f["ids"] for f in ws.sent_frames())
+                lambda: any(
+                    f.get("type") == "unsubscribe" and "abc-region-a" in f["ids"] for f in ws.sent_frames()
+                )
             )
             assert _subscribed(ws) == [["abc-region-a"]]
     finally:
         await hub._close_hub()
+
+
+# ---------------------------------------------------------------------------
+# Review round: staggered arrival, sparse items, id spellings, reconnects in
+# the final check's window, the mint back-off, short-circuit ids.
+# ---------------------------------------------------------------------------
+
+
+def _base58(raw: bytes) -> str:
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    value = int.from_bytes(raw, "big")
+    digits = ""
+    while value:
+        value, digit = divmod(value, 58)
+        digits = alphabet[digit] + digits
+    return "1" * (len(raw) - len(raw.lstrip(b"\0"))) + digits
+
+
+@pytest.mark.anyio
+async def test_waits_that_register_one_after_another_share_held_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1,000 waits arrive one every millisecond, the sandboxes never ready and
+    # every request held to its timeout: they join the batches on the wire, so
+    # at most ceil(n/200) requests are held at once, re-issued no more often
+    # than the minimum interval.
+    monkeypatch.setattr(events_module, "_BATCH_HOLD_MS", 400)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False))
+    hub._batch_min_interval_s = 0.05
+    hub._batch_max_interval_s = 0.1
+    stats = {"requests": 0, "inflight": 0, "max_inflight": 0}
+
+    async def on_batch(request: httpx.Request) -> httpx.Response:
+        query = parse_qs(urlsplit(str(request.url)).query)
+        ids = query["ids"][0].split(",")
+        assert len(ids) <= 200
+        stats["requests"] += 1
+        stats["inflight"] += 1
+        stats["max_inflight"] = max(stats["max_inflight"], stats["inflight"])
+        try:
+            await asyncio.sleep(int(query["timeout_ms"][0]) / 1000)
+            return httpx.Response(
+                200, json={"sandboxes": [_sandbox_detail_payload(i, "booting") for i in ids]}
+            )
+        finally:
+            stats["inflight"] -= 1
+
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=on_batch)
+            tasks = []
+            for index in range(1000):
+                tasks.append(asyncio.create_task(hub.wait(f"sb{index}-region-a", predicate, timeout=1.5)))
+                await asyncio.sleep(0.001)
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+        assert all(isinstance(result, RequestTimeoutError) for result in results)
+        assert stats["max_inflight"] <= 5
+        # Arrival takes about a second: each of the 5 batches is re-issued at
+        # most every 50 ms meanwhile, then held.
+        assert stats["requests"] <= 5 * 40
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_batched_read_keeps_the_fields_its_sparse_item_lacks(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The API builds a batch-wait item without the detail extras: the handle
+    # takes its state and error, and keeps the labels, the lifecycle policy,
+    # spot, the run timestamps and the fork origin a full read gave it.
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    client = _client(monkeypatch, FakeConnector())
+    extras = (
+        "labels",
+        "lifecycle_policy",
+        "persistent",
+        "spot",
+        "spot_evicted_at",
+        "started_at",
+        "stopped_at",
+        "updated_at",
+        "last_activity_at",
+        "forked_from",
+        "mac_boot_mode",
+        "image_build_id",
+    )
+
+    def full(status: str) -> Dict[str, object]:
+        detail = _sandbox_detail_payload(
+            "abc-region-a",
+            status,
+            persistent=True,
+            lifecycle_policy={
+                "idle_expiry_seconds": 900,
+                "on_idle_timeout": "stop",
+                "wake_on_request": False,
+            },
+        )
+        detail.update(
+            labels={"team": "a"}, started_at="2026-12-01T10:00:00Z", spot=True, forked_from="src-region-a"
+        )
+        return detail
+
+    sparse = {key: value for key, value in full("running").items() if key not in extras}
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(
+                return_value=httpx.Response(200, json={"sandboxes": [sparse]})
+            )
+            router.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
+                return_value=httpx.Response(200, json=full("booting"))
+            )
+            sandbox = await client.get("abc-region-a")
+            await asyncio.wait_for(sandbox.wait(timeout=10), timeout=5)
+        assert sandbox.state == "started"
+        assert sandbox.labels == {"team": "a"}
+        assert sandbox.lifecycle_policy is not None and sandbox.lifecycle_policy.idle_expiry_seconds == 900
+        assert sandbox.spot is True
+        assert sandbox.persistent is True
+        assert sandbox.forked_from == "src-region-a"
+        assert sandbox.started_at is not None
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("spelling", ["uuid", "base58-tagged", "base58-bare"])
+async def test_a_handle_id_in_another_spelling_matches_the_canonical_answer(
+    monkeypatch: pytest.MonkeyPatch, spelling: str
+) -> None:
+    # The API accepts a sandbox id in several spellings and answers with the
+    # canonical one: the answer still belongs to the handle.
+    import uuid as uuid_module
+
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    client = _client(monkeypatch, FakeConnector())
+    raw = uuid_module.UUID("3f2b8c4e-1a2b-4c3d-9e8f-0a1b2c3d4e5f")
+    canonical = f"sbx_{_base58(raw.bytes)}-region-a"
+    handle_id = {
+        "uuid": str(raw),
+        "base58-tagged": f"{_base58(raw.bytes)}-region-a",
+        "base58-bare": _base58(raw.bytes),
+    }[spelling]
+    answers = ["deleting", None]
+
+    def on_batch(_request: httpx.Request) -> httpx.Response:
+        status = answers.pop(0) if answers else None
+        items = [] if status is None else [_sandbox_detail_payload(canonical, status)]
+        return httpx.Response(200, json={"sandboxes": items})
+
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            batch = router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=on_batch)
+            router.delete(url__regex=r"/sandboxes/[^/]+$").mock(return_value=httpx.Response(202, json={}))
+            sandbox = lazy_sandbox(client, handle_id)
+            await asyncio.wait_for(sandbox.delete(timeout=10), timeout=8)
+            # Still deleting at the first answer: only the second (empty) one
+            # finds it gone.
+            assert batch.call_count == 2
+            assert sandbox.state == "destroyed"
+            answers[:] = ["running"]
+            started = lazy_sandbox(client, handle_id)
+            await asyncio.wait_for(started.wait(timeout=10), timeout=5)
+            assert started.state == "started"
+    finally:
+        await client.close()
+
+
+def test_sandbox_identity_matches_every_spelling() -> None:
+    import uuid as uuid_module
+
+    raw = uuid_module.UUID("00000000-1a2b-4c3d-9e8f-0a1b2c3d4e5f")
+    body = _base58(raw.bytes)
+    spellings = [str(raw), raw.hex, f"sbx_{body}-region-a", f"{body}-us-west-1", f"sbx_{body}", body]
+    assert {events_module.sandbox_identity(spelling) for spelling in spellings} == {raw.hex}
+    assert events_module.sandbox_identity("sb1-region-a") == "sb1-region-a"
+
+
+@pytest.mark.anyio
+async def test_a_reconnect_inside_the_final_checks_window_does_not_skip_its_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The socket goes silent after its first snapshot; right after the final
+    # check's re-subscribe it is replaced, and the new socket is silent too.
+    # Opening it is no frame: the wait is read once.
+    monkeypatch.setattr(events_module, "_backoff", lambda _attempt: 0.0)
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._client_ping_after_s = 60.0
+    hub._pong_deadline_s = 0.3
+    first = fc.prepare()
+    second = fc.prepare()
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "running")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=2.0))
+            await _until(lambda: len(_subscribed(first)) == 1)
+            first.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
+            # The final check's re-subscribe, then the socket drops.
+            await _until(lambda: len(_subscribed(first)) == 2)
+            first.inject_close()
+            await _until(lambda: len(_subscribed(second)) == 1)
+            outcome = await asyncio.wait_for(task, timeout=5)
+        assert outcome.state == "started"
+        assert len(api.batches) == 1
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_refused_mints_back_off_with_the_retry_hint_as_the_floor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Consecutive 429s on the mint back off (reconnect_backoff, here without
+    # its jitter) with the retry hint as the floor, not hint + jitter.
+    monkeypatch.setattr(events_module, "_backoff", lambda attempt: 0.05 * (2**attempt))
+    monkeypatch.setattr(events_module, "retry_after_seconds", lambda _error: 0.1)
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    loop = asyncio.get_running_loop()
+    mints: List[float] = []
+
+    def mint(_request: httpx.Request) -> httpx.Response:
+        mints.append(loop.time())
+        if len(mints) <= 4:
+            return httpx.Response(
+                429, headers={"Retry-After": "0"}, json={"code": "RATE_LIMITED", "message": "x"}
+            )
+        return _ticket()
+
+    ws = fc.prepare()
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(side_effect=mint)
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(
+                return_value=httpx.Response(
+                    200, json={"sandboxes": [_sandbox_detail_payload("abc-region-a", "booting")]}
+                )
+            )
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
+            await asyncio.wait_for(task, timeout=5)
+        gaps = [later - earlier for earlier, later in itertools.pairwise(mints)]
+        # max(hint 0.1, back-off 0.05 / 0.1 / 0.2 / 0.4), not their sum.
+        assert [round(gap, 2) >= floor for gap, floor in zip(gaps, (0.1, 0.1, 0.2, 0.4))] == [True] * 4
+        assert gaps[0] < 0.14
+        sock = next(iter(hub._sockets.values()))
+        assert sock.mint_refusals == 0
+    finally:
+        await hub._close_hub()
+
+
+def test_the_final_check_mark_has_its_jitter() -> None:
+    resubscribe, silence = events_module.final_check_schedule(60.0, 15.0, 10.0, 1.1)
+    assert resubscribe == pytest.approx(43.5)
+    assert resubscribe + silence == pytest.approx(51.75)
+    resubscribe, silence = events_module.final_check_schedule(60.0, 15.0, 10.0, 0.9)
+    assert resubscribe == pytest.approx(46.5)
+
+
+@pytest.mark.anyio
+async def test_an_id_the_server_answers_at_once_leaves_the_held_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Waiting for `running`, one sandbox is `stopped`: a held `wait=running`
+    # answers at once while it stays so. It moves to the unheld reads; the
+    # other id's request stays held.
+    monkeypatch.setattr(events_module, "_BATCH_HOLD_MS", 300)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False))
+    hub._batch_min_interval_s = 0.02
+    hub._batch_max_interval_s = 0.04
+    requests: List[Dict[str, List[str]]] = []
+
+    async def on_batch(request: httpx.Request) -> httpx.Response:
+        query = parse_qs(urlsplit(str(request.url)).query)
+        requests.append(query)
+        ids = query["ids"][0].split(",")
+        statuses = {"a-region-a": "stopped", "b-region-a": "booting"}
+        if "wait" in query and "a-region-a" not in ids:
+            await asyncio.sleep(int(query["timeout_ms"][0]) / 1000)
+        return httpx.Response(200, json={"sandboxes": [_sandbox_detail_payload(i, statuses[i]) for i in ids]})
+
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=on_batch)
+            waits = [
+                asyncio.create_task(hub.wait(sid, predicate, timeout=1.0))
+                for sid in ("a-region-a", "b-region-a")
+            ]
+            await asyncio.gather(*waits, return_exceptions=True)
+        held_b = [q for q in requests if "b-region-a" in q["ids"][0] and "wait" in q]
+        unheld_a = [q for q in requests if q["ids"] == ["a-region-a"] and "wait" not in q]
+        assert unheld_a, requests
+        # `b` keeps a held request: a handful, not one per unheld round of `a`.
+        assert all("a-region-a" not in q["ids"][0] for q in held_b[1:])
+        assert len(held_b) <= 6
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_malformed_item_fails_only_its_own_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False))
+    bad = {**_sandbox_detail_payload("bad-region-a", "running"), "labels": {"team": 7}}
+    good = _sandbox_detail_payload("good-region-a", "running")
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(
+                return_value=httpx.Response(200, json={"sandboxes": [bad, good]})
+            )
+            results = await asyncio.gather(
+                hub.wait("bad-region-a", predicate, timeout=5),
+                hub.wait("good-region-a", predicate, timeout=5),
+                return_exceptions=True,
+            )
+        assert getattr(results[0], "status_code", None) == 400
+        assert getattr(results[1], "state", None) == "started"
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_the_final_checks_read_stops_after_one_partial_answer() -> None:
+    # The one read is answered without the id, with X-Daytona-Cells-Failed:
+    # the id is unknown, but the read is not repeated.
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._pong_deadline_s = 0.05
+    hub._batch_min_interval_s = 0.02
+    fc.prepare()
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(return_value=_ticket())
+            batch = router.get(f"{_API_URL}/sandboxes/batch-wait").mock(
+                return_value=httpx.Response(
+                    200, json={"sandboxes": []}, headers={"X-Daytona-Cells-Failed": "b"}
+                )
+            )
+            with pytest.raises(RequestTimeoutError):
+                await hub.wait("abc-region-a", predicate, timeout=1.0)
+        assert batch.call_count == 1
+    finally:
+        await hub._close_hub()
+
+
+def test_subscribe_frames_stay_under_the_frame_byte_limit() -> None:
+    entries: List[object] = [
+        {"id": f"sbx_{'x' * 60}{index:04d}-region-a", "known": False} for index in range(1000)
+    ]
+    frames = events_module._frame_chunks(entries, "subscribe")
+    assert len(frames) > 1
+    assert sum(len(frame) for frame in frames) == 1000
+    for frame in frames:
+        assert len(events_module._frame_json({"type": "subscribe", "ids": frame}).encode()) <= 65_536

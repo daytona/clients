@@ -14,20 +14,26 @@ package daytona
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"go.daytona.com/sdk/v2/internal/events"
@@ -131,8 +137,15 @@ func (a *socketOnlyAPI) server() *httptest.Server {
 	mux.HandleFunc("GET /sandboxes/{id}", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		a.singleReads = append(a.singleReads, r.PathValue("id"))
+		status := a.status(r.PathValue("id"))
 		a.mu.Unlock()
-		w.WriteHeader(http.StatusInternalServerError)
+		if status == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		detail := sandboxFixture(r.PathValue("id"))
+		detail["status"] = status
+		writeJSON(a.t, w, detail)
 	})
 	mux.HandleFunc("DELETE /sandboxes/{id}", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(a.t, w, struct{}{})
@@ -322,29 +335,24 @@ func TestSocketOnly_theFinalCheckSnapshotSettlesATransitionTheSocketMissed(t *te
 	require.Zero(t, batches)
 }
 
-func TestSocketOnly_aTerminalEventIsConfirmedByASnapshotNotARead(t *testing.T) {
+func TestSocketOnly_aLiveTerminalEventIsConfirmedByOneRead(t *testing.T) {
 	for _, test := range []struct {
-		name, confirmed string
-		want            SandboxState
+		name, read string
+		want       SandboxState
 	}{
 		{"confirmed", "failed", SandboxStateError},
 		{"contradicted", "running", SandboxStateStarted},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			// Given: the socket reports failed; the subscribe that confirms it
-			// answers test.confirmed.
-			var mu sync.Mutex
-			subscribes := 0
-			api := newSocketOnlyAPI(t, func(string) string { return "booting" })
-			api.answer = func(string) string {
-				mu.Lock()
-				defer mu.Unlock()
-				subscribes++
-				if subscribes == 1 {
+			// Given: the socket reports failed; the read that confirms it shows
+			// test.read (the runner may push a provisional terminal state).
+			var api *socketOnlyAPI
+			api = newSocketOnlyAPI(t, func(string) string {
+				if len(api.singleReads) == 0 {
 					return "booting"
 				}
-				return test.confirmed
-			}
+				return test.read
+			})
 			client := api.client(t, api.server(), true)
 			sandbox, err := client.lifecycleSandbox("sbx-region-a")
 			require.NoError(t, err)
@@ -358,7 +366,7 @@ func TestSocketOnly_aTerminalEventIsConfirmedByASnapshotNotARead(t *testing.T) {
 			// When
 			api.frames <- `{"type":"event","id":"sbx-region-a","status":"failed","version":150}`
 			err = <-done
-			// Then: a fresh subscribe was sent, and its snapshot decided.
+			// Then: one plain read decided.
 			if test.want == SandboxStateError {
 				var terminal *SandboxTerminalStateError
 				require.ErrorAs(t, err, &terminal)
@@ -367,11 +375,8 @@ func TestSocketOnly_aTerminalEventIsConfirmedByASnapshotNotARead(t *testing.T) {
 			}
 			require.Equal(t, test.want, sandbox.State())
 			single, batches, _, _ := api.counts()
-			require.Zero(t, single)
+			require.Equal(t, 1, single)
 			require.Zero(t, batches)
-			api.mu.Lock()
-			defer api.mu.Unlock()
-			require.Len(t, api.subscribes, 2)
 		})
 	}
 }
@@ -491,13 +496,12 @@ func TestSocketOnly_aRateLimitedMintIsNotAFailedConnect(t *testing.T) {
 	}
 }
 
-func TestSocketOnly_aWaitThatStartsWhileABatchIsHeldIsReadAtOnce(t *testing.T) {
+func TestSocketOnly_aWaitThatStartsWhileABatchIsHeldJoinsIt(t *testing.T) {
 	// Given: a held batch stays on the wire.
-	release := make(chan struct{})
 	api := newSocketOnlyAPI(t, func(string) string { return "running" })
 	api.holdBatch = func(ids string) <-chan struct{} {
 		if ids == "held-region-a" {
-			return release
+			return make(chan struct{}) // until the request is cancelled
 		}
 		return nil
 	}
@@ -513,21 +517,18 @@ func TestSocketOnly_aWaitThatStartsWhileABatchIsHeldIsReadAtOnce(t *testing.T) {
 		return batches == 1
 	}, 5*time.Second, 5*time.Millisecond)
 	// When
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	require.NoError(t, late.Wait(ctx, &WaitOptions{Timeout: 30 * time.Second}))
-	// Then: the late wait got a request of its own.
-	api.mu.Lock()
-	require.Len(t, api.batches, 2)
-	require.Equal(t, "late-region-a", api.batches[1]["ids"][0])
-	api.mu.Unlock()
-	select {
-	case err = <-heldDone:
-		t.Fatalf("the held wait ended early: %v", err)
-	default:
-	}
-	close(release)
+	// Then: the held request was re-issued with both ids, no sooner than the
+	// minimum interval after it began.
 	require.NoError(t, <-heldDone)
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	require.Len(t, api.batches, 2)
+	ids := strings.Split(api.batches[1]["ids"][0], ",")
+	slices.Sort(ids)
+	require.Equal(t, []string{"held-region-a", "late-region-a"}, ids)
 }
 
 func TestSocketOnly_theClientConstantsFollowTheContract(t *testing.T) {
@@ -700,4 +701,262 @@ func TestSocketOnly_aFailedBatchRequestIsNeverANotFound(t *testing.T) {
 			require.Equal(t, 1, batches)
 		})
 	}
+}
+
+func TestSocketOnly_waitsThatRegisterOneAfterAnotherShareHeldRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: 1,000 waits arriving one every 2 ms, the sandboxes never ready
+		// and every held request answered only at its timeout.
+		var mu sync.Mutex
+		inflight, maxInflight, requests := 0, 0, 0
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			ids := strings.Split(r.URL.Query().Get("ids"), ",")
+			mu.Lock()
+			requests++
+			inflight++
+			maxInflight = max(maxInflight, inflight)
+			mu.Unlock()
+			defer func() {
+				mu.Lock()
+				inflight--
+				mu.Unlock()
+			}()
+			hold, err := strconv.Atoi(r.URL.Query().Get("timeout_ms"))
+			assert.NoError(t, err)
+			timer := time.NewTimer(time.Duration(hold) * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+			case <-r.Context().Done():
+				return
+			}
+			items := make([]map[string]any, 0, len(ids))
+			for _, id := range ids {
+				detail := sandboxFixture(id)
+				detail["status"] = "booting"
+				items = append(items, detail)
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": items})
+		})
+		client := sandbox.client
+		var group sync.WaitGroup
+		for index := range 1000 {
+			waiting, err := client.lifecycleSandbox(fmt.Sprintf("sb%d-region-a", index))
+			require.NoError(t, err)
+			group.Go(func() {
+				assert.ErrorIs(t, waiting.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second}), ErrRequestTimeout)
+			})
+			time.Sleep(2 * time.Millisecond)
+		}
+		group.Wait()
+		// Then: at most ceil(n/200) held at once; each batch is re-issued at
+		// most once a second while waits arrive (2 s), then held.
+		require.LessOrEqual(t, maxInflight, 5)
+		require.LessOrEqual(t, requests, 5*12)
+	})
+}
+
+func TestSocketOnly_aBatchedReadKeepsTheFieldsItsSparseItemLacks(t *testing.T) {
+	// Given: a full read gave the handle its labels, lifecycle policy, spot,
+	// run timestamps and fork origin; the batch-wait item carries none of them.
+	full := sandboxFixture("sbx")
+	full["status"], full["labels"], full["spot"], full["persistent"] = "booting", map[string]string{"team": "a"}, true, true
+	full["forked_from"], full["started_at"] = "src-region-a", "2026-12-01T10:00:00Z"
+	full["lifecycle_policy"] = map[string]any{"idle_expiry_seconds": 900, "on_idle_timeout": "stop", "wake_on_request": false}
+	sparse := sandboxFixture("sbx")
+	sparse["status"] = "running"
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/sbx":        jsonHandler(t, full),
+		"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{sparse}}),
+	})
+	client := newTestClient(t, fake.Server)
+	sandbox, err := client.Get(t.Context(), "sbx", nil)
+	require.NoError(t, err)
+	// When
+	require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second}))
+	// Then
+	info := sandbox.Info()
+	require.Equal(t, SandboxStateStarted, info.State)
+	require.Equal(t, map[string]string{"team": "a"}, info.Labels)
+	require.NotNil(t, info.Spot)
+	require.True(t, *info.Spot)
+	require.NotNil(t, info.Persistent)
+	require.Equal(t, "src-region-a", info.ForkedFrom)
+	require.False(t, info.StartedAt.IsZero())
+	require.NotNil(t, info.LifecyclePolicy)
+}
+
+func TestSocketOnly_aHandleIDInAnotherSpellingMatchesTheCanonicalAnswer(t *testing.T) {
+	raw, err := hex.DecodeString("3f2b8c4e1a2b4c3d9e8f0a1b2c3d4e5f")
+	require.NoError(t, err)
+	body := base58Encode(raw)
+	canonical := "sbx_" + body + "-region-a"
+	for name, handleID := range map[string]string{
+		"uuid": "3f2b8c4e-1a2b-4c3d-9e8f-0a1b2c3d4e5f", "base58-tagged": body + "-region-a", "base58-bare": body,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given: still deleting at the first answer, gone at the second.
+			var mu sync.Mutex
+			answers := []string{"deleting", ""}
+			batches := 0
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"DELETE /sandboxes/{id}": jsonHandler(t, map[string]string{}),
+				"GET /sandboxes/batch-wait": func(w http.ResponseWriter, _ *http.Request) {
+					mu.Lock()
+					batches++
+					status := ""
+					if len(answers) > 0 {
+						status, answers = answers[0], answers[1:]
+					}
+					mu.Unlock()
+					items := []any{}
+					if status != "" {
+						detail := sandboxFixture(canonical)
+						detail["status"] = status
+						items = append(items, detail)
+					}
+					writeJSON(t, w, map[string]any{"sandboxes": items})
+				},
+			})
+			client := newTestClient(t, fake.Server)
+			client.batches().random = func() float64 { return 0.5 }
+			// When
+			require.NoError(t, client.Delete(t.Context(), handleID, &LifecycleWaitOptions{Timeout: 10 * time.Second}))
+			// Then: only the second (empty) answer found it gone.
+			mu.Lock()
+			require.Equal(t, 2, batches)
+			answers = []string{"running"}
+			mu.Unlock()
+			// And a wait for started takes the canonical answer as its own.
+			started, startedErr := client.lifecycleSandbox(handleID)
+			require.NoError(t, startedErr)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			require.NoError(t, started.Wait(ctx, &WaitOptions{Timeout: 10 * time.Second}))
+			require.Equal(t, SandboxStateStarted, started.State())
+		})
+	}
+}
+
+func TestSocketOnly_sandboxIdentityMatchesEverySpelling(t *testing.T) {
+	raw, err := hex.DecodeString("000000001a2b4c3d9e8f0a1b2c3d4e5f")
+	require.NoError(t, err)
+	body := base58Encode(raw)
+	want := hex.EncodeToString(raw)
+	for _, spelling := range []string{
+		"00000000-1a2b-4c3d-9e8f-0a1b2c3d4e5f", want, "sbx_" + body + "-region-a", body + "-us-west-1", "sbx_" + body, body,
+	} {
+		require.Equal(t, want, sandboxIdentity(spelling), spelling)
+	}
+	require.Equal(t, "sb1-region-a", sandboxIdentity("sb1-region-a"))
+}
+
+func base58Encode(raw []byte) string {
+	value := new(big.Int).SetBytes(raw)
+	base, mod := big.NewInt(58), new(big.Int)
+	var digits []byte
+	for value.Sign() > 0 {
+		value.DivMod(value, base, mod)
+		digits = append([]byte{base58Alphabet[mod.Int64()]}, digits...)
+	}
+	zeros := 0
+	for zeros < len(raw) && raw[zeros] == 0 {
+		zeros++
+	}
+	return strings.Repeat("1", zeros) + string(digits)
+}
+
+func TestSocketOnly_aReconnectInsideTheFinalChecksWindowDoesNotSkipItsRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the socket goes silent; just after the final check's
+		// re-subscribe it is replaced (opened again, LastFrameAt now), and the
+		// new socket is silent too.
+		began := time.Now()
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		var opened atomic.Pointer[time.Time]
+		source := &waitTestSource{events: make(chan stateObservation)}
+		source.frameStamp = func() events.FrameStamp {
+			stamp := events.FrameStamp{LastFrameAt: began, LastReceivedAt: began}
+			if at := opened.Load(); at != nil {
+				stamp.LastFrameAt = *at
+			}
+			return stamp
+		}
+		source.onResubscribe = func() {
+			now := time.Now().Add(time.Millisecond)
+			opened.Store(&now)
+		}
+		sandbox.client.stateSource = source
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
+		// Then: opening a socket is no frame: the one read happens.
+		require.NoError(t, err)
+		require.Equal(t, 1, reads)
+	})
+}
+
+func TestSocketOnly_aMalformedItemFailsOnlyItsOwnWait(t *testing.T) {
+	bad := sandboxFixture("bad-region-a")
+	bad["labels"] = map[string]any{"team": 7}
+	good := sandboxFixture("good-region-a")
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{bad, good}}),
+	})
+	client := newTestClient(t, fake.Server)
+	client.batches().gatherQuiet, client.batches().gatherMax = batchGatherQuiet, batchGatherMax
+	_, results := waitAll(t, client, []string{"bad-region-a", "good-region-a"}, func(sandbox *Sandbox) error {
+		return sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second})
+	})
+	require.ErrorIs(t, results[0], ErrBadRequest)
+	require.NoError(t, results[1])
+}
+
+func TestSocketOnly_theFinalChecksReadStopsAfterOnePartialAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reads := 0
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			w.Header().Set("X-Daytona-Cells-Failed", "b")
+			writeJSON(t, w, map[string]any{"sandboxes": []any{}})
+		})
+		sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation), lastFrame: func() time.Time { return time.Time{} }}
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+		require.ErrorIs(t, err, ErrRequestTimeout)
+		require.Equal(t, 1, reads)
+	})
+}
+
+func TestSocketOnly_anIDTheServerAnswersAtOnceLeavesTheHeldBatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: waiting for running, the sandbox is stopped: a held
+		// wait=running answers at once while it stays so.
+		var queries []url.Values
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			queries = append(queries, r.URL.Query())
+			detail := sandboxFixture("sbx")
+			detail["status"] = "stopped"
+			writeJSON(t, w, detail)
+		})
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second})
+		// Then: after the first held read, the id is read unheld.
+		require.ErrorIs(t, err, ErrRequestTimeout)
+		require.Equal(t, "running", queries[0].Get("wait"))
+		for _, query := range queries[1:] {
+			require.Empty(t, query.Get("wait"))
+		}
+	})
+}
+
+func TestSocketOnly_theFinalCheckReadsInsideTheBudgetWithItsJitter(t *testing.T) {
+	plus := func(d time.Duration) time.Duration { return d + d/10 }
+	resubscribe, silence := finalCheckSchedule(time.Minute, plus)
+	require.Equal(t, 43500*time.Millisecond, resubscribe)
+	require.Equal(t, 51750*time.Millisecond, resubscribe+silence)
+	resubscribe, _ = finalCheckSchedule(time.Minute, func(d time.Duration) time.Duration { return d - d/10 })
+	require.Equal(t, 46500*time.Millisecond, resubscribe)
 }

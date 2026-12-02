@@ -386,7 +386,7 @@ func TestLifecycle_whenTheHubReportsThePreOperationState_aSnapshotDecides(t *tes
 				// subscribe answers either the target or that state again.
 				stale := stateObservation{State: map[string]SandboxState{
 					"running": SandboxStateStarted, "stopped": SandboxStateStopped, "paused": SandboxStatePaused,
-				}[test.stale], RawState: test.stale}
+				}[test.stale], RawState: test.stale, Held: true}
 				source := eventSource(stale)
 				if !confirmed {
 					source.answer = func() []stateObservation { return []stateObservation{test.frame} }

@@ -5,14 +5,17 @@ package daytona
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -50,10 +53,13 @@ const (
 type batchQuery struct{ endpoint, key, status string }
 
 // batchResult is one round's answer for one member: the sandbox, or found
-// false when the batch omitted it, or the request's error.
+// false when the batch omitted it, or the request's error (or its own item's,
+// when that item broke the contract). unknown: the answer omitted it while
+// some endpoints went unread, so it is read again next round.
 type batchResult struct {
 	detail  sandboxObservation
 	found   bool
+	unknown bool
 	err     error
 	elapsed time.Duration
 }
@@ -79,6 +85,11 @@ type batchSlot struct {
 	statuses map[string]string
 	// joinedAt is when the latest member joined; createdAt when the slot was.
 	joinedAt, createdAt time.Time
+	// joined is signalled when a member joins while a read is on the wire: the
+	// read is re-issued with it, no sooner than batchMinInterval after it
+	// began. joinedDuringRound makes the next round due at batchMinInterval.
+	joined            chan struct{}
+	joinedDuringRound bool
 }
 
 type batchReader struct {
@@ -86,7 +97,10 @@ type batchReader struct {
 	mu     sync.Mutex
 	slots  map[batchQuery][]*batchSlot
 	paused time.Time
-	random func() float64
+	// pauseHint is the retry hint behind paused: each batch resumes up to 10%
+	// of it later, so a client's batches do not resume in step.
+	pauseHint time.Duration
+	random    func() float64
 	// gatherQuiet and gatherMax bound a new batch's first read (tests set
 	// them to zero).
 	gatherQuiet, gatherMax time.Duration
@@ -124,8 +138,11 @@ func idCost(id string) int { return len(url.QueryEscape(id)) + 3 }
 func (b *batchReader) place(ctx context.Context, member *batchMember, query batchQuery) {
 	cost := idCost(member.id)
 	var slot *batchSlot
+	// A batch on the wire takes newcomers too: they join its next round,
+	// which re-issues the read with them (round), so waits that register at
+	// different times still share one request per query.
 	for _, candidate := range b.slots[query] {
-		if !candidate.inFlight && len(candidate.members) < batchMaxIDs && candidate.idBytes+cost <= batchMaxIDBytes {
+		if len(candidate.members) < batchMaxIDs && candidate.idBytes+cost <= batchMaxIDBytes {
 			slot = candidate
 			break
 		}
@@ -133,6 +150,7 @@ func (b *batchReader) place(ctx context.Context, member *batchMember, query batc
 	if slot == nil {
 		slot = &batchSlot{
 			query: query, interval: batchMinInterval, statuses: make(map[string]string), createdAt: time.Now(),
+			joined: make(chan struct{}, 1),
 		}
 		b.slots[query] = append(b.slots[query], slot)
 	}
@@ -140,6 +158,13 @@ func (b *batchReader) place(ctx context.Context, member *batchMember, query batc
 	slot.idBytes += cost
 	slot.joinedAt = time.Now()
 	member.slot = slot
+	if slot.inFlight {
+		slot.joinedDuringRound = true
+		select {
+		case slot.joined <- struct{}{}:
+		default:
+		}
+	}
 	if !slot.running {
 		b.start(ctx, slot)
 	}
@@ -218,6 +243,9 @@ type batchRounds struct {
 	started        time.Time
 	backoff, pause time.Duration
 	spread         float64
+	// reissue: a member joined the read on the wire, which was cancelled to be
+	// re-issued at once with it.
+	reissue bool
 }
 
 // run is one batch's rounds, until it has no member or the client closes.
@@ -241,7 +269,18 @@ func (b *batchReader) run(base context.Context, slot *batchSlot) {
 		if limit := slot.createdAt.Add(b.gatherMax); limit.Before(gather) {
 			gather = limit
 		}
-		if wait := time.Until(rounds.due(b.paused, slot.interval, gather)); wait > 0 {
+		paused := b.paused
+		if time.Now().Before(paused) {
+			// Each batch resumes after the shared pause with its own spread.
+			paused = paused.Add(time.Duration(batchJitter * max(0, 2*b.random()-1) * float64(b.pauseHint)))
+		}
+		interval := slot.interval
+		if slot.joinedDuringRound {
+			// A member that joined the last round is read at the minimum
+			// interval.
+			interval = batchMinInterval
+		}
+		if wait := time.Until(rounds.due(paused, interval, gather)); wait > 0 {
 			b.mu.Unlock()
 			sleepContext(ctx, wait)
 			continue
@@ -272,7 +311,11 @@ func (r *batchRounds) due(paused time.Time, interval time.Duration, gather time.
 	if r.started.IsZero() {
 		return latest(paused, gather)
 	}
-	return latest(paused, r.started.Add(time.Duration(float64(interval)*r.spread)), r.started.Add(r.pause))
+	if r.reissue {
+		return paused
+	}
+	spread := func(d time.Duration) time.Time { return r.started.Add(time.Duration(float64(d) * r.spread)) }
+	return latest(paused, spread(interval), spread(r.pause))
 }
 
 // prepare readies a round under b.mu: members whose read query changed move to
@@ -306,14 +349,20 @@ func (b *batchReader) prepare(ctx context.Context, slot *batchSlot) ([]*batchMem
 // the answer. False when the batch ends.
 func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchRounds, members []*batchMember) bool {
 	slot.inFlight = true
+	slot.joinedDuringRound = false
+	select {
+	case <-slot.joined:
+	default:
+	}
 	query := slot.query
 	readCtx, cancel := context.WithCancel(ctx)
 	slot.cancel = cancel
+	rounds.started, rounds.reissue = time.Now(), false
+	// ±10% on this round's interval and retry pause.
+	rounds.spread = 1 + batchJitter*(2*b.random()-1)
 	b.mu.Unlock()
 
-	rounds.started = time.Now()
-	rounds.spread = 1 + batchJitter*b.random()
-	found, partial, elapsed, err := b.read(readCtx, query, members)
+	result, elapsed, reissued, err := b.readJoinable(readCtx, cancel, slot, rounds.started, query, members)
 	cancel()
 
 	b.mu.Lock()
@@ -324,6 +373,11 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 		b.mu.Unlock()
 		return false
 	}
+	if err != nil && reissued && ctx.Err() == nil {
+		rounds.reissue = true
+		b.mu.Unlock()
+		return true
+	}
 	if err != nil {
 		b.failed(rounds, err)
 		b.mu.Unlock()
@@ -333,18 +387,61 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 		return true
 	}
 	rounds.backoff, rounds.pause = 0, 0
-	slot.answered(found, partial, members)
+	slot.answered(result, members)
 	b.mu.Unlock()
+	deliverAnswer(result, members, elapsed)
+	return true
+}
+
+// readJoinable is one batch-wait request for members. A member that joins
+// while it is on the wire cancels it once batchMinInterval has passed since
+// started, so the caller re-issues it with the newcomer (reissued).
+func (b *batchReader) readJoinable(
+	ctx context.Context, cancel context.CancelFunc, slot *batchSlot, started time.Time,
+	query batchQuery, members []*batchMember,
+) (result batchAnswer, elapsed time.Duration, reissued bool, err error) {
+	var joined atomic.Bool
+	done := make(chan struct{})
+	var watcher sync.WaitGroup
+	watcher.Go(func() {
+		select {
+		case <-done:
+			return
+		case <-slot.joined:
+		}
+		mark := time.NewTimer(time.Until(started.Add(batchMinInterval)))
+		defer mark.Stop()
+		select {
+		case <-done:
+		case <-mark.C:
+			joined.Store(true)
+			cancel()
+		}
+	})
+	result, elapsed, err = b.read(ctx, query, members)
+	close(done)
+	watcher.Wait()
+	return result, elapsed, joined.Load(), err
+}
+
+// deliverAnswer hands each member its part of a batch-wait answer.
+func deliverAnswer(result batchAnswer, members []*batchMember, elapsed time.Duration) {
 	for _, member := range members {
-		observation, ok := found[member.id]
-		if !ok && partial {
+		identity := sandboxIdentity(member.id)
+		if refusal, ok := result.refused[identity]; ok {
+			// Its own item broke the contract: only this wait fails.
+			deliver(member, batchResult{err: refusal, elapsed: elapsed})
+			continue
+		}
+		observation, ok := result.found[identity]
+		if !ok && result.partial {
 			// Some endpoints went unread: the id is unknown, read again next
 			// round.
+			deliver(member, batchResult{unknown: true, elapsed: elapsed})
 			continue
 		}
 		deliver(member, batchResult{detail: observation, found: ok, elapsed: elapsed})
 	}
-	return true
 }
 
 // failed schedules the retry of a failed round (under b.mu): a transient
@@ -357,9 +454,9 @@ func (b *batchReader) failed(rounds *batchRounds, err error) {
 	}
 	limited := detail.StatusCode == http.StatusTooManyRequests || detail.StatusCode == http.StatusServiceUnavailable
 	if limited && detail.RetryAfter > 0 {
-		// One pause for every batch, with jitter on top.
-		hold := time.Duration(float64(detail.RetryAfter) * (1 + batchJitter*b.random()))
-		b.paused = latest(b.paused, time.Now().Add(hold))
+		// One pause for every batch; each resumes with its own spread on top.
+		b.paused = latest(b.paused, time.Now().Add(detail.RetryAfter))
+		b.pauseHint = detail.RetryAfter
 	}
 	rounds.backoff, rounds.pause = readRetryDelay(rounds.backoff, err)
 }
@@ -367,11 +464,15 @@ func (b *batchReader) failed(rounds *batchRounds, err error) {
 // answered records what a round saw (under the reader's lock): the next round
 // follows in batchMinInterval when a sandbox changed (or is gone), and the
 // interval doubles up to batchMaxInterval while none did.
-func (slot *batchSlot) answered(found map[string]sandboxObservation, partial bool, members []*batchMember) {
+func (slot *batchSlot) answered(result batchAnswer, members []*batchMember) {
 	changed := false
 	for _, member := range members {
-		observation, ok := found[member.id]
-		if !ok && partial {
+		identity := sandboxIdentity(member.id)
+		if _, refused := result.refused[identity]; refused {
+			continue
+		}
+		observation, ok := result.found[identity]
+		if !ok && result.partial {
 			continue
 		}
 		if !ok {
@@ -396,12 +497,21 @@ func deliver(member *batchMember, result batchResult) {
 	member.results <- result
 }
 
-// read is one batch-wait request: the sandboxes it answers, by id, and whether
-// the response left some endpoints unread (X-Daytona-Cells-Failed), when an
-// id it omits is unknown rather than missing.
+// batchAnswer is one batch-wait answer: the sandboxes it carries, by identity
+// (sandboxIdentity: the API answers with the canonical spelling of an id);
+// partial when an id it omits may still exist (the response left some
+// endpoints unread, X-Daytona-Cells-Failed, or it carries an item no request
+// named); and the items that broke the contract, by identity.
+type batchAnswer struct {
+	found   map[string]sandboxObservation
+	partial bool
+	refused map[string]error
+}
+
+// read is one batch-wait request.
 func (b *batchReader) read(
 	ctx context.Context, query batchQuery, members []*batchMember,
-) (map[string]sandboxObservation, bool, time.Duration, error) {
+) (batchAnswer, time.Duration, error) {
 	ids := make([]string, 0, len(members))
 	seen := make(map[string]bool, len(members))
 	hold := batchHold
@@ -430,25 +540,46 @@ func (b *batchReader) read(
 	err := b.client.api().do(ctx, request)
 	elapsed := time.Since(started)
 	if err != nil {
-		return nil, false, elapsed, err
+		return batchAnswer{}, elapsed, err
 	}
 	object, err := parseObject(raw, "sandbox batch")
 	if err != nil {
-		return nil, false, elapsed, err
+		return batchAnswer{}, elapsed, err
 	}
 	items, err := field[[]json.RawMessage](object, "sandboxes", true)
 	if err != nil {
-		return nil, false, elapsed, err
+		return batchAnswer{}, elapsed, err
 	}
-	found := make(map[string]sandboxObservation, len(items))
+	requested := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		requested[sandboxIdentity(id)] = true
+	}
+	answer := batchAnswer{
+		found: make(map[string]sandboxObservation, len(items)), refused: map[string]error{},
+		partial: headers.Get(batchCellsFailedHeader) != "",
+	}
 	for _, item := range items {
+		var named struct {
+			ID *string `json:"id"`
+		}
+		if json.Unmarshal(item, &named) != nil || named.ID == nil {
+			return batchAnswer{}, elapsed, newSDKError(CodeBadRequest, http.StatusBadRequest,
+				"malformed response: a sandbox has no id")
+		}
+		identity := sandboxIdentity(*named.ID)
 		observation, parseErr := parseSandbox(item)
 		if parseErr != nil {
-			return nil, false, elapsed, parseErr
+			answer.refused[identity] = parseErr
+			continue
 		}
-		found[observation.info.ID] = observation
+		answer.found[identity] = observation
+		if !requested[identity] {
+			// An item no request named: an id the answer omits may be its
+			// other spelling, so none is concluded missing this round.
+			answer.partial = true
+		}
 	}
-	return found, headers.Get(batchCellsFailedHeader) != "", elapsed, nil
+	return answer, elapsed, nil
 }
 
 func latest(times ...time.Time) time.Time {
@@ -469,4 +600,64 @@ func sleepContext(ctx context.Context, duration time.Duration) {
 	case <-ctx.Done():
 	case <-timer.C:
 	}
+}
+
+const base58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+// base58UUID is the hex of the 16 bytes a base58 sandbox id body encodes, or
+// "" when it encodes none.
+func base58UUID(text string) string {
+	if text == "" || len(text) > 22 {
+		return ""
+	}
+	value := new(big.Int)
+	base := big.NewInt(58)
+	for _, char := range text {
+		digit := strings.IndexRune(base58Alphabet, char)
+		if digit < 0 {
+			return ""
+		}
+		value.Mul(value, base).Add(value, big.NewInt(int64(digit)))
+	}
+	raw := append(make([]byte, len(text)-len(strings.TrimLeft(text, "1"))), value.Bytes()...)
+	if len(raw) != 16 {
+		return ""
+	}
+	return hex.EncodeToString(raw)
+}
+
+// sandboxIdentity is the sandbox a sandbox id names, whatever its spelling:
+// the API accepts a bare UUID, and base58 of its 16 bytes with or without the
+// sbx_ prefix and the region tag, and answers with its canonical spelling.
+// Two ids of one sandbox have one identity; an id that decodes to none is its
+// own.
+func sandboxIdentity(id string) string {
+	if parsed, ok := uuidHex(id); ok {
+		return parsed
+	}
+	body := strings.TrimPrefix(id, "sbx_")
+	if head, region, found := strings.Cut(body, "-"); found && region != "" {
+		if decoded := base58UUID(head); decoded != "" {
+			return decoded
+		}
+	}
+	if decoded := base58UUID(body); decoded != "" {
+		return decoded
+	}
+	return id
+}
+
+// uuidHex is the hex of a UUID's text (hyphenated or not), lower-cased.
+func uuidHex(id string) (string, bool) {
+	text := strings.ReplaceAll(id, "-", "")
+	if len(text) != 32 || (len(id) != 32 && len(id) != 36) {
+		return "", false
+	}
+	if len(id) == 36 && (id[8] != '-' || id[13] != '-' || id[18] != '-' || id[23] != '-') {
+		return "", false
+	}
+	if _, err := hex.DecodeString(text); err != nil {
+		return "", false
+	}
+	return strings.ToLower(text), true
 }

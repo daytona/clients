@@ -35,9 +35,8 @@ import (
 // reports the sandbox started, with NoWait, or when the server's hold
 // (wait_cap_seconds) used up a finite wait. Otherwise its wait reads as every
 // wait does (see Sandbox.Wait): while the sandbox events stream works it reads
-// nothing; a terminal event (error, destroying) is confirmed by a fresh
-// snapshot from the stream; without a stream the client's waits are read
-// together in batches.
+// nothing but one read that confirms a terminal event (error, destroying);
+// without a stream the client's waits are read together in batches.
 // Call Refresh before reading Info().Resources, Info().Labels or other detail
 // fields. Inside the sandbox, nproc reports the CPU limit
 // (Resources.CPUMax * 2 vCPUs), while memory can start near

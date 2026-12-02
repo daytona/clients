@@ -13,8 +13,13 @@ import (
 // FrameStamp identifies the current socket and its most recent incoming frame.
 // Compare stamps to detect a frame or socket replacement during a poll.
 type FrameStamp struct {
+	// LastFrameAt is when the socket last heard a frame, or opened (it paces
+	// the liveness ping).
 	LastFrameAt time.Time
-	connection  *websocket.Conn
+	// LastReceivedAt is when a frame last arrived: opening a socket is no
+	// frame (the final check reads unless one arrived).
+	LastReceivedAt time.Time
+	connection     *websocket.Conn
 }
 
 // WatchLiveness supplies concurrency-safe socket activity for one watch.

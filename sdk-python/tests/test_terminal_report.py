@@ -69,10 +69,16 @@ async def _holding(monkeypatch: pytest.MonkeyPatch, state: str) -> AsyncIterator
         hub = client._acquire_hub()
         assert hub is not None
         keeper: asyncio.Task[object] = asyncio.create_task(
-            hub.wait(_ID, _TargetPredicate(states=frozenset({"destroyed"}), terminal_states=frozenset()), timeout=60)
+            hub.wait(
+                _ID,
+                _TargetPredicate(states=frozenset({"destroyed"}), terminal_states=frozenset()),
+                timeout=60,
+            )
         )
         await _until(lambda: len(_subscribed(ws)) == 1)
-        ws.inject({"type": "snapshot", "id": _ID, "status": state, "version": 1, "error": "an earlier failure"})
+        ws.inject(
+            {"type": "snapshot", "id": _ID, "status": state, "version": 1, "error": "an earlier failure"}
+        )
         await _until(lambda: any(sock.states.get(_ID) is not None for sock in hub._sockets.values()))
         held = _Held(client, ws, api, keeper)
         try:
@@ -127,7 +133,11 @@ async def test_a_held_error_confirmed_by_the_snapshot_raises_with_the_snapshot_s
         with pytest.raises(SandboxTerminalStateError) as raised:
             await asyncio.wait_for(task, timeout=5)
         # The snapshot's wire status and reason, never the held report's.
-        assert (raised.value.state, raised.value.raw_state, raised.value.reason) == ("error", confirmed, reason)
+        assert (raised.value.state, raised.value.raw_state, raised.value.reason) == (
+            "error",
+            confirmed,
+            reason,
+        )
         assert (sandbox.state, sandbox.raw_state, sandbox.error) == ("error", confirmed, reason)
 
 
@@ -163,23 +173,22 @@ async def test_a_held_state_before_a_pause_is_its_failure_only_once_a_snapshot_s
         assert sandbox.state == "paused"
 
 
-async def test_a_terminal_event_during_a_wait_is_confirmed_before_it_raises(
+async def test_a_terminal_event_during_a_wait_is_confirmed_by_one_read_before_it_raises(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async with _holding(monkeypatch, "booting") as held:
+        held.api.status = lambda _sid: "failed"
         sandbox = held.sandbox()
         task = asyncio.create_task(sandbox.wait(until="started", timeout=10))
         await _until(lambda: len(_subscribed(held.ws)) == 2)
         held.frame("snapshot", "booting", 2)
         held.frame("event", "failed", 3, "the guest crashed")
-        # One more subscribe confirms it; nothing raises before its snapshot.
-        await _until(lambda: len(_subscribed(held.ws)) == 3)
-        await asyncio.sleep(0.05)
-        assert not task.done()
-        held.frame("snapshot", "failed", 3, "the guest crashed")
+        # One read of the sandbox confirms it, and its state raises.
         with pytest.raises(SandboxTerminalStateError) as raised:
             await asyncio.wait_for(task, timeout=5)
-        assert (raised.value.raw_state, raised.value.reason) == ("failed", "the guest crashed")
+        assert raised.value.raw_state == "failed"
+        assert held.api.single_reads == [_ID]
+        held.api.single_reads.clear()
 
 
 async def test_an_unconfirmed_terminal_report_runs_the_wait_out(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -226,9 +235,9 @@ async def test_a_stale_error_snapshot_ends_the_delete_once_the_sandbox_is_gone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # delete() sends the DELETE and subscribes; the snapshot that answers still
-    # says `failed` (taken before the DELETE moved the sandbox on). It is
-    # confirmed by one more subscribe, whose snapshot shows the deletion going
-    # on, so the delete waits on to its end. No sandbox is read.
+    # says `failed` (taken before the DELETE moved the sandbox on). One read
+    # confirms it and shows the deletion going on, so the delete waits on the
+    # socket to its end.
     monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "1")
     monkeypatch.setenv("DAYTONA_V2_API_URL", "https://api.test")
     fc = FakeConnector()
@@ -244,7 +253,8 @@ async def test_a_stale_error_snapshot_ends_the_delete_once_the_sandbox_is_gone(
             task = asyncio.create_task(sandbox.delete(timeout=10))
             await _until(lambda: len(_subscribed(ws)) == 1)
             ws.inject({"type": "snapshot", "id": _ID, "status": "failed", "version": 1, "error": "boom"})
-            await _until(lambda: len(_subscribed(ws)) == 2)
+            await _until(lambda: len(api.single_reads) == 1)
+            await asyncio.sleep(0.05)
             assert not task.done()
             ws.inject({"type": "snapshot", "id": _ID, "status": "deleting", "version": 2})
             await asyncio.sleep(0.05)
@@ -252,7 +262,7 @@ async def test_a_stale_error_snapshot_ends_the_delete_once_the_sandbox_is_gone(
             ws.inject({"type": "error", "id": _ID, "code": "NOT_FOUND", "was_known": True})
             await asyncio.wait_for(task, timeout=5)
         assert (sandbox.state, sandbox.raw_state) == ("destroyed", "deleted")
-        assert api.single_reads == []
+        assert api.single_reads == [_ID]
         assert api.batches == []
     finally:
         await client.close()

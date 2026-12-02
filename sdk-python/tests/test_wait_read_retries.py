@@ -243,12 +243,12 @@ async def test_a_polling_wait_honours_the_servers_retry_hint() -> None:
     hinted = create_error("slow down", 429, "RATE_LIMITED", "DAYTONA_API", retry_after_ms=700)
     transport = _Scripted([hinted, _sandbox_detail_payload("sbx", "running")])
     await _sandbox(transport).wait(until="started", timeout=20)
-    assert _gaps(transport)[0] >= 0.69
+    assert _gaps(transport)[0] >= 0.69 * 0.9
 
 
 async def test_a_retried_read_keeps_the_waits_grown_spacing() -> None:
-    # Two unchanged answers grew the batch interval to 2 s: a failed read is
-    # retried no sooner than that, not after the 0.2 s first back-off.
+    # Two unchanged answers grew the batch interval to 2 s (±10%): a failed
+    # read is retried no sooner than that, not after the 0.2 s first back-off.
     pending = _sandbox_detail_payload("sbx", "pending")
     transport = _Scripted(
         [pending, pending, create_error("busy", 503, None, None), _sandbox_detail_payload("sbx", "stopped")]
@@ -256,7 +256,7 @@ async def test_a_retried_read_keeps_the_waits_grown_spacing() -> None:
     await _sandbox(transport).wait(until=["stopped", "paused"], timeout=20)
     gaps = _gaps(transport)
     assert len(gaps) == 3
-    assert gaps[2] >= 1.99
+    assert gaps[2] >= 1.79
 
 
 async def test_a_retry_hint_past_the_deadline_ends_the_wait_at_its_deadline() -> None:

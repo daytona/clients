@@ -29,6 +29,10 @@ type waitTestSource struct {
 	// answer, when set, gives the frames a re-subscribe gets (events must be
 	// buffered): the first answers it, the rest follow.
 	answer func() []stateObservation
+	// frameStamp, when set, replaces lastFrame's stamp; onResubscribe runs on
+	// each re-subscribe.
+	frameStamp    func() events.FrameStamp
+	onResubscribe func()
 	// reading is what the watch's Reading reports; changes is closed when
 	// setReading flips it.
 	reading bool
@@ -61,15 +65,21 @@ func (s *waitTestSource) watch(
 	activity := events.WatchLiveness{
 		RegisteredAt: time.Now(), Jitter: func(d time.Duration) time.Duration { return d },
 		Frame: func() events.FrameStamp {
+			if s.frameStamp != nil {
+				return s.frameStamp()
+			}
 			if s.lastFrame == nil {
 				return events.FrameStamp{}
 			}
-			return events.FrameStamp{LastFrameAt: s.lastFrame()}
+			return events.FrameStamp{LastFrameAt: s.lastFrame(), LastReceivedAt: s.lastFrame()}
 		},
 		Resubscribe: func() {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.resubscribed = append(s.resubscribed, time.Now())
+			if s.onResubscribe != nil {
+				s.onResubscribe()
+			}
 			if s.answer == nil {
 				return
 			}
@@ -113,7 +123,32 @@ func virtualWaitSandbox(t *testing.T, handler http.HandlerFunc) *Sandbox {
 	server := &httptest.Server{URL: "http://wait.example"}
 	client := newTestClient(t, server, WithHTTPClient(&http.Client{Transport: waitTestTransport{handler: handler}}))
 	// No jitter on the batched reads, so their timing is exact.
-	client.batches().random = func() float64 { return 0 }
+	client.batches().random = func() float64 { return 0.5 }
+	sandbox, err := client.lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	return sandbox
+}
+
+// rawBatchTransport serves batch-wait requests with handler as they are (no
+// per-id split), inside synctest's virtual clock.
+type rawBatchTransport struct{ handler http.HandlerFunc }
+
+func (tr rawBatchTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response := httptest.NewRecorder()
+	tr.handler.ServeHTTP(response, request)
+	if request.Context().Err() != nil {
+		return nil, request.Context().Err()
+	}
+	return response.Result(), nil
+}
+
+// virtualBatchSandbox is virtualWaitSandbox with handler answering the
+// batch-wait requests themselves.
+func virtualBatchSandbox(t *testing.T, handler http.HandlerFunc) *Sandbox {
+	t.Helper()
+	server := &httptest.Server{URL: "http://wait.example"}
+	client := newTestClient(t, server, WithHTTPClient(&http.Client{Transport: rawBatchTransport{handler: handler}}))
+	client.batches().random = func() float64 { return 0.5 }
 	sandbox, err := client.lifecycleSandbox("sbx")
 	require.NoError(t, err)
 	return sandbox

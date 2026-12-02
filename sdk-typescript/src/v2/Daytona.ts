@@ -211,8 +211,8 @@ export class Daytona {
    * reports the sandbox started, when `waitSeconds` is 0, or when the server's
    * hold (`wait_cap_seconds`) used up a finite `waitSeconds`. Otherwise its
    * wait reads as every wait does (see {@link Sandbox.wait}): while the
-   * sandbox events stream works it reads nothing; a terminal event (`error`,
-   * `destroying`) is confirmed by a fresh snapshot from the stream; without a
+   * sandbox events stream works it reads nothing but one read that confirms a
+   * terminal event (`error`, `destroying`); without a
    * stream the client's waits are read together in batches. So call
    * `sandbox.refreshData()` before reading them. The
    * same holds for {@link createFromSnapshot}, {@link createFromBuild} and

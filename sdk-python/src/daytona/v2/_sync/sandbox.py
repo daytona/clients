@@ -161,7 +161,7 @@ class Sandbox:
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
         value above about 24.8 days, = no deadline); running out raises :class:`RequestTimeoutError`, and an
         ``error`` state raises :class:`SandboxTerminalStateError` (one the
-        events stream reports is confirmed by a fresh snapshot first). A
+        events stream reports is confirmed by one read first). A
         sandbox the server no longer finds while waiting counts as destroyed. Deleting the sandbox's image or snapshot
         right afterwards may still be refused with 409 for a while:
         ``images.delete()`` and ``snapshots.delete()`` retry it when the API
@@ -396,8 +396,7 @@ class Sandbox:
         (``stopping``, ``stopped`` or a start state), so the ``started`` before the
         restart never ends it. A target state the events stream reports during the wait
         ends a step of it with no read. A terminal state it reports is confirmed by
-        re-subscribing the sandbox on the stream, whose snapshot decides, except
-        ``destroyed``. A state the events stream already held when a step began
+        one read of the sandbox, which decides, except ``destroyed``. A state the events stream already held when a step began
         (possibly from before the restart), target or terminal, counts only once such a
         snapshot shows it, except a held ``destroyed``; a spent budget is the timeout.
 
@@ -621,13 +620,13 @@ class Sandbox:
         ``until`` includes ``destroyed``) raises
         :class:`SandboxTerminalStateError`. A wait decided by a target event
         from the sandbox events stream makes no further request. While the
-        stream works, nothing reads the sandbox over HTTP: a terminal event
-        (``error``, ``destroying``) is confirmed by re-subscribing the
-        sandbox on the stream, whose snapshot decides (a ``destroyed`` event
-        needs no confirmation), and the last part of a bounded budget (up to
-        5 s) re-subscribes it once more, so a state the stream missed still
-        ends the wait; only when the stream then stays silent is the sandbox
-        read, once. The handle takes an event's state and error message (an
+        stream works, nothing else reads the sandbox over HTTP: a terminal
+        event (``error``, ``destroying``) is confirmed by one read of the
+        sandbox, which decides (a ``destroyed`` event needs no confirmation),
+        and the last part of a bounded budget (min(15 s, a quarter of it))
+        re-subscribes it once more, so a state the stream missed still ends
+        the wait; only when the stream then stays silent is the sandbox read,
+        once. The handle takes an event's state and error message (an
         event without one clears the handle's), and keeps its other fields,
         ``started_at``, ``stopped_at``, ``updated_at``, ``spot_evicted_at``, the ``lifecycle_policy`` deadlines and the
         activity clock included, as of the last read (:meth:`refresh_data`

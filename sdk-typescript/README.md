@@ -1390,8 +1390,8 @@ How the wait ends:
   (`stopping`, `stopped` or a start state), so the `started` before the
   restart never ends it.
 - A target state the events stream reports during the wait ends a step of it
-  with no read. A terminal state it reports is confirmed by a fresh snapshot
-  from the stream, which decides, except `destroyed`.
+  with no read. A terminal state it reports is confirmed by one read of the
+  sandbox, which decides, except `destroyed`.
 - A state the events stream already held when a step began (possibly from
   before the restart), target or terminal, counts only once a fresh snapshot
   shows it, except a held `destroyed`. A spent budget is the timeout.
@@ -1441,7 +1441,7 @@ retrying until the server answers or the client is closed (which ends it with
 do not retry. Any other failure, such as an authentication error, is thrown
 at once, with one exception: the one read of a sandbox wait's final check
 (the events stream silent near the end of the budget) keeps the wait going
-through any failure other than 401, 403, 404 or a closed client, and the
+through any failure other than 401, 403 or a closed client, and the
 wait's timeout then carries that failure as its cause.
 
 `start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` accept
@@ -1450,27 +1450,34 @@ completion: `stop()` returns at `stopped`, and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
 Client methods accept a sandbox or its ID and the same options, for example
 `daytona.v2.stop(sandbox.id, { timeoutSeconds: 120 })`. **Waits and reads:** while
-the sandbox events stream works, a wait reads nothing over HTTP. A target
-state the stream reports ends it; a terminal state it reports (`error`,
-`destroying`) is confirmed by a fresh snapshot from the stream before the
-wait throws it. A bounded wait asks for a fresh snapshot once more when the
-last 15 s (at most a quarter) of its budget begin, and reads the sandbox
-once, still within the budget, only if the stream then stays silent for
-10 s (at most half the budget left). When no stream can decide
-(events off, or the stream unavailable), the client's waits are read
+the sandbox events stream works, a wait reads the sandbox over HTTP only to
+confirm a terminal state. A target state the stream reports ends it; a
+terminal state it reports (`error`, `destroying`) is confirmed by one read
+of the sandbox before the wait throws it (the read decides: a target ends
+the wait, a terminal state throws, any other state keeps it waiting on the
+stream). A bounded wait asks for a fresh snapshot once more when the last
+15 s (at most a quarter, give or take 10%) of its budget begin, and reads
+the sandbox once, still within the budget, only if the stream then stays
+silent for 10 s (at most half the budget left); that read is not repeated,
+even when its answer could not cover every region. When no stream can
+decide (events off, or the stream unavailable), the client's waits are read
 together, up to 200 sandboxes per request, each request held for the waits'
-target state. The handle takes an event's state and error message (an event
+target state; a wait that starts while such a request is on the wire joins
+it, and the request is sent again with it (no sooner than 1 s after it
+began). Such a read gives the handle the sandbox's state and error message
+and any field the handle did not know yet; its other fields stay as they
+were. The handle takes an event's state and error message (an event
 without one clears the handle's), and its other fields, `startedAt`, `stoppedAt`,
 `updatedAt`, `spotEvictedAt`, the `lifecyclePolicy` deadlines and the activity clock included, are as of the last read
 (`refreshData()` reloads them). `start()` / `resume()` of a macOS sandbox
-read it once more after the target event, while budget remains and never
+read it once more after the target is reported, while budget remains and never
 after `destroyed`, for the boot mode and the reservation: a failed read keeps
 the observed success, and a read that shows another state decides
 (`destroying`, `destroyed` or `error` throw at once; any other state, such
 as `stopped` or `paused`, keeps the wait polling under the same deadline). `start()` on a sandbox that is already `starting`, because
 another caller started or resumed it, joins that operation and throws
 `SandboxTerminalStateError` when the sandbox returns to `stopped` or `paused`,
-once a fresh snapshot confirms it (without the stream, up to one 30-second
+once a read confirms it (without the stream, up to one 30-second
 held read). A `pause()` that fails is reported the same way. The server decides which
 lifecycle actions the sandbox supports: `stop()`, `pause()`, `resume()` and
 `fork()` need a persistent sandbox (`sandbox.persistent`), and on one that is

@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -116,6 +117,104 @@ func (w *sandboxWait) accept(result waitReadResult) (stateObservation, error) {
 		s.toolboxURL = endpoint
 	}
 	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error}, nil
+}
+
+// acceptBatchItem takes a batched read's item the way a socket frame is
+// taken: its state, wire status and error message, plus the fields it carries
+// that the handle does not know yet. The API builds batch-wait items without
+// the detail extras (labels, the lifecycle policy, spot, the run timestamps,
+// the macOS boot mode and reservation, ...), so the handle keeps every other
+// field.
+func (w *sandboxWait) acceptBatchItem(item sandboxObservation) stateObservation {
+	s := w.sandbox
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.info = mergeSparseInfo(s.info, item.info)
+	s.reasonFromRead = true
+	endpoint, err := scopedToolboxURL(item.toolboxURL, s.id, "")
+	if err == nil && !s.explicitToolboxURL && endpoint != "" {
+		s.toolboxURL = endpoint
+	}
+	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error}
+}
+
+// mergeSparseInfo is current with fresh's state, wire status and error, and
+// every other field fresh reports that current lacks.
+func mergeSparseInfo(current, fresh SandboxInfo) SandboxInfo {
+	out := current
+	out.State, out.RawState, out.Error = fresh.State, fresh.RawState, fresh.Error
+	out.jsonKnown.error = fresh.jsonKnown.error
+	fillSparseText(&out, fresh)
+	fillSparseValues(&out, fresh)
+	fillSparseTimes(&out, fresh)
+	return out
+}
+
+func fillText(into *string, known *bool, value string, valueKnown bool) {
+	if *into == "" && value != "" {
+		*into = value
+		if known != nil {
+			*known = valueKnown
+		}
+	}
+}
+
+func fillSparseText(out *SandboxInfo, fresh SandboxInfo) {
+	fillText(&out.Name, &out.jsonKnown.name, fresh.Name, fresh.jsonKnown.name)
+	fillText(&out.RawClass, nil, fresh.RawClass, false)
+	fillText(&out.User, &out.jsonKnown.user, fresh.User, fresh.jsonKnown.user)
+	fillText(&out.Region, nil, fresh.Region, false)
+	fillText(&out.ForkedFrom, &out.jsonKnown.forkedFrom, fresh.ForkedFrom, fresh.jsonKnown.forkedFrom)
+	fillText(&out.ReservationID, &out.jsonKnown.reservationID, fresh.ReservationID, fresh.jsonKnown.reservationID)
+	fillText(&out.ImageBuildID, &out.jsonKnown.imageBuildID, fresh.ImageBuildID, fresh.jsonKnown.imageBuildID)
+	if out.Class == "" {
+		out.Class = fresh.Class
+	}
+	if out.MacBootMode == "" {
+		out.MacBootMode = fresh.MacBootMode
+	}
+}
+
+func fillPointer[T any](into **T, value *T) {
+	if *into == nil {
+		*into = clonePointer(value)
+	}
+}
+
+func fillSparseValues(out *SandboxInfo, fresh SandboxInfo) {
+	fillPointer(&out.Image, fresh.Image)
+	fillPointer(&out.Snapshot, fresh.Snapshot)
+	fillPointer(&out.Persistent, fresh.Persistent)
+	fillPointer(&out.Spot, fresh.Spot)
+	fillPointer(&out.LifecyclePolicy, fresh.LifecyclePolicy)
+	if out.Labels == nil && fresh.Labels != nil {
+		out.Labels = maps.Clone(fresh.Labels)
+	}
+	if !out.jsonKnown.resources && fresh.jsonKnown.resources {
+		out.Resources, out.jsonKnown.resources = fresh.Resources, true
+	}
+	if out.PortMap == nil {
+		out.PortMap = slices.Clone(fresh.PortMap)
+	}
+}
+
+func fillTime(into *time.Time, wire *string, value time.Time, valueWire string) {
+	if into.IsZero() {
+		*into = value
+		if wire != nil {
+			*wire = valueWire
+		}
+	}
+}
+
+func fillSparseTimes(out *SandboxInfo, fresh SandboxInfo) {
+	fillTime(&out.SpotEvictedAt, &out.spotEvictedAtWire, fresh.SpotEvictedAt, fresh.spotEvictedAtWire)
+	fillTime(&out.CreatedAt, &out.createdAtWire, fresh.CreatedAt, fresh.createdAtWire)
+	fillTime(&out.UpdatedAt, &out.updatedAtWire, fresh.UpdatedAt, fresh.updatedAtWire)
+	fillTime(&out.StartedAt, &out.startedAtWire, fresh.StartedAt, fresh.startedAtWire)
+	fillTime(&out.StoppedAt, &out.stoppedAtWire, fresh.StoppedAt, fresh.stoppedAtWire)
+	fillTime(&out.LastActivityAt, nil, fresh.LastActivityAt, "")
+	fillTime(&out.CreateTimeoutAt, nil, fresh.CreateTimeoutAt, "")
 }
 
 func (w *sandboxWait) read(ctx context.Context, options waitReadOptions) (stateObservation, error) {

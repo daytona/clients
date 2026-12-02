@@ -56,6 +56,8 @@ export function eventDestinationFromHeaders(headers: { readonly [name: string]: 
 const BACKOFF_BASE_MS = 250
 const BACKOFF_CAP_MS = 30_000
 const MAX_IDS_PER_FRAME = 1_000
+/** The server closes a socket on a client frame longer than this (`limits.max_frame_bytes`): subscribe and unsubscribe frames are packed by encoded size too. */
+const MAX_FRAME_BYTES = 65_536
 const FALLBACK_RETRY_MS = 60_000
 /**
  * The hub's own settings, in milliseconds: {@link SandboxEventsConfig} after
@@ -142,12 +144,13 @@ const SUBSCRIBE_BURST = 32_000
 /** @internal The client rules the hub follows, pinned to the contract by a drift test. */
 /**
  * When a wait of `budgetMs` re-subscribes its id (ms after it began: when
- * min(`reserveMs`, budget / 4) is left), and how long the socket may then stay
+ * min(`reserveMs`, budget / 4) is left, times `spread`, the mark's ±10%
+ * jitter), and how long the socket may then stay
  * silent before the one read: min(`pongDeadlineMs`, half the budget left), so
  * the read runs inside the budget.
  */
-export function finalCheckSchedule(budgetMs: number, reserveMs: number, pongDeadlineMs: number): [number, number] {
-  const left = Math.min(reserveMs, budgetMs / 4)
+export function finalCheckSchedule(budgetMs: number, reserveMs: number, pongDeadlineMs: number, spread = 1): [number, number] {
+  const left = Math.min(reserveMs, budgetMs / 4) * spread
   return [budgetMs - left, Math.min(pongDeadlineMs, left / 2)]
 }
 
@@ -435,17 +438,102 @@ function jittered(value: number): number {
   return value * (1 + RECONCILE_JITTER * (Math.random() * 2 - 1))
 }
 
+/** A ±10% jitter factor for one round of a shared timer. */
+function spreadFactor(): number {
+  return 1 + (Math.random() * 2 - 1) * RECONCILE_JITTER
+}
+
+const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+const UUID_TEXT = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})$/i
+
+/** The 16 bytes (as hex) a base58 sandbox id body encodes, or `undefined`. */
+function base58UuidHex(text: string): string | undefined {
+  if (text.length === 0 || text.length > 22) return undefined
+  let value = 0n
+  for (const char of text) {
+    const digit = BASE58_ALPHABET.indexOf(char)
+    if (digit < 0) return undefined
+    value = value * 58n + BigInt(digit)
+  }
+  let zeros = 0
+  while (zeros < text.length && text[zeros] === '1') zeros++
+  const body = value === 0n ? '' : value.toString(16)
+  const hex = '00'.repeat(zeros) + (body.length % 2 === 1 ? `0${body}` : body)
+  return hex.length === 32 ? hex : undefined
+}
+
+/**
+ * The sandbox a sandbox id names, whatever its spelling: the API accepts a
+ * bare UUID, and base58 of its 16 bytes with or without the `sbx_` prefix and
+ * the region tag, and answers with its canonical spelling. Two ids of one
+ * sandbox have one identity; an id that decodes to none is its own.
+ */
+export function sandboxIdentity(sandboxId: string): string {
+  let text = sandboxId
+  if (text.toLowerCase().startsWith('urn:uuid:')) text = text.slice(9)
+  if (text.startsWith('{') && text.endsWith('}')) text = text.slice(1, -1)
+  if (UUID_TEXT.test(text)) return text.replace(/-/g, '').toLowerCase()
+  const body = sandboxId.startsWith('sbx_') ? sandboxId.slice(4) : sandboxId
+  const dash = body.indexOf('-')
+  if (dash >= 0 && dash < body.length - 1) {
+    const hex = base58UuidHex(body.slice(0, dash))
+    if (hex !== undefined) return hex
+  }
+  return base58UuidHex(body) ?? sandboxId
+}
+
+// The server answers a held read at once when the sandbox's state satisfies
+// its predicate: a loose `wait` on these states as well as the target,
+// `wait_exact` on the failure states only.
+const LOOSE_WAIT_ANSWERS: ReadonlySet<string> = new Set(['stopping', 'stopped', 'deleting', 'deleted', 'failed', 'lost'])
+const EXACT_WAIT_ANSWERS: ReadonlySet<string> = new Set(['failed', 'lost'])
+
+/** Whether the server answers a read held for `query` at once while the sandbox's wire status is `raw`. */
+function answeredAtOnce(query: ReadQuery, raw: string): boolean {
+  if (query === undefined) return false
+  const [key, wire] = query
+  if (raw === wire) return true
+  return (key === 'wait_exact' ? EXACT_WAIT_ANSWERS : LOOSE_WAIT_ANSWERS).has(raw)
+}
+
+/** Terminal states a live socket report showed: one read of the sandbox confirms them (the runner may push a provisional one). */
+const liveReports = new WeakSet<object>()
+
+/** Whether a terminal-state error came from a live socket report rather than a read or a confirming snapshot. */
+export function isLiveReport(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && liveReports.has(error)
+}
+
 function backoffMs(attempt: number): number {
   const window = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * Math.pow(2, attempt))
   return Math.random() * window
 }
 
-function chunks<T>(arr: readonly T[], n: number): readonly (readonly T[])[] {
-  const result: (readonly T[])[] = []
-  for (let i = 0; i < arr.length; i += n) {
-    result.push(arr.slice(i, i + n))
+/**
+ * `entries` of one subscribe or unsubscribe frame, split into frames of at most
+ * `MAX_IDS_PER_FRAME` entries and `MAX_FRAME_BYTES` encoded bytes.
+ * @internal
+ */
+export function frameChunks<T>(entries: readonly T[], kind: string): readonly (readonly T[])[] {
+  const encoder = new TextEncoder()
+  const base = encoder.encode(JSON.stringify({ type: kind, ids: [] })).length
+  const frames: T[][] = []
+  let current: T[] = []
+  let size = base
+  for (const entry of entries) {
+    const bytes = encoder.encode(JSON.stringify(entry)).length
+    let cost = bytes + (current.length > 0 ? 1 : 0)
+    if (current.length > 0 && (current.length === MAX_IDS_PER_FRAME || size + cost > MAX_FRAME_BYTES)) {
+      frames.push(current)
+      current = []
+      size = base
+      cost = bytes
+    }
+    current.push(entry)
+    size += cost
   }
-  return result
+  if (current.length > 0) frames.push(current)
+  return frames
 }
 
 function eventsDisabledEnv(): boolean {
@@ -598,13 +686,20 @@ interface BatchSlot {
   readonly waiters: Waiter[]
   idBytes: number
   running: boolean
-  /** A read of the batch is on the wire: new waiters go to another batch, which reads them at once. */
+  /** A read of the batch is on the wire: waiters that join it are read in a re-issued request. */
   inFlight: boolean
   intervalMs: number
   readonly statuses: Map<string, string>
   /** Ends the read on the wire once no waiter waits for it (or the hub closes). */
   abort?: AbortController
+  /** Called when a waiter joins the batch while its read is on the wire. */
+  joined?: () => void
+  /** A waiter joined during the current round: the next one is due at the minimum interval. */
+  joinedDuringRound: boolean
 }
+
+/** A batched read was re-issued for waiters that joined it. */
+const REISSUE = Symbol('reissue')
 
 const readerIds = new WeakMap<AxiosInstance, number>()
 let nextReaderId = 0
@@ -685,6 +780,8 @@ interface SocketState {
   wake: (() => void) | undefined
   clientClosing: boolean
   lastFrameAt: number
+  /** When a frame last arrived (opening a socket stamps `lastFrameAt` for the ping schedule, not this): the final check reads unless one did. */
+  lastReceivedAt: number
   /** When each id's unanswered subscribes went out, oldest first: the server
    *  answers each with one snapshot (or error), in order. */
   readonly sentAt: Map<string, number[]>
@@ -736,6 +833,8 @@ export class WaitHub {
   private readonly slots: Map<string, BatchSlot[]>
   /** A 429 or 503 holds every batch back until then. */
   private batchPausedUntil: number
+  /** The retry hint behind that pause: each batch resumes up to 10% of it later. */
+  private batchPauseMs = 0
   private readonly subscribeFlushMs: number
   private readonly staleAfterMinMs: number
   private readonly staleAfterMs: number
@@ -1073,6 +1172,7 @@ export class WaitHub {
         wake: undefined,
         clientClosing: false,
         lastFrameAt: Date.now(),
+        lastReceivedAt: 0,
         sentAt: new Map(),
         subscribeTokens: SUBSCRIBE_BURST,
         subscribeTokensAt: Date.now(),
@@ -1097,17 +1197,21 @@ export class WaitHub {
    * Wait for a predicate on `sandboxId`.
    *
    * While the waiter's socket is open or reconnecting, only the socket
-   * decides: a terminal state it reports (or a state it already held when the
-   * wait registered: a terminal one, and with `confirmHeld` a target too) is
-   * confirmed by re-subscribing the id, whose snapshot decides. A bounded wait
+   * decides: a state it already held when the wait registered (a terminal
+   * one, and with `confirmHeld` a target too) is confirmed by re-subscribing
+   * the id, whose snapshot decides, and a terminal state a live report shows
+   * rejects the wait as a live report (`isLiveReport`), which the caller
+   * confirms with one read. A bounded wait
    * still pending when min(15 s, budget / 4) is left re-subscribes its id once
    * (the final check), and is read once through the batched reads if its
    * socket then stays silent for min(the pong deadline, half the budget left). When the socket cannot
    * open (fallback, a refused mint) or events are off, the waiter is read with
    * `GET /sandboxes/batch-wait` together with the other waiters, held for
-   * `readQuery()`; a read decides like a frame, with no confirmation, and an
-   * id the read omits is `NotFoundError`, unless the response says some
-   * endpoints could not be read (then it is read again next round). A failed
+   * `readQuery()` (a newcomer joins a batch on the wire, which is re-issued
+   * with it); a read decides like a frame, with no confirmation, and an id the
+   * read omits is `NotFoundError`, unless the response says some endpoints
+   * could not be read or carries an item no request named (then it is read
+   * again next round). Answers match ids by `sandboxIdentity`. A failed
    * batch request is a failed read of every id in it, never a not-found. The reads go through `reader`, the
    * waiting client's API instance (the hub's own when none is given).
    */
@@ -1123,6 +1227,8 @@ export class WaitHub {
       readonly reader?: AxiosInstance
       /** The owning client's closed signal: ends the wait with `ClientClosedError`. */
       readonly signal?: AbortSignal
+      /** Ignore the state the hub holds (one a read already refuted). */
+      readonly skipHeld?: boolean
     } = {},
   ): Promise<WaitOutcome> {
     const { timeout, regionHint, onObserved } = options
@@ -1139,7 +1245,7 @@ export class WaitHub {
     } else {
       const [key, region] = this.socketKeyFor(sandboxId, regionHint)
       const sock = this.ensureSocket(key, region)
-      const held = sock.subscriptions.has(sandboxId) && !sock.snapshotPending.has(sandboxId)
+      const held = sock.subscriptions.has(sandboxId) && !sock.snapshotPending.has(sandboxId) && options.skipHeld !== true
         ? sock.states.get(sandboxId)
         : undefined
       if (held !== undefined) {
@@ -1177,7 +1283,7 @@ export class WaitHub {
         if (sock.ws !== undefined && sock.ws.readyState === WS_OPEN) this.armStaleSweep(sock)
       }
       if (deadline !== undefined) {
-        const [resubscribeAfter, silence] = finalCheckSchedule(deadline - start, this.finalCheckReserveMs, this.pongDeadlineMs)
+        const [resubscribeAfter, silence] = finalCheckSchedule(deadline - start, this.finalCheckReserveMs, this.pongDeadlineMs, spreadFactor())
         if (resubscribeAfter < deadline - start) {
           const t = setTimeout(() => { this.finalCheck(waiter, silence) }, Math.max(0, start + resubscribeAfter - Date.now()))
           unrefTimer(t)
@@ -1269,11 +1375,16 @@ export class WaitHub {
     this.maybeUnsubscribeForId(waiter.sandboxId)
   }
 
-  private settle(waiter: Waiter, outcome: WaitOutcome, verdict: EvalResult): void {
+  private settle(waiter: Waiter, outcome: WaitOutcome, verdict: EvalResult, liveReport = false): void {
     if (verdict === 'keep' || waiter.settled) return
     this.finishWaiter(waiter)
-    if (verdict === 'resolve') waiter.resolve(outcome)
-    else waiter.reject(new SandboxTerminalStateError(waiter.sandboxId, outcome.state, { rawState: outcome.rawState || undefined, reason: outcome.reason }))
+    if (verdict === 'resolve') {
+      waiter.resolve(outcome)
+      return
+    }
+    const error = new SandboxTerminalStateError(waiter.sandboxId, outcome.state, { rawState: outcome.rawState || undefined, reason: outcome.reason })
+    if (liveReport) liveReports.add(error)
+    waiter.reject(error)
   }
 
   private failWaiter(waiter: Waiter, error: Error): void {
@@ -1313,7 +1424,7 @@ export class WaitHub {
     const t = setTimeout(() => {
       waiter.finalCheckTimer = undefined
       if (waiter.settled || waiter.slot !== undefined) return
-      if (sock.lastFrameAt <= resubscribedAt) this.readWaiter(waiter, true)
+      if (sock.lastReceivedAt <= resubscribedAt) this.readWaiter(waiter, true)
     }, silenceMs)
     unrefTimer(t)
     waiter.finalCheckTimer = t
@@ -1341,18 +1452,51 @@ export class WaitHub {
     const key = `${readerId(waiter.reader)}:${JSON.stringify(endpoint)}:${JSON.stringify(query ?? null)}`
     const slots = this.slots.get(key) ?? []
     this.slots.set(key, slots)
-    let slot = slots.find((each) => !each.inFlight && each.waiters.length < BATCH_MAX_IDS && each.idBytes + cost <= BATCH_MAX_ID_BYTES)
+    // A batch on the wire takes newcomers too: they join its next round,
+    // which re-issues the read with them (runBatch), so waits that register at
+    // different times still share one request per query.
+    let slot = slots.find((each) => each.waiters.length < BATCH_MAX_IDS && each.idBytes + cost <= BATCH_MAX_ID_BYTES)
     if (slot === undefined) {
-      slot = { key, reader: waiter.reader, query, waiters: [], idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map() }
+      slot = { key, reader: waiter.reader, query, waiters: [], idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map(), joinedDuringRound: false }
       slots.push(slot)
     }
     slot.waiters.push(waiter)
     slot.idBytes += cost
     waiter.slot = slot
+    if (slot.inFlight) {
+      slot.joinedDuringRound = true
+      slot.joined?.()
+    }
     if (!slot.running) {
       slot.running = true
       void this.runBatch(slot)
     }
+  }
+
+  /**
+   * The answer of one batch-wait request, or `REISSUE` when a waiter joined
+   * the batch meanwhile: once the minimum interval since the request began
+   * has passed, it is cancelled and re-issued with the newcomers.
+   */
+  private raceJoin<T>(slot: BatchSlot, request: Promise<T>, startedMs: number): Promise<T | typeof REISSUE> {
+    return new Promise((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const done = (): void => {
+        if (timer !== undefined) clearTimeout(timer)
+        slot.joined = undefined
+      }
+      request.then((value) => { done(); resolve(value) }, (error: unknown) => { done(); reject(error instanceof Error ? error : new ConnectionError(String(error), { cause: error })) })
+      slot.joined = () => {
+        const left = startedMs + this.batchMinIntervalMs - Date.now()
+        if (left <= 0) {
+          done()
+          resolve(REISSUE)
+        } else if (timer === undefined) {
+          timer = setTimeout(() => { done(); resolve(REISSUE) }, left)
+          unrefTimer(timer)
+        }
+      }
+    })
   }
 
   private stopReading(waiter: Waiter): void {
@@ -1379,7 +1523,10 @@ export class WaitHub {
   /**
    * One batch's rounds: a read of its ids, then the next no sooner than its
    * interval after this one began (1 s, growing to 2 s while none of its
-   * sandboxes changed, with jitter), never before a shared 429/503 pause ends.
+   * sandboxes changed, ±10% per round), never before a shared 429/503 pause
+   * ends. A waiter that joins while a read is on the wire is read in a
+   * re-issued request, no sooner than the minimum interval after the read on
+   * the wire began.
    */
   private async runBatch(slot: BatchSlot): Promise<void> {
     let started: number | undefined
@@ -1388,13 +1535,20 @@ export class WaitHub {
     let backoffMs = 0
     let retryPauseMs = 0
     let spread = 1
+    let reissue = false
     try {
       // Waiters registered in the same turn share the first read; batches
       // that formed apart merge at their next round (absorbSiblings).
       for (let turn = 0; turn < 8; turn++) await Promise.resolve()
       while (slot.waiters.length > 0 && !this.closed) {
         let due = this.batchPausedUntil
-        if (started !== undefined) due = Math.max(due, started + slot.intervalMs * spread, started + retryPauseMs)
+        // Each batch resumes after the shared pause with its own spread.
+        if (due > Date.now()) due += Math.random() * RECONCILE_JITTER * this.batchPauseMs
+        if (started !== undefined && !reissue) {
+          // A waiter that joined the last round is read at the minimum interval.
+          const interval = slot.joinedDuringRound ? this.batchMinIntervalMs : slot.intervalMs * spread
+          due = Math.max(due, started + interval, started + retryPauseMs * spread)
+        }
         const pause = due - Date.now()
         if (pause > 0) {
           await sleepUnref(Math.min(pause, MAX_TIMER_DELAY_MS))
@@ -1408,16 +1562,30 @@ export class WaitHub {
         this.absorbSiblings(slot)
         const waiters = slot.waiters.filter((waiter) => !waiter.settled)
         if (waiters.length === 0) break
+        reissue = false
+        slot.joinedDuringRound = false
         started = Date.now()
-        spread = 1 + Math.random() * RECONCILE_JITTER
+        spread = spreadFactor()
         for (const waiter of waiters) waiter.lastReadAt = started
         let found: Map<string, SandboxDto>
         let partial: boolean
+        let refused: Map<string, Error>
         slot.inFlight = true
         const abort = new AbortController()
         slot.abort = abort
         try {
-          ;({ found, partial } = await this.batchRead(slot, waiters, abort.signal))
+          const request = this.batchRead(slot, waiters, abort.signal)
+          const answer = await this.raceJoin(slot, request, started)
+          if (answer === REISSUE) {
+            // A waiter joined: re-issue at once with it.
+            request.catch(() => undefined)
+            abort.abort()
+            slot.inFlight = false
+            slot.abort = undefined
+            reissue = true
+            continue
+          }
+          ;({ found, partial, refused } = answer)
         } catch (error) {
           slot.inFlight = false
           slot.abort = undefined
@@ -1442,8 +1610,9 @@ export class WaitHub {
             }
             const hint = retryAfterMs(error)
             if ((error.statusCode === 429 || error.statusCode === 503) && hint > 0) {
-              // One pause for every batch, with jitter on top.
-              this.batchPausedUntil = Math.max(this.batchPausedUntil, Date.now() + hint * (1 + Math.random() * RECONCILE_JITTER))
+              // One pause for every batch; each resumes with its own spread on top.
+              this.batchPausedUntil = Math.max(this.batchPausedUntil, Date.now() + hint)
+              this.batchPauseMs = hint
             }
             backoffMs = Math.min(Math.max(READ_RETRY_MIN_DELAY_MS, backoffMs * 2), READ_RETRY_MAX_DELAY_MS)
             retryPauseMs = Math.max(hint, backoffMs)
@@ -1472,9 +1641,20 @@ export class WaitHub {
         let changed = false
         for (const waiter of waiters) {
           if (waiter.slot !== slot || waiter.settled) continue
-          const detail = found.get(waiter.sandboxId)
-          // Some endpoints went unread: the id is unknown, read again next round.
-          if (detail === undefined && partial) continue
+          const identity = sandboxIdentity(waiter.sandboxId)
+          const refusal = refused.get(identity)
+          if (refusal !== undefined) {
+            // Its own item broke the contract: only this wait fails.
+            this.failWaiter(waiter, refusal)
+            continue
+          }
+          const detail = found.get(identity)
+          if (detail === undefined && partial) {
+            // Some endpoints went unread: the id is unknown, read again next
+            // round (the final check's one read ends here).
+            if (waiter.readOnce) this.stopReading(waiter)
+            continue
+          }
           if (detail === undefined) {
             this.failWaiter(waiter, new NotFoundError(`sandbox ${waiter.sandboxId} was not found`, { statusCode: 404, code: 'NOT_FOUND', source: 'SDK' }))
             changed = true
@@ -1519,7 +1699,7 @@ export class WaitHub {
    */
   private absorbSiblings(slot: BatchSlot): void {
     const now = Date.now()
-    for (const sibling of this.slots.get(slot.key) ?? []) {
+    for (const sibling of [...(this.slots.get(slot.key) ?? [])]) {
       if (sibling === slot || sibling.inFlight) continue
       for (const waiter of [...sibling.waiters]) {
         const cost = idCost(waiter.sandboxId)
@@ -1535,8 +1715,14 @@ export class WaitHub {
     }
   }
 
-  /** The sandboxes a batch-wait answers, by id, and whether it left some endpoints unread (`X-Daytona-Cells-Failed`). */
-  private async batchRead(slot: BatchSlot, waiters: readonly Waiter[], signal: AbortSignal): Promise<{ found: Map<string, SandboxDto>; partial: boolean }> {
+  /**
+   * The sandboxes a batch-wait answers, by identity (`sandboxIdentity`: the API
+   * answers with the canonical spelling of an id); whether an id it omits may
+   * still exist (the response left some endpoints unread,
+   * `X-Daytona-Cells-Failed`, or it carries an item no request named); and the
+   * items that broke the contract, by identity.
+   */
+  private async batchRead(slot: BatchSlot, waiters: readonly Waiter[], signal: AbortSignal): Promise<{ found: Map<string, SandboxDto>; partial: boolean; refused: Map<string, Error> }> {
     const ids = [...new Set(waiters.map((waiter) => waiter.sandboxId))]
     const params: Record<string, string | number> = { ids: ids.join(',') }
     let holdMs: number | undefined
@@ -1555,12 +1741,26 @@ export class WaitHub {
     const body = response.data
     const items = body !== null && typeof body === 'object' ? (body as { sandboxes?: unknown }).sandboxes : undefined
     if (!Array.isArray(items)) throw new BadRequestError('malformed response: sandboxes must be a list', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+    const requested = new Set(ids.map(sandboxIdentity))
     const found = new Map<string, SandboxDto>()
+    const refused = new Map<string, Error>()
+    let partial = headerValue(response.headers, CELLS_FAILED_HEADER) !== ''
     for (const item of items) {
-      assertSandboxResponse(item)
-      found.set(item.id, item)
+      const itemId = item !== null && typeof item === 'object' ? (item as { id?: unknown }).id : undefined
+      if (typeof itemId !== 'string') throw new BadRequestError('malformed response: a sandbox has no id', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+      const identity = sandboxIdentity(itemId)
+      try {
+        assertSandboxResponse(item)
+      } catch (error) {
+        refused.set(identity, error instanceof Error ? error : new ConnectionError(String(error), { cause: error }))
+        continue
+      }
+      found.set(identity, item)
+      // An item no request named: an id the answer omits may be its other
+      // spelling, so none is concluded missing this round.
+      if (!requested.has(identity)) partial = true
     }
-    return { found, partial: headerValue(response.headers, CELLS_FAILED_HEADER) !== '' }
+    return { found, partial, refused }
   }
 
   private observeRead(waiter: Waiter, detail: SandboxDto): void {
@@ -1579,7 +1779,11 @@ export class WaitHub {
       this.stopReading(waiter)
       return
     }
-    const query = waiter.readQuery()
+    let query = waiter.readQuery()
+    // The server would answer a read held for this query at once while the
+    // sandbox stays like this: the id moves to the unheld reads, so one
+    // sandbox does not turn its held batch into polling.
+    if (answeredAtOnce(query, raw)) query = undefined
     const slot = waiter.slot
     if (slot !== undefined && JSON.stringify(slot.query ?? null) !== JSON.stringify(query ?? null)) {
       // A held read follows what the waiter last saw (`wait_exact` once a
@@ -1640,10 +1844,11 @@ export class WaitHub {
         }
         if (err instanceof MintRefusedError) {
           // Not a failed connect: the waiters are read in batches until the
-          // socket opens, and the mint waits for its retry hint with full
-          // jitter on top.
+          // socket opens, and the mint backs off (reconnect_backoff, full
+          // jitter) with its retry hint as the floor; the count resets when a
+          // socket opens.
           this.startSocketReads(sock)
-          const pause = err.retryAfterMs + backoffMs(sock.mintRefusals)
+          const pause = Math.max(err.retryAfterMs, backoffMs(sock.mintRefusals))
           sock.mintRefusals++
           await sleepUnref(Math.min(pause, MAX_TIMER_DELAY_MS))
           continue
@@ -2051,10 +2256,11 @@ export class WaitHub {
 
   /**
    * Resolve or reject waiters on a frame. A target state decides, and so does
-   * `destroyed`. Any other terminal state is confirmed first: the id is
-   * re-subscribed and the snapshot that answers that subscribe decides, with
-   * no HTTP read (a terminal frame meanwhile decides nothing). A state the hub
-   * held when a waiter registered is confirmed the same way. `answered` is
+   * `destroyed`. A state the hub held when a waiter registered is confirmed
+   * first: the id is re-subscribed and the snapshot that answers that
+   * subscribe decides. Any other terminal state a report shows rejects the
+   * waiter as a live report (`isLiveReport`), which its caller confirms with
+   * one read of the sandbox. `answered` is
    * when the subscribe a snapshot answers went out (undefined for an event);
    * `replay` re-evaluates the state the socket holds for an older snapshot
    * that answered a subscribe.
@@ -2062,7 +2268,6 @@ export class WaitHub {
   private dispatchState(sock: SocketState, sandboxId: string, outcome: WaitOutcome, answered: number | undefined, replay = false): void {
     const list = this.waiters.get(sandboxId)
     if (!list) return
-    let confirm = false
     for (const w of [...list]) {
       if (!replay) {
         w.lastRaw = outcome.rawState || w.lastRaw
@@ -2083,12 +2288,13 @@ export class WaitHub {
         // A target, or a sandbox gone for good, decides at once, also while
         // another report is being confirmed.
         this.settle(w, outcome, verdict)
-      } else if (verdict === 'reject' && w.confirmSince === undefined) {
-        w.confirmSince = Date.now()
-        confirm = true
+      } else if (verdict === 'reject' && (answered === undefined || w.confirmSince === undefined)) {
+        // A live report: the runner may push a terminal state that is
+        // provisional, and a fresh snapshot shows the same, so one read of
+        // the sandbox confirms it (the caller's).
+        this.settle(w, outcome, verdict, true)
       }
     }
-    if (confirm) this.enqueueSubscribeIds(sock, [sandboxId])
   }
 
   private dispatchNotFound(sock: SocketState, sandboxId: string, wasKnown: boolean): void {
@@ -2290,19 +2496,20 @@ export class WaitHub {
       sock.snapshotPending.set(id, sock.versions.get(id) ?? -1)
       sock.heardAt.set(id, now)
     }
-    for (const chunk of chunks(ids, MAX_IDS_PER_FRAME)) {
+    for (const chunk of frameChunks(ids.map((id) => ({ id, known: this.known.has(id) })), 'subscribe')) {
       await this.takeSubscribeBudget(sock, chunk.length)
       if (sock.ws !== ws || ws.readyState !== WS_OPEN) return
       const sent = Date.now()
-      for (const id of chunk) {
+      for (const { id } of chunk) {
+        // The server answers each subscribe with one snapshot, in order, but
+        // may fold queued snapshots of one id into one frame: this queue can
+        // then run one entry behind, which only makes a confirmation wait for
+        // the next snapshot (it never takes an older one for a newer one).
         const list = sock.sentAt.get(id)
         if (list === undefined) sock.sentAt.set(id, [sent])
         else list.push(sent)
       }
-      const frame = {
-        type: 'subscribe',
-        ids: chunk.map((id) => ({ id, known: this.known.has(id) })),
-      }
+      const frame = { type: 'subscribe', ids: chunk }
       try {
         ws.send(JSON.stringify(frame))
       } catch {
@@ -2321,7 +2528,7 @@ export class WaitHub {
   }
 
   private sendUnsubscribeIds(ws: WebSocket, ids: readonly string[]): void {
-    for (const chunk of chunks(ids, MAX_IDS_PER_FRAME)) {
+    for (const chunk of frameChunks(ids, 'unsubscribe')) {
       try {
         ws.send(JSON.stringify({ type: 'unsubscribe', ids: chunk }))
       } catch {
@@ -2408,7 +2615,7 @@ export class WaitHub {
   }
 
   private noteSocketFrame(sock: SocketState): void {
-    sock.lastFrameAt = Date.now()
+    sock.lastFrameAt = sock.lastReceivedAt = Date.now()
     sock.consecutiveFailures = 0
     sock.credentialRefusals = 0
     sock.reconnectAttempt = 0
