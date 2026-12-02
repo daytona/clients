@@ -2732,4 +2732,28 @@ describe('review round 5', () => {
       await h.detach()
     }
   })
+
+  it('leaves no confirm window behind when the socket is rekeyed during the collection window', async () => {
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      waiting.catch(() => undefined)
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 1 })
+      await new Promise((r) => setTimeout(r, 5))
+      // The socket learns its destination while the confirming read waits in
+      // its window.
+      h.learn('abc-regiona', 'endpoint-x')
+      await until(() => api.singleReads.length === 1)
+      await new Promise((r) => setTimeout(r, 30))
+      const windows = (h as unknown as { confirmWindows: Map<unknown, Map<string, unknown>> }).confirmWindows
+      expect([...windows.values()].flatMap((byKey) => [...byKey.keys()])).toEqual([])
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
+      await expect(waiting).resolves.toMatchObject({ state: 'started' })
+    } finally {
+      await h.detach()
+    }
+  })
 })

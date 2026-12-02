@@ -2987,13 +2987,16 @@ export class WaitHub {
       byReader = new Map()
       this.confirmWindows.set(reader, byReader)
     }
-    let window = byReader.get(sock.key)
+    // The key now: a socket rekeyed during the window (rekeySocket) must not
+    // leave this window behind in confirmWindows.
+    const key = sock.key
+    let window = byReader.get(key)
     if (window === undefined) {
       const created: ConfirmWindow = { reader, entries: new Map(), factor: confirmJitter() }
       window = created
-      byReader.set(sock.key, created)
+      byReader.set(key, created)
       created.timer = setTimeout(() => {
-        if (byReader.get(sock.key) === created) byReader.delete(sock.key)
+        if (byReader.get(key) === created) byReader.delete(key)
         if (byReader.size === 0 && this.confirmWindows.get(reader) === byReader) this.confirmWindows.delete(reader)
         void this.flushConfirmWindow(created)
       }, CONFIRM_WINDOW_MS)
