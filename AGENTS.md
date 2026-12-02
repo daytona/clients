@@ -1212,7 +1212,9 @@ causes a resolver conflict there.
   (`pydantic<3`). No caps on minor versions.
 - **Preferred versions come from the lockfiles** (`sdk-python/uv.lock`,
   `sdk-typescript/package-lock.json`): the regular CI jobs install from them
-  (`uv sync --locked`, `npm ci`), as does local development, and Dependabot
+  (`uv sync --locked`, `npm ci`), as does local development outside the
+  publish-time v0 bundle (bundling merges v0's dependencies into
+  `package.json`, which then needs `npm install`), and Dependabot
   (`versioning-strategy: increase-if-necessary`) moves them to new releases
   without touching the manifest floors. Users' resolvers pick the newest
   version in range on their own.
