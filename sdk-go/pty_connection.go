@@ -220,7 +220,7 @@ func (c *PTYConnection) logTail() ([]byte, error) {
 			return nil, err
 		}
 		tail = append(tail, data...)
-		if page.EOF || len(page.Items) == 0 || page.NextCursor == cursor {
+		if page.EOF || page.NextCursor == "" || page.NextCursor == cursor {
 			return tail, nil
 		}
 		cursor = page.NextCursor

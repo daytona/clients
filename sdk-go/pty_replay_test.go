@@ -151,6 +151,36 @@ func TestPTYCreate_whenProcessEndsBeforeTheConnectionOpens(t *testing.T) {
 	require.Equal(t, "c2", requests[4].Query.Get("cursor"))
 }
 
+func TestPTYCreate_whenTailHasAnEmptyPageBeforeTheEnd(t *testing.T) {
+	// Given
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /toolbox/sbx/processes": jsonHandler(t, ptyFixture("pty")),
+		"GET /toolbox/sbx/processes/p/logs": func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Query().Get("cursor") {
+			case "":
+				writeJSON(t, w, logPage("c1", false))
+			case "c1":
+				writeJSON(t, w, logPage("c2", false))
+			case "c2":
+				writeJSON(t, w, logPage("c3", false, "late"))
+			default:
+				writeJSON(t, w, logPage("c3", false))
+			}
+		},
+		"GET /toolbox/sbx/processes/p/attach": rawWebSocket(t, closeWithoutStatus),
+	})
+	sandbox := newPTYTestSandbox(t, fake.Server)
+	// When
+	connection, err := sandbox.PTY().Create(t.Context(), "", nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, connection.Close()) })
+	output, err := io.ReadAll(connection)
+	// Then: the empty page is read past, and the read stops where the cursor stops moving.
+	require.NoError(t, err)
+	require.Equal(t, "late", string(output))
+	require.Len(t, fake.requests(), 6)
+}
+
 func TestPTYAttach_whenCursorIsGiven(t *testing.T) {
 	// Given
 	fake := newFakeServer(t, map[string]http.HandlerFunc{

@@ -147,6 +147,23 @@ describe('PTY attach', () => {
     ])
   })
 
+  it('reads past an empty page that is not the end of the log, and stops where the cursor stops', async () => {
+    // Given
+    get.mockResolvedValueOnce(page('c1', false))
+      .mockResolvedValueOnce(page('c2', false))
+      .mockResolvedValueOnce(page('c3', false, 'late'))
+      .mockResolvedValueOnce(page('c3', false))
+    const pending = pty().attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    // When
+    socket.serverClose(1005)
+    // Then
+    await expect(readAll(connection)).resolves.toBe('late')
+    expect(get).toHaveBeenCalledTimes(4)
+  })
+
   it('reads no log for a replaying connection that delivered output', async () => {
     // Given
     get.mockResolvedValueOnce(page('c1', false))

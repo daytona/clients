@@ -360,7 +360,7 @@ export class ProcessHandle {
     for (;;) {
       const page = await this.logs({ cursor: next, encoding: 'base64' })
       for (const frame of page.items) chunks.push(logFrameBytes(frame.data))
-      if (page.eof || page.items.length === 0 || page.nextCursor === next) return chunks
+      if (page.eof || page.nextCursor === '' || page.nextCursor === next) return chunks
       next = page.nextCursor
     }
   }
