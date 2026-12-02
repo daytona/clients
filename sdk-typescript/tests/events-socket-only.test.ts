@@ -259,19 +259,36 @@ describe('the batched reads', () => {
   })
 
   it('share one pause for a 429 with a retry hint', async () => {
-    let calls = 0
+    // Two waits in separate batches (an unheld query and a held one). The
+    // first batch's request is refused with 429 and a 300 ms hint: from then
+    // on neither batch sends anything until the hint has passed, though the
+    // second one's own interval (20 ms) is shorter.
     const api = fakeApi(() => 'running')
-    const original = (api.instance.get as jest.Mock).getMockImplementation()!
-    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: unknown) => {
-      calls += 1
-      if (calls === 1) throw new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 300 })
-      return original(url, config)
+    const requests: Array<{ at: number; ids: string }> = []
+    let refusedAt = 0
+    let unheldCalls = 0
+    ;(api.instance.get as jest.Mock).mockImplementation(async (_url: string, config: { params: Record<string, unknown> }) => {
+      const ids = String(config.params['ids'])
+      requests.push({ at: Date.now(), ids })
+      if (ids === 'a-regiona' && ++unheldCalls === 1) {
+        refusedAt = Date.now()
+        throw new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 300 })
+      }
+      // The held batch answers `booting` until the pause has passed.
+      const status = ids === 'b-regiona' && (refusedAt === 0 || Date.now() < refusedAt + 300) ? 'booting' : 'running'
+      return { data: { sandboxes: [detail(ids, status)] }, headers: {} }
     })
-    const h = hub(api, [], {}, { enabled: false })
-    const started = Date.now()
-    await h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['started', 'stopped']), new Set()), { timeout: 10_000, reader: api.instance })
-    expect(Date.now() - started).toBeGreaterThanOrEqual(290)
-    expect(calls).toBe(2)
+    const h = hub(api, [], { batchMinIntervalMs: 20, batchMaxIntervalMs: 20 }, { enabled: false })
+    const unheld = h.wait('a-regiona', targetPredicate(new Set<SandboxState>(['started', 'stopped']), new Set()), { timeout: 10_000, reader: api.instance })
+    const held = h.wait('b-regiona', started(), { timeout: 10_000, reader: api.instance })
+    await Promise.all([unheld, held])
+    expect(refusedAt).toBeGreaterThan(0)
+    const during = requests.filter((request) => request.at > refusedAt + 5 && request.at < refusedAt + 295)
+    expect(during).toEqual([])
+    // Both batches read again once the pause ended.
+    expect(requests.some((request) => request.ids === 'a-regiona' && request.at >= refusedAt + 295)).toBe(true)
+    expect(requests.some((request) => request.ids === 'b-regiona' && request.at >= refusedAt + 295)).toBe(true)
+    await h.detach()
   })
 })
 
@@ -782,6 +799,23 @@ describe('review round 2', () => {
     await expect(h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })).resolves.toMatchObject({ state: 'started' })
     await new Promise((r) => setTimeout(r, 100))
     expect([api.mints, api.batches.length, sockets]).toEqual([1, 1, 0])
+    await h.detach()
+  })
+
+  it('retries a mint that answers 501 with another code, like a failed connect', async () => {
+    const api = fakeApi(() => 'booting')
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      api.mints += 1
+      if (api.mints === 1) throw createDaytonaError('later', 501, 'NOT_IMPLEMENTED', 'DAYTONA_API')
+      return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+    await until(() => ws.subscribed().length === 1)
+    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+    await expect(waiting).resolves.toMatchObject({ state: 'started' })
+    expect(api.mints).toBe(2)
     await h.detach()
   })
 
@@ -1426,5 +1460,47 @@ describe('review round 5', () => {
     await sandbox.wait({ timeoutSeconds: 10 })
     expect(sandbox.error).toBe(expected)
     await h.detach()
+  })
+
+  it('times a batch round from when its request goes out', async () => {
+    // The first round's request leaves 80 ms after it was scheduled
+    // (resolving its credential, say); later ones leave at once. The second
+    // round is still sent no sooner than the minimum interval after the first.
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0)
+    const api = fakeApi(() => 'booting')
+    const sends: number[] = []
+    ;(api.instance.get as jest.Mock).mockImplementation(async (_url: string, config: { params: Record<string, unknown>; daytona?: { onSend?: () => void } }) => {
+      if (sends.length === 0) await new Promise((r) => setTimeout(r, 80))
+      sends.push(Date.now())
+      config.daytona?.onSend?.()
+      return { data: { sandboxes: String(config.params['ids']).split(',').map((id) => detail(id, 'booting')) }, headers: {} }
+    })
+    const h = hub(api, [], { batchMinIntervalMs: 200, batchMaxIntervalMs: 200 }, { enabled: false })
+    try {
+      const multi = targetPredicate(new Set<SandboxState>(['started', 'stopped']), new Set<SandboxState>(['error']))
+      await expect(h.wait('abc-regiona', multi, { timeout: 900, reader: api.instance })).rejects.toBeInstanceOf(RequestTimeoutError)
+    } finally {
+      random.mockRestore()
+    }
+    const gaps = sends.slice(1).map((at, index) => at - sends[index]!)
+    expect(gaps.length).toBeGreaterThanOrEqual(2)
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(199)
+    await h.detach()
+  })
+
+  it('records no subscribe send time for a frame the socket refused to send', async () => {
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    ws.send = () => { throw new Error('socket closing') }
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const waiting = h.wait('abc-regiona', started(), { timeout: 5_000 }).catch(() => undefined)
+    await new Promise((r) => setTimeout(r, 50))
+    const sockets = (h as unknown as { sockets: Map<string, { lastSent: Map<string, number>; sentAt: Map<string, number[]> }> }).sockets
+    for (const sock of sockets.values()) {
+      expect(sock.lastSent.has('abc-regiona')).toBe(false)
+      expect(sock.sentAt.has('abc-regiona')).toBe(false)
+    }
+    await h.detach()
+    await waiting
   })
 })

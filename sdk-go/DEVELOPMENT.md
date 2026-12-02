@@ -277,9 +277,12 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   signals `batchSlot.joined`; `readJoinable` cancels the request once 1s has
   passed since it began and the round re-issues it with the newcomer. A new
   batch waits up to 50ms for waits registering together (`newTestClient`
-  turns that off so virtual clocks advance). An item is taken like a frame
-  (`acceptBatchItem` / `mergeSparseInfo`): its state and error, plus fields
-  the handle lacks. Test fakes written for single
+  turns that off so virtual clocks advance). An item is merged into the
+  handle by `acceptBatchItem` / `mergeBatchItem`: its state; every field it
+  carries with a value replaces the handle's, while an omitted or null one
+  keeps it; the error message follows presence (always sent, so a null
+  clears it). Rounds are timed from when each request goes out (the
+  transport's `apiRequest.OnSend`), not from when they were scheduled. Test fakes written for single
   reads keep working: `helpers_test.go` `singleReads` answers a batch from
   the fake's `GET /sandboxes/{id}` handlers.
 - Tests share `newFakeServer`, `writeJSON`, `jsonHandler`, `sandboxFixture` and

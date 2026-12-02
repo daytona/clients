@@ -1117,7 +1117,10 @@ skipping exist only in the TypeScript tool).
   does not take moves to the unheld group, so one such id does not turn a
   held request into polling (Python `_answered_at_once`, TypeScript
   `answeredAtOnce`, Go `answeredAtOnce`). A batch is re-issued no sooner than
-  1 s after its previous request began, growing to 2 s while none of its
+  1 s after its previous request went out (timed from the send, after its
+  credential resolved, not from when the round was scheduled: Python
+  `RequestSpec.on_send`, TypeScript the adapter's `daytona.onSend`, Go
+  `apiRequest.OnSend`), growing to 2 s while none of its
   sandboxes changed (each round's interval lengthened by 0–20%, never
   shortened, so 1 s stays a floor: Python `_batch_spread`, TypeScript
   `batchSpread`, Go `batchRounds.spread`); a transient failure backs off
@@ -1220,12 +1223,12 @@ skipping exist only in the TypeScript tool).
   `WaitForever` removes the SDK deadline; CLI `--timeout` / `--no-wait`). Its
   steps (left `started`, start begun, `started`) run with Python
   `confirm_held`, TypeScript `confirmHeld`, Go `sandboxWait.confirmHeld`: a
-  target frame received during a step ends it and a terminal one is confirmed
-  by a read as for any wait, while a state the hub held when a step registered (Python
-  `WaitOutcome.held`, TypeScript `held`, Go `stateObservation.Held`), target
-  or terminal, `destroyed` included, is confirmed by re-subscribing, since a
-  restart ends in the state it began in; a snapshot answering
-  a subscribe sent before the step confirms nothing. `error` / `destroying` /
+  target frame received during a step ends it; a target the hub held when a
+  step registered (Python `WaitOutcome.held`, TypeScript `held`, Go
+  `stateObservation.Held`) is confirmed by re-subscribing, since a restart
+  ends in the state it began in, and a snapshot answering a subscribe sent
+  before the step confirms nothing; a terminal state, live or held,
+  `destroyed` included, gets the shared confirming read as for any wait. `error` / `destroying` /
   `destroyed`, and `stopped` / `paused` once the wait has seen the start
   begin, raise `SandboxTerminalStateError` (CLI exit 6); a start refused or
   failed before the wait sees it begin, which leaves the sandbox `stopped`,

@@ -467,3 +467,36 @@ func TestSentAtSignalsTheNextSubscribeOfTheWatchedID(t *testing.T) {
 	sent, _ := live.SentAt()
 	require.True(t, sent.After(first))
 }
+
+func TestASubscribeSendTimeIsRecordedOnlyOnceItsFrameIsWritten(t *testing.T) {
+	// Given: an id due for a subscribe.
+	f := newFixture(t, 0)
+	now := f.clock.Now()
+	w := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }}
+	s := &session[Update]{hub: f.hub, entries: map[string]*entry[Update]{
+		"sbx": {listeners: map[*listener[Update]]struct{}{w: {}}, fresh: true, version: -1},
+	}, tokens: subscribeBurst, tokensAt: now, flushAt: now}
+	w.session = s
+	f.hub.mu.Lock()
+	defer f.hub.mu.Unlock()
+	signal := make(chan struct{})
+	s.entries["sbx"].sentSignal = signal
+	// When the frame is built, but not yet written
+	batches := s.pending(now)
+	// Then nothing is published yet: a blocked write cannot start a final
+	// check's silence window.
+	require.True(t, s.entries["sbx"].lastSent.IsZero())
+	require.Empty(t, s.entries["sbx"].sentAt)
+	select {
+	case <-signal:
+		t.Fatal("signalled before the write")
+	default:
+	}
+	// When the write succeeded
+	written := now.Add(time.Second)
+	s.markSent(batches, written)
+	// Then the send time is the write's.
+	require.Equal(t, written, s.entries["sbx"].lastSent)
+	require.Equal(t, []time.Time{written}, s.entries["sbx"].sentAt)
+	expectClosed(t, signal)
+}

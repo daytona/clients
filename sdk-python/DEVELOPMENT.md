@@ -182,7 +182,10 @@ Reads in `_wait_for_state`:
   the hub held it when the waiter registered, goes to `_report_terminal`:
   one plain read per report and socket (`_confirm_reads` / `_confirm_read`,
   shared by every waiter on the id, judged per waiter by `_judge`) decides.
-  A read that shows a state to wait on refutes the report: its
+  A read that shows the waiter's target resolves it, and one that shows a
+  terminal state no lag can show (or the reported state again) raises with
+  the read's state and reason; only a read that shows a state the wait goes
+  on through (neither target nor terminal) refutes the report: its
   `(wire status, version)` goes into `refuted`, frames and held states
   repeating it decide nothing (`repeated_at` makes the final check still
   read), and while it repeats it is read again on the back-off of

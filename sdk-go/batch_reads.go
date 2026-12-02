@@ -406,16 +406,26 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	query := slot.query
 	readCtx, cancel := context.WithCancel(ctx)
 	slot.cancel = cancel
-	rounds.started, rounds.reissue = time.Now(), false
+	// The round starts when its request goes out (sent, set by the
+	// transport's OnSend), not when it was scheduled, so the next round is
+	// never sent less than the interval after it; scheduled now until then.
+	var sent atomic.Pointer[time.Time]
+	scheduled := time.Now()
+	sent.Store(&scheduled)
+	rounds.started, rounds.reissue = scheduled, false
 	// This round's interval and retry pause are lengthened by up to 20% and
 	// never shortened: the minimum interval stays a floor.
 	rounds.spread = 1 + 2*batchJitter*b.random()
 	b.mu.Unlock()
 
-	result, elapsed, reissued, err := b.readJoinable(readCtx, cancel, slot, rounds.started, query, members)
+	result, elapsed, reissued, err := b.readJoinable(readCtx, cancel, slot, &sent, query, members)
 	cancel()
 
 	b.mu.Lock()
+	rounds.started = *sent.Load()
+	for _, member := range members {
+		member.lastRead = rounds.started
+	}
 	slot.inFlight, slot.cancel = false, nil
 	if len(slot.members) == 0 {
 		// Every member left while the read was on the wire.
@@ -443,11 +453,12 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	return true
 }
 
-// readJoinable is one batch-wait request for members. A member that joins
-// while it is on the wire cancels it once batchMinInterval has passed since
-// started, so the caller re-issues it with the newcomer (reissued).
+// readJoinable is one batch-wait request for members; sent holds when it
+// went out. A member that joins while it is on the wire cancels it once
+// batchMinInterval has passed since it went out, so the caller re-issues it
+// with the newcomer (reissued).
 func (b *batchReader) readJoinable(
-	ctx context.Context, cancel context.CancelFunc, slot *batchSlot, started time.Time,
+	ctx context.Context, cancel context.CancelFunc, slot *batchSlot, sent *atomic.Pointer[time.Time],
 	query batchQuery, members []*batchMember,
 ) (result batchAnswer, elapsed time.Duration, reissued bool, err error) {
 	var joined atomic.Bool
@@ -459,7 +470,7 @@ func (b *batchReader) readJoinable(
 			return
 		case <-slot.joined:
 		}
-		mark := time.NewTimer(time.Until(started.Add(batchMinInterval)))
+		mark := time.NewTimer(time.Until(sent.Load().Add(batchMinInterval)))
 		defer mark.Stop()
 		select {
 		case <-done:
@@ -468,7 +479,10 @@ func (b *batchReader) readJoinable(
 			cancel()
 		}
 	})
-	result, elapsed, err = b.read(ctx, query, members)
+	result, elapsed, err = b.read(ctx, query, members, func() {
+		now := time.Now()
+		sent.Store(&now)
+	})
 	close(done)
 	watcher.Wait()
 	return result, elapsed, joined.Load(), err
@@ -560,7 +574,7 @@ type batchAnswer struct {
 
 // read is one batch-wait request.
 func (b *batchReader) read(
-	ctx context.Context, query batchQuery, members []*batchMember,
+	ctx context.Context, query batchQuery, members []*batchMember, onSend func(),
 ) (batchAnswer, time.Duration, error) {
 	ids := make([]string, 0, len(members))
 	seen := make(map[string]bool, len(members))
@@ -586,6 +600,7 @@ func (b *batchReader) read(
 	started := time.Now()
 	request := apiRequest{
 		Path: "/sandboxes/batch-wait", Query: values, Result: &raw, Timeout: timeout, ResponseHeaders: &headers,
+		OnSend: onSend,
 	}
 	err := b.client.api().do(ctx, request)
 	elapsed := time.Since(started)

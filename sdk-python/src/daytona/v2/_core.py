@@ -174,6 +174,9 @@ class RequestSpec:
     # Not part of the request's identity: two specs that send the same request
     # are equal whatever they do with the response headers.
     on_headers: Optional[Callable[[Mapping[str, str]], None]] = field(default=None, compare=False, repr=False)
+    # Called once per attempt as the request goes on the wire (after its
+    # credential is resolved): the batched reads time their rounds from it.
+    on_send: Optional[Callable[[], None]] = field(default=None, compare=False, repr=False)
 
 
 def parse_error_payload(status_code: int, payload: JsonObject) -> DaytonaError:

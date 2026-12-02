@@ -52,6 +52,9 @@ var ClientRules = struct {
 type clock interface {
 	Now() time.Time
 	NewTimer(time.Duration) timer
+	// NewTimerAt fires at an absolute instant: a deadline computed under the
+	// hub lock stays exact however late the timer is armed.
+	NewTimerAt(time.Time) timer
 }
 
 type timer interface {
@@ -64,6 +67,10 @@ type wallClock struct{}
 func (wallClock) Now() time.Time { return time.Now() }
 func (wallClock) NewTimer(d time.Duration) timer {
 	return wallTimer{time.NewTimer(d)}
+}
+
+func (wallClock) NewTimerAt(at time.Time) timer {
+	return wallTimer{time.NewTimer(time.Until(at))}
 }
 
 type wallTimer struct{ *time.Timer }

@@ -1377,12 +1377,19 @@ class WaitHub:
                 slot.task.cancel()
 
     async def _read_round(
-        self, slot: _BatchSlot, waiters: List[_Waiter], started: float
+        self, slot: _BatchSlot, waiters: List[_Waiter], sent: List[float]
     ) -> Optional[Tuple[Dict[str, JsonObject], bool, Dict[str, DaytonaError]]]:
         """One batch-wait request for ``waiters``; ``None`` when a waiter joined
         the batch meanwhile and the request was re-issued with it: cancelled
-        once the minimum interval since it began has passed."""
-        request = asyncio.ensure_future(self._batch_read(slot, waiters))
+        once the minimum interval since it went out has passed. ``sent`` holds
+        when it went out: the round starts there (``on_send``), not when it
+        was scheduled, so the next round is never sent less than the interval
+        after it."""
+
+        def on_send() -> None:
+            sent[0] = _clock.monotonic()
+
+        request = asyncio.ensure_future(self._batch_read(slot, waiters, on_send))
         try:
             joined = asyncio.ensure_future(slot.joined.wait())
             try:
@@ -1391,7 +1398,7 @@ class WaitHub:
                 joined.cancel()
             if request.done():
                 return request.result()
-            left = started + self._batch_min_interval_s - _clock.monotonic()
+            left = sent[0] + self._batch_min_interval_s - _clock.monotonic()
             if left > 0:
                 mark = asyncio.ensure_future(_sleep(left))
                 try:
@@ -1450,16 +1457,21 @@ class WaitHub:
             waiters = [w for w in slot.waiters if not w.future.done()]
             if not waiters:
                 break
-            started = _clock.monotonic()
+            # When the round's request goes out (on_send); scheduled now until
+            # then.
+            sent = [_clock.monotonic()]
             spread = _batch_spread()
             for waiter in waiters:
-                waiter.last_read_at = started
+                waiter.last_read_at = sent[0]
             slot.in_flight = True
             try:
                 try:
-                    answer = await self._read_round(slot, waiters, started)
+                    answer = await self._read_round(slot, waiters, sent)
                 finally:
                     slot.in_flight = False
+                    started = sent[0]
+                    for waiter in waiters:
+                        waiter.last_read_at = started
             except asyncio.CancelledError:
                 raise
             except Exception as error:
@@ -1570,7 +1582,7 @@ class WaitHub:
                 waiter.read_once = read_once
 
     async def _batch_read(
-        self, slot: _BatchSlot, waiters: List[_Waiter]
+        self, slot: _BatchSlot, waiters: List[_Waiter], on_send: Optional[Callable[[], None]] = None
     ) -> Tuple[Dict[str, JsonObject], bool, Dict[str, DaytonaError]]:
         """The sandboxes a batch-wait answers, by identity
         (:func:`sandbox_identity`: the API answers with the canonical spelling
@@ -1604,6 +1616,7 @@ class WaitHub:
                     params=params,
                     timeout=None if hold_ms is None else hold_ms / 1000 + _BATCH_READ_SLACK_S,
                     on_headers=on_headers,
+                    on_send=on_send,
                 )
             )
         )
@@ -2523,13 +2536,23 @@ class WaitHub:
                 ws = sock.ws
                 if ws is None or ws is not bound:
                     return
+                written = False
+                with contextlib.suppress(Exception):
+                    await ws.send(_frame_json({"type": "subscribe", "ids": chunk}))
+                    written = True
+                if not written:
+                    # The connection failed; its replacement resubscribes.
+                    continue
+                # Recorded once the frame is written: a write that waited
+                # (back-pressure) must not start a final check's silence
+                # window before the re-subscribe went out. A snapshot read
+                # meanwhile pairs with an older send, which only delays a
+                # confirmation.
                 sent = _clock.monotonic()
                 for entry in chunk:
                     # Paired with its answer in _answered_subscribe.
                     sock.sent_at.setdefault(entry["id"], deque()).append(sent)  # type: ignore[index]
                     sock.last_sent[entry["id"]] = sent  # type: ignore[index]
-                with contextlib.suppress(Exception):
-                    await ws.send(_frame_json({"type": "subscribe", "ids": chunk}))
                 self._subscribes_sent.set()
                 self._subscribes_sent = asyncio.Event()
 

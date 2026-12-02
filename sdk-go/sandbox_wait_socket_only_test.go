@@ -1318,3 +1318,43 @@ func TestSocketOnly_aBatchItemsErrorFollowsPresence(t *testing.T) {
 		})
 	}
 }
+
+// slowFirstCredential resolves its first bearer late, as a token exchange
+// would.
+type slowFirstCredential struct {
+	calls atomic.Int32
+	delay time.Duration
+}
+
+func (c *slowFirstCredential) bearer(context.Context) (string, error) {
+	if c.calls.Add(1) == 1 {
+		time.Sleep(c.delay)
+	}
+	return "test-key", nil
+}
+
+func (*slowFirstCredential) unauthorized(context.Context, string) (string, error) { return "", nil }
+
+func TestSocketOnly_aBatchRoundIsTimedFromWhenItsRequestGoesOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the first round's request goes out 300 ms after it was
+		// scheduled (its credential resolves late); later ones at once.
+		var starts []time.Time
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			starts = append(starts, time.Now())
+			detail := sandboxFixture("sbx")
+			detail["status"] = "booting"
+			writeJSON(t, w, map[string]any{"sandboxes": []any{detail}})
+		})
+		sandbox.client.batches().random = func() float64 { return 0 }
+		sandbox.client.apiClient.auth = &slowFirstCredential{delay: 300 * time.Millisecond}
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second})
+		// Then: rounds are spaced from when each request went out.
+		require.ErrorIs(t, err, ErrRequestTimeout)
+		require.GreaterOrEqual(t, len(starts), 3)
+		for index := 1; index < len(starts); index++ {
+			require.GreaterOrEqual(t, starts[index].Sub(starts[index-1]), batchMinInterval)
+		}
+	})
+}

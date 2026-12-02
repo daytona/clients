@@ -59,6 +59,19 @@ func (c *manualClock) NewTimer(d time.Duration) timer {
 	return t
 }
 
+func (c *manualClock) NewTimerAt(at time.Time) timer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := &manualTimer{clock: c, out: make(chan time.Time, 1)}
+	if !at.After(c.now) {
+		t.out <- c.now
+	} else {
+		c.timers[t] = at
+	}
+	c.armed <- at
+	return t
+}
+
 func (t *manualTimer) C() <-chan time.Time { return t.out }
 func (t *manualTimer) Stop() bool {
 	t.clock.mu.Lock()

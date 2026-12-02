@@ -62,7 +62,7 @@ func learnRegion(id string, body []byte) string {
 			region = strings.TrimSpace(named.Region)
 		}
 	}
-	if strings.EqualFold(region, "local") {
+	if strings.EqualFold(strings.TrimSpace(region), "local") {
 		return ""
 	}
 	return region

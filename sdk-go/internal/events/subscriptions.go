@@ -76,6 +76,26 @@ func (s *session[T]) sweep(now time.Time) {
 	}
 }
 
+// markSent records when the subscribe frames of batches were written (under
+// the hub lock, after the write succeeded): the send time a snapshot answer
+// is paired with, and the SentAt a final check waits for. Recording it before
+// the write would let a blocked write start a final check's silence window
+// before the re-subscribe reached the server. The socket loop dispatches no
+// frame between the write and this call, so no answer is paired early.
+func (s *session[T]) markSent(batches []batch, at time.Time) {
+	for _, b := range batches {
+		if b.kind != "subscribe" {
+			continue
+		}
+		for _, sub := range b.ids {
+			if e := s.entries[sub.ID]; e != nil && len(e.listeners) > 0 {
+				e.sentAt, e.lastSent = append(e.sentAt, at), at
+				e.signalSent()
+			}
+		}
+	}
+}
+
 func (s *session[T]) pending(now time.Time) []batch {
 	if s.flushAt.IsZero() || now.Before(s.flushAt) {
 		return nil
@@ -104,8 +124,7 @@ func (s *session[T]) pending(now time.Time) []batch {
 			_, known := s.hub.known[id]
 			subscribe.ids = append(subscribe.ids, subscription{ID: id, Known: known})
 			e.pending, e.sent, e.fresh, e.heardAt = true, true, false, now
-			e.sentAt, e.lastSent = append(e.sentAt, now), now
-			e.signalSent()
+			// Its send time is recorded once the frame is written (markSent).
 		}
 	}
 	if deferred > 0 {

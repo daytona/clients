@@ -476,28 +476,31 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   away (a retry hint, a refused ticket, the reconnect back-off), the waits
   are read in batches meanwhile, as below, until the new stream's first
   frame.
-- **With no working stream** (events off, a stream ticket refused with 404 or
-  501, three failed connects in a row, or a rate-limited ticket), the
+- **With no working stream** (events off, a stream ticket refused with 404,
+  or with 501 `WORKLOAD_PLANE_ELSEWHERE`; any other 501 is a failed connect
+  and is retried; three failed connects in a row, or a rate-limited ticket),
+  the
   client's waits are read together, up to 200 sandboxes per request (fewer
   for long ids), every 1–2 s (each interval lengthened by up to 20%, never
   shortened), separately per event endpoint and kind of wait. A wait for one
   target state holds its request up to 30 s for it; a wait for several target
   states is read with requests that are not held. A wait that starts while
-  such a request is on the wire joins it. Such a read decides at once (an
-  answer that could not cover every region leaves the sandboxes it omits to
-  the next round). The
-  handle takes the state and error message from it, and every other field
-  the answer carries; a field it omits or sends as null (these answers carry
-  no labels, lifecycle policy, spot, run timestamps, macOS boot mode or
-  reservation) keeps the handle's value. An answer item that breaks the
-  contract fails only its own wait, and one that names no sandbox is
-  skipped. A sandbox the answer omits is missing (`daytona.ErrNotFound`; for
-  a delete, done), unless the answer could not cover every region or carried
-  an item naming no sandbox (or no known one): then it is read again in the
-  next round. The error message follows presence too: these answers always
-  carry it, so a null clears the handle's. A request that fails transiently (see below) is retried in the
-  next round; any other failure ends the waits it read with that error, never
-  as a missing sandbox.
+  such a request is on the wire makes the client re-issue it with the new
+  wait included (at least 1 s after the request on the wire went out). Such
+  a read decides at once. The handle takes the state from it; every other
+  field the answer carries with a value replaces the handle's, while a field
+  it omits or sends as null keeps the handle's (these answers carry no
+  labels, lifecycle policy, spot, run timestamps, macOS boot mode or
+  reservation). The error message is the exception: these answers always
+  carry it, so a null clears the handle's, as a stream report without one
+  does. An answer item that breaks the contract fails only its own wait, and
+  one that names no sandbox is skipped. A sandbox the answer omits is missing
+  (`daytona.ErrNotFound`; for a delete, done), unless the answer could not cover every
+  region or carried an item naming no sandbox (or no known one): then it is
+  read again in the next round. A request that fails transiently (see below)
+  is retried in the next round; any other failure ends the waits it read with
+  that error, never as a missing sandbox. The final check's one read is the
+  exception: it is never retried (see above).
 - **A sandbox id too long for any request** (more than 10,997 encoded
   bytes), and **an id of another kind** (a volume, image, snapshot or
   function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body),

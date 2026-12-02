@@ -3548,7 +3548,8 @@ describe('creation shape', () => {
 
     expect(post.mock.calls[0]?.[1]).toMatchObject({ wait_seconds: 0 })
     expect(post.mock.calls[1]?.[1]).toMatchObject({ wait_seconds: 60 })
-    expect(get).toHaveBeenCalledWith('/sandboxes/batch-wait', { timeout: 35000, params: { ids: 'waiting', wait: 'running', timeout_ms: 30000 }, signal: expect.any(AbortSignal) })
+    // `daytona.onSend` times the batch's rounds from when the request goes out.
+    expect(get).toHaveBeenCalledWith('/sandboxes/batch-wait', { timeout: 35000, params: { ids: 'waiting', wait: 'running', timeout_ms: 30000 }, signal: expect.any(AbortSignal), daytona: { onSend: expect.any(Function) } })
   })
 
   it('a create-returned sandbox waits via the socket hub and reads nothing after the socket decision', async () => {

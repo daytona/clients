@@ -97,6 +97,9 @@ func (t *transport) send(ctx context.Context, scope *requestScope, spec apiReque
 			request.Body = newTransferCancelBody(ctx, &uploadBody{ReadCloser: request.Body, scope: scope})
 		}
 	}
+	if spec.OnSend != nil {
+		spec.OnSend()
+	}
 	response, err := t.owner.http.Do(request)
 	if err != nil {
 		return nil, transportError(ctx, err)

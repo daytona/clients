@@ -256,8 +256,14 @@ func (o *waitObserver) scheduleReread(r *confirmReport) {
 // reportDecides ends the wait on the report itself: no budget for the read,
 // or the read could not be had.
 func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
-	if err := o.w.check(ctx); err != nil {
+	// A closed client or the caller's cancellation still wins; a spent budget
+	// does not: the report itself is the outcome (Python and TypeScript raise
+	// it too).
+	if err := o.w.sandbox.client.ensureOpen(); err != nil {
 		return true, err
+	}
+	if ctx.Err() != nil {
+		return true, transportError(ctx, ctx.Err())
 	}
 	return true, o.w.terminalError(o.w.observeEvent(o.report, false))
 }

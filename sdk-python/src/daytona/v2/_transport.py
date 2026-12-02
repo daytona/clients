@@ -286,9 +286,14 @@ class SyncTransport:
         try:
             kwargs = _request_kwargs(spec, self._request_timeout_seconds)
             kwargs["headers"] = _request_headers(self._source, self.token, spec.headers)
+            request = self._client.build_request(
+                spec.method, _request_url(self.base_url, spec.path), **kwargs
+            )
+            if spec.on_send is not None:
+                spec.on_send()
             response = send_buffered_sync(
                 self._client,
-                self._client.build_request(spec.method, _request_url(self.base_url, spec.path), **kwargs),
+                request,
                 resolve_limit(spec.max_response_bytes, self._max_response_bytes),
             )
         except httpx.TimeoutException as exc:
@@ -787,9 +792,12 @@ class AsyncTransport:
                 else None
             )
             try:
+                request = self._client.build_request(spec.method, url, **kwargs)
+                if spec.on_send is not None:
+                    spec.on_send()
                 response = await send_buffered(
                     self._client,
-                    self._client.build_request(spec.method, url, **kwargs),
+                    request,
                     resolve_limit(spec.max_response_bytes, self._max_response_bytes),
                 )
             except BaseException as error:

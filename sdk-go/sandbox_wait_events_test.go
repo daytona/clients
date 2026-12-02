@@ -640,3 +640,36 @@ func TestWait_whenANewerReportArrivesWhileAnOlderReadIsOnTheWire_theOlderReadKee
 		require.Equal(t, 2, reads)
 	})
 }
+
+func TestWait_whenTheBudgetRunsOutWhileATerminalReportIsRead_theReportRaises(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a failed report whose confirming read is held past the
+		// wait's budget.
+		release := make(chan struct{})
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			<-release
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		other, err := sandbox.client.lifecycleSandbox("sbx")
+		require.NoError(t, err)
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		// The first wait (no deadline) makes the read; the second has 5 s.
+		first := make(chan error, 1)
+		go func() { first <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Reason: "disk full", Version: 1})
+		synctest.Wait()
+		second := make(chan error, 1)
+		go func() { second <- other.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second}) }()
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Reason: "disk full", Version: 1})
+		// When: the budget runs out before the read answers.
+		var terminal *SandboxTerminalStateError
+		require.ErrorAs(t, <-second, &terminal)
+		// Then: the report itself raises, as in Python and TypeScript.
+		require.Equal(t, "failed", terminal.RawState)
+		close(release)
+		require.NoError(t, <-first)
+	})
+}

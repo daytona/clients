@@ -191,3 +191,14 @@ async def test_a_malformed_batch_answer_is_the_contract_error(monkeypatch: pytes
                 await sandbox.wait(until="started", timeout=10)
     assert "sandboxes" in str(raised.value)
     assert [urlsplit(request.path).path for request in api.requests] == ["/sandboxes/batch-wait"]
+
+
+def test_the_fake_server_wraps_only_a_get_of_the_batch_endpoint_into_a_batch() -> None:
+    from network_policy_test_server import _as_batch_answer
+
+    detail = PlannedResponse(200, _detail("sbx", "running"))
+    assert _as_batch_answer("GET", "/sandboxes/batch-wait?ids=sbx", detail).body == {
+        "sandboxes": [detail.body]
+    }
+    assert _as_batch_answer("POST", "/sandboxes/batch-wait?ids=sbx", detail) is detail
+    assert _as_batch_answer("GET", "/sandboxes/sbx", detail) is detail

@@ -1322,6 +1322,29 @@ async def test_a_mint_501_workload_plane_elsewhere_selects_the_batched_reads(
 
 
 @pytest.mark.anyio
+async def test_a_mint_501_with_another_code_is_a_failed_connect(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Only 501 WORKLOAD_PLANE_ELSEWHERE means this endpoint serves no socket:
+    # any other 501 is retried like a failed connect.
+    fc = FakeConnector()
+    client = _client(monkeypatch, fc)
+    api = _Api(lambda _sid: "booting")
+    answers = iter([httpx.Response(501, json={"code": "NOT_IMPLEMENTED", "message": "later"})])
+    ws = fc.prepare()
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, lambda: next(answers, _ticket()))
+            sandbox = lazy_sandbox(client, "abc-region-a")
+            task = asyncio.create_task(sandbox.wait(timeout=10.0))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
+            await asyncio.wait_for(task, timeout=5)
+        assert api.mints == 2
+        assert fc.connection_count() == 1
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
 async def test_an_id_too_long_for_any_batch_fails_its_wait_without_a_request() -> None:
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False))
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
@@ -1571,6 +1594,43 @@ async def test_no_two_rounds_of_a_batch_start_closer_than_the_minimum_interval(
         gaps = [later - earlier for earlier, later in itertools.pairwise(starts)]
         assert len(gaps) >= 3
         assert min(gaps) >= 0.2 - 0.005
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_batch_round_is_timed_from_when_its_request_goes_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The first round's request leaves 80 ms after it was scheduled (resolving
+    # its credential, say); later ones leave at once. Rounds are spaced from
+    # when each request went out, so the second is still sent no sooner than
+    # the minimum interval after the first.
+    monkeypatch.setattr(events_module.random, "uniform", lambda low, _high: low)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False))
+    hub._batch_min_interval_s = hub._batch_max_interval_s = 0.2
+    loop = asyncio.get_running_loop()
+    sends: List[float] = []
+
+    class SlowFirstSend:
+        async def send(self, spec: RequestSpec) -> object:
+            if not sends:
+                await asyncio.sleep(0.08)
+            sends.append(loop.time())
+            if spec.on_send is not None:
+                spec.on_send()
+            ids = str(spec.params["ids"]).split(",")
+            return {"sandboxes": [_sandbox_detail_payload(i, "booting") for i in ids]}
+
+    predicate = _TargetPredicate(
+        states=frozenset({"started", "stopped"}), terminal_states=frozenset({"error"})
+    )
+    try:
+        with pytest.raises(RequestTimeoutError):
+            await hub.wait("abc-region-a", predicate, timeout=0.9, reader=SlowFirstSend())
+        gaps = [later - earlier for earlier, later in itertools.pairwise(sends)]
+        assert len(gaps) >= 2
+        # Both instants are taken on the same clock as the request goes out:
+        # 2 ms covers the event loop's own timer granularity.
+        assert min(gaps) >= 0.2 - 0.002
     finally:
         await hub._close_hub()
 
@@ -1845,6 +1905,7 @@ async def test_a_send_queued_for_a_closed_connection_is_not_sent_on_its_replacem
 # later, a confirming read through a closed client.
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.anyio
 async def test_an_id_of_another_kind_fails_alone_and_never_poisons_a_batch() -> None:
     # The API refuses a whole batch-wait with 400 when one token is a
@@ -1990,3 +2051,28 @@ async def test_a_batch_items_error_follows_presence(
         assert sandbox.error == expected
     finally:
         await client.close()
+
+
+@pytest.mark.anyio
+async def test_a_subscribe_send_time_is_recorded_once_the_frame_is_written() -> None:
+    # A write that waits (back-pressure) must not start a final check's
+    # silence window before the re-subscribe went out.
+    class SlowWS(FakeWS):
+        async def send(self, data: str) -> None:
+            await asyncio.sleep(0.2)
+            await super().send(data)
+
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
+    sock = hub._ensure_socket("region-a", "region-a")
+    sock.ws = SlowWS()  # type: ignore[assignment]
+    try:
+        began = events_module._clock.monotonic()
+        task = asyncio.create_task(hub._send_subscribe_ids(sock, ["abc-region-a"]))
+        await asyncio.sleep(0.1)
+        assert "abc-region-a" not in sock.last_sent
+        assert "abc-region-a" not in sock.sent_at
+        await asyncio.wait_for(task, timeout=2)
+        assert sock.last_sent["abc-region-a"] >= began + 0.2
+    finally:
+        sock.ws = None
+        await hub._close_hub()

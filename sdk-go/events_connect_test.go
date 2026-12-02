@@ -136,3 +136,22 @@ func TestEventsWatchCancelInterruptsMintWhenLastWatchLeaves(t *testing.T) {
 		t.Fatal("last watch left the ticket request running")
 	}
 }
+
+func TestEventsMintAnswering501WithAnotherCodeIsAFailedConnect(t *testing.T) {
+	// Given: a 501 that is not WORKLOAD_PLANE_ELSEWHERE.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /events/a/ticket": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotImplemented)
+			writeJSON(t, w, map[string]string{"code": "NOT_IMPLEMENTED", "source": SourceAPI})
+		},
+	})
+	client := newEventsTestClient(t, fake.Server)
+
+	// When
+	result, err := client.connectSandboxEvents(t.Context(), "a")
+
+	// Then: retried like any failed connect, never a permanent fallback.
+	require.Error(t, err)
+	require.False(t, result.Permanent)
+}

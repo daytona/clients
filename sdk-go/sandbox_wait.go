@@ -12,7 +12,8 @@ import (
 )
 
 // Wait observes the server until any requested state is reached (default started).
-// A spent budget returns ErrRequestTimeout with source SDK; an incompatible
+// A spent budget returns ErrRequestTimeout with source SDK (a terminal
+// report still being confirmed then raises instead, see below); an incompatible
 // terminal state returns *SandboxTerminalStateError, including its raw status
 // and any reason read from the server. Unknown server states keep waiting.
 // A terminal event without a reason borrows only a matching full read's

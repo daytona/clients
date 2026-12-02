@@ -1632,7 +1632,7 @@ export class WaitHub {
    * the batch meanwhile: once the minimum interval since the request began
    * has passed, it is cancelled and re-issued with the newcomers.
    */
-  private raceJoin<T>(slot: BatchSlot, request: Promise<T>, startedMs: number): Promise<T | typeof REISSUE> {
+  private raceJoin<T>(slot: BatchSlot, request: Promise<T>, startedMs: () => number): Promise<T | typeof REISSUE> {
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined
       const done = (): void => {
@@ -1642,7 +1642,7 @@ export class WaitHub {
         if (slot.joined === joined) slot.joined = undefined
       }
       const joined = (): void => {
-        const left = startedMs + this.batchMinIntervalMs - Date.now()
+        const left = startedMs() + this.batchMinIntervalMs - Date.now()
         if (left <= 0) {
           done()
           resolve(REISSUE)
@@ -1729,7 +1729,11 @@ export class WaitHub {
         if (waiters.length === 0) break
         reissue = false
         slot.joinedDuringRound = false
-        started = Date.now()
+        // The round starts when its request goes out (the adapter's onSend),
+        // not when it was scheduled, so the next round is never sent less
+        // than the interval after it; scheduled now until then.
+        const sent = { at: Date.now() }
+        started = sent.at
         spread = batchSpread()
         for (const waiter of waiters) waiter.lastReadAt = started
         let found: Map<string, SandboxDto>
@@ -1739,8 +1743,12 @@ export class WaitHub {
         const abort = new AbortController()
         slot.abort = abort
         try {
-          const request = this.batchRead(slot, waiters, abort.signal)
-          const answer = await this.raceJoin(slot, request, started)
+          const request = this.batchRead(slot, waiters, abort.signal, () => {
+            sent.at = Date.now()
+            started = sent.at
+            for (const waiter of waiters) waiter.lastReadAt = sent.at
+          })
+          const answer = await this.raceJoin(slot, request, () => sent.at)
           if (answer === REISSUE) {
             // A waiter joined: re-issue at once with it.
             request.catch(() => undefined)
@@ -1883,7 +1891,7 @@ export class WaitHub {
    * `X-Daytona-Cells-Failed`, or it carries an item no request named); and the
    * items that broke the contract, by identity.
    */
-  private async batchRead(slot: BatchSlot, waiters: readonly Waiter[], signal: AbortSignal): Promise<{ found: Map<string, SandboxDto>; partial: boolean; refused: Map<string, Error> }> {
+  private async batchRead(slot: BatchSlot, waiters: readonly Waiter[], signal: AbortSignal, onSend?: () => void): Promise<{ found: Map<string, SandboxDto>; partial: boolean; refused: Map<string, Error> }> {
     const ids = [...new Set(waiters.map((waiter) => waiter.sandboxId))]
     const params: Record<string, string | number> = { ids: ids.join(',') }
     let holdMs: number | undefined
@@ -1896,7 +1904,9 @@ export class WaitHub {
       }
       params['timeout_ms'] = holdMs
     }
-    const config: { params: Record<string, string | number>; timeout?: number; signal: AbortSignal } = { params, signal }
+    // `daytona.onSend` is called by the SDK's adapter as the request goes out.
+    const config: { params: Record<string, string | number>; timeout?: number; signal: AbortSignal; daytona?: { onSend: () => void } } = { params, signal }
+    if (onSend !== undefined) config.daytona = { onSend }
     if (holdMs !== undefined) config.timeout = holdMs + BATCH_READ_SLACK_MS
     const response = await slot.reader.get<unknown>('/sandboxes/batch-wait', config)
     const body = response.data
@@ -2888,6 +2898,14 @@ export class WaitHub {
         if (sock.ws !== ws || ws.readyState !== WS_OPEN) return
         await this.takeSubscribeBudget(sock, chunk.length)
         if (sock.ws !== ws || ws.readyState !== WS_OPEN) return
+        const frame = { type: 'subscribe', ids: chunk }
+        try {
+          ws.send(JSON.stringify(frame))
+        } catch {
+          // The connection failed; its replacement resubscribes.
+          continue
+        }
+        // Recorded once the frame is handed to the socket, never before.
         const sent = Date.now()
         for (const { id } of chunk) {
           // Paired with its answer in answeredSubscribe.
@@ -2895,12 +2913,6 @@ export class WaitHub {
           const list = sock.sentAt.get(id)
           if (list === undefined) sock.sentAt.set(id, [sent])
           else list.push(sent)
-        }
-        const frame = { type: 'subscribe', ids: chunk }
-        try {
-          ws.send(JSON.stringify(frame))
-        } catch {
-          // ignore
         }
         for (const notify of [...this.subscribeSentListeners]) notify()
       }

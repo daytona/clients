@@ -63,7 +63,7 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 		if done || err != nil {
 			return err
 		}
-		t := h.clock.NewTimer(loop.nextDelay())
+		t := h.clock.NewTimerAt(loop.nextDeadline())
 		select {
 		case <-ctx.Done():
 			t.Stop()
@@ -136,6 +136,9 @@ func (l *socketLoop[T]) tick(ctx context.Context) (bool, error) {
 	if err := l.send(ctx, batches); err != nil {
 		return false, err
 	}
+	h.mu.Lock()
+	s.markSent(batches, h.clock.Now())
+	h.mu.Unlock()
 	if ping {
 		h.mu.Lock()
 		l.pingAt = h.clock.Now()
@@ -169,7 +172,10 @@ func writeFrame(ctx context.Context, conn *websocket.Conn, payload []byte) error
 	return conn.Write(bounded, websocket.MessageText, payload)
 }
 
-func (l *socketLoop[T]) nextDelay() time.Duration {
+// nextDeadline is when the loop must next wake: an absolute instant, so a
+// clock that moves between computing it and arming the timer does not push
+// the wake-up later.
+func (l *socketLoop[T]) nextDeadline() time.Time {
 	s, h := l.session, l.session.hub
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -195,5 +201,5 @@ func (l *socketLoop[T]) nextDelay() time.Duration {
 	} else if h.config.IdleClose > 0 && !s.idleAt.IsZero() {
 		consider(s.idleAt.Add(h.config.IdleClose))
 	}
-	return max(0, next.Sub(h.clock.Now()))
+	return next
 }
