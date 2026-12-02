@@ -491,7 +491,7 @@ export function componentEscape(component: ComponentSource, sources: readonly So
   const outside = outsideScripts(component);
   const names = [...new Set(results.flatMap(result => result.names))];
   const markup = names.flatMap(name => {
-    const match = new RegExp(`(?<![\\w$])${name.replace(/[$]/g, '\\$')}(?![\\w$])`).exec(outside);
+    const match = new RegExp(`(?<![\\w$])${name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\w$])`).exec(outside);
     return match ? [{ name, offset: match.index, reason: 'is referenced outside the script blocks' }] : [];
   });
   // Markup the tool cannot read: a template in another file, or identifier
@@ -503,6 +503,7 @@ export function componentEscape(component: ComponentSource, sources: readonly So
   const template = /<template\b(?:[^>"']|"[^"]*"|'[^']*')*?\ssrc\s*=/i.exec(outside);
   if (template && !component.externalMarkup) external.push({ name: '<template src>', offset: template.index,
     reason: 'loads the markup from a file the tool does not read' });
+  // `\u0061` and `\u{61}` forms alike.
   const escaped = names.length ? /\\u[{0-9a-fA-F]/.exec(outside) : null;
   if (escaped) external.push({ name: escaped[0], offset: escaped.index, reason: 'is an escape sequence outside the script blocks that may spell a Daytona binding' });
   // A use that leaves the component is named first; a value that only comes

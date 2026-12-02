@@ -332,6 +332,8 @@ describe('component script blocks', () => {
     'NestedSrc.svelte': [`<script>\n  ${imp};\n  const daytona = new Daytona();\n  daytona.list();\n</script>\n<template src='./ext.html' />\n`, '<template src>', 'loads the markup from a file the tool does not read'],
     'Ext.vue': [`<template src="./ext.html"></template>\n<script setup>\n${imp}\nconst daytona = new Daytona()\nconst all = await daytona.list()\n</script>\n`, '<template src="./ext.html">', 'loads the markup from a file the tool does not read'],
     'Uni.svelte': [`<script>\n  ${imp};\n  const daytona = new Daytona();\n  daytona.list();\n</script>\n<p>{d\\u0061ytona.get('x')}</p>\n`, '\\\\u0', 'is an escape sequence outside the script blocks that may spell a Daytona binding'],
+    'DollarName.vue': [`<script setup>\n${imp}\nconst $daytona = new Daytona()\nawait $daytona.list()\n</script>\n<template><p>{{ $daytona.get('x') }}</p></template>\n`, '\\$daytona', 'is referenced outside the script blocks'],
+    'UniBrace.vue': [`<script setup>\n${imp}\nconst daytona = new Daytona()\nawait daytona.list()\n</script>\n<template><p>{{ d\\u{61}ytona.get('x') }}</p></template>\n`, '\\\\u{', 'is an escape sequence outside the script blocks that may spell a Daytona binding'],
     'Text.vue': [`<script setup>\n${imp}\nconst d = new Daytona()\nawait d.list()\n</script>\n<template><h1>Daytona sandboxes</h1></template>\n`, 'Daytona', 'is referenced outside the script blocks'],
   };
   it.each(Object.entries(escapes))('leaves %s unchanged with a file item naming the escaping use', async (file, [text, name, reason]) => {
@@ -359,6 +361,18 @@ describe('component script blocks', () => {
     expect(result.code).toBe(0);
     expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
     expect(contents(root)['App.vue']).toContain('await daytona.v0.create({ image })\nawait daytona.v0.delete(sandbox)');
+  });
+
+  it('places edits after astral characters in markup at the right offsets', async () => {
+    // Given: emoji (two UTF-16 units each) before and between the script blocks.
+    const vue = `<template><p>\u{1F680}\u{1F600} sandboxes</p></template>\n<script setup>\n${imp}\nconst d = new Daytona()\n` +
+      "if ((await d.list()).length > 0) console.log('\u{1F680}')\n</script>\n<style>p::before { content: '\u{1F600}' }</style>\n";
+    const root = temporaryProject({ 'package.json': manifest, 'App.vue': vue });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(root, 'App.vue'), 'utf8')).toBe(vue.replace("'@daytonaio/sdk'", "'@daytona/sdk'").replace('await d.list()', 'await d.v0.list()'));
   });
 
   it('names the position of the escaping use', async () => {

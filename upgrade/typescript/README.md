@@ -26,12 +26,14 @@ Declaration trailing comments are copied to both statements, as are preceding `e
 Vue (`.vue`), Svelte (`.svelte`) and Astro (`.astro`) components are migrated in
 their script blocks: Vue's top-level `<script>` and `<script setup>`, Svelte's
 top-level module and instance `<script>` elements, and Astro's frontmatter and
-template `<script>` elements, in JavaScript or TypeScript (`lang="ts"`;
-`lang="tsx"` / `"jsx"` in Vue). The script blocks of one Vue or Svelte component
-are analyzed together, as one module; Astro's frontmatter and each of its
-template scripts are analyzed on their own. Everything outside those blocks
-(markup, styles, custom blocks, scripts with `src`, a non-JavaScript `type` or
-another `lang`, scripts nested in Svelte markup or `{#if}` / `{#each}` /
+template `<script>` elements, in JavaScript or TypeScript (Vue and Svelte read
+`lang="ts"`, and Vue also `lang="tsx"` / `"jsx"`; Astro scripts are always
+TypeScript, `is:inline` ones JavaScript, and Astro ignores `lang`). The script
+blocks of one Vue or Svelte component are analyzed together, as one module;
+Astro's frontmatter and each of its template scripts are analyzed on their
+own. Everything outside those blocks (markup, styles, custom blocks, scripts
+with `src`, a `type` other than `module` or a JavaScript or TypeScript MIME
+type, another `lang` in Vue or Svelte, scripts nested in Svelte markup or `{#if}` / `{#each}` /
 `{#await}` / `{#key}` / `{#snippet}` blocks) stays byte-for-byte unchanged, and
 a Daytona import there receives an `unsupported-file` item.
 

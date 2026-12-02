@@ -48,7 +48,8 @@ Each tool release migrates to the SDK release of the same version. The commands 
 run the latest stable release; to migrate to another SDK release, run the tool release
 of that version, e.g. `npx @daytona/upgrade@X.Y.Z` or `uvx daytona-upgrade@X.Y.Z`.
 The TypeScript tool also migrates the script blocks of Vue, Svelte and Astro components
-and leaves their markup unchanged.
+and leaves their markup unchanged. A component whose Daytona client or its results could
+reach markup or other code is left unchanged with an `unsupported-file` item to migrate by hand.
 
 The tools update dependencies and proven client calls. Review each
 `FIXME(daytona-upgrade)` item before running the result.

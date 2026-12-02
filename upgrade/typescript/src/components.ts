@@ -302,10 +302,15 @@ export function componentScripts(file: string, text: string): readonly Group[] |
   }
 }
 
+/**
+ * The text with everything outside blocks blanked, one space per UTF-16 unit
+ * (no `u` flag, so an astral character such as an emoji becomes two spaces)
+ * and line breaks kept, so offsets in it are offsets in text.
+ */
 export function maskedText(text: string, blocks: readonly Range[]): string {
   let result = '';
   let cursor = 0;
-  const blank = (end: number): void => { result += text.slice(cursor, end).replace(/[^\n\r\u2028\u2029]/gu, ' '); };
+  const blank = (end: number): void => { result += text.slice(cursor, end).replace(/[^\n\r\u2028\u2029]/g, ' '); };
   for (const block of [...blocks].sort((a, b) => a.start - b.start)) {
     blank(block.start);
     result += text.slice(block.start, block.end);
@@ -386,7 +391,7 @@ function blankRanges(text: string, ranges: readonly Range[]): string {
   let result = '';
   let cursor = 0;
   for (const range of [...ranges].sort((a, b) => a.start - b.start)) {
-    result += text.slice(cursor, range.start) + text.slice(range.start, range.end).replace(/[^\n\r\u2028\u2029]/gu, ' ');
+    result += text.slice(cursor, range.start) + text.slice(range.start, range.end).replace(/[^\n\r\u2028\u2029]/g, ' ');
     cursor = range.end;
   }
   return result + text.slice(cursor);

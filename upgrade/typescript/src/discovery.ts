@@ -107,14 +107,16 @@ export function projects(root: string, files: readonly string[], failures?: Read
   // one that includes files in the component's directory.
   const virtualOwners = new Map<string, VirtualSource[]>();
   const unowned: VirtualSource[] = [];
+  const configDirectories = virtual.length
+    ? new Map([...configs].map(([config, parsed]) => [config, new Set(parsed.fileNames.map(file => dirname(file)))])) : new Map<string, Set<string>>();
   for (const entry of virtual.map(entry => process.platform === 'win32'
     ? { ...entry, path: entry.path.replaceAll('\\', '/'), owner: entry.owner.replaceAll('\\', '/') } : entry)) {
     const directory = dirname(entry.owner);
     const candidates = [...configs].filter(([config]) => {
       const relation = relative(dirname(config), entry.owner);
       return relation !== '' && !relation.startsWith('..') && !isAbsolute(relation);
-    }).map(([config, parsed]) => ({ config, depth: dirname(config).length,
-      local: parsed.fileNames.some(file => dirname(file) === directory) ? 1 : 0 }))
+    }).map(([config]) => ({ config, depth: dirname(config).length,
+      local: configDirectories.get(config)?.has(directory) ? 1 : 0 }))
       .sort((a, b) => b.depth - a.depth || b.local - a.local);
     const owner = candidates[0]?.config;
     if (owner === undefined) unowned.push(entry);
