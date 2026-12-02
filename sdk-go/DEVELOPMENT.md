@@ -270,9 +270,12 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `confirmRereadMax`, each lengthened by 0-20%, never shortened) shared through `confirmBook` (keyed by
   `sandboxIdentity`; one `confirmReport` per report, so an older read on the
   wire never writes into a newer report). The re-reads stop when a read
-  decides, when the id's last wait leaves, or for one wait when the socket
-  reports a non-terminal state at least as new (`dropReport`, from
-  `decide`); a newer terminal report instead replaces the report being
+  decides, when the id's last wait leaves, or when the socket reports a
+  non-terminal state at least as new (`dropReport`, from `decide`: it also
+  drops the sandbox's shared `confirmReport`, so the same status reported
+  again is a new report, read again); a wait that reaches a stored or ready
+  read once its budget is spent does not take it (`check` in `confirmRead`,
+  the deadline check in `awaitConfirm`); a newer terminal report instead replaces the report being
   confirmed (`confirmTerminal`, which ignores a report older than the one it
   holds, so an older frame never stops a newer report's re-reads). At the
   final check a snapshot repeating a refuted report counts as no frame

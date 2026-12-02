@@ -146,10 +146,21 @@ func (o *waitObserver) newerThan(event stateObservation) bool {
 
 // dropReport ends this wait's part in its report's re-reads: the socket
 // reported another state at least as new, so the report no longer stands.
+// The sandbox's shared report goes too (as Python and TypeScript drop their
+// confirmation when the frame is applied), so the same status reported again
+// is a new report, read again; a read still on the wire writes only into the
+// report it was made for.
 func (o *waitObserver) dropReport(event stateObservation) {
 	if o.reportKey == "" || event.Version < o.report.Version {
 		return
 	}
+	book := o.w.sandbox.client.confirmations()
+	book.mu.Lock()
+	if s := book.ids[sandboxIdentity(o.w.sandbox.id)]; s != nil && s.report != nil &&
+		s.report.key == o.reportKey && event.Version >= s.report.version {
+		s.report = nil
+	}
+	book.mu.Unlock()
 	o.report, o.reportKey, o.rereadAt = stateObservation{}, "", time.Time{}
 	o.judged, o.judgedReads = nil, 0
 }
@@ -228,6 +239,11 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 			r := s.report
 			fresh, err, read := r.fresh, r.err, r.read
 			book.mu.Unlock()
+			if stopped := w.check(ctx); stopped != nil {
+				// A wait that reaches a stored read past its budget (or once
+				// its client closed or its caller cancelled) does not take it.
+				return true, stopped
+			}
 			own := false
 			if read != nil && err == nil {
 				// The handle takes the shared read as its members' did.

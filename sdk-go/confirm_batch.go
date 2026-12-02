@@ -161,9 +161,14 @@ func (w *sandboxWait) awaitConfirm(
 	}
 	select {
 	case <-fetch.done:
-		// A close or a cancellation ready with the result wins over it.
+		// A close or a cancellation ready with the result wins over it, and
+		// so does a budget spent before the wait took it (the wait was slow
+		// to look): the read was not had for it.
 		if stopped := w.ended(ctx); stopped != nil {
 			return stateObservation{}, answerEnded, batcher.leave(fetch), stopped
+		}
+		if !w.deadline.IsZero() && waitRemaining(w.deadline) == 0 {
+			return stateObservation{}, answerEnded, batcher.leave(fetch), w.expiredAt(ctx, w.deadline)
 		}
 	case <-ctx.Done():
 		return stateObservation{}, answerEnded, batcher.leave(fetch), transportError(ctx, ctx.Err())

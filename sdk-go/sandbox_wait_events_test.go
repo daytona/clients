@@ -2115,3 +2115,113 @@ func TestWait_aConfirmingBatchThatAnswers404FailsItsWaitsWithTheReport(t *testin
 		require.Equal(t, []string{"/sandboxes/batch-wait"}, paths)
 	})
 }
+
+func TestWait_anAppliedCorrectionDropsTheSharedReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: failed@1 is refuted by its read (booting), then corrected to
+		// booting@1.
+		var mu sync.Mutex
+		var reads []time.Duration
+		began := time.Now()
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			reads = append(reads, time.Since(began))
+			mu.Unlock()
+			item := sandboxFixture("sbx")
+			item["status"] = "booting"
+			writeJSON(t, w, item)
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 1})
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		// When: failed@1 is reported again.
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		// Then: it is a new report, read again at once (not the dropped
+		// report's stored read and back-off).
+		mu.Lock()
+		require.Len(t, reads, 2)
+		mu.Unlock()
+		cancel()
+		require.ErrorIs(t, <-done, context.Canceled)
+	})
+}
+
+func TestWait_aWaitThatReachesAStoredConfirmingReadPastItsBudgetDoesNotTakeIt(t *testing.T) {
+	for range 20 {
+		// Given: a wait for stopped holds a confirming read of failed@1 that
+		// showed running.
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		ctx, cancel := context.WithCancel(t.Context())
+		longDone := make(chan error, 1)
+		go func() {
+			longDone <- sandbox.Wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateStopped}, Timeout: WaitForever})
+		}()
+		watches := func() int {
+			source.mu.Lock()
+			defer source.mu.Unlock()
+			return len(source.watches)
+		}
+		require.Eventually(t, func() bool { return watches() == 1 }, time.Second, time.Millisecond)
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		book := sandbox.client.confirmations()
+		require.Eventually(t, func() bool {
+			book.mu.Lock()
+			defer book.mu.Unlock()
+			s := book.ids[sandboxIdentity("sbx")]
+			return s != nil && s.report != nil && s.report.has
+		}, time.Second, time.Millisecond)
+		// When: a second wait (for started, 5 ms) is held up past its budget
+		// before it takes that read.
+		book.mu.Lock()
+		second, err := sandbox.client.lifecycleSandbox("sbx")
+		require.NoError(t, err)
+		shortDone := make(chan error, 1)
+		go func() { shortDone <- second.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Millisecond}) }()
+		require.Eventually(t, func() bool { return watches() == 2 }, time.Second, time.Millisecond)
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		time.Sleep(15 * time.Millisecond)
+		book.mu.Unlock()
+		// Then: its budget is spent; the read does not end it in success.
+		require.Error(t, <-shortDone)
+		cancel()
+		require.ErrorIs(t, <-longDone, context.Canceled)
+	}
+}
+
+func TestConfirmRead_aReadyReadIsNotTakenPastTheWaitsBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for range 20 {
+			// Given: a confirming read that answered running, and a member
+			// whose budget ran out before it looked.
+			sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+				writeJSON(t, w, sandboxFixture("sbx"))
+			})
+			wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+			require.NoError(t, err)
+			wait.deadline = time.Now().Add(10 * time.Millisecond)
+			fetch := wait.startConfirm()
+			time.Sleep(time.Second)
+			synctest.Wait()
+			// When
+			_, answer, _, readErr := wait.awaitConfirm(t.Context(), fetch)
+			// Then: the read was not had for it.
+			require.Equal(t, answerEnded, answer)
+			require.ErrorIs(t, readErr, ErrTimeout)
+		}
+	})
+}
