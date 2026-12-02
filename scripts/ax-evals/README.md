@@ -12,12 +12,16 @@ in the stored Firegoat setup command. The shared preamble clones the exact
 commit selected by the workflow; the existing CLI setup builds its `daytona`
 binary. Only that binary comes from the checkout under test.
 
-Both MCP surfaces register a user-scoped stdio server running
-`/opt/daytona-mcp/launch.sh`. Claude Code's settings deny built-in shell, file,
-network and delegation tools. A `PreToolUse` hook rejects **every** tool name
-outside `mcp__daytona__*`, including future built-ins and other MCP servers.
-`ENABLE_TOOL_SEARCH=false` loads all tools upfront without a search tool.
-These settings are for the disposable eval environment, not a developer's home.
+Both MCP surfaces register a stdio server running `/opt/daytona-mcp/launch.sh`
+in the project's `.mcp.json` (`/app`) and in `~/.claude.json`. The harness
+points Claude Code's user configuration elsewhere (`CLAUDE_CONFIG_DIR`), so the
+server's approval and the restrictions go to Claude Code's managed settings
+(`/etc/claude-code/managed-settings.json`), which it reads in any case: they
+deny built-in shell, file, network and delegation tools, and a `PreToolUse`
+hook rejects **every** tool name outside `mcp__daytona__*`, including future
+built-ins and other MCP servers. `ENABLE_TOOL_SEARCH=false` loads all tools
+upfront without a search tool. These settings are for the disposable eval
+environment, not a developer's machine.
 
 Firegoat setup cannot read prompt credentials: it runs before the agent's
 environment is installed. The launcher therefore provisions its fixture on
