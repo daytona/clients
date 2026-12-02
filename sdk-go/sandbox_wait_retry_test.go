@@ -164,7 +164,13 @@ func TestWaitRetry_whenEventsDisabled_returnsPermanentReadError(t *testing.T) {
 				// Then
 				var detail *Error
 				require.ErrorAs(t, err, &detail)
-				require.Equal(t, status, detail.StatusCode)
+				if status == http.StatusNotFound {
+					// A 404 of the batch request is no missing sandbox.
+					require.NotErrorIs(t, err, ErrNotFound)
+					require.ErrorIs(t, err, ErrNotImplemented)
+				} else {
+					require.Equal(t, status, detail.StatusCode)
+				}
 				require.NotErrorIs(t, err, ErrClientTimeout)
 				require.Equal(t, 1, reads)
 				require.Zero(t, time.Since(began))

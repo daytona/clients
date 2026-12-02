@@ -43,6 +43,7 @@ from daytona.v2.errors import (
     BadRequestError,
     ClientClosedError,
     NotFoundError,
+    NotSupportedError,
     RequestTimeoutError,
     SandboxTerminalStateError,
     ServiceUnavailableError,
@@ -699,9 +700,25 @@ async def test_a_failed_batch_request_is_never_a_not_found(
             sandbox = lazy_sandbox(client, "abc-region-a")
             with pytest.raises(Exception) as raised:
                 await asyncio.wait_for(sandbox.delete(timeout=10), timeout=5)
-            assert getattr(raised.value, "status_code", None) == status
+            if status == 404:
+                # The API (or a proxy) serves no batched reads: that is no
+                # missing sandbox, so it is not a NotFoundError.
+                assert not isinstance(raised.value, NotFoundError)
+                assert isinstance(raised.value, NotSupportedError)
+                assert (raised.value.status_code, raised.value.code, raised.value.source) == (
+                    501,
+                    "NOT_IMPLEMENTED",
+                    "SDK",
+                )
+                assert getattr(raised.value.__cause__, "status_code", None) == 404
+            else:
+                assert getattr(raised.value, "status_code", None) == status
             assert sandbox.state != "destroyed"
             assert batch.call_count == 1
+            # A plain wait gets the same error, not a not-found.
+            if status == 404:
+                with pytest.raises(NotSupportedError):
+                    await asyncio.wait_for(lazy_sandbox(client, "def-region-a").wait(timeout=10), timeout=5)
     finally:
         await client.close()
 

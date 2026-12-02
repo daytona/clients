@@ -311,7 +311,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   unrequested id that decodes to no identity) read again next round, a
   malformed item that names its id failing only its own wait (an item naming
   no id is skipped), a transient request failure retried next round and any
-  other failing that round's waits with that error, never as a not-found,
+  other failing that round's waits with that error, never as a not-found (a
+  404 of the request itself is `batchRouteMissing`, a 501
+  `NOT_IMPLEMENTED` that does not match `ErrNotFound`),
   rounds at least 1s apart growing to 2s while nothing changed (each interval
   lengthened by 0-20%, never shortened, so 1s stays a floor), merged into the
   handle by `mergeBatchItem` (a field the item carries with a non-null value

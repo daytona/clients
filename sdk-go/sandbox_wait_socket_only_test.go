@@ -751,13 +751,30 @@ func TestSocketOnly_aFailedBatchRequestIsNeverANotFound(t *testing.T) {
 			require.NoError(t, err)
 			// When
 			err = sandbox.Delete(t.Context(), &LifecycleWaitOptions{Timeout: 10 * time.Second})
-			// Then: the request's error, never a destroyed sandbox.
+			// Then: the request's error, never a destroyed sandbox. A 404 means
+			// the API (or a proxy) serves no batched reads: that is no missing
+			// sandbox, so it is a 501 NOT_IMPLEMENTED, not ErrNotFound.
 			var detail *Error
 			require.ErrorAs(t, err, &detail)
-			require.Equal(t, status, detail.StatusCode)
+			if status == http.StatusNotFound {
+				require.NotErrorIs(t, err, ErrNotFound)
+				require.ErrorIs(t, err, ErrNotImplemented)
+				require.Equal(t, [3]any{501, CodeNotImplemented, "SDK"}, [3]any{detail.StatusCode, detail.Code, detail.Source})
+				require.Contains(t, detail.Err.Error(), "HTTP 404")
+			} else {
+				require.Equal(t, status, detail.StatusCode)
+			}
 			require.NotEqual(t, SandboxStateDestroyed, sandbox.State())
 			_, batches, _, _ := api.counts()
 			require.Equal(t, 1, batches)
+			if status == http.StatusNotFound {
+				// A plain wait gets the same error, not a not-found.
+				other, err := client.lifecycleSandbox("def-region-a")
+				require.NoError(t, err)
+				err = other.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
+				require.NotErrorIs(t, err, ErrNotFound)
+				require.ErrorIs(t, err, ErrNotImplemented)
+			}
 		})
 	}
 }

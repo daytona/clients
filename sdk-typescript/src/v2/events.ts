@@ -25,6 +25,7 @@ import {
   RequestTimeoutError,
   SandboxTerminalStateError,
   ServiceUnavailableError,
+  createDaytonaError,
 } from './errors/DaytonaError.js'
 import type { SandboxDto, SandboxEventsConfig, SandboxState } from './types.js'
 import { MAX_TIMER_DELAY_MS, badRequest, optionalSeconds } from './options.js'
@@ -2124,7 +2125,16 @@ export class WaitHub {
     if (onSend !== undefined) config.daytona = { onSend }
     if (holdMs !== undefined) config.timeout = holdMs + BATCH_READ_SLACK_MS
     else if (options.timeoutMs !== undefined) config.timeout = options.timeoutMs
-    const response = await reader.get<unknown>('/sandboxes/batch-wait', config)
+    let response: { data: unknown; headers: unknown }
+    try {
+      response = await reader.get<unknown>('/sandboxes/batch-wait', config)
+    } catch (error) {
+      // The request itself answered 404: the API (or a proxy in front of it)
+      // serves no batched reads. That is a failed read of every sandbox in the
+      // batch, never a missing sandbox.
+      if (error instanceof NotFoundError) throw batchRouteMissing(error)
+      throw error
+    }
     const body = response.data
     const items = body !== null && typeof body === 'object' ? (body as { sandboxes?: unknown }).sandboxes : undefined
     if (!Array.isArray(items)) throw new BadRequestError('malformed response: sandboxes must be a list', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
@@ -3779,6 +3789,10 @@ function cancelConfirm(confirm: Confirm): void {
   confirm.cancelled = true
   if (confirm.timer !== undefined) clearTimeout(confirm.timer)
   confirm.onCancel?.()
+}
+
+function batchRouteMissing(cause: NotFoundError): DaytonaError {
+  return createDaytonaError('the API does not serve batched sandbox reads (GET /sandboxes/batch-wait answered 404)', 501, 'NOT_IMPLEMENTED', 'SDK', { cause })
 }
 
 function idTooLong(sandboxId: string): BadRequestError {

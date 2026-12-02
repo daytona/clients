@@ -3212,7 +3212,8 @@ class TestEndpointLearnedThroughTheTransport:
             fc = FakeConnector()
             monkeypatch.setattr(events_module, "_default_connector", fc)
             client = AsyncDaytona(DaytonaConfig(api_key=_API_KEY))
-            api = RecordingTransport([create_error("gone", 404, "NOT_FOUND", "DAYTONA_API")])
+            # The batched read omits the sandbox: it is not found.
+            api = RecordingTransport([{"sandboxes": []}])
             bind_api(client, api)
             sandbox = lazy_sandbox(client, "abc-region-a")
             with respx.mock(assert_all_called=False):

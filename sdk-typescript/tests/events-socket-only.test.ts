@@ -21,7 +21,7 @@ import { CLIENT_RULES, CONFIRM_RULES, WaitHub, defaultWsFactory, fallbackRetryPa
 import type { EventsHubConfig, WaitOutcome } from '../src/v2/events'
 import { waitForSandboxState } from '../src/v2/sandboxWait'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
-import { AuthenticationError, BadRequestError, ClientClosedError, NotFoundError, RateLimitError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError, createDaytonaError } from '../src/v2/errors/DaytonaError'
+import { AuthenticationError, BadRequestError, ClientClosedError, NotFoundError, NotSupportedError, RateLimitError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError, createDaytonaError } from '../src/v2/errors/DaytonaError'
 import type { SandboxDto, SandboxState } from '../src/v2/types'
 
 const API_URL = 'https://api.test'
@@ -495,9 +495,19 @@ describe('round 2 contract rules', () => {
       adopt: () => {},
     }
     const error = await waitForSandboxState(context, ['destroyed'], { timeoutSeconds: 10, missingIsDestroyed: true }).catch((caught: unknown) => caught)
-    expect(error).toMatchObject({ statusCode: status })
+    if (status === 404) {
+      // The API (or a proxy) serves no batched reads: that is no missing
+      // sandbox, so it is not a NotFoundError.
+      expect(error).not.toBeInstanceOf(NotFoundError)
+      expect(error).toBeInstanceOf(NotSupportedError)
+      expect(error).toMatchObject({ statusCode: 501, code: 'NOT_IMPLEMENTED', source: 'SDK', cause: { statusCode: 404 } })
+      // A plain wait gets the same error, not a not-found.
+      await expect(h.wait('def-regiona', started(), { timeout: 10_000, reader: api.instance })).rejects.toBeInstanceOf(NotSupportedError)
+    } else {
+      expect(error).toMatchObject({ statusCode: status })
+    }
     expect(observed?.state).not.toBe('destroyed')
-    expect(api.batches).toHaveLength(1)
+    expect(api.batches.length).toBeGreaterThanOrEqual(1)
   })
 })
 

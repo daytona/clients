@@ -1218,9 +1218,13 @@ skipping exist only in the TypeScript tool).
   answers `LIMIT_EXCEEDED`) is retried in the next round after the shared
   retry hint; any other answer that is not 2xx (401, 403, any other 4xx,
   501) ends that batch's waits at once with that error, the
-  final check's included, and is never a not-found (Python
-  `is_batch_request_failure`, TypeScript `isBatchRequestFailure`): a delete
-  never reports `destroyed` because of it.
+  final check's included, and is never a not-found: a 404 of the request
+  itself (an API or a proxy that serves no batched reads) is raised as a
+  501 `NOT_IMPLEMENTED` of source `SDK` (Python `NotSupportedError`,
+  TypeScript `NotSupportedError`, Go `ErrNotImplemented`, none of them a
+  not-found; Python `_batch_route_missing`, TypeScript `batchRouteMissing`,
+  Go `batchRouteMissing`), so a delete never reports `destroyed` and a wait
+  never raises not-found because of it.
   A NOT_FOUND frame with `was_known=false` on a healthy socket moves that wait
   to the batched reads. A batched read decides at once (target returns,
   terminal raises with the read's state and reason); batch-wait items are

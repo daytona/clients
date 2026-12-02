@@ -810,6 +810,15 @@ def mark_batch_request_failure(error: BaseException) -> None:
     setattr(error, _BATCH_REQUEST_FAILURE, True)
 
 
+def _batch_route_missing() -> DaytonaError:
+    return create_error(
+        "the API does not serve batched sandbox reads (GET /sandboxes/batch-wait answered 404)",
+        501,
+        "NOT_IMPLEMENTED",
+        "SDK",
+    )
+
+
 def _breaks_contract(error: BaseException) -> bool:
     """Whether a read failed because its response broke the contract (the
     SDK's own 400), not because the request failed."""
@@ -1821,8 +1830,8 @@ class WaitHub:
             nonlocal partial
             partial = bool(headers.get(_CELLS_FAILED_HEADER))
 
-        payload = expect_object(
-            await reader.send(
+        try:
+            response = await reader.send(
                 RequestSpec(
                     "GET",
                     "/sandboxes/batch-wait",
@@ -1832,7 +1841,12 @@ class WaitHub:
                     on_send=on_send,
                 )
             )
-        )
+        except NotFoundError as error:
+            # The request itself answered 404: the API (or a proxy in front
+            # of it) serves no batched reads. That is a failed read of every
+            # sandbox in the batch, never a missing sandbox.
+            raise _batch_route_missing() from error
+        payload = expect_object(response)
         items = payload.get("sandboxes")
         if not isinstance(items, list):
             raise create_error("malformed response: sandboxes must be a list", 400, "BAD_REQUEST", "SDK")

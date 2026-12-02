@@ -1636,7 +1636,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   read again in the next round. A request that fails transiently (see
   below; here every 429 counts as transient)
   is retried in the next round; any other failure ends the waits it read with
-  that error, never as a missing sandbox. The final check's one read is the
+  that error, never as a missing sandbox (a 404 of the request itself, from
+  an API or a proxy that serves no batched reads, is a 501
+  `NOT_IMPLEMENTED`, `NotSupportedError`, not a not-found). The final check's one read is the
   exception: it is never retried (see above).
 - **A sandbox id too long for any request** (more than 10,997 encoded
   bytes), and **an id of another kind** (a volume, image, snapshot or

@@ -13932,12 +13932,15 @@ async def test_image_build_and_pull_submissions_are_ordinary_requests_with_one_o
 
 @pytest.mark.anyio
 async def test_a_404_of_the_batch_request_is_never_a_finished_delete():
-    # A 404 of the batch-wait request itself is a failed request, raised as
-    # is; only an id the answer omits is a sandbox gone.
+    # A 404 of the batch-wait request itself is a failed request (the API
+    # serves no batched reads), raised as a 501 that is no not-found; only an
+    # id the answer omits is a sandbox gone.
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     api = RecordingTransport([{}, create_error("missing", 404, "NOT_FOUND", "DAYTONA_API")])
     bind_api(client, api)
     sandbox = lazy_sandbox(client, "sbx")
-    with pytest.raises(NotFoundError):
+    with pytest.raises(DaytonaError) as raised:
         await sandbox.delete(timeout=10)
+    assert not isinstance(raised.value, NotFoundError)
+    assert (raised.value.status_code, raised.value.code) == (501, "NOT_IMPLEMENTED")
     assert sandbox.state != "destroyed"

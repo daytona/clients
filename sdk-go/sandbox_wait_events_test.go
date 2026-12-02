@@ -337,6 +337,13 @@ func TestWait_whenTheFinalChecksReadFails_endsOnlyWhenTheFailureIsNotTransient(t
 				var sdkError *Error
 				require.ErrorAs(t, err, &sdkError)
 				require.Equal(t, 1, reads)
+				if status == http.StatusNotFound {
+					// A 404 of the batch request is no missing sandbox.
+					require.NotErrorIs(t, err, ErrNotFound)
+					require.ErrorIs(t, err, ErrNotImplemented)
+					require.NotEqual(t, SandboxStateDestroyed, sandbox.State())
+					return
+				}
 				if status < 500 && status != http.StatusTooManyRequests {
 					require.Equal(t, status, sdkError.StatusCode)
 					require.NotEqual(t, SandboxStateDestroyed, sandbox.State())

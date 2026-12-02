@@ -645,6 +645,12 @@ func (b *batchReader) read(
 	err := b.client.api().do(ctx, request)
 	elapsed := time.Since(started)
 	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			// The request itself answered 404: the API (or a proxy in front of
+			// it) serves no batched reads. That is a failed read of every
+			// sandbox in the batch, never a missing sandbox.
+			return batchAnswer{}, elapsed, batchRouteMissing(err)
+		}
 		return batchAnswer{}, elapsed, err
 	}
 	object, err := parseObject(raw, "sandbox batch")
@@ -796,3 +802,18 @@ func (slot *batchSlot) gatherUntil(quiet, most time.Duration) time.Time {
 	}
 	return gather
 }
+
+// batchRouteMissing is the error of a batch-wait request that answered 404:
+// a 501 NOT_IMPLEMENTED of the SDK, whose cause is the 404 as text only, so
+// it is no missing sandbox (it does not match ErrNotFound).
+func batchRouteMissing(cause error) error {
+	err := newSDKError(CodeNotImplemented, 501,
+		"the API does not serve batched sandbox reads (GET /sandboxes/batch-wait answered 404)")
+	err.Err = opaqueCause{text: cause.Error()}
+	return err
+}
+
+// opaqueCause keeps a cause's text without unwrapping to it.
+type opaqueCause struct{ text string }
+
+func (c opaqueCause) Error() string { return c.text }
