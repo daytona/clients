@@ -137,32 +137,42 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 // and from its structured content. The structured content is scrubbed as
 // decoded JSON values, so a credential matches however the JSON escapes it.
 func redactResult(ctx context.Context, call *mcp.CallToolResult) {
-	for _, content := range call.Content {
-		if text, ok := content.(*mcp.TextContent); ok {
-			text.Text = creds.RedactTokens(ctx, text.Text)
+	// The SDK's text copy of a typed result is the structured content's JSON,
+	// byte for byte; it takes the scrubbed JSON, so no escape form survives.
+	var original, scrubbedJSON []byte
+	if call.StructuredContent != nil {
+		raw, err := json.Marshal(call.StructuredContent)
+		if err == nil {
+			// json.Number keeps every number as written, large integers included.
+			decoder := json.NewDecoder(strings.NewReader(string(raw)))
+			decoder.UseNumber()
+			var value any
+			if decoder.Decode(&value) != nil {
+				withholdResult(call)
+				return
+			}
+			scrubbed, changed, withheld := scrubValue(ctx, value)
+			if withheld {
+				withholdResult(call)
+				return
+			}
+			if changed {
+				if scrubbedJSON, err = json.Marshal(scrubbed); err != nil {
+					withholdResult(call)
+					return
+				}
+				original, call.StructuredContent = raw, scrubbed
+			}
 		}
 	}
-	if call.StructuredContent == nil {
-		return
-	}
-	raw, err := json.Marshal(call.StructuredContent)
-	if err != nil {
-		return
-	}
-	// json.Number keeps every number as written, large integers included.
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	decoder.UseNumber()
-	var value any
-	if decoder.Decode(&value) != nil {
-		withholdResult(call)
-		return
-	}
-	scrubbed, changed, withheld := scrubValue(ctx, value)
-	switch {
-	case withheld:
-		withholdResult(call)
-	case changed:
-		call.StructuredContent = scrubbed
+	for _, content := range call.Content {
+		if text, ok := content.(*mcp.TextContent); ok {
+			if scrubbedJSON != nil && text.Text == string(original) {
+				text.Text = string(scrubbedJSON)
+				continue
+			}
+			text.Text = creds.RedactTokens(ctx, text.Text)
+		}
 	}
 }
 

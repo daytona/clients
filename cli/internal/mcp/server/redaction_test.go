@@ -132,3 +132,20 @@ func TestStructuredResultIsWithheldWhenTwoKeysRedactToOne(t *testing.T) {
 	require.True(t, call.IsError)
 	require.Nil(t, call.StructuredContent)
 }
+
+func TestTextCopyOfAStructuredResultIsScrubbedWhateverItsJSONEscapes(t *testing.T) {
+	// Given: a typed result as the SDK builds it, its text the structured
+	// content's JSON, with a credential written through a unicode escape.
+	ctx := creds.WithTokenRedaction(t.Context(), "secret-token")
+	structured := json.RawMessage(`{"echo":"\u0073ecret-token"}`)
+	call := &mcp.CallToolResult{
+		Content:           []mcp.Content{&mcp.TextContent{Text: string(structured)}, &mcp.TextContent{Text: "note secret-token"}},
+		StructuredContent: structured,
+	}
+	// When
+	redactResult(ctx, call)
+	// Then: the JSON copy carries the scrubbed value, and other text is scrubbed.
+	require.False(t, call.IsError)
+	require.JSONEq(t, `{"echo":"[redacted]"}`, call.Content[0].(*mcp.TextContent).Text)
+	require.Equal(t, "note [redacted]", call.Content[1].(*mcp.TextContent).Text)
+}
