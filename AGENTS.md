@@ -174,7 +174,8 @@ the SDK does call fails as stale).
     the automated refresh of that file: a pull request from the bot's own
     branch in this repository, where the bot is both author and committer of
     every commit on that branch that changes the file (the sandbox events
-    protocol has no refresh). Re-running does not clear a hand change to them, nor a rebase
+    protocol and the relay MAC vectors have none, so every change to either
+    needs the label). Re-running does not clear a hand change to them, nor a rebase
     or a merge that changes the file (a person commits it); a fresh bot run
     or the label does.
 
