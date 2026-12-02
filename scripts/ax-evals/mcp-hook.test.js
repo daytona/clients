@@ -108,9 +108,16 @@ test('MCP-only hook lets a later session that cannot write the record keep its t
 test('MCP-only hook makes its record readable by other users whatever the umask', (t) => {
   // Given a hook started with umask 077, which would create its files 0600.
   const state = stateDir(t)
-  const result = spawnSync('sh', ['-c', `umask 077; exec "$0" "$1"`, process.execPath, hook], {
-    input: JSON.stringify({ session_id: 'agent', tool_name: 'Bash' }), encoding: 'utf8', env: { ...process.env, DAYTONA_AX_STATE: state },
-  })
+  // The hook inherits this process's umask.
+  const previous = process.umask(0o077)
+  let result
+  try {
+    result = spawnSync(process.execPath, [hook], {
+      input: JSON.stringify({ session_id: 'agent', tool_name: 'Bash' }), encoding: 'utf8', env: { ...process.env, DAYTONA_AX_STATE: state },
+    })
+  } finally {
+    process.umask(previous)
+  }
   // When the agent's first call records its session.
   assert.equal(result.status, 2, result.stderr)
   // Then the record is readable by the grading session's user.
