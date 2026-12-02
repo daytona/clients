@@ -2413,4 +2413,27 @@ describe('review round 5', () => {
       await h.detach()
     }
   })
+
+  it('applies an equal-version correction while a re-subscribe snapshot is pending', async () => {
+    // failed@7 is held and its confirming read refutes it (booting); a
+    // re-subscribe is then pending when running@7 arrives: the correction is
+    // applied at once, with no further read.
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 7 })
+      await until(() => api.singleReads.length === 1)
+      const sock = [...(h as unknown as { sockets: Map<string, unknown> }).sockets.values()][0]
+      ;(h as unknown as { enqueueSubscribeIds: (s: unknown, ids: string[]) => void }).enqueueSubscribeIds(sock, ['abc-regiona'])
+      await until(() => ws.subscribed().length === 2)
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 7 })
+      await expect(Promise.race([waiting, new Promise((r) => setTimeout(() => r('PENDING'), 500))])).resolves.toMatchObject({ state: 'started' })
+      expect(api.singleReads).toHaveLength(1)
+    } finally {
+      await h.detach()
+    }
+  })
 })

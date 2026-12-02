@@ -3137,3 +3137,33 @@ async def test_a_malformed_unrequested_item_does_not_make_an_omitted_id_missing(
         assert batch.call_count >= 1
     finally:
         await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_equal_version_correction_is_applied_while_a_snapshot_is_pending() -> None:
+    # failed@7 is held and its confirming read refutes it (booting); a
+    # re-subscribe is then pending when running@7 arrives: the correction is
+    # applied at once, with no further read.
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "failed", "version": 7})
+            await _until(lambda: len(api.single_reads) == 1)
+            sock = next(iter(hub._sockets.values()))
+            hub._enqueue_subscribe_ids(sock, ["abc-region-a"])
+            await _until(lambda: len(_subscribed(ws)) == 2)
+            assert "abc-region-a" in sock.snapshot_pending
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 7})
+            outcome = await asyncio.wait_for(task, timeout=0.5)
+        assert outcome.state == "started"
+        assert len(api.single_reads) == 1
+    finally:
+        await hub._close_hub()

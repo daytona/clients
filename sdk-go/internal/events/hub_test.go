@@ -168,3 +168,25 @@ func TestWatchFallsBackWhenIDErrorArrives(t *testing.T) {
 		})
 	}
 }
+
+func TestAnEqualVersionCorrectionIsAppliedWhileASnapshotIsPending(t *testing.T) {
+	// Given: failed@7 is held, and a re-subscribe of the id went out, so its
+	// snapshot is pending.
+	f := newFixture(t, 0)
+	ch, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"failed","version":7}`)
+	require.Equal(t, "failed", receive(t, ch).Status)
+	live.Resubscribe()
+	f.clock.advance(time.Second)
+	nextFrame(t, p, "subscribe")
+
+	// When: an event corrects the status at the same version.
+	send(t, p, `{"type":"event","id":"sbx","status":"running","version":7}`)
+
+	// Then: the correction reaches the watch (only a lower version is
+	// dropped while the snapshot is pending).
+	require.Equal(t, "running", receive(t, ch).Status)
+}

@@ -318,7 +318,7 @@ func (o *waitObserver) unread(r *confirmReport, fetch *confirmFetch) {
 
 // queuedTargetWins takes the frames the watch queued while this wait was busy
 // with a confirming read: true when one reports a target newer than the
-// report (or, for a wait for destroyed, the sandbox's NOT_FOUND), which wins
+// report, or correcting it at its own version (or, for a wait for destroyed, the sandbox's NOT_FOUND), which wins
 // over the read (the handle takes it), as Python and
 // TypeScript settle a target at once while a report is being confirmed. The
 // other frames are kept, in order, for the next steps (o.queued).
@@ -335,7 +335,11 @@ func (o *waitObserver) queuedTargetWins() bool {
 				o.w.sandbox.observeGone()
 				return true
 			}
-			if !event.NotFound && event.Version > o.report.Version && o.w.target(event.State) &&
+			// A newer version, or a correction of the report at its own
+			// version (another status).
+			newer := event.Version > o.report.Version ||
+				(event.Version == o.report.Version && event.RawState != o.report.RawState)
+			if !event.NotFound && newer && o.w.target(event.State) &&
 				(!event.Held || !o.w.confirmHeld) {
 				o.w.sandbox.observeWait(event)
 				return true

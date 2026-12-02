@@ -1762,3 +1762,33 @@ func TestWait_aConfirmingReadThatBreaksTheContractFailsItsWaitWithIt(t *testing.
 		})
 	}
 }
+
+func TestWait_anEqualVersionTargetCorrectionQueuedDuringItsConfirmingReadWins(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: failed@7 is being confirmed by a slow read that shows the
+		// report again; meanwhile running@7 (a correction at the same
+		// version) reaches the watch.
+		var reads atomic.Int32
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads.Add(1)
+			time.Sleep(time.Second)
+			item := sandboxFixture("sbx")
+			item["status"] = "failed"
+			writeJSON(t, w, item)
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 7})
+		time.Sleep(confirmWindow)
+		synctest.Wait()
+		// When
+		source.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 7})
+		// Then: the correction wins over the read that shows the report.
+		require.NoError(t, <-done)
+		require.Equal(t, SandboxStateStarted, sandbox.State())
+		require.Equal(t, int32(1), reads.Load())
+	})
+}

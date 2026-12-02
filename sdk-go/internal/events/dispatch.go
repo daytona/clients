@@ -32,7 +32,12 @@ func (s *session[T]) dispatchState(f frame) {
 	if f.Type == "snapshot" {
 		answered = e.answered()
 	}
-	if f.Type == "event" && e.pending && f.Version <= e.version {
+	// While a snapshot is pending, an event older than the state held is
+	// dropped, and so is one at its version that repeats it or that follows a
+	// reconnect (nothing cached: the snapshot decides). One at its version
+	// with another status corrects it (version_rule).
+	if f.Type == "event" && e.pending &&
+		(f.Version < e.version || (f.Version == e.version && (e.cached == nil || e.cached.Status == f.Status))) {
 		return
 	}
 	e.pending = false

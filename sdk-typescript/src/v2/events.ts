@@ -2550,7 +2550,14 @@ export class WaitHub {
           const answered = ftype === 'snapshot' ? this.answeredSubscribe(sock, sid) : undefined
 
           const pendingVersion = sock.snapshotPending.get(sid)
-          if (ftype === 'event' && pendingVersion !== undefined && version <= pendingVersion) return
+          // While a snapshot is pending, an event older than the state held
+          // is dropped, and so is one at its version that repeats it or that
+          // follows a reconnect (no state held: the snapshot decides). One at
+          // its version with another status corrects it (version_rule).
+          if (ftype === 'event' && pendingVersion !== undefined) {
+            const heldRaw = sock.rawStates.get(sid)
+            if (version < pendingVersion || (version === pendingVersion && (heldRaw === undefined || heldRaw === wireState))) return
+          }
           if (ftype === 'snapshot' || pendingVersion !== undefined) sock.snapshotPending.delete(sid)
 
           const held = sock.versions.get(sid) ?? -1

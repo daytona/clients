@@ -2171,7 +2171,22 @@ class WaitHub:
                 self._remember_known(sid)
                 answered = self._answered_subscribe(sock, sid) if ftype == "snapshot" else None
                 pending_version = sock.snapshot_pending.get(sid)
-                if ftype == "event" and pending_version is not None and version <= pending_version:
+                # While a snapshot is pending, an event older than the state
+                # held is dropped, and so is one at its version that repeats
+                # it or that follows a reconnect (no state held: the snapshot
+                # decides). One at its version with another status corrects it
+                # (version_rule).
+                if (
+                    ftype == "event"
+                    and pending_version is not None
+                    and (
+                        version < pending_version
+                        or (
+                            version == pending_version
+                            and sock.raw_states.get(sid) in (None, str(frame.get("status") or ""))
+                        )
+                    )
+                ):
                     continue
                 if ftype == "snapshot" or pending_version is not None:
                     sock.snapshot_pending.pop(sid, None)
