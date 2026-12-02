@@ -1390,7 +1390,12 @@ func TestSocketOnly_waitsReadInBatchesWhileTheNextConnectIsFarAway(t *testing.T)
 
 func TestSocketOnly_anIDOfAnotherKindFailsAloneAndNeverPoisonsABatch(t *testing.T) {
 	// Given: 199 waits on untagged sandbox ids and one on a volume id; the API
-	// refuses a whole batch that carries the volume id with 400.
+	// refuses a whole batch that carries the volume id with 400. The volume id
+	// is refused before any request, so in a passing run the handler's 400
+	// branch never runs: it is the server behaviour that refusal guards
+	// against (without it, the volume id joins a batch and that 400 fails all
+	// 200 waits). A server failing one item of a batch is
+	// TestSocketOnly_aMalformedItemFailsOnlyItsOwnWait.
 	raw, err := hex.DecodeString("1a2b4c3d9e8f0a1b2c3d4e5f60718293")
 	require.NoError(t, err)
 	volume := "vol_" + base58Encode(raw)

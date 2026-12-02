@@ -2063,3 +2063,55 @@ func TestWait_aFrameVersionRuleDropsIsNoReport(t *testing.T) {
 		<-done
 	})
 }
+
+func TestWait_aConfirmingBatchThatAnswers404FailsItsWaitsWithTheReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: two deletes see failed@1 in one collection window, and the
+		// batch-wait request answers 404 (an API that serves no batched
+		// reads).
+		var mu sync.Mutex
+		var paths []string
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				writeJSON(t, w, map[string]string{})
+				return
+			}
+			mu.Lock()
+			paths = append(paths, r.URL.Path)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			writeJSON(t, w, map[string]string{"code": "NOT_FOUND", "message": "no route"})
+		})
+		source := &idSource{}
+		sandbox.client.stateSource = source
+		ids := []string{"sbx", "sbxtwo"}
+		handles := make([]*Sandbox, len(ids))
+		done := make(chan error, len(ids))
+		for index, id := range ids {
+			handle, err := sandbox.client.lifecycleSandbox(id)
+			require.NoError(t, err)
+			handles[index] = handle
+			go func() { done <- handle.Delete(t.Context(), &LifecycleWaitOptions{Timeout: WaitForever}) }()
+		}
+		synctest.Wait()
+		// When
+		for _, id := range ids {
+			source.send(id, stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		}
+		// Then: the read could not be had, so each delete ends with the
+		// report, never as a finished delete; one batch request was made.
+		for range ids {
+			err := <-done
+			var terminal *SandboxTerminalStateError
+			require.ErrorAs(t, err, &terminal)
+			require.Equal(t, "failed", terminal.RawState)
+		}
+		for _, handle := range handles {
+			require.NotEqual(t, SandboxStateDestroyed, handle.State())
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		require.Equal(t, []string{"/sandboxes/batch-wait"}, paths)
+	})
+}

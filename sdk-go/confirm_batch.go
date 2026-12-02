@@ -5,7 +5,6 @@ package daytona
 
 import (
 	"context"
-	"errors"
 	"math/rand/v2"
 	"sync"
 	"time"
@@ -309,12 +308,6 @@ func (b *confirmBatcher) bind(client *Client, fetches []*confirmFetch) context.C
 	return ctx
 }
 
-// confirmBatchFailure is a batch request that failed with 404: a failed read
-// of each id, never a missing sandbox (it does not unwrap to ErrNotFound).
-type confirmBatchFailure struct{ cause error }
-
-func (f confirmBatchFailure) Error() string { return "sandbox batch read failed: " + f.cause.Error() }
-
 func readConfirmChunk(ctx context.Context, client *Client, endpoint string, fetches []*confirmFetch) {
 	defer fetches[0].chunk.cancel()
 	members := make([]*batchMember, 0, len(fetches))
@@ -331,10 +324,8 @@ func readConfirmChunk(ctx context.Context, client *Client, endpoint string, fetc
 		}
 		return
 	}
-	if err != nil && errors.Is(err, ErrNotFound) {
-		// A 404 of the batch request says nothing about any one sandbox.
-		err = confirmBatchFailure{cause: err}
-	}
+	// A failed request is a failed read of each id (a 404 of the request is
+	// batchRouteMissing already, never a missing sandbox).
 	for _, fetch := range fetches {
 		identity := sandboxIdentity(fetch.id)
 		switch {
