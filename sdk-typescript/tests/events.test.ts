@@ -1791,18 +1791,19 @@ describe('WaitHub: a rate-limited ticket mint', () => {
       // far away: the waits read in batches only while the next mint is.
       const hub = makeHub(fc, { api, idleCloseMs: 0, timings: { batchMinIntervalMs: 100 } })
       // A wait registered when the mint is refused is read at once...
+      // (after the new batch's 5 ms gather)...
       const first = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })
-      await jest.advanceTimersByTimeAsync(1)
+      await jest.advanceTimersByTimeAsync(6)
       await expect(first).resolves.toMatchObject({ state: 'started' })
       // ...as is one that arrives during the pause, which mints nothing.
       const second = hub.wait('other-regiona', startedPredicate(), { timeout: 120_000 })
-      await jest.advanceTimersByTimeAsync(1)
+      await jest.advanceTimersByTimeAsync(6)
       await expect(second).resolves.toMatchObject({ state: 'started' })
       expect([mints, get.mock.calls.length]).toEqual([1, 2])
       // The next mint waits for the hint; meanwhile the sandbox reads as booting.
       get.mockImplementation(async () => ({ data: { sandboxes: [sandboxDetail(SANDBOX_ID, 'booting')] }, headers: {} }))
       const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })
-      await jest.advanceTimersByTimeAsync(290)
+      await jest.advanceTimersByTimeAsync(278)
       expect(mints).toBe(1)
       await jest.advanceTimersByTimeAsync(20)
       await drain()
@@ -1847,13 +1848,14 @@ describe('WaitHub: a rate-limited batched read', () => {
         (outcome) => (result = outcome.state),
         (error: Error) => (result = error.name),
       )
-      await jest.advanceTimersByTimeAsync(1)
+      // The new batch's first read goes out after its 5 ms gather.
+      await jest.advanceTimersByTimeAsync(6)
       expect(get).toHaveBeenCalledTimes(1)
-      await jest.advanceTimersByTimeAsync(expectedMs - 3)
+      await jest.advanceTimersByTimeAsync(expectedMs - 8)
       // Still waiting through the delay: neither a second read nor an early end.
       expect(get).toHaveBeenCalledTimes(1)
       expect(result).toBeUndefined()
-      await jest.advanceTimersByTimeAsync(5)
+      await jest.advanceTimersByTimeAsync(10)
       await drain()
       expect(await settled).toBe(timeout === undefined ? 'started' : 'RequestTimeoutError')
       expect(get).toHaveBeenCalledTimes(timeout === undefined ? 2 : 1)

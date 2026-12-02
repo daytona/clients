@@ -2436,4 +2436,33 @@ describe('review round 5', () => {
       await h.detach()
     }
   })
+
+  it("gathers a new batch's first read, but not past half its earliest budget", async () => {
+    // Waits that fall due a few ms apart share a new batch's first read; a
+    // wait with only a few ms left is read before its budget runs out.
+    const api = fakeApi(() => 'running')
+    const sent: Array<{ at: number; ids: string[] }> = []
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+      if (url === '/sandboxes/batch-wait') sent.push({ at: Date.now(), ids: String(config?.params?.['ids']).split(',') })
+      return original(url, config)
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    try {
+      const waits: Array<Promise<unknown>> = []
+      for (let index = 0; index < 5; index++) {
+        waits.push(h.wait(`s${index}-regiona`, started(), { timeout: 10_000, reader: api.instance }))
+        await new Promise((r) => setTimeout(r, 2))
+      }
+      await Promise.all(waits)
+      expect(sent).toHaveLength(1)
+      expect(sent[0]!.ids).toHaveLength(5)
+      sent.length = 0
+      const began = Date.now()
+      await h.wait('short-regiona', started(), { timeout: 8, reader: api.instance })
+      expect(sent[0]!.at - began).toBeLessThan(8)
+    } finally {
+      await h.detach()
+    }
+  })
 })

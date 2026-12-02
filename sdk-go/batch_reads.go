@@ -43,7 +43,8 @@ const (
 	batchJitter            = 0.1
 	// A new batch's first read waits until no wait has joined it for
 	// batchGatherQuiet, and at most batchGatherMax, so waits that register
-	// together share it.
+	// together share it; never longer than half the budget its earliest
+	// member had left (gatherUntil).
 	batchGatherQuiet = 5 * time.Millisecond
 	batchGatherMax   = 50 * time.Millisecond
 )
@@ -324,10 +325,7 @@ func (b *batchReader) run(base context.Context, slot *batchSlot) {
 			b.mu.Unlock()
 			return
 		}
-		gather := slot.joinedAt.Add(b.gatherQuiet)
-		if limit := slot.createdAt.Add(b.gatherMax); limit.Before(gather) {
-			gather = limit
-		}
+		gather := slot.gatherUntil(b.gatherQuiet, b.gatherMax)
 		paused := b.paused
 		if time.Now().Before(paused) {
 			// Each batch resumes after the shared pause with its own spread.
@@ -777,4 +775,24 @@ func uuidHex(id string) (string, bool) {
 		return "", false
 	}
 	return strings.ToLower(text), true
+}
+
+// gatherUntil is when a new batch's first read goes out (entered with the
+// reader's lock held): once no member has joined it for quiet, at most max
+// after it was created, and never later than half the budget its earliest
+// member had left then.
+func (slot *batchSlot) gatherUntil(quiet, most time.Duration) time.Time {
+	gather := slot.joinedAt.Add(quiet)
+	if limit := slot.createdAt.Add(most); limit.Before(gather) {
+		gather = limit
+	}
+	for _, member := range slot.members {
+		if member.deadline.IsZero() {
+			continue
+		}
+		if limit := slot.createdAt.Add(max(0, member.deadline.Sub(slot.createdAt)) / 2); limit.Before(gather) {
+			gather = limit
+		}
+	}
+	return gather
 }

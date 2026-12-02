@@ -1699,3 +1699,24 @@ func TestSocketOnly_aMalformedUnrequestedItemDoesNotMakeAnOmittedIDMissing(t *te
 	require.ErrorIs(t, err, ErrRequestTimeout)
 	require.NotEqual(t, SandboxStateDestroyed, sandbox.State())
 }
+
+func TestSocketOnly_aNewBatchsGatherNeverPassesHalfItsEarliestBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a wait with 8 ms left, read in batches (the gather is 50 ms
+		// at most).
+		began := time.Now()
+		var sentAt []time.Duration
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			sentAt = append(sentAt, time.Since(began))
+			writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+		})
+		sandbox.client.batches().gatherQuiet, sandbox.client.batches().gatherMax = 50*time.Millisecond, 50*time.Millisecond
+		sandbox.client.stateSource = readingSource{}
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 8 * time.Millisecond})
+		// Then: its read went out within half its budget, and decided.
+		require.NoError(t, err)
+		require.Len(t, sentAt, 1)
+		require.LessOrEqual(t, sentAt[0], 4*time.Millisecond)
+	})
+}

@@ -3187,3 +3187,37 @@ async def test_a_batch_items_toolbox_url_is_adopted_when_present(monkeypatch: py
         assert (adopted.scheme, adopted.hostname) == ("https", "toolbox-new.test")
     finally:
         await client.close()
+
+
+@pytest.mark.anyio
+async def test_a_new_batch_gathers_its_first_read_but_not_past_its_earliest_budget() -> None:
+    # Waits that fall due a few ms apart share a new batch's first read; a
+    # wait with only a few ms left is read before its budget runs out.
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    loop = asyncio.get_running_loop()
+    sent: List[Tuple[float, List[str]]] = []
+
+    class Reader:
+        async def send(self, spec: RequestSpec) -> Dict[str, object]:
+            ids = str(spec.params["ids"]).split(",")
+            sent.append((loop.time(), ids))
+            return {"sandboxes": [_sandbox_detail_payload(i, "running") for i in ids]}
+
+    reader = Reader()
+    try:
+        began = loop.time()
+        tasks = []
+        for index in range(5):
+            tasks.append(
+                asyncio.create_task(hub.wait(f"s{index}-region-a", predicate, timeout=10, reader=reader))
+            )  # type: ignore[arg-type]
+            await asyncio.sleep(0.002)
+        await asyncio.wait_for(asyncio.gather(*tasks), timeout=2)
+        assert len(sent) == 1 and len(sent[0][1]) == 5
+        sent.clear()
+        began = loop.time()
+        await asyncio.wait_for(hub.wait("short-region-a", predicate, timeout=0.006, reader=reader), timeout=1)  # type: ignore[arg-type]
+        assert sent and sent[0][0] - began < 0.006
+    finally:
+        await hub._close_hub()
