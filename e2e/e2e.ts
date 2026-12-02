@@ -14,7 +14,7 @@ const name = `daytona-ts-${run}`
 const dockerName = `daytona-ts-df-${run}`
 // Labels every sandbox of this run carries, so teardown can find one whose
 // create threw after the server accepted it. Teardown deletes only what this
-// run created: sandboxes with these labels, and images that carry its names.
+// run created: the sandboxes and images it tracked, and sandboxes with these labels.
 const runLabels = { purpose: 'tssdk-e2e', 'e2e-run': run }
 // How long teardown polls search for such a sandbox after an aborted run.
 const untrackedSearchSeconds = 10
@@ -224,10 +224,6 @@ async function teardown(aborted: boolean): Promise<void> {
   // Image references can still be releasing after sandbox deletion has
   // completed; retry conflicts for a bounded time.
   for (const entry of images) {
-    if (entry.name !== name && entry.name !== dockerName) {
-      console.error(`image ${entry.id} (${entry.name}) left in place: not created by this run`)
-      continue
-    }
     for (let attempt = 0; attempt < 60; attempt++) {
       try {
         await daytona.images.delete(entry.id)

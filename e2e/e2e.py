@@ -8,8 +8,8 @@ Drives SDK image pull/build, sandbox create, a toolbox process round-trip,
 get/list/delete, and error contracts, through the root client (`Daytona().v2`).
 
 Self-contained: every sandbox and image is uniquely named and torn down on exit.
-Teardown deletes only what this run created: its sandboxes carry the run's
-label, and an image is deleted only when it carries this run's name.
+Teardown deletes only what this run created: the sandboxes and images it
+tracked, and sandboxes that carry the run's label.
 
 Env:
     DAYTONA_V2_API_URL API root (default https://api.daytona.com; the SDK
@@ -330,9 +330,6 @@ def teardown(daytona: DaytonaV2Client, aborted: bool) -> None:
     # Image references can still be releasing after sandbox deletion has
     # completed; retry conflicts for a bounded time.
     for image in _images:
-        if image.name not in (SNAP, DFSNAP):
-            print(f"    image {image.id} ({image.name}) left in place: not created by this run")
-            continue
         for attempt in range(60):
             try:
                 daytona.images.delete(image.id)
