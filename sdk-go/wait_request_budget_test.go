@@ -625,3 +625,46 @@ func TestWaitANewcomerTheCarriedAnswerCouldMisleadNeverRides(t *testing.T) {
 		require.Equal(t, test.rides, slot.rides(member), test.name)
 	}
 }
+
+func TestWaitANewcomerThatMustNotRideIsNotAnsweredByTheRequestOnTheWire(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a held request carrying sbx, answered 500 ms after it went
+		// out (before a re-issue could cancel it, 1 s after it went out).
+		began := time.Now()
+		var mu sync.Mutex
+		var sentAt []time.Duration
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			sentAt = append(sentAt, time.Since(began))
+			mu.Unlock()
+			select {
+			case <-time.After(500 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+		})
+		done := make(chan error, 2)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second}) }()
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		// When: a wait that must not ride (a joined start: stopped is a
+		// terminal state a lagging read can show) joins the batch while that
+		// request is on the wire.
+		joined, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		joined.terminal = append(joined.terminal, SandboxStateStopped, SandboxStatePaused)
+		joined.deadline = time.Now().Add(10 * time.Second)
+		require.False(t, joined.mayRide())
+		go func() { done <- joined.run(t.Context()) }()
+		for range 2 {
+			require.NoError(t, <-done)
+		}
+		// Then: the answer from before it joined did not end it: it was read
+		// in a request of its own round, sent after it joined.
+		mu.Lock()
+		defer mu.Unlock()
+		require.Len(t, sentAt, 2)
+		require.Greater(t, sentAt[1], 100*time.Millisecond)
+	})
+}

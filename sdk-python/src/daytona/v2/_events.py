@@ -605,6 +605,10 @@ class _BatchSlot:
     # hold ends once it went out (``None`` before): a newcomer on one of them
     # whose budget outlasts the hold rides that request, with no re-issue.
     asked: Set[str] = field(default_factory=set)
+    # The newcomers that rode the request on the wire: only they, besides the
+    # waiters it read, take its answer. A newcomer that signalled a re-issue
+    # does not, even when the answer arrives before the re-issue cancels it.
+    riders: List[_Waiter] = field(default_factory=list)
     hold_s: float = 0.0
     sent_at: Optional[float] = None
     # Whether a final check's one read opened the batch: its first read then
@@ -1640,7 +1644,7 @@ class WaitHub:
             # The request on the wire already carries its sandbox and is
             # answered before its budget ends: its answer reaches this wait
             # too, so it is not re-issued.
-            pass
+            slot.riders.append(waiter)
         elif slot.in_flight:
             slot.joined.set()
         elif slot.task is not None and not slot.task.done():
@@ -1804,6 +1808,7 @@ class WaitHub:
             for waiter in waiters:
                 waiter.last_read_at = sent[0]
             slot.asked = {sandbox_identity(w.sandbox_id) for w in waiters}
+            slot.riders = []
             remaining = [w.deadline_at - sent[0] for w in waiters if w.deadline_at is not None]
             slot.hold_s = (
                 0.0
@@ -1914,10 +1919,8 @@ class WaitHub:
     @staticmethod
     def _answered(slot: _BatchSlot, waiters: List[_Waiter]) -> List[_Waiter]:
         """The waiters a round's outcome reaches: those it read that the batch
-        still reads, and the newcomers on a sandbox it carried that rode it."""
-        riders = [
-            w for w in slot.waiters if w not in waiters and sandbox_identity(w.sandbox_id) in slot.asked
-        ]
+        still reads, and the newcomers that rode it."""
+        riders = [w for w in slot.riders if not any(w is read for read in waiters)]
         return [w for w in [*waiters, *riders] if w.read_slot is slot and not w.future.done()]
 
     def _absorb_siblings(self, slot: _BatchSlot) -> None:

@@ -124,6 +124,11 @@ type batchSlot struct {
 	asked map[string]bool
 	hold  time.Duration
 	wired atomic.Pointer[time.Time]
+	// riders are the newcomers that rode the request on the wire (rides was
+	// true when they joined): only they, besides the members it read, take
+	// its answer. A newcomer that signalled a re-issue does not, even when
+	// the answer arrives before the re-issue cancels the request.
+	riders map[*batchMember]bool
 }
 
 // rides reports whether member can take the answer of the request slot has
@@ -146,15 +151,11 @@ func (slot *batchSlot) rides(member *batchMember) bool {
 }
 
 // answeredMembers is who a round's outcome reaches (under the reader's lock):
-// the members it read, and the newcomers on a sandbox it carried that rode it.
+// the members it read, and the newcomers that rode it.
 func (slot *batchSlot) answeredMembers(members []*batchMember) []*batchMember {
-	read := make(map[*batchMember]bool, len(members))
-	for _, member := range members {
-		read[member] = true
-	}
 	answered := members
 	for _, member := range slot.members {
-		if !read[member] && slot.asked[sandboxIdentity(member.id)] {
+		if slot.riders[member] {
 			answered = append(answered, member)
 		}
 	}
@@ -316,6 +317,7 @@ func (b *batchReader) place(ctx context.Context, member *batchMember, query batc
 		// The request on the wire already carries its sandbox and is answered
 		// before its budget ends: its answer reaches this wait too, so it is
 		// not re-issued.
+		slot.riders[member] = true
 	} else if slot.inFlight {
 		slot.joinedDuringRound = true
 		select {
@@ -542,6 +544,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	rounds.spread = 1 + 2*batchJitter*b.random()
 	ids := slot.spellings(members)
 	slot.asked = make(map[string]bool, len(members))
+	slot.riders = map[*batchMember]bool{}
 	slot.hold = 0
 	if query.key != "" {
 		slot.hold = batchHold

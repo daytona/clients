@@ -3311,6 +3311,45 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: s
 
 
 @pytest.mark.anyio
+async def test_a_newcomer_that_must_not_ride_is_not_answered_by_the_request_on_the_wire() -> None:
+    # A held request carrying the sandbox is answered 0.5 s after it went out,
+    # before a re-issue could cancel it (1 s after it went out). A newcomer
+    # that must not ride (a joined start: `stopped` is a terminal state a
+    # lagging read can show) joins while it is on the wire: that answer, from
+    # before it joined, does not end it; it is read in a request sent after.
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
+    loop = asyncio.get_running_loop()
+    sent_at: List[float] = []
+
+    class Reader:
+        async def send(self, spec: RequestSpec) -> Dict[str, object]:
+            if spec.on_send is not None:
+                spec.on_send()
+            sent_at.append(loop.time())
+            await asyncio.sleep(0.5)
+            ids = str((spec.params or {})["ids"]).split(",")
+            return {"sandboxes": [_sandbox_detail_payload(sid, "running") for sid in ids]}
+
+    reader = Reader()
+    plain = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    joined_start = _TargetPredicate(
+        states=frozenset({"started"}), terminal_states=frozenset({"error", "stopped"})
+    )
+    first = asyncio.create_task(hub.wait("same-region-a", plain, timeout=10, reader=reader))  # type: ignore[arg-type]
+    try:
+        await _until(lambda: len(sent_at) == 1)
+        await asyncio.sleep(0.1)
+        joined_at = loop.time()
+        second = asyncio.create_task(hub.wait("same-region-a", joined_start, timeout=10, reader=reader))  # type: ignore[arg-type]
+        outcomes = await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
+        assert [outcome.state for outcome in outcomes] == ["started", "started"]
+        assert len(sent_at) == 2
+        assert sent_at[1] > joined_at
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_a_newcomer_pulls_an_idle_batchs_next_round_in_to_the_minimum_interval(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

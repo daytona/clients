@@ -1218,7 +1218,11 @@ skipping exist only in the TypeScript tool).
   carries, once it has gone out, whose budget outlasts that request's hold,
   rides it instead: no re-issue, and the answer reaches it too (Python
   `_rides_request` / `_answered`, TypeScript `ridesRequest` /
-  `answeredWaiters`, Go `batchSlot.rides` / `answeredMembers`), except a
+  `answeredWaiters`, Go `batchSlot.rides` / `answeredMembers`; the riders are
+  recorded as they join, `riders` in all three, and only they and the waits
+  the request read take its answer, so a newcomer that signalled a re-issue
+  never takes an answer that arrives before the re-issue cancels the
+  request), except a
   wait that answer could mislead because it may predate the wait's own
   operation: one confirming held states (`restart()`'s steps) or one with a
   terminal state a lagging read can show (an operation's own failure state,
