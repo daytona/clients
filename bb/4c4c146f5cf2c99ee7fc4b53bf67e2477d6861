@@ -1,0 +1,55 @@
+sdk-go/events_test.go
+  s_4e3f9dcca99e0b::t_4020ecd2e04583 193-194,198,205-208
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_57d795934e8c2c 1270,1272-1273,1275,1314,1320
+  s_4e3f9dcca99e0b::t_b7566556222636 725-726,728-729,1271
+  s_4e3f9dcca99e0b::t_4020ecd2e04583 396,405
+sdk-go/sandbox_wait_events.go
+  s_4e3f9dcca99e0b::t_e50c6662d3d0aa 383-386,463-465
+  s_4e3f9dcca99e0b::t_051c6bdb00c051 466-467
+AGENTS.md
+  s_4e3f9dcca99e0b::t_9b3a84ac712070 1109-1110
+  s_4e3f9dcca99e0b::t_4020ecd2e04583 1050-1051
+sdk-go/sandbox_wait_events_test.go
+  s_4e3f9dcca99e0b::t_93fbc7950b2027 972-1007
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_b7566556222636 1045,1048-1051
+  s_4e3f9dcca99e0b::t_4020ecd2e04583 571,582,1890-1893,1895
+sdk-go/events_destination.go
+  s_4e3f9dcca99e0b::t_4020ecd2e04583 54
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_b7566556222636 846-850,1946-1948,2895
+sdk-go/sandbox_wait_socket_only_test.go
+  s_4e3f9dcca99e0b::t_93fbc7950b2027 1005-1012
+  s_4e3f9dcca99e0b::t_4020ecd2e04583 647,663
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_b9e786a16b852e 232-237
+sdk-go/events.go
+  s_4e3f9dcca99e0b::t_4020ecd2e04583 66
+sdk-go/confirm_batch.go
+  s_4e3f9dcca99e0b::t_4020ecd2e04583 33-34
+  s_4e3f9dcca99e0b::t_e50c6662d3d0aa 148
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_b7566556222636 1643-1645,2558,3075-3079
+  s_4e3f9dcca99e0b::t_58d92fe3170607 3080-3081
+sdk-go/internal/events/routing_test.go
+  s_4e3f9dcca99e0b::t_4020ecd2e04583 131
+sdk-go/sandbox_wait_confirm.go
+  s_4e3f9dcca99e0b::t_e50c6662d3d0aa 115-120,348-349
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb4c4c146f5cf2c99ee7fc4b53bf67e2477d6861",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
