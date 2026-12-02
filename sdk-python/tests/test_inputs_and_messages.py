@@ -11,7 +11,7 @@ import re
 import threading
 import uuid
 from pathlib import Path
-from typing import Awaitable, Callable
+from typing import AsyncIterator, Awaitable, Callable
 
 import pytest
 from network_policy_test_server import FakeApi, PlannedResponse
@@ -148,6 +148,35 @@ async def test_downloading_onto_a_local_directory_is_refused_before_any_request(
     await _refused(lambda: fs.download_file("/tmp/src", tmp_path), "local_path must not be a directory")
     assert transport.calls == []
     assert list(tmp_path.iterdir()) == []
+
+
+async def test_downloading_onto_a_symbolic_link_to_a_directory_replaces_the_link(tmp_path: Path) -> None:
+    # The rename replaces the link itself, never the directory it names, so the
+    # download goes ahead (as before): only a real directory is refused.
+    target = tmp_path / "dir"
+    target.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(target)
+
+    class _Stream:
+        def __init__(self) -> None:
+            self.headers: dict[str, str] = {}
+
+        async def iter_bytes(self) -> AsyncIterator[bytes]:
+            yield b"data"
+
+        async def close(self) -> None:
+            pass
+
+    class _Download(_Recorder):
+        async def open_stream(self, spec: RequestSpec) -> object:
+            self.calls.append(f"{spec.method} {spec.path}")
+            return _Stream()
+
+    await AsyncFileSystemService(_Download()).download_file("/tmp/src", link)  # type: ignore[arg-type]
+    assert not link.is_symlink()
+    assert link.read_bytes() == b"data"
+    assert list(target.iterdir()) == []
 
 
 async def test_read_text_of_invalid_utf8_names_the_path_with_the_decoder_error_as_cause() -> None:
