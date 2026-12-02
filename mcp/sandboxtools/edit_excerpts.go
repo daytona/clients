@@ -14,13 +14,13 @@ func editedExcerpts(original, edited []byte, replacement textReplacement) []edit
 	excerpts := make([]editExcerpt, 0, 10)
 	offset, shift := 0, 0
 	for len(excerpts) < 10 {
-		found := bytes.Index(original[offset:], []byte(replacement.old))
+		found := replacement.index(original, offset)
 		if found < 0 {
 			break
 		}
-		position := offset + found + shift
+		position := found + shift
 		excerpts = append(excerpts, excerptAt(edited, position, len(replacement.new)))
-		offset += found + len(replacement.old)
+		offset = found + len(replacement.old)
 		shift += len(replacement.new) - len(replacement.old)
 	}
 	return excerpts

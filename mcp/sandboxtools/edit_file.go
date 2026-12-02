@@ -67,7 +67,14 @@ func editFile(ctx context.Context, c *call, raw json.RawMessage) Result {
 	if !replacement.fits(len(original), count) {
 		return toolError("PAYLOAD_TOO_LARGE", "the edited file would exceed 1 MiB; use sandbox_exec instead")
 	}
-	replaced := bytes.ReplaceAll(original, []byte(replacement.old), []byte(replacement.new))
+	replaced := make([]byte, 0, len(original)+count*(len(replacement.new)-len(replacement.old)))
+	consumed := 0
+	for found := replacement.index(original, 0); found >= 0; found = replacement.index(original, consumed) {
+		replaced = append(replaced, original[consumed:found]...)
+		replaced = append(replaced, replacement.new...)
+		consumed = found + len(replacement.old)
+	}
+	replaced = append(replaced, original[consumed:]...)
 	atomic, err := c.upload(ctx, absolute, replaced)
 	if err != nil {
 		return c.failure(err)
@@ -87,7 +94,8 @@ func editFile(ctx context.Context, c *call, raw json.RawMessage) Result {
 // match resolves line-ending compatibility and ambiguity before any mutation.
 func (input editInput) match(original []byte) (textReplacement, int, error) {
 	oldText, newText := input.OldText, input.NewText
-	if !bytes.Contains(original, []byte(oldText)) && !strings.ContainsRune(oldText, '\r') {
+	replacement := textReplacement{old: oldText}
+	if replacement.index(original, 0) < 0 && bytes.Contains(original, []byte("\r\n")) {
 		oldText = toCRLF(oldText)
 	}
 	// toCRLF keeps existing CRLFs and lone CRs, so a new text that already
@@ -96,10 +104,15 @@ func (input editInput) match(original []byte) (textReplacement, int, error) {
 		(!strings.ContainsRune(oldText, '\n') && bytes.Contains(original, []byte("\r\n"))) {
 		newText = toCRLF(newText)
 	}
-	count := bytes.Count(original, []byte(oldText))
+	replacement = textReplacement{old: oldText, new: newText}
+	count := 0
+	for offset := replacement.index(original, 0); offset >= 0; {
+		count++
+		offset = replacement.index(original, offset+len(oldText))
+	}
 	if !input.ReplaceAll {
-		if first := bytes.Index(original, []byte(oldText)); first >= 0 &&
-			bytes.Contains(original[first+1:], []byte(oldText)) {
+		if first := replacement.index(original, 0); first >= 0 &&
+			replacement.index(original, first+1) >= 0 {
 			count = max(count, 2)
 		}
 	}
@@ -107,7 +120,7 @@ func (input editInput) match(original []byte) (textReplacement, int, error) {
 		message := fmt.Sprintf("old_text matched %d occurrences; require exactly one or replace_all", count)
 		return textReplacement{}, 0, &localError{"BAD_REQUEST", message}
 	}
-	return textReplacement{old: oldText, new: newText}, count, nil
+	return replacement, count, nil
 }
 
 func (c *call) editSource(ctx context.Context, path string) (content []byte, resultErr error) {
@@ -139,4 +152,23 @@ func (r textReplacement) fits(size, count int) bool {
 
 func toCRLF(text string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
+}
+
+// index finds an exact match without splitting a CRLF pair at either boundary.
+func (r textReplacement) index(original []byte, start int) int {
+	for offset := start; offset < len(original); {
+		found := bytes.Index(original[offset:], []byte(r.old))
+		if found < 0 {
+			return -1
+		}
+		position := offset + found
+		end := position + len(r.old)
+		splitsStart := position > 0 && original[position] == '\n' && original[position-1] == '\r'
+		splitsEnd := end < len(original) && original[end-1] == '\r' && original[end] == '\n'
+		if !splitsStart && !splitsEnd {
+			return position
+		}
+		offset = position + 1
+	}
+	return -1
 }

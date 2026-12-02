@@ -24,13 +24,25 @@ func scanProcessRecord(s *jsonScanner, logs func(*jsonScanner) error) (processRe
 	return record.record, err
 }
 
+// processRecordMembers are the members a record scan reads. A repeat of one is
+// refused. Other members are skipped and not remembered, so a hostile record's
+// unknown members cost no memory beyond the one being read.
+var processRecordMembers = map[string]struct{}{
+	"id": {}, "kind": {}, "state": {}, "name": {}, "reason": {}, "sessionId": {},
+	"lastCursor": {}, "firstAvailableCursor": {}, "shellCommand": {}, "argv": {},
+	"code": {}, "createdAt": {}, "startedAt": {}, "exitedAt": {}, "pid": {},
+	"exitCode": {}, "system": {}, "truncatedHead": {}, "logs": {},
+}
+
 func (r *processRecordScanner) scan(s *jsonScanner, logs func(*jsonScanner) error) error {
-	seen := make(map[string]struct{})
+	seen := make(map[string]struct{}, len(processRecordMembers))
 	err := s.object(func(key string) error {
-		if _, duplicate := seen[key]; duplicate {
-			return &localError{"INVALID_RESPONSE", "process record repeats a member"}
+		if _, known := processRecordMembers[key]; known {
+			if _, duplicate := seen[key]; duplicate {
+				return &localError{"INVALID_RESPONSE", "process record repeats a member"}
+			}
+			seen[key] = struct{}{}
 		}
-		seen[key] = struct{}{}
 		if key == "logs" && logs != nil {
 			if s.peek() == 'n' {
 				return s.skip()

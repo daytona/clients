@@ -34,6 +34,7 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 		d.writeFailure(w, r, err)
 		return
 	}
+	d.afterLogPage(r.PathValue("id"))
 	d.write(w, r, response{status: 200, media: "text/event-stream"})
 	for {
 		if !d.writeSnapshot(w, snapshot) {
@@ -69,6 +70,7 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 			writeEvent(w, "error", encode(d, streamError{Cursor: options.cursor, Message: err.Message}))
 			return
 		}
+		d.afterLogPage(r.PathValue("id"))
 	}
 }
 
