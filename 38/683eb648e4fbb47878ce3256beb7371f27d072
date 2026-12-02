@@ -1,0 +1,22 @@
+sdk-python/src/daytona/v2/computer_use_core.py
+  s_9a70b6982e4e44::t_5af706eb4c9676 415-420
+  s_9a70b6982e4e44::t_ca82cf5a312277 7
+sdk-python/tests/test_desktop.py
+  s_9a70b6982e4e44::t_ca89dddb4712a4 390-392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "38683eb648e4fbb47878ce3256beb7371f27d072",
+  "prompts": {},
+  "sessions": {
+    "s_9a70b6982e4e44": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc9e75b26ffeaGFRaPzmmjZp1O",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
