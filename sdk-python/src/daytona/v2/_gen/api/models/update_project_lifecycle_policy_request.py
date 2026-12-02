@@ -20,6 +20,7 @@ import json
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Any, ClassVar, Dict, List, Optional
 from daytona.v2._gen.api.models.update_ephemeral_lifecycle_defaults import UpdateEphemeralLifecycleDefaults
+from daytona.v2._gen.api.models.update_persistent_lifecycle_defaults import UpdatePersistentLifecycleDefaults
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -36,7 +37,8 @@ class UpdateProjectLifecyclePolicyRequest(BaseModel):
     A `PATCH` at block granularity: an absent block is kept, `null` clears it, and an object replaces the whole block (a field missing inside it is unset). Blocks never merge field by field, so each block is validated on its own.
     """ # noqa: E501
     ephemeral: Optional[UpdateEphemeralLifecycleDefaults] = Field(default=None, description="Replacement defaults for ephemeral sandboxes; null clears the block.")
-    __properties: ClassVar[List[str]] = ["ephemeral"]
+    persistent: Optional[UpdatePersistentLifecycleDefaults] = Field(default=None, description="Replacement defaults for persistent sandboxes; null clears the block.")
+    __properties: ClassVar[List[str]] = ["ephemeral", "persistent"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -82,10 +84,18 @@ class UpdateProjectLifecyclePolicyRequest(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of ephemeral
         if self.ephemeral:
             _dict['ephemeral'] = self.ephemeral.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of persistent
+        if self.persistent:
+            _dict['persistent'] = self.persistent.to_dict()
         # set to None if ephemeral (nullable) is None
         # and model_fields_set contains the field
         if self.ephemeral is None and "ephemeral" in self.model_fields_set:
             _dict['ephemeral'] = None
+
+        # set to None if persistent (nullable) is None
+        # and model_fields_set contains the field
+        if self.persistent is None and "persistent" in self.model_fields_set:
+            _dict['persistent'] = None
 
         return _dict
 
@@ -99,7 +109,8 @@ class UpdateProjectLifecyclePolicyRequest(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
-            **({"ephemeral": UpdateEphemeralLifecycleDefaults.from_dict(obj["ephemeral"]) if obj["ephemeral"] is not None else None} if "ephemeral" in obj else {})
+            **({"ephemeral": UpdateEphemeralLifecycleDefaults.from_dict(obj["ephemeral"]) if obj["ephemeral"] is not None else None} if "ephemeral" in obj else {}),
+            **({"persistent": UpdatePersistentLifecycleDefaults.from_dict(obj["persistent"]) if obj["persistent"] is not None else None} if "persistent" in obj else {})
         })
         return _obj
 

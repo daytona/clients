@@ -40,6 +40,7 @@ var requestFields = map[string]*Fields{
 			"on_idle_timeout":     nil,
 			"on_timeout":          nil,
 			"timeout_seconds":     nil,
+			"wake_on_request":     nil,
 		}},
 		"memory_mib": nil,
 		"name":       nil,
@@ -95,6 +96,7 @@ var requestFields = map[string]*Fields{
 			"on_idle_timeout":     nil,
 			"on_timeout":          nil,
 			"timeout_seconds":     nil,
+			"wake_on_request":     nil,
 		}},
 		"name": nil,
 		"ports": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
@@ -133,6 +135,7 @@ var requestFields = map[string]*Fields{
 			"on_idle_timeout":     nil,
 			"on_timeout":          nil,
 			"timeout_seconds":     nil,
+			"wake_on_request":     nil,
 		}},
 		"memory_max_mib": nil,
 		"memory_mib":     nil,
@@ -198,5 +201,6 @@ var requestFields = map[string]*Fields{
 		"on_idle_timeout":     nil,
 		"on_timeout":          nil,
 		"timeout_seconds":     nil,
+		"wake_on_request":     nil,
 	}},
 }

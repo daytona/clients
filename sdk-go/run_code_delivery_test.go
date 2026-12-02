@@ -175,7 +175,14 @@ func TestRunCode_whenFailureIsNotLocalDelivery_doesNotInterrupt(t *testing.T) {
 				want = ErrBadRequest
 			}
 			require.ErrorIs(t, err, want)
-			require.Len(t, fake.requests(), 3)
+			requests := 3
+			if scenario == "transport" {
+				requests += processFollowResumes // a dropped stream is resumed, never interrupted
+			}
+			require.Len(t, fake.requests(), requests)
+			for _, request := range fake.requests() {
+				require.NotContains(t, request.Path, "signals")
+			}
 		})
 	}
 }

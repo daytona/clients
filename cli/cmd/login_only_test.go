@@ -301,6 +301,7 @@ var loginOnlyCallArgs = map[string][]string{
 	"org use":                          {testOrgA},
 	"org-key mint":                     {"--name", "ci", "--permission", "read:audit"},
 	"project budget set":               {"--monthly-usd", "100"},
+	"project lifecycle set":            {"--persistent-wake-on-request=true"},
 	"project delete":                   {testProjA1},
 	"project member add":               {testUserID},
 	"project member remove":            {testUserID},

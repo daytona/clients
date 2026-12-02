@@ -23,8 +23,9 @@ import (
 // A bounded wait reserves up to five seconds for authoritative API reads
 // regardless of socket activity. A wait decided by a target event makes no
 // further request: the handle takes the event's state and error message, and
-// keeps its other fields, SpotEvictedAt, the lifecycle-policy deadlines and the
-// activity clock included, as of the last read (Refresh reloads them). A
+// keeps its other fields, StartedAt, StoppedAt, UpdatedAt, SpotEvictedAt, the
+// lifecycle-policy deadlines and the activity clock included, as of the last
+// read (Refresh reloads them). A
 // terminal event (error, destroying) gets one confirming read, except after a
 // destroyed report or once the budget is spent; when that read is skipped or
 // fails, the handle carries the reported state and the wait returns it. A wait

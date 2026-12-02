@@ -18,7 +18,7 @@ import re  # noqa: F401
 import json
 
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from daytona.v2._gen.api.models.lifecycle_action import LifecycleAction
 from typing import Optional, Set
@@ -44,8 +44,9 @@ class LifecyclePolicy(BaseModel):
     on_timeout: Optional[LifecycleAction] = Field(default=None, description="The action run when the timeout expires, or null when no timeout is armed.")
     timeout_at: Optional[datetime] = Field(default=None, description="Absolute timeout deadline, or null when no timeout is armed.")
     timeout_seconds: Optional[StrictInt] = Field(default=None, description="Configured timeout in seconds.")
+    wake_on_request: StrictBool = Field(description="Whether incoming traffic resumes the sandbox.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["idle_expiry_seconds", "idle_timeout_at", "last_activity_at", "last_activity_source", "on_idle_timeout", "on_timeout", "timeout_at", "timeout_seconds"]
+    __properties: ClassVar[List[str]] = ["idle_expiry_seconds", "idle_timeout_at", "last_activity_at", "last_activity_source", "on_idle_timeout", "on_timeout", "timeout_at", "timeout_seconds", "wake_on_request"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -154,7 +155,8 @@ class LifecyclePolicy(BaseModel):
             **({"on_idle_timeout": obj["on_idle_timeout"]} if "on_idle_timeout" in obj else {}),
             **({"on_timeout": obj["on_timeout"]} if "on_timeout" in obj else {}),
             **({"timeout_at": obj["timeout_at"]} if "timeout_at" in obj else {}),
-            **({"timeout_seconds": obj["timeout_seconds"]} if "timeout_seconds" in obj else {})
+            **({"timeout_seconds": obj["timeout_seconds"]} if "timeout_seconds" in obj else {}),
+            "wake_on_request": obj.get("wake_on_request")
         })
         # store additional fields in additional_properties
         for _key in obj.keys():

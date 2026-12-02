@@ -3418,6 +3418,10 @@
           "timeout_source": {
             "$ref": "#/components/schemas/TimeoutSource",
             "description": "Where the effective maximum lifetime came from."
+          },
+          "wake_on_request": {
+            "description": "Whether an incoming request may wake a stopped sandbox.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3426,7 +3430,8 @@
           "timeout_source",
           "timeout_capped",
           "idle_timeout_seconds",
-          "on_idle_timeout"
+          "on_idle_timeout",
+          "wake_on_request"
         ],
         "type": "object"
       },
@@ -3435,10 +3440,15 @@
           "ephemeral": {
             "$ref": "#/components/schemas/EffectiveLifecyclePolicy",
             "description": "The effective ephemeral policy."
+          },
+          "persistent": {
+            "$ref": "#/components/schemas/EffectiveLifecyclePolicy",
+            "description": "The effective persistent policy."
           }
         },
         "required": [
-          "ephemeral"
+          "ephemeral",
+          "persistent"
         ],
         "type": "object"
       },
@@ -3450,7 +3460,7 @@
           },
           "persistent": {
             "$ref": "#/components/schemas/EffectiveLifecyclePolicy",
-            "description": ""
+            "description": "The effective persistent policy."
           }
         },
         "required": [
@@ -4778,8 +4788,15 @@
               "integer",
               "null"
             ]
+          },
+          "wake_on_request": {
+            "description": "Whether incoming traffic resumes the sandbox.",
+            "type": "boolean"
           }
         },
+        "required": [
+          "wake_on_request"
+        ],
         "type": "object"
       },
       "LookupInvitationRequest": {
@@ -6856,6 +6873,60 @@
         ],
         "type": "object"
       },
+      "PersistentLifecycleDefaults": {
+        "properties": {
+          "idle_timeout_seconds": {
+            "description": "Idle time before cleanup in seconds, or null to disable it.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "on_idle_timeout": {
+            "description": "The action taken when the idle timeout is reached.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LifecycleAction"
+              }
+            ]
+          },
+          "on_timeout": {
+            "description": "The action taken when the maximum lifetime is reached.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LifecycleAction"
+              }
+            ]
+          },
+          "timeout_seconds": {
+            "description": "Maximum sandbox lifetime in seconds, or null to inherit it.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "wake_on_request": {
+            "description": "Whether an incoming request may wake a stopped sandbox.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "timeout_seconds",
+          "on_timeout",
+          "idle_timeout_seconds",
+          "on_idle_timeout",
+          "wake_on_request"
+        ],
+        "type": "object"
+      },
       "Plan": {
         "properties": {
           "currency": {
@@ -7591,10 +7662,15 @@
           "ephemeral": {
             "$ref": "#/components/schemas/EphemeralLifecycleDefaults",
             "description": "Defaults for ephemeral sandboxes."
+          },
+          "persistent": {
+            "$ref": "#/components/schemas/PersistentLifecycleDefaults",
+            "description": "Defaults for persistent sandboxes."
           }
         },
         "required": [
-          "ephemeral"
+          "ephemeral",
+          "persistent"
         ],
         "type": "object"
       },
@@ -10571,6 +10647,62 @@
         },
         "type": "object"
       },
+      "UpdatePersistentLifecycleDefaults": {
+        "additionalProperties": false,
+        "properties": {
+          "idle_timeout_seconds": {
+            "default": null,
+            "description": "Idle time before cleanup in seconds, or null to disable it.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "on_idle_timeout": {
+            "default": null,
+            "description": "The action taken when the idle timeout is reached.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LifecycleAction"
+              }
+            ]
+          },
+          "on_timeout": {
+            "default": null,
+            "description": "The action taken when the maximum lifetime is reached.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LifecycleAction"
+              }
+            ]
+          },
+          "timeout_seconds": {
+            "default": null,
+            "description": "Maximum sandbox lifetime in seconds, or null to inherit it.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "wake_on_request": {
+            "default": null,
+            "description": "Whether an incoming request may wake a stopped sandbox.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "UpdatePreviewWarningRequest": {
         "additionalProperties": false,
         "description": "Turns the preview warning page off or on. Unknown fields are rejected.",
@@ -10606,6 +10738,17 @@
               },
               {
                 "$ref": "#/components/schemas/UpdateEphemeralLifecycleDefaults"
+              }
+            ]
+          },
+          "persistent": {
+            "description": "Replacement defaults for persistent sandboxes; null clears the block.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdatePersistentLifecycleDefaults"
               }
             ]
           }
@@ -10730,6 +10873,14 @@
             "minimum": 1,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "wake_on_request": {
+            "default": null,
+            "description": "Whether incoming traffic resumes a stopped persistent Linux sandbox.",
+            "type": [
+              "boolean",
               "null"
             ]
           }

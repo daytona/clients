@@ -154,6 +154,12 @@ func versionSkewWarning(cliVersion, apiVersion string) string {
 	if cliMajor != apiMajor {
 		return fmt.Sprintf("CLI version %s and API version %s are on different major versions", cliVersion, apiVersion)
 	}
+	// A pre-release API version (2.0.0-alpha.N) can trail every stable
+	// release on its major, so only a pre-release more than one minor ahead
+	// of the CLI is skew.
+	if isPreRelease(apiVersion) && hasCanonicalCore(apiVersion) && apiMinor <= cliMinor+1 {
+		return ""
+	}
 	if absInt(cliMinor-apiMinor) > 1 {
 		return fmt.Sprintf("CLI version %s and API version %s differ by more than one minor version", cliVersion, apiVersion)
 	}
@@ -165,7 +171,8 @@ func parseMajorMinor(version string) (int, int, bool) {
 	if trimmed == "" {
 		return 0, 0, false
 	}
-	core, _, _ := strings.Cut(trimmed, "-")
+	core, _, _ := strings.Cut(trimmed, "+")
+	core, _, _ = strings.Cut(core, "-")
 	parts := strings.Split(core, ".")
 	if len(parts) != 3 {
 		return 0, 0, false
@@ -182,6 +189,59 @@ func parseMajorMinor(version string) (int, int, bool) {
 		return 0, 0, false
 	}
 	return major, minor, true
+}
+
+// isPreRelease reports whether version carries a SemVer pre-release
+// (`-` followed by dot-separated, non-empty [0-9A-Za-z-] identifiers, the
+// numeric ones without leading zeros).
+func isPreRelease(version string) bool {
+	withoutBuild, _, _ := strings.Cut(strings.TrimSpace(version), "+")
+	_, pre, ok := strings.Cut(withoutBuild, "-")
+	if !ok || pre == "" {
+		return false
+	}
+	for _, id := range strings.Split(pre, ".") {
+		if id == "" {
+			return false
+		}
+		numeric := true
+		for _, r := range id {
+			if r < '0' || r > '9' {
+				numeric = false
+			}
+		}
+		if numeric && len(id) > 1 && id[0] == '0' {
+			return false
+		}
+		for _, r := range id {
+			if !(r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// hasCanonicalCore reports whether version's MAJOR.MINOR.PATCH are SemVer
+// numbers: digits only, without leading zeros.
+func hasCanonicalCore(version string) bool {
+	core, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(version), "v"), "+")
+	core, _, _ = strings.Cut(core, "-")
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" || len(p) > 1 && p[0] == '0' {
+			return false
+		}
+		for _, r := range p {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func isUnknownVersion(version string) bool {

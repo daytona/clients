@@ -155,11 +155,11 @@ func toolboxSandboxDetailFixture(id, class, status string) string {
 }
 
 func sandboxDetailFixture(id, class, status string) string {
-	return `{"class":"` + class + `","cpu":1,"id":"` + id + `","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"memory_mib":512,"name":"box","port_map":[],"region_id":"region-b","disk_mib":1024,"spot":false,"status":"` + status + `","toolbox_proxy_url":"https://toolbox.example","cores_max":1}`
+	return `{"class":"` + class + `","cpu":1,"id":"` + id + `","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{"wake_on_request":false},"memory_mib":512,"name":"box","port_map":[],"region_id":"region-b","disk_mib":1024,"spot":false,"status":"` + status + `","toolbox_proxy_url":"https://toolbox.example","cores_max":1}`
 }
 
 func sandboxPageFixture(id, cursor string) string {
-	return `{"next_cursor":"n1","sandboxes":[{"class":"linux","cpu":1,"created_at":"2026-09-13T00:00:00Z","cursor":"` + cursor + `","id":"` + id + `","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"memory_mib":512,"name":"box","port_map":[],"region_id":"region-b","disk_mib":1024,"spot":false,"status":"running","cores_max":1}]}`
+	return `{"next_cursor":"n1","sandboxes":[{"class":"linux","cpu":1,"created_at":"2026-09-13T00:00:00Z","cursor":"` + cursor + `","id":"` + id + `","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{"wake_on_request":false},"memory_mib":512,"name":"box","port_map":[],"region_id":"region-b","disk_mib":1024,"spot":false,"status":"running","cores_max":1}]}`
 }
 
 func sandboxPageItemFixture(id, cursor, name, region, createdAt string) map[string]any {
@@ -178,7 +178,7 @@ func sandboxPageItemFixture(id, cursor, name, region, createdAt string) map[stri
 		"disk_mib":         1024,
 		"port_map":         []any{},
 		"labels":           map[string]any{},
-		"lifecycle_policy": map[string]any{},
+		"lifecycle_policy": map[string]any{"wake_on_request": false},
 		"spot":             false,
 	}
 }

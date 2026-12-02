@@ -27,6 +27,8 @@ from urllib.parse import urlsplit
 
 from typing_extensions import Self
 
+from .v2._core import ambient_text
+
 # The v2 client classes the root builds (`daytona.v2` does not export them).
 from .v2._sync import Daytona as _DaytonaV2
 from .v2._transport import SDK_VERSION as _SDK_VERSION
@@ -70,7 +72,7 @@ _LEGACY_URL_WARNING: Final[str] = (
 
 def _warn_legacy_api_url() -> None:
     global _legacy_url_warned
-    value = os.environ.get("DAYTONA_API_URL", "").strip().rstrip("/")
+    value = ambient_text(os.environ.get("DAYTONA_API_URL")).rstrip("/")
     if not value or _legacy_url_warned:
         return
     try:
@@ -97,7 +99,7 @@ def _v0_api_url() -> str:
     V0_API_URL. Read when the v0 client is built and passed explicitly, so the
     0.x SDK's own DAYTONA_API_URL / .env lookup never wins. v0 derives its
     toolbox / proxy URLs from responses of that API, not from the env."""
-    return (os.environ.get("DAYTONA_V0_API_URL") or "").strip().rstrip("/") or V0_API_URL
+    return ambient_text(os.environ.get("DAYTONA_V0_API_URL")).rstrip("/") or V0_API_URL
 
 
 # The same text as the TypeScript SDK's runtime warning (parity).

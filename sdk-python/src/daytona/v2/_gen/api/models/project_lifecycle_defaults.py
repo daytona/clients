@@ -20,6 +20,7 @@ import json
 from pydantic import BaseModel, ConfigDict
 from typing import Any, ClassVar, Dict, List
 from daytona.v2._gen.api.models.ephemeral_lifecycle_defaults import EphemeralLifecycleDefaults
+from daytona.v2._gen.api.models.persistent_lifecycle_defaults import PersistentLifecycleDefaults
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -36,8 +37,9 @@ class ProjectLifecycleDefaults(BaseModel):
     ProjectLifecycleDefaults
     """ # noqa: E501
     ephemeral: EphemeralLifecycleDefaults
+    persistent: PersistentLifecycleDefaults
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["ephemeral"]
+    __properties: ClassVar[List[str]] = ["ephemeral", "persistent"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -85,6 +87,9 @@ class ProjectLifecycleDefaults(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of ephemeral
         if self.ephemeral:
             _dict['ephemeral'] = self.ephemeral.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of persistent
+        if self.persistent:
+            _dict['persistent'] = self.persistent.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -102,7 +107,8 @@ class ProjectLifecycleDefaults(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
-            "ephemeral": EphemeralLifecycleDefaults.from_dict(obj["ephemeral"]) if obj.get("ephemeral") is not None else None
+            "ephemeral": EphemeralLifecycleDefaults.from_dict(obj["ephemeral"]) if obj.get("ephemeral") is not None else None,
+            "persistent": PersistentLifecycleDefaults.from_dict(obj["persistent"]) if obj.get("persistent") is not None else None
         })
         # store additional fields in additional_properties
         for _key in obj.keys():

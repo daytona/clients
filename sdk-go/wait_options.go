@@ -166,8 +166,8 @@ type sandboxWait struct {
 	// may have learned it). An event carries the state and the error message;
 	// the boot mode and the reservation a macOS start or resume changes are in
 	// no response, so only Start and Resume set it. Other fields that move on
-	// a transition (SpotEvictedAt, lifecycle-policy deadlines, the activity
-	// clock) stay as of the last read.
+	// a transition (StartedAt, StoppedAt, UpdatedAt, SpotEvictedAt,
+	// lifecycle-policy deadlines, the activity clock) stay as of the last read.
 	readAfterMacOSTarget bool
 	// lastRead is when the read that handed over to polling (one that confirmed
 	// an event, or an early probe) began, or when a failed confirming read

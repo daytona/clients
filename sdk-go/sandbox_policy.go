@@ -22,7 +22,8 @@ func (s *Sandbox) UpdateLifecyclePolicy(ctx context.Context, opts *LifecyclePoli
 	}
 	info := s.Info()
 	if info.Class == "" || (info.Class == SandboxClassUnknown && info.RawClass == "") ||
-		(info.Persistent == nil && (opts.OnTimeout == LifecycleActionStop ||
+		(info.Persistent == nil && (lifecycleWakeOnRequest(opts) ||
+			opts.OnTimeout == LifecycleActionStop ||
 			opts.OnTimeout == LifecycleActionPause || opts.OnIdleTimeout == LifecycleActionStop ||
 			opts.OnIdleTimeout == LifecycleActionPause)) {
 		if refreshErr := s.Refresh(ctx); refreshErr != nil {

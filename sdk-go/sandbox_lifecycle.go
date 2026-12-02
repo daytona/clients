@@ -36,8 +36,8 @@ func (s *Sandbox) Pause(ctx context.Context, opts *LifecycleWaitOptions) error {
 // while budget remains, for its boot mode and reservation; a failed read keeps
 // the observed success. Client.Resume by ID knows the class only when a read
 // during the wait reported it, and otherwise makes no such read. Other fields,
-// SpotEvictedAt and the lifecycle-policy deadlines included, are as of the
-// last read.
+// StartedAt, SpotEvictedAt and the lifecycle-policy deadlines included, are as
+// of the last read.
 //
 // Whether the sandbox can resume is the API's decision; a refusal returns its
 // typed error. A sandbox that is not paused, or whose saved state is

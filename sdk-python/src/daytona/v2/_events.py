@@ -41,7 +41,7 @@ from weakref import WeakSet, WeakValueDictionary
 from . import _clock
 from ._auth import ProjectTokenAuth
 from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES
-from ._core import RequestSpec, expect_object, loads_json, sandbox_state
+from ._core import RequestSpec, ambient_text, expect_object, loads_json, sandbox_state
 from ._read_retry import ReadRetry, retry_after_seconds, retryable_read_error
 from ._transport import AsyncTransport, _request_deadline
 from ._wait import WAIT_FOR_STATE_MAX_INTERVAL_S, WAIT_FOR_STATE_MIN_INTERVAL_S, PollSpacing
@@ -185,7 +185,7 @@ def _chunks(lst: List[str], n: int) -> List[List[str]]:
 
 
 def _events_disabled_env() -> bool:
-    val = os.environ.get("DAYTONA_SANDBOX_EVENTS", "").strip().lower()
+    val = ambient_text(os.environ.get("DAYTONA_SANDBOX_EVENTS")).lower()
     return val in ("0", "false", "off")
 
 

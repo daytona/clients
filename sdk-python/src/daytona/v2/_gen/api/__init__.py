@@ -191,6 +191,7 @@ from daytona.v2._gen.api.models.payment_method_page import PaymentMethodPage as 
 from daytona.v2._gen.api.models.pending_plan_change import PendingPlanChange as PendingPlanChange
 from daytona.v2._gen.api.models.permission import Permission as Permission
 from daytona.v2._gen.api.models.permission_list import PermissionList as PermissionList
+from daytona.v2._gen.api.models.persistent_lifecycle_defaults import PersistentLifecycleDefaults as PersistentLifecycleDefaults
 from daytona.v2._gen.api.models.plan import Plan as Plan
 from daytona.v2._gen.api.models.plan_limits import PlanLimits as PlanLimits
 from daytona.v2._gen.api.models.plan_list import PlanList as PlanList
@@ -323,6 +324,7 @@ from daytona.v2._gen.api.models.update_member_request import UpdateMemberRequest
 from daytona.v2._gen.api.models.update_organization_region_request import UpdateOrganizationRegionRequest as UpdateOrganizationRegionRequest
 from daytona.v2._gen.api.models.update_organization_request import UpdateOrganizationRequest as UpdateOrganizationRequest
 from daytona.v2._gen.api.models.update_organization_role_request import UpdateOrganizationRoleRequest as UpdateOrganizationRoleRequest
+from daytona.v2._gen.api.models.update_persistent_lifecycle_defaults import UpdatePersistentLifecycleDefaults as UpdatePersistentLifecycleDefaults
 from daytona.v2._gen.api.models.update_preview_warning_request import UpdatePreviewWarningRequest as UpdatePreviewWarningRequest
 from daytona.v2._gen.api.models.update_project_api_key_request import UpdateProjectApiKeyRequest as UpdateProjectApiKeyRequest
 from daytona.v2._gen.api.models.update_project_lifecycle_policy_request import UpdateProjectLifecyclePolicyRequest as UpdateProjectLifecyclePolicyRequest

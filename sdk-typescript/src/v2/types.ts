@@ -161,10 +161,15 @@ export interface SandboxHandleJSON {
   readonly persistent?: boolean
   readonly spot?: boolean
   readonly spotEvictedAt?: string
-  readonly lifecyclePolicy?: SandboxLifecycle
+  readonly lifecyclePolicy?: SandboxLifecycleJSON
   readonly forkedFrom?: string
   readonly reservationId?: string
   readonly user?: string
+  /** RFC 3339 timestamps, the server's strings verbatim, as of the handle's last read. */
+  readonly createdAt?: string
+  readonly updatedAt?: string
+  readonly startedAt?: string
+  readonly stoppedAt?: string
 }
 
 /** @internal */
@@ -385,13 +390,21 @@ export const DISABLED = -1
  * `updateLifecyclePolicy()` never consults them.
  *
  * Rejected before posting when inapplicable to the sandbox class: see
- * `LifecycleAction` for the supported actions.
+ * `LifecycleAction` for the supported actions, and `wakeOnRequest: true`
+ * outside a persistent Linux sandbox.
  *
  * A deadline is the earliest time its action runs, not an exact time: the
  * platform acts on it shortly after it passes, so a sandbox can still be
  * running for some seconds after `timeoutAt` / `idleTimeoutAt`.
  */
 export interface LifecyclePolicyOptions {
+  /**
+   * Start a stopped or resume a paused sandbox on authenticated toolbox, SSH and private-preview
+   * requests.
+   * `true` requires a persistent Linux sandbox and is rejected locally
+   * otherwise; `false` is always accepted.
+   */
+  readonly wakeOnRequest?: boolean
   readonly timeoutSeconds?: number
   readonly onTimeout?: LifecycleAction
   readonly idleExpirySeconds?: number
@@ -403,11 +416,13 @@ export interface LifecyclePolicyOptions {
  *
  * `timeoutSeconds` is the re-arm budget in seconds; `timeoutAt` is the
  * current absolute deadline it derives.
- * `timeoutAt`, `idleTimeoutAt`, `lastActivityAt` and `lastActivitySource` are
- * server-derived and read-only. An action the SDK does not know yet (a newer
- * server) is passed through as its wire string.
+ * `timeoutAt`, `idleTimeoutAt`, `lastActivityAt` and `lastActivitySource`
+ * are server-derived and read-only. An action the SDK does
+ * not know yet (a newer server) is passed through as its wire string.
  */
 export interface SandboxLifecycle {
+  /** Whether incoming authenticated toolbox, SSH and private-preview requests start or resume the sandbox. Set it with `lifecyclePolicy.wakeOnRequest` or `updateLifecyclePolicy()`. */
+  readonly wakeOnRequest: boolean
   readonly timeoutSeconds?: number
   readonly onTimeout?: string
   /**
@@ -435,8 +450,12 @@ export interface SandboxLifecycle {
   readonly lastActivitySource?: string
 }
 
+/** Credential-free lifecycle snapshot carried by SandboxHandleJSON. */
+export type SandboxLifecycleJSON = SandboxLifecycle
+
 /** Wire shape of the lifecycle object on sandbox DTOs and the lifecycle PATCH response. */
 export interface SandboxLifecycleDto {
+  wake_on_request: boolean
   timeout_seconds?: number | null
   on_timeout?: string | null
   timeout_at?: string | null

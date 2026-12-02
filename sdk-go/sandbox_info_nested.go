@@ -129,6 +129,10 @@ func parseLifecycle(raw json.RawMessage) (*LifecyclePolicy, error) {
 		return nil, err
 	}
 	policy := &LifecyclePolicy{}
+	policy.WakeOnRequest, err = field[bool](object, "wake_on_request", true)
+	if err != nil {
+		return nil, err
+	}
 	// Ordered, so a response with several malformed fields always names the
 	// same one.
 	for _, entry := range []struct {

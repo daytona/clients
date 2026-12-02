@@ -21,8 +21,13 @@ import (
 // the partial result with Process.ProcessID and unknown Reason alongside the
 // error, including without writers or callbacks; a run the sandbox ended before
 // the code reached a kernel returns ProcessReasonFailed with ErrKernelUnavailable
-// (see Sandbox.RunCode). Other failures do not retry the stream or trigger
-// additional interruption; Timeout retains its documented interrupt semantics.
+// (see Sandbox.RunCode). An output stream that drops (a connection that fails
+// or resets, a stream cut before its end, the client's own request timeout,
+// HTTP 429 other than LIMIT_EXCEEDED, or a 5xx other than 501) is resumed from
+// its last cursor, up to three times in a row without a new event; unlike Exec,
+// a stream that goes quiet without closing is not resumed. Other
+// failures do not retry the stream or trigger additional interruption; Timeout
+// retains its documented interrupt semantics.
 // Reconnect that process to wait, resume its logs, or interrupt it explicitly.
 type RunCodeOptions struct {
 	// Language selects the kernel language; empty defaults to python or Context's language.

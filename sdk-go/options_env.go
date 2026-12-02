@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"unicode"
 )
 
 // DefaultAPIURL is the Daytona Cloud endpoint. Only DAYTONA_V2_API_URL overrides it.
@@ -48,7 +49,7 @@ func (c *clientConfig) resolveEnvironment() error {
 	case c.jwtToken != nil && c.projectID == nil:
 		return badRequest("JWT authentication requires WithProjectID or DAYTONA_PROJECT_ID")
 	}
-	c.baseURL = strings.TrimRight(strings.TrimSpace(os.Getenv("DAYTONA_V2_API_URL")), "/")
+	c.baseURL = strings.TrimRight(ambientText(os.Getenv("DAYTONA_V2_API_URL")), "/")
 	if c.baseURL == "" {
 		c.baseURL = DefaultAPIURL
 	}
@@ -91,7 +92,7 @@ func (c *clientConfig) checkCredentials(explicitKey, explicitJWT bool) error {
 }
 
 func nonBlankEnv(name string) *string {
-	value := strings.TrimSpace(os.Getenv(name))
+	value := ambientText(os.Getenv(name))
 	if value == "" {
 		return nil
 	}
@@ -99,7 +100,7 @@ func nonBlankEnv(name string) *string {
 }
 
 func warnLegacyURL(logger *slog.Logger) {
-	value := strings.TrimRight(strings.TrimSpace(os.Getenv("DAYTONA_API_URL")), "/")
+	value := strings.TrimRight(ambientText(os.Getenv("DAYTONA_API_URL")), "/")
 	if value == "" {
 		return
 	}
@@ -115,4 +116,20 @@ func warnLegacyURL(logger *slog.Logger) {
 		logger.Warn("DAYTONA_API_URL is set, but SDK 2.x ignores it and connects to Daytona Cloud " +
 			"(DAYTONA_V2_API_URL selects the v2 endpoint). For a custom API URL, stay on SDK 0.x.")
 	})
+}
+
+// ambientText trims a DAYTONA_* environment value the same way in every SDK:
+// Python's whitespace set (str.isspace) and U+FEFF, the byte order mark an
+// editor or a file read can leave in front of a value, from both ends.
+func ambientText(value string) string {
+	return strings.TrimFunc(value, isAmbientTrim)
+}
+
+func isAmbientTrim(r rune) bool {
+	switch {
+	case r == '\uFEFF', r >= 0x1C && r <= 0x1F:
+		return true
+	default:
+		return unicode.IsSpace(r)
+	}
 }

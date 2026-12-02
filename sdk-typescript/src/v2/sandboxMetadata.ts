@@ -57,6 +57,7 @@ const ARTIFACT_REF: ResponseFields = { id: 'string', name: 'string?' }
 // of any width, actions any string (an unknown one kept), the activity source
 // a string and the deadlines RFC 3339 timestamps. Unknown fields pass.
 const LIFECYCLE_POLICY: ResponseFields = {
+  wake_on_request: 'boolean',
   timeout_seconds: 'integer?', idle_expiry_seconds: 'integer?', on_timeout: 'string?', on_idle_timeout: 'string?',
   timeout_at: 'timestamp?', idle_timeout_at: 'timestamp?', last_activity_at: 'timestamp?', last_activity_source: 'string?',
 }
@@ -115,6 +116,10 @@ export function metadataFromSandbox(sandbox: SandboxDto): SandboxMetadata {
     lifecyclePolicy: sandbox.lifecycle_policy ? Object.freeze(parseSandboxLifecycle(sandbox.lifecycle_policy)) : undefined,
     forkedFrom: sandbox.forked_from ?? undefined,
     reservationId: sandbox.reservation_id ?? undefined,
+    createdAt: sandbox.created_at ?? undefined,
+    updatedAt: sandbox.updated_at ?? undefined,
+    startedAt: sandbox.started_at ?? undefined,
+    stoppedAt: sandbox.stopped_at ?? undefined,
   }
 }
 
@@ -146,6 +151,10 @@ export function metadataFromInfo(info: SandboxInfo): SandboxMetadata {
     lifecyclePolicy: info.lifecyclePolicy ? Object.freeze({ ...info.lifecyclePolicy }) : undefined,
     forkedFrom: info.forkedFrom,
     reservationId: info.reservationId,
+    createdAt: info.createdAt,
+    updatedAt: info.updatedAt,
+    startedAt: info.startedAt,
+    stoppedAt: info.stoppedAt,
   }
 }
 
@@ -167,6 +176,7 @@ function knownFields<T extends object>(value: T): T {
 function lifecycleJSON(policy: SandboxLifecycle | undefined): SandboxLifecycle | undefined {
   if (policy === undefined) return undefined
   return knownFields({
+    wakeOnRequest: policy.wakeOnRequest,
     timeoutSeconds: policy.timeoutSeconds,
     onTimeout: policy.onTimeout,
     // Timestamps are the server's strings, verbatim, as Python writes them.
@@ -206,5 +216,9 @@ export function sandboxHandleJSON(id: string, data: SandboxMetadata): SandboxHan
     user: data.user,
     error: data.error,
     imageBuildId: data.imageBuildId,
+    createdAt: data.createdAt,
+    updatedAt: data.updatedAt,
+    startedAt: data.startedAt,
+    stoppedAt: data.stoppedAt,
   })
 }

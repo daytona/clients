@@ -25,7 +25,7 @@ import { LIMITS_KEYS, LIST_KEYS } from './clientOptionKeys.js'
 import { clientConnectionConfig } from './clientConfig.js'
 import { buildSandboxImage, createSandbox } from './clientCreate.js'
 import { linuxCreateRequest, snapshotCreateRequest, macosCreateRequest } from './clientCreateRequests.js'
-import { getSandbox, listSandboxes, searchSandboxes, findSandboxesByName } from './clientSandboxes.js'
+import { getSandbox, listSandboxes, searchSandboxes, searchSandboxesIter, findSandboxesByName } from './clientSandboxes.js'
 import { SearchProbe } from './searchFirst.js'
 import type { SandboxClientContext } from './clientSandboxes.js'
 import type * as api from './gen/api-types.js'
@@ -399,12 +399,30 @@ export class Daytona {
     return searchSandboxes(this.sandboxContext, options)
   }
 
+  /**
+   * Every sandbox {@link search} matches, walking its pages one by one.
+   *
+   * Takes {@link search}'s options (`limit` is the page size; `cursor` starts
+   * the walk at that page) and reads one page per step, only as far as the
+   * caller iterates. Pages are retried and resumed as {@link iter}'s are: a
+   * transient failure is read again, up to three reads, and the error that
+   * ends the walk carries `pageCursor`; `searchIter({ ...options, cursor:
+   * error.pageCursor })` resumes with that page. A next cursor already seen
+   * ends the walk. Search is eventually consistent (see {@link search}).
+   */
+  public async *searchIter(options: SearchSandboxesOptions = {}): AsyncIterable<Sandbox> {
+    yield* searchSandboxesIter(this.sandboxContext, options)
+  }
+
   public async start(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).start(options) }
   public async stop(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).stop(options) }
   public async pause(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).pause(options) }
   public async resume(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).resume(options) }
   public async restart(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).restart(options) }
-  /** Delete and wait for completion. Image deletion may still return 409 afterward. */
+  /**
+   * Delete and wait for completion. Deleting the sandbox's image or snapshot
+   * right afterwards may still be refused with 409 for a while; see `Sandbox.delete()`.
+   */
   public async delete(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).delete(options) }
 
   private resolveWithHub(sandbox: Sandbox | string): Sandbox {

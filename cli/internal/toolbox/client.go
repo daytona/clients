@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,6 +38,8 @@ type Client struct {
 type daemonErrorEnvelope struct {
 	tbgen.ErrorEnvelope
 	FirstAvailableCursor *string `json:"firstAvailableCursor,omitempty"`
+	RetryAfterMs         *int64  `json:"retryAfterMs,omitempty"`
+	RetryAfterSeconds    *int64  `json:"retry_after_seconds,omitempty"`
 }
 
 func New(c *api.Client) *Client {
@@ -235,8 +239,30 @@ func mapError(method, path string, resp *http.Response) error {
 	}
 	// Always attached: the error came from the server, even without an
 	// envelope, so it is never reported as the CLI's own.
-	e.Err = &DaemonError{Code: strings.TrimSpace(env.Code), Status: resp.StatusCode, Source: strings.TrimSpace(env.Source), TraceID: traceID}
+	e.Err = &DaemonError{
+		Code: strings.TrimSpace(env.Code), Status: resp.StatusCode, Source: strings.TrimSpace(env.Source), TraceID: traceID,
+		RetryAfter: retryAfter(resp.Header.Get("Retry-After"), env),
+	}
 	return e
+}
+
+// retryAfter is the server's retry hint: the body's retryAfterMs, else its
+// retry_after_seconds, else the Retry-After header (seconds or an HTTP date).
+func retryAfter(header string, env daemonErrorEnvelope) time.Duration {
+	switch {
+	case env.RetryAfterMs != nil && *env.RetryAfterMs >= 0:
+		return time.Duration(min(*env.RetryAfterMs, int64(math.MaxInt64/time.Millisecond))) * time.Millisecond
+	case env.RetryAfterSeconds != nil && *env.RetryAfterSeconds >= 0:
+		return time.Duration(min(*env.RetryAfterSeconds, int64(math.MaxInt64/time.Second))) * time.Second
+	}
+	header = strings.TrimSpace(header)
+	if seconds, err := strconv.ParseInt(header, 10, 64); err == nil && seconds >= 0 {
+		return time.Duration(min(seconds, int64(math.MaxInt64/time.Second))) * time.Second
+	}
+	if when, err := http.ParseTime(header); err == nil {
+		return max(0, time.Until(when))
+	}
+	return 0
 }
 
 // DaemonError carries the toolbox API's machine-readable error code
@@ -246,6 +272,8 @@ type DaemonError struct {
 	Status  int
 	Source  string
 	TraceID string
+	// RetryAfter is the server's retry hint, zero when it gave none.
+	RetryAfter time.Duration
 }
 
 func (d *DaemonError) Error() string {
@@ -264,33 +292,6 @@ func (d *DaemonError) ErrorTraceID() string { return d.TraceID }
 func IsDaemonCode(err error, code string) bool {
 	var de *DaemonError
 	return errors.As(err, &de) && de.Code == code
-}
-
-func hintFor(status int, env daemonErrorEnvelope) string {
-	switch status {
-	case http.StatusUnauthorized:
-		return "the toolbox refused the sandbox access token or pre-signed URL — retry; check that the sandbox is running"
-	case http.StatusForbidden:
-		if env.Code == api.CodeFileAccessDenied {
-			// File routes run as the sandbox user; the credential was accepted.
-			return "the sandbox user cannot access that path — use a path that user can access, or change its permissions inside the sandbox"
-		}
-		return "this credential is not allowed to do that on the sandbox"
-	case http.StatusNotFound:
-		return "check the sandbox id, process id, or file path"
-	case http.StatusConflict:
-		switch env.Code {
-		case api.CodeSandboxNotRunning:
-			return "the sandbox is not running — start the sandbox and retry"
-		case api.CodeCursorExpired:
-			if env.FirstAvailableCursor != nil && strings.TrimSpace(*env.FirstAvailableCursor) != "" {
-				return fmt.Sprintf("the requested log cursor expired — resume from cursor %s", *env.FirstAvailableCursor)
-			}
-			return "the requested log cursor expired — restart from the earliest retained output"
-		}
-		return "the sandbox or process is not in a state that allows that operation"
-	}
-	return ""
 }
 
 func isTimeoutError(err error) bool {

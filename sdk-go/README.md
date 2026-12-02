@@ -122,12 +122,52 @@ Submissions retry only `SANDBOX_TRANSITION_IN_PROGRESS` for up to 30 seconds:
 `Fork` while the source is still starting, stopping or pausing;
 `CaptureImage` while it is still starting (Linux, Windows) or stopping (macOS);
 and `CreateSnapshot` (memory and disk) while it is still starting.
+`Images.Delete` and `Snapshots.Delete` retry it when the API sends it because
+the only sandboxes still referencing the artifact are being deleted (common
+right after deleting a sandbox). An API that does not send that code for
+deletes yet answers a plain `ErrConflict` there, which is returned at once
+like any other conflict.
 Other conflicts are returned immediately.
-The window limits new retries; an admitted POST keeps its normal request timeout.
+The window limits new retries; an admitted request keeps its normal request timeout.
 
 `Search` / `SearchAll` accept `SearchSandboxesOptions.Persistent`: a pointer to
 `true` selects persistent sandboxes, a pointer to `false` selects ephemeral
 sandboxes, and `nil` omits the filter.
+
+### Wake on request
+
+Set `LifecyclePolicyOptions.WakeOnRequest` to a pointer to `true` when creating
+a persistent Linux sandbox (from an image, build or snapshot), or through
+`sandbox.UpdateLifecyclePolicy`. A pointer to `false` disables it; nil leaves
+the setting unchanged on update or unspecified on create. Enabling it is
+refused locally for macOS creates, image or build creates that are not
+persistent, and updates to handles known to be non-Linux or ephemeral (updates
+refresh unknown metadata first). A snapshot restore inherits the snapshot's
+persistence, which the SDK cannot see, so the API checks that case.
+
+With `WakeOnRequest` enabled, authenticated toolbox, SSH and private-preview
+requests start a stopped sandbox or resume a paused one. Requests wait up to about 60 seconds while it wakes.
+If it still needs time, `ErrSandboxWaking` (`SANDBOX_WAKING`, HTTP 503) tells
+you to retry the same request. Ordinary toolbox calls do **not** automatically
+retry that response. `ErrSandboxStartFailed` (`SANDBOX_START_FAILED`, HTTP 409)
+reports a failed start. `Info().LifecyclePolicy.WakeOnRequest` reads the setting
+(`Info().LifecyclePolicy` is nil when the handle has no policy, so check it
+first); `ToJSON()` carries it in `SandboxHandleJSON.LifecyclePolicy` (a
+`SandboxLifecycleJSON`) when a policy is present.
+
+```go
+enabled := true
+sandbox, err := client.Create(ctx, "", &daytona.CreateOptions{
+    Persistent:      &enabled,
+    LifecyclePolicy: &daytona.LifecyclePolicyOptions{WakeOnRequest: &enabled},
+})
+if sandbox != nil {
+    defer sandbox.Delete(context.WithoutCancel(ctx), nil)
+}
+if err != nil {
+    return err
+}
+```
 
 ## Common tasks
 
@@ -287,6 +327,10 @@ already yielded. A context cancelled between pages carries the next page's
 cursor; one cancelled while a page's items are being yielded carries none,
 since that page was partly consumed.
 
+`FindByName` reads each of its pages with the same retry. It has no `Cursor`
+option and returns every match or an error, so retry a failed lookup by
+calling it again.
+
 `Fork`, `CaptureImage` and `CreateSnapshot` retry only
 `ErrSandboxTransitionInProgress` for up to 30 seconds from the first attempt.
 The API's retry delay is clamped to 1–5 seconds; other conflicts are returned
@@ -345,7 +389,13 @@ Every duration is a `time.Duration`:
   `Stderr` writers follow the output on a log stream. A stream that delivers nothing
   for 45 seconds is treated as dropped and resumed after the last event, so a
   network path that drops quiet connections does not hold the run until its
-  `Timeout`. When the `Timeout` ends, the SDK first reads the retained log
+  `Timeout`. A stream that drops (a connection that fails or resets, a stream
+  cut before its end, the client's own request timeout, HTTP 429 other than
+  `LIMIT_EXCEEDED`, or a 5xx other than 501) is resumed after the last event
+  too, after a backoff of 200 ms doubling to 5 s (or the server's retry hint
+  when longer), up to three times in a row without a new event. `RunCode` with
+  writers or callbacks resumes a dropped stream the same way, but not a quiet
+  one. When the `Timeout` ends, the SDK first reads the retained log
   (up to eight pages, each an ordinary request bounded by the request
   timeout), then checks the process with one read bounded at 5 seconds; if
   that check succeeds and the process already ended, the run reports how it

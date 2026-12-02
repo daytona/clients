@@ -104,7 +104,9 @@ The root client reads `DAYTONA_API_KEY`, `DAYTONA_JWT_TOKEN`,
 `DAYTONA_ORGANIZATION_ID` (scopes a JWT for the v0 namespace),
 `DAYTONA_PROJECT_ID` (scopes a JWT for the v2 namespace), and
 `DAYTONA_OTEL_ENABLED` from the environment when a field is omitted.
-Environment values are trimmed, and a blank one counts as unset; values you
+The 2.x client trims environment values of whitespace and a leading or
+trailing byte order mark (`d.v0` reads them as the 0.x SDK does), and a blank
+one counts as unset; values you
 pass in the config are used as given, and an empty one (`apiKey: ''`, …)
 throws `BadRequestError` instead of falling back to the environment. The API
 key or JWT is the exception to "as given": surrounding spaces, tabs and line
@@ -408,6 +410,9 @@ make asynchronous callback work cancellation-aware when needed.
   not by relevance. Search, and `findByName()` with it, can lag a create,
   delete or label change by a few seconds: a sandbox just deleted can still
   appear, and one just labelled can still miss a label filter.
+  `searchIter(options)` takes the same options and walks every page of the
+  result (`limit` is the page size), with `iter()`'s page retry and
+  `pageCursor` resume.
 - **Network policy** (Linux and macOS sandboxes; the API rejects unsupported
   sandbox configurations) — create-time `networkPolicy` on
   `create`, `createFromBuild` and `createMacos` (a full-snapshot restore and `sandbox.fork()` inherit the
@@ -466,7 +471,8 @@ make asynchronous callback work cancellation-aware when needed.
   2 vCPUs; a macOS core is one Mac CPU), `memory`,
   `memoryMax`, `disk`, `diskMax`, `sandboxClass`, `region`,
   `persistent`, `spot`, `spotEvictedAt`,
-  `lifecyclePolicy`, `forkedFrom`, `user`, and `error` (network policy is read through `getNetworkPolicy()`).
+  `lifecyclePolicy`, `forkedFrom`, `user`, `error`, and the `createdAt` / `updatedAt` /
+  `startedAt` / `stoppedAt` timestamps (RFC 3339 strings; network policy is read through `getNetworkPolicy()`).
   A handle from `create*()` holds only what the create response carries (id,
   name, state, image, reservation and, when reported, the lifecycle policy)
   plus what the request fixed (`sandboxClass`, `region`, an `img_` / `snap_`
@@ -1355,6 +1361,20 @@ await saved.resume()
 `createFromSnapshot()` inherits persistence from the snapshot; it does not
 accept a `persistent` option.
 
+Set `lifecyclePolicy: { wakeOnRequest: true }` when creating persistent Linux
+sandboxes (including snapshot restores), or use
+`await sandbox.updateLifecyclePolicy({ wakeOnRequest: true })`. Authenticated
+toolbox, SSH and private-preview requests then start stopped sandboxes or resume paused
+ones, waiting up to about 60 seconds. If waking is still in progress,
+`SandboxWakingError` (`SANDBOX_WAKING`, 503) means retry the same request;
+ordinary toolbox calls are **not automatically retried**. A failed start raises
+`SandboxStartFailedError` (`SANDBOX_START_FAILED`, 409). `false` disables waking
+and is accepted for every class; `true` requires persistent Linux.
+Read the observed value on `sandbox.lifecyclePolicy?.wakeOnRequest`
+(`lifecyclePolicy` is `undefined` when the handle has no policy);
+`sandbox.toJSON()` carries it in the `SandboxHandleJSON`'s
+`SandboxLifecycleJSON` (both exported from `@daytona/sdk/v2`).
+
 ### Restarting a sandbox
 
 `sandbox.restart({ timeoutSeconds })` (or
@@ -1441,7 +1461,7 @@ once the budget is spent; when that read is skipped or fails, the handle
 carries the reported state and the wait throws it. A wait the stream leaves
 undecided reads the sandbox while it polls. The handle takes an event's
 state and error message (an event without one clears the handle's), and its
-other fields, `spotEvictedAt`, the
+other fields, `startedAt`, `stoppedAt`, `updatedAt`, `spotEvictedAt`, the
 `lifecyclePolicy` deadlines and the activity clock included, are as of the
 last read (`refreshData()` reloads them). `start()` / `resume()` of a macOS
 sandbox read it once more after the target event, while budget remains and
@@ -1474,10 +1494,16 @@ a paused or stopped source waits for `stopped`, within the same wait budget.
 `SANDBOX_TRANSITION_IN_PROGRESS` conflicts for up to 30 seconds from their
 first submission attempt. Delays use `retryAfterSeconds`, clamped to 1–5
 seconds. Other conflicts are not retried, and expiry throws the last conflict.
-The window limits new retries; an admitted POST keeps its normal request timeout.
+The window limits new retries; an admitted request keeps its normal request timeout.
 This applies to a fork's source still starting, stopping or pausing; image capture
 still starting (Linux, Windows) or stopping (macOS); and memory snapshot creation
 still starting.
+`images.delete()` and `snapshots.delete()` retry the same code, for up to 30
+seconds, when the API sends it because the only sandboxes still referencing
+the artifact are being deleted (common right after deleting a sandbox). An API
+that does not send that code for deletes yet answers a plain `CONFLICT` there,
+as it does while a live sandbox still uses the artifact; a plain `CONFLICT` is
+thrown at once, so retry it after a moment right after deleting a sandbox.
 Fork's readiness wait budget starts after acceptance, independently of retries.
 
 `await sandbox.delete()` and `await daytona.v2.delete(sandbox)` wait until the

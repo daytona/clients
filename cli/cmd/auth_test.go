@@ -429,7 +429,7 @@ func TestToolboxUsesSandboxAccessTokenUnderLogin(t *testing.T) {
 	f.on("GET", "/orgs", 200, organizationsFixture())
 	f.on("POST", "/projects/"+testProjP1+"/api-keys", 201, apiKeyFixture("8", testProjP1, "dtn_minted", []string{"write:sandboxes", "read:sandboxes"}))
 	f.handle("GET", "/sandboxes/sbx", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"id":"sbx","class":"linux","name":"box","status":"running","region_id":"r1","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"spot":false,"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + f.srv.URL + `/test-tools"}`))
+		_, _ = w.Write([]byte(`{"id":"sbx","class":"linux","name":"box","status":"running","region_id":"r1","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{"wake_on_request":false},"spot":false,"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + f.srv.URL + `/test-tools"}`))
 	})
 	f.handle("POST", "/sandboxes/sbx/access-token", func(w http.ResponseWriter, r *http.Request) {
 		answerSandboxAccessTokenMint(w, r)
@@ -495,6 +495,56 @@ func TestDestructiveRefusalPrecedesNetwork(t *testing.T) {
 	_, errb, code := run(t, d, nil, "member", "remove", "u-1", "--dry-run", "--api-url", dead, "--api-key", testLoginBearer, "--org", "o-1")
 	if code == cerr.ExitUsage {
 		t.Fatalf("--dry-run must not require --yes: %s", errb)
+	}
+}
+
+// Creates never ask for confirmation, so off a terminal they run without
+// --yes; the --yes and config help say so instead of claiming every billable
+// action needs it.
+func TestCreatesNeedNoYes(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("POST", "/sandboxes", 418, map[string]any{"message": "probe"})
+	api.on("POST", "/sandboxes/from-snapshot", 418, map[string]any{"message": "probe"})
+	api.on("POST", "/images", 418, map[string]any{"message": "probe"})
+	d := cfgDir(t)
+	cases := []struct {
+		args []string
+		path string
+	}{
+		{[]string{"sandbox", "create"}, "/sandboxes"},
+		{[]string{"sandbox", "create-from-snapshot", "example-snapshot"}, "/sandboxes/from-snapshot"},
+		{[]string{"image", "create", "probe-image", "--ref", "python:3.12"}, "/images"},
+	}
+	for _, c := range cases {
+		args := append(append([]string{}, c.args...), "--api-url", api.srv.URL, "--api-key", "dtn_k", "-o", "json")
+		_, errb, code := run(t, d, nil, args...)
+		if code == cerr.ExitUsage && has(errb, "--yes") {
+			t.Errorf("%v asked for --yes: %s", c.args, errb)
+		}
+		findRequest(t, api, "POST", c.path)
+	}
+
+	// A billing write outside the confirmed set (only plan and automatic
+	// top-up changes and the setting deletes confirm) runs without --yes.
+	orgID := "0000000a-0000-4000-8000-00000000a001"
+	billing := newFakeAPI(t)
+	billing.on("PUT", "/orgs/"+orgID+"/billing/balance-notification", 200, balanceNotificationFixture())
+	_, errb, code := runMgmt(t, billing, cfgDir(t), "--org", orgID, "-o", "json", "billing", "balance-notification", "set", "--threshold-cents", "500")
+	if code != 0 {
+		t.Fatalf("billing balance-notification set: exit %d: %s", code, errb)
+	}
+	findRequest(t, billing, "PUT", "/orgs/"+orgID+"/billing/balance-notification")
+
+	for _, help := range [][]string{{"--help"}, {"config", "set", "--help"}} {
+		out, errb, code := run(t, d, nil, help...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d: %s", help, code, errb)
+		}
+		if has(out, "destructive and billable") || has(out, "billing changes") ||
+			!has(out, "billing plan set and billing automatic-top-up set") || !has(out, "sandbox create-macos") ||
+			!has(out, "--dry-run previews") || !has(out, "creates that buy no Mac reservation") {
+			t.Errorf("%v does not scope confirmation to the commands that ask:\n%s", help, out)
+		}
 	}
 }
 

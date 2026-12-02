@@ -8,6 +8,7 @@ import { concealFields, credentialSafeDiagnostics } from './diagnostics.js'
 import { SDK_VERSION } from './version.js'
 import { DEFAULT_V2_API_URL, Daytona as DaytonaV2 } from './v2/Daytona.js'
 import { badRequest } from './v2/options.js'
+import { ambientText } from './v2/pyText.js'
 import { DaytonaError as DaytonaErrorV2, NotSupportedError } from './v2/errors/DaytonaError.js'
 import {
   DaytonaAuthenticationError as RootDaytonaAuthenticationError,
@@ -58,7 +59,8 @@ function warnLegacyApiUrl(): void {
     readonly emitWarning?: (message: string, options: { type: string; code: string }) => void
   } } = globalThis
   const name = 'DAYTONA_API_URL'
-  const value = runtime.process?.env?.[name]?.trim().replace(/\/+$/, '')
+  const raw = runtime.process?.env?.[name]
+  const value = typeof raw === 'string' ? ambientText(raw).replace(/\/+$/, '') : undefined
   if (!value || Reflect.get(globalThis, LEGACY_URL_WARNED) === true) return
   const normalized = value.replace(/^([^:]+):\/\/([^/]+)(.*)$/, (_match: string, scheme: string, host: string, path: string) => `${scheme.toLowerCase()}://${host.toLowerCase()}${path}`)
   if (normalized === V0_API_URL || normalized === DEFAULT_V2_API_URL) return

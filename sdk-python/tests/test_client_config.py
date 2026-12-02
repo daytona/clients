@@ -190,6 +190,44 @@ def test_an_explicit_credential_leaves_both_ambient_credentials_unread(
     assert not {"DAYTONA_API_KEY", "DAYTONA_JWT_TOKEN"} & set(read)
 
 
+# The characters every SDK trims from both ends of a DAYTONA_* environment
+# value: Python's whitespace and U+FEFF (TypeScript and Go test the same list).
+AMBIENT_TRIM_CODE_POINTS = (
+    [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x85, 0xA0, 0x1680]
+    + list(range(0x2000, 0x200B))
+    + [0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF]
+)
+
+
+def test_ambient_text_trims_exactly_the_shared_set() -> None:
+    from daytona.v2._core import ambient_text
+
+    trimmed = {code for code in range(0x110000) if ambient_text(f"{chr(code)}k{chr(code)}") == "k"}
+    assert trimmed == set(AMBIENT_TRIM_CODE_POINTS)
+    assert ambient_text(None) == ""
+
+
+@pytest.mark.parametrize("name", ["DAYTONA_API_KEY", "DAYTONA_JWT_TOKEN"])
+def test_a_byte_order_mark_before_an_ambient_credential_is_trimmed(
+    clean_env: pytest.MonkeyPatch, name: str
+) -> None:
+    clean_env.setenv(name, "\ufeffdtn_key\n")
+    clean_env.setenv("DAYTONA_PROJECT_ID", "\ufeffproject-1")
+    clean_env.setenv("DAYTONA_V2_API_URL", "\ufeffhttps://api.example/\n")
+    v2 = _v2(DaytonaConfig())
+    if name == "DAYTONA_API_KEY":
+        assert v2._api_key == "dtn_key"  # type: ignore[attr-defined]
+    else:
+        assert v2._auth._jwt_token == "dtn_key"  # type: ignore[attr-defined]
+        assert v2._auth._project_id == "project-1"  # type: ignore[attr-defined]
+    assert v2._api_url == "https://api.example"  # type: ignore[attr-defined]
+
+
+def test_a_byte_order_mark_in_an_explicit_credential_is_refused(clean_env: pytest.MonkeyPatch) -> None:
+    with pytest.raises(BadRequestError, match="api_key must be printable ASCII"):
+        _v2(DaytonaConfig(api_key="\ufeffdtn_key"))
+
+
 def test_v2_never_reads_daytona_api_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DAYTONA_V2_API_URL")
     monkeypatch.setenv("DAYTONA_API_URL", "http://v0-sdk.invalid")

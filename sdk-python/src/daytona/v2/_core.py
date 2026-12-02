@@ -812,6 +812,7 @@ LIFECYCLE_FIELDS: Tuple[str, ...] = (
     "on_timeout",
     "idle_expiry_seconds",
     "on_idle_timeout",
+    "wake_on_request",
 )
 LIFECYCLE_ACTIONS: Tuple[str, ...] = ("stop", "pause", "delete")
 # Lifecycle durations cannot exceed 2147483647 seconds. Validate here so the
@@ -845,6 +846,13 @@ def lifecycle_body(lifecycle: Optional[JsonValue], *, creating: bool = False) ->
             f"lifecycle_policy contains unknown fields: {', '.join(unknown)}", 400, "BAD_REQUEST", "SDK"
         )
     body: JsonObject = {}
+    wake = lifecycle.get("wake_on_request")
+    if wake is not None:
+        if not isinstance(wake, bool):
+            raise create_error(
+                "lifecycle_policy.wake_on_request must be a boolean", 400, "BAD_REQUEST", "SDK"
+            )
+        body["wake_on_request"] = wake
     for name in LIFECYCLE_DURATION_FIELDS:
         value = lifecycle.get(name)
         if value is None:
@@ -937,6 +945,8 @@ def assert_lifecycle_class_support(
     if not lifecycle:
         return
     offending: list[str] = []
+    if lifecycle.get("wake_on_request") is True and (sandbox_class != "linux" or persistent is False):
+        offending.append("lifecycle_policy.wake_on_request=true (requires persistent Linux)")
     for name in LIFECYCLE_ACTION_FIELDS:
         value = lifecycle.get(name)
         if isinstance(value, str) and not _lifecycle_action_allowed(value, sandbox_class, persistent):
@@ -967,6 +977,7 @@ def parse_lifecycle(payload: JsonObject | LifecyclePolicy) -> SandboxLifecycle:
     if isinstance(payload, LifecyclePolicy):
         model = payload
         return SandboxLifecycle(
+            wake_on_request=model.wake_on_request,
             timeout_seconds=model.timeout_seconds,
             on_timeout=model.on_timeout.value if model.on_timeout is not None else None,
             timeout_at=parse_timestamp(model.timeout_at),
@@ -979,6 +990,9 @@ def parse_lifecycle(payload: JsonObject | LifecyclePolicy) -> SandboxLifecycle:
     raw_payload = payload
     nested = raw_payload.get("lifecycle_policy")
     data: JsonObject = nested if isinstance(nested, dict) else raw_payload
+    wake = data.get("wake_on_request")
+    if not isinstance(wake, bool):
+        raise create_error("lifecycle_policy.wake_on_request must be a boolean", 400, "BAD_REQUEST", "SDK")
 
     def stamp(key: str) -> Optional[datetime]:
         # The responses that reach here were checked (RFC 3339 timestamps); a
@@ -996,6 +1010,7 @@ def parse_lifecycle(payload: JsonObject | LifecyclePolicy) -> SandboxLifecycle:
         return parsed
 
     return SandboxLifecycle(
+        wake_on_request=wake,
         timeout_seconds=_optional_int(data.get("timeout_seconds")),
         on_timeout=_optional_str(data.get("on_timeout")),
         timeout_at=stamp("timeout_at"),
@@ -2457,6 +2472,22 @@ def query_text(value: str, name: str) -> str:
     if has_surrogate(value):
         raise create_error(f"{name} must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK")
     return value
+
+
+# What is trimmed from both ends of a ``DAYTONA_*`` environment value, the
+# same set in every SDK: Python's whitespace (``str.isspace``) and U+FEFF, the
+# byte order mark an editor or a file read can leave in front of a value.
+AMBIENT_TRIM: Final = (
+    "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+
+
+def ambient_text(value: Optional[str]) -> str:
+    """An environment value with :data:`AMBIENT_TRIM` trimmed from both ends
+    (``""`` for an unset one)."""
+    return (value or "").strip(AMBIENT_TRIM)
 
 
 def header_text(value: str, name: str) -> str:

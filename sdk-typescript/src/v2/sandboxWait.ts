@@ -79,8 +79,9 @@ export interface SandboxStateWaitOptions {
    * learned the class). An events frame carries the state and the error
    * message; the boot mode and the reservation a macOS start or resume
    * changes are in no response, so only those waits ask for the read. Other
-   * fields that move on a transition (`spotEvictedAt`, lifecycle-policy
-   * deadlines, the activity clock) stay as of the last read.
+   * fields that move on a transition (`startedAt`, `stoppedAt`, `updatedAt`,
+   * `spotEvictedAt`, lifecycle-policy deadlines, the activity clock) stay as
+   * of the last read.
    */
   readonly readAfterTarget?: () => boolean
 }

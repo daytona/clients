@@ -29,6 +29,7 @@ func TestSandboxPolicyUpdateWireAndCache(t *testing.T) {
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"PATCH /sandboxes/sbx/lifecycle-policy": jsonHandler(t, map[string]any{
 			"id": "sbx", "lifecycle_policy": map[string]any{
+				"wake_on_request": false,
 				"timeout_seconds": 90, "idle_expiry_seconds": 60,
 				"on_timeout": "future-action", "on_idle_timeout": "delete",
 				"timeout_at": "2026-11-20T15:00:00Z", "idle_timeout_at": "2026-11-20T14:01:00Z",
@@ -111,7 +112,7 @@ func TestSandboxPolicyClassReads(t *testing.T) {
 			}
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
 				"GET /sandboxes/sbx":                    jsonHandler(t, detail),
-				"PATCH /sandboxes/sbx/lifecycle-policy": jsonHandler(t, map[string]any{"id": "sbx", "lifecycle_policy": map[string]any{}}),
+				"PATCH /sandboxes/sbx/lifecycle-policy": jsonHandler(t, map[string]any{"id": "sbx", "lifecycle_policy": map[string]any{"wake_on_request": false}}),
 			})
 			sandbox := newMutatorSandbox(t, fake)
 			sandbox.info.Class = tc.initial
@@ -131,7 +132,7 @@ func TestSandboxPolicyClassReads(t *testing.T) {
 func TestSandboxPolicyClearIdle(t *testing.T) {
 	// Given
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
-		"PATCH /sandboxes/sbx/lifecycle-policy": jsonHandler(t, map[string]any{"id": "sbx", "lifecycle_policy": map[string]any{}}),
+		"PATCH /sandboxes/sbx/lifecycle-policy": jsonHandler(t, map[string]any{"id": "sbx", "lifecycle_policy": map[string]any{"wake_on_request": false}}),
 	})
 	sandbox := newMutatorSandbox(t, fake)
 	// When

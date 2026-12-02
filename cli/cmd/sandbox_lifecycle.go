@@ -36,6 +36,9 @@ func lifecycleActionsFor(class string, persistent bool) []string {
 // validateLifecycleActions refuses a lifecycle action the sandbox cannot
 // run, before any request is made.
 func validateLifecycleActions(class string, persistent bool, policy gen.UpdateSandboxLifecyclePolicyRequest) error {
+	if policy.WakeOnRequest != nil && *policy.WakeOnRequest && (class != workload.ClassLinux || !persistent) {
+		return cerr.Usage("--wake-on-request (wake_on_request) requires a persistent Linux sandbox")
+	}
 	allowed := lifecycleActionsFor(class, persistent)
 	if allowed == nil {
 		return nil

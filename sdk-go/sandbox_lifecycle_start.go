@@ -17,8 +17,8 @@ import (
 // state (up to one 30-second slice). A macOS sandbox is read once more after
 // the events stream reports started, while budget remains, for its boot mode
 // and reservation; a failed read keeps the observed success. Other fields,
-// SpotEvictedAt and the lifecycle-policy deadlines included, are as of the
-// last read.
+// StartedAt, SpotEvictedAt and the lifecycle-policy deadlines included, are as
+// of the last read.
 // NoWait skips settling and completion; for an in-progress stop/pause it sends
 // start immediately and lets the API decide whether it can accept the request.
 // Timeout returns ErrRequestTimeout; terminal failures return *SandboxTerminalStateError.

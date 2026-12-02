@@ -228,7 +228,7 @@ func newSandboxSessionRunCommand() *cobra.Command {
 				return cerr.FromContext(cmd.Context())
 			}
 			if err != nil {
-				return timeoutForDeadline(runCtx, timeout, err)
+				return withProcessHint(timeoutForDeadline(runCtx, timeout, err), args[0], result.Process.Id)
 			}
 			return exitError(result.Exit)
 		},

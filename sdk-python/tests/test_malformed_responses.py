@@ -371,10 +371,25 @@ async def test_an_empty_toolbox_body_is_a_contract_error(
     [
         ({}, "id"),
         ({"id": "src"}, "lifecycle_policy"),
-        ({"id": "src", "lifecycle_policy": {"timeout_seconds": "60"}}, "timeout_seconds"),
+        ({"id": "src", "lifecycle_policy": {"timeout_seconds": 60}}, "wake_on_request"),
+        (
+            {"id": "src", "lifecycle_policy": {"timeout_seconds": 60, "wake_on_request": "false"}},
+            "wake_on_request",
+        ),
+        (
+            {"id": "src", "lifecycle_policy": {"timeout_seconds": "60", "wake_on_request": False}},
+            "timeout_seconds",
+        ),
         ([1], "is not a JSON object"),
     ],
-    ids=["empty", "no lifecycle_policy", "timeout_seconds a string", "not an object"],
+    ids=[
+        "empty",
+        "no lifecycle_policy",
+        "no wake_on_request",
+        "wake_on_request a string",
+        "timeout_seconds a string",
+        "not an object",
+    ],
 )
 @pytest.mark.parametrize("verb", ["update_lifecycle_policy", "reset_idle_timer"])
 async def test_a_malformed_lifecycle_echo_is_a_contract_error(verb: str, body: JsonValue, field: str) -> None:
@@ -601,9 +616,9 @@ async def test_an_image_without_a_required_flag_is_a_contract_error(flag: str, b
 @pytest.mark.parametrize(
     ("policy", "field"),
     [
-        ({"timeout_seconds": "60"}, "timeout_seconds"),
-        ({"on_timeout": 5}, "on_timeout"),
-        ({"timeout_at": 5}, "lifecycle_policy.timeout_at"),
+        ({"timeout_seconds": "60", "wake_on_request": False}, "timeout_seconds"),
+        ({"on_timeout": 5, "wake_on_request": False}, "on_timeout"),
+        ({"timeout_at": 5, "wake_on_request": False}, "lifecycle_policy.timeout_at"),
     ],
     ids=["string timeout_seconds", "numeric on_timeout", "numeric timeout_at"],
 )
@@ -622,7 +637,10 @@ async def test_a_malformed_lifecycle_policy_field_is_a_contract_error(
 
 
 async def test_an_unknown_lifecycle_action_is_accepted() -> None:
-    detail = {**_DETAIL, "lifecycle_policy": {"on_timeout": "hibernate", "timeout_seconds": 60}}
+    detail = {
+        **_DETAIL,
+        "lifecycle_policy": {"on_timeout": "hibernate", "timeout_seconds": 60, "wake_on_request": False},
+    }
     with FakeApi([PlannedResponse(200, detail)]) as api:
         os.environ["DAYTONA_V2_API_URL"] = api.url
         async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:

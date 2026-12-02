@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { withoutNullOptions } from './clientOptionKeys.js'
+import { LIFECYCLE_POLICY_KEYS, withoutNullOptions } from './clientOptionKeys.js'
 import { acknowledgedId, checkResponse } from './responseFields.js'
 import { pathSegment, usablePathId } from './pathSegment.js'
 import type { ResponseFields } from './responseFields.js'
@@ -122,7 +122,6 @@ const FORK_KEYS = optionKeys<ForkOptions>()({ name: true, memory: true, waitSeco
 const FORK_RESPONSE: ResponseFields = { id: 'string' }
 const CAPTURE_KEYS = optionKeys<CaptureImageOptions>()({ name: true, idleExpirySeconds: true })
 const UPDATE_ENV_KEYS = optionKeys<UpdateEnvOptions>()({ unset: true })
-const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ timeoutSeconds: true, onTimeout: true, idleExpirySeconds: true, onIdleTimeout: true })
 
 /** @internal */
 interface SandboxInit {
@@ -274,6 +273,7 @@ const LIFECYCLE_ECHO: ResponseFields = {
   id: 'string',
   lifecycle_policy: {
     fields: {
+      wake_on_request: 'boolean',
       timeout_seconds: 'int32?', on_timeout: 'string?', timeout_at: 'timestamp?', idle_expiry_seconds: 'int32?',
       on_idle_timeout: 'string?', idle_timeout_at: 'timestamp?', last_activity_at: 'timestamp?', last_activity_source: 'string?',
     },
@@ -355,6 +355,29 @@ export class Sandbox {
   public get spotEvictedAt(): string | undefined { return this.observed.spotEvictedAt }
   public get lifecyclePolicy(): SandboxLifecycle | undefined { return this.observed.lifecyclePolicy }
   public get forkedFrom(): string | undefined { return this.observed.forkedFrom }
+  /**
+   * When the sandbox was created (RFC 3339, the server's string verbatim);
+   * undefined until a read reports it (a `create*()` or `fork()` handle whose
+   * wait read nothing).
+   */
+  public get createdAt(): string | undefined { return this.observed.createdAt }
+  /**
+   * When the sandbox was last updated, as of the handle's last read
+   * (`refreshData()`, `get()`, a list or search page).
+   */
+  public get updatedAt(): string | undefined { return this.observed.updatedAt }
+  /**
+   * When the sandbox most recently started, as of the handle's last read. A
+   * lifecycle wait decided by a sandbox-state event updates only the state and
+   * the error, so after `start()` this can still be the value read before it:
+   * call `refreshData()` for the new one.
+   */
+  public get startedAt(): string | undefined { return this.observed.startedAt }
+  /**
+   * When the sandbox most recently stopped, as of the handle's last read (like
+   * `startedAt`, not refreshed by a wait an event decided).
+   */
+  public get stoppedAt(): string | undefined { return this.observed.stoppedAt }
   /**
    * macOS only: the ID of the reservation selected for this sandbox.
    * Unset before a reservation is selected, and on search results
@@ -720,8 +743,8 @@ export class Sandbox {
    * organization (the handle reads the sandbox once more after the events
    * stream reports `started`, while budget remains, for its boot mode and
    * reservation; a failed read keeps the observed success). Other fields,
-   * `spotEvictedAt` and the lifecycle-policy deadlines included, are as of
-   * the last read. After a start on a different Mac, iCloud asks the user to sign in again. It throws `ConflictError` with `DISK_NOT_READY` while its
+   * `startedAt`, `spotEvictedAt` and the lifecycle-policy deadlines included,
+   * are as of the last read. After a start on a different Mac, iCloud asks the user to sign in again. It throws `ConflictError` with `DISK_NOT_READY` while its
    * disk is not ready yet (retry later), `NO_FREE_SLOT` when no Mac of the
    * organization has space for its size, `MAC_DISK_FULL` when the Mac with
    * space is low on free disk space, and `NO_ACTIVE_RESERVATION` when the
@@ -815,8 +838,8 @@ export class Sandbox {
    * `SandboxTerminalStateError`. A macOS sandbox is read once more after the
    * events stream reports `started`, while budget remains, for its boot mode
    * and reservation; a failed read keeps the observed success. Other fields,
-   * `spotEvictedAt` and the lifecycle-policy deadlines included, are as of
-   * the last read.
+   * `startedAt`, `spotEvictedAt` and the lifecycle-policy deadlines included,
+   * are as of the last read.
    *
    * Whether the sandbox can resume is the API's decision; a refusal surfaces
    * as its typed error. A sandbox that is not paused, or whose saved state is
@@ -989,7 +1012,7 @@ export class Sandbox {
         attempts++
         return http.post<api.ForkResponse>(`/sandboxes/${strictUriEncode(this.id)}/fork`, body)
       },
-      { ensureOpen: this.httpOptions?.ensureOpen },
+      { ensureOpen: this.httpOptions?.ensureOpen, closed: this.httpOptions?.closed },
     )
     this.learnEventDestination(eventDestinationFromHeaders(response.headers))
     // Checked before the fork handle or any further request, as for a create.
@@ -1076,8 +1099,10 @@ export class Sandbox {
    * `error` state throws {@link SandboxTerminalStateError}; one the events hub
    * reports is confirmed with one read first, while the wait has budget left
    * and unless it already came from a full read.
-   * Returning, a `destroyed` state, or a subsequent 404 does not guarantee that
-   * the image can already be deleted. Image deletion may still return 409.
+   * Deleting the sandbox's image or snapshot right afterwards may still be
+   * refused with 409 for a while: `images.delete()` and `snapshots.delete()`
+   * retry it when the API answers `SANDBOX_TRANSITION_IN_PROGRESS`, and throw a
+   * plain `CONFLICT` at once.
    */
   public async delete(options: LifecycleWaitOptions = {}): Promise<void> {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
@@ -1171,7 +1196,7 @@ export class Sandbox {
     if (!body) throw createDaytonaError('updateLifecyclePolicy requires at least one lifecycle field', 400, 'BAD_REQUEST', 'SDK')
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const needsPersistence = options.onTimeout === 'stop' || options.onTimeout === 'pause' ||
-      options.onIdleTimeout === 'stop' || options.onIdleTimeout === 'pause'
+      options.onIdleTimeout === 'stop' || options.onIdleTimeout === 'pause' || options.wakeOnRequest === true
     if (this.sandboxClass === undefined ||
       (needsPersistence && this.persistent === undefined)) await this.refreshData()
     const sandboxClass = this.rawSandboxClass ?? this.sandboxClass
@@ -1249,7 +1274,7 @@ export class Sandbox {
    * when that state already came from a full read; when that read is skipped or fails,
    * the handle carries the reported state and the wait throws it. The handle takes an
    * event's state and error message (an event without one clears the handle's), and keeps
-   * its other fields, `spotEvictedAt`, the
+   * its other fields, `startedAt`, `stoppedAt`, `updatedAt`, `spotEvictedAt`, the
    * lifecycle-policy deadlines and the activity clock included, as of the last read
    * (`refreshData()` reloads them). Only `start()` and `resume()` of a macOS sandbox read
    * once more after the target event, while budget remains and never after `destroyed`,
@@ -1288,7 +1313,7 @@ export class Sandbox {
     const http = this.api
     const { data } = await retrySandboxTransition(
       () => http.post<api.AsyncOperation>(`/sandboxes/${strictUriEncode(this.id)}/images`, body),
-      { ensureOpen: this.httpOptions?.ensureOpen },
+      { ensureOpen: this.httpOptions?.ensureOpen, closed: this.httpOptions?.closed },
     )
     const operationId = acknowledgedId(data, 'image capture')
     const image = await this.api.get<api.ImageListItem>(`/images/${pathSegment(operationId, 'image id')}`).then((response) => response.data)
@@ -1321,7 +1346,7 @@ export class Sandbox {
     const encodedId = strictUriEncode(this.id)
     const response = await retrySandboxTransition(
       () => http.post<api.CreateSnapshotResponse>(`/sandboxes/${encodedId}/snapshots`, { name }),
-      { ensureOpen: this.httpOptions?.ensureOpen },
+      { ensureOpen: this.httpOptions?.ensureOpen, closed: this.httpOptions?.closed },
     )
     const operationId = acknowledgedId(response.data, 'snapshot create')
     const snapshot = await http.get<api.Snapshot>(`/snapshots/${pathSegment(operationId, 'snapshot id')}`).then((result) => result.data)

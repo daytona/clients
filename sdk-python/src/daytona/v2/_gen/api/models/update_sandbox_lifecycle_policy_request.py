@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from daytona.v2._gen.api.models.lifecycle_action import LifecycleAction
@@ -40,7 +40,8 @@ class UpdateSandboxLifecyclePolicyRequest(BaseModel):
     on_idle_timeout: Optional[LifecycleAction] = Field(default=None, description="Action to run when the idle expiry elapses.")
     on_timeout: Optional[LifecycleAction] = Field(default=None, description="Action to run when the timeout expires.")
     timeout_seconds: Optional[Annotated[int, Field(le=2147483647, strict=True, ge=1)]] = Field(default=None, description="Seconds before the timeout action runs. Supplying a value restarts the countdown.")
-    __properties: ClassVar[List[str]] = ["idle_expiry_seconds", "on_idle_timeout", "on_timeout", "timeout_seconds"]
+    wake_on_request: Optional[StrictBool] = Field(default=None, description="Whether incoming traffic resumes a stopped persistent Linux sandbox.")
+    __properties: ClassVar[List[str]] = ["idle_expiry_seconds", "on_idle_timeout", "on_timeout", "timeout_seconds", "wake_on_request"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -103,6 +104,11 @@ class UpdateSandboxLifecyclePolicyRequest(BaseModel):
         if self.timeout_seconds is None and "timeout_seconds" in self.model_fields_set:
             _dict['timeout_seconds'] = None
 
+        # set to None if wake_on_request (nullable) is None
+        # and model_fields_set contains the field
+        if self.wake_on_request is None and "wake_on_request" in self.model_fields_set:
+            _dict['wake_on_request'] = None
+
         return _dict
 
     @classmethod
@@ -118,7 +124,8 @@ class UpdateSandboxLifecyclePolicyRequest(BaseModel):
             **({"idle_expiry_seconds": obj["idle_expiry_seconds"]} if "idle_expiry_seconds" in obj else {}),
             **({"on_idle_timeout": obj["on_idle_timeout"]} if "on_idle_timeout" in obj else {}),
             **({"on_timeout": obj["on_timeout"]} if "on_timeout" in obj else {}),
-            **({"timeout_seconds": obj["timeout_seconds"]} if "timeout_seconds" in obj else {})
+            **({"timeout_seconds": obj["timeout_seconds"]} if "timeout_seconds" in obj else {}),
+            **({"wake_on_request": obj["wake_on_request"]} if "wake_on_request" in obj else {})
         })
         return _obj
 

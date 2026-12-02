@@ -58,6 +58,14 @@ type SandboxHandleJSON struct {
 	Error *string `json:"error,omitempty"`
 	// ImageBuildID identifies the associated image build.
 	ImageBuildID *string `json:"imageBuildId,omitempty"`
+	// CreatedAt is the server's RFC 3339 creation timestamp verbatim.
+	CreatedAt string `json:"createdAt,omitempty"`
+	// UpdatedAt is the server's RFC 3339 update timestamp verbatim.
+	UpdatedAt string `json:"updatedAt,omitempty"`
+	// StartedAt is the server's RFC 3339 last start timestamp verbatim.
+	StartedAt string `json:"startedAt,omitempty"`
+	// StoppedAt is the server's RFC 3339 last stop timestamp verbatim.
+	StoppedAt string `json:"stoppedAt,omitempty"`
 }
 
 // SandboxArtifactJSON identifies an image or snapshot in SandboxHandleJSON.
@@ -71,6 +79,8 @@ type SandboxArtifactJSON struct {
 // SandboxLifecycleJSON is the shared camelCase lifecycle snapshot. Durations
 // are seconds, not nanoseconds. Timestamp strings preserve server formatting.
 type SandboxLifecycleJSON struct {
+	// WakeOnRequest allows authenticated requests to start or resume the sandbox.
+	WakeOnRequest bool `json:"wakeOnRequest"`
 	// TimeoutSeconds is the lifetime budget; zero disables expiry.
 	TimeoutSeconds *int64 `json:"timeoutSeconds,omitempty"`
 	// OnTimeout is the open server-defined lifetime action.

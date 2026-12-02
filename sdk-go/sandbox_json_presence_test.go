@@ -23,6 +23,7 @@ func TestSandboxToJSON_whenDetailReportsEmptyValues_preservesPresence(t *testing
 		detail[name] = ""
 	}
 	detail["lifecycle_policy"] = map[string]any{
+		"wake_on_request": false,
 		"timeout_seconds": 0, "idle_expiry_seconds": 0,
 		"on_timeout": "", "on_idle_timeout": "", "last_activity_source": "",
 	}
@@ -42,7 +43,7 @@ func TestSandboxToJSON_whenDetailReportsEmptyValues_preservesPresence(t *testing
 		"sandboxClass":"unknown", "rawSandboxClass":"future-class", "state":"unknown", "rawState":"future-status",
 		"image":{"id":"img_1","name":""}, "snapshot":{"id":"snap_1"},
 		"user":"", "error":"", "forkedFrom":"", "reservationId":"", "imageBuildId":"",
-		"lifecyclePolicy":{"timeoutSeconds":0,"idleExpirySeconds":0,"onTimeout":"","onIdleTimeout":"","lastActivitySource":""}
+		"lifecyclePolicy":{"timeoutSeconds":0,"idleExpirySeconds":0,"onTimeout":"","onIdleTimeout":"","lastActivitySource":"","wakeOnRequest":false}
 	}`, string(encoded))
 }
 
@@ -50,7 +51,7 @@ func TestSandboxToJSON_whenSnapshotIsMutated_keepsHandleIndependent(t *testing.T
 	// Given
 	detail := sandboxFixture("sbx")
 	detail["image"] = map[string]string{"id": "img_1"}
-	detail["lifecycle_policy"] = map[string]any{"timeout_seconds": 10}
+	detail["lifecycle_policy"] = map[string]any{"timeout_seconds": 10, "wake_on_request": false}
 	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": jsonHandler(t, detail)})
 	client := newTestClient(t, fake.Server)
 	sandbox, setupErr := client.Get(t.Context(), "sbx", nil)

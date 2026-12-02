@@ -502,7 +502,8 @@ class Daytona:
         callers still yields one sandbox. A new sandbox becomes searchable
         shortly after its create. Sandboxes that are ``destroyed`` or
         ``destroying`` are left out. A deployment without search raises
-        :class:`SearchNotConfiguredError` (501).
+        :class:`SearchNotConfiguredError` (501). Each page read is retried
+        after a transient failure as :meth:`iter` retries it.
 
         ``region`` selects a region the way it selects one for a create: a
         named region returns only sandboxes in that region (sent as the
@@ -733,6 +734,88 @@ class Daytona:
             self._bridge,
             Sandbox,
         )  # type: ignore[return-value]
+
+    def search_iter(
+        self,
+        *,
+        q: Optional[str] = None,
+        name_prefix: Optional[str] = None,
+        id_prefix: Optional[str] = None,
+        states: Optional[Union[SearchSandboxState, Sequence[SearchSandboxState]]] = None,
+        sandbox_class: Optional[Union[SandboxClass, Sequence[SandboxClass]]] = None,
+        region: Optional[Union[str, Sequence[str]]] = None,
+        image_ref: Optional[str] = None,
+        image_ref_prefix: Optional[str] = None,
+        labels: Optional[Mapping[str, str]] = None,
+        persistent: Optional[bool] = None,
+        spot: Optional[bool] = None,
+        forked_from: Optional[str] = None,
+        min_cores: Optional[float] = None,
+        max_cores: Optional[float] = None,
+        min_memory_mib: Optional[int] = None,
+        max_memory_mib: Optional[int] = None,
+        min_disk_mib: Optional[int] = None,
+        max_disk_mib: Optional[int] = None,
+        created_start_at: Optional[SearchTimestamp] = None,
+        created_end_at: Optional[SearchTimestamp] = None,
+        updated_start_at: Optional[SearchTimestamp] = None,
+        updated_end_at: Optional[SearchTimestamp] = None,
+        last_activity_start_at: Optional[SearchTimestamp] = None,
+        last_activity_end_at: Optional[SearchTimestamp] = None,
+        sort: Optional[SearchSort] = None,
+        order: Optional[SearchOrder] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> Iterator[Sandbox]:
+        """Every sandbox :meth:`search` matches, walking its pages one by one.
+
+        Takes :meth:`search`'s filters, sort and order (``limit`` is the page
+        size; ``cursor`` starts the walk at that page) and reads one page per
+        step, only as far as the caller iterates. Pages are retried and
+        resumed as :meth:`iter`'s are: a transient failure is read again, up
+        to three reads, and the error that ends the walk carries
+        ``page_cursor``; ``search_iter(..., cursor=error.page_cursor)`` with
+        the same filters resumes with that page. A next cursor already seen
+        ends the walk. Search is eventually consistent (see :meth:`search`).
+        """
+        from .sandbox import Sandbox
+
+        return _rt.wrap_iter(
+            self._bridge.iterate(
+                self._impl.search_iter(
+                    q=q,
+                    name_prefix=name_prefix,
+                    id_prefix=id_prefix,
+                    states=states,
+                    sandbox_class=sandbox_class,
+                    region=region,
+                    image_ref=image_ref,
+                    image_ref_prefix=image_ref_prefix,
+                    labels=labels,
+                    persistent=persistent,
+                    spot=spot,
+                    forked_from=forked_from,
+                    min_cores=min_cores,
+                    max_cores=max_cores,
+                    min_memory_mib=min_memory_mib,
+                    max_memory_mib=max_memory_mib,
+                    min_disk_mib=min_disk_mib,
+                    max_disk_mib=max_disk_mib,
+                    created_start_at=created_start_at,
+                    created_end_at=created_end_at,
+                    updated_start_at=updated_start_at,
+                    updated_end_at=updated_end_at,
+                    last_activity_start_at=last_activity_start_at,
+                    last_activity_end_at=last_activity_end_at,
+                    sort=sort,
+                    order=order,
+                    limit=limit,
+                    cursor=cursor,
+                )
+            ),
+            self._bridge,
+            Sandbox,
+        )
 
     def start(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
         """Start a sandbox by handle or id; see :meth:`Sandbox.start`."""

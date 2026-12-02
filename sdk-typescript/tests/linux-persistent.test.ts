@@ -148,7 +148,7 @@ it.each(CLASSES.flatMap((sandboxClass) => [true, false, undefined].flatMap((pers
 
 it('sends a delete policy for an unknown sandbox class without guessing Linux', async () => {
   // Given an unfamiliar class with known persistence,
-  const api = await startFakeApi([{ status: 200, body: { id: 'src', lifecycle_policy: { on_timeout: 'delete' } } }])
+  const api = await startFakeApi([{ status: 200, body: { id: 'src', lifecycle_policy: { wake_on_request: false, on_timeout: 'delete' } } }])
   const sandbox = createSandbox({ sandboxId: 'src', sandboxClass: 'unknown', rawSandboxClass: 'future', persistent: true }, createHttpClient(api.url, 'key'))
   try {
     // When setting a class-independent action, then it reaches the API.
@@ -168,7 +168,7 @@ it.each([
   const detail = { id: 'src', class: 'linux', status: 'running', name: 'src', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [], persistent }
   const api = await startFakeApi([
     { status: 200, body: detail },
-    { status: 200, body: { id: 'src', lifecycle_policy: { on_timeout: 'pause' } } },
+    { status: 200, body: { id: 'src', lifecycle_policy: { wake_on_request: false, on_timeout: 'pause' } } },
   ])
   const sandbox = createSandbox({ sandboxId: 'src', sandboxClass: classKnown ? 'linux' : undefined }, createHttpClient(api.url, 'key'))
   try {

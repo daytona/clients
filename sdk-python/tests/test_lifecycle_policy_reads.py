@@ -16,7 +16,7 @@ from daytona.v2.types import JsonObject, JsonValue
 
 pytestmark = pytest.mark.anyio
 
-_ECHO: JsonObject = {"id": "sbx", "lifecycle_policy": {"timeout_seconds": 120}}
+_ECHO: JsonObject = {"id": "sbx", "lifecycle_policy": {"timeout_seconds": 120, "wake_on_request": False}}
 
 
 def _detail(sandbox_class: str, **extra: JsonValue) -> JsonObject:

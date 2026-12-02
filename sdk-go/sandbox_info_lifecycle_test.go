@@ -13,8 +13,8 @@ import (
 
 func TestParseLifecycle_whenSecondsLeaveInt32_rejectsResponse(t *testing.T) {
 	cases := map[string]string{
-		"timeout above int32":     `{"timeout_seconds": 2147483648}`,
-		"idle expiry below int32": `{"idle_expiry_seconds": -2147483649}`,
+		"timeout above int32":     `{"timeout_seconds": 2147483648,"wake_on_request":false}`,
+		"idle expiry below int32": `{"idle_expiry_seconds": -2147483649,"wake_on_request":false}`,
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -30,7 +30,7 @@ func TestParseLifecycle_whenSecondsLeaveInt32_rejectsResponse(t *testing.T) {
 
 func TestParseLifecycle_whenSecondsFitInt32_keepsDurations(t *testing.T) {
 	// When
-	policy, err := parseLifecycle(json.RawMessage(`{"timeout_seconds": 2147483647, "idle_expiry_seconds": -1}`))
+	policy, err := parseLifecycle(json.RawMessage(`{"timeout_seconds": 2147483647, "idle_expiry_seconds": -1,"wake_on_request":false}`))
 
 	// Then
 	require.NoError(t, err)
@@ -40,7 +40,7 @@ func TestParseLifecycle_whenSecondsFitInt32_keepsDurations(t *testing.T) {
 
 func TestParseLifecycle_whenSeveralFieldsAreMalformed_namesTheSameOne(t *testing.T) {
 	// Given a response whose two duration fields are both malformed
-	raw := json.RawMessage(`{"timeout_seconds": "x", "idle_expiry_seconds": "y"}`)
+	raw := json.RawMessage(`{"timeout_seconds": "x", "idle_expiry_seconds": "y","wake_on_request":false}`)
 
 	// When it is parsed repeatedly
 	_, first := parseLifecycle(raw)
