@@ -11,7 +11,11 @@ be replaced by the downloaded file, which TypeScript and Go gave the
 directory's permission bits. Any other link is still replaced by the
 downloaded file: a link to a file now gives it the target's permissions in
 Python too (it got `0600`), as in TypeScript and Go, and a link that does not
-resolve (dangling, a loop, a target the user cannot reach) gives it the mode
-of a new file (Python used `0600` there; TypeScript and Go refused a loop with
-the file system's error). A cancelled download is still reported as cancelled
-first. Python, TypeScript and Go.
+resolve (dangling, a loop, a target behind a directory the user cannot read,
+a path through a file) gives it the mode of a new file. Before, Python
+replaced every such link with a `0600` file; TypeScript replaced a dangling
+link (`0644`) and refused the others with the file system's error (`ELOOP`,
+`EACCES`, `ENOTDIR`) before any request; Go replaced a dangling link (`0600`)
+and refused the others with a wrapped file system error only after the whole
+download. A cancelled download is still reported as cancelled first. Python,
+TypeScript and Go.
