@@ -1177,7 +1177,11 @@ skipping exist only in the TypeScript tool).
   and from a reconnect until the new socket's first frame), the waits
   are read together with `GET /sandboxes/batch-wait?ids=…` (at most 200 ids
   and 11,000 encoded id bytes per request, the API refusing a query string
-  over 12,288 bytes), grouped by the socket endpoint each id would ride (the
+  over 12,288 bytes; each SDK counts an id's bytes as it encodes it, Python
+  `quote(id, safe="")`, TypeScript `encodeURIComponent`, Go
+  `url.QueryEscape`, which agree on every character a canonical sandbox id
+  can hold and differ only for punctuation such as `!'()*` or a space, each
+  at least as long as what its own HTTP client sends), grouped by the socket endpoint each id would ride (the
   learned `X-Daytona-Cell` value, else its region tag), so one held request
   never mixes endpoints: waits for one status share a request held for it (`wait` or
   `wait_exact`, as below; `timeout_ms` 30000 or the shortest remaining budget

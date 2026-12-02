@@ -1548,7 +1548,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
 - **With no working stream** (events off, a stream ticket refused with 404,
   or with 501 `WORKLOAD_PLANE_ELSEWHERE`; any other 501 is a failed connect
   and is retried; or three failed connects in a row, after which the stream
-  is tried again 60–72 s later), the
+  is tried again 60–72 s later, or after the server's retry hint when that
+  is longer), the
   client's waits are read together, up to 200 sandboxes per request (fewer
   for long ids), every 1–2 s, timed from when each request goes out (each
   interval lengthened by up to 20%, never shortened), separately per event endpoint and kind of wait. A wait for one
@@ -1596,8 +1597,10 @@ stalled read, HTTP 429 other than `LIMIT_EXCEEDED`, or a 5xx other than 501)
 with backoff (200 ms doubling to 5 s, or the server's retry hint when longer:
 the error's `retryAfterMs` / `retryAfterSeconds`, else the `Retry-After`
 header) within the same budget, and never sooner than the wait's own poll
-spacing (for sandbox waits 1 s, growing to 2 s as described next; 500 ms
-for Docker; 1 s for image and snapshot readiness). Sandbox waits that no
+spacing (for batched sandbox reads 1 s, growing to 2 s as described next;
+for the reads after a macOS `start()` / `resume()` observed its target,
+200 ms doubling to 2 s; 500 ms for Docker; 1 s for image and snapshot
+readiness). Sandbox waits that no
 events stream can decide (the stream off or unavailable) are read together,
 up to 200 per request; successive reads start at least 1 s apart, 2 s while
 none of their sandboxes changes, and a read the server held longer is

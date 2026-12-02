@@ -243,8 +243,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   found, unknown when the answer is partial; each request runs under a
   context bounded by the latest deadline among its waits and cancelled when
   its last wait leaves (`confirmChunk`, `leave`); with no budget left, or when the read fails
-  other than with refused credentials, a closed client or a not-found, the
-  report itself is returned). A read's result belongs to the report and is
+  other than with refused credentials, a closed client, a not-found or a
+  response that breaks the contract (`breaksContract`), the report itself is
+  returned). A read's result belongs to the report and is
   shared; each wait judges it against its own targets (`judged` /
   `judgedReads`), so one read can end one wait and refute the report for
   another. Every wait on the report is a member of its read

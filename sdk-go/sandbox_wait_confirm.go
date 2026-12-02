@@ -426,7 +426,9 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 // show (or the reported state itself, shown again) fails with the read's
 // state and reason, and any other state keeps the wait on the socket. A failed
 // read decides with the report itself, except refused credentials, a closed
-// client and a missing sandbox (which confirms a destroyed report).
+// client, the caller's cancellation, a response that breaks the contract (the
+// SDK's own 400) and a missing sandbox (which confirms a destroyed report),
+// each returned as itself.
 func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err error, own bool) (bool, error) {
 	w := o.w
 	if err != nil {

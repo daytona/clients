@@ -157,13 +157,13 @@ type sandboxWait struct {
 	// wait timeout, even before the context's own timer has fired.
 	contextDeadline    bool
 	missingIsDestroyed bool
-	// confirmHeld takes a state the events source replays from what it held
-	// when the wait registered (stateObservation.Held), a target or a terminal
-	// state, only once a read shows it (restart's phases): that state may be
-	// from before the operation. A frame received after the wait registered is
-	// taken as for any wait. For a held state, a transiently failing read
-	// leaves the decision to the poll reads, any other failed read is returned
-	// as itself, and a spent budget is the wait's timeout.
+	// confirmHeld (restart's phases) does not take a target the events source
+	// replays from what it held when the wait registered
+	// (stateObservation.Held), which may be from before the operation: the
+	// wait re-subscribes the id, and only a snapshot answering a subscribe
+	// sent since then decides. A held terminal state gets the shared
+	// confirming read, as for any wait (sandbox_wait_confirm.go). A frame
+	// received after the wait registered is taken as for any wait.
 	confirmHeld bool
 	// readAfterMacOSTarget follows a target event with one read when the
 	// handle's class is macOS as the event arrives (a read during the wait

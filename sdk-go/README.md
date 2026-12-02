@@ -413,8 +413,10 @@ Every duration is a `time.Duration`:
   client read timeout, HTTP 429 other than `daytona.ErrLimitExceeded`, or a
   5xx other than 501) with backoff (200 ms doubling to 5 s, or the server's
   `RetryAfter` when longer) within the same budget, and never sooner than the
-  wait's own poll spacing (for sandbox waits 1 s, growing to 2 s as
-  described next; 500 ms for Docker; 1 s for image and snapshot readiness). Successive batched reads of sandbox
+  wait's own poll spacing (for batched sandbox reads 1 s, growing to 2 s as
+  described next; for the reads after a macOS `Start` / `Resume` observed its
+  target, 200 ms doubling to 2 s; 500 ms for Docker; 1 s for image and
+  snapshot readiness). Successive batched reads of sandbox
   waits (with the events stream off or unavailable) start at least 1 s apart;
   the spacing grows to 2 s while none of the batch's sandboxes changes, and
   returns to 1 s when one does. A read the server held longer than the
@@ -513,7 +515,8 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
 - **With no working stream** (events off, a stream ticket refused with 404,
   or with 501 `WORKLOAD_PLANE_ELSEWHERE`; any other 501 is a failed connect
   and is retried; or three failed connects in a row, after which the stream
-  is tried again 60–72 s later), the
+  is tried again 60–72 s later, or after the server's retry hint when that
+  is longer), the
   client's waits are read together, up to 200 sandboxes per request (fewer
   for long ids), every 1–2 s, timed from when each request goes out (each
   interval lengthened by up to 20%, never shortened), separately per event endpoint and kind of wait. A wait for one

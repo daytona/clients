@@ -195,8 +195,9 @@ Reads in `_wait_for_state`:
   the report is read again.
   A read that shows the waiter's target resolves it, and one that shows a
   terminal state no lag can show (or the reported state again) raises with
-  the read's state and reason; only a read that shows a state the wait goes
-  on through (neither target nor terminal) refutes the report: its
+  the read's state and reason; any other read (a state the wait goes on
+  through, or a terminal state a lagging read can still show) refutes the
+  report: its
   `(wire status, version)` goes into `refuted`, frames and held states
   repeating it decide nothing (`repeated_at` makes the final check still
   read), and while it repeats it is read again on the back-off of
@@ -207,8 +208,10 @@ Reads in `_wait_for_state`:
   fails only the waits reading through that client (`_reader_of`); the
   others read again through theirs. A waiter whose budget runs out while its report is being read raises
   the report (`pending_report`); an ordinary failed read raises it too,
-  while refused credentials, a closed client and a not-found (except after a
-  reported `destroyed`, which it confirms) raise their own errors. With
+  while refused credentials, a closed client, a response that breaks the
+  contract (`_breaks_contract`, the SDK's own 400), a not-found (except after
+  a reported `destroyed`, which it confirms) and an unexpected error that is
+  not an SDK error raise their own errors. With
   `confirm_held` (restart), a held target is confirmed by re-subscribing the
   id: only a snapshot answering a subscribe sent since `confirm_since`
   decides (`sent_at` keeps each id's unanswered subscribe times, paired
