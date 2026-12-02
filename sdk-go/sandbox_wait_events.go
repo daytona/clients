@@ -575,8 +575,9 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 			// Another state: an earlier report no longer stands.
 			report = nil
 		case o.newerThan(event):
-		case o.reportKey == reportKey(event) && o.judged != nil:
-			// A report this wait's read already refuted, repeated.
+		case o.reportKey == reportKey(event) && o.judged != nil && !o.unjudgedReadOf(event):
+			// A report this wait's read already refuted, repeated, with no
+			// newer finished read of it this wait has not judged.
 		default:
 			report = &event
 		}
@@ -599,12 +600,26 @@ func (o *waitObserver) reportAtDeadline(ctx context.Context) (bool, error) {
 		s.report.key == o.reportKey && s.report.has && s.report.busy == nil {
 		r := s.report
 		shared := sharedRead{r.fresh, r.err, r.read, r.lastAt}
-		judgedBefore := o.judged == r
+		judgedBefore := o.judged == r && o.judgedReads == r.reads
 		book.mu.Unlock()
 		return o.takeShared(ctx, book, r, shared, judgedBefore)
 	}
 	book.mu.Unlock()
 	return o.reportDecides(ctx)
+}
+
+// unjudgedReadOf reports whether the client holds a finished read of event's
+// report newer than the one this wait judged.
+func (o *waitObserver) unjudgedReadOf(event stateObservation) bool {
+	book := o.w.sandbox.client.confirmations()
+	book.mu.Lock()
+	defer book.mu.Unlock()
+	s := book.ids[sandboxIdentity(o.w.sandbox.id)]
+	if s == nil || s.report == nil {
+		return false
+	}
+	r := s.report
+	return r.key == reportKey(event) && r.has && r.busy == nil && (o.judged != r || o.judgedReads != r.reads)
 }
 
 // drainDelivered takes the frames queued for the wait and those the watch has

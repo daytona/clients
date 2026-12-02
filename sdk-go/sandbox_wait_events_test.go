@@ -2585,3 +2585,68 @@ func TestConfirmRead_aMemberThatLeavesInTheWindowDoesNotBoundTheRequest(t *testi
 		require.Equal(t, []bool{true, true}, bounds)
 	})
 }
+
+func TestWait_aLateWaitJudgesANewerSharedReadItHasNotJudged(t *testing.T) {
+	for _, entry := range []string{"stored", "deadline"} {
+		t.Run(entry, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: A and B judge read #1 of failed@7 as refuting.
+				reads := 0
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					reads++
+					item := sandboxFixture("sbx")
+					if reads == 1 {
+						item["status"] = "booting"
+					}
+					writeJSON(t, w, item)
+				})
+				client := sandbox.client
+				other, err := client.lifecycleSandbox("sbx")
+				require.NoError(t, err)
+				a, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+				require.NoError(t, err)
+				b, err := other.newWait([]SandboxState{SandboxStateStarted})
+				require.NoError(t, err)
+				start := time.Now()
+				a.deadline = start.Add(3 * time.Second)
+				book := client.confirmations()
+				book.acquire("sbx")
+				book.acquire("sbx")
+				defer book.release("sbx")
+				defer book.release("sbx")
+				report := stateObservation{State: SandboxStateError, RawState: "failed", Version: 7}
+				first := &waitObserver{w: a}
+				second := &waitObserver{w: b}
+				decided, err := first.confirmTerminal(t.Context(), report)
+				require.False(t, decided)
+				require.NoError(t, err)
+				decided, err = second.confirmTerminal(t.Context(), report)
+				require.False(t, decided)
+				require.NoError(t, err)
+				// When: B re-reads before A's deadline, finding A's target.
+				// A is a delayed consumer: it is not scheduled again until 4s.
+				time.Sleep(2 * time.Second)
+				decided, err = second.confirmRead(t.Context(), true)
+				require.True(t, decided)
+				require.NoError(t, err)
+				book.mu.Lock()
+				r := book.ids[sandboxIdentity("sbx")].report
+				readAt := r.lastAt
+				require.Equal(t, 2, r.reads)
+				book.mu.Unlock()
+				time.Sleep(2 * time.Second)
+				if entry == "stored" {
+					decided, err = first.confirmRead(t.Context(), false)
+				} else {
+					first.queued = append(first.queued, report)
+					decided, err = first.onTimer(t.Context())
+				}
+				// Then: the new stored read, not the previously judged read,
+				// must decide A, since that target was read before its deadline.
+				require.True(t, readAt.Before(a.deadline))
+				require.True(t, decided)
+				require.NoError(t, err)
+			})
+		})
+	}
+}

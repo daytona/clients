@@ -252,7 +252,7 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 		case stepShared:
 			r := s.report
 			fresh, err, read := r.fresh, r.err, r.read
-			judgedBefore, readAt := o.judged == r, r.lastAt
+			judgedBefore, readAt := o.judged == r && o.judgedReads == r.reads, r.lastAt
 			book.mu.Unlock()
 			return o.takeShared(ctx, book, r, sharedRead{fresh, err, read, readAt}, judgedBefore)
 		case stepRepeated:
