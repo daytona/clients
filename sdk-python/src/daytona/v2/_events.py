@@ -1531,8 +1531,9 @@ class WaitHub:
                 joined.cancel()
             if request.done():
                 return request.result()
-            left = sent[0] + self._batch_min_interval_s - _clock.monotonic()
-            if left > 0:
+            # Re-checked after each sleep: the request may have gone out (a
+            # slow credential) after the mark was set, which moves it.
+            while (left := sent[0] + self._batch_min_interval_s - _clock.monotonic()) > 0:
                 mark = asyncio.ensure_future(_sleep(left))
                 try:
                     await asyncio.wait({request, mark}, return_when=asyncio.FIRST_COMPLETED)

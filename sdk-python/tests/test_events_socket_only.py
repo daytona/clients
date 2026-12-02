@@ -2946,3 +2946,42 @@ async def test_a_failed_connect_waits_out_the_servers_retry_hint(
         assert slept == [120.0]
     finally:
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_newcomer_reissue_keeps_the_floor_from_when_the_read_was_sent() -> None:
+    # The first batched read resolves its credential slowly (it goes out 0.16 s
+    # after it was scheduled); a newcomer joins 0.01 s after scheduling. The
+    # re-issue with it still goes out no sooner than the minimum interval
+    # (0.2 s here) after the first read was sent.
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
+    hub._batch_min_interval_s = 0.2
+    loop = asyncio.get_running_loop()
+    sends: List[float] = []
+    entered = asyncio.Event()
+
+    class SlowCredential:
+        async def send(self, spec: RequestSpec) -> Dict[str, object]:
+            entered.set()
+            if not sends:
+                await asyncio.sleep(0.16)
+            if spec.on_send is not None:
+                spec.on_send()
+            sends.append(loop.time())
+            await asyncio.sleep(30)
+            return {"sandboxes": []}
+
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    reader = SlowCredential()
+    first = asyncio.create_task(hub.wait("a-region-a", predicate, timeout=4, reader=reader))  # type: ignore[arg-type]
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    await asyncio.sleep(0.01)
+    second = asyncio.create_task(hub.wait("b-region-a", predicate, timeout=4, reader=reader))  # type: ignore[arg-type]
+    try:
+        await _until(lambda: len(sends) >= 2, timeout=3)
+        assert sends[1] - sends[0] >= 0.2 - 0.005
+    finally:
+        first.cancel()
+        second.cancel()
+        await asyncio.gather(first, second, return_exceptions=True)
+        await hub._close_hub()

@@ -2244,4 +2244,35 @@ describe('review round 5', () => {
       jest.useRealTimers()
     }
   })
+
+  it('keeps a newcomer re-issue at least the minimum interval after the read was sent', async () => {
+    // The first batched read resolves its credential slowly (it goes out
+    // 160 ms after it was scheduled); a newcomer joins 10 ms after
+    // scheduling. The re-issue with it still goes out no sooner than the
+    // minimum interval (200 ms here) after the first read was sent.
+    const api = fakeApi(() => 'booting')
+    const sends: number[] = []
+    let entered = false
+    ;(api.instance.get as jest.Mock).mockImplementation(async (_url: string, config: { signal?: AbortSignal; daytona?: { onSend?: () => void } }) => {
+      entered = true
+      if (sends.length === 0) await new Promise((r) => setTimeout(r, 160))
+      config.daytona?.onSend?.()
+      sends.push(Date.now())
+      await new Promise((_resolve, reject) => config.signal?.addEventListener('abort', () => reject(new Error('aborted'))))
+      return { data: { sandboxes: [] }, headers: {} }
+    })
+    const h = hub(api, [], { batchMinIntervalMs: 200 }, { enabled: false })
+    try {
+      const first = h.wait('a-regiona', started(), { timeout: 4_000, reader: api.instance })
+      first.catch(() => undefined)
+      await until(() => entered)
+      await new Promise((r) => setTimeout(r, 10))
+      const second = h.wait('b-regiona', started(), { timeout: 4_000, reader: api.instance })
+      second.catch(() => undefined)
+      await until(() => sends.length >= 2, 3_000)
+      expect(sends[1]! - sends[0]!).toBeGreaterThanOrEqual(195)
+    } finally {
+      await h.detach()
+    }
+  })
 })

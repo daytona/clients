@@ -1803,15 +1803,21 @@ export class WaitHub {
         // its own by the time this (aborted) one settles.
         if (slot.joined === joined) slot.joined = undefined
       }
-      const joined = (): void => {
+      // Re-checked each time the timer fires: the request may have gone out
+      // (a slow credential) after the timer was set, which moves the mark.
+      const check = (): void => {
+        timer = undefined
         const left = startedMs() + this.batchMinIntervalMs - Date.now()
         if (left <= 0) {
           done()
           resolve(REISSUE)
-        } else if (timer === undefined) {
-          timer = setTimeout(() => { done(); resolve(REISSUE) }, left)
-          unrefTimer(timer)
+          return
         }
+        timer = setTimeout(check, left)
+        unrefTimer(timer)
+      }
+      const joined = (): void => {
+        if (timer === undefined) check()
       }
       slot.joined = joined
       request.then((value) => { done(); resolve(value) }, (error: unknown) => { done(); reject(error instanceof Error ? error : new ConnectionError(String(error), { cause: error })) })

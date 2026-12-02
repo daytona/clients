@@ -1498,3 +1498,51 @@ func TestWait_aKnownNotFoundDuringAnInFlightConfirmingRead(t *testing.T) {
 		})
 	}
 }
+
+func TestBatchReads_aNewcomerReissueKeepsTheFloorFromWhenTheReadWasSent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the first batched read resolves its credential slowly (it
+		// goes out 800 ms after it was scheduled); a newcomer joins 50 ms
+		// after scheduling.
+		var mu sync.Mutex
+		var sends []time.Time
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			sends = append(sends, time.Now())
+			mu.Unlock()
+			select {
+			case <-time.After(30 * time.Second):
+			case <-r.Context().Done():
+				return
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": []any{}})
+		})
+		client := sandbox.client
+		client.apiClient.auth = &slowFirstCredential{delay: 800 * time.Millisecond}
+		other, err := client.lifecycleSandbox("sbxtwo")
+		require.NoError(t, err)
+		client.stateSource = readingSource{}
+		go func() { _ = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 4 * time.Second}) }()
+		time.Sleep(50 * time.Millisecond)
+		// When
+		go func() { _ = other.Wait(t.Context(), &WaitOptions{Timeout: 4 * time.Second}) }()
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		// Then: the re-issue with the newcomer goes out no sooner than the
+		// minimum interval after the first read was sent.
+		mu.Lock()
+		defer mu.Unlock()
+		require.GreaterOrEqual(t, len(sends), 2)
+		require.GreaterOrEqual(t, sends[1].Sub(sends[0]), batchMinInterval)
+	})
+}
+
+// readingSource is a source whose every watch reads in batches.
+type readingSource struct{}
+
+func (readingSource) watch(context.Context, string, string) (<-chan stateObservation, func(), events.WatchLiveness) {
+	return make(chan stateObservation), func() {}, events.WatchLiveness{
+		RegisteredAt: time.Now(), Jitter: func(d time.Duration) time.Duration { return d },
+		Reading: func() (bool, <-chan struct{}) { return true, make(chan struct{}) },
+	}
+}

@@ -473,12 +473,21 @@ func (b *batchReader) readJoinable(
 ) (result batchAnswer, elapsed time.Duration, reissued bool, err error) {
 	var joined atomic.Bool
 	done := make(chan struct{})
+	// wire is closed when the request goes out (its credential resolved):
+	// the minimum interval for a newcomer's re-issue runs from then, not from
+	// when the round was scheduled.
+	wire := make(chan struct{})
 	var watcher sync.WaitGroup
 	watcher.Go(func() {
 		select {
 		case <-done:
 			return
 		case <-slot.joined:
+		}
+		select {
+		case <-done:
+			return
+		case <-wire:
 		}
 		mark := time.NewTimer(time.Until(sent.Load().Add(batchMinInterval)))
 		defer mark.Stop()
@@ -489,9 +498,11 @@ func (b *batchReader) readJoinable(
 			cancel()
 		}
 	})
+	var once sync.Once
 	result, elapsed, err = b.read(ctx, query, members, func() {
 		now := time.Now()
 		sent.Store(&now)
+		once.Do(func() { close(wire) })
 	})
 	close(done)
 	watcher.Wait()
