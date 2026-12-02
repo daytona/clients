@@ -53,17 +53,21 @@ jobs:
         with:
           version: v2.13.1
           working-directory: mcp
-      - name: Tool contract remains compatible with the latest release
+      # Its own step, so the token never reaches the code under test below.
+      - name: List published stable releases
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --exclude-pre-releases \
+            --json tagName --jq '.[].tagName' > "$RUNNER_TEMP/published-releases"
+      - name: Tool contract remains compatible with the latest release
         run: |
           set -euo pipefail
           # The newest published stable release this branch contains: a
           # pre-release, a draft left by a cancelled publish, or a tag cut from
           # another branch is not a baseline. A module tag is cut with the CLI
           # release of the same version.
-          published=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --exclude-pre-releases \
-            --json tagName --jq '.[].tagName')
+          published=$(cat "$RUNNER_TEMP/published-releases")
           latest=""
           for tag in $(git tag --merged HEAD --list 'mcp/v*' --sort=-version:refname |
             grep -E '^mcp/v[0-9]+\.[0-9]+\.[0-9]+$' || true); do
@@ -81,13 +85,10 @@ jobs:
           git show "${latest}:mcp/sandboxtools/testdata/tools.json" > "$previous"
           go run ./internal/compatcheck "$previous" sandboxtools/testdata/tools.json
       - name: Daytona MCP tools remain compatible with the latest CLI release
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # Published stable CLI releases on this branch, newest first.
-          published=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --exclude-pre-releases \
-            --json tagName --jq '.[].tagName')
+          published=$(cat "$RUNNER_TEMP/published-releases")
           releases=$(git tag --merged HEAD --list 'v*' --sort=-version:refname |
             grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -xF -f <(printf '%s\n' "$published") || true)
           previous=$(mktemp)
