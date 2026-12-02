@@ -1178,7 +1178,7 @@ options.
 between disk and the sandbox instead of buffering the whole file in memory.
 They are Node.js-only and throw `NotSupportedError` in browser builds.
 An upload `localPath` that is not a regular file (a directory, say), a download
-`localPath` that is a directory, and a
+`localPath` that is a directory or a symbolic link to one, and a
 `signal` that is not an `AbortSignal` are a `BadRequestError` before the
 transfer starts; a missing or unreadable `localPath` raises the file system's
 own error.

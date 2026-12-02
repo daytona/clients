@@ -214,7 +214,7 @@ err = sandbox.FS().DownloadFile(ctx, "/home/daytona/result.txt", "result.txt", n
 ```
 
 `Upload` and `Download` stream from an `io.Reader` / to an `io.Writer`.
-`DownloadFile` onto a local directory returns `ErrBadRequest`
+`DownloadFile` onto a local directory, or a symbolic link to one, returns `ErrBadRequest`
 (`localPath must not be a directory`) before any request. `ReadText` of content
 that is not valid UTF-8 returns `ErrBadRequest` naming the path; read such a
 file with `ReadFile`.

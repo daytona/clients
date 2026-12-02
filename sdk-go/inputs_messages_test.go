@@ -4,6 +4,7 @@
 package daytona
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -183,4 +184,37 @@ func TestCreate_whenAPortIsInvalid(t *testing.T) {
 		requireBadRequestMessage(t, err, test.message)
 		require.Empty(t, fake.requests())
 	}
+}
+
+func TestDownloadFile_whenTheDestinationLinksToADirectory(t *testing.T) {
+	// Given: a symbolic link naming a directory, refused as the directory is
+	// (as in the Python and TypeScript SDKs), never replaced by a file.
+	fake := newFakeServer(t, nil)
+	fs := newFileTestService(t, fake.Server)
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "target"), 0o755))
+	link := filepath.Join(root, "link")
+	require.NoError(t, os.Symlink(filepath.Join(root, "target"), link))
+	// When
+	err := fs.DownloadFile(t.Context(), "/src", link, nil)
+	// Then
+	requireBadRequestMessage(t, err, "localPath must not be a directory")
+	require.Empty(t, fake.requests())
+	info, statErr := os.Lstat(link)
+	require.NoError(t, statErr)
+	require.NotZero(t, info.Mode()&os.ModeSymlink)
+}
+
+func TestDownloadFile_whenCancelledAndTheDestinationIsADirectory(t *testing.T) {
+	// Given
+	fake := newFakeServer(t, nil)
+	fs := newFileTestService(t, fake.Server)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	// When
+	err := fs.DownloadFile(ctx, "/src", t.TempDir(), nil)
+	// Then: the cancellation wins over the destination check.
+	require.ErrorIs(t, err, ErrTransferCancelled)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Empty(t, fake.requests())
 }

@@ -7,7 +7,7 @@
 // any request, and the messages of the shared checks match the Python and Go
 // SDKs. The Python twin is tests/test_inputs_and_messages.py.
 
-import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AuthenticationError, BadRequestError, ImageBuilder, PayloadTooLargeError, ReservationsService, SecretsService } from '../src/v2/index'
@@ -96,6 +96,27 @@ describe('transfer inputs (#575)', () => {
   it('refuses to download onto a local directory before any request', async () => {
     const { fs, requests } = fileSystem()
     await refused(() => fs.downloadFile('/tmp/src', dir), 'localPath must not be a directory')
+    for (const request of requests) expect(request).not.toHaveBeenCalled()
+  })
+
+  // The path names a directory through the link: refused like a directory,
+  // as in the Python and Go SDKs, never replaced by a file.
+  it('refuses to download onto a symbolic link to a directory before any request', async () => {
+    const target = join(dir, 'target')
+    mkdirSync(target)
+    const link = join(dir, 'link')
+    symlinkSync(target, link)
+    const { fs, requests } = fileSystem()
+    await refused(() => fs.downloadFile('/tmp/src', link), 'localPath must not be a directory')
+    for (const request of requests) expect(request).not.toHaveBeenCalled()
+    expect(lstatSync(link).isSymbolicLink()).toBe(true)
+  })
+
+  it('reports a cancelled download onto a directory as cancelled', async () => {
+    const { fs, requests } = fileSystem()
+    const controller = new AbortController()
+    controller.abort()
+    await expect(fs.downloadFile('/tmp/src', dir, { signal: controller.signal })).rejects.toMatchObject({ name: 'TransferCancelledError' })
     for (const request of requests) expect(request).not.toHaveBeenCalled()
   })
 })

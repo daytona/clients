@@ -114,12 +114,13 @@ func (f *FileSystem) downloadResponse(ctx context.Context, path string, opts *Do
 // success. Failure leaves an existing destination
 // intact and removes staging. Existing permissions are preserved; new files use
 // mode 0600, avoiding process-global umask changes. Streams have no size cap.
-// A localPath that is a directory, and an invalid Timeout, return ErrBadRequest
-// before any request.
+// A localPath that is a directory, or a symbolic link to one, and an invalid
+// Timeout return ErrBadRequest before any request; a cancelled ctx is checked
+// first.
 func (f *FileSystem) DownloadFile(ctx context.Context, remotePath, localPath string, opts *DownloadOptions) (
 	failure error,
 ) {
-	mode, exists, err := downloadDestination(localPath)
+	mode, exists, err := downloadDestination(ctx, localPath)
 	if err != nil {
 		return err
 	}
@@ -170,17 +171,19 @@ func (f *FileSystem) DownloadFile(ctx context.Context, remotePath, localPath str
 	return nil
 }
 
-// downloadDestination reads localPath once, before any request: a directory is
-// refused (the rename could not replace it), and an existing destination (a
-// symbolic link's target) gives the downloaded file its permissions. exists is
-// false for a missing destination.
-func downloadDestination(localPath string) (mode os.FileMode, exists bool, err error) {
-	info, err := os.Lstat(localPath)
+// downloadDestination reads localPath once, through a symbolic link, before
+// any request: a directory, or a link to one, is refused (the path names a
+// directory, which a download does not write into), and an existing
+// destination gives the downloaded file its permissions. exists is false for a
+// missing destination, a dangling link included. A cancelled ctx is reported
+// first, as the cancellation.
+func downloadDestination(ctx context.Context, localPath string) (mode os.FileMode, exists bool, err error) {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return 0, false, fileTransferError(ctx, ctxErr)
+	}
+	info, err := os.Stat(localPath)
 	if err == nil && info.IsDir() {
 		return 0, false, badRequest("localPath must not be a directory")
-	}
-	if err == nil && info.Mode()&os.ModeSymlink != 0 {
-		info, err = os.Stat(localPath)
 	}
 	switch {
 	case err == nil:

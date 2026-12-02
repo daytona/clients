@@ -1350,7 +1350,8 @@ the transfer waits on the network (on CPython 3.10 to 3.15; elsewhere, and for
 streams to a unique temp file in the destination directory, renames it on
 success, reports progress with `Content-Length` when the server sends it, and
 removes that temp file on error or cancellation; a `local_path` that is a
-directory raises `BadRequestError` before the transfer starts. `write_bytes()`,
+directory, or a symbolic link to one, raises `BadRequestError` before the
+transfer starts. `write_bytes()`,
 `write_text()`, and `write_many()` also accept `atomic=True`. Only with
 `atomic=True`, on a filesystem that cannot rename atomically, do
 `write_bytes()` / `write_text()` / `upload_file()` raise

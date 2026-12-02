@@ -46,8 +46,7 @@ interface NodeFileHandle {
 }
 
 interface NodeFsPromisesModule {
-  stat(path: string): Promise<{ readonly size: number; readonly mode: number; isFile(): boolean }>
-  lstat(path: string): Promise<{ readonly mode: number; isDirectory(): boolean; isSymbolicLink(): boolean }>
+  stat(path: string): Promise<{ readonly size: number; readonly mode: number; isFile(): boolean; isDirectory(): boolean }>
   open(path: string, flags: string, mode?: number): Promise<NodeFileHandle>
   rename(oldPath: string, newPath: string): Promise<void>
   unlink(path: string): Promise<void>
@@ -87,7 +86,6 @@ async function nodeTransfers(methodName: 'downloadFile' | 'uploadFile'): Promise
     fs: { createReadStream: fs.createReadStream, constants: fs.constants },
     fsPromises: {
       stat: fsPromises.stat,
-      lstat: fsPromises.lstat,
       open: fsPromises.open,
       rename: fsPromises.rename,
       unlink: fsPromises.unlink,
@@ -189,15 +187,16 @@ async function removePartialFile(fsPromises: NodeFsPromisesModule, partPath: str
 }
 
 /**
- * The permission bits of an existing destination (a symbolic link's target),
- * or `undefined` for a new one. A directory is refused with `BadRequestError`
- * before any request: the rename could not replace it.
+ * The permission bits of an existing destination, read through a symbolic
+ * link, or `undefined` for a new one (a dangling link included). A directory,
+ * or a link to one, is refused with `BadRequestError` before any request: the
+ * path names a directory, which a download does not write into.
  */
 async function existingDestinationMode(fsPromises: NodeFsPromisesModule, path: string): Promise<number | undefined> {
   try {
-    const entry = await fsPromises.lstat(path)
+    const entry = await fsPromises.stat(path)
     if (entry.isDirectory()) throw badRequest('localPath must not be a directory')
-    return (entry.isSymbolicLink() ? await fsPromises.stat(path) : entry).mode & 0o777
+    return entry.mode & 0o777
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
       return undefined

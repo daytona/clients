@@ -18,7 +18,7 @@ from network_policy_test_server import FakeApi, PlannedResponse
 
 from daytona import AsyncDaytona as RootAsyncDaytona
 from daytona import DaytonaConfig as RootDaytonaConfig
-from daytona.v2 import AuthenticationError, BadRequestError, PayloadTooLargeError
+from daytona.v2 import AuthenticationError, BadRequestError, PayloadTooLargeError, TransferCancelledError
 from daytona.v2._core import RequestSpec, _wire_statuses, expect_branch_list
 from daytona.v2.computer_use_core import (
     expect_computer_use_point,
@@ -150,33 +150,60 @@ async def test_downloading_onto_a_local_directory_is_refused_before_any_request(
     assert list(tmp_path.iterdir()) == []
 
 
-async def test_downloading_onto_a_symbolic_link_to_a_directory_replaces_the_link(tmp_path: Path) -> None:
-    # The rename replaces the link itself, never the directory it names, so the
-    # download goes ahead (as before): only a real directory is refused.
+class _Stream:
+    def __init__(self) -> None:
+        self.headers: dict[str, str] = {}
+
+    async def iter_bytes(self) -> AsyncIterator[bytes]:
+        yield b"data"
+
+    async def close(self) -> None:
+        pass
+
+
+class _Download(_Recorder):
+    async def open_stream(self, spec: RequestSpec) -> object:
+        self.calls.append(f"{spec.method} {spec.path}")
+        return _Stream()
+
+
+# The path names a directory through the link: refused like a directory, as
+# in the TypeScript and Go SDKs, never replaced by a file.
+async def test_downloading_onto_a_symbolic_link_to_a_directory_is_refused_before_any_request(
+    tmp_path: Path,
+) -> None:
     target = tmp_path / "dir"
     target.mkdir()
     link = tmp_path / "link"
     link.symlink_to(target)
+    transport = _Download()
+    fs = AsyncFileSystemService(transport)  # type: ignore[arg-type]
+    await _refused(lambda: fs.download_file("/tmp/src", link), "local_path must not be a directory")
+    assert transport.calls == []
+    assert link.is_symlink()
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["dir", "link"]
 
-    class _Stream:
-        def __init__(self) -> None:
-            self.headers: dict[str, str] = {}
 
-        async def iter_bytes(self) -> AsyncIterator[bytes]:
-            yield b"data"
-
-        async def close(self) -> None:
-            pass
-
-    class _Download(_Recorder):
-        async def open_stream(self, spec: RequestSpec) -> object:
-            self.calls.append(f"{spec.method} {spec.path}")
-            return _Stream()
-
+async def test_downloading_onto_a_symbolic_link_to_a_file_takes_the_targets_mode(tmp_path: Path) -> None:
+    target = tmp_path / "file"
+    target.write_bytes(b"old")
+    target.chmod(0o640)
+    link = tmp_path / "link"
+    link.symlink_to(target)
     await AsyncFileSystemService(_Download()).download_file("/tmp/src", link)  # type: ignore[arg-type]
     assert not link.is_symlink()
     assert link.read_bytes() == b"data"
-    assert list(target.iterdir()) == []
+    assert (link.stat().st_mode & 0o777) == 0o640
+    assert target.read_bytes() == b"old"
+
+
+async def test_a_cancelled_download_onto_a_directory_raises_the_cancellation(tmp_path: Path) -> None:
+    cancel = threading.Event()
+    cancel.set()
+    transport = _Download()
+    with pytest.raises(TransferCancelledError):
+        await AsyncFileSystemService(transport).download_file("/tmp/src", tmp_path, cancel=cancel)  # type: ignore[arg-type]
+    assert transport.calls == []
 
 
 async def test_read_text_of_invalid_utf8_names_the_path_with_the_decoder_error_as_cause() -> None:

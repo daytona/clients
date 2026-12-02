@@ -515,7 +515,9 @@ class AsyncFileSystemService:
         Writes to a unique temporary file in the destination directory and
         renames it over ``local_path`` on success; on an error or a
         cancellation that temporary file is removed. A ``local_path`` that is
-        a directory raises ``BadRequestError`` before any request. ``on_progress(bytes,
+        a directory, or a symbolic link to one, raises ``BadRequestError``
+        before any request; a link to a file is replaced by the downloaded
+        file, which takes the permissions of the link's target. ``on_progress(bytes,
         total)`` reports progress (``total`` from ``Content-Length`` when the
         sandbox sends it); ``cancel`` is any object with ``is_set()`` and
         raises ``TransferCancelledError``: a ``threading.Event`` stops a
@@ -527,13 +529,13 @@ class AsyncFileSystemService:
         sandbox_path(remote_path, "remote_path")
         transfer_options(cancel, on_progress)
         destination_path = Path(local_path)
+        _raise_if_transfer_cancelled(cancel)
         # Read once, before the request: a directory is refused before any
         # byte is transferred, and the same read gives the final file mode.
         final_mode = _download_destination_mode(destination_path)
         bytes_written = 0
         progress_calls = 0
         temporary_path: Path | None = None
-        _raise_if_transfer_cancelled(cancel)
         async with transfer_scope(cancel) as watch:
             stream = await watch.run(
                 self._transport.open_stream(file_download_spec(remote_path, timeout=None)),
@@ -1213,14 +1215,15 @@ def _raise_if_length_mismatch(bytes_written: int, total_bytes: int | None) -> No
 def _download_destination_mode(destination: Path) -> int | None:
     """The mode ``download_file`` gives the file it renames over ``destination``.
 
-    For an existing regular file: its permission bits. For a new destination:
-    ``0o666 & ~umask`` (ordinary creation mode). For anything else that is no
-    directory (a symbolic link, which the rename replaces): ``None``, and the
-    staging file keeps ``0o600``. A directory is refused with
-    ``BadRequestError``: the rename could not replace it.
+    Read through a symbolic link, as the TypeScript and Go SDKs read it. For an
+    existing regular file: its permission bits. For a new destination (a
+    dangling link included): ``0o666 & ~umask`` (ordinary creation mode). For
+    any other kind of file: ``None``, and the staging file keeps ``0o600``. A
+    directory, or a link to one, is refused with ``BadRequestError``: the path
+    names a directory, which a download does not write into.
     """
     try:
-        destination_stat = destination.stat(follow_symlinks=False)
+        destination_stat = destination.stat()
     except FileNotFoundError:
         mask = os.umask(0)
         os.umask(mask)
