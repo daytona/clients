@@ -14,9 +14,10 @@ import (
 )
 
 // waitProcess waits for the process to end, at most requested and within the
-// call's deadline, leaving the final status decision to a record read.
+// call's deadline, leaving the final status decision to a record read. With
+// output, the waits count against its parse budget (waitRounds).
 func (c *call) waitProcess(
-	ctx context.Context, id string, requested time.Duration,
+	ctx context.Context, id string, requested time.Duration, output *processOutput,
 ) (elapsed time.Duration, resultErr error) {
 	wait := &processWait{requested: requested}
 	if wait.remaining(ctx) <= 0 {
@@ -26,14 +27,19 @@ func (c *call) waitProcess(
 	defer func() { elapsed = max(0, c.state.now().Sub(started)) }()
 	stopProgress := startProgress(ctx, c.progress)
 	defer stopProgress()
-	return 0, c.waitRounds(ctx, id, wait)
+	return 0, c.waitRounds(ctx, id, wait, output)
 }
 
 // waitRounds waits out what is left of wait in /wait rounds of at most
-// waitRound, until the process ends or the wait is spent.
-func (c *call) waitRounds(ctx context.Context, id string, wait *processWait) error {
+// waitRound, until the process ends or the wait is spent. With output, each
+// answer is read within, and counts against, its parse budget, and waiting
+// stops once too little is left, so the output read keeps the rest.
+func (c *call) waitRounds(ctx context.Context, id string, wait *processWait, output *processOutput) error {
 	for wait.remaining(ctx) > 0 {
-		ended, err := c.waitRoundOnce(ctx, id, wait)
+		if output != nil && output.parseCeiling()-output.parsedBytes < logPageFloor {
+			return nil
+		}
+		ended, err := c.waitRoundOnce(ctx, id, wait, output)
 		if err != nil || ended {
 			return err
 		}
@@ -45,20 +51,29 @@ func (c *call) waitRounds(ctx context.Context, id string, wait *processWait) err
 // A timed_out reason may mean only that the round's hold expired: one with an
 // exit code or a signal, or answered before the hold ended, means the process
 // ended at its own time limit.
-func (c *call) waitRoundOnce(ctx context.Context, id string, wait *processWait) (ended bool, resultErr error) {
+func (c *call) waitRoundOnce(
+	ctx context.Context, id string, wait *processWait, output *processOutput,
+) (ended bool, resultErr error) {
 	// The round counts from when it is sent, as a create's wait does.
 	query := func(sent bool) url.Values {
 		return url.Values{"timeoutMs": {strconv.FormatInt(wait.holdMilliseconds(ctx, sent), 10)}}
 	}
+	limit := int64(jsonLimit)
+	if output != nil {
+		limit = min(limit, output.parseCeiling()-output.parsedBytes)
+	}
 	resp, err := c.do(ctx, requestSpec{
 		Path: "/processes/" + id + "/wait", Query: query(false),
-		QueryAtSend: func() url.Values { return query(true) }, Limit: jsonLimit,
+		QueryAtSend: func() url.Values { return query(true) }, Limit: limit,
 	})
 	if err != nil {
 		return false, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, resp.Body.Close()) }()
 	scanner := newJSONScanner(resp.Body)
+	if output != nil {
+		defer func() { output.parsedBytes += scanner.offset }()
+	}
 	raw, err := scanner.value(jsonLimit)
 	if err == nil {
 		err = scanner.finish()

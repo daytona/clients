@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -90,6 +91,11 @@ type Env struct {
 	OS        OS
 	Grant     Grant
 	Hold      Hold
+	// CredentialExpiry, when set, is when the credential the Daemon sends
+	// expires. Waits end five seconds before it, as they do before the call's
+	// deadline, so a waiting call hands its process over while the credential
+	// is still valid. Requests are not cut by it.
+	CredentialExpiry time.Time
 }
 
 // ProgressFunc reports progress on the original call's notification stream.

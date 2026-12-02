@@ -69,7 +69,7 @@ func listFiles(ctx context.Context, c *call, raw json.RawMessage) Result {
 		if depth == 1 || !shallowerListing(listingErr) {
 			return c.failure(listingErr)
 		}
-		reason = prefixText(listingErr.Error(), 500)
+		reason = clipError(listingErr.Error(), 500)
 	}
 	return toolError("BAD_REQUEST", "depth must be between 1 and 3")
 }

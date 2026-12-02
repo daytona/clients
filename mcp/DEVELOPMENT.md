@@ -57,7 +57,9 @@ into a typed input with `decodeArgs`. Use the following shared operations:
   when it is sent, so a `Daemon` that first waits for a starting or waking
   sandbox sends what is left (`DoOptions.QueryAtSend`). No request holds
   longer than `waitRound` (30 s): a longer wait is a `processWait` that goes
-  on in `/wait` rounds (`waitRounds`), as the SDKs wait.
+  on in `/wait` rounds (`waitRounds`), as the SDKs wait. `Env.CredentialExpiry`
+  bounds waits as the call's deadline does, so a waiting call hands its
+  process over while the credential the `Daemon` sends is still valid.
 - Attach process cleanup to the result's release callback and invoke
   `c.state.afterProcessCall(ctx, c.env, cleanup)`. The callback takes
   `(context.Context, DoOptions) error`; use its context and quiet option.

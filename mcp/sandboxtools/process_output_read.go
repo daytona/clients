@@ -139,6 +139,15 @@ func (o *processOutput) requestPage(ctx context.Context, c *call, id string) (er
 	return err
 }
 
+// chargeError counts a daemon error body the call read and goes on past, such
+// as a create's retention answer, against the parse budget.
+func (o *processOutput) chargeError(err error) {
+	var guest *daemonError
+	if errors.As(err, &guest) {
+		o.parsedBytes += int64(guest.size)
+	}
+}
+
 // parseCeiling is the parse budget this read may use: all of logParseLimit for
 // the tail replay, and all but logReplayReserve for the forward read.
 func (o *processOutput) parseCeiling() int64 {

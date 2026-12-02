@@ -60,7 +60,7 @@ func execProcess(ctx context.Context, c *call, raw json.RawMessage) (result Resu
 	// The create held for one round at most; the rest of the wait goes on in
 	// /wait rounds.
 	if record.State != "terminal" {
-		if err = c.waitRounds(ctx, id, wait); err != nil {
+		if err = c.waitRounds(ctx, id, wait, output); err != nil {
 			return c.startedFailure(id, err)
 		}
 	}
@@ -81,7 +81,7 @@ func (c *call) startedFailure(id string, err error) Result {
 	result := c.failure(err)
 	if text, ok := result.Tool.Content[0].(*mcp.TextContent); ok {
 		code, message, _ := strings.Cut(text.Text, ": ")
-		text.Text = prefixText(code+": the command was started as process_id "+id+
+		text.Text = clipError(code+": the command was started as process_id "+id+
 			"; read it with sandbox_process_logs instead of running it again. "+message, errorBudget)
 	}
 	return result
@@ -98,6 +98,7 @@ func (c *call) startExec(
 	wait := &processWait{requested: request.Wait}
 	record, err := c.createExec(ctx, request, output, wait)
 	if defaultCwd && missingExecDirectory(err, request.Cwd) {
+		output.chargeError(err)
 		if repairErr := c.createExecDirectory(ctx, request.Cwd); repairErr != nil {
 			return processRecord{}, nil, repairErr
 		}
@@ -109,6 +110,7 @@ func (c *call) startExec(
 	if err == nil || !errors.As(err, &guest) || guest.Status != 409 || guest.Code != "CURSOR_EXPIRED" {
 		return record, wait, err
 	}
+	output.chargeError(err)
 	record, err = c.findExec(ctx, request.Name, output)
 	if err != nil {
 		return processRecord{}, nil, err

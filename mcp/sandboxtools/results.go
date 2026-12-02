@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -83,8 +84,27 @@ func toolError(code, message string) Result {
 func guestError(code, message string) Result {
 	return Result{Tool: &mcp.CallToolResult{
 		IsError: true,
-		Content: []mcp.Content{&mcp.TextContent{Text: prefixText(code+": "+message, errorBudget)}},
+		Content: []mcp.Content{&mcp.TextContent{Text: clipError(code+": "+message, errorBudget)}},
 	}}
+}
+
+// clipError cuts error text to at most chars characters. The cut never splits
+// a run of credential characters (letters, digits and "-._~+/="): it moves back
+// to the run's start, so a credential an upstream echoed stays whole, where
+// the server can redact it, or is dropped.
+func clipError(value string, chars int) string {
+	clipped := prefixText(value, chars)
+	cut := len(clipped)
+	if cut < len(value) && credentialByte(value[cut]) {
+		for cut > 0 && credentialByte(value[cut-1]) {
+			cut--
+		}
+	}
+	return value[:cut]
+}
+
+func credentialByte(b byte) bool {
+	return 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9' || strings.IndexByte("-._~+/=", b) >= 0
 }
 
 func prefixText(value string, chars int) string {

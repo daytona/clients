@@ -25,7 +25,7 @@ func handleProcessLogs(ctx context.Context, c *call, raw json.RawMessage) (resul
 	if err != nil {
 		return c.failure(err)
 	}
-	waited, err := c.waitProcess(ctx, input.ProcessID, time.Duration(input.WaitSeconds)*time.Second)
+	waited, err := c.waitProcess(ctx, input.ProcessID, time.Duration(input.WaitSeconds)*time.Second, output)
 	if err != nil {
 		return c.failure(err)
 	}

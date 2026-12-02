@@ -5,6 +5,7 @@ package sandboxtools
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -74,4 +75,46 @@ func TestRelease_whenServerFinishesSendingTwice(t *testing.T) {
 	result.Release()
 	// Then
 	require.Equal(t, 1, releases)
+}
+
+func TestClipError_neverEndsInsideACredential(t *testing.T) {
+	// Built at run time, so the secret scan does not read it as a credential.
+	token := "eyJ" + "hbGciOiJSUzI1NiJ9." + strings.Repeat("payload", 20) + ".signature-_~+/="
+	for name, tc := range map[string]struct {
+		value, want string
+	}{
+		"credential across the cut": {strings.Repeat("ab ", 30) + token, strings.Repeat("ab ", 30)},
+		"one long run":              {strings.Repeat("x", 80) + token, ""},
+		"cut between words":         {strings.Repeat("word ", 40), strings.Repeat("word ", 20)},
+		"short value":               {"daemon failed", "daemon failed"},
+		"multibyte before the run":  {strings.Repeat("é", 95) + token, strings.Repeat("é", 95)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When
+			got := clipError(tc.value, 100)
+			// Then: the cut moved back to the run's start, so the text holds
+			// a credential whole or not at all.
+			require.Equal(t, tc.want, got)
+			require.NotContains(t, got, "eyJ")
+		})
+	}
+}
+
+func TestFailure_whenAGuestEchoesACredentialItIsKeptWholeOrDropped(t *testing.T) {
+	token := "eyJ" + "hbGciOiJSUzI1NiJ9." + strings.Repeat("payload", 20) + ".signature"
+	// Given: a daemon error whose message puts a credential across the clip,
+	// and a trace ID longer than its limit.
+	c := &call{}
+	err := &daemonError{
+		Status: http.StatusBadRequest, Code: "BAD_REQUEST", Source: "DAYTONA_DAEMON",
+		Message: "padding: " + strings.Repeat("x ", 4486) + token, TraceID: strings.Repeat("t", 200) + token,
+	}
+	// When
+	result := c.failure(err)
+	// Then: no part of either reaches the text.
+	content, ok := result.Tool.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	require.NotContains(t, content.Text, "eyJ")
+	require.NotContains(t, content.Text, "(trace")
+	require.True(t, strings.HasPrefix(content.Text, "BAD_REQUEST: padding: "), content.Text)
 }

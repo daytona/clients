@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -28,10 +30,14 @@ type hostileDaemon struct {
 	inline    int  // frames in the inline page of a process create
 	cutCreate bool // the create answers its logs before its id, past the page limit
 	listPad   int  // unknown members added to the record a name lookup finds
+	retention bool // the create answers a retention error of jsonLimit bytes
+	waitPad   int  // a /wait round holds its timeoutMs, then answers this many bytes
 	mu        sync.Mutex
 	pages     int
 	logs      int
 	consumed  int64
+	lookup    int64 // the limit the name lookup was read under
+	waits     int
 }
 
 func (*hostileDaemon) QuietReads() bool { return false }
@@ -70,6 +76,27 @@ func (d *hostileDaemon) Do(ctx context.Context, req *http.Request, limit int64, 
 		record += pad.String()
 	}
 	switch {
+	case req.Method == http.MethodPost && req.URL.Path == "/processes" && d.retention:
+		status = http.StatusConflict
+		body = `{"code":"CURSOR_EXPIRED","message":"evicted","firstAvailableCursor":"floor"}`
+		body += strings.Repeat(" ", jsonLimit-len(body))
+	case req.URL.Path == "/processes/record/wait" && d.waitPad > 0:
+		ms, err := strconv.ParseInt(req.URL.Query().Get("timeoutMs"), 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		timer := time.NewTimer(time.Duration(ms) * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+		d.mu.Lock()
+		d.waits++
+		d.mu.Unlock()
+		body = `{"reason":"timed_out"}`
+		body += strings.Repeat(" ", d.waitPad-len(body))
 	case req.Method == http.MethodPost && req.URL.Path == "/processes" && d.cutCreate:
 		status = http.StatusCreated
 		page, _ := d.page(60000)
@@ -79,6 +106,9 @@ func (d *hostileDaemon) Do(ctx context.Context, req *http.Request, limit int64, 
 		page, cursor := d.page(d.inline)
 		body = "{" + record + `,"lastCursor":` + fmt.Sprintf("%q", cursor) + `,"logs":` + page + "}"
 	case req.Method == http.MethodGet && req.URL.Path == "/processes":
+		d.mu.Lock()
+		d.lookup = limit
+		d.mu.Unlock()
 		var pad strings.Builder
 		for i := range d.listPad {
 			fmt.Fprintf(&pad, `,"y%d":0`, i)
@@ -286,4 +316,38 @@ func TestFailure_afterADeliveredRequestNeverInvitesARerun(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExec_whenTheCreateAnswersARetentionErrorChargesIt(t *testing.T) {
+	// Given: the create answers a retention error of the largest size, so the
+	// process is found by name.
+	daemon := &hostileDaemon{retention: true}
+	// When
+	text := runHostile(t, daemon, "sandbox_exec", `{"command":"yes","wait_seconds":0}`)
+	// Then: the error body was charged before the lookup took what was left.
+	require.Contains(t, text, "process_id: record\n")
+	require.LessOrEqual(t, daemon.lookup, int64(logParseLimit-jsonLimit))
+}
+
+func TestProcessLogs_whenWaitAnswersAreLargeChargesThem(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a ten-minute wait whose /wait rounds each answer about 1 MiB.
+		daemon := &hostileDaemon{waitPad: jsonLimit}
+		state := NewState(StateConfig{})
+		defer state.Close()
+		args := json.RawMessage(`{"process_id":"record","wait_seconds":600}`)
+		ctx, cancel := context.WithTimeout(t.Context(), CallDeadline("sandbox_process_logs", args, true))
+		defer cancel()
+		// When
+		result := Run(ctx, state, Env{SandboxID: "sandbox", Daemon: daemon, Grant: Grant{Exec: true}, OS: OSLinux},
+			"sandbox_process_logs", args, func(context.Context, float64, string) {})
+		defer result.Release()
+		// Then: the rounds count against the call's budget with its pages and
+		// records, and the call still answers.
+		text, ok := result.Tool.Content[0].(*mcp.TextContent)
+		require.True(t, ok)
+		require.False(t, result.Tool.IsError, text.Text)
+		require.Equal(t, 20, daemon.waits)
+		require.LessOrEqual(t, daemon.consumed, int64(logParseLimit+parseSlack*4))
+	})
 }

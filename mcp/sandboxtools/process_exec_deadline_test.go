@@ -342,6 +342,50 @@ func TestProcessWait_whenLongWaitGoesOnInRounds(t *testing.T) {
 	}
 }
 
+func TestProcessWait_whenTheCredentialExpiresFirstHandsTheProcessOverBeforeIt(t *testing.T) {
+	for _, tc := range []struct {
+		name, tool, args string
+		wantWait         time.Duration
+		wantRounds       []time.Duration
+	}{
+		{
+			name: "logs", tool: "sandbox_process_logs", args: `{"process_id":"process-1","wait_seconds":600}`,
+			wantRounds: []time.Duration{30 * time.Second, 30 * time.Second, 15 * time.Second},
+		},
+		{
+			name: "exec", tool: "sandbox_exec", args: `{"command":"run","wait_seconds":600}`,
+			wantWait: 30 * time.Second, wantRounds: []time.Duration{30 * time.Second, 15 * time.Second},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a long wait with a progress token, whose credential
+				// expires 80 seconds into the call.
+				state := NewState(StateConfig{})
+				defer state.Close()
+				daemon := &execTimeDaemon{}
+				ctx, cancel := context.WithTimeout(t.Context(), CallDeadline(tc.tool, json.RawMessage(tc.args), true))
+				defer cancel()
+				start := time.Now()
+				// When
+				result := Run(ctx, state, Env{
+					SandboxID: "sandbox", Daemon: daemon, OS: OSLinux, Grant: Grant{Exec: true},
+					CredentialExpiry: start.Add(80 * time.Second),
+				}, tc.tool, json.RawMessage(tc.args), func(context.Context, float64, string) {})
+				// Then: the waits end five seconds before the expiry, and the
+				// call hands the running process over instead of failing.
+				text, ok := result.Tool.Content[0].(*mcp.TextContent)
+				require.True(t, ok)
+				require.False(t, result.Tool.IsError, text.Text)
+				require.Equal(t, tc.wantWait, daemon.wait)
+				require.Equal(t, tc.wantRounds, daemon.rounds)
+				require.Equal(t, 75*time.Second, time.Since(start))
+				require.Contains(t, text.Text, "process_id: process-1\nstatus: running\n")
+			})
+		})
+	}
+}
+
 func TestProcessWait_whenProcessEndsAtItsTimeLimitStopsWaiting(t *testing.T) {
 	for name, answer := range map[string]string{
 		"bare":   `{"reason":"timed_out"}`,

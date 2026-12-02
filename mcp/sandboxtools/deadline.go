@@ -35,8 +35,16 @@ func CallDeadline(tool string, args json.RawMessage, hasProgressToken bool) time
 	}
 }
 
+// credentialExpiryKey carries Env.CredentialExpiry in a call's context, so
+// every wait, wherever it is computed, ends before it.
+type credentialExpiryKey struct{}
+
 func waitBudget(ctx context.Context, requested time.Duration) time.Duration {
-	if deadline, ok := ctx.Deadline(); ok {
+	deadline, ok := ctx.Deadline()
+	if expiry, set := ctx.Value(credentialExpiryKey{}).(time.Time); set && (!ok || expiry.Before(deadline)) {
+		deadline, ok = expiry, true
+	}
+	if ok {
 		return max(0, min(requested, time.Until(deadline)-callReserve))
 	}
 	return requested

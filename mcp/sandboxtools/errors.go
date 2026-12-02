@@ -30,7 +30,10 @@ func (e *daemonError) displayCode() string {
 	if e.Code == "" || (e.Source != "" && e.Source != "DAYTONA_DAEMON") {
 		return genericCode(e.Status)
 	}
-	return prefixText(e.Code, 128)
+	if len(e.Code) > 128 {
+		return genericCode(e.Status)
+	}
+	return e.Code
 }
 
 func readDaemonError(resp *http.Response) error {
@@ -83,9 +86,9 @@ func (c *call) failure(err error) Result {
 		if guest.Status == http.StatusNotFound && guest.Code == "NOT_FOUND" && guest.Message == "route not found" {
 			return toolError("OLDER_DAEMON", "this sandbox runs an older daemon; "+olderDaemonHint(c.env.OS))
 		}
-		message := prefixText(guest.Message, 9000)
-		if guest.TraceID != "" {
-			message += " (trace " + prefixText(guest.TraceID, 256) + ")"
+		message := clipError(guest.Message, 9000)
+		if trace := clipError(guest.TraceID, 256); trace != "" {
+			message += " (trace " + trace + ")"
 		}
 		return guestError(guest.displayCode(), message)
 	case errors.Is(err, ErrBodyLimit):
@@ -101,7 +104,7 @@ func (c *call) failure(err error) Result {
 	case errors.Is(err, context.Canceled):
 		return toolError("REQUEST_CANCELLED", "the call was cancelled")
 	default:
-		message := "could not read the daemon response: " + prefixText(err.Error(), 2000)
+		message := "could not read the daemon response: " + clipError(err.Error(), 2000)
 		if c.delivered {
 			message += " " + mutationCheckHint
 		}

@@ -50,6 +50,9 @@ func Run(ctx context.Context, st *State, env Env, tool string, args json.RawMess
 	progress ProgressFunc,
 ) (result Result) {
 	c := &call{state: st, env: env, progress: progress}
+	if !env.CredentialExpiry.IsZero() {
+		ctx = context.WithValue(ctx, credentialExpiryKey{}, env.CredentialExpiry)
+	}
 	defer func() {
 		if recover() != nil {
 			result = toolError("INTERNAL_SERVER_ERROR", "the tool could not complete")
@@ -75,7 +78,7 @@ func Run(ctx context.Context, st *State, env Env, tool string, args json.RawMess
 		raw = json.RawMessage(`{}`)
 	}
 	if err := validateInput(tool, raw); err != nil {
-		return toolError("BAD_REQUEST", prefixText(err.Error(), 2000))
+		return toolError("BAD_REQUEST", clipError(err.Error(), 2000))
 	}
 	return handler(ctx, c, raw)
 }

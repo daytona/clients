@@ -69,7 +69,7 @@ func killProcess(ctx context.Context, c *call, raw json.RawMessage) (result Resu
 				return guestError(guest.Code, "the code execution is still starting; call the tool again")
 			case strings.Contains(guest.Message, "only the active code member can be interrupted"):
 				return guestError(guest.Code, "queued behind the running cell; interrupt that cell or delete session "+
-					prefixText(record.SessionID, 128))
+					clipError(record.SessionID, 128))
 			}
 		}
 		return c.failure(err)
@@ -88,7 +88,7 @@ func (c *call) signalAndObserve(
 	for {
 		err := c.sendProcessSignal(ctx, current.ID, signal)
 		if err == nil {
-			if _, waitErr := c.waitProcess(ctx, current.ID, 30*time.Second); waitErr != nil {
+			if _, waitErr := c.waitProcess(ctx, current.ID, 30*time.Second, nil); waitErr != nil {
 				return processRecord{}, waitErr
 			}
 			return c.getProcess(ctx, current.ID)
