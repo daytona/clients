@@ -332,6 +332,7 @@ async def test_client_accessors_and_service_classes_are_plural() -> None:
             ("snapshots", "AsyncSnapshotsService"),
             ("volumes", "AsyncVolumesService"),
             ("secrets", "AsyncSecretsService"),
+            ("registries", "AsyncRegistriesService"),
             ("reservations", "AsyncReservationsService"),
             ("mac_models", "AsyncMacModelsService"),
         ):

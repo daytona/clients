@@ -35,6 +35,10 @@ updates:
   # TypeScript SDK (@daytona/sdk).
   - package-ecosystem: npm
     directory: /sdk-typescript
+    # A library: keep the tested floors in package.json and move only the
+    # lockfile while the range already allows the new release (see
+    # "Dependency ranges" in AGENTS.md).
+    versioning-strategy: increase-if-necessary
     schedule:
       interval: weekly
       day: monday
@@ -132,6 +136,10 @@ updates:
   # Python SDK (daytona on PyPI).
   - package-ecosystem: uv
     directory: /sdk-python
+    # A library: keep the tested floors in pyproject.toml and move only uv.lock
+    # while the range already allows the new release (see "Dependency ranges"
+    # in AGENTS.md).
+    versioning-strategy: increase-if-necessary
     schedule:
       interval: weekly
       day: monday
@@ -194,9 +202,14 @@ updates:
     commit-message:
       prefix: "chore(deps)"
 
-  # Daytona Go SDK (2.x).
+  # Daytona Go SDK (2.x). go.mod has no lockfile: every requirement there is
+  # the minimum each consumer builds with, so routine bumps would raise every
+  # consumer's floor. Version updates are off; security updates (configured
+  # separately, with their own limit) still open PRs. See "Dependency ranges"
+  # in AGENTS.md.
   - package-ecosystem: gomod
     directory: /sdk-go
+    open-pull-requests-limit: 0
     schedule:
       interval: weekly
       day: monday

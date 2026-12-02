@@ -117,10 +117,17 @@ func TestImagesNotFound(t *testing.T) {
 	require.ErrorIs(t, err, daytona.ErrNotFound)
 }
 
+// imageCleanupBudget bounds how long cleanupImage waits for the image to be
+// released.
+const imageCleanupBudget = time.Minute
+
+// cleanupImage deletes, when the test ends, an image the test created itself.
+// Never pass it an image the test may have reused: another run can still be
+// using that one.
 func cleanupImage(t *testing.T, client *daytona.Client, name string) {
 	t.Helper()
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), imageCleanupBudget)
 		defer cancel()
 		for {
 			err := client.Images().Delete(ctx, name)
@@ -134,7 +141,8 @@ func cleanupImage(t *testing.T, client *daytona.Client, name string) {
 			}
 			select {
 			case <-ctx.Done():
-				t.Errorf("delete test image before cleanup deadline: %v", err)
+				t.Errorf("delete test image %s: still referenced (409) after %s of retries; left behind: %v",
+					name, imageCleanupBudget, err)
 				return
 			case <-time.After(time.Second):
 			}

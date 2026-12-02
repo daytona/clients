@@ -18,6 +18,7 @@ import { SnapshotsService } from '../src/v2/Snapshots'
 import { ReservationsService } from '../src/v2/Reservations'
 import { MacModelsService } from '../src/v2/MacModels'
 import { SecretsService } from '../src/v2/Secret'
+import { RegistriesService } from '../src/v2/Registries'
 import { PortsService } from '../src/v2/Ports'
 import { WaitHub } from '../src/v2/events'
 
@@ -32,6 +33,7 @@ const customNamespaces: readonly { readonly name: string; readonly create: (api:
   { name: 'reservations', create: (api) => new ReservationsService(INTERNAL, api) },
   { name: 'Mac models', create: (api) => new MacModelsService(INTERNAL, api) },
   { name: 'secrets', create: (api) => new SecretsService(INTERNAL, api) },
+  { name: 'registries', create: (api) => new RegistriesService(INTERNAL, api) },
   { name: 'ports', create: (api) => new PortsService(INTERNAL, undefined, api, 'sandbox') },
   { name: 'sandbox ports', create: (api) => createSandbox('sandbox', api, undefined, API_KEY).ports },
   { name: 'event hub', create: (api) => new WaitHub('https://api.invalid', API_KEY, {}, () => { throw new Error('unexpected socket') }, api) },
@@ -253,7 +255,7 @@ describe('credential-safe diagnostics', () => {
       ])
       // Then
       for (const holder of [
-        root, v2, hub, jwtRoot, jwtRoot.v2, v2.images, v2.snapshots, v2.volumes, v2.secrets, v2.reservations, v2.macModels,
+        root, v2, hub, jwtRoot, jwtRoot.v2, v2.images, v2.snapshots, v2.volumes, v2.secrets, v2.registries, v2.reservations, v2.macModels,
         sandbox, keyed, ...namespaces, { root, v2, sandbox, keyed },
       ]) {
         expectNotEnumerable(holder)

@@ -12,6 +12,7 @@ import { PortsService } from '../src/v2/Ports'
 import { ReservationsService } from '../src/v2/Reservations'
 import { createSandbox } from './helpers/sandbox'
 import { SecretsService } from '../src/v2/Secret'
+import { RegistriesService } from '../src/v2/Registries'
 import { SnapshotsService } from '../src/v2/Snapshots'
 import { WaitHub } from '../src/v2/events'
 import { createHttpClient, createPlatformTokenProvider, HttpTransport } from '../src/v2/http'
@@ -32,7 +33,7 @@ it.each(['DAYTONA_V2_API_URL'])('omits credential-bearing URLs from diagnostic v
     client, client.defaults, client.defaults.headers, transport, provider,
     ...Object.getOwnPropertySymbols(client).map(symbol => Reflect.get(client, symbol)),
     sandbox, new ImagesService(INTERNAL, client), new SnapshotsService(INTERNAL, client), new ReservationsService(INTERNAL, client),
-    new MacModelsService(INTERNAL, client), new SecretsService(INTERNAL, client), new PortsService(INTERNAL, transport, client, 'sandbox'),
+    new MacModelsService(INTERNAL, client), new SecretsService(INTERNAL, client), new RegistriesService(INTERNAL, client), new PortsService(INTERNAL, transport, client, 'sandbox'),
     new WaitHub(url, 'key', {}, () => { throw new Error('unexpected socket') }, client),
   ]
   try {

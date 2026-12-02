@@ -115,7 +115,14 @@ echo "    $SDK_TARBALL (v0 namespace: $EXPECT_V0)"
 echo "==> Starting the mock API"
 MOCK_LOG="$STATE_DIR/mock-api.log"
 export DAYTONA_API_KEY="runtime-test-key"
-MOCK_API_KEY="$DAYTONA_API_KEY" MOCK_SDK_VERSION="$SDK_VERSION" node "$ROOT/mock-api.mjs" >"$MOCK_LOG" 2>&1 &
+# A throwaway self-signed certificate for the mock's HTTPS listener (runtimes
+# that opt in through RUNTIME_TEST_TLS_API_URL / RUNTIME_TEST_TLS_CA).
+TLS_CERT="" TLS_KEY=""
+if command -v openssl >/dev/null 2>&1 && openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+  -addext subjectAltName=IP:127.0.0.1 -addext basicConstraints=critical,CA:FALSE -keyout "$STATE_DIR/tls-key.pem" -out "$STATE_DIR/tls-cert.pem" >/dev/null 2>&1; then
+  TLS_CERT="$STATE_DIR/tls-cert.pem" TLS_KEY="$STATE_DIR/tls-key.pem"
+fi
+MOCK_API_KEY="$DAYTONA_API_KEY" MOCK_SDK_VERSION="$SDK_VERSION" MOCK_TLS_CERT="$TLS_CERT" MOCK_TLS_KEY="$TLS_KEY" node "$ROOT/mock-api.mjs" >"$MOCK_LOG" 2>&1 &
 MOCK_PID=$!
 # Out of the job table, so the `wait`s below see only runtimes.
 disown "$MOCK_PID"
@@ -131,9 +138,23 @@ if [ -z "$MOCK_PORT" ]; then
   exit 1
 fi
 export DAYTONA_V2_API_URL="http://127.0.0.1:$MOCK_PORT"
+unset RUNTIME_TEST_TLS_API_URL RUNTIME_TEST_TLS_CA
+if [ -n "$TLS_CERT" ]; then
+  for _ in $(seq 1 50); do
+    MOCK_TLS_PORT="$(sed -n 's/^LISTENING_TLS \([0-9]*\)$/\1/p' "$MOCK_LOG")"
+    [ -n "$MOCK_TLS_PORT" ] && break
+    sleep 0.1
+  done
+  if [ -z "$MOCK_TLS_PORT" ]; then
+    echo "ERROR: the mock API's HTTPS listener did not start:" >&2
+    cat "$MOCK_LOG" >&2
+    exit 1
+  fi
+  export RUNTIME_TEST_TLS_API_URL="https://127.0.0.1:$MOCK_TLS_PORT" RUNTIME_TEST_TLS_CA="$TLS_CERT"
+fi
 # Only the mock: never a v0 endpoint or 0.x setting from the caller's environment.
 unset DAYTONA_API_URL DAYTONA_V0_API_URL DAYTONA_JWT_TOKEN DAYTONA_PROJECT_ID DAYTONA_OTEL_ENABLED
-echo "    $DAYTONA_V2_API_URL (expects X-Daytona-SDK-Version: $SDK_VERSION)"
+echo "    $DAYTONA_V2_API_URL${RUNTIME_TEST_TLS_API_URL:+ and $RUNTIME_TEST_TLS_API_URL} (expects X-Daytona-SDK-Version: $SDK_VERSION)"
 
 declare -a RUNTIMES=()
 if [ -n "${ONLY:-}" ]; then

@@ -9457,7 +9457,8 @@ def test_transport_decodes_json_bytes_errors_streams_and_request_helpers():
     assert transport.put("/helper").json() == {"method": "PUT"}
     assert transport.patch("/helper").json() == {"method": "PATCH"}
     assert transport.delete("/helper").json() == {"method": "DELETE"}
-    assert requests[0].url.query == b"q=a+b"
+    # httpx < 0.28 encodes the space as %20, later releases as +; both decode the same.
+    assert requests[0].url.params["q"] == "a b"
     transport.close()
 
 
@@ -10055,6 +10056,7 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
 
     from daytona.v2._gen.api import BuildLogDoneReason as BuildLogDoneReasonEnum
     from daytona.v2._gen.api import BuildLogGapReason as BuildLogGapReasonEnum
+    from daytona.v2._gen.api import RegistryKind as RegistryKindEnum
     from daytona.v2._gen.toolbox import ComputerUseDesktopFailureCode as ComputerUseDesktopFailureCodeEnum
     from daytona.v2._gen.toolbox import ComputerUseDesktopState as ComputerUseDesktopStateEnum
     from daytona.v2._gen.toolbox import DockerOwner as DockerOwnerEnum
@@ -10076,6 +10078,8 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
         ProcessReportedKind,
         ProcessState,
         ProcessStdinMode,
+        RegistryKind,
+        SetRegistryKind,
     )
 
     def literal_values(alias: object) -> set[str]:
@@ -10106,6 +10110,8 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
     assert literal_values(BuildLogGapReason) == enum_values(BuildLogGapReasonEnum)
     assert literal_values(ComputerUseDesktopState) == enum_values(ComputerUseDesktopStateEnum)
     assert literal_values(ComputerUseDesktopFailureCode) == enum_values(ComputerUseDesktopFailureCodeEnum)
+    assert literal_values(RegistryKind) == enum_values(RegistryKindEnum)
+    assert literal_values(SetRegistryKind) == enum_values(RegistryKindEnum)
 
 
 def test_unknown_fields_from_a_newer_server_are_tolerated() -> None:

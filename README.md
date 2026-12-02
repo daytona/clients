@@ -116,7 +116,7 @@ options structs, `time.Duration`, `errors.Is`); see
 ## Verification
 
 ```bash
-(cd sdk-python && uv venv && uv pip install -e '.[dev]' && .venv/bin/python -m pytest -x -q)
+(cd sdk-python && uv sync --locked --extra dev && .venv/bin/python -m pytest -x -q)
 (cd sdk-typescript && npm install && npm run typecheck && npm test && npm run build)
 (cd sdk-go && go vet ./... && go test -race ./... && golangci-lint run ./...)
 (cd cli && go vet ./... && go test ./...)

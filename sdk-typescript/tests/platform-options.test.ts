@@ -8,6 +8,7 @@ import { BadRequestError } from '../src/v2/errors/DaytonaError.js'
 import { HttpTransport } from '../src/v2/http.js'
 import { VolumesService } from '../src/v2/Volume.js'
 import { SecretsService } from '../src/v2/Secret.js'
+import { RegistriesService } from '../src/v2/Registries.js'
 import { ReservationsService } from '../src/v2/Reservations.js'
 import { MacModelsService } from '../src/v2/MacModels.js'
 import { PortsService } from '../src/v2/Ports.js'
@@ -19,12 +20,16 @@ const extra = { futureOption: true }
 const cases: readonly { readonly name: string; readonly run: (http: AxiosInstance) => Promise<object | void> }[] = [
   { name: 'volume get', run: (http) => new VolumesService(INTERNAL, http).get('volume', { ...extra, create: true }) },
   { name: 'volume create', run: (http) => new VolumesService(INTERNAL, http).create({ ...extra, name: 'data' }) },
+  { name: 'volume create bucket', run: (http) => new VolumesService(INTERNAL, http).create({ name: 'data', bucket: { ...extra, name: 'b', roleArn: 'arn' } }) },
   { name: 'volume delete', run: (http) => new VolumesService(INTERNAL, http).delete('volume', { ...extra, idOnly: true }) },
   { name: 'volume list', run: (http) => new VolumesService(INTERNAL, http).list({ ...extra, limit: 1 }) },
   { name: 'volume iter', run: (http) => new VolumesService(INTERNAL, http).iter({ ...extra, limit: 1 })[Symbol.asyncIterator]().next() },
   { name: 'secret list', run: (http) => new SecretsService(INTERNAL, http).list({ ...extra, limit: 1 }) },
   { name: 'secret iter', run: (http) => new SecretsService(INTERNAL, http).iter({ ...extra, limit: 1 })[Symbol.asyncIterator]().next() },
   { name: 'secret set', run: (http) => new SecretsService(INTERNAL, http).set('TOKEN', 'value', { ...extra, allowedDomains: ['example.com'] }) },
+  { name: 'registry list', run: (http) => new RegistriesService(INTERNAL, http).list({ ...extra, limit: 1 }) },
+  { name: 'registry iter', run: (http) => new RegistriesService(INTERNAL, http).iter({ ...extra, limit: 1 })[Symbol.asyncIterator]().next() },
+  { name: 'registry set', run: (http) => new RegistriesService(INTERNAL, http).set('ghcr.io', { ...extra, username: 'u', kind: 'basic', password: 'p' }) },
   { name: 'reservation create', run: (http) => new ReservationsService(INTERNAL, http).create({ ...extra, region: 'region-a' }) },
   { name: 'reservation bulk create', run: (http) => new ReservationsService(INTERNAL, http).createBulk({ ...extra, region: 'region-a', count: 1 }) },
   { name: 'reservation list', run: (http) => new ReservationsService(INTERNAL, http).list({ ...extra, limit: 1 }) },

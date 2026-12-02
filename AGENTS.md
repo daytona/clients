@@ -105,6 +105,12 @@ on the wire is caught by `Content-Length` / chunked framing in both SDKs, but
 incomplete compressed data inside a complete HTTP message is refused by Python
 (`ConnectionError`; it decodes itself) and passed through by TypeScript, whose
 runtimes decode it and accept it.
+Cancelling a command, code run or git remote call: TypeScript takes a
+`signal` and rejects with `DaytonaError` 499 `REQUEST_CANCELLED` (source
+`SDK`, the signal's reason as `cause`; `src/v2/abort.ts`), where Python
+lets the caller's task cancellation propagate as `asyncio.CancelledError`, and
+Go returns an SDK `*Error` wrapping `context.Canceled` (`errors.Is(err,
+context.Canceled)`). In every SDK the sandbox-side operation keeps running.
 
 **Go follows the same 2.x contract** (operations, wire requests, validation,
 errors and waits). Applicable features and fixes land in Go with tests in the
@@ -491,7 +497,7 @@ Paths below are inside the v2 namespace.
 | Process engine namespace | `process.py` | `Process.ts` |
 | Interpreter (kernel-backed code) | `interpreter.py` | `Interpreter.ts` |
 | fs / git | `filesystem.py`, `git.py` | `FileSystem.ts`, `Git.ts` |
-| Platform services | `services.py`, `snapshot.py`, `secret.py` | `Images.ts`, `Snapshots.ts`, `Volume.ts`, `Secret.ts` |
+| Platform services | `services.py`, `snapshot.py`, `secret.py`, `registry.py` | `Images.ts`, `Snapshots.ts`, `Volume.ts`, `Secret.ts`, `Registries.ts` |
 | Volume models / sandbox volume operations | `volume.py`, `sandbox_volumes.py` | `Volume.ts`, `SandboxVolumes.ts` |
 | Errors + code catalog | `errors.py`, `_codes.py` (public view `codes.py`) | `errors/DaytonaError.ts`, `codes.ts` |
 
@@ -725,7 +731,9 @@ skipping exist only in the TypeScript tool).
     `organizationId`, `captureImage()`'s `name` / `idleExpirySeconds`, each
     `updateLifecyclePolicy()` field, the image options of `images.build()` /
     `pull()` (`name`, `idleExpirySeconds`, `region`, `cpuArch`),
-    `secrets.set()`'s `description`, the reservations' `idempotencyKey`
+    `secrets.set()`'s `description`, `volumes.create()`'s `bucket` and each
+    optional field of it, `registries.set()`'s `password` /
+    `description`, the reservations' `idempotencyKey`
     (create, `createBulk()`, `renew()`) and `macModels.catalog()`'s `region`;
   - refused in both (`BadRequestError` before any request): every lifecycle
     and Docker wait budget (`start`, `stop`, `pause`, `resume`, `delete` by
@@ -733,8 +741,9 @@ skipping exist only in the TypeScript tool).
     fork `waitSeconds`, `wait()`'s `until`, `ifMatch`, `followBuildLogs()`'s
     `onLogs`, `images.pull()`'s `wait`, `images.list()` / `iter()`'s
     `anonymous`, `volumes.get()`'s `create` / `idOnly`, `volumes.create()`'s
-    `name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
-    `allowedDomains` / `ifNotExists`, the reservations' `region`,
+    `name` and `bucket.name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
+    `allowedDomains` / `ifNotExists`, `registries.set()`'s `username` / `kind`, the
+    reservations' `region`,
     `createBulk()`'s `count`, `reservations.update()`'s `autoRenew`,
     `ports.expose()`'s `public` and `sandbox.volumes.pull()`'s `requestId`;
   - TypeScript-only: `autoDelete` (create, `get()`, fork) refuses `null`;
@@ -1207,6 +1216,84 @@ skipping exist only in the TypeScript tool).
   no builder classes, no `any`/ts-ignore, discriminated unions for results.
 - Tolerate unknown response fields everywhere.
 
+## Dependency ranges
+
+The SDKs are libraries: their dependency ranges are installed into the
+user's application next to its other dependencies, so an unneeded floor
+causes a resolver conflict there.
+
+- **Floor = the oldest version CI tests.** The `python-lowest` job in
+  `sdk-ci.yaml` installs every direct Python dependency at its floor
+  (`uv pip install --resolution lowest-direct`); `typescript-lowest` does the
+  same for the TypeScript runtime and peer dependencies
+  (`sdk-typescript/scripts/dependency-floors.mjs`). Both run the suite. Lower a
+  floor only together with a run that passes on it; raise one when the code
+  starts needing a newer release (say why in the changelog fragment).
+- **Transitive dependencies are not at their floors** in those jobs (Python
+  resolves them to their newest; TypeScript keeps the lockfile's versions), so
+  a transitive release the SDK breaks on is invisible there. When one is
+  known, declare its floor directly with a comment saying why. If declaring it
+  would cut off installs that work today, apply it only in the job instead
+  (`sdk-python/lowest-constraints.txt`: httpx and httpcore on Python 3.14,
+  where older releases fail to import). A marker line in `pyproject.toml` is
+  not enough: uv, Poetry and PDM lock for every Python a project supports.
+- **Security floors.** A direct dependency's floor never allows a release
+  with a known advisory that the SDK's own use of it reaches (TypeScript
+  `axios` and `ws`). Raising a Python floor stops installs pinned below it,
+  so it waits for a release that may break; until then CI covers it with a
+  skip, as for the httpcore 1.0.3 connection-release fix. Advisories in
+  transitive dependencies are not floored.
+  An advisory in a code path the SDK does not use is not a reason to raise a
+  floor. The one deliberate exception is defense in depth on the TLS path:
+  Python `anyio>=4.14.2` fixes a TLS host-name encoding advisory in
+  the layer every async (and bridged sync) connection goes through, although
+  httpx already encodes host names itself before they reach anyio.
+  With `increase-if-necessary`, a Dependabot security update inside the
+  range moves only the lockfile: raise the floor by hand in the same PR when
+  this rule applies.
+- **Ceiling = the next major.** Every runtime requirement is capped below the
+  next major release, which may break the SDK before CI has run on it: Python
+  `<N+1` (`pydantic<3`, `websockets<18`), below `1` for a 0.x project
+  (`httpx<1`); TypeScript `^` ranges; Go needs none (a new major is a new
+  module path). No caps on minors: new releases in range reach users at once,
+  so `python-latest` runs the suite on them on every CI run and weekly, and
+  the regular
+  jobs get them through the weekly lockfile update.
+  A new major arrives as its own Dependabot PR. For Python it moves only the
+  ceiling (`websockets>=13,<19`). For npm it rewrites `^8.23.0` to `^9.0.0`,
+  dropping the old major: edit it to `>=8.23.0 <10.0.0` (re-run `uv lock` or
+  `npm install` after hand-editing a manifest). Merge once CI passes.
+  The cost of ceilings: until that release, an application that needs the
+  new major cannot install the current SDK, and its resolver may silently
+  fall back to an older SDK release without the cap. So a release that
+  moves a cap should follow a new major promptly.
+- **Preferred versions come from the lockfiles** (`sdk-python/uv.lock`,
+  `sdk-typescript/package-lock.json`): the regular CI jobs install from them
+  (`uv sync --locked`, `npm ci`), as does local development outside the
+  publish-time v0 bundle (bundling merges v0's dependencies into
+  `package.json`, which then needs `npm install`), and Dependabot
+  (`versioning-strategy: increase-if-necessary`) moves them to new releases
+  without touching the manifest floors. Users' resolvers pick the newest
+  version in range on their own.
+- **Python versions:** where a floor has no wheels for a newer Python, add an
+  environment-marker line for that Python (pydantic for 3.13 and 3.14) and a
+  `python-lowest` matrix entry for it.
+- **TypeScript:** at publish time `sdk-typescript/scripts/bundle-v0.mjs`
+  rewrites the published manifest's `dependencies`: it starts from this
+  package's own, then sets every package the bundled v0 code needs to the
+  range in v0's root `package.json`, or to the version v0's `yarn.lock`
+  resolves when that manifest does not declare it; an import with neither is
+  left out and logged as "not declared" (Node built-ins and packages v0 gets
+  transitively). The published floors and ceilings for shared packages
+  (`axios`, `ws`) are therefore v0's, which can be higher than the floors
+  `typescript-lowest` tests; a major update there reaches npm users only
+  with a v0 pin that allows it.
+- **Go:** `go.mod` has no separate lockfile; its requirements are the
+  versions every consumer builds with at least (minimal version selection).
+  On the 2.x line (`main`), Dependabot version updates for `sdk-go/` are off;
+  raise a requirement only when the code needs it or for a security update.
+  The `go` directive stays at the oldest Go release that is still supported.
+
 ## Shipped READMEs are public
 
 `sdk-python/README.md` and `sdk-typescript/README.md` are packaged (PyPI `readme`,
@@ -1229,7 +1316,7 @@ for changes that add code.
 Each package's full suite, for reference and for reproducing a CI failure:
 
 ```bash
-(cd sdk-python && uv venv && uv pip install -e ".[dev]" && .venv/bin/python -m pytest -x -q -n 8 -m "not timing" && .venv/bin/python -m pytest -x -q -m timing)
+(cd sdk-python && uv sync --locked --extra dev && .venv/bin/python -m pytest -x -q -n 8 -m "not timing" && .venv/bin/python -m pytest -x -q -m timing)
 (cd sdk-typescript && npm install && npm run typecheck && npm test && npm run lint && npm run build)
 (cd sdk-go && go build ./... && go vet ./... && go vet -tags e2e ./... && go test -race -shuffle=on -count=1 ./... && golangci-lint run ./...)
 (cd cli && go vet ./... && go test ./...)

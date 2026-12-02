@@ -218,7 +218,12 @@ gh run watch "$(gh run list --workflow sdk_publish.yaml --limit 1 --json databas
   See [The migration tool](#the-migration-tool) for what `publish_upgrade`
   needs: untick it for a run that does not publish an SDK and is not meant
   to publish the tool (a CLI-only run, an SDK resume), or the gate or the
-  registry check refuses it.
+  registry check refuses it. A stable CLI released without the tool still
+  works: its `daytona upgrade` runs the newest tool release of its major at
+  or below its version. A pre-release CLI runs only a pre-release of its own
+  `X.Y.Z` (npm and uv would otherwise pick the newest stable release), so a
+  pre-release run without the tool leaves `daytona upgrade` without one; its
+  error then points at the latest tool release.
 - The gate refuses a version a target registry **already has** (npm, PyPI,
   the Go module proxy, this repository's releases), and a version whose tag
   already names another commit. `force_republish=true` skips the

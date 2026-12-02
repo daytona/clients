@@ -21,10 +21,22 @@ that module to [`runtime-checks.mjs`](./runtime-checks.mjs), which builds
 | `notFoundOk` | `get('does-not-exist')` throws `DaytonaNotFoundError` (`name` `NotFoundError`, also in minified builds; `statusCode` 404, `code` `NOT_FOUND`) | `GET /sandboxes/{id}` returning the error envelope |
 | `toolboxListOk` | `sandbox.fs.list('/')` returns `hello.txt` | sandbox access token mint, then toolbox `GET /files` (axios) |
 | `toolboxWatchOk` | `sandbox.fs.watchDir('/')` delivers one event, then `stop()` exits cleanly (no `exitError`) | toolbox `GET /files/watch` SSE (native `fetch`, `ReadableStream` reader, `AbortController`) |
+| `bulkReadOk` | `sandbox.fs.readMany(['/hello.txt'])` twice, then `sandbox.fs.stat('/hello.txt')`, on a client with a 3 s request timeout: every call settles with the right result, so a file transfer that sends a body leaves the next request working | toolbox `POST /files/bulk-download` (multipart response) and `GET /files/info` (axios) |
+| `imageBuildOk` | Node.js runtimes that call `make_context_dir` (`node-cjs`, `node-esm`, the four `nextjs*`): `images.build()` of `ImageBuilder.fromDockerfile(…).addLocalDir(<context dir>, '/app')` archives the directory, hashes it and uploads it; the mock accepts the upload only when it matches the declared size and SHA-256 and holds the directory's `hello.txt` | `POST /build-contexts`, `PUT` to the part URL, `POST /build-contexts/{id}/complete`, `POST /images`, `GET /images/{id}` (axios, and `fetch` for the part) |
+| `v0ImageOk` | The same runtimes, when the package carries the v0 bundle: v0's `Image.fromDockerfile(<context dir>/Dockerfile)` resolves its `COPY *.txt` glob to `hello.txt`, so the Node modules v0's local-file helpers load are visible to the runtime's bundler and output tracing | no request |
 | `v0` | `daytona.v0` builds the v0 client (`bundled`), or throws `NOT_IMPLEMENTED` for an unbundled source build (`unbundled`) | no request |
 
 [`assert-result.mjs`](./assert-result.mjs) requires every `*Ok` key to be
-`true` and `v0` to match the package under test.
+`true` and `v0` to match the package under test. `imageBuildOk` (and, with
+the v0 bundle, `v0ImageOk`) is required where `run.sh` calls
+`make_context_dir`, which sets `RUNTIME_TEST_EXPECT_IMAGE_BUILD=1`.
+
+When `openssl` is available, `run-all.sh` also gives the mock a throwaway
+self-signed certificate, and the mock serves the same routes over HTTPS on a
+second port (`RUNTIME_TEST_TLS_API_URL`, certificate in `RUNTIME_TEST_TLS_CA`).
+The `deno` runtime uses it: Deno's `node:https` keeps connections alive and
+its `node:http` does not, so connection reuse is only exercised over TLS. In
+CI a missing HTTPS listener fails the `deno` runtime.
 
 The mock checks that requests look the way the contract says: a bearer API key
 on API routes and the minted sandbox token on toolbox routes (401 otherwise),
@@ -73,13 +85,14 @@ run, because in CI it means a toolchain install step broke.
 | `node-cjs` | `node test.cjs` with `require('@daytona/sdk')` | CommonJS build |
 | `node-esm` | `node test.mjs` with `import` | ES module build |
 | `bun` | `bun run test.ts` | Bun |
-| `deno` | `deno run test.ts`, resolved from `node_modules` | Deno 2 |
+| `deno` | `deno run test.ts`, resolved from `node_modules`, against the mock's HTTPS listener | Deno 2 |
 | `esbuild-cjs` | `esbuild --bundle --platform=node --format=cjs`, run from a directory without `node_modules` | ES module build re-bundled to CommonJS |
 | `vite-ssr` | `vite build --ssr`, then Node imports the bundle | Vite SSR bundle |
 | `vite-browser` | `vite build`, then Playwright loads the page in headless Chromium | browser bundle (`browser` conditions, v0's ESM build) |
 | `nextjs` | `next build` (Turbopack) + `next start`, App Router route | bundled into the server route |
 | `nextjs-webpack` | `next build --webpack` + `next start` | bundled by webpack (`webpack` condition) |
 | `nextjs-external` | `serverExternalPackages: ['@daytona/sdk']` | Node loads the package from `node_modules` at run time |
+| `nextjs-standalone` | `next build --webpack` with `output: 'standalone'`, served by `.next/standalone/server.js` with the project's `node_modules` moved away | only the files Next.js output tracing copied |
 | `nuxt` | `nuxt build` + the Nitro server | Nitro bundle |
 | `remix` | `remix vite:build` + `remix-serve` | runs on Remix's fetch polyfill (`@remix-run/web-fetch`) |
 | `workerd` | esbuild worker bundle served by the `workerd` runtime (npm `workerd`, `nodejs_compat`), with the axios release npm resolves and with axios 1.20 | edge-runtime worker bundle (`workerd` / `worker` conditions) |
@@ -104,6 +117,18 @@ Defects this suite caught, and why the checks look the way they do:
   now sets `fetchOptions: { cache: 'no-store' }` only where `Request` refuses
   `default` but accepts `no-store`. `workerd` runs once with axios 1.20
   pinned.
+- `Image` local-file helpers loaded their Node modules through a dynamic
+  `require` that Turbopack rejects and standalone output tracing does not
+  follow. 0.x fixed it with literal-specifier loaders, and the 2.x
+  `ImageBuilder` uses only Node built-ins. `imageBuildOk` and `v0ImageOk`
+  run in the Turbopack, webpack, external and standalone Next.js builds.
+- On Deno, a `readMany()` left the next request on the same connection
+  waiting for a response that never came, so it timed out, and the process
+  did not exit after `close()`. Deno's `node:https` returned the connection
+  to its keep-alive pool while axios was still ending the piped request body.
+  On Deno, a file transfer that sends a body now closes its connection after
+  the response (`closesConnection` in `src/v2/boundedAdapter.ts`).
+  `bulkReadOk` runs against the HTTPS listener.
 - Remix's fetch polyfill rejects an aborted fetch with its own `Error` named
   `AbortError`, not a `DOMException`, so `watchDir().stop()` reported an
   `exitError` instead of exiting cleanly. Every abort check in the SDK now
