@@ -32,8 +32,11 @@ type confirmFetch struct {
 	bounded  bool
 	members  int
 	gone     bool
-	chunk    *confirmChunk
-	done     chan struct{}
+	// dropped: the window closed with no member left, so the fetch was not
+	// read (done closed with cut).
+	dropped bool
+	chunk   *confirmChunk
+	done    chan struct{}
 	// full: a plain GET answered (the window held only this read), which
 	// refreshes every field; else a batch-wait item.
 	full  bool
@@ -109,11 +112,17 @@ func (w *sandboxWait) startConfirm() *confirmFetch {
 }
 
 // join adds a wait to a fetch's members; its deadline extends the request's
-// bound while the window is still open.
+// bound while the window is still open. A fetch whose last member left while
+// its window is still open is taken up again, so the joiner rides that one
+// read; one the window already dropped or whose request was cancelled
+// answers the joiner as cut (no read had), and it reads again.
 func (b *confirmBatcher) join(fetch *confirmFetch, deadline time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	fetch.members++
+	if fetch.gone && fetch.chunk == nil && !fetch.dropped {
+		fetch.gone = false
+	}
 	if fetch.chunk == nil {
 		if deadline.IsZero() {
 			fetch.bounded = false
@@ -189,6 +198,14 @@ func (w *sandboxWait) takeConfirmRead(fetch *confirmFetch) (stateObservation, er
 	return w.acceptBatchItem(fetch.item)
 }
 
+// taken reports whether a fetch whose last member left was taken up again by
+// a joiner (join), so it is still read.
+func (b *confirmBatcher) taken(fetch *confirmFetch) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return !fetch.gone
+}
+
 // leave records that one member stopped waiting for a fetch; true when it
 // was the last. A fetch with no member left is not read, and the last fetch
 // to leave a request cancels it.
@@ -215,10 +232,14 @@ func (b *confirmBatcher) flush(client *Client, endpoint string) {
 	b.mu.Lock()
 	var fetches []*confirmFetch
 	for _, fetch := range b.windows[endpoint] {
-		// A wait that left during the window is not read.
-		if !fetch.gone {
-			fetches = append(fetches, fetch)
+		// A wait that left during the window is not read: no read is had, and
+		// a wait that joins it later is answered as cut.
+		if fetch.gone {
+			fetch.dropped, fetch.cut = true, true
+			close(fetch.done)
+			continue
 		}
+		fetches = append(fetches, fetch)
 	}
 	delete(b.windows, endpoint)
 	// One jitter factor for every report this window reads.

@@ -1918,3 +1918,102 @@ func TestWait_aRefutedReportsBackOffIsOnlyEverLengthened(t *testing.T) {
 		})
 	}
 }
+
+func TestConfirmRead_aWaitThatJoinsAReadWhoseLastMemberLeftInTheWindowIsAnswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: wait A starts a confirming read and leaves inside the 20 ms
+		// collection window (its last member); wait B joins that read before
+		// A takes it back.
+		reads := 0
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			item := sandboxFixture("sbx")
+			item["status"] = "booting"
+			writeJSON(t, w, item)
+		})
+		first, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		second, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		batcher := sandbox.client.confirmBatches()
+		fetch := first.startConfirm()
+		require.True(t, batcher.leave(fetch))
+		batcher.join(fetch, time.Time{})
+		// When
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		answered := make(chan confirmAnswer, 1)
+		go func() {
+			_, answer, _, readErr := second.awaitConfirm(ctx, fetch)
+			assert.NoError(t, readErr)
+			answered <- answer
+		}()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		// Then: B is answered by that one read.
+		select {
+		case answer := <-answered:
+			require.Equal(t, answerRead, answer)
+			require.Equal(t, 1, reads)
+		default:
+			cancel()
+			<-answered
+			t.Fatal("the joining wait was never answered")
+		}
+	})
+}
+
+func TestWait_aWaitThatJoinsAsTheReadsLastMemberLeavesNeverHangs(t *testing.T) {
+	// Given: wait A (cancellable) starts the confirming read of failed@1; A is
+	// cancelled while wait B (no deadline) takes the same report, in a race.
+	hangs := 0
+	for iteration := range 150 {
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			item := sandboxFixture("sbx")
+			item["status"] = "booting"
+			writeJSON(t, w, item)
+		})
+		other, err := sandbox.client.lifecycleSandbox("sbx")
+		require.NoError(t, err)
+		first, second := &broadcastSource{}, &broadcastSource{}
+		var mu sync.Mutex
+		watches := 0
+		sandbox.client.stateSource = sourceFunc(func(ctx context.Context, id, region string) (<-chan stateObservation, func(), events.WatchLiveness) {
+			mu.Lock()
+			defer mu.Unlock()
+			watches++
+			if watches == 1 {
+				return first.watch(ctx, id, region)
+			}
+			return second.watch(ctx, id, region)
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		doneFirst, doneSecond := make(chan error, 1), make(chan error, 1)
+		go func() { doneFirst <- sandbox.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+		time.Sleep(2 * time.Millisecond)
+		go func() { doneSecond <- other.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+		time.Sleep(2 * time.Millisecond)
+		first.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		time.Sleep(time.Duration(iteration%5) * time.Millisecond)
+		go cancel()
+		second.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		<-doneFirst
+		time.Sleep(40 * time.Millisecond)
+		// When: the sandbox starts.
+		second.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
+		// Then: B ends.
+		select {
+		case secondErr := <-doneSecond:
+			require.NoError(t, secondErr)
+		case <-time.After(time.Second):
+			hangs++
+		}
+	}
+	require.Zero(t, hangs)
+}
+
+type sourceFunc func(ctx context.Context, id, region string) (<-chan stateObservation, func(), events.WatchLiveness)
+
+func (f sourceFunc) watch(ctx context.Context, id, region string) (<-chan stateObservation, func(), events.WatchLiveness) {
+	return f(ctx, id, region)
+}

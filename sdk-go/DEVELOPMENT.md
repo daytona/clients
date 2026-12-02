@@ -252,7 +252,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   waits with its own context and deadline, `awaitConfirm`): the read runs
   under the client's context, bounded by the latest deadline among its
   members when its request is sent, and is cancelled when its last member
-  leaves (`leave`); a read cut short by that bound while a member that
+  leaves (`leave`); a wait that joins a read whose last member left while
+  its window is still open takes it up again (`join`, `taken`), and one the
+  window already dropped answers it as cut (`dropped`), so a joiner is
+  never left waiting on a read no one makes; a read cut short by that bound while a member that
   joined later still waits counts as no read for it (`answerCut`,
   `unread`), so it reads again. The re-read back-off's jitter is drawn once
   per collection window (`confirmFetch.factor`, `confirmBatcher.random`),

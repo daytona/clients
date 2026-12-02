@@ -284,7 +284,7 @@ func (o *waitObserver) await(
 	book.mu.Lock()
 	switch answer {
 	case answerEnded:
-		if last {
+		if last && !o.w.sandbox.client.confirmBatches().taken(fetch) {
 			// No member is left: the read is not had, and a wait on the report
 			// that comes later reads it again.
 			o.unread(r, fetch)
