@@ -1351,7 +1351,9 @@ streams to a unique temp file in the destination directory, renames it on
 success, reports progress with `Content-Length` when the server sends it, and
 removes that temp file on error or cancellation; a `local_path` that is a
 directory, or a symbolic link to one, raises `BadRequestError` before the
-transfer starts; any other symbolic link is replaced by the downloaded file. `write_bytes()`,
+transfer starts (a download that is already cancelled raises
+`TransferCancelledError` first); any other symbolic link is replaced by the
+downloaded file, which takes the permissions of the file the link pointed to. `write_bytes()`,
 `write_text()`, and `write_many()` also accept `atomic=True`. Only with
 `atomic=True`, on a filesystem that cannot rename atomically, do
 `write_bytes()` / `write_text()` / `upload_file()` raise
