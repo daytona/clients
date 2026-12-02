@@ -19,7 +19,7 @@ const recorded = () => {
 
 // Whether session is the agent's, recording it when no session is.
 function agentSession(session) {
-  // A later session, such as the grader's, which runs as another user, only reads.
+  // A later session (the grader's, as another user) only reads.
   let agent = recorded()
   if (agent === undefined) {
     const claim = `${record}.${process.pid}`

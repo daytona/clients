@@ -1,12 +1,7 @@
 // Copyright Daytona Platforms Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Install the eval's Claude Code configuration: the server in the agent's
-// project (/app/.mcp.json) and its environment in .claude/settings.json there;
-// in managed settings the approval and permission a project file cannot give a
-// `claude -p` or SDK session, and the hook, which no other settings file can
-// switch off. No deny rules: the grading session reads the same files
-// (README.md).
+// Install the eval's Claude Code configuration (README.md, MCP setup).
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -17,10 +12,12 @@ const read = (file) => {
   const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
   return text.trim() === '' ? {} : JSON.parse(text)
 }
+// An existing file keeps its mode: every session reads managed settings.
 const write = (file, value) => {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { mode: 0o644 })
-  fs.chmodSync(file, 0o644)
+  const mode = fs.existsSync(file) ? fs.statSync(file).mode & 0o777 : 0o644
+  fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { mode })
+  fs.chmodSync(file, mode)
 }
 const union = (list, values) => [...new Set([...(list || []), ...values])]
 
@@ -30,7 +27,6 @@ if (process.argv[2] === '--timeout') {
   if (!Number.isSafeInteger(timeout) || timeout <= 0) throw new RangeError('MCP timeout must be a positive integer')
 }
 
-// The server.
 const serversPath = path.join(project, '.mcp.json')
 const servers = read(serversPath)
 servers.mcpServers = {
@@ -39,7 +35,7 @@ servers.mcpServers = {
 }
 write(serversPath, servers)
 
-// The grants, merged into what the image's managed settings already hold.
+// Merged into what the image's managed settings hold.
 const managed = read(managedPath)
 managed.enabledMcpjsonServers = union(managed.enabledMcpjsonServers, ['daytona'])
 if (managed.disabledMcpjsonServers) {
@@ -51,9 +47,10 @@ const preToolUse = (managed.hooks?.PreToolUse || []).filter((entry) => JSON.stri
 managed.hooks = { ...managed.hooks, PreToolUse: [...preToolUse, hook] }
 write(managedPath, managed)
 
-// The environment.
 const settingsPath = path.join(project, '.claude', 'settings.json')
 const settings = read(settingsPath)
-settings.disableClaudeAiConnectors = true
-settings.env = { ...settings.env, ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '120000', ...(timeout && { MCP_TOOL_TIMEOUT: String(timeout) }) }
+// MCP_TIMEOUT covers the launcher's fixture setup (up to five minutes).
+settings.env = { ...settings.env, ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '420000' }
+if (timeout) settings.env.MCP_TOOL_TIMEOUT = String(timeout)
+else delete settings.env.MCP_TOOL_TIMEOUT
 write(settingsPath, settings)

@@ -38,13 +38,14 @@ test('the launcher agent check names the session the harness launch file configu
     [env(launched, '/logs/agent/sessions/'), 0],
     [env(launched, '/logs/verifier/claude'), 3],
     [env(launched, undefined), 3],
-    [env(project(t, undefined), '/anything'), 0],
-    [env(project(t, '{'), '/anything'), 0],
-    [env(project(t, JSON.stringify({ agents: {} })), '/anything'), 0],
+    [env(project(t, undefined), '/anything'), 3],
+    [env(project(t, '{'), '/anything'), 3],
+    [env(project(t, JSON.stringify({ agents: {} })), '/anything'), 3],
   ]
   // When the check runs in each session.
   const statuses = cases.map(([sessionEnv]) => spawnSync(process.execPath, [agentCheck], { env: sessionEnv }).status)
-  // Then only the configured directory, or no usable launch file, is the agent's.
+  // Then only the directory the launch file configures is the agent's; without
+  // a usable launch file no session is.
   assert.deepEqual(statuses, cases.map(([, status]) => status))
 })
 

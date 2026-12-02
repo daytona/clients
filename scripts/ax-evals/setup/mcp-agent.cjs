@@ -1,9 +1,8 @@
 // Copyright Daytona Platforms Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Exits 0 in the evaluated agent's session: the harness launches it through
-// /app/.acpxrc.json with its own CLAUDE_CONFIG_DIR (README.md). Without a
-// usable launch file every session counts as the agent's.
+// Exits 0 in the evaluated agent's session, the one /app/.acpxrc.json gives
+// its CLAUDE_CONFIG_DIR (README.md); without that file, in none.
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -12,7 +11,6 @@ function agentConfigDir(project) {
   try {
     launch = JSON.parse(fs.readFileSync(path.join(project, '.acpxrc.json'), 'utf8'))
   } catch {
-    // An absent, unreadable or invalid launch file names no directory.
     return undefined
   }
   const args = launch?.agents?.[launch?.defaultAgent]?.args
@@ -22,8 +20,7 @@ function agentConfigDir(project) {
 
 function isAgentSession(env = process.env) {
   const expected = agentConfigDir(env.CLAUDE_PROJECT_DIR || env.DAYTONA_AX_PROJECT || '/app')
-  if (!expected) return true
-  return Boolean(env.CLAUDE_CONFIG_DIR) && path.resolve(env.CLAUDE_CONFIG_DIR) === path.resolve(expected)
+  return Boolean(expected && env.CLAUDE_CONFIG_DIR) && path.resolve(env.CLAUDE_CONFIG_DIR) === path.resolve(expected)
 }
 
 module.exports = { isAgentSession }

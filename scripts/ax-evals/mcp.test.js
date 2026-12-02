@@ -150,13 +150,13 @@ test('configuration sets up the project, hooks and grants in managed settings, a
   fs.writeFileSync(path.join(project, '.mcp.json'), JSON.stringify({ mcpServers: { harness: { command: 'harness' } } }))
   const harnessHook = { matcher: 'Bash', hooks: [{ type: 'command', command: 'harness-hook' }] }
   fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({
-    env: { EXISTING: 'preserved' }, hooks: { PreToolUse: [harnessHook] }, permissions: { deny: ['Bash'] },
+    env: { EXISTING: 'preserved', MCP_TOOL_TIMEOUT: '1' }, hooks: { PreToolUse: [harnessHook] }, permissions: { deny: ['Bash'] },
   }))
   const imageHook = { matcher: 'Read', hooks: [{ type: 'command', command: 'image-hook' }] }
   fs.writeFileSync(managed, JSON.stringify({
     enabledMcpjsonServers: ['harness'], disabledMcpjsonServers: ['daytona', 'other'], permissions: { allow: ['Read(/logs/**)'] },
     hooks: { PreToolUse: [imageHook] },
-  }))
+  }), { mode: 0o640 })
   // When installing the MCP-only configuration for the long-build task, twice.
   const env = { ...process.env, HOME: home, DAYTONA_AX_PROJECT: project, DAYTONA_AX_MANAGED_SETTINGS: managed }
   for (let i = 0; i < 2; i++) {
@@ -175,17 +175,24 @@ test('configuration sets up the project, hooks and grants in managed settings, a
   })
   assert.deepEqual(settings.permissions, { deny: ['Bash'] })
   assert.deepEqual(settings.hooks.PreToolUse, [harnessHook])
-  assert.equal(settings.disableClaudeAiConnectors, true)
-  assert.deepEqual(settings.env, { EXISTING: 'preserved', ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '120000', MCP_TOOL_TIMEOUT: '10000' })
+  assert.equal(settings.disableClaudeAiConnectors, undefined)
+  assert.deepEqual(settings.env, { EXISTING: 'preserved', ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '420000', MCP_TOOL_TIMEOUT: '10000' })
   assert.deepEqual(grants, {
     enabledMcpjsonServers: ['harness', 'daytona'], disabledMcpjsonServers: ['other'],
     permissions: { allow: ['Read(/logs/**)', 'mcp__daytona__*'] },
     hooks: { PreToolUse: [imageHook, { matcher: '.*', hooks: [{ type: 'command', command: 'node /opt/daytona-mcp/mcp-only.cjs' }] }] },
   })
   assert.equal(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'), user)
-  for (const file of [path.join(project, '.mcp.json'), path.join(project, '.claude', 'settings.json'), managed]) {
+  // Existing files keep their modes; nothing widens access to them.
+  assert.equal(fs.statSync(managed).mode & 0o777, 0o640)
+  for (const file of [path.join(project, '.mcp.json'), path.join(project, '.claude', 'settings.json')]) {
     assert.equal(fs.statSync(file).mode & 0o777, 0o644)
   }
+  // And a later run without a timeout removes the tool timeout it set.
+  execFileSync(process.execPath, [path.join(setup, 'mcp-config.cjs')], { env })
+  const rerun = JSON.parse(fs.readFileSync(path.join(project, '.claude', 'settings.json'), 'utf8'))
+  assert.equal(rerun.env.MCP_TOOL_TIMEOUT, undefined)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8')).mcpServers.daytona.timeout, undefined)
 })
 
 test('configuration accepts an empty managed settings file', (t) => {
@@ -244,6 +251,9 @@ for (const [mode, serverStatus] of [['project', 0], ['sandbox', 0], ['csv', 0], 
     const binary = path.join(dir, 'daytona')
     fs.writeFileSync(path.join(dir, 'mode'), mode)
     fs.copyFileSync(path.join(setup, 'mcp-agent.cjs'), path.join(dir, 'mcp-agent.cjs'))
+    fs.writeFileSync(path.join(dir, '.acpxrc.json'), JSON.stringify({
+      agents: { target: { args: ['CLAUDE_CONFIG_DIR=/logs/agent/sessions'] } }, defaultAgent: 'target',
+    }))
     fs.writeFileSync(binary, `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\\n' "$*" >> "$AX_CALLS"
@@ -264,7 +274,7 @@ esac
     // When connecting the MCP client and then disconnecting.
     const result = spawnSync('bash', [path.join(setup, 'mcp-launch.sh')], {
       env: { ...process.env, DAYTONA_AX_BINARY: binary, DAYTONA_AX_STATE: dir, CLAUDE_PROJECT_DIR: dir,
-        AX_CALLS: path.join(dir, 'calls'), AX_UPLOAD: path.join(dir, 'upload'),
+        CLAUDE_CONFIG_DIR: '/logs/agent/sessions', AX_CALLS: path.join(dir, 'calls'), AX_UPLOAD: path.join(dir, 'upload'),
         AX_OWNED: path.join(dir, 'owned'), AX_SERVER_STATUS: String(serverStatus) },
       input: protocol, encoding: 'utf8',
     })

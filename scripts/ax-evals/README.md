@@ -33,8 +33,8 @@ grading session runs as another user, which cannot write there). The launcher
 serves only the session the harness launches the agent as:
 `setup/mcp-agent.cjs` compares the session's `CLAUDE_CONFIG_DIR` with the one
 `/app/.acpxrc.json` gives the agent. Both fail closed: a hook that cannot
-record the session blocks, and without a usable launch file every session gets
-the server. An agent that calls no tool leaves the grading session first,
+record the session blocks, and without a usable launch file no session gets
+the server, so the run fails visibly. An agent that calls no tool leaves the grading session first,
 which the hook then blocks: such a run ends without a score. No deny rules are
 written, since every session in the project would read them. These settings
 are for the disposable eval environment, not a developer's machine.
@@ -49,12 +49,14 @@ exit; the lifetime is the backstop if the entire eval environment disappears.
 Neither diagnostics nor fixture setup output is written to protocol stdout.
 
 The long-build task sets Claude Code's documented per-server `timeout=10000`
-and `MCP_TOOL_TIMEOUT=10000` (milliseconds). The server setting takes precedence
-over ambient timeout configuration. Its three builds last 75 seconds: a one-second wait hands off
-the first; real client cancellations interrupt the next two calls with
-`wait_seconds=120`. The task recovers one while running and the other after a
-separate 90-second timer, checking a ledger to detect accidental reruns.
-`MCP_TIMEOUT=120000` separately allows fixture provisioning during server startup.
+and `MCP_TOOL_TIMEOUT=10000` (milliseconds). The server setting takes
+precedence over ambient timeout configuration. Its three builds sleep for 75
+seconds: a one-second wait hands off the first; real client cancellations
+interrupt the next two calls with `wait_seconds=120`. The task recovers one
+while running and the other after a separate 90-second timer, checking a
+ledger to detect accidental reruns. `MCP_TIMEOUT=420000` separately allows
+fixture provisioning during server startup, which waits up to five minutes for
+the CSV task's sandbox.
 See [Claude Code MCP settings](https://code.claude.com/docs/en/mcp) and
 [environment variables](https://code.claude.com/docs/en/env-vars).
 
