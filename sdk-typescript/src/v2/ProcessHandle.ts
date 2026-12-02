@@ -27,9 +27,10 @@ import { abortAware, callSignal, throwIfAborted } from './abort.js'
 const LOGS_OPTION_KEYS = optionKeys<LogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
 const STREAM_LOGS_OPTION_KEYS = optionKeys<StreamLogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
 // A followed log the server ends without eof, and one that cannot be read to
-// its end: both resume from the last event's cursor.
+// its end. The second names no cursor: a stream cut before its first event has
+// none but the one the caller started from.
 const LOG_STREAM_ENDED = "process log stream ended before eof; resume from the last event's cursor"
-const LOG_STREAM_FAILED = "process log stream failed; resume from the last event's cursor"
+const LOG_STREAM_FAILED = "process log stream failed before eof"
 const WAIT_OPTION_KEYS = optionKeys<WaitProcessOptions>()({ timeoutSeconds: true, signal: true })
 const KILL_OPTION_KEYS = optionKeys<KillOptions>()({ signal: true, escalateAfterSeconds: true, escalateTo: true })
 

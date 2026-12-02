@@ -217,5 +217,5 @@ func TestStreamLogs_whenTheBodyIsCutShort_reportsItInTheSDKsWords(t *testing.T) 
 	require.ErrorIs(t, failure, io.ErrUnexpectedEOF)
 	var sdkError *Error
 	require.ErrorAs(t, failure, &sdkError)
-	require.Equal(t, "process log stream failed; resume from the last event's cursor", sdkError.Message)
+	require.Equal(t, "process log stream failed before eof", sdkError.Message)
 }

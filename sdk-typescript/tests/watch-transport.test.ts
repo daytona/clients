@@ -398,7 +398,7 @@ describe('watch stream drops', () => {
     }
     expect(seen).toEqual(['log'])
     expect(thrown).toBeInstanceOf(ConnectionError)
-    expect(thrown).toMatchObject({ source: 'SDK', message: "process log stream failed; resume from the last event's cursor" })
+    expect(thrown).toMatchObject({ source: 'SDK', message: "process log stream failed before eof" })
     expect((thrown as { cause?: { name?: string } }).cause?.name).toBe('TypeError')
   })
 })

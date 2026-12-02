@@ -381,7 +381,7 @@ async def test_a_log_stream_cut_short_raises_a_connection_error_in_the_sdks_word
                 pass
     finally:
         await transport.close()
-    assert str(caught.value) == "process log stream failed; resume from the last event's cursor"
+    assert str(caught.value) == "process log stream failed before eof"
     assert caught.value.source == "SDK"
     assert isinstance(caught.value.__cause__, httpx.HTTPError)
 

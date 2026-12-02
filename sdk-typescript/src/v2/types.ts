@@ -52,18 +52,23 @@ type AssertExact<T extends true> = T
  * the server's per-credential socket limit.
  */
 export interface SandboxEventsConfig {
-  /** Enable WebSocket-based waiting; default `true`. */
+  /**
+   * Enable WebSocket-based waiting; default `true`. `null` keeps the default
+   * (`true`), unlike Python's `enabled=None`, which turns events off.
+   */
   readonly enabled?: boolean | null
   /**
-   * Reconcile timer interval in seconds; default 60; `0` disables. A negative
-   * or non-finite value is a `BadRequestError`; values above about 24 days
-   * clamp to that maximum.
+   * Reconcile timer interval in seconds; default 60; `0` disables. `null`
+   * disables the timer too, as Python's `reconcile_interval=None` does (it is
+   * not the default). A negative or non-finite value is a `BadRequestError`;
+   * values above about 24 days clamp to that maximum.
    */
   readonly reconcileIntervalSeconds?: number | null
   /**
    * Close an idle events socket after this many seconds. Default: never,
    * except 10 seconds where an idle socket would keep the process alive.
-   * `0` = never. A negative or non-finite value is a `BadRequestError`;
+   * `0` = never. `null` keeps the default, as Python's `idle_close=None`
+   * does. A negative or non-finite value is a `BadRequestError`;
    * values above about 24 days clamp to that maximum.
    */
   readonly idleCloseSeconds?: number | null
@@ -82,11 +87,20 @@ export const SANDBOX_EVENTS_CONFIG_KEYS = optionKeys<SandboxEventsConfig>()({
  * endpoint or a test environment) selects the endpoint.
  */
 export interface DaytonaConfig {
-  /** Bearer API key for API and sandbox requests. */
+  /**
+   * Bearer API key for API and sandbox requests. `undefined` or `null` read
+   * `DAYTONA_API_KEY` (unless `jwtToken` is set), as Python's `None` does.
+   */
   readonly apiKey?: string | null
-  /** Signed-in OIDC JWT exchanged lazily for a short-lived project token. */
+  /**
+   * Signed-in OIDC JWT exchanged lazily for a short-lived project token.
+   * `undefined` or `null` read `DAYTONA_JWT_TOKEN` (unless `apiKey` is set).
+   */
   readonly jwtToken?: string | null
-  /** Project id required with `jwtToken`; scopes the exchanged platform token. */
+  /**
+   * Project id required with `jwtToken`; scopes the exchanged platform token.
+   * `undefined` or `null` read `DAYTONA_PROJECT_ID`.
+   */
   readonly projectId?: string | null
   /**
    * The total time one ordinary request may take, in seconds (default 60;
@@ -94,7 +108,8 @@ export interface DaytonaConfig {
    * Waits and long polls use their own budget, streams are
    * bounded only until their response headers arrive, and file transfers have
    * no total bound but fail once no bytes move for this long (with `0`,
-   * transfers are not bounded at all).
+   * transfers are not bounded at all). `undefined` or `null` keep the
+   * default.
    */
   readonly requestTimeoutSeconds?: number | null
   /**
@@ -105,23 +120,33 @@ export interface DaytonaConfig {
    * Streamed bodies (`downloadFile`, log and event streams) are never capped.
    */
   readonly maxResponseBytes?: number | null
-  /** Emit OpenTelemetry spans around SDK HTTP requests when the optional API package is installed. */
+  /**
+   * Emit OpenTelemetry spans around SDK HTTP requests when the optional API
+   * package is installed. `undefined` or `null` read `DAYTONA_OTEL_ENABLED`
+   * (default off).
+   */
   readonly otelEnabled?: boolean | null
   /**
    * Your application's `@opentelemetry/api` module (`import * as otel from
    * '@opentelemetry/api'`). Optional in Node, where the SDK resolves the
    * optional peer itself; required for `otelEnabled` in bundled browser apps.
+   * `undefined` or `null`: the SDK resolves it.
    */
   readonly otelApi?: OtelApiLike | null
-  /** Node-only keep-alive socket pool size for axios-backed HTTP requests. */
+  /**
+   * Node-only keep-alive socket pool size for axios-backed HTTP requests.
+   * `undefined` or `null` keep the default.
+   */
   readonly connectionPoolMaxsize?: number | null
   /**
    * When `true` (default) all `Daytona` instances with matching connection
    * settings (API URL, credential identity, request timeout, response body
    * cap) and events settings share one `WaitHub`. When `false` each instance gets its own private hub.
+   * `null` keeps the default (`true`), unlike Python's `shared_hub=None`,
+   * which gives a private hub.
    */
   readonly sharedHub?: boolean | null
-  /** Customise the sandbox-state events hub. `undefined` uses the defaults. */
+  /** Customise the sandbox-state events hub. `undefined` or `null` use the defaults. */
   readonly events?: SandboxEventsConfig | null
 }
 

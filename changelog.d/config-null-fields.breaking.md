@@ -1,11 +1,14 @@
-**TypeScript: `null` client configuration fields mean unset** — every optional
-field of `DaytonaConfig` (root and v2) and of `SandboxEventsConfig` now reads
-`null` as unset, as Python reads `None`: `apiKey: null` lets `DAYTONA_API_KEY`
-apply, `requestTimeoutSeconds`, `connectionPoolMaxsize` and the other fields
-take their defaults, `events: null` uses the default events settings, and
-`reconcileIntervalSeconds: null` disables the timer (`sharedHub` and
-`events.enabled` already read `null` as their default). They were refused with
-`BadRequestError` before (and a `target: null` emitted the deprecation
-warning). The declared types accept `null`.
-Since the fields are now typed `T | null`, code that reads one into a variable
-typed `T | undefined` needs `?? undefined` (or the wider type).
+**TypeScript: `null` client configuration fields mean unset, and the fields
+are typed `T | null`** — every optional field of `DaytonaConfig` (root and v2)
+and of `SandboxEventsConfig` now accepts `null` instead of refusing it with
+`BadRequestError`. Per field: `apiKey`, `jwtToken` and `projectId` read their
+`DAYTONA_*` variable, as when omitted; `otelEnabled` reads
+`DAYTONA_OTEL_ENABLED`; `requestTimeoutSeconds`, `maxResponseBytes`,
+`connectionPoolMaxsize`, `otelApi`, `events` and `events.idleCloseSeconds` keep
+their defaults; `target` and `organizationId` are unset (no deprecation
+warning); `sharedHub` and `events.enabled` keep their default `true`; and
+`events.reconcileIntervalSeconds: null` disables the timer. These match
+Python's `None`, except `sharedHub` and `events.enabled`, where Python's
+`None` reads as false (a private hub, events off). Breaking at compile time
+only: code that reads one of these fields into a variable typed
+`T | undefined` needs `?? undefined` (or the wider type).

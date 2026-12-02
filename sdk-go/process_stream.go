@@ -324,7 +324,7 @@ func processLogReadError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return transportError(ctx, err)
 	}
-	return streamReadFailure(transportError(ctx, err), "process log stream failed; resume from the last event's cursor")
+	return streamReadFailure(transportError(ctx, err), "process log stream failed before eof")
 }
 
 // streamReadFailure reports a stream body that cannot be read to its end (a cut

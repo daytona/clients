@@ -153,9 +153,10 @@ def _started_process_kind(reported: ProcessReportedKind, requested: ProcessKind)
 # Same value as the TS SDK's TIMED_OUT_LOG_PAGE_LIMIT.
 TIMED_OUT_LOG_PAGE_LIMIT = 8
 # A followed log the server ends without eof, and one the HTTP client could
-# not finish reading: both resume from the last event's cursor.
+# not finish reading. The second names no cursor: a stream cut before its
+# first event has none but the one the caller started from.
 _LOG_STREAM_ENDED = "process log stream ended before eof; resume from the last event's cursor"
-_LOG_STREAM_FAILED = "process log stream failed; resume from the last event's cursor"
+_LOG_STREAM_FAILED = "process log stream failed before eof"
 
 
 async def _all_logs(handle: AsyncProcessHandle, *, max_pages: Optional[int] = None) -> List[LogFrame]:
