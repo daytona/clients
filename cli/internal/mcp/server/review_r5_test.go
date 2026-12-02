@@ -61,7 +61,7 @@ func TestConnectionMiddlewareRedactsCredentialsFromSuccessfulResults(t *testing.
 		creds.WithTokenRedaction(ctx, "sandbox-token-fixture")
 		return &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: `{"content":"Bearer sandbox-token-fixture"}`}},
-			StructuredContent: map[string]any{"content": "Bearer sandbox-token-fixture"},
+			StructuredContent: map[string]any{"content": "Bearer sandbox-token-fixture", "size": int64(9007199254740993)},
 		}, nil
 	}
 	handler := connectionMiddleware(Options{}, nil, "")(next)
@@ -72,7 +72,10 @@ func TestConnectionMiddlewareRedactsCredentialsFromSuccessfulResults(t *testing.
 	call := result.(*mcp.CallToolResult)
 	require.False(t, call.IsError)
 	require.Equal(t, `{"content":"Bearer [redacted]"}`, call.Content[0].(*mcp.TextContent).Text)
-	require.Equal(t, map[string]any{"content": "Bearer [redacted]"}, call.StructuredContent)
+	wire, err := json.Marshal(call.StructuredContent)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"content":"Bearer [redacted]","size":9007199254740993}`, string(wire))
+	require.Contains(t, string(wire), "9007199254740993", "a large integer keeps every digit")
 }
 
 func TestConnectionMiddlewareRedactsCredentialsFromErrorMetadata(t *testing.T) {

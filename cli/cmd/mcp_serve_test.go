@@ -134,6 +134,17 @@ func TestMCPServeAPIURLReportsAMissingProfileAsNotFound(t *testing.T) {
 	require.Equal(t, cerr.ExitNotFound, cerr.ExitCode(err))
 }
 
+func TestMCPServeRefusesDebug(t *testing.T) {
+	// Given.
+	root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
+	root.SetArgs([]string{"mcp", "serve", "--debug"})
+	// When.
+	err := root.ExecuteContext(t.Context())
+	// Then: a flag that would do nothing is refused, not ignored.
+	require.ErrorContains(t, err, "--debug does not apply to daytona mcp serve")
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+}
+
 func TestMCPServeRefusesLocalCredentialAndScopeFlags(t *testing.T) {
 	for _, flag := range []string{"api-key", "project", "org"} {
 		t.Run(flag, func(t *testing.T) {

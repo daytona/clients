@@ -631,8 +631,9 @@ token in the URL. Tokens minted without a helper must explicitly name
   until expiry unless the sandbox's signing key is rotated.
 - A framework's sandbox token lives to its own expiry even if the key
   used to mint it is revoked. An SDK endpoint helper caps a requested
-  lifetime at one hour; without one, the token gets the deployment's
-  default, normally one hour. Refresh before expiry for longer runs. Resume an idle sandbox with your
+  lifetime at one hour; when no lifetime is requested, the token gets the
+  deployment's default, normally one hour. Refresh before expiry for
+  longer runs. Resume an idle sandbox with your
   backend credential before handing out its endpoint, or configure
   wake-on-request where supported.
 - Removing a connector stops that client, not an already issued link.

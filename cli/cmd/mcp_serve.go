@@ -43,6 +43,9 @@ func newMCPServeCommand() *cobra.Command {
 					return cerr.Usage("--%s does not configure HTTP connections; use a request bearer and connection URL options", flag)
 				}
 			}
+			if cmd.Flags().Changed("debug") {
+				return cerr.Usage("--debug does not apply to daytona mcp serve, which logs one line per tool call; use --quiet to log only warnings")
+			}
 			if cmd.Flags().Changed("output") {
 				if _, err := output.ParseFormat(flagValue(cmd.Flags(), "output")); err != nil {
 					return cerr.Usage("%v", err)

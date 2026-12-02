@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/daytona/clients/cli/internal/api"
@@ -131,8 +132,11 @@ func redactResult(ctx context.Context, call *mcp.CallToolResult) {
 		return
 	}
 	if redacted := creds.RedactTokens(ctx, string(raw)); redacted != string(raw) {
+		// json.Number keeps every number as written, large integers included.
+		decoder := json.NewDecoder(strings.NewReader(redacted))
+		decoder.UseNumber()
 		var value any
-		if json.Unmarshal([]byte(redacted), &value) == nil {
+		if decoder.Decode(&value) == nil {
 			call.StructuredContent = value
 		}
 	}
