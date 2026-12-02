@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -140,6 +141,31 @@ func TestComputerUseStatus_whenServerReportsPairs(t *testing.T) {
 			require.Equal(t, tc.rawStatus, got.RawStatus)
 			require.Equal(t, tc.rawDesktop, got.RawDesktop)
 			require.Nil(t, got.Cause)
+		})
+	}
+}
+
+func TestComputerUseStatus_whenEnvironmentAndResolutionReturnsThemInExtraFields(t *testing.T) {
+	for name, tc := range map[string]struct{ environment, resolution string }{
+		"typed":     {`"gnome"`, `{"width":1920,"height":1080}`},
+		"any shape": {`7`, `"1920x1080"`},
+		"null":      {`null`, `null`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			sandbox, _ := computerUseTestSandbox(t, jsonHandler(t, map[string]any{
+				"status": "active", "desktop": "ready", "future": 1,
+				"environment": json.RawMessage(tc.environment), "resolution": json.RawMessage(tc.resolution),
+			}))
+			// When
+			got, err := sandbox.ComputerUse().Status(t.Context())
+			// Then
+			require.NoError(t, err)
+			require.Equal(t, ComputerUseDesktopReady, got.Desktop)
+			require.Len(t, got.ExtraFields, 3)
+			require.JSONEq(t, tc.environment, string(got.ExtraFields["environment"]))
+			require.JSONEq(t, tc.resolution, string(got.ExtraFields["resolution"]))
+			require.JSONEq(t, "1", string(got.ExtraFields["future"]))
 		})
 	}
 }

@@ -14,7 +14,7 @@ import (
 
 func CreateServiceAccount(ctx context.Context, c *api.Client, orgID string, req gen.CreateServiceAccountRequest) (*api.Raw[gen.OrganizationServiceAccount], error) {
 	var resp api.Raw[gen.OrganizationServiceAccount]
-	if err := c.Do(ctx, http.MethodPost, "/orgs/"+url.PathEscape(orgID)+"/service-accounts", nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, "/orgs/"+url.PathEscape(orgID)+"/service-accounts", nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -35,7 +35,7 @@ func ListServiceAccounts(ctx context.Context, c *api.Client, orgID string) ([]ge
 
 func GetServiceAccount(ctx context.Context, c *api.Client, orgID, saID string) (*api.Raw[gen.OrganizationServiceAccount], error) {
 	var resp api.Raw[gen.OrganizationServiceAccount]
-	if err := c.Do(ctx, http.MethodGet, "/orgs/"+url.PathEscape(orgID)+"/service-accounts/"+url.PathEscape(saID), nil, nil, &resp); err != nil {
+	if err := do(ctx, c, http.MethodGet, "/orgs/"+url.PathEscape(orgID)+"/service-accounts/"+url.PathEscape(saID), nil, nil, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -43,14 +43,14 @@ func GetServiceAccount(ctx context.Context, c *api.Client, orgID, saID string) (
 
 func UpdateServiceAccount(ctx context.Context, c *api.Client, orgID, saID string, req gen.UpdateServiceAccountRequest) (*api.Raw[gen.OrganizationServiceAccount], error) {
 	var resp api.Raw[gen.OrganizationServiceAccount]
-	if err := c.Do(ctx, http.MethodPatch, "/orgs/"+url.PathEscape(orgID)+"/service-accounts/"+url.PathEscape(saID), nil, req, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPatch, "/orgs/"+url.PathEscape(orgID)+"/service-accounts/"+url.PathEscape(saID), nil, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
 
 func DeleteServiceAccount(ctx context.Context, c *api.Client, orgID, saID string) error {
-	return c.Do(ctx, http.MethodDelete, "/orgs/"+url.PathEscape(orgID)+"/service-accounts/"+url.PathEscape(saID), nil, nil, nil)
+	return do(ctx, c, http.MethodDelete, "/orgs/"+url.PathEscape(orgID)+"/service-accounts/"+url.PathEscape(saID), nil, nil, nil)
 }
 
 // ProjectServiceAccountsPage reads one page of GET /projects/{project_id}/service-accounts.
@@ -60,12 +60,12 @@ func ProjectServiceAccountsPage(ctx context.Context, c *api.Client, projectID st
 
 func AddProjectServiceAccount(ctx context.Context, c *api.Client, projectID string, saID gen.OrganizationServiceAccount) (*api.Raw[gen.ProjectServiceAccountList], error) {
 	var resp api.Raw[gen.ProjectServiceAccountList]
-	if err := c.Do(ctx, http.MethodPost, "/projects/"+url.PathEscape(projectID)+"/service-accounts", nil, gen.AddProjectServiceAccountRequest{ServiceAccountId: saID.Id}, &resp); err != nil {
+	if err := do(ctx, c, http.MethodPost, "/projects/"+url.PathEscape(projectID)+"/service-accounts", nil, gen.AddProjectServiceAccountRequest{ServiceAccountId: saID.Id}, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
 
 func RemoveProjectServiceAccount(ctx context.Context, c *api.Client, projectID, saID string) error {
-	return c.Do(ctx, http.MethodDelete, "/projects/"+url.PathEscape(projectID)+"/service-accounts/"+url.PathEscape(saID), nil, nil, nil)
+	return do(ctx, c, http.MethodDelete, "/projects/"+url.PathEscape(projectID)+"/service-accounts/"+url.PathEscape(saID), nil, nil, nil)
 }

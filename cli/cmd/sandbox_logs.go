@@ -62,11 +62,10 @@ func newSandboxLogsCommand() *cobra.Command {
 }
 
 func newSandboxUsageCommand() *cobra.Command {
-	history := false
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "usage <id>",
 		Short: "Read sandbox usage",
-		Long:  "Read sandbox usage.\nExamples:\n  daytona sandbox usage <id>\n  daytona sandbox usage <id> --history",
+		Long:  "Read sandbox usage.\nExamples:\n  daytona sandbox usage <id>",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
@@ -78,29 +77,7 @@ func newSandboxUsageCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if history && resolved.Detail.Class != workload.ClassLinux {
-				return workload.LinuxOnlyError("usage --history", resolved.Detail.Id, string(resolved.Detail.Class))
-			}
 			path := fmt.Sprintf("/sandboxes/%s/usage", url.PathEscape(resolved.Detail.Id))
-			if history {
-				path += "/history"
-			}
-			if history {
-				var resp api.Raw[gen.SandboxUsageHistory]
-				if err := resolved.Client.Do(cmd.Context(), http.MethodGet, path, nil, nil, &resp); err != nil {
-					return err
-				}
-				p := a.Printer()
-				if p.Format == output.FormatTable {
-					if !resp.V.Available {
-						return p.Raw(fmt.Sprintf("Usage history is not available for sandbox %s.", resolved.Detail.Id), resp)
-					}
-					if resp.V.Resolution != nil {
-						fmt.Fprintf(p.W, "Resolution: one row per %s\n\n", output.SanitizeLine(string(*resp.V.Resolution)))
-					}
-				}
-				return p.TableOf(resp, usageHistoryTable(resp.V))
-			}
 			var usageResp api.Raw[gen.SandboxUsage]
 			if err := resolved.Client.Do(cmd.Context(), http.MethodGet, path, nil, nil, &usageResp); err != nil {
 				return err
@@ -108,8 +85,6 @@ func newSandboxUsageCommand() *cobra.Command {
 			return a.Printer().Object(usageResp, sandboxUsageKV(&usageResp.V))
 		},
 	}
-	cmd.Flags().BoolVar(&history, "history", false, "read usage history")
-	return cmd
 }
 
 func newSandboxPreviewURLCommand() *cobra.Command {
@@ -315,30 +290,6 @@ func nextSandboxLogsPollInterval(current time.Duration, changed bool) time.Durat
 		return 5 * time.Second
 	}
 	return sandboxLogsPollIntervalMax
-}
-
-// usageHistoryTable renders one row per usage period, in the API's units:
-// bytes, core-seconds and the period's covered span.
-func usageHistoryTable(h gen.SandboxUsageHistory) output.Table {
-	rows := make([][]string, 0, len(h.Periods))
-	for _, period := range h.Periods {
-		rows = append(rows, []string{
-			period.StartAt.UTC().Format(time.RFC3339),
-			(time.Duration(period.DurationMs) * time.Millisecond).String(),
-			strconv.FormatFloat(period.CpuCoreSeconds, 'f', -1, 64),
-			strconv.FormatFloat(period.MemoryByteSeconds, 'f', -1, 64),
-			strconv.FormatInt(period.MemoryPeakBytes, 10),
-			strconv.FormatInt(period.DiskUsedBytes, 10),
-			strconv.FormatInt(period.DiskReadBytes, 10),
-			strconv.FormatInt(period.DiskWrittenBytes, 10),
-			strconv.FormatInt(period.NetworkReceivedBytes, 10),
-			strconv.FormatInt(period.NetworkSentBytes, 10),
-		})
-	}
-	return output.Table{
-		Headers: []string{"START", "DURATION", "CPU CORE-SECONDS", "MEMORY BYTE-SECONDS", "MEMORY PEAK BYTES", "DISK USED BYTES", "DISK READ BYTES", "DISK WRITTEN BYTES", "NET RECEIVED BYTES", "NET SENT BYTES"},
-		Rows:    rows,
-	}
 }
 
 func sandboxUsageKV(resp *gen.SandboxUsage) [][2]string {

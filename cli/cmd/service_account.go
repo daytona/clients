@@ -41,13 +41,16 @@ func newServiceAccountCreateCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if roles, err = resolveRoleRefs(ctx, mc, orgID, roles); err != nil {
+			return err
+		}
 		resp, err := mgmt.CreateServiceAccount(ctx, mc, orgID, gen.CreateServiceAccountRequest{Name: args[0], Roles: roles})
 		if err != nil {
 			return err
 		}
 		return a.Printer().Object(resp, [][2]string{{"id", resp.V.Id.String()}, {"name", resp.V.Name}, {"roles", joinComma(resp.V.Roles)}, {"permissions", joinComma(resp.V.OrgPermissions)}})
 	}}
-	addCSVListFlag(cmd.Flags(), &roleCSV, "role", "role slug (required, at least one; repeatable or comma-separated)")
+	addCSVListFlag(cmd.Flags(), &roleCSV, "role", "role to grant: a built-in role slug, or a custom role's id or name (required, at least one; repeatable or comma-separated)")
 	return cmd
 }
 
@@ -123,6 +126,9 @@ func newServiceAccountUpdateCmd() *cobra.Command {
 		}
 		req := gen.UpdateServiceAccountRequest{Name: stringPtr(name)}
 		if cmd.Flags().Changed("role") {
+			if roles, err = resolveRoleRefs(cmd.Context(), mc, orgID, roles); err != nil {
+				return err
+			}
 			req.Roles = mgmt.Ref(roles)
 		}
 		resp, err := mgmt.UpdateServiceAccount(cmd.Context(), mc, orgID, args[0], req)
@@ -132,7 +138,7 @@ func newServiceAccountUpdateCmd() *cobra.Command {
 		return a.Printer().Object(resp, [][2]string{{"id", resp.V.Id.String()}, {"name", resp.V.Name}, {"roles", joinComma(resp.V.Roles)}, {"permissions", joinComma(resp.V.OrgPermissions)}})
 	}}
 	cmd.Flags().StringVar(&name, "name", "", "new service-account name")
-	addCSVListFlag(cmd.Flags(), &roleCSV, "role", "role slug (repeatable or comma-separated)")
+	addCSVListFlag(cmd.Flags(), &roleCSV, "role", "role to grant: a built-in role slug, or a custom role's id or name (repeatable or comma-separated); replaces the account's roles")
 	return cmd
 }
 

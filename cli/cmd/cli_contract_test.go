@@ -227,6 +227,7 @@ func TestRepeatedRoleAndPermissionFlagsAccumulate(t *testing.T) {
 		"id": "66666666-6666-6666-6666-666666666666", "name": "ci", "org_id": testOrgP, "roles": []string{"developer", "auditor", "billing"},
 		"org_permissions": []string{}, "live_key_count": 0, "created_at": "2026-09-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
 	})
+	f.on(http.MethodGet, "/orgs/"+testOrgP+"/roles", 200, orgRolesFixture())
 	_, stderr, code := runMgmt(t, f, cfgDir(t), "--org", testOrgP, "service-account", "create", "ci", "--role", "developer", "--role", "auditor,billing")
 	require.Equal(t, 0, code, stderr)
 	require.Equal(t, []any{"developer", "auditor", "billing"}, findRequest(t, f, http.MethodPost, "/orgs/"+testOrgP+"/service-accounts").Body["roles"])

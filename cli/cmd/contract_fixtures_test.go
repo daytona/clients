@@ -3,6 +3,11 @@
 
 package cmd
 
+import (
+	"slices"
+	"strings"
+)
+
 func organizationFixture(id, name string, personal bool) map[string]any {
 	return map[string]any{
 		"id": id, "name": name, "personal": personal, "suspended": false,
@@ -19,6 +24,36 @@ func organizationMemberFixture(userID, email, name string) map[string]any {
 		"joined_at": "2026-09-01T00:00:00Z", "org_permissions": []string{"read:organization"},
 		"assignable_project_permissions": []string{"read:sandboxes"},
 	}
+}
+
+// builtInRoleFixture and customRoleFixture are OrganizationRole objects.
+func builtInRoleFixture(id, name string) map[string]any {
+	return map[string]any{
+		"id": id, "name": name, "description": name + " role", "kind": "built_in",
+		"project_permissions": []string{"read:sandboxes"}, "organization_permissions": []string{}, "permissions": []string{"read:sandboxes"},
+		"created_at": nil, "updated_at": nil,
+	}
+}
+
+func customRoleFixture(id, name string) map[string]any {
+	return map[string]any{
+		"id": id, "name": name, "description": "", "kind": "custom",
+		"project_permissions": []string{"read:sandboxes", "write:sandboxes"}, "organization_permissions": []string{"read:audit"},
+		"permissions": []string{"read:sandboxes", "write:sandboxes", "read:audit"},
+		"created_at":  "2026-09-01T00:00:00Z", "updated_at": "2026-09-02T00:00:00Z",
+	}
+}
+
+// orgRolesFixture is GET /orgs/{org_id}/roles with the built-in roles the
+// tests name, then the given custom roles by name, as the API orders them.
+func orgRolesFixture(custom ...map[string]any) map[string]any {
+	custom = slices.Clone(custom)
+	slices.SortStableFunc(custom, func(a, b map[string]any) int { return strings.Compare(a["name"].(string), b["name"].(string)) })
+	roles := []map[string]any{}
+	for _, id := range []string{"admin", "maintainer", "developer", "auditor", "billing"} {
+		roles = append(roles, builtInRoleFixture(id, strings.ToUpper(id[:1])+id[1:]))
+	}
+	return map[string]any{"roles": append(roles, custom...), "max_custom_roles": 20}
 }
 
 func serviceAccountFixture(id, orgID, name string) map[string]any {

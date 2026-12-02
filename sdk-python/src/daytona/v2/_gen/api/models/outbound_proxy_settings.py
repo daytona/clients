@@ -17,11 +17,8 @@ import pprint
 import re  # noqa: F401
 import json
 
-from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
-from daytona.v2._gen.api.models.usage_report_entry import UsageReportEntry
-from daytona.v2._gen.api.models.usage_report_resolution import UsageReportResolution
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -33,17 +30,13 @@ def _json_default(value: object) -> str:
     if callable(isoformat):
         return str(isoformat())
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
-class UsageReport(BaseModel):
+class OutboundProxySettings(BaseModel):
     """
-    Project usage over a time range.
+    The forward proxy a network policy sends egress through, as requested.
     """ # noqa: E501
-    available: StrictBool = Field(description="Whether usage reporting is available.")
-    end_at: Optional[datetime] = Field(default=None, description="End of the reported time range, exclusive.")
-    items: List[UsageReportEntry] = Field(description="Usage grouped by sandbox and interval.")
-    resolution: Optional[UsageReportResolution] = Field(default=None, description="Effective bucket size. Omitted when usage reporting is unavailable.")
-    start_at: Optional[datetime] = Field(default=None, description="Start of the reported time range, inclusive.")
-    additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["available", "end_at", "items", "resolution", "start_at"]
+    credentials_secret: Optional[StrictStr] = Field(default=None, description="Name of a project secret whose value is `username:password`, sent to the proxy as HTTP basic proxy authorization. The value never enters the sandbox. The secret's `allowed_domains` must include the proxy host; an IP address host requires `[\"*\"]`. Naming a secret requires permission to read the project's secrets, except when a policy update keeps the secret and `url` the current policy already has. Omitted or null means the proxy is used without credentials.")
+    url: StrictStr = Field(description="The proxy URL: `http://` or `https://`, a host, and an optional port (default 80 for `http`, 443 for `https`). It must not contain credentials, a path other than `/`, a query, or a fragment. A host that is an IP address in a private or reserved range is rejected. `https` is required when `credentials_secret` is set.")
+    __properties: ClassVar[List[str]] = ["credentials_secret", "url"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -65,7 +58,7 @@ class UsageReport(BaseModel):
 
     @classmethod
     def from_json(cls, json_str: str) -> Optional[Self]:
-        """Create an instance of UsageReport from a JSON string"""
+        """Create an instance of OutboundProxySettings from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
     def to_dict(self) -> Dict[str, Any]:
@@ -77,10 +70,8 @@ class UsageReport(BaseModel):
         * `None` is only added to the output dict for nullable fields that
           were set at model initialization. Other fields with value `None`
           are ignored.
-        * Fields in `self.additional_properties` are added to the output dict.
         """
         excluded_fields: Set[str] = set([
-            "additional_properties",
         ])
 
         _dict = self.model_dump(
@@ -88,38 +79,16 @@ class UsageReport(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
-        # override the default output from pydantic by calling `to_dict()` of each item in items (list)
-        _items = []
-        if self.items:
-            for _item_items in self.items:
-                if _item_items:
-                    _items.append(_item_items.to_dict())
-            _dict['items'] = _items
-        # puts key-value pairs in additional_properties in the top level
-        if self.additional_properties is not None:
-            for _key, _value in self.additional_properties.items():
-                _dict[_key] = _value
-
-        # set to None if end_at (nullable) is None
+        # set to None if credentials_secret (nullable) is None
         # and model_fields_set contains the field
-        if self.end_at is None and "end_at" in self.model_fields_set:
-            _dict['end_at'] = None
-
-        # set to None if resolution (nullable) is None
-        # and model_fields_set contains the field
-        if self.resolution is None and "resolution" in self.model_fields_set:
-            _dict['resolution'] = None
-
-        # set to None if start_at (nullable) is None
-        # and model_fields_set contains the field
-        if self.start_at is None and "start_at" in self.model_fields_set:
-            _dict['start_at'] = None
+        if self.credentials_secret is None and "credentials_secret" in self.model_fields_set:
+            _dict['credentials_secret'] = None
 
         return _dict
 
     @classmethod
     def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
-        """Create an instance of UsageReport from a dict"""
+        """Create an instance of OutboundProxySettings from a dict"""
         if obj is None:
             return None
 
@@ -127,17 +96,9 @@ class UsageReport(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
-            "available": obj.get("available"),
-            **({"end_at": obj["end_at"]} if "end_at" in obj else {}),
-            "items": [UsageReportEntry.from_dict(_item) for _item in obj["items"]] if obj.get("items") is not None else None,
-            **({"resolution": obj["resolution"]} if "resolution" in obj else {}),
-            **({"start_at": obj["start_at"]} if "start_at" in obj else {})
+            **({"credentials_secret": obj["credentials_secret"]} if "credentials_secret" in obj else {}),
+            "url": obj.get("url")
         })
-        # store additional fields in additional_properties
-        for _key in obj.keys():
-            if _key not in cls.__properties:
-                _obj.additional_properties[_key] = obj.get(_key)
-
         return _obj
 
 
