@@ -64,7 +64,7 @@ func execProcess(ctx context.Context, c *call, raw json.RawMessage) (result Resu
 		if !errors.As(err, &guest) || guest.Status != 409 || guest.Code != "CURSOR_EXPIRED" {
 			return c.failure(err)
 		}
-		record, err = c.findExec(ctx, request.Name)
+		record, err = c.findExec(ctx, request.Name, output)
 		if err != nil {
 			return c.failure(err)
 		}
@@ -102,10 +102,19 @@ func (input execInput) prepare(ctx context.Context, c *call) (execCreate, sandbo
 	// means there is no working directory: the daemon's default applies, and
 	// the create request below waits for, or wakes, the sandbox.
 	cwd := info.directory
-	if path != "" {
-		var err error
-		cwd, err = c.resolvePath(ctx, path)
+	switch {
+	case path == "":
+	case absolutePath(string(path), c.env.OS):
+		cwd = string(path)
+	default:
+		// The working directory's read also gives the metadata the result's
+		// activity guidance comes from, when it had to be repeated.
+		resolved, err := c.workingDirectory(ctx)
 		if err != nil {
+			return execCreate{}, info, err
+		}
+		info = resolved
+		if cwd, err = joinWorkingDirectory(info.directory, path, c.env.OS); err != nil {
 			return execCreate{}, info, err
 		}
 	}

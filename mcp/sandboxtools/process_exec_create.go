@@ -23,7 +23,7 @@ func (c *call) createExec(
 	}
 	resp, err := c.do(ctx, requestSpec{
 		Method: http.MethodPost, Path: "/processes", Body: bytes.NewReader(body),
-		ContentType: "application/json", Limit: 12 << 20,
+		ContentType: "application/json", Limit: min(12<<20, output.parseCeiling()-output.parsedBytes),
 		Query: url.Values{
 			"waitMs": {strconv.FormatInt(waitMilliseconds(ctx, request.Wait), 10)},
 			"logs":   {"base64"},
@@ -34,17 +34,18 @@ func (c *call) createExec(
 	}
 	defer func() { resultErr = errors.Join(resultErr, resp.Body.Close()) }()
 	scanner := newJSONScanner(resp.Body)
-	// The inline page counts against the call's parse budget like any page.
-	defer func() { output.parsedBytes += scanner.offset }()
 	record, err = scanProcessRecord(scanner, output.scanPage)
+	if err == nil {
+		err = scanner.finish()
+	}
+	// The inline page counts against the call's parse budget like any page,
+	// before a lookup below takes what is left of it.
+	output.parsedBytes += scanner.offset
 	if output.stopped && (errors.Is(err, errOutputStop) || errors.Is(err, ErrBodyLimit)) {
 		if processRecordIDValid(record.ID) {
 			return record, nil
 		}
-		return c.findExec(ctx, request.Name)
-	}
-	if err == nil {
-		err = scanner.finish()
+		return c.findExec(ctx, request.Name, output)
 	}
 	if err != nil {
 		return processRecord{}, fmt.Errorf("read process create: %w", err)
@@ -52,15 +53,24 @@ func (c *call) createExec(
 	return record, nil
 }
 
-func (c *call) findExec(ctx context.Context, name string) (match processRecord, resultErr error) {
+// findExec finds the process a create made, within what is left of output's
+// parse budget, which the lookup is charged to.
+func (c *call) findExec(
+	ctx context.Context, name string, output *processOutput,
+) (match processRecord, resultErr error) {
+	limit := min(fileLimit, logParseLimit-output.parsedBytes)
+	if limit <= 0 {
+		return processRecord{}, recordOverBudget()
+	}
 	resp, err := c.do(ctx, requestSpec{
-		Path: "/processes", Query: url.Values{"name": {name}}, Limit: fileLimit,
+		Path: "/processes", Query: url.Values{"name": {name}}, Limit: limit,
 	})
 	if err != nil {
 		return processRecord{}, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, resp.Body.Close()) }()
 	scanner := newJSONScanner(resp.Body)
+	defer func() { output.parsedBytes += scanner.offset }()
 	err = scanProcessList(scanner, func(record processRecord) error {
 		if record.Name != name {
 			return nil

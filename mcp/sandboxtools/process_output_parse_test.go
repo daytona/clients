@@ -26,6 +26,8 @@ type hostileDaemon struct {
 	recordPad int  // unknown members added to each process record
 	floors    bool // answer every log request with a new retention floor
 	inline    int  // frames in the inline page of a process create
+	cutCreate bool // the create answers its logs before its id, past the page limit
+	listPad   int  // unknown members added to the record a name lookup finds
 	mu        sync.Mutex
 	pages     int
 	logs      int
@@ -68,10 +70,21 @@ func (d *hostileDaemon) Do(ctx context.Context, req *http.Request, limit int64, 
 		record += pad.String()
 	}
 	switch {
+	case req.Method == http.MethodPost && req.URL.Path == "/processes" && d.cutCreate:
+		status = http.StatusCreated
+		page, _ := d.page(60000)
+		body = `{"logs":` + page + "," + record + "}"
 	case req.Method == http.MethodPost && req.URL.Path == "/processes":
 		status = http.StatusCreated
 		page, cursor := d.page(d.inline)
 		body = "{" + record + `,"lastCursor":` + fmt.Sprintf("%q", cursor) + `,"logs":` + page + "}"
+	case req.Method == http.MethodGet && req.URL.Path == "/processes":
+		var pad strings.Builder
+		for i := range d.listPad {
+			fmt.Fprintf(&pad, `,"y%d":0`, i)
+		}
+		body = `{"items":[{` + strings.Replace(processRecordTestBase, `"id":"record"`, `"id":"record","name":`+
+			fmt.Sprintf("%q", req.URL.Query().Get("name")), 1) + pad.String() + `}]}`
 	case req.URL.Path == "/processes/record":
 		body = "{" + record + "}"
 	case req.URL.Path == "/processes/record/logs":
@@ -108,17 +121,25 @@ func (b *countedRead) Read(p []byte) (int, error) {
 
 func runHostile(t *testing.T, daemon *hostileDaemon, tool, args string) string {
 	t.Helper()
+	text, isError := runHostileResult(t, daemon, tool, args)
+	require.False(t, isError, text)
+	return text
+}
+
+func runHostileResult(t *testing.T, daemon *hostileDaemon, tool, args string) (string, bool) {
+	t.Helper()
 	state := NewState(StateConfig{})
 	defer state.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	// Long enough that the budgets, not the call deadline, end each read, even
+	// under the race detector.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	result := Run(ctx, state, Env{SandboxID: "sandbox", Daemon: daemon, Grant: Grant{Exec: true}, OS: OSLinux},
 		tool, json.RawMessage(args), nil)
 	defer result.Release()
 	text, ok := result.Tool.Content[0].(*mcp.TextContent)
 	require.True(t, ok)
-	require.False(t, result.Tool.IsError, text.Text)
-	return text.Text
+	return text.Text, result.Tool.IsError
 }
 
 // parseSlack covers the byte past each limited body that shows it continues.
@@ -173,5 +194,29 @@ func TestExec_whenInlinePageIsLargeCountsIt(t *testing.T) {
 	// When
 	runHostile(t, daemon, "sandbox_exec", `{"command":"yes","wait_seconds":10}`)
 	// Then: the inline page counts against the call's parse budget.
+	require.LessOrEqual(t, daemon.consumed, int64(logParseLimit+parseSlack*4))
+}
+
+func TestProcessLogs_whenARecordExceedsTheRemainingBudgetRefusesIt(t *testing.T) {
+	// Given: process records of about 7 MiB, so the call's budget runs out
+	// partway through one.
+	daemon := &hostileDaemon{recordPad: 700000}
+	// When
+	text, isError := runHostileResult(t, daemon, "sandbox_process_logs", `{"process_id":"record"}`)
+	// Then: the record is refused within the budget instead of read whole.
+	require.True(t, isError)
+	require.Contains(t, text, "PAYLOAD_TOO_LARGE")
+	require.LessOrEqual(t, daemon.consumed, int64(logParseLimit+parseSlack*4))
+}
+
+func TestExec_whenCreateIsCutChargesTheNameLookup(t *testing.T) {
+	// Given: the create answers its output before its id, past the page
+	// limit, so the process is found by name, and that record is padded to
+	// about 30 MiB.
+	daemon := &hostileDaemon{cutCreate: true, listPad: 3000000}
+	// When
+	text, isError := runHostileResult(t, daemon, "sandbox_exec", `{"command":"yes","wait_seconds":0}`)
+	// Then: the lookup is held to what is left of the call's budget.
+	require.True(t, isError, text)
 	require.LessOrEqual(t, daemon.consumed, int64(logParseLimit+parseSlack*4))
 }

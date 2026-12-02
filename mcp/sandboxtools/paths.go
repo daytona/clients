@@ -45,43 +45,50 @@ func (c *call) resolvePath(ctx context.Context, value guestPath) (string, error)
 	if absolutePath(string(value), c.env.OS) {
 		return string(value), nil
 	}
-	base, err := c.workingDirectory(ctx)
+	info, err := c.workingDirectory(ctx)
 	if err != nil {
 		return "", err
 	}
+	return joinWorkingDirectory(info.directory, value, c.env.OS)
+}
+
+// joinWorkingDirectory resolves a relative path against base, which is "" when
+// there is no working directory.
+func joinWorkingDirectory(base string, value guestPath, os OS) (string, error) {
 	if base == "" {
 		return "", &localError{"BAD_REQUEST", "the working directory is unavailable; give an absolute path"}
 	}
-	if c.env.OS == OSWindows {
+	if os == OSWindows {
 		return joinWindowsPath(base, string(value)), nil
 	}
 	return path.Join(base, string(value)), nil
 }
 
-// workingDirectory is the base of relative paths, "" when there is none. A
-// failed read by the guest means there is none. A platform answer, such as a
-// sandbox that is not running or a rejected token, is returned, so the caller
-// can resume the sandbox, refresh its token or name the state. A quiet read
-// neither waits for a starting sandbox nor wakes one, so its platform answer
-// is first checked by repeating the read as an ordinary tool request.
-func (c *call) workingDirectory(ctx context.Context) (string, error) {
+// workingDirectory reads the sandbox's metadata for the base of relative
+// paths, whose directory is "" when there is none. A failed read by the guest
+// means there is none. A platform answer, such as a sandbox that is not
+// running or a rejected token, is returned, so the caller can resume the
+// sandbox, refresh its token or name the state. A quiet read neither waits for
+// a starting sandbox nor wakes one, so its platform answer is first checked by
+// repeating the read as an ordinary tool request, whose metadata is returned.
+func (c *call) workingDirectory(ctx context.Context) (sandboxInfo, error) {
 	info := c.state.sandboxInfo(ctx, c.env)
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return sandboxInfo{}, err
 	}
 	var outcome *OutcomeError
 	if !errors.As(info.err, &outcome) {
-		return info.directory, nil
+		return info, nil
 	}
 	if !c.env.Daemon.QuietReads() {
-		return "", info.err
+		return sandboxInfo{}, info.err
 	}
 	awake, _ := readInfo(ctx, c.env, false)
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return sandboxInfo{}, err
 	}
 	if awake.err != nil {
-		return "", awake.err
+		return sandboxInfo{}, awake.err
 	}
-	return awake.directory, nil
+	return awake, nil
 }

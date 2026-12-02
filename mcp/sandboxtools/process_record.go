@@ -29,17 +29,27 @@ type processRecord struct {
 	TruncatedHead        bool
 }
 
+// processRecordLimit bounds one process record's response.
+const processRecordLimit = 8 << 20
+
 func (c *call) getProcess(ctx context.Context, id string) (processRecord, error) {
-	record, _, err := c.readProcess(ctx, id)
+	record, _, err := c.readProcess(ctx, id, processRecordLimit)
 	return record, err
 }
 
-// readProcess is getProcess that also reports the bytes of JSON it parsed.
-func (c *call) readProcess(ctx context.Context, id string) (record processRecord, parsed int64, resultErr error) {
+// readProcess is getProcess within limit bytes, at most processRecordLimit,
+// that also reports the bytes of JSON it parsed. A record larger than limit
+// is refused.
+func (c *call) readProcess(
+	ctx context.Context, id string, limit int64,
+) (record processRecord, parsed int64, resultErr error) {
 	if !processRecordIDValid(id) {
 		return record, 0, &localError{"BAD_REQUEST", "process_id must be a safe process identifier"}
 	}
-	resp, err := c.do(ctx, requestSpec{Path: "/processes/" + id, Limit: 8 << 20})
+	if limit <= 0 {
+		return record, 0, recordOverBudget()
+	}
+	resp, err := c.do(ctx, requestSpec{Path: "/processes/" + id, Limit: min(limit, processRecordLimit)})
 	if err != nil {
 		return record, 0, err
 	}
@@ -47,10 +57,17 @@ func (c *call) readProcess(ctx context.Context, id string) (record processRecord
 	scanner := newJSONScanner(resp.Body)
 	defer func() { parsed = scanner.offset }()
 	record, err = scanProcessRecord(scanner, nil)
-	if err != nil {
-		return record, 0, err
+	if err == nil {
+		err = scanner.finish()
 	}
-	return record, 0, scanner.finish()
+	if errors.Is(err, ErrBodyLimit) && limit < processRecordLimit {
+		return record, 0, recordOverBudget()
+	}
+	return record, 0, err
+}
+
+func recordOverBudget() error {
+	return &localError{"PAYLOAD_TOO_LARGE", "the daemon's answers exceed what one call reads; call the tool again"}
 }
 
 func processStatus(p processRecord) string {

@@ -5,6 +5,7 @@ package sandboxtools_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -185,4 +186,37 @@ func TestExec_whenSandboxIsStartingRunsWithoutWorkingDirectory(t *testing.T) {
 	// Then: the command runs in the daemon's default directory.
 	require.False(t, result.Tool.IsError, fileResultText(t, result))
 	require.Empty(t, <-created)
+}
+
+// quietInfoRefused refuses the quiet metadata read, as a proxy does for a
+// sandbox that is still starting, and serves every other request.
+type quietInfoRefused struct{ *sandboxtest.Daemon }
+
+func (d quietInfoRefused) Do(ctx context.Context, req *http.Request, limit int64, opts sandboxtools.DoOptions) (*http.Response, error) {
+	if opts.Quiet && req.URL.Path == "/info" {
+		return nil, &sandboxtools.OutcomeError{Status: 409, Code: "SANDBOX_NOT_RUNNING", Delivery: sandboxtools.NotDelivered}
+	}
+	return d.Daemon.Do(ctx, req, limit, opts)
+}
+
+func TestExec_whenRelativeCwdRepeatsTheReadUsesItsActivity(t *testing.T) {
+	// Given: the quiet read is refused and the repeated read finds a daemon
+	// that counts running processes as activity.
+	fixture := newExecFixture(t)
+	fixture.daemon.PutFile("/workspace/sub/keep", nil)
+	fixture.env.Daemon = quietInfoRefused{fixture.daemon}
+	// When: a command is left running in a relative working directory.
+	result := fixture.run(t.Context(), execToolInput{Command: "sleep 60", Cwd: "sub", WaitSeconds: 0})
+	// Then: it ran there, and the result does not warn that only calls keep
+	// the sandbox active.
+	text := fileResultText(t, result)
+	require.False(t, result.Tool.IsError, text)
+	require.Contains(t, text, "status: running")
+	require.NotContains(t, text, "Only your calls keep this sandbox active")
+	for _, request := range fixture.daemon.Requests() {
+		if request.Method == http.MethodPost && request.Path == "/processes" {
+			return
+		}
+	}
+	t.Fatal("no process was created")
 }

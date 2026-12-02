@@ -26,7 +26,7 @@ func (o *processOutput) read(ctx context.Context, c *call, id string) (processRe
 		}
 		var err error
 		var parsed int64
-		record, parsed, err = c.readProcess(ctx, id)
+		record, parsed, err = c.readProcess(ctx, id, logParseLimit-o.parsedBytes)
 		o.parsedBytes += parsed
 		if err != nil {
 			return record, err

@@ -14,7 +14,10 @@ func (s *State) sandboxInfo(ctx context.Context, env Env) sandboxInfo {
 	if err := ctx.Err(); err != nil {
 		return sandboxInfo{err: err}
 	}
-	key := infoKey{env.SandboxID, env.OS, env.Daemon.QuietReads()}
+	// One answer for the key and the read, so a quiet entry is filled only by
+	// a quiet read.
+	quiet := env.Daemon.QuietReads()
+	key := infoKey{env.SandboxID, env.OS, quiet}
 	entry, start, ready := s.reserveInfo(key)
 	if start {
 		// One caller cannot cancel another's read. The final departing waiter
@@ -25,7 +28,7 @@ func (s *State) sandboxInfo(ctx context.Context, env Env) sandboxInfo {
 		s.mu.Unlock()
 		go func() {
 			defer cancel()
-			value, ttl := readInfo(readCtx, env, env.Daemon.QuietReads())
+			value, ttl := readInfo(readCtx, env, quiet)
 			s.finishInfo(entry, value, ttl)
 		}()
 	}
