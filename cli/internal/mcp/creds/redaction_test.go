@@ -5,6 +5,7 @@ package creds
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -82,4 +83,33 @@ func TestRedactionIncludesProfileRefreshCredential(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, calls)
 	require.Equal(t, "[redacted] [redacted]", RedactTokens(ctx, "original-credential renewed-credential"))
+}
+
+func TestRedactionMatchesJSONEscapedCredentials(t *testing.T) {
+	// Given: a credential holding characters a JSON string escapes, and
+	// structured output that carries it.
+	token := `tok"en\<a&b>/c`
+	ctx := WithTokenRedaction(t.Context(), token)
+	marshaled, err := json.Marshal(map[string]string{"echo": token})
+	require.NoError(t, err)
+	var plain strings.Builder
+	encoder := json.NewEncoder(&plain)
+	encoder.SetEscapeHTML(false)
+	require.NoError(t, encoder.Encode(map[string]string{"echo": token}))
+	for name, text := range map[string]string{
+		"raw":            "before " + token + " after",
+		"go json":        string(marshaled),
+		"no html escape": plain.String(),
+		"escaped slash":  strings.ReplaceAll(string(marshaled), "/", `\/`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When
+			redacted := RedactTokens(ctx, text)
+			// Then: no form of the credential is left.
+			require.Contains(t, redacted, "[redacted]")
+			for _, form := range tokenForms(token) {
+				require.NotContains(t, redacted, form)
+			}
+		})
+	}
 }

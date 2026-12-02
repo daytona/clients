@@ -4,6 +4,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -64,4 +65,39 @@ func TestOneSandboxConnectionErrorDoesNotEchoTheCredential(t *testing.T) {
 	require.ErrorAs(t, err, &rpc)
 	require.True(t, strings.Contains(rpc.Message, "[redacted]"), rpc.Message)
 	require.NotContains(t, rpc.Message, "Bearer test")
+}
+
+func TestStructuredResultIsWithheldWhenItsCredentialCannotBeScrubbedAsJSON(t *testing.T) {
+	// Given: a credential that appears in structured content as a number, where
+	// its replacement would not be JSON.
+	ctx := creds.WithTokenRedaction(t.Context(), "1234567890123")
+	call := &mcp.CallToolResult{
+		Content:           []mcp.Content{&mcp.TextContent{Text: "count 1234567890123"}},
+		StructuredContent: map[string]any{"count": 1234567890123},
+	}
+	// When
+	redactResult(ctx, call)
+	// Then: the result is withheld as an error, and nothing carries the credential.
+	require.True(t, call.IsError)
+	require.Nil(t, call.StructuredContent)
+	require.Len(t, call.Content, 1)
+	require.NotContains(t, call.Content[0].(*mcp.TextContent).Text, "1234567890123")
+}
+
+func TestStructuredResultKeepsItsShapeWhenItsCredentialIsScrubbed(t *testing.T) {
+	// Given: a credential inside a string of structured content.
+	ctx := creds.WithTokenRedaction(t.Context(), "secret-token")
+	call := &mcp.CallToolResult{
+		Content:           []mcp.Content{&mcp.TextContent{Text: "saw secret-token"}},
+		StructuredContent: map[string]any{"message": "saw secret-token", "count": 12345678901234567},
+	}
+	// When
+	redactResult(ctx, call)
+	// Then: the text and structure stay, with the credential replaced and the
+	// large integer kept as written.
+	require.False(t, call.IsError)
+	require.Equal(t, "saw [redacted]", call.Content[0].(*mcp.TextContent).Text)
+	raw, err := json.Marshal(call.StructuredContent)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"message":"saw [redacted]","count":12345678901234567}`, string(raw))
 }

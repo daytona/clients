@@ -5,6 +5,7 @@ package creds
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -42,17 +43,49 @@ func ObserveToken(ctx context.Context, token string) {
 	}
 }
 
-// RedactTokens removes known request credentials from upstream-derived text.
+// RedactTokens removes known request credentials from upstream-derived text,
+// as written or as a JSON string escapes them: structured results are scrubbed
+// in their JSON form.
 func RedactTokens(ctx context.Context, text string) string {
 	state, ok := ctx.Value(redactionKey{}).(*tokenRedaction)
 	if !ok {
 		return text
 	}
 	state.mu.Lock()
-	defer state.mu.Unlock()
-	pairs := make([]string, 0, 2*len(state.tokens))
+	var forms []string
 	for _, token := range state.tokens {
-		pairs = append(pairs, token, "[redacted]")
+		forms = append(forms, tokenForms(token)...)
+	}
+	state.mu.Unlock()
+	// Longest first, so a form that contains another is replaced whole.
+	slices.SortFunc(forms, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return strings.Compare(a, b)
+	})
+	forms = slices.Compact(forms)
+	pairs := make([]string, 0, 2*len(forms))
+	for _, form := range forms {
+		pairs = append(pairs, form, "[redacted]")
 	}
 	return strings.NewReplacer(pairs...).Replace(text)
+}
+
+// tokenForms returns a credential as written and as JSON string content
+// escapes it: with and without HTML escaping, and with "/" escaped as "\/".
+func tokenForms(token string) []string {
+	forms := []string{token}
+	for _, escapeHTML := range []bool{true, false} {
+		var encoded strings.Builder
+		encoder := json.NewEncoder(&encoded)
+		encoder.SetEscapeHTML(escapeHTML)
+		if encoder.Encode(token) != nil {
+			continue
+		}
+		quoted := strings.TrimSuffix(encoded.String(), "\n")
+		escaped := quoted[1 : len(quoted)-1]
+		forms = append(forms, escaped, strings.ReplaceAll(escaped, "/", `\/`))
+	}
+	return forms
 }

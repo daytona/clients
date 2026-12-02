@@ -153,8 +153,14 @@ func redactResult(ctx context.Context, call *mcp.CallToolResult) {
 		decoder := json.NewDecoder(strings.NewReader(redacted))
 		decoder.UseNumber()
 		var value any
-		if decoder.Decode(&value) == nil {
-			call.StructuredContent = value
+		if decoder.Decode(&value) != nil {
+			// The credential sat where its replacement is not JSON: withhold
+			// the result rather than return it unscrubbed.
+			call.StructuredContent = nil
+			call.IsError = true
+			call.Content = []mcp.Content{&mcp.TextContent{Text: "The tool result contained a credential and was withheld."}}
+			return
 		}
+		call.StructuredContent = value
 	}
 }
