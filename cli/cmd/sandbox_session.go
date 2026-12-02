@@ -105,6 +105,7 @@ func newSandboxSessionCreateCommand() *cobra.Command {
 			if tag != "" {
 				request.Tag = &tag
 			}
+			warnRawCredentialEnv(a.Stderr, env)
 			session, err := toolClient.StartProcess(cmd.Context(), request)
 			return printStartedProcess(a, session, err)
 		},

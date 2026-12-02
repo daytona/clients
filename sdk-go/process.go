@@ -51,6 +51,7 @@ func (s *Processes) StartArgs(
 func (s *Processes) start(
 	ctx context.Context, body processCreateRequest, timeout time.Duration,
 ) (*ProcessHandle, error) {
+	warnRawCredentialEnv(ctx, s.sandbox.client.config.logger, body.Env)
 	var raw json.RawMessage
 	if err := s.sandbox.toolbox().do(ctx, toolboxRequest{
 		Method: http.MethodPost, Path: "/processes", Body: body, Result: &raw, Timeout: timeout,

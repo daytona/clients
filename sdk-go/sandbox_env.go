@@ -40,6 +40,7 @@ func (s *Sandbox) UpdateEnv(ctx context.Context, env map[string]string, opts *Up
 			return err
 		}
 	}
+	warnRawCredentialEnv(ctx, s.client.config.logger, values)
 	return s.toolbox().do(ctx, toolboxRequest{
 		Method: http.MethodPost, Path: "/env",
 		Body: struct {

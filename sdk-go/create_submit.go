@@ -12,6 +12,9 @@ import (
 )
 
 func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sandbox, error) {
+	if prepared.body.Env != nil {
+		warnRawCredentialEnv(ctx, c.config.logger, *prepared.body.Env)
+	}
 	prepared.body.Key = createIdempotencyKey(prepared.body.Name, prepared.body.Key)
 	headers := make(http.Header)
 	if prepared.body.Region != "" {

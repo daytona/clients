@@ -22,6 +22,7 @@ from ._core import (
     timeout_millis_from_seconds,
     wait_budget,
 )
+from ._credential_warning import _warn_raw_credentials
 from ._transport import AsyncTransport
 from .errors import DaytonaError, KernelUnavailableError, create_error
 from .process import (
@@ -267,6 +268,7 @@ class AsyncInterpreterService:
         if env is not None:
             body["env"] = dict(env)
         timeout_millis_from_seconds(request_timeout)
+        _warn_raw_credentials(body.get("env"))
         payload = expect_object(
             await self._transport.send(
                 RequestSpec(
