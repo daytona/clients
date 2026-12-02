@@ -686,3 +686,29 @@ func TestAHugeRetryHintNeverWrapsToAnEarlyMint(t *testing.T) {
 	}
 	require.Equal(t, time.Duration(math.MaxInt64), f.hub.mintRefusedDelay(math.MaxInt64, 0))
 }
+
+func TestALimitAWatchHasNotHandledSurvivesAReconnect(t *testing.T) {
+	// Given: the watched id was refused with LIMIT, and the watch was told.
+	f := newFixture(t, 0)
+	_, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	_, next := live.Limited()
+	send(t, p, `{"type":"error","id":"sbx","code":"LIMIT","message":"retry"}`)
+	expectClosed(t, next)
+	refused, _ := live.Limited()
+	require.False(t, refused.IsZero())
+
+	// When: the socket is replaced before the watch looks.
+	require.NoError(t, p.conn.Close(websocket.StatusGoingAway, "restart"))
+	awaitTimer(t, f.clock, f.clock.Now().Add(125*time.Millisecond))
+	f.clock.advance(125 * time.Millisecond)
+	reconnected := receive(t, f.accepted)
+	nextFrame(t, reconnected, "subscribe")
+
+	// Then: the refusal is still there for the watch (the new socket's
+	// cooldown is clear: it subscribed at once).
+	at, _ := live.Limited()
+	require.Equal(t, refused, at)
+}

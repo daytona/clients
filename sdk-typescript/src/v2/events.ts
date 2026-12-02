@@ -1627,6 +1627,13 @@ export class WaitHub {
     const queuedAt = Date.now()
     this.enqueueSubscribeIds(sock, [waiter.sandboxId])
     this.whenSubscribeSent(waiter, queuedAt, (resubscribedAt) => {
+      // The id moved to another socket before its re-subscribe went out there:
+      // a send or an answer of that socket (its own watches') answers none of
+      // this wait's requests. The check starts over on that socket.
+      if (this.findSocketForSandbox(waiter.sandboxId) !== sock) {
+        this.finalCheck(waiter, silenceMs)
+        return
+      }
       const left = waiter.deadlineAtMs === undefined ? silenceMs : Math.max(0, waiter.deadlineAtMs - resubscribedAt) / 2
       // Only this id's own answer counts: a snapshot or a per-id NOT_FOUND
       // answering the re-subscribe. Another id's frame, a pong or a LIMIT
@@ -1635,11 +1642,14 @@ export class WaitHub {
         waiter.finalCheckTimer = undefined
         waiter.finalLimited = undefined
         if (waiter.settled || waiter.slot !== undefined) return
-        // The socket that holds the id now: a reconnect or a learned
-        // endpoint may have moved it, and an answer on the current one
-        // counts.
+        // A reconnect keeps the socket (an answer on its new connection
+        // counts); a move to another socket starts the check over there.
         const current = this.findSocketForSandbox(waiter.sandboxId)
         if (current === undefined || current.reading) return
+        if (current !== sock) {
+          this.finalCheck(waiter, silenceMs)
+          return
+        }
         // A snapshot repeating a refuted report answers nothing: the read
         // still runs.
         const answered = (current.answeredAt.get(waiter.sandboxId) ?? -Infinity) >= resubscribedAt
@@ -1647,8 +1657,7 @@ export class WaitHub {
           this.readWaiter(waiter, true)
         }
       }
-      const holder = this.findSocketForSandbox(waiter.sandboxId)
-      if (holder !== undefined && (holder.limitedAt.get(waiter.sandboxId) ?? -Infinity) >= resubscribedAt) {
+      if ((sock.limitedAt.get(waiter.sandboxId) ?? -Infinity) >= resubscribedAt) {
         decide(true)
         return
       }
@@ -2368,7 +2377,8 @@ export class WaitHub {
     sock.sentAt.clear()
     sock.lastSent.clear()
     sock.answeredAt.clear()
-    sock.limitedAt.clear()
+    // The LIMIT refusals stay (limitedAt): a final check that has not handled
+    // one yet still reads at once.
     dropConfirms(sock)
     for (const sid of sock.subscriptions) {
       sock.states.delete(sid)

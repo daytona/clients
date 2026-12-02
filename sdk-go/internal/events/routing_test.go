@@ -173,10 +173,12 @@ func TestMovingAWatchSignalsItsReadingChange(t *testing.T) {
 			f.hub.mu.Lock()
 			source.move("sbx", target)
 			f.hub.mu.Unlock()
-			// Then: the watch is told, and now reports the target's mode.
+			// Then: the watch is told, and now reports the target's mode and
+			// one move.
 			expectClosed(t, changes)
 			reading, _ = live.Reading()
 			require.Equal(t, test.targetR, reading)
+			require.Equal(t, uint64(1), live.Moves())
 		})
 	}
 }

@@ -84,6 +84,9 @@ type listener[T any] struct {
 	out     chan T
 	stop    func() bool
 	session *session[T]
+	// moves counts the times routing moved the listener to another session
+	// (WatchLiveness.Moves).
+	moves uint64
 }
 
 type entry[T any] struct {
@@ -126,7 +129,8 @@ type entry[T any] struct {
 	sentSignal chan struct{}
 	// limitedAt is when the id was last refused with LIMIT (per id, or the
 	// whole socket); limitSignal, while a watch waits for that, is closed
-	// when it happens (limit).
+	// when it happens (limit). Unlike refusedAt, a reconnect keeps it: it is
+	// the watches' notification, not the socket's cooldown.
 	limitedAt   time.Time
 	limitSignal chan struct{}
 }
@@ -359,6 +363,11 @@ func (h *Hub[T]) liveness(w *listener[T], id string) WatchLiveness {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			return w.session.reading, w.session.changes
+		},
+		Moves: func() uint64 {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return w.moves
 		},
 		Limited: func() (time.Time, <-chan struct{}) {
 			h.mu.Lock()

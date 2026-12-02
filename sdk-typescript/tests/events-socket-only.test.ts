@@ -1962,4 +1962,57 @@ describe('review round 5', () => {
       await h.detach()
     }
   })
+
+  it('keeps a LIMIT refusal a final check has not handled across the socket closing', async () => {
+    const api = fakeApi(() => 'booting')
+    const first = new FakeWebSocket()
+    const second = new FakeWebSocket()
+    const h = hub(api, [first, second], { clientPingAfterMs: 60_000 })
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+      waiting.catch(() => undefined)
+      await until(() => first.subscribed().length === 1)
+      first.inject({ type: 'error', id: 'abc-regiona', code: 'LIMIT', message: 'retry' })
+      const sock = [...(h as unknown as { sockets: Map<string, { limitedAt: Map<string, number> }> }).sockets.values()][0]!
+      const refused = sock.limitedAt.get('abc-regiona')
+      expect(refused).toBeDefined()
+      first.close(1006)
+      await until(() => second.subscribed().length >= 1, 2_000)
+      expect(sock.limitedAt.get('abc-regiona')).toBe(refused)
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('starts a final check over on the socket its id moved to', async () => {
+    // A's final check re-subscribed on its socket; the id then moves to the
+    // keeper's socket, which answers only the subscribe the move itself sent.
+    // That answers none of A's requests: the check re-subscribes on the new
+    // socket and, with no answer to that, reads once.
+    const api = fakeApi(() => 'booting')
+    const keeperSocket = new FakeWebSocket()
+    const waitSocket = new FakeWebSocket()
+    const h = hub(api, [keeperSocket, waitSocket], { clientPingAfterMs: 60_000 })
+    try {
+      const keeper = h.wait('x-regionb', started(), { timeout: 30_000, reader: api.instance })
+      keeper.catch(() => undefined)
+      await until(() => keeperSocket.subscribed().length >= 1)
+      const waiting = h.wait('abc-regiona', started(), { timeout: 4_000, reader: api.instance })
+      waiting.catch(() => undefined)
+      await until(() => waitSocket.subscribed().length >= 1)
+      h.learn('x-regionb', 'endpoint-b')
+      const abcOn = (ws: FakeWebSocket): number => ws.subscribed().filter((ids) => ids.includes('abc-regiona')).length
+      waitSocket.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      // The final check's re-subscribe goes out on the wait's socket.
+      await until(() => abcOn(waitSocket) >= 2, 5_000)
+      h.learn('abc-regiona', 'endpoint-b')
+      await until(() => abcOn(keeperSocket) >= 1)
+      keeperSocket.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 2 })
+      await expect(waiting).rejects.toBeInstanceOf(RequestTimeoutError)
+      expect(abcOn(keeperSocket)).toBeGreaterThanOrEqual(2)
+      expect(api.batches).toHaveLength(1)
+    } finally {
+      await h.detach()
+    }
+  }, 15_000)
 })

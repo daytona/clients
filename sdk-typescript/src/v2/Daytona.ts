@@ -221,10 +221,12 @@ export class Daytona {
    * these fields in, while a batched read (confirming reads made together
    * included) updates only the fields its item carries.
    * Once the create request has been accepted, the call returns the handle
-   * however the wait ends: a terminal state, a spent budget or a read that
-   * ultimately fails (refused credentials, a closed client and a missing
-   * sandbox included; a transient failure of a batched read is retried within
-   * the budget first) ends the wait, and the error is not thrown; only the create
+   * whenever the wait ends with an SDK error (a `DaytonaError`): a terminal
+   * state, a spent budget or a failed read (refused credentials, a closed
+   * client and a missing sandbox included); the error is not thrown. The
+   * fallback batch rounds retry a transient failure within the budget; the
+   * confirming reads and the final check's read do not. An unexpected error
+   * that is not a `DaytonaError` propagates; otherwise only the create
    * request's own failures throw. So call
    * `sandbox.refreshData()` before reading them. The
    * same holds for {@link createFromSnapshot}, {@link createFromBuild} and

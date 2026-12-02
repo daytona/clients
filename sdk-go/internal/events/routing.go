@@ -97,6 +97,7 @@ func (s *session[T]) move(id string, target *session[T]) {
 		for w := range e.listeners {
 			held.listeners[w] = struct{}{}
 			w.session = target
+			w.moves++
 		}
 		held.fresh, held.cached = true, nil
 		// The merged watch is as old as its oldest listener: the stale sweep
@@ -109,6 +110,7 @@ func (s *session[T]) move(id string, target *session[T]) {
 		target.entries[id] = e
 		for w := range e.listeners {
 			w.session = target
+			w.moves++
 		}
 	}
 	target.idleAt = time.Time{}

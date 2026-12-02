@@ -193,6 +193,19 @@ func (w *sandboxWait) terminalError(outcome stateObservation) *SandboxTerminalSt
 	}
 }
 
+// ended is the closed client's or the caller's error once either has ended:
+// checked after a select took a result, which Go may pick over a close or a
+// cancellation that became ready with it. A close or a cancellation wins.
+func (w *sandboxWait) ended(ctx context.Context) error {
+	if err := w.sandbox.client.ensureOpen(); err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return transportError(ctx, ctx.Err())
+	}
+	return nil
+}
+
 func (w *sandboxWait) check(ctx context.Context) error {
 	if err := w.sandbox.client.ensureOpen(); err != nil {
 		return err

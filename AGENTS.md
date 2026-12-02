@@ -1098,13 +1098,19 @@ skipping exist only in the TypeScript tool).
   `_subscribe_sent`, TypeScript `whenSubscribeSent`, Go
   `WatchLiveness.SentAt`), or the id is refused with `LIMIT` meanwhile (it
   then reads at once: Python / TypeScript `limited_at` / `limitedAt`, Go
-  `WatchLiveness.Limited`), is the sandbox read once, through the batched
+  `WatchLiveness.Limited`; a reconnect keeps the refusal for the waits that
+  have not handled it, while it clears the socket's per-id cooldown), is the sandbox read once, through the batched
   reads, inside the budget, judged by the socket that holds the id then
   (Python `final_check_schedule`, TypeScript
   `finalCheckSchedule`, Go `finalCheckSchedule`). Another id's frame, a pong
   and a socket opening do not count (Python / TypeScript `answered_at` /
   `answeredAt`, the send time of the latest subscribe an answer paired with;
-  Go the watch's `Update.Answered`).
+  Go the watch's `Update.Answered`). When routing moves the id to another
+  socket during the check, the check starts over there: a send or an answer
+  of the target socket (its own watches') answers none of this wait's
+  requests (Python `_final_check_on`, TypeScript `finalCheck`, Go
+  `checkMoved` / `WatchLiveness.Moves`). A close or a cancellation ready
+  together with a result wins over it in every SDK.
   That read is not retried: an answer that omits the id with
   `X-Daytona-Cells-Failed` ends that read without concluding the sandbox is
   missing, leaving the wait to run out with that unread read (503
@@ -1287,8 +1293,11 @@ skipping exist only in the TypeScript tool).
   show `stopped`. A closed client's waits raise `ClientClosedError`, the
   events hub's included.
   Once the create or fork REQUEST has succeeded, `create*()` and `fork()`
-  return the handle however their `wait_seconds` / `waitSeconds` wait ends:
-  budget spent, terminal state, or a failed read (any `DaytonaError`). A
+  return the handle however their `wait_seconds` / `waitSeconds` wait ends
+  with an SDK error: budget spent, terminal state, or a failed read (any
+  `DaytonaError`). The fallback batch rounds retry a transient failure
+  within the budget; the confirming reads and the final check's read do
+  not. A
   raised create or fork means the request itself failed, except for
   `SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
   carry the idempotency key because a sandbox may exist), caller

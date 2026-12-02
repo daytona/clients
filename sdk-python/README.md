@@ -1589,9 +1589,10 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   after a `-`, a region tag), are refused with `BadRequestError`, as a read of them
   would be, by every wait and lifecycle call before any request: such an id
   never shares a batched read with other waits.
-- **`create*()` and `fork()`** return the handle when their wait ends on a terminal state, a
-  spent budget or a failed read, instead of failing; wait on the handle (for
-  example `wait(until="started")`) to get the error.
+- **`create*()` and `fork()`** return the handle when their wait ends with an SDK error (a terminal
+  state, a spent budget or a failed read), instead of failing; wait on the handle (for
+  example `wait(until="started")`) to get the error. Cancellation and an unexpected error that is not a
+  `DaytonaError` propagate.
 
 The handle takes a reported error message verbatim (a report without one
 clears it); its other fields, the timestamps and lifecycle-policy deadlines
@@ -1612,8 +1613,8 @@ request; successive reads start at least 1 s apart, 2 s while none of their
 sandboxes changes, and a read the server held longer is followed at once. A
 429 or 503 with a retry hint holds every such read of the client back until
 the hint has passed; one without a hint holds its batch until the next round.
-The sandbox confirming reads of the events stream are the exception: they
-are not retried (see "How waits work"). When the budget runs out, its timeout error
+The fallback batch rounds retry a transient failure within the budget; the
+confirming reads and the final check's read do not (see "How waits work"). When the budget runs out, its timeout error
 carries the last failed read as `__cause__`. A wait without a deadline keeps
 retrying until the server answers, the caller cancels or the client is closed
 (which ends it with `ClientClosedError`); `images.get()` / `snapshots.get()`

@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"go.daytona.com/sdk/v2/internal/events"
@@ -1097,4 +1098,114 @@ func TestWait_aCloseThatBeganWinsOverAWaitThatEndedWithIt(t *testing.T) {
 		// Then: the close wins, whichever the wait took first.
 		require.ErrorIs(t, <-done, ErrClientClosed)
 	})
+}
+
+func TestWait_aFinalCheckAnswerFromBeforeAMoveDoesNotCount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the final check re-subscribed at 45 s; at 46 s routing moves
+		// the watch to another session, where a snapshot answering a
+		// subscribe sent at 45 s (the target's own) reaches it.
+		began := time.Now()
+		var reads []time.Duration
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads = append(reads, time.Since(began))
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		var moves atomic.Uint64
+		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+		source.sentAt = func() time.Time {
+			if resubscribed := source.resubscribes(); len(resubscribed) > 0 {
+				return resubscribed[len(resubscribed)-1]
+			}
+			return began
+		}
+		source.moves = moves.Load
+		source.onResubscribe = func() {
+			if len(source.resubscribes()) != 1 {
+				return
+			}
+			time.AfterFunc(time.Second, func() {
+				answered := time.Now().Add(-time.Second)
+				moves.Add(1)
+				source.setReading(false)
+				source.events <- stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2, Answered: answered}
+			})
+		}
+		sandbox.client.stateSource = source
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+		// Then: the wait re-subscribes on the new session at 46 s and, with no
+		// answer to that, reads once at the end of its window (half the 14 s
+		// left): the old answer did not stand for its own.
+		require.NoError(t, err)
+		require.Len(t, source.resubscribes(), 2)
+		require.Equal(t, []time.Duration{53 * time.Second}, reads)
+	})
+}
+
+func TestWait_aCloseOrCancellationReadyWithAResultWins(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		frame stateObservation
+	}{
+		{"a target", stateObservation{State: SandboxStateStarted, RawState: "running", Version: 1}},
+		{"a not-found", stateObservation{NotFound: true}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for range 20 {
+				synctest.Test(t, func(t *testing.T) {
+					// Given: the frame and the caller's cancellation are both
+					// ready when the wait looks.
+					sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+						writeJSON(t, w, sandboxFixture("sbx"))
+					})
+					events := make(chan stateObservation, 1)
+					sandbox.client.stateSource = &waitTestSource{events: events, lastFrame: time.Now}
+					ctx, cancel := context.WithCancel(t.Context())
+					done := make(chan error, 1)
+					go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: time.Minute}) }()
+					synctest.Wait()
+					events <- test.frame
+					cancel()
+					// Then: the cancellation wins, whatever the wait took first.
+					require.ErrorIs(t, <-done, context.Canceled)
+				})
+			}
+		})
+	}
+}
+
+func TestConfirmRead_aCancellationReadyWithTheBatchResultWins(t *testing.T) {
+	for range 20 {
+		synctest.Test(t, func(t *testing.T) {
+			// Given: two waits' confirming reads share one batch; the first
+			// wait's caller cancels while the server answers, so the result
+			// and the cancellation are both ready when the wait looks.
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/sandboxes/batch-wait", r.URL.Path)
+				cancel()
+				one, two := sandboxFixture("sbx"), sandboxFixture("sbxtwo")
+				writeJSON(t, w, map[string]any{"sandboxes": []any{one, two}})
+			})
+			other, err := sandbox.client.lifecycleSandbox("sbxtwo")
+			require.NoError(t, err)
+			first, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+			require.NoError(t, err)
+			second, err := other.newWait([]SandboxState{SandboxStateStarted})
+			require.NoError(t, err)
+			results := make(chan error, 1)
+			go func() {
+				_, readErr := second.confirmRead(t.Context())
+				results <- readErr
+			}()
+			// When
+			_, readErr := first.confirmRead(ctx)
+			// Then: the cancellation wins over the ready result; the other
+			// wait takes the answer.
+			require.ErrorIs(t, readErr, context.Canceled)
+			require.NoError(t, <-results)
+		})
+	}
 }

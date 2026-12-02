@@ -414,8 +414,9 @@ Every duration is a `time.Duration`:
   returns to 1 s when one does. A read the server held longer than the
   spacing is followed at once. A 429 or 503 with `RetryAfter` holds every
   batch of the client back until it has passed; one without it holds its
-  batch until the next round. The sandbox confirming reads of the events
-  stream are the exception: they are not retried (see "How waits work").
+  batch until the next round. The fallback batch rounds retry a transient
+  failure within the budget; the confirming reads and the final check's read
+  do not (see "How waits work").
   The timeout then wraps the last failed read. A wait without a deadline
   keeps retrying until the server answers,
   the context ends or the client is closed. `Images.Get` / `Snapshots.Get`
@@ -533,9 +534,10 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   after a `-`, a region tag), are refused with `daytona.ErrBadRequest`, as a read of them
   would be, by every wait and lifecycle call before any request: such an id
   never shares a batched read with other waits.
-- **`Create*` and `Fork`** return the handle when their wait ends on a terminal state, a
-  spent budget or a failed read, instead of failing; wait on the handle (for
-  example `Sandbox.Wait`) to get the error.
+- **`Create*` and `Fork`** return the handle when their wait ends with an SDK error (a terminal
+  state, a spent budget or a failed read), instead of failing; wait on the handle (for
+  example `Sandbox.Wait`) to get the error. The caller's cancellation or context deadline is
+  returned.
 
 The handle takes a reported error message verbatim (a report without one
 clears it); its other fields, the timestamps and lifecycle-policy deadlines

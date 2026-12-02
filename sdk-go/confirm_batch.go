@@ -89,6 +89,11 @@ func (w *sandboxWait) confirmRead(ctx context.Context) (stateObservation, error)
 	}
 	select {
 	case <-fetch.done:
+		// A close or a cancellation ready with the result wins over it.
+		if stopped := w.ended(ctx); stopped != nil {
+			batcher.leave(fetch)
+			return stateObservation{}, stopped
+		}
 	case <-ctx.Done():
 		batcher.leave(fetch)
 		return stateObservation{}, transportError(ctx, ctx.Err())

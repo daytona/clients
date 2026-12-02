@@ -1350,16 +1350,28 @@ class WaitHub:
         await _sleep(max(0.0, at - _clock.monotonic()))
         if not self._waiter_still_pending(waiter) or waiter.read_slot is not None:
             return
-        sock = self._find_socket_for_sandbox(waiter.sandbox_id)
-        if sock is None or sock.reading:
-            return
+        while True:
+            sock = self._find_socket_for_sandbox(waiter.sandbox_id)
+            if sock is None or sock.reading:
+                return
+            if not await self._final_check_on(waiter, sock, silence):
+                return
+            # The id moved to another socket after the re-subscribe went out:
+            # a send or an answer there (its own watches') answers none of
+            # this wait's requests. The check starts over on that socket.
+
+    async def _final_check_on(self, waiter: _Waiter, sock: _SocketState, silence: float) -> bool:
+        """One final check on ``sock``; True when the id moved to another
+        socket before it decided (the caller starts over there)."""
         # Batched into the next subscribe frame with every other waiter's;
         # the silence window starts when that frame goes out.
         queued_at = _clock.monotonic()
         self._enqueue_subscribe_ids(sock, [waiter.sandbox_id])
         resubscribed_at = await self._subscribe_sent(waiter, queued_at)
         if resubscribed_at is None:
-            return
+            return False
+        if self._find_socket_for_sandbox(waiter.sandbox_id) is not sock:
+            return self._waiter_still_pending(waiter)
         if waiter.deadline_at is not None:
             silence = min(silence, max(0.0, waiter.deadline_at - resubscribed_at) / 2)
         # Only this id's own answer counts: a snapshot or a per-id NOT_FOUND
@@ -1367,11 +1379,7 @@ class WaitHub:
         # does not; a LIMIT for the id (it gets no snapshot) reads at once.
         limited = asyncio.Event()
         waiter.final_resubscribed_at, waiter.final_limited = resubscribed_at, limited
-        held_by = self._find_socket_for_sandbox(waiter.sandbox_id)
-        if (
-            held_by is not None
-            and held_by.limited_at.get(waiter.sandbox_id, float("-inf")) >= resubscribed_at
-        ):
+        if sock.limited_at.get(waiter.sandbox_id, float("-inf")) >= resubscribed_at:
             limited.set()
         try:
             with contextlib.suppress(asyncio.TimeoutError):
@@ -1381,12 +1389,14 @@ class WaitHub:
         finally:
             waiter.final_resubscribed_at = waiter.final_limited = None
         if not self._waiter_still_pending(waiter) or waiter.read_slot is not None:
-            return
-        # The socket that holds the id now: a reconnect or a learned endpoint
-        # may have moved it, and an answer on the current one counts.
+            return False
+        # A reconnect keeps the socket (an answer on its new connection
+        # counts); a move to another socket starts the check over there.
         current = self._find_socket_for_sandbox(waiter.sandbox_id)
         if current is None or current.reading:
-            return
+            return False
+        if current is not sock:
+            return True
         # A snapshot repeating a refuted report answers nothing: the read
         # still runs.
         answered = current.answered_at.get(waiter.sandbox_id, float("-inf")) >= resubscribed_at
@@ -1396,6 +1406,7 @@ class WaitHub:
             or current.repeated_at.get(waiter.sandbox_id, float("-inf")) >= resubscribed_at
         ):
             self._read_waiter(waiter, once=True)
+        return False
 
     def _final_check_refused(self, sock: _SocketState, sandbox_ids: Iterable[str]) -> None:
         """A LIMIT for ids whose final check waits for its answer: no snapshot
@@ -1996,7 +2007,8 @@ class WaitHub:
         sock.sent_at.clear()
         sock.last_sent.clear()
         sock.answered_at.clear()
-        sock.limited_at.clear()
+        # The LIMIT refusals stay (limited_at): a final check that has not
+        # handled one yet still reads at once.
         for sandbox_id in list(sock.subscriptions):
             sock.states.pop(sandbox_id, None)
             sock.raw_states.pop(sandbox_id, None)

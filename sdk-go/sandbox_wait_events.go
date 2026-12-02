@@ -87,6 +87,9 @@ type waitObserver struct {
 	// meanwhile (WatchLiveness.Limited).
 	finalAnswered bool
 	limited       <-chan struct{}
+	// finalMoves is the watch's move count when the final check queued its
+	// re-subscribe: after a move, it re-subscribes on the new session.
+	finalMoves uint64
 }
 
 // observe decides the wait from the events socket. A terminal state that is
@@ -130,6 +133,7 @@ func (o *waitObserver) followReading(ctx context.Context) {
 	}
 	reading, changes := o.watch.activity.Reading()
 	o.changes = changes
+	o.checkMoved()
 	switch {
 	case reading:
 		o.startReading(ctx, false)
@@ -209,14 +213,22 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 	case <-timer:
 		return o.onTimer(ctx)
 	case <-sent:
-		o.checkResubscribeSent()
+		if !o.checkMoved() {
+			o.checkResubscribeSent()
+		}
 		return false, nil
 	case <-limited:
 		o.checkLimited(ctx)
 		return false, nil
 	case result := <-results:
+		if stopped := w.ended(ctx); stopped != nil {
+			return true, stopped
+		}
 		return o.onRead(ctx, result)
 	case event, ok := <-o.watch.events:
+		if stopped := w.ended(ctx); stopped != nil {
+			return true, stopped
+		}
 		if !ok {
 			// No socket decides any more: read in batches.
 			o.watch.events, o.changes = nil, nil
@@ -266,6 +278,9 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	if time.Now().Before(o.resubscribedAt.Add(o.silence)) {
 		return false, nil
 	}
+	if o.checkMoved() {
+		return false, nil
+	}
 	// Only this id's own answer counts: a snapshot answering the
 	// re-subscribe (a NOT_FOUND decides on its own). Another id's frame or a
 	// pong does not, and a snapshot repeating a refuted report answers
@@ -308,6 +323,9 @@ func (o *waitObserver) checkLimited(ctx context.Context) {
 // that frame goes out (checkResubscribeSent).
 func (o *waitObserver) queueFinalResubscribe() {
 	o.queuedAt = time.Now()
+	if o.watch.activity.Moves != nil {
+		o.finalMoves = o.watch.activity.Moves()
+	}
 	if o.watch.activity.Resubscribe != nil {
 		o.watch.activity.Resubscribe()
 	}
@@ -318,6 +336,22 @@ func (o *waitObserver) queueFinalResubscribe() {
 		return
 	}
 	o.checkResubscribeSent()
+}
+
+// checkMoved restarts a pending final check on the watch's new session when
+// routing moved the watch since its re-subscribe was queued: a send or a
+// snapshot of the old session, or one the target sent for its own watches,
+// answers none of this wait's requests. True when it restarted.
+func (o *waitObserver) checkMoved() bool {
+	if o.watch.activity.Moves == nil || (o.queuedAt.IsZero() && o.resubscribedAt.IsZero()) {
+		return false
+	}
+	if o.watch.activity.Moves() == o.finalMoves {
+		return false
+	}
+	o.resubscribedAt, o.finalAnswered, o.limited, o.sent = time.Time{}, false, nil, nil
+	o.queueFinalResubscribe()
+	return true
 }
 
 // armLimited makes the step wait for a LIMIT refusal of the id: one since the
@@ -471,6 +505,9 @@ func unreadError(id string) error {
 // noteFinalAnswer records a snapshot of this id answering the final check's
 // re-subscribe.
 func (o *waitObserver) noteFinalAnswer(event stateObservation) {
+	if o.checkMoved() {
+		return
+	}
 	if !o.resubscribedAt.IsZero() && !event.Answered.IsZero() && !event.Answered.Before(o.resubscribedAt) {
 		o.finalAnswered = true
 	}

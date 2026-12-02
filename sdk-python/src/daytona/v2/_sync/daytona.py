@@ -202,13 +202,15 @@ class Daytona:
         undecided goes on through the stream, its final check and the batched
         reads; a plain read it makes (a confirming read made alone) fills these
         fields in, while a batched read (confirming reads made together
-        included) updates only the fields its item carries. Once the create request has been
-        accepted, the call returns the handle however the wait ends: a
-        terminal state, a spent budget or a read that ultimately fails
-        (refused credentials, a closed client and a missing sandbox included;
-        a transient failure of a batched read is retried within the budget
-        first) ends the wait, and the error is not raised; only the create request's own
-        failures raise. So call :meth:`Sandbox.refresh_data` before
+        included) updates only the fields its item carries. Once the create
+        request has been accepted, the call returns the handle whenever the
+        wait ends with an SDK error (a :class:`DaytonaError`): a terminal
+        state, a spent budget or a failed read (refused credentials, a closed
+        client and a missing sandbox included); the error is not raised. The
+        fallback batch rounds retry a transient failure within the budget;
+        the confirming reads and the final check's read do not. Cancellation
+        and an unexpected error that is not a :class:`DaytonaError`
+        propagate; otherwise only the create request's own failures raise. So call :meth:`Sandbox.refresh_data` before
         reading them. The same holds
         for :meth:`create_from_snapshot`, :meth:`create_from_build` and
         :meth:`create_macos`.

@@ -1468,9 +1468,14 @@ async def test_the_final_checks_silence_window_starts_when_the_resubscribe_goes_
 
 
 @pytest.mark.anyio
-async def test_the_final_check_reads_the_socket_that_holds_the_id_now() -> None:
-    # The id moved to another socket during the silence window, and that
-    # socket heard a frame since the re-subscribe: no read.
+@pytest.mark.parametrize("answered_after_restart", [True, False])
+async def test_a_final_check_whose_id_moves_starts_over_on_the_new_socket(
+    answered_after_restart: bool,
+) -> None:
+    # The id moves to another socket during the silence window, where an
+    # answer from before the move (that socket's own subscribe) is recorded.
+    # It answers none of this wait's requests: the check re-subscribes on the
+    # new socket, and only an answer to that re-subscribe skips the read.
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     loop = asyncio.get_running_loop()
@@ -1484,10 +1489,17 @@ async def test_the_final_check_reads_the_socket_that_holds_the_id_now() -> None:
     hub._waiters["abc-region-a"] = [waiter]
     hub._sockets = {"old": old}
     reads: List[bool] = []
+    sent_on: List[str] = []
 
     def sent_at_once(sock: events_module._SocketState, ids: List[str]) -> None:
+        sent_on.append(sock.key)
         for sandbox_id in ids:
             sock.last_sent[sandbox_id] = events_module._clock.monotonic()
+        if sock is new and answered_after_restart:
+            # The new socket answers the restarted re-subscribe.
+            loop.call_later(
+                0.01, lambda: new.answered_at.__setitem__("abc-region-a", sock.last_sent["abc-region-a"])
+            )
 
     hub._enqueue_subscribe_ids = sent_at_once  # type: ignore[method-assign]
     hub._read_waiter = lambda _waiter, *, once=False: reads.append(once)  # type: ignore[method-assign]
@@ -1502,7 +1514,8 @@ async def test_the_final_check_reads_the_socket_that_holds_the_id_now() -> None:
         mover = asyncio.create_task(move())
         await asyncio.wait_for(hub._final_check(waiter, events_module._clock.monotonic(), 0.1), timeout=2)
         await mover
-        assert reads == []
+        assert sent_on == ["old", "new"]
+        assert reads == ([] if answered_after_restart else [True])
     finally:
         hub._waiters.clear()
         waiter.future.cancel()
@@ -2670,3 +2683,15 @@ async def test_a_close_that_began_wins_over_a_wait_that_ended_with_it() -> None:
     finished.set_result(WaitOutcome("started", "running"))
     with pytest.raises(ClientClosedError):
         await _until_client_closes(Closing(), finished)
+
+
+def test_a_limit_refusal_survives_the_socket_closing() -> None:
+    # A final check that has not handled a LIMIT yet must still read at once
+    # after the socket that refused the id closes.
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
+    sock = events_module._SocketState(key="region-a", region="region-a")
+    sock.subscriptions.add("abc-region-a")
+    hub._final_check_refused(sock, ["abc-region-a"])
+    refused = sock.limited_at["abc-region-a"]
+    hub._invalidate_socket_cache(sock)
+    assert sock.limited_at.get("abc-region-a") == refused

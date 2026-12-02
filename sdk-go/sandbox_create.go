@@ -43,8 +43,11 @@ import (
 // A plain read it makes (a confirming read made alone) refreshes every detail
 // field; a batched read (confirming reads made together included) updates
 // only the fields its item carries, so detail fields it omits stay
-// unknown. A terminal state, a spent budget or a failed read ends it with the
-// handle rather than an error.
+// unknown. A wait that ends with an SDK error (a terminal state, a spent
+// budget or a failed read) returns the handle rather than the error. The
+// fallback batch rounds retry a transient failure within the budget; the
+// confirming reads and the final check's read do not. The caller's
+// cancellation or context deadline is returned.
 // Call Refresh before reading Info().Resources, Info().Labels or other detail
 // fields. Inside the sandbox, nproc reports the CPU limit
 // (Resources.CPUMax * 2 vCPUs), while memory can start near

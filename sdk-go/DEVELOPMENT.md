@@ -262,19 +262,24 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   answers, `entry.sentAt` in the hub, paired oldest first) is no earlier than
   the confirmation decides. The final check re-subscribes at min(15s,
   budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one batched read
-  only if the id's own snapshot answering it (`Update.Answered` no earlier
-  than the re-subscribe) does not arrive within min(the 10s pong deadline,
-  half the budget left) of the re-subscribe going out, or at once when the
-  id is refused with `LIMIT` meanwhile (`finalCheckSchedule`;
-  `WatchLiveness.SentAt`; `WatchLiveness.Limited`; `finalAnswered`); other
-  ids' frames and pongs do not count. A session reads in batches until a new socket's first frame.
+  only if the id's own answer to it, a snapshot (`Update.Answered` no
+  earlier than the re-subscribe) or the id's own `NOT_FOUND` (which decides
+  the wait itself), does not arrive within min(the 10s pong deadline, half
+  the budget left) of the re-subscribe going out; only a `LIMIT` for the id
+  meanwhile reads at once (`finalCheckSchedule`; `WatchLiveness.SentAt`;
+  `WatchLiveness.Limited`, which a reconnect keeps while it clears the
+  socket's per-id cooldown; `finalAnswered`). Other ids' frames and pongs do
+  not count, and a move to another session (`WatchLiveness.Moves`) starts the
+  check over there (`checkMoved`). A session reads in batches until a new socket's first frame.
   While a session reads (three failed connects, any next
   connect more than `readWhileConnectAway` (1s) away for a retry hint or the
   back-off, events off or a permanently unavailable endpoint, where `watch`
   returns a nil channel),
   the wait joins the client's batched reads (`batch_reads.go`,
-  `batchReader`): `GET /sandboxes/batch-wait`, at most 200 ids and 11,000
-  encoded id bytes per request, one batch family per (socket endpoint,
+  `batchReader`): `GET /sandboxes/batch-wait`, at most 200 ids and an id
+  budget of 11,000 bytes per request, each id charged its query-escaped
+  length plus 3 bytes for the `%2C` separator (`idCost`), which keeps the
+  whole query under the API's 12,288-byte limit, one batch family per (socket endpoint,
   `wait` / `wait_exact`, status) query (`batchQuery`; the endpoint is the
   learned `X-Daytona-Cell` value, else the region tag; an id whose last read
   the held query answers at once moves to the unheld query,

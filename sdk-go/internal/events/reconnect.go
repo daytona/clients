@@ -66,9 +66,10 @@ func (s *session[T]) failed(connection Connection, err error) {
 	h := s.hub
 	for id, e := range s.entries {
 		e.sent, e.cached, e.fresh, e.sentAt, e.lastSent = false, nil, true, nil, time.Time{}
-		// A refusal (and its cooldown) belongs to the closed socket: the next
-		// one subscribes the id at once.
-		e.refusedAt, e.limitedAt = time.Time{}, time.Time{}
+		// A refusal's cooldown belongs to the closed socket: the next one
+		// subscribes the id at once. The refusal itself (limitedAt) stays: a
+		// watch that has not handled it yet still reads at once.
+		e.refusedAt = time.Time{}
 		if len(e.listeners) == 0 {
 			delete(s.entries, id)
 		}

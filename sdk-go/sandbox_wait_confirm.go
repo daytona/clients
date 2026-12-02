@@ -283,7 +283,8 @@ func (o *waitObserver) awaitRead(ctx context.Context, busy <-chan struct{}) bool
 	}
 	select {
 	case <-busy:
-		return false
+		// A close or a cancellation ready with the read wins over it.
+		return o.w.ended(ctx) != nil
 	case <-ctx.Done():
 	case <-o.w.sandbox.client.ctx.Done():
 	case <-expired:
