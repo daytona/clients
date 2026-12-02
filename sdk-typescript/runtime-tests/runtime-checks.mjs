@@ -52,8 +52,13 @@ function within(promise, ms, what) {
   ])
 }
 
+/**
+ * `options.localFiles` (Node.js runtimes): `ImageBuilder` from the runtime's
+ * `@daytona/sdk/v2` import, `v0` (its `@daytona/sdk/v0` module), and
+ * `contextDir`, the directory lib.sh `make_context_dir` writes.
+ */
 export async function runChecks(sdk, options) {
-  const result = { listOk: false, notFoundOk: false, toolboxListOk: false, toolboxWatchOk: false, capOk: false, v0: 'unchecked' }
+  const result = { listOk: false, notFoundOk: false, toolboxListOk: false, toolboxWatchOk: false, bulkReadOk: false, capOk: false, v0: 'unchecked' }
   const daytona = new sdk.Daytona({ apiKey: options.apiKey })
   try {
     const client = daytona.v2
@@ -97,6 +102,56 @@ export async function runChecks(sdk, options) {
         if (!result.toolboxWatchOk) result.toolboxWatchError = JSON.stringify({ seen, exitError: exitError && describe(exitError) })
       } catch (error) {
         result.toolboxWatchError = describe(error)
+      }
+    }
+
+    // Two bulk reads (a file transfer that sends a JSON body), then a plain
+    // request on the same client: each must settle, so no transfer leaves its
+    // connection unusable for the next request (requestTimeoutSeconds bounds
+    // every call, under `within`'s deadline).
+    const quick = new sdk.Daytona({ apiKey: options.apiKey, requestTimeoutSeconds: 3 })
+    try {
+      const quickBox = await within(quick.v2.get(SANDBOX_ID), 5_000, 'get()')
+      const steps = []
+      for (const step of ['readMany', 'readMany', 'stat']) {
+        const outcome = await within(step === 'stat' ? quickBox.fs.stat('/hello.txt') : quickBox.fs.readMany(['/hello.txt']), 5_000, `${step}()`).then(
+          (value) => step === 'stat' ? value.size === 12 : new TextDecoder().decode(value.files['/hello.txt']) === 'hello world\n',
+          (error) => describe(error),
+        )
+        steps.push(outcome)
+      }
+      result.bulkReadOk = steps.every((outcome) => outcome === true)
+      if (!result.bulkReadOk) result.bulkReadError = JSON.stringify(steps)
+    } catch (error) {
+      result.bulkReadError = describe(error)
+    } finally {
+      await quick.close()
+    }
+
+    // ImageBuilder local files (Node.js runtimes that pass `localFiles`): the
+    // builder is archived, hashed and uploaded, and the mock checks the
+    // archive before it accepts it.
+    if (options.localFiles !== undefined) {
+      try {
+        const builder = options.localFiles.ImageBuilder.fromDockerfile('FROM alpine:3.20').addLocalDir(options.localFiles.contextDir, '/app')
+        const image = await within(client.images.build(builder), 15_000, 'images.build()')
+        result.imageBuildOk = image.id === 'img_runtime_test' && image.status === 'ready'
+        if (!result.imageBuildOk) result.imageBuildError = JSON.stringify({ id: image.id, status: image.status })
+      } catch (error) {
+        result.imageBuildError = describe(error)
+      }
+    }
+
+    // v0's Image.fromDockerfile with a COPY glob (a v0-bundled package): its
+    // local-file helpers load Node modules the runtime's bundler must see.
+    if (options.localFiles?.v0 !== undefined && (await checkV0(daytona)) === 'bundled') {
+      try {
+        const image = options.localFiles.v0.Image.fromDockerfile(`${options.localFiles.contextDir}/Dockerfile`)
+        const sources = image.contextList.map((context) => context.archivePath)
+        result.v0ImageOk = sources.length === 1 && sources[0] === 'hello.txt'
+        if (!result.v0ImageOk) result.v0ImageError = JSON.stringify(sources)
+      } catch (error) {
+        result.v0ImageError = describe(error)
       }
     }
 

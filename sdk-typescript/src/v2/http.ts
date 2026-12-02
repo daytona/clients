@@ -291,6 +291,11 @@ export function inBrowser(): boolean {
       typeof (globalThis as { importScripts?: unknown }).importScripts === 'function')
 }
 
+/** What an aborted signal's waits reject with: its reason, or an `AbortError`. */
+function abortReasonOf(signal: AbortSignalLike): Error {
+  return signal.reason instanceof Error ? signal.reason : new DOMException('aborted', 'AbortError')
+}
+
 /**
  * Resolve with `promise`, or reject with the signal's reason as soon as it
  * aborts — WITHOUT cancelling the underlying work (it may be a token exchange
@@ -300,11 +305,11 @@ function abortableWait<T>(promise: Promise<T>, signal?: AbortSignalLike): Promis
   if (!signal) return promise
   if (signal.aborted) {
     promise.catch(() => undefined)
-    return Promise.reject(signal.reason instanceof Error ? signal.reason : new DOMException('aborted', 'AbortError'))
+    return Promise.reject(abortReasonOf(signal))
   }
   return new Promise<T>((resolve, reject) => {
     const onAbort = (): void => {
-      reject(signal.reason instanceof Error ? signal.reason : new DOMException('aborted', 'AbortError'))
+      reject(abortReasonOf(signal))
     }
     signal.addEventListener?.('abort', onAbort, { once: true })
     promise.then(
@@ -1629,12 +1634,18 @@ export class HttpTransport {
         ? requestConfig
         // Keep the caller's request meta (route template, sandbox id, retry flag).
         : { ...requestConfig, daytona: { ...(requestConfig as DaytonaAxiosRequestConfig | undefined)?.daytona, deadlineAt } } as DaytonaAxiosRequestConfig
-    const token = await withinDeadline(auth.bearer(), credentialDeadline())
+    // The caller's signal also ends a wait for the credential (the mint
+    // itself, shared by concurrent calls, is not cancelled), and an aborted
+    // signal starts no credential work.
+    const signal = config?.signal as AbortSignalLike | undefined
+    if (signal?.aborted) throw abortReasonOf(signal)
+    const token = await abortableWait(withinDeadline(auth.bearer(), credentialDeadline()), signal)
     try {
       return await run(bounded(withBearer(config, token)))
     } catch (error) {
       if (!(error instanceof DaytonaError) || error.statusCode !== 401) throw error
-      const fresh = await withinDeadline(auth.onUnauthorized(token), credentialDeadline())
+      if (signal?.aborted) throw abortReasonOf(signal)
+      const fresh = await abortableWait(withinDeadline(auth.onUnauthorized(token), credentialDeadline()), signal)
       if (fresh === undefined || fresh === token) throw error
       return run(bounded(withBearer(config, fresh)))
     }

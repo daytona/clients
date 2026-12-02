@@ -928,6 +928,30 @@ that drops long, quiet connections costs one round, which the wait retries,
 not the whole wait. The request that starts the
 process is never retried: when it fails, the process may already be running.
 
+`run()`, `session.run()`, `ProcessHandle.wait()` and `logs()` take a `signal`
+(an `AbortSignal`). Aborting it ends the call: the request in flight is closed,
+nothing more is sent, and the call rejects with the SDK's cancellation error,
+a `DaytonaError` with `statusCode` 499, `code` `'REQUEST_CANCELLED'` and
+`source` `'SDK'`, whose `cause` is the signal's reason (a cancelled file
+transfer throws `TransferCancelledError`, which carries the same status, code
+and source). A signal that is already aborted sends no
+request, so the command never starts. `streamLogs()` also takes a `signal`;
+aborting it ends the stream with the runtime's `AbortError`, as `fetch` does.
+Aborting stops
+the SDK, not the process: one that started keeps running in the sandbox until
+it exits or its `executionTimeoutSeconds` stops it. To be able to stop it,
+`start()` it and `kill()` the handle (`start()` takes no `signal`, so check
+for an abort that arrived while it ran):
+
+```ts
+const controller = new AbortController()
+const handle = await sandbox.process.start('npm test', { executionTimeoutSeconds: 600 })
+const stop = (): void => void handle.kill().catch(() => undefined)
+if (controller.signal.aborted) stop()
+else controller.signal.addEventListener('abort', stop, { once: true })
+const result = await handle.wait({ signal: controller.signal })
+```
+
 `process.start()` (and `session.start()`) sends `keepLogs: 'on_exit_ttl'`
 unless you pass another value: the sandbox keeps the record and log for a while
 after the process exits; `'until_cleanup'` keeps them until the process is
@@ -1183,7 +1207,16 @@ expiry the SDK interrupts the kernel (like ^C) and waits up to about 10 more
 seconds for the run to stop before returning the interrupted result, so a run
 can take up to about 10 seconds longer than `timeoutSeconds` (up to about 20
 when the sandbox cannot take the interrupt at once and the SDK keeps retrying
-it). Results are split into
+it). `interpreter.run()`, `runCode()` and `context.run()` also take a `signal`
+(an `AbortSignal`): aborting it closes the request in flight and rejects with
+the cancellation error (499, `REQUEST_CANCELLED`, see
+[Processes](#processes)), without interrupting the kernel, so code that started
+keeps running there. A run waiting behind another in the same context leaves
+the queue without starting; an isolated run still tries to delete its context
+before it rejects (as after any failed run, a failed delete is not reported,
+so the context can remain); and once `timeoutSeconds` has expired, the SDK's interrupt request
+finishes before the call rejects. Use `timeoutSeconds` to have the SDK
+interrupt the code. Results are split into
 `results[]`, `logs{stdout,stderr}`, `error`, and `process`. That rich result
 shape comes from the interpreter run path itself; reconnecting a serialized
 code-process handle later does not recreate it.
@@ -1257,7 +1290,12 @@ upstream; with `branch` (which must name the checked-out branch, else
 and `password` as given, but the sandbox uses credentials only as a pair: with
 just one of them the git operation runs without credentials.
 
-A timeout ends the SDK's wait, not the operation in the sandbox: a clone that
+`clone()`, `pull()` and `push()` also take a `signal` (an `AbortSignal`):
+aborting it closes the request and rejects with the cancellation error (499,
+`REQUEST_CANCELLED`, see [Processes](#processes)), and an already aborted
+signal sends no request.
+
+A timeout or an abort ends the SDK's wait, not the operation in the sandbox: a clone that
 times out can keep running and leave its destination directory behind, and a
 retry into the same path then fails because the destination is not empty.
 Clone into a new path, or remove the old one first.
@@ -1618,7 +1656,15 @@ vocabularies: a code this release does not know is kept as sent and the error
 is the class for its HTTP status; the `codes` namespace lists the known codes
 per source (`codes.API_ERROR_CODES`, `codes.CODE_STATUS`,
 `codes.isKnownErrorCode`, …). The SDK never follows an HTTP redirect: a 3xx
-response throws `DaytonaError` with its `statusCode` (source `SDK`). The standard errors' constructors take the
+response throws `DaytonaError` with its `statusCode` (source `SDK`). A
+command, code run, process wait or log read, or git remote call cancelled
+through its `signal` throws `DaytonaError` with `statusCode` 499 and
+`code` `'REQUEST_CANCELLED'` (source `SDK`, the signal's reason as `cause`);
+for a file transfer it is `TransferCancelledError`, which carries the same
+code, so `error.code === 'REQUEST_CANCELLED'` matches both. Two calls that
+also take a `signal` end differently: `streamLogs()` with the runtime's
+`AbortError`, and `followBuildLogs()` with `BuildLogInterruptedError` (code
+`BUILD_LOG_CANCELED`). The standard errors' constructors take the
 message plus an `ErrorOptions` object (`statusCode`, `code`, `source`,
 `traceId`, `cause`, …), so tests can build the errors your code handles. A few
 specialised errors build their own message from what identifies them instead:

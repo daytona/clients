@@ -7,6 +7,7 @@ source "$RUNTIME_LIB"
 install_traps
 rm -rf .next
 install_sdk
+make_context_dir
 
 export NEXT_TELEMETRY_DISABLED=1
 BUILD_LOG="$PWD/next-build.log"

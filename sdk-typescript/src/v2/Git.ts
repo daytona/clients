@@ -14,6 +14,7 @@ import { gitCommitFromWire, gitCommitResponseFromWire, gitRemoteFromWire, gitSta
 import { MAX_TIMER_DELAY_MS } from './options.js'
 import { deepFrozen } from './frozen.js'
 import { pathSequence } from './filesystemInputs.js'
+import { abortAware, callSignal, throwIfAborted } from './abort.js'
 
 export interface CloneOptions {
   /** Where to clone to, inside the sandbox. */
@@ -27,6 +28,13 @@ export interface CloneOptions {
   readonly password?: string
   /** Request budget in seconds; default 1800. */
   readonly timeoutSeconds?: number
+  /**
+   * Aborting it ends the call: the request is cancelled and the call rejects
+   * with the cancellation error (`REQUEST_CANCELLED`, 499, with the signal's
+   * reason as `cause`); an already aborted signal sends no request. A clone the sandbox already
+   * started may still finish there.
+   */
+  readonly signal?: AbortSignal
 }
 
 export interface CommitOptions {
@@ -47,6 +55,13 @@ export interface CredentialOptions {
   readonly remote?: string
   /** Request budget in seconds; default 1800. */
   readonly timeoutSeconds?: number
+  /**
+   * Aborting it ends the call: the request is cancelled and the call rejects
+   * with the cancellation error (`REQUEST_CANCELLED`, 499, with the signal's
+   * reason as `cause`); an already aborted signal sends no request. A pull or push the sandbox already
+   * started may still finish there.
+   */
+  readonly signal?: AbortSignal
 }
 
 export interface PushOptions extends CredentialOptions {
@@ -84,13 +99,13 @@ export interface RestoreOptions {
 }
 
 const CLONE_OPTION_KEYS = optionKeys<CloneOptions>()({
-  path: true, branch: true, commitId: true, depth: true, insecureSkipTls: true, username: true, password: true, timeoutSeconds: true,
+  path: true, branch: true, commitId: true, depth: true, insecureSkipTls: true, username: true, password: true, timeoutSeconds: true, signal: true,
 })
 const COMMIT_OPTION_KEYS = optionKeys<CommitOptions>()({ author: true, email: true, allowEmpty: true })
 const INIT_OPTION_KEYS = optionKeys<InitOptions>()({ bare: true, initialBranch: true })
-const CREDENTIAL_OPTION_KEYS = optionKeys<CredentialOptions>()({ username: true, password: true, branch: true, remote: true, timeoutSeconds: true })
+const CREDENTIAL_OPTION_KEYS = optionKeys<CredentialOptions>()({ username: true, password: true, branch: true, remote: true, timeoutSeconds: true, signal: true })
 const PUSH_OPTION_KEYS = optionKeys<PushOptions>()({
-  username: true, password: true, branch: true, remote: true, timeoutSeconds: true, setUpstream: true,
+  username: true, password: true, branch: true, remote: true, timeoutSeconds: true, setUpstream: true, signal: true,
 })
 const GIT_CONFIG_OPTION_KEYS = optionKeys<GitConfigOptions>()({ path: true, scope: true })
 const RESET_OPTION_KEYS = optionKeys<ResetOptions>()({ mode: true, target: true, files: true })
@@ -125,7 +140,9 @@ export class GitService {
       username: options.username,
       password: options.password,
     }
-    await this.transport.post<void>('/git/clone', body, timeoutConfig(options.timeoutSeconds))
+    const signal = remoteSignal(options.signal, 'git clone')
+    await this.transport.post<void>('/git/clone', body, timeoutConfig(options.timeoutSeconds, signal))
+      .catch((error: unknown) => { throw abortAware(error, signal, 'git clone') })
   }
 
   public async init(path: string, options: InitOptions = {}): Promise<void> {
@@ -211,7 +228,9 @@ export class GitService {
       branch: options.branch,
       remote: options.remote,
     }
-    await this.transport.post<void>('/git/pull', body, timeoutConfig(options.timeoutSeconds))
+    const signal = remoteSignal(options.signal, 'git pull')
+    await this.transport.post<void>('/git/pull', body, timeoutConfig(options.timeoutSeconds, signal))
+      .catch((error: unknown) => { throw abortAware(error, signal, 'git pull') })
   }
 
   /** Push to the configured or named remote. */
@@ -225,7 +244,9 @@ export class GitService {
       remote: options.remote,
       setUpstream: optionalBoolean(options.setUpstream, 'setUpstream') === true ? true : undefined,
     }
-    await this.transport.post<void>('/git/push', body, timeoutConfig(options.timeoutSeconds))
+    const signal = remoteSignal(options.signal, 'git push')
+    await this.transport.post<void>('/git/push', body, timeoutConfig(options.timeoutSeconds, signal))
+      .catch((error: unknown) => { throw abortAware(error, signal, 'git push') })
   }
 
   /** The config value, or undefined when the key is not set. */
@@ -316,9 +337,16 @@ function validateCloneDepth(depth: number | undefined): number | undefined {
   return depth
 }
 
-/** The request budget of a remote git operation, in axios milliseconds. */
-function timeoutConfig(timeoutSeconds: number | undefined): { readonly timeout: number } {
-  if (timeoutSeconds === undefined) return { timeout: GIT_REMOTE_TIMEOUT_SECONDS * 1000 }
+/** A remote call's `signal`, checked; an already aborted one throws before any request. */
+function remoteSignal(signal: unknown, what: string): AbortSignal | undefined {
+  const checked = callSignal(signal)
+  throwIfAborted(checked, what)
+  return checked
+}
+
+/** The request budget of a remote git operation, in axios milliseconds, with the caller's signal. */
+function timeoutConfig(timeoutSeconds: number | undefined, signal: AbortSignal | undefined): { readonly timeout: number; readonly signal?: AbortSignal } {
+  if (timeoutSeconds === undefined) return { timeout: GIT_REMOTE_TIMEOUT_SECONDS * 1000, signal }
   if (typeof timeoutSeconds !== 'number' || !Number.isFinite(timeoutSeconds) || timeoutSeconds < 0) {
     throw new BadRequestError('timeoutSeconds must be a non-negative finite number of seconds', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   }
@@ -326,5 +354,5 @@ function timeoutConfig(timeoutSeconds: number | undefined): { readonly timeout: 
   // SDK's own: 0, or a value above the longest timer, is no limit, as for
   // every 2.x timeout.
   const timeoutMs = Math.ceil(timeoutSeconds * 1000)
-  return { timeout: timeoutMs > MAX_TIMER_DELAY_MS ? 0 : timeoutMs }
+  return { timeout: timeoutMs > MAX_TIMER_DELAY_MS ? 0 : timeoutMs, signal }
 }
