@@ -230,12 +230,6 @@ const WS_CLOSED = 3
 
 
 // ---------------------------------------------------------------------------
-// Bare UUID RE (mirrors Python's _BARE_UUID_RE exactly)
-// ---------------------------------------------------------------------------
-
-const BARE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-// ---------------------------------------------------------------------------
 // Predicate types (exported for Sandbox.ts / Daytona.ts)
 // ---------------------------------------------------------------------------
 
@@ -421,13 +415,14 @@ class ReconnectError extends Error {
 /**
  * The region tag of a sandbox id, or `_` when it carries none.
  *
- * A bare
- * 8-4-4-4-12 UUID has no tag; otherwise the tag is everything after the FIRST
- * `-` (base58 has none, so it is the delimiter), unless that dash leads or
- * trails the id. Leading and trailing dashes do not identify a region.
+ * A UUID, in
+ * any spelling the API accepts (see `sandboxIdentity`), has no tag; otherwise
+ * the tag is everything after the FIRST `-` (base58 has none, so it is the
+ * delimiter), unless that dash leads or trails the id. Leading and trailing
+ * dashes do not identify a region.
  */
 export function regionOf(sandboxId: string): string {
-  if (sandboxId === '' || BARE_UUID_RE.test(sandboxId)) return '_'
+  if (sandboxId === '' || uuidHex(sandboxId) !== undefined) return '_'
   const dash = sandboxId.indexOf('-')
   if (dash <= 0 || dash === sandboxId.length - 1) return '_'
   return sandboxId.slice(dash + 1)

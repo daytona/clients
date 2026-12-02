@@ -17,7 +17,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import type { AxiosInstance } from 'axios'
-import { CLIENT_RULES, CONFIRM_RULES, WaitHub, defaultWsFactory, fallbackRetryPauseMs, mintRefusedPauseMs, finalCheckSchedule, frameChunks, otherKind, sandboxIdentity, targetPredicate } from '../src/v2/events'
+import { CLIENT_RULES, CONFIRM_RULES, WaitHub, regionOf, defaultWsFactory, fallbackRetryPauseMs, mintRefusedPauseMs, finalCheckSchedule, frameChunks, otherKind, sandboxIdentity, targetPredicate } from '../src/v2/events'
 import type { EventsHubConfig, WaitOutcome } from '../src/v2/events'
 import { waitForSandboxState } from '../src/v2/sandboxWait'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
@@ -3013,6 +3013,25 @@ describe('review round 5', () => {
       expect(api.mints).toBe(2)
       regionSocket.inject({ type: 'snapshot', id, status: 'deleted', version: 2 })
       await expect(waiting).resolves.toMatchObject({ state: 'destroyed' })
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it.each(['braced', 'urn'] as const)('reads %s UUID spellings in shared batches, as ids with no region tag', async (spelling) => {
+    // A braced or URN UUID carries no region tag (its hyphens are the UUID's):
+    // 500 such waits in one region share batches of up to 200, instead of
+    // each reading alone under a bogus region taken from its hyphens.
+    const spell = (index: number): string => {
+      const uuid = `0b8e4a8e-${(index + 1).toString(16).padStart(4, '0')}-4c8a-9f3e-2d1c0b9a8e70`
+      return spelling === 'braced' ? `{${uuid}}` : `urn:uuid:${uuid}`
+    }
+    expect(regionOf(spell(0))).toBe('_')
+    const api = fakeApi(() => 'running')
+    const h = hub(api, [], {}, { enabled: false })
+    try {
+      await Promise.all(Array.from({ length: 500 }, (_, index) => h.wait(spell(index), started(), { timeout: 30_000, reader: api.instance, regionHint: 'regiona' })))
+      expect(api.batches).toHaveLength(3)
     } finally {
       await h.detach()
     }

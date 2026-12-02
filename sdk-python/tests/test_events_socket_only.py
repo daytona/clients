@@ -3981,3 +3981,34 @@ async def test_a_learned_endpoints_not_found_for_an_untagged_id_routed_by_its_hi
             assert (await asyncio.wait_for(waiting, timeout=2)).state == "destroyed"
     finally:
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("spelling", ["braced", "urn"])
+async def test_braced_and_urn_uuid_spellings_carry_no_region_tag(spelling: str) -> None:
+    # A braced or URN UUID carries no region tag (its hyphens are the UUID's):
+    # 500 such waits in one region share batches of up to 200, instead of
+    # each reading alone under a bogus region taken from its hyphens.
+    def spell(index: int) -> str:
+        uuid_text = f"0b8e4a8e-{index + 1:04x}-4c8a-9f3e-2d1c0b9a8e70"
+        return "{" + uuid_text + "}" if spelling == "braced" else f"urn:uuid:{uuid_text}"
+
+    assert events_module.region_of(spell(0)) == "_"
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "running")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            await asyncio.wait_for(
+                asyncio.gather(
+                    *(
+                        hub.wait(spell(index), predicate, timeout=30, region_hint="region-a")
+                        for index in range(500)
+                    )
+                ),
+                timeout=20,
+            )
+        assert len(api.batches) == 3
+    finally:
+        await hub._close_hub()

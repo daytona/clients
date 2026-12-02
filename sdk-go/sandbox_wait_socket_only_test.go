@@ -1976,3 +1976,37 @@ func TestSocketOnly_anUnrequestedItemBesideAnIDTheSDKCannotDecodeLeavesItUnknown
 		})
 	}
 }
+
+func TestSocketOnly_bracedAndURNUUIDSpellingsCarryNoRegionTag(t *testing.T) {
+	for _, spelling := range []string{"braced", "urn"} {
+		t.Run(spelling, func(t *testing.T) {
+			// Given: 500 sandboxes named by braced or URN UUIDs, whose
+			// hyphens are the UUID's, not a region tag.
+			spell := func(index int) string {
+				uuidText := fmt.Sprintf("0b8e4a8e-%04x-4c8a-9f3e-2d1c0b9a8e70", index+1)
+				if spelling == "braced" {
+					return "{" + uuidText + "}"
+				}
+				return "urn:uuid:" + uuidText
+			}
+			require.Empty(t, regionOf(spell(0)))
+			api := newSocketOnlyAPI(t, func(string) string { return "running" })
+			client := api.client(t, api.server(), false)
+			ids := make([]string, 500)
+			for index := range ids {
+				ids[index] = spell(index)
+			}
+			// When
+			_, results := waitAll(t, client, ids, func(sandbox *Sandbox) error {
+				return sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second})
+			})
+			// Then: they share batches of up to 200, not one request each
+			// under a bogus region.
+			for _, err := range results {
+				require.NoError(t, err)
+			}
+			_, batches, _, _ := api.counts()
+			require.LessOrEqual(t, batches, 5)
+		})
+	}
+}

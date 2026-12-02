@@ -169,20 +169,14 @@ _STALE_SWEEP_IDS_PER_S: Final = 1_500
 # Utilities
 # ---------------------------------------------------------------------------
 
-_BARE_UUID_RE: Final = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-    re.IGNORECASE,
-)
-
-
 def region_of(sandbox_id: str) -> str:
     """Return the region tag from a sandbox id, ``"_"`` when it has none.
 
-    A bare 8-4-4-4-12 UUID
+    A UUID, in any spelling the API accepts (see :func:`sandbox_identity`),
     carries no tag; otherwise the tag is everything after the FIRST ``-``
     (base58 never contains one), unless the dash leads or trails the id.
     """
-    if not sandbox_id or _BARE_UUID_RE.match(sandbox_id):
+    if not sandbox_id or _uuid_hex(sandbox_id) is not None:
         return "_"
     dash = sandbox_id.find("-")
     if dash <= 0 or dash == len(sandbox_id) - 1:
