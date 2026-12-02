@@ -1306,7 +1306,9 @@ const { accessToken } = await sandbox.createAccessToken({ operations: ['toolbox:
 Connect with the `url` of an endpoint from `sandbox.mcp.endpoint()` and the
 narrower token as the bearer (`Authorization: Bearer <accessToken>`), in place
 of the endpoint's headers. The URL does not depend on the token, so mint that
-endpoint with a short `ttlSeconds`: its own broader token goes unused.
+endpoint with a short `ttlSeconds`: its own broader token goes unused. The
+narrower token lives for the `ttlSeconds` you give `createAccessToken()` (the
+deployment default when omitted).
 
 Always name the operations, never omit them or grant bare `toolbox` for
 MCP: older platforms must refuse rather than forward the connection.

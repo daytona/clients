@@ -299,7 +299,9 @@ must refuse the request rather than pass it into the sandbox. Connect with
 the `URL` of an endpoint from `MCPEndpoint` and the narrower token's
 `AccessToken` as the bearer (`Authorization: Bearer <token>`), in place of the
 endpoint's `Headers`. The URL does not depend on the token, so mint that
-endpoint with a short `TTL`: its own broader token goes unused. File-only
+endpoint with a short `TTL`: its own broader token goes unused. The narrower
+token lives for the `TTL` you give `CreateAccessToken` (zero keeps the
+deployment default). File-only
 access is not a code-execution boundary inside the guest: a written script
 can be run by a later process. When connecting multiple sandbox servers,
 namespace their identically named tools in your framework.
