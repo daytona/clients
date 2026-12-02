@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { AxiosInstance } from 'axios'
-import { CLIENT_RULES, WaitHub, finalCheckSchedule, frameChunks, sandboxIdentity, targetPredicate } from '../src/v2/events'
+import { CLIENT_RULES, WaitHub, finalCheckSchedule, frameChunks, otherKind, sandboxIdentity, targetPredicate } from '../src/v2/events'
 import type { EventsHubConfig, WaitOutcome } from '../src/v2/events'
 import { waitForSandboxState } from '../src/v2/sandboxWait'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
@@ -922,9 +922,10 @@ describe('review round 3', () => {
     return () => { clearInterval(timer) }
   }
 
-  it('reads a refuted report twice, then only at the final check', async () => {
+  it('reads a refuted report twice in its first 3.5 s, not on every snapshot', async () => {
     // Every snapshot says `failed` (provisional, never committed); every read
-    // says `booting`: one read, one re-read about 2 s later, then nothing.
+    // says `booting`: one read, one re-read about 2 s later, the next 4 s
+    // after that (the back-off), never on a repeated snapshot.
     const api = fakeApi(() => 'booting')
     const ws = new FakeWebSocket()
     const h = hub(api, [ws], { finalCheckReserveMs: 0, staleSweepTickMs: 20, staleAfterMinMs: 50, staleAfterMs: 50, staleAfterSlowMs: 50 })
@@ -1257,6 +1258,173 @@ describe('review round 4', () => {
     expect([...sockets.values()].some((sock) => sock.subscriptions.has('abc-regiona'))).toBe(false)
     await new Promise((r) => setTimeout(r, 30))
     expect(ws.subscribed()).toHaveLength(0)
+    await h.detach()
+  })
+})
+
+describe('review round 5', () => {
+  const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+  function base58(bytes: Uint8Array): string {
+    let value = 0n
+    for (const byte of bytes) value = value * 256n + BigInt(byte)
+    let text = ''
+    while (value > 0n) {
+      text = B58[Number(value % 58n)] + text
+      value /= 58n
+    }
+    return text
+  }
+  const uuidBody = (): string => base58(crypto.getRandomValues(new Uint8Array(16)).map((b, i) => (i === 0 ? b | 1 : b)))
+
+  it('fails an id of another kind alone, never poisoning a batch', async () => {
+    const api = fakeApi(() => 'running')
+    ;(api.instance.get as jest.Mock).mockImplementation(async (_url: string, config: { params: Record<string, unknown> }) => {
+      const ids = String(config.params['ids']).split(',')
+      api.batches.push(config.params)
+      if (ids.some((id) => id.startsWith('vol_'))) throw createDaytonaError('a volume id is not a sandbox id', 400, 'BAD_REQUEST', 'DAYTONA_API')
+      return { data: { sandboxes: ids.map((id) => detail(id, 'running')) }, headers: {} }
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    const ids = Array.from({ length: 199 }, () => crypto.randomUUID())
+    const volume = `vol_${uuidBody()}`
+    const results = await Promise.allSettled([...ids, volume].map((id) => h.wait(id, started(), { timeout: 10_000, reader: api.instance })))
+    expect(results.slice(0, -1).every((result) => result.status === 'fulfilled')).toBe(true)
+    const last = results[results.length - 1]!
+    expect(last.status).toBe('rejected')
+    expect((last as PromiseRejectedResult).reason).toMatchObject({ code: 'BAD_REQUEST' })
+    expect(String((last as PromiseRejectedResult).reason.message)).toContain('volume')
+    expect(api.batches.every((params) => !String(params['ids']).includes('vol_'))).toBe(true)
+    await h.detach()
+  })
+
+  it('refuses only well-formed ids of another kind', () => {
+    const body = uuidBody()
+    expect(otherKind(`vol_${body}`)).toBe('volume')
+    expect(otherKind(`snap_${body}-regiona`)).toBe('snapshot')
+    expect(otherKind(`img_${body}`)).toBe('image')
+    expect(otherKind(`fn_${body}`)).toBe('function')
+    for (const id of [`sbx_${body}`, body, 'vol_short', 'volume-regiona', crypto.randomUUID()]) expect(otherKind(id)).toBeUndefined()
+  })
+
+  const scaled = { confirmRereadMs: [20, 40, 80, 160], confirmRereadMaxMs: 300 }
+  function answerAllRefuted(ws: FakeWebSocket): () => void {
+    let answered = 0
+    const timer = setInterval(() => {
+      const frames = ws.subscribed()
+      for (const ids of frames.slice(answered)) for (const id of ids) ws.inject({ type: 'snapshot', id, status: 'failed', version: 1 })
+      answered = frames.length
+    }, 5)
+    return () => { clearInterval(timer) }
+  }
+
+  it('re-reads a refuted report on a back-off shared by its waits', async () => {
+    // Every snapshot repeats `failed`; every read shows `booting`. The report
+    // is read again at 2, 6, 14 and 30 s, then every 30 s (scaled 1:100):
+    // five minutes cost about 13 reads, shared by the three waits.
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, staleSweepTickMs: 20, staleAfterMinMs: 50, staleAfterMs: 50, staleAfterSlowMs: 50, ...scaled })
+    const stop = answerAllRefuted(ws)
+    const waits = [0, 1, 2].map(() => h.wait('abc-regiona', started(), { reader: api.instance }).catch(() => undefined))
+    await new Promise((r) => setTimeout(r, 240))
+    expect(api.singleReads).toHaveLength(4)
+    await new Promise((r) => setTimeout(r, 2_760))
+    expect(api.singleReads.length).toBeGreaterThanOrEqual(11)
+    expect(api.singleReads.length).toBeLessThanOrEqual(14)
+    expect(ws.subscribed().length).toBeGreaterThan(20)
+    stop()
+    await h.detach()
+    await Promise.all(waits)
+  }, 10_000)
+
+  it('ends an unbounded wait when the platform commits a refuted report', async () => {
+    // Two reads show `booting`; the platform then commits `failed`, which
+    // sends no frame. A wait with no deadline (no final check) learns it at
+    // the next re-read.
+    const answers = ['booting', 'booting']
+    const api = fakeApi(() => answers.shift() ?? 'failed')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { staleSweepTickMs: 20, staleAfterMinMs: 50, staleAfterMs: 50, staleAfterSlowMs: 50, ...scaled })
+    const stop = answerAllRefuted(ws)
+    await expect(h.wait('abc-regiona', started(), { reader: api.instance })).rejects.toBeInstanceOf(SandboxTerminalStateError)
+    expect(api.singleReads).toHaveLength(3)
+    stop()
+    await h.detach()
+  })
+
+  it('stops re-reading a refuted report when the report changes', async () => {
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, ...scaled })
+    const waiting = h.wait('abc-regiona', started(), { reader: api.instance }).catch(() => undefined)
+    await until(() => ws.subscribed().length === 1)
+    ws.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 2 })
+    await until(() => api.singleReads.length === 2)
+    ws.inject({ type: 'event', id: 'abc-regiona', status: 'booting', version: 3 })
+    await new Promise((r) => setTimeout(r, 500))
+    expect(api.singleReads).toHaveLength(2)
+    await h.detach()
+    await waiting
+  })
+
+  it('fails only the waits of a closed client when the confirming read goes through it', async () => {
+    const api = fakeApi(() => 'failed')
+    const closedReader = { defaults: { timeout: 30_000 }, get: jest.fn(async () => { throw new ClientClosedError() }) } as unknown as AxiosInstance
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const closed = h.wait('abc-regiona', started(), { timeout: 10_000, reader: closedReader })
+    void closed.catch(() => undefined)
+    await until(() => ws.subscribed().length === 1)
+    const other = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+    void other.catch(() => undefined)
+    await new Promise((r) => setTimeout(r, 20))
+    ws.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 2 })
+    await expect(closed).rejects.toBeInstanceOf(ClientClosedError)
+    await expect(other).rejects.toBeInstanceOf(SandboxTerminalStateError)
+    expect(api.singleReads).toEqual(['abc-regiona'])
+    await h.detach()
+  })
+
+  it('pulls an idle batch round in to the minimum interval when a newcomer joins', async () => {
+    // The batch's interval has grown (nothing changed for several rounds); a
+    // wait that joins right after a round starts is read at that round's
+    // start + 1 s, not after the grown interval (up to 2.4 s).
+    jest.spyOn(Math, 'random').mockReturnValue(0.99)
+    const api = fakeApi(() => 'booting')
+    const starts: Array<{ at: number, ids: string }> = []
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: { params: Record<string, unknown> }) => {
+      starts.push({ at: Date.now(), ids: String(config.params['ids']) })
+      return original(url, config)
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    const multi = targetPredicate(new Set<SandboxState>(['started', 'stopped']), new Set<SandboxState>(['error']))
+    try {
+      const first = h.wait('a-regiona', multi, { timeout: 30_000, reader: api.instance }).catch(() => undefined)
+      // Rounds at 0, ~1.2, ~3.6 s: the interval is now 2 s (+20%).
+      await until(() => starts.length === 3, 10_000)
+      await new Promise((r) => setTimeout(r, 20))
+      const second = h.wait('b-regiona', multi, { timeout: 30_000, reader: api.instance }).catch(() => undefined)
+      await until(() => starts.length === 4, 5_000)
+      expect(starts[3]!.ids).toContain('b-regiona')
+      expect(starts[3]!.at - starts[2]!.at).toBeLessThan(1_300)
+      await h.detach()
+      await Promise.all([first, second])
+    } finally {
+      jest.restoreAllMocks()
+    }
+  }, 20_000)
+
+  it.each([['absent', 'an earlier failure'], [null, undefined], ['disk full', 'disk full']] as const)('follows the presence of a batch item error (%s)', async (sent, expected) => {
+    const api = fakeApi(() => 'running')
+    const item: Record<string, unknown> = { ...detail('abc-regiona', 'running') }
+    if (sent !== 'absent') item['error'] = sent
+    ;(api.instance.get as jest.Mock).mockImplementation(async () => ({ data: { sandboxes: [item] }, headers: {} }))
+    const h = hub(api, [], {}, { enabled: false })
+    const { createSandbox } = await import('./helpers/sandbox')
+    const sandbox = createSandbox({ ...detail('abc-regiona', 'booting'), error: 'an earlier failure' }, api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+    await sandbox.wait({ timeoutSeconds: 10 })
+    expect(sandbox.error).toBe(expected)
     await h.detach()
   })
 })

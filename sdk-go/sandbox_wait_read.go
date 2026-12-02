@@ -142,16 +142,22 @@ func (w *sandboxWait) acceptBatchItem(item sandboxObservation) (stateObservation
 	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error}, nil
 }
 
-// mergeBatchItem is current with the item's state, wire status and error, and
-// every other field the item carried (present and not null), which replaces
-// current's. A field it omits, or sends as null, keeps current's: the API
-// builds batch-wait items without the detail extras (labels, the lifecycle
-// policy, spot, the run timestamps, the macOS boot mode and reservation, ...).
+// mergeBatchItem is current with the item's state and wire status, its error
+// message when it sent the field, and every other field the item carried
+// (present and not null), which replaces current's. A field it omits, or
+// sends as null, keeps current's: the API builds batch-wait items without the
+// detail extras (labels, the lifecycle policy, spot, the run timestamps, the
+// macOS boot mode and reservation, ...). The API sends "error" on every item,
+// null when no failure is recorded, describing the current state: sent (a
+// string or null) it replaces the handle's, so a null clears a stale one, as a
+// frame without one does; omitted it keeps the handle's.
 func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
 	fresh, carried := item.info, item.carried
 	out := current
-	out.State, out.RawState, out.Error = fresh.State, fresh.RawState, fresh.Error
-	out.jsonKnown.error = fresh.jsonKnown.error
+	out.State, out.RawState = fresh.State, fresh.RawState
+	if item.errorSent {
+		out.Error, out.jsonKnown.error = fresh.Error, fresh.jsonKnown.error
+	}
 	take := func(key string, apply func()) {
 		if carried[key] {
 			apply()
@@ -170,6 +176,8 @@ func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
 	take("persistent", func() { out.Persistent = clonePointer(fresh.Persistent) })
 	take("spot", func() { out.Spot = clonePointer(fresh.Spot) })
 	take("lifecycle_policy", func() { out.LifecyclePolicy = clonePointer(fresh.LifecyclePolicy) })
+	// A present labels object replaces the handle's, an empty one included.
+	// Batch items carry no labels today, so this only matters if they do.
 	take("labels", func() { out.Labels = maps.Clone(fresh.Labels) })
 	take("port_map", func() { out.PortMap = slices.Clone(fresh.PortMap) })
 	mergeBatchResources(&out, fresh, carried)

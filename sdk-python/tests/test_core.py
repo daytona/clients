@@ -261,8 +261,7 @@ _CONTRACT_ROUTE_PREFIXES: Final = (
     "/volumes",
 )
 
-_API_ROUTE_ALLOWLIST: Final[dict[tuple[str, str], str]] = {
-}
+_API_ROUTE_ALLOWLIST: Final[dict[tuple[str, str], str]] = {}
 
 
 async def _no_sleep(_seconds: float) -> None:
@@ -2172,18 +2171,27 @@ async def test_running_macos_fork_returns_a_stopped_handle_when_its_wait_budget_
                 now = 61.0
             return response
 
-    api = SlowDetailTransport([
-        _sandbox_detail_payload("mac", "running", sandbox_class="macos"),
-        {"id": "f", "status": "pending", "forked_from": "mac", "toolbox_proxy_url": "https://proxy.example"},
-        _sandbox_detail_payload("f", "stopped", sandbox_class="macos"),
-    ])
+    api = SlowDetailTransport(
+        [
+            _sandbox_detail_payload("mac", "running", sandbox_class="macos"),
+            {
+                "id": "f",
+                "status": "pending",
+                "forked_from": "mac",
+                "toolbox_proxy_url": "https://proxy.example",
+            },
+            _sandbox_detail_payload("f", "stopped", sandbox_class="macos"),
+        ]
+    )
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     sandbox = lazy_sandbox(client, "mac")
     sandbox._api = api  # type: ignore[attr-defined]
     fork = await sandbox.fork() if wait_seconds is None else await sandbox.fork(wait_seconds=wait_seconds)
     assert (fork.id, fork.state) == ("f", "stopped")
     assert [(spec.method, spec.path) for spec in api.specs] == [
-        ("GET", "/sandboxes/mac"), ("POST", "/sandboxes/mac/fork"), ("GET", "/sandboxes/f"),
+        ("GET", "/sandboxes/mac"),
+        ("POST", "/sandboxes/mac/fork"),
+        ("GET", "/sandboxes/f"),
     ]
 
 
@@ -7257,9 +7265,7 @@ async def test_interpreter_timed_out_result_bounds_the_log_snapshot() -> None:
 async def test_pty_delete_refuses_non_pty_processes() -> None:
     transport = RecordingTransport([_process_payload("p1", "exec", "running")])
     pty = AsyncPtyService(AsyncProcessService("sbx", transport))
-    with pytest.raises(
-        UnsupportedOperationError, match="pty.delete\\(\\) is only supported for pty handles"
-    ):
+    with pytest.raises(UnsupportedOperationError, match="pty.delete\\(\\) is only supported for pty handles"):
         await pty.delete("p1")
     # Only the metadata lookup was sent — no signal, no cleanup.
     assert [(spec.method, spec.path) for spec in transport.specs] == [("GET", "/processes/p1")]
@@ -8584,7 +8590,8 @@ async def test_sandbox_delete_sets_destroyed_only_after_follow_up_404():
     api = RecordingTransport(
         [
             {},
-            create_error("missing", 404, code_names.NOT_FOUND, "DAYTONA_API"),
+            # The batch omits the id: the sandbox is gone.
+            {"sandboxes": []},
         ]
     )
     bind_api(client, api)
@@ -9568,7 +9575,8 @@ async def test_delete_by_id_waits_until_destroyed_and_counts_a_404_as_done():
         [
             {},
             _sandbox_detail_payload("sb-123", "deleting"),
-            create_error("sandbox not found", 404, "NOT_FOUND", "DAYTONA_API"),
+            # The batch omits the id: the sandbox is gone.
+            {"sandboxes": []},
         ]
     )
     bind_api(client, api)
@@ -9910,10 +9918,10 @@ def _is_single_read(path: str) -> bool:
 
 def batch_answer(response: object) -> object:
     """A scripted answer to a sandbox read, as ``GET /sandboxes/batch-wait``
-    answers it: the sandbox in ``sandboxes``, none for a 404 (the batch omits
-    an id it cannot find), any other error raised as is."""
-    if isinstance(response, NotFoundError):
-        return {"sandboxes": []}
+    answers it: a scripted sandbox detail in ``sandboxes``. An error (a 404
+    included, which is a failed batch request, never a missing sandbox) is
+    raised as is; a scripted batch, ``{"sandboxes": []}`` for an omitted id,
+    stays as it is."""
     if isinstance(response, Exception):
         raise response
     if isinstance(response, dict) and "sandboxes" not in response:
@@ -12746,15 +12754,22 @@ async def test_start_resumes_a_paused_macos_sandbox(source_status):
 @pytest.mark.parametrize(("transition", "settled"), [("stopping", "stopped"), ("pausing", "stopped")])
 async def test_start_waits_for_an_inflight_operation_before_sending_start(transition, settled):
     payload = _sandbox_detail_payload("mac", "running", sandbox_class="macos", persistent=True)
-    api = RecordingTransport([
-        {**payload, "status": transition}, {**payload, "status": settled}, {}, payload,
-    ])
+    api = RecordingTransport(
+        [
+            {**payload, "status": transition},
+            {**payload, "status": settled},
+            {},
+            payload,
+        ]
+    )
     sandbox = AsyncSandbox(sandbox_info_from_id("mac"), api, None)
     await sandbox.start(timeout=10)
     assert sandbox.state == "started"
     assert [(spec.method, spec.path) for spec in api.specs] == [
-        ("GET", "/sandboxes/mac"), ("GET", "/sandboxes/mac"),
-        ("POST", "/sandboxes/mac/start"), ("GET", "/sandboxes/mac"),
+        ("GET", "/sandboxes/mac"),
+        ("GET", "/sandboxes/mac"),
+        ("POST", "/sandboxes/mac/start"),
+        ("GET", "/sandboxes/mac"),
     ]
 
 
@@ -13912,3 +13927,16 @@ async def test_image_build_and_pull_submissions_are_ordinary_requests_with_one_o
     }
     with pytest.raises(TypeError):
         await images.build(ImageBuilder.from_dockerfile("FROM x"), timeout=5)  # type: ignore[call-arg]
+
+
+@pytest.mark.anyio
+async def test_a_404_of_the_batch_request_is_never_a_finished_delete():
+    # A 404 of the batch-wait request itself is a failed request, raised as
+    # is; only an id the answer omits is a sandbox gone.
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    api = RecordingTransport([{}, create_error("missing", 404, "NOT_FOUND", "DAYTONA_API")])
+    bind_api(client, api)
+    sandbox = lazy_sandbox(client, "sbx")
+    with pytest.raises(NotFoundError):
+        await sandbox.delete(timeout=10)
+    assert sandbox.state != "destroyed"

@@ -12,7 +12,6 @@ sandbox_restart_test.go.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from typing import Callable
 
 import httpx
@@ -328,12 +327,17 @@ async def _confirm_a_held_state(
             step = asyncio.create_task(
                 sandbox._wait_for_state(states, terminal, timeout=20, confirm_held=True)  # type: ignore[arg-type]
             )
-            # A state that needs no read (a held target) is answered by the
-            # socket alone; the default read fails if one is made.
-            held_target = read == "500"
+            # Classified from the held state itself: a held target is
+            # confirmed by a fresh snapshot, a held terminal state by one
+            # read, and any other held state needs neither.
+            from daytona.v2._core import sandbox_state
+
+            decoded = sandbox_state(held)
+            held_target = decoded in states
+            held_terminal = not held_target and decoded in terminal
             if held_target:
                 await asyncio.wait_for(_until(lambda: subscribes() == 2), timeout=5)
-            else:
+            elif held_terminal:
                 await asyncio.wait_for(_until(lambda: reads.call_count == 1), timeout=5)
             await drain()
             for version, frame in enumerate(then, start=2):
@@ -341,12 +345,12 @@ async def _confirm_a_held_state(
                 ws.inject({"id": sandbox_id, "version": version, "error": None, **frame})
                 await drain()
             await asyncio.wait_for(step, timeout=5)
-            assert reads.call_count == (0 if held_target else 1)
+            assert reads.call_count == (1 if held_terminal else 0)
             return sandbox, subscribes()
     finally:
         if background is not None:
             background.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
+            with pytest.raises(asyncio.CancelledError):
                 await background
         await client.close()
 
@@ -515,6 +519,6 @@ async def test_restart_confirms_a_live_terminal_event_with_one_read(monkeypatch:
     finally:
         if background is not None:
             background.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
+            with pytest.raises(asyncio.CancelledError):
                 await background
         await client.close()

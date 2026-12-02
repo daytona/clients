@@ -142,6 +142,38 @@ func (b *batchReader) leave(member *batchMember) {
 
 func idCost(id string) int { return len(url.QueryEscape(id)) + 3 }
 
+// otherKindPrefixes are the id prefixes of other resource kinds the API knows
+// (followed by base58 of a UUID's 16 bytes): it refuses a read of one as a
+// sandbox with 400.
+var otherKindPrefixes = []struct{ prefix, kind string }{
+	{"vol_", "volume"}, {"img_", "image"}, {"snap_", "snapshot"}, {"fn_", "function"},
+}
+
+// otherKind is the resource kind a well-formed id of another kind names
+// ("volume" for vol_ plus base58 of a UUID, with or without a region tag), or
+// "" for any other id.
+func otherKind(id string) string {
+	for _, known := range otherKindPrefixes {
+		if body, ok := strings.CutPrefix(id, known.prefix); ok {
+			head, _, _ := strings.Cut(body, "-")
+			if base58UUID(head) != "" {
+				return known.kind
+			}
+		}
+	}
+	return ""
+}
+
+// notASandboxID is the error of a well-formed id of another kind, as a read
+// of it gives; nil for any other id.
+func notASandboxID(id string) error {
+	if kind := otherKind(id); kind != "" {
+		message := fmt.Sprintf("%q is a %s id, not a sandbox id", id, kind)
+		return newSDKError(CodeBadRequest, http.StatusBadRequest, message)
+	}
+	return nil
+}
+
 // idTooLong is the error of an id no request can carry (a subscribe frame or a
 // batched read), as a read of it gives; nil for any other id.
 func idTooLong(id string) error {

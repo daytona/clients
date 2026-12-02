@@ -1042,18 +1042,29 @@ skipping exist only in the TypeScript tool).
   `GET /sandboxes/{id}` while budget remains, shared by every wait on the id
   (Python `WaitHub._report_terminal`, TypeScript `WaitHub.reportTerminal`,
   per socket; Go `waitObserver.confirmTerminal` through the client's
-  `confirmBook`), and that read decides: a target returns, a state terminal
+  `confirmBook`, keyed by `sandboxIdentity`; the read goes through one wait's
+  client, and a refusal of that client itself (401, 403, closed) fails only
+  that client's waits, the others reading again through theirs), and that
+  read decides: a target returns, a state terminal
   for the wait that no lag can show (or the reported state itself, shown
   again) raises with the read's state and reason, and any other state
   refutes the report. The refuted `(wire status, version)` is kept per id
-  (Python / TypeScript `refuted` per socket, Go `confirmEntry`), cleared when
-  the id is released: frames and held states repeating it trigger no read
-  and decide nothing; a different status or a higher version is a new
-  report. A refuted report is read exactly once more about 2 s after the
-  first read (±10%; the first may have been answered before the platform
-  committed it, and that commit sends no new frame), then only by the final
-  check, at which a snapshot repeating it counts as no frame: at most 2 reads
-  per report, plus the final check. With no budget left, or when the read
+  (Python / TypeScript `refuted` per socket, Go `confirmReport`, one per
+  report, so a read still on the wire for an older report never writes into
+  a newer one), cleared when the id is released: frames and held states
+  repeating it trigger no read and decide nothing; a different status or a
+  higher version is a new report, and ends the refuted one's re-reads. While
+  a refuted report keeps repeating it is read again on a back-off of 2 s,
+  4 s, 8 s, 16 s, then every 30 s (each ±10%; Python `_CONFIRM_REREAD_S` /
+  `_CONFIRM_REREAD_MAX_S`, TypeScript `CONFIRM_REREAD_MS` /
+  `CONFIRM_REREAD_MAX_MS`, Go `confirmRereadAfter` / `confirmRereadMax`),
+  shared by every wait on the id, because a read may have been answered
+  before the platform committed the report and that commit sends no new
+  frame: without the re-reads a wait with no deadline (no final check) would
+  never end. That costs at most one plain read per 30 s per id stuck on a
+  refuted report (about 13 in five minutes), whatever the number of waits.
+  At the final check a snapshot repeating a refuted report counts as no
+  frame. With no budget left, or when the read
   fails with anything but a 401 / 403 / 404 or a closed client, the report
   itself raises (a 404 after a reported `destroyed` confirms it). A wait
   whose target is `destroyed` ends on it with no read. A
@@ -1124,10 +1135,16 @@ skipping exist only in the TypeScript tool).
   accepts a sandbox id as a bare UUID or base58 of its 16 bytes, with or
   without `sbx_` and the region tag, and answers with its canonical spelling
   (Python `sandbox_identity`, TypeScript `sandboxIdentity`, Go
-  `sandboxIdentity`). An id too long for any request (over the 11,000-byte
-  id budget, which is below the subscribe frame's) fails its wait up front
-  with the `BadRequestError` a read would give, before any subscribe or
-  read. An id the response omits is not found (`destroyed` for a delete),
+  `sandboxIdentity`). An id too long for any request (more than 10,997
+  encoded bytes: the 11,000-byte id budget less the 3-byte `%2C` separator,
+  which is below the subscribe frame's limit), and a well-formed id of
+  another kind (`vol_`, `img_`, `snap_` or `fn_` plus base58 of a UUID, with
+  or without a region tag: Python `other_kind`, TypeScript `otherKind`, Go
+  `otherKind`), fail their wait up front with the `BadRequestError` a read
+  of them would give, before any subscribe or read. The API refuses a whole
+  batch-wait with 400 when one token is an id of another kind, and such an
+  id, with no region tag, would share a batch with every untagged sandbox
+  id. An id the response omits is not found (`destroyed` for a delete),
   unless the response carries `X-Daytona-Cells-Failed` (the API could not
   read some endpoints), an item that names no id (skipped: no wait can tell
   it answers it), or an unrequested item whose id decodes to no identity:
@@ -1146,9 +1163,11 @@ skipping exist only in the TypeScript tool).
   terminal raises with the read's state and reason); batch-wait items are
   sparse (no labels, lifecycle policy, spot fields, macOS boot mode or
   reservation; the run timestamps come as null), so the handle
-  takes its state and error message, and every other field it carries
-  (present and not null) replaces the handle's, while an omitted or null one
-  keeps it (Python `AsyncSandbox._adopt_batch_item` / `_BATCH_ITEM_FIELDS`,
+  takes its state, its error message when the item sends the field (the
+  API always sends it, null when no failure is recorded, so a null clears
+  the handle's, as a frame without one does; omitted it keeps the handle's),
+  and every other field it carries (present and not null) replaces the
+  handle's, while an omitted or null one keeps it (Python `AsyncSandbox._adopt_batch_item` / `_BATCH_ITEM_FIELDS`,
   TypeScript `adoptBatchItem`, Go `mergeBatchItem`); a toolbox proxy URL,
   absent from batch items, is validated and adopted only when present. The socket is tried
   again after 60 s (+0–10%) of failed connects; a mint refused with 429 is

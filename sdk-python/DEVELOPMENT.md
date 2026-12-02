@@ -185,8 +185,12 @@ Reads in `_wait_for_state`:
   A read that shows a state to wait on refutes the report: its
   `(wire status, version)` goes into `refuted`, frames and held states
   repeating it decide nothing (`repeated_at` makes the final check still
-  read), and it is read once more `_CONFIRM_REREAD_S` (±10%) after the first
-  read. A waiter whose budget runs out while its report is being read raises
+  read), and while it repeats it is read again on the back-off of
+  `_CONFIRM_REREAD_S` then every `_CONFIRM_REREAD_MAX_S` (±10%), until the
+  stream reports another state (`_drop_confirm`), a read decides or the id's
+  last wait leaves. A refusal of the read's own client (401, 403, closed)
+  fails only the waits reading through that client (`_reader_of`); the
+  others read again through theirs. A waiter whose budget runs out while its report is being read raises
   the report (`pending_report`); an ordinary failed read raises it too,
   while refused credentials, a closed client and a not-found (except after a
   reported `destroyed`, which it confirms) raise their own errors. With

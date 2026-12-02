@@ -1042,7 +1042,11 @@ class AsyncSandbox:
             if deadline_owns_timeout and deadline is not None and _clock.monotonic() >= deadline - 0.001:
                 raise _wait_timed_out() from error
             raise
-        fresh = self._adopt_read(sandbox_detail_wire(payload))
+        await self._adopt_toolbox_endpoint(self._adopt_read(sandbox_detail_wire(payload)))
+
+    async def _adopt_toolbox_endpoint(self, fresh: AsyncSandbox) -> None:
+        """Rebind the handle to the toolbox URL a full read reported, when it
+        changed (a relocation): the cached services follow it."""
         if (
             self._direct_toolbox_url is None
             and fresh._toolbox_proxy_url
@@ -1094,19 +1098,22 @@ class AsyncSandbox:
         return fresh
 
     def _adopt_batch_item(self, detail: JsonObject) -> None:
-        """Take a batched read's item: its state, wire status and error
-        message, and every other field it carries (present and not null),
-        which replaces the handle's. A field it omits, or sends as null, keeps
-        the handle's: the API builds batch-wait items without the detail
-        extras (labels, the lifecycle policy, spot, the run timestamps, the
-        macOS boot mode and reservation, ...)."""
+        """Take a batched read's item: its state and wire status, its error
+        message when it carries the field (a null clears the handle's, an
+        omitted one keeps it), and every other field it carries present and
+        not null, which replaces the handle's. Any other field it omits, or
+        sends as null, keeps the handle's: the API builds batch-wait items
+        without the detail extras (labels, the lifecycle policy, spot, the run
+        timestamps, the macOS boot mode and reservation, ...)."""
         fresh = _sandbox_info_from_wire(detail)
         info = self._info
-        updates: Dict[str, object] = {
-            "state": fresh.state,
-            "raw_state": fresh.raw_state,
-            "error": fresh.error,
-        }
+        updates: Dict[str, object] = {"state": fresh.state, "raw_state": fresh.raw_state}
+        if "error" in detail:
+            # The API sends `error` on every item, null when no failure is
+            # recorded, describing the current state: carried (a string or
+            # null) it replaces the handle's, so a null clears a stale one, as
+            # a frame without one does; omitted it keeps the handle's.
+            updates["error"] = fresh.error
         for name, keys in _BATCH_ITEM_FIELDS.items():
             if any(detail.get(key) is not None for key in keys):
                 updates[name] = getattr(fresh, name)
@@ -1140,7 +1147,9 @@ class AsyncSandbox:
         sandbox while budget remains, shared by every wait on the id (a target
         returns, a terminal state no lag can show raises, any other state
         refutes the report and the wait stays on the socket); with no budget
-        left, or when that read fails, the reported state raises. With
+        left, or when that read fails, the reported state raises. Refused
+        credentials, a closed client and a missing sandbox end the wait with
+        their own error instead. With
         ``confirm_held``, for restart, a held target is confirmed by the
         snapshot of a fresh subscribe. A spent budget raises
         :class:`RequestTimeoutError`, and the handle keeps the last state it
@@ -1182,11 +1191,15 @@ class AsyncSandbox:
         # delivered, whose reason a terminal report without one may name.
         last_read: Optional[tuple[Optional[SandboxState], str, Optional[str]]] = None
 
+        # The latest full read the hub made for this wait (the plain confirming
+        # read), whose toolbox URL the handle adopts once the wait ends.
+        full_read: Optional[AsyncSandbox] = None
+
         def _on_observed(outcome: WaitOutcome) -> None:
-            nonlocal last_read
+            nonlocal last_read, full_read
             if outcome.detail is not None:
                 if outcome.full_read:
-                    self._adopt_read(outcome.detail)
+                    full_read = self._adopt_read(outcome.detail)
                 else:
                     self._adopt_batch_item(outcome.detail)
                 last_read = (self.state, self.raw_state or "", self.error)
@@ -1238,6 +1251,9 @@ class AsyncSandbox:
             if error.raw_state is not None:
                 self._update(raw_state=error.raw_state)
             raise _terminal_error_with_reason(self.id, error, last_read) from None
+        finally:
+            if full_read is not None:
+                await self._adopt_toolbox_endpoint(full_read)
 
         _on_observed(resolved)
         # An events frame (or a batched read's item) carries the state and the
@@ -1418,7 +1434,8 @@ class AsyncSandbox:
         ``started``) is described in the README's "How waits work" section. A
         terminal state the stream reports is confirmed by one read only while
         budget remains; with the budget spent, or when that read fails, the
-        reported state is raised. A
+        reported state is raised. Refused credentials, a closed client and a
+        missing sandbox end the wait with their own error instead. A
         read that fails transiently (no response, a stalled read, HTTP 429
         other than ``LIMIT_EXCEEDED``, or a 5xx other than 501) is retried
         with back-off within the budget, and the timeout then carries the last
@@ -1585,7 +1602,8 @@ class AsyncSandbox:
         remains, and with the budget spent, or when that read fails, the
         reported state is raised; a target state the events stream already held
         when a step began (possibly from before the restart) counts only once a
-        fresh snapshot shows it.
+        fresh snapshot shows it. Refused credentials, a closed client and a
+        missing sandbox end the wait with their own error instead.
 
         Reaching ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`; so does a return to ``stopped`` or
@@ -1798,8 +1816,9 @@ class AsyncSandbox:
         ``error`` state raises :class:`SandboxTerminalStateError` (one the
         events stream reports is confirmed by one read first while budget
         remains; with the budget spent, or when that read fails, the reported
-        state is raised; a batched read decides at once, with no further read). A
-        sandbox the server no longer finds while waiting counts as destroyed. Deleting the sandbox's image or snapshot
+        state is raised; a batched read decides at once, with no further
+        read). Refused credentials and a closed client end the wait with their
+        own error instead. A sandbox the server no longer finds while waiting counts as destroyed. Deleting the sandbox's image or snapshot
         right afterwards may still be refused with 409 for a while:
         ``images.delete()`` and ``snapshots.delete()`` retry it when the API
         answers ``SANDBOX_TRANSITION_IN_PROGRESS``, and raise a plain

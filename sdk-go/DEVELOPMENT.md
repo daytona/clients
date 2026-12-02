@@ -237,10 +237,13 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   other than with refused credentials, a closed client or a not-found, the
   report itself is returned). A read showing a state the wait goes on
   through refutes the report (`raw status @ version`, `reportKey`): frames
-  and held states repeating it decide nothing, it is re-read once about 2 s
-  after the first read (`confirmRereadAfter`, jittered), and after that only
-  the final check reads, for which a snapshot repeating it counts as no
-  frame (`repeatedAt`). Under `confirmHeld` a held target re-subscribes, and
+  and held states repeating it decide nothing, and while it repeats it is
+  re-read on a back-off (`confirmRereadAfter`, then every `confirmRereadMax`,
+  jittered) shared through `confirmBook` (keyed by `sandboxIdentity`; one
+  `confirmReport` per report, so an older read on the wire never writes into
+  a newer report), until another state arrives (`dropReport`), a read
+  decides or the id's last wait leaves; at the final check a snapshot
+  repeating it counts as no frame (`repeatedAt`). Under `confirmHeld` a held target re-subscribes, and
   only a snapshot whose `Update.Answered` (the send time of the subscribe it
   answers, `entry.sentAt` in the hub, paired oldest first) is no earlier than
   the confirmation decides. The final check re-subscribes at min(15s,

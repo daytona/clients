@@ -17,27 +17,46 @@ import (
 // whether a frame brought it or the source held it when the wait registered,
 // is provisional until the platform commits it: one plain read of the sandbox
 // decides. A read that shows a state the wait goes on through refutes the
-// report: frames and held states repeating it decide nothing. It is read once
-// more about confirmRereadAfter later (the first read may have been answered
-// before the platform committed it), and after that only the final check
-// reads. The reads of one report are shared by every wait on the sandbox in
-// one client.
-const (
-	confirmRereadAfter = 2 * time.Second
-	confirmMaxReads    = 2
+// report: frames and held states repeating it decide nothing. While it keeps
+// repeating it is read again on a back-off (confirmRereadAfter, then every
+// confirmRereadMax, each jittered): the first read may have been answered
+// before the platform committed the report, and a commit of a status the
+// socket already shows sends no new frame. The reads of one report are shared
+// by every wait on the sandbox (by identity, whatever the spelling) in one
+// client.
+var (
+	confirmRereadAfter = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second}
+	confirmRereadMax   = 30 * time.Second
 )
+
+// confirmRereadDelay is the pause before the next read of a report read
+// reads times.
+func confirmRereadDelay(reads int) time.Duration {
+	if reads >= 1 && reads <= len(confirmRereadAfter) {
+		return confirmRereadAfter[reads-1]
+	}
+	return confirmRereadMax
+}
 
 type confirmBook struct {
 	mu  sync.Mutex
-	ids map[string]*confirmEntry
+	ids map[string]*confirmSandbox
 }
 
-// confirmEntry is the confirming reads of one sandbox's latest terminal report.
-type confirmEntry struct {
-	waits   int
+// confirmSandbox is one sandbox's waits and its latest terminal report.
+type confirmSandbox struct {
+	waits  int
+	report *confirmReport
+}
+
+// confirmReport is the confirming reads of one terminal report. A newer report
+// replaces the pointer, never the contents: a read still on the wire for an
+// older report writes only into its own.
+type confirmReport struct {
 	key     string
+	version float64
 	reads   int
-	firstAt time.Time
+	lastAt  time.Time
 	// busy is closed when the read on the wire ends.
 	busy    chan struct{}
 	has     bool
@@ -47,7 +66,7 @@ type confirmEntry struct {
 }
 
 func (c *Client) confirmations() *confirmBook {
-	c.confirmOnce.Do(func() { c.confirmBook = &confirmBook{ids: make(map[string]*confirmEntry)} })
+	c.confirmOnce.Do(func() { c.confirmBook = &confirmBook{ids: make(map[string]*confirmSandbox)} })
 	return c.confirmBook
 }
 
@@ -56,20 +75,22 @@ func (c *Client) confirmations() *confirmBook {
 func (b *confirmBook) acquire(id string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	e := b.ids[id]
-	if e == nil {
-		e = &confirmEntry{}
-		b.ids[id] = e
+	key := sandboxIdentity(id)
+	s := b.ids[key]
+	if s == nil {
+		s = &confirmSandbox{}
+		b.ids[key] = s
 	}
-	e.waits++
+	s.waits++
 }
 
 func (b *confirmBook) release(id string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if e := b.ids[id]; e != nil {
-		if e.waits--; e.waits <= 0 {
-			delete(b.ids, id)
+	key := sandboxIdentity(id)
+	if s := b.ids[key]; s != nil {
+		if s.waits--; s.waits <= 0 {
+			delete(b.ids, key)
 		}
 	}
 }
@@ -80,11 +101,20 @@ func reportKey(event stateObservation) string {
 
 // confirmTerminal confirms a terminal report that is not the wait's target.
 func (o *waitObserver) confirmTerminal(ctx context.Context, event stateObservation) (bool, error) {
+	if o.reportKey != reportKey(event) {
+		o.rereadAt = time.Time{}
+	}
 	o.report, o.reportKey = event, reportKey(event)
 	return o.confirmRead(ctx, false)
 }
 
-// confirmStep is what confirmRead does next with the shared entry.
+// dropReport ends this wait's part in its report's re-reads: the socket
+// reported another state, so the report no longer stands.
+func (o *waitObserver) dropReport() {
+	o.report, o.reportKey, o.rereadAt = stateObservation{}, "", time.Time{}
+}
+
+// confirmStep is what confirmRead does next with the shared report.
 type confirmStep int
 
 const (
@@ -98,55 +128,70 @@ const (
 	stepAwait
 	// stepRead: this wait makes the read.
 	stepRead
+	// stepNewer: the sandbox's latest report is newer than this wait's,
+	// whose frame will reach it; nothing to do yet.
+	stepNewer
 )
 
-// next picks the step for the current report (entered with the book locked;
-// e is nil when the id has no entry).
-func (o *waitObserver) next(e *confirmEntry, reread bool) confirmStep {
-	switch {
-	case e == nil:
+// next picks the step for the current report (entered with the book locked).
+func (o *waitObserver) next(s *confirmSandbox, reread bool) confirmStep {
+	if s == nil {
 		return stepReport
-	case e.refuted && reread && e.reads >= confirmMaxReads && e.has:
-		// Another wait made the re-read: it decides for this one too.
-		return stepShared
-	case e.refuted && (!reread || e.reads >= confirmMaxReads):
-		return stepRepeated
-	case e.busy != nil:
+	}
+	r := s.report
+	if r == nil || r.key != o.reportKey {
+		if r != nil && r.version > o.report.Version {
+			return stepNewer
+		}
+		s.report = &confirmReport{key: o.reportKey, version: o.report.Version}
+		r = s.report
+	}
+	switch {
+	case r.busy != nil:
 		return stepAwait
-	case e.has && !e.refuted:
+	case r.has && !r.refuted:
 		return stepShared
+	case r.refuted && (!reread || r.reads > o.rereadFor):
+		// A repeat, or another wait already made the re-read this wait was
+		// due to make: it waits for the next one.
+		return stepRepeated
 	case waitRemaining(o.w.deadline) == 0:
+		if r.has {
+			// Refuted, and the budget is spent: the wait's own timeout ends it.
+			return stepRepeated
+		}
 		return stepReport
 	}
 	return stepRead
 }
 
 // confirmRead reads (or shares the read of) the current report: the first
-// read, or with reread the second, about confirmRereadAfter after the first.
+// read, or with reread the next re-read of a refuted report.
 func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, error) {
 	w := o.w
 	book := w.sandbox.client.confirmations()
 	for {
 		book.mu.Lock()
-		e := book.ids[w.sandbox.id]
-		if e != nil && e.key != o.reportKey {
-			*e = confirmEntry{waits: e.waits, key: o.reportKey}
-		}
-		switch o.next(e, reread) {
+		s := book.ids[sandboxIdentity(w.sandbox.id)]
+		step := o.next(s, reread)
+		switch step {
+		case stepNewer:
+			book.mu.Unlock()
+			return false, nil
 		case stepReport:
 			book.mu.Unlock()
 			return o.reportDecides(ctx)
 		case stepShared:
-			fresh, err := e.fresh, e.err
+			fresh, err := s.report.fresh, s.report.err
 			book.mu.Unlock()
 			return o.judge(ctx, fresh, err, false)
 		case stepRepeated:
 			o.repeatedAt = time.Now()
-			o.scheduleReread(e)
+			o.scheduleReread(s.report)
 			book.mu.Unlock()
 			return false, nil
 		case stepAwait:
-			busy := e.busy
+			busy := s.report.busy
 			book.mu.Unlock()
 			if stop := o.awaitRead(ctx, busy); stop {
 				return o.reportDecides(ctx)
@@ -154,27 +199,25 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 			continue
 		case stepRead:
 		}
-		return o.read(ctx, book, e)
+		return o.read(ctx, book, s.report)
 	}
 }
 
-// read makes the confirming read of e's report (entered with the book locked,
-// which it releases) and records it for the other waits on the id.
-func (o *waitObserver) read(ctx context.Context, book *confirmBook, e *confirmEntry) (bool, error) {
+// read makes the confirming read of r (entered with the book locked, which it
+// releases) and records it in r for the other waits on the id.
+func (o *waitObserver) read(ctx context.Context, book *confirmBook, r *confirmReport) (bool, error) {
 	busy := make(chan struct{})
-	e.busy, e.refuted = busy, false
-	if e.reads++; e.reads == 1 {
-		e.firstAt = time.Now()
-	}
+	r.busy = busy
+	r.reads++
+	r.lastAt = time.Now()
 	book.mu.Unlock()
 	fresh, err := o.w.read(ctx, waitReadOptions{deadline: o.w.deadline})
 	decided, outcomeErr := o.judge(ctx, fresh, err, true)
 	book.mu.Lock()
 	defer book.mu.Unlock()
-	e.has, e.fresh, e.err, e.busy = true, fresh, err, nil
-	if !decided && e.key == o.reportKey {
-		e.refuted = true
-		o.scheduleReread(e)
+	r.has, r.fresh, r.err, r.busy, r.refuted = true, fresh, err, nil, !decided
+	if !decided {
+		o.scheduleReread(r)
 	}
 	close(busy)
 	return decided, outcomeErr
@@ -199,17 +242,15 @@ func (o *waitObserver) awaitRead(ctx context.Context, busy <-chan struct{}) bool
 	return true
 }
 
-// scheduleReread arms the one re-read of a refuted report (entered with the
-// book locked).
-func (o *waitObserver) scheduleReread(e *confirmEntry) {
-	if e.reads >= confirmMaxReads || !o.rereadAt.IsZero() {
-		return
-	}
+// scheduleReread arms this wait's next re-read of a refuted report, on the
+// back-off from the report's latest read (entered with the book locked).
+func (o *waitObserver) scheduleReread(r *confirmReport) {
 	jitter := func(d time.Duration) time.Duration { return d }
 	if o.watch.activity.Jitter != nil {
 		jitter = o.watch.activity.Jitter
 	}
-	o.rereadAt = e.firstAt.Add(jitter(confirmRereadAfter))
+	o.rereadFor = r.reads
+	o.rereadAt = r.lastAt.Add(jitter(confirmRereadDelay(r.reads)))
 }
 
 // reportDecides ends the wait on the report itself: no budget for the read,

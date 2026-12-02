@@ -376,10 +376,110 @@ func (s *broadcastSource) send(frame stateObservation) {
 	}
 }
 
-func TestWait_whenARefutedReportRepeats_readsItTwiceThenWaitsOnTheSocket(t *testing.T) {
+func TestWait_whenARefutedReportRepeats_reReadsItOnABackOff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given: the socket keeps reporting failed (version 1, provisional);
 		// every read shows booting.
+		var mu sync.Mutex
+		var readAt []time.Duration
+		began := time.Now()
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			readAt = append(readAt, time.Since(began))
+			mu.Unlock()
+			detail := sandboxFixture("sbx")
+			detail["status"] = "booting"
+			writeJSON(t, w, detail)
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		other, err := sandbox.client.lifecycleSandbox("sbx")
+		require.NoError(t, err)
+		done := make(chan error, 2)
+		// t.Context() carries no deadline: a context deadline would become the
+		// wait's own and give it a final check, hiding a wait that never ends.
+		// Two waits share the reads.
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+		go func() { done <- other.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		// When: the report repeats every 500 ms for five minutes.
+		for range 600 {
+			source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+			time.Sleep(500 * time.Millisecond)
+			synctest.Wait()
+		}
+		// Then: read at 0, 2, 6, 14 and 30 s, then every 30 s; never on a
+		// repeated frame.
+		mu.Lock()
+		got := append([]time.Duration(nil), readAt...)
+		mu.Unlock()
+		require.GreaterOrEqual(t, len(got), 13)
+		require.LessOrEqual(t, len(got), 14)
+		want := []time.Duration{0, 2 * time.Second, 6 * time.Second, 14 * time.Second, 30 * time.Second, time.Minute}
+		for index, at := range want {
+			require.InDelta(t, at.Seconds(), got[index].Seconds(), 0.6, index)
+		}
+		source.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
+		require.NoError(t, <-done)
+		require.NoError(t, <-done)
+	})
+}
+
+func TestWait_whenThePlatformCommitsARefutedReport_anUnboundedWaitEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: two reads show booting; the platform then commits failed,
+		// which sends no frame (the socket keeps repeating the report).
+		var mu sync.Mutex
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			reads++
+			status := map[bool]string{true: "booting", false: "failed"}[reads <= 2]
+			mu.Unlock()
+			detail := sandboxFixture("sbx")
+			detail["status"] = status
+			writeJSON(t, w, detail)
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		done := make(chan error, 1)
+		// No deadline, so no final check (see the back-off test's context).
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		began := time.Now()
+		stop := make(chan struct{})
+		sent := make(chan struct{})
+		go func() {
+			defer close(sent)
+			for range 60 {
+				source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+				select {
+				case <-stop:
+					return
+				case <-time.After(500 * time.Millisecond):
+				}
+			}
+		}()
+		// Then: the third read, about 6 s after the first, ends the wait.
+		var waited error
+		select {
+		case waited = <-done:
+		case <-time.After(10 * time.Minute):
+			t.Fatal("an unbounded wait on a committed report did not end")
+		}
+		var terminal *SandboxTerminalStateError
+		require.ErrorAs(t, waited, &terminal)
+		close(stop)
+		<-sent
+		require.Less(t, time.Since(began), 8*time.Second)
+		mu.Lock()
+		defer mu.Unlock()
+		require.Equal(t, 3, reads)
+	})
+}
+
+func TestWait_whenARefutedReportIsSupersededByAnotherState_itsReReadsStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		var mu sync.Mutex
 		reads := 0
 		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -395,17 +495,18 @@ func TestWait_whenARefutedReportRepeats_readsItTwiceThenWaitsOnTheSocket(t *test
 		done := make(chan error, 1)
 		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
 		synctest.Wait()
-		// When: the report repeats every 500 ms for 10 s.
-		for range 20 {
-			source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
-			time.Sleep(500 * time.Millisecond)
-			synctest.Wait()
-		}
-		// Then: one read and one re-read about 2 s later, nothing more.
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		// When: the socket reports booting (a newer version).
+		source.send(stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2})
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		// Then: no read after the first two.
 		mu.Lock()
 		require.Equal(t, 2, reads)
 		mu.Unlock()
-		source.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
+		source.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 3})
 		require.NoError(t, <-done)
 	})
 }
@@ -490,5 +591,52 @@ func TestWaitTestSource_aResubscribeHookMayUseTheSource(t *testing.T) {
 		// When / Then: no deadlock; the batched read decides.
 		require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 8 * time.Second}))
 		require.Len(t, source.resubscribes(), 1)
+	})
+}
+
+func TestWait_whenANewerReportArrivesWhileAnOlderReadIsOnTheWire_theOlderReadKeepsToItsOwn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: wait A's read of failed@1 is held on the wire; meanwhile both
+		// waits see lost@2, which wait B reads (lost) before A's read answers
+		// (booting).
+		release := make(chan struct{})
+		var mu sync.Mutex
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			reads++
+			first := reads == 1
+			mu.Unlock()
+			detail := sandboxFixture("sbx")
+			detail["status"] = "lost"
+			if first {
+				<-release
+				detail["status"] = "booting"
+			}
+			writeJSON(t, w, detail)
+		})
+		other, err := sandbox.client.lifecycleSandbox("sbx")
+		require.NoError(t, err)
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		first := make(chan error, 1)
+		go func() { first <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		synctest.Wait()
+		second := make(chan error, 1)
+		go func() { second <- other.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateError, RawState: "lost", Version: 2})
+		var terminal *SandboxTerminalStateError
+		require.ErrorAs(t, <-second, &terminal)
+		// When: A's older read answers.
+		close(release)
+		// Then: it decides only its own report; A takes lost@2 from B's read.
+		require.ErrorAs(t, <-first, &terminal)
+		require.Equal(t, "lost", terminal.RawState)
+		mu.Lock()
+		defer mu.Unlock()
+		require.Equal(t, 2, reads)
 	})
 }

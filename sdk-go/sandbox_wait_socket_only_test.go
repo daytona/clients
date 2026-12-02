@@ -1221,3 +1221,100 @@ func TestSocketOnly_waitsReadInBatchesWhileTheNextConnectIsFarAway(t *testing.T)
 		})
 	}
 }
+
+func TestSocketOnly_anIDOfAnotherKindFailsAloneAndNeverPoisonsABatch(t *testing.T) {
+	// Given: 199 waits on untagged sandbox ids and one on a volume id; the API
+	// refuses a whole batch that carries the volume id with 400.
+	raw, err := hex.DecodeString("1a2b4c3d9e8f0a1b2c3d4e5f60718293")
+	require.NoError(t, err)
+	volume := "vol_" + base58Encode(raw)
+	var mu sync.Mutex
+	var asked []string
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/batch-wait": func(w http.ResponseWriter, r *http.Request) {
+			ids := r.URL.Query().Get("ids")
+			mu.Lock()
+			asked = append(asked, ids)
+			mu.Unlock()
+			if strings.Contains(ids, "vol_") {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				writeJSON(t, w, map[string]string{"code": "BAD_REQUEST", "message": "a volume id is not a sandbox id"})
+				return
+			}
+			items := []any{}
+			for _, id := range strings.Split(ids, ",") {
+				items = append(items, sandboxFixture(id))
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": items})
+		},
+	})
+	client := newTestClient(t, fake.Server)
+	client.batches().gatherQuiet, client.batches().gatherMax = batchGatherQuiet, batchGatherMax
+	ids := make([]string, 0, 200)
+	for index := range 199 {
+		ids = append(ids, fmt.Sprintf("%08x-1a2b-4c3d-9e8f-0a1b2c3d4e5f", index))
+	}
+	ids = append(ids, volume)
+	// When
+	_, results := waitAll(t, client, ids, func(sandbox *Sandbox) error {
+		return sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
+	})
+	// Then
+	for _, err := range results[:199] {
+		require.NoError(t, err)
+	}
+	require.ErrorIs(t, results[199], ErrBadRequest)
+	require.Contains(t, results[199].Error(), "volume")
+	mu.Lock()
+	defer mu.Unlock()
+	for _, batch := range asked {
+		require.NotContains(t, batch, "vol_")
+	}
+}
+
+func TestSocketOnly_onlyWellFormedIDsOfAnotherKindAreRefused(t *testing.T) {
+	raw, err := hex.DecodeString("1a2b4c3d9e8f0a1b2c3d4e5f60718293")
+	require.NoError(t, err)
+	body := base58Encode(raw)
+	require.Equal(t, "volume", otherKind("vol_"+body))
+	require.Equal(t, "snapshot", otherKind("snap_"+body+"-region-a"))
+	require.Equal(t, "image", otherKind("img_"+body))
+	require.Equal(t, "function", otherKind("fn_"+body))
+	for _, id := range []string{"sbx_" + body, body, "vol_short", "volume-region-a", "1a2b4c3d-9e8f-0a1b-2c3d-4e5f60718293"} {
+		require.Empty(t, otherKind(id), id)
+	}
+}
+
+func TestSocketOnly_aBatchItemsErrorFollowsPresence(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		sent any
+		want string
+	}{
+		{"absent", nil, "an earlier failure"},
+		{"null", "null", ""},
+		{"text", "disk full", "disk full"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Sent (a string or null), error replaces the handle's; omitted,
+			// it keeps the handle's.
+			item := sandboxFixture("sbx")
+			switch test.sent {
+			case nil:
+			case "null":
+				item["error"] = nil
+			default:
+				item["error"] = test.sent
+			}
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{item}}),
+			})
+			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+			require.NoError(t, err)
+			sandbox.info.Error = "an earlier failure"
+			require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second}))
+			require.Equal(t, test.want, sandbox.Info().Error)
+		})
+	}
+}

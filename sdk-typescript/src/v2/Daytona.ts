@@ -213,11 +213,13 @@ export class Daytona {
    * waits as every wait does (the README's "How waits work"): a target state
    * the events stream reports ends it with no further request; a terminal
    * report is confirmed by one read only while budget remains (with the
-   * budget spent, or when that read fails, the reported state stands); a wait
-   * still undecided goes on through the stream, its final check and the
-   * batched reads; no read it makes fills these fields in; and a terminal
-   * state, a spent budget or a failed read ends it with the handle rather than
-   * an error. So call
+   * budget spent, or when that read fails, the reported state stands; refused
+   * credentials, a closed client and a missing sandbox end it with their own
+   * error); a wait still undecided goes on through the stream, its final
+   * check and the batched reads; a plain read it makes (the confirming read)
+   * fills these fields in, while a batched read updates only the fields its
+   * item carries; and a terminal state, a spent budget or a failed read ends
+   * it with the handle rather than an error. So call
    * `sandbox.refreshData()` before reading them. The
    * same holds for {@link createFromSnapshot}, {@link createFromBuild} and
    * {@link createMacos}.

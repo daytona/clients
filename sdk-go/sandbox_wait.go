@@ -95,6 +95,12 @@ func (w *sandboxWait) run(ctx context.Context) error {
 	if err := idTooLong(w.sandbox.id); err != nil {
 		return err
 	}
+	// The API refuses a read of an id of another kind with 400, and a batched
+	// read that carries it with 400 for every id in the batch: it fails up
+	// front.
+	if err := notASandboxID(w.sandbox.id); err != nil {
+		return err
+	}
 	region := w.sandbox.Info().Region
 	if strings.EqualFold(strings.TrimSpace(region), "local") {
 		region = ""

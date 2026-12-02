@@ -607,9 +607,11 @@ export class Sandbox {
   }
 
   /**
-   * Take a batched read's item: its state, wire status and error message, and
-   * every other field it carries (present and not null), which replaces the
-   * handle's. A field it omits, or sends as null, keeps the handle's: the API
+   * Take a batched read's item: its state and wire status, its error message
+   * when it carries the field (a null clears the handle's, an omitted one keeps
+   * it), and every other field it carries present and not null, which replaces
+   * the handle's. Any other field it omits, or sends as null, keeps the
+   * handle's: the API
    * builds batch-wait items without the detail extras (labels, the lifecycle
    * policy, spot, the run timestamps, the macOS boot mode and reservation,
    * ...). Batch-wait items carry no toolbox proxy URL; one that does is
@@ -625,7 +627,12 @@ export class Sandbox {
     if (sandbox.labels !== undefined && sandbox.labels !== null) merged['labels'] = fresh.labels
     merged['state'] = fresh.state
     merged['rawState'] = fresh.rawState
-    merged['error'] = fresh.error
+    // The API sends `error` on every item, null when no failure is recorded,
+    // describing the current state: carried (a string or null) it replaces
+    // the handle's, so a null clears a stale one, as a frame without one does;
+    // omitted it keeps the handle's.
+    if ('error' in sandbox) merged['error'] = fresh.error
+    else merged['error'] = this.observed.error
     // SAFETY: built from the handle's own metadata and a parsed one, key by key.
     this.observed = merged as unknown as SandboxMetadata
     this.refreshToolbox(sandbox)
@@ -916,7 +923,8 @@ export class Sandbox {
    * remains, and with the budget spent, or when that read fails, the reported
    * state is thrown; a target state the events stream already held when a step
    * began (possibly from before the restart) counts only once a fresh snapshot
-   * shows it.
+   * shows it. Refused credentials, a closed client and a missing sandbox end
+   * the wait with their own error instead.
    *
    * Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so
    * does a return to `stopped` or `paused` once the wait has seen the start
@@ -1132,7 +1140,8 @@ export class Sandbox {
    * `error` state throws {@link SandboxTerminalStateError}; one the events hub
    * reports is confirmed with one read first, while the wait has budget left
    * and unless it already came from a full read; with the budget spent, or
-   * when that read fails, the reported state is thrown.
+   * when that read fails, the reported state is thrown. Refused credentials
+   * and a closed client end the wait with their own error instead.
    * Deleting the sandbox's image or snapshot right afterwards may still be
    * refused with 409 for a while: `images.delete()` and `snapshots.delete()`
    * retry it when the API answers `SANDBOX_TRANSITION_IN_PROGRESS`, and throw a
@@ -1306,7 +1315,9 @@ export class Sandbox {
    * confirms a terminal report while budget remains, the final check, the
    * batched reads with no stream, the macOS read after `started`) is described
    * in the README's "How waits work"; with the budget spent, or when the
-   * confirming read fails, the reported state is thrown. The same rules hold for the other lifecycle waits and the
+   * confirming read fails, the reported state is thrown. Refused credentials,
+   * a closed client and a missing sandbox end the wait with their own error
+   * instead. The same rules hold for the other lifecycle waits and the
    * create and fork waits. The handle takes a stream report's state and error
    * message, keeping its other fields as of the last read (`refreshData()`
    * reloads them); a batched read also replaces every field it carries.

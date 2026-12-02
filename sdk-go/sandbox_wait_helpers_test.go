@@ -73,7 +73,9 @@ func (s *waitTestSource) watch(
 			if s.lastFrame == nil {
 				return events.FrameStamp{}
 			}
-			return events.FrameStamp{LastFrameAt: s.lastFrame(), LastReceivedAt: s.lastFrame()}
+			// One sample, so the two stamps agree.
+			at := s.lastFrame()
+			return events.FrameStamp{LastFrameAt: at, LastReceivedAt: at}
 		},
 		Resubscribe: func() {
 			// Record under the lock; run the hook and deliver the answer

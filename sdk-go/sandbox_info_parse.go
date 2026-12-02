@@ -13,8 +13,10 @@ type sandboxObservation struct {
 	info       SandboxInfo
 	toolboxURL string
 	// carried names the wire fields the response carried with a value (not
-	// absent, not null).
-	carried map[string]bool
+	// absent, not null); errorSent is whether it carried "error" at all
+	// (null included).
+	carried   map[string]bool
+	errorSent bool
 }
 
 func parseSandbox(data json.RawMessage) (sandboxObservation, error) {
@@ -28,6 +30,7 @@ func parseSandbox(data json.RawMessage) (sandboxObservation, error) {
 			result.carried[key] = true
 		}
 	}
+	_, result.errorSent = object["error"]
 	if fieldErr := sandboxStrings(object, &result); fieldErr != nil {
 		return result, fieldErr
 	}

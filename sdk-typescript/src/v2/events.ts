@@ -468,6 +468,25 @@ function base58UuidHex(text: string): string | undefined {
  * the region tag, and answers with its canonical spelling. Two ids of one
  * sandbox have one identity; an id that decodes to none is its own.
  */
+/** Prefixes of the ids of other resource kinds the API knows (followed by base58 of a UUID's 16 bytes): it refuses a read of one as a sandbox with 400. */
+const OTHER_KIND_PREFIXES: ReadonlyArray<readonly [string, string]> = [
+  ['vol_', 'volume'],
+  ['img_', 'image'],
+  ['snap_', 'snapshot'],
+  ['fn_', 'function'],
+]
+
+/** The resource kind a well-formed id of another kind names (`volume` for `vol_` plus base58 of a UUID, with or without a region tag), or undefined for any other id. */
+export function otherKind(sandboxId: string): string | undefined {
+  for (const [prefix, kind] of OTHER_KIND_PREFIXES) {
+    if (sandboxId.startsWith(prefix)) {
+      const body = sandboxId.slice(prefix.length).split('-')[0] ?? ''
+      if (base58UuidHex(body) !== undefined) return kind
+    }
+  }
+  return undefined
+}
+
 export function sandboxIdentity(sandboxId: string): string {
   let text = sandboxId
   if (text.toLowerCase().startsWith('urn:uuid:')) text = text.slice(9)
@@ -498,10 +517,14 @@ function answeredAtOnce(query: ReadQuery, raw: string): boolean {
 
 /** Terminal states no lag can show: a confirming read that shows one decides. */
 const IRREVERSIBLE: ReadonlySet<SandboxState> = new Set<SandboxState>(['destroying', 'destroyed', 'error'])
-/** A refuted report is read once more this long after the first read (±10%): that read may have been answered before the platform committed the report. */
-const CONFIRM_REREAD_MS = 2_000
-/** Reads of one report per socket: the first and the re-read. */
-const CONFIRM_MAX_READS = 2
+/**
+ * While a refuted report keeps repeating it is read again after these pauses
+ * (±10% each), then every `CONFIRM_REREAD_MAX_MS`: the first read may have been
+ * answered before the platform committed the report, and a commit of a status
+ * the stream already shows sends no new frame.
+ */
+const CONFIRM_REREAD_MS: readonly number[] = [2_000, 4_000, 8_000, 16_000]
+const CONFIRM_REREAD_MAX_MS = 30_000
 
 /** The confirming reads of one terminal report of one sandbox on one socket (contract `client_rules.confirm`). */
 interface Confirm {
@@ -716,6 +739,8 @@ interface BatchSlot {
   joined?: () => void
   /** A waiter joined during the current round: the next one is due at the minimum interval. */
   joinedDuringRound: boolean
+  /** Ends the pause before the batch's next round early (a newcomer joined an idle batch). */
+  wake?: () => void
 }
 
 /** A batched read was re-issued for waiters that joined it. */
@@ -874,6 +899,8 @@ export class WaitHub {
   private readonly staleSlowAfterMs: number
   private readonly staleSweepTickMs: number
   private readonly staleSweepMaxIds: number
+  private readonly confirmRereadMs: readonly number[]
+  private readonly confirmRereadMaxMs: number
   private refCount: number
   private waiterPin: ReturnType<typeof setInterval> | undefined
   closed: boolean
@@ -899,6 +926,8 @@ export class WaitHub {
         readonly staleSlowAfterMs?: number
         readonly staleSweepTickMs?: number
         readonly staleSweepMaxIds?: number
+        readonly confirmRereadMs?: readonly number[]
+        readonly confirmRereadMaxMs?: number
       } = {},
   ) {
     this.apiUrl = apiUrl.replace(/\/$/, '')
@@ -940,6 +969,8 @@ export class WaitHub {
     this.staleAfterSlowMs = timings.staleAfterSlowMs ?? DEFAULT_STALE_AFTER_SLOW_MS
     this.staleSlowAfterMs = timings.staleSlowAfterMs ?? DEFAULT_STALE_SLOW_AFTER_MS
     this.staleSweepTickMs = timings.staleSweepTickMs ?? DEFAULT_STALE_SWEEP_TICK_MS
+    this.confirmRereadMs = timings.confirmRereadMs ?? CONFIRM_REREAD_MS
+    this.confirmRereadMaxMs = timings.confirmRereadMaxMs ?? CONFIRM_REREAD_MAX_MS
     this.staleSweepMaxIds =
       timings.staleSweepMaxIds ?? Math.max(1, Math.floor((STALE_SWEEP_IDS_PER_SECOND * this.staleSweepTickMs) / 1_000))
     credentialSafeDiagnostics(this, () => ({ type: 'WaitHub' }))
@@ -1281,6 +1312,10 @@ export class WaitHub {
     // No request can carry it (a subscribe frame or a batched read): the wait
     // fails up front, as a read of it would.
     if (idCost(sandboxId) > BATCH_MAX_ID_BYTES) throw idTooLong(sandboxId)
+    // The API refuses a read of an id of another kind with 400, and a batched
+    // read that carries it with 400 for every id in the batch: it fails up front.
+    const kind = otherKind(sandboxId)
+    if (kind !== undefined) throw new BadRequestError(`'${sandboxId}' is a ${kind} id, not a sandbox id`, { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
     const start = Date.now()
     const deadline = timeout === undefined || timeout === 0 ? undefined : start + timeout
     if (deadline !== undefined && timeout !== undefined && timeout < 0) throw timeoutError(sandboxId)
@@ -1580,6 +1615,11 @@ export class WaitHub {
     if (slot.inFlight) {
       slot.joinedDuringRound = true
       slot.joined?.()
+    } else if (slot.running) {
+      // An idle batch whose interval grew: the newcomer pulls the next round
+      // in to the minimum interval after the last one began.
+      slot.joinedDuringRound = true
+      slot.wake?.()
     }
     if (!slot.running) {
       slot.running = true
@@ -1668,7 +1708,15 @@ export class WaitHub {
         }
         const pause = due - Date.now()
         if (pause > 0) {
-          await sleepUnref(Math.min(pause, MAX_TIMER_DELAY_MS))
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(() => { slot.wake = undefined; resolve() }, Math.min(pause, MAX_TIMER_DELAY_MS))
+            unrefTimer(timer)
+            slot.wake = () => {
+              slot.wake = undefined
+              clearTimeout(timer)
+              resolve()
+            }
+          })
           continue
         }
         const now = Date.now()
@@ -2432,11 +2480,17 @@ export class WaitHub {
     if (!list) return
     if (sock.refuted.get(sandboxId) === reportKey(outcome.rawState, version)) {
       // The report a read refuted, repeated (a stale sweep, a final check, a
-      // reconnect): it decides nothing.
+      // reconnect): it decides nothing; its re-reads go on.
       sock.repeatedAt.set(sandboxId, Date.now())
       return
     }
     sock.repeatedAt.delete(sandboxId)
+    const current = sock.confirms.get(sandboxId)
+    if (current !== undefined && current.key !== reportKey(outcome.rawState, version)) {
+      // The report changed (another status, a higher version): its
+      // confirming reads stop. A new terminal report starts its own.
+      this.dropConfirm(sock, sandboxId)
+    }
     let report = false
     for (const w of [...list]) {
       if (!replay) {
@@ -2496,6 +2550,14 @@ export class WaitHub {
     void this.confirmReads(sock, sandboxId, confirm)
   }
 
+  private dropConfirm(sock: SocketState, sandboxId: string): void {
+    const confirm = sock.confirms.get(sandboxId)
+    if (confirm !== undefined) cancelConfirm(confirm)
+    sock.confirms.delete(sandboxId)
+    sock.refuted.delete(sandboxId)
+    for (const w of this.waiters.get(sandboxId) ?? []) w.pendingReport = undefined
+  }
+
   /** Mark the waits a report is pending for: they throw it if their budget runs out before the confirming read decides. */
   private cover(sandboxId: string, report: WaitOutcome): void {
     for (const w of this.liveWaiters(sandboxId)) {
@@ -2508,15 +2570,20 @@ export class WaitHub {
   }
 
   /**
-   * The confirming reads of one report: one at once and, when it refutes the
-   * report, one more about 2 s later (the first may have been answered before
-   * the platform committed the report). After those, only the final check reads.
+   * The confirming reads of one report: one at once and, while each read
+   * refutes the report and the stream keeps repeating it, more on a back-off
+   * (2 s, 4 s, 8 s, 16 s, then every 30 s, ±10%): the platform may commit the
+   * report after a read refuted it, and that commit sends no new frame. They
+   * stop when the report changes (`dropConfirm`), a read decides, or the id's
+   * last wait leaves.
    */
   private async confirmReads(sock: SocketState, sandboxId: string, confirm: Confirm): Promise<void> {
-    while (confirm.reads < CONFIRM_MAX_READS) {
-      if (confirm.reads > 0) {
+    let retryAtOnce = false
+    for (;;) {
+      if (confirm.reads > 0 && !retryAtOnce) {
+        const base = this.confirmRereadMs[confirm.reads - 1] ?? this.confirmRereadMaxMs
         await new Promise<void>((resolve) => {
-          confirm.timer = setTimeout(resolve, CONFIRM_REREAD_MS * (1 + (Math.random() * 2 - 1) * RECONCILE_JITTER))
+          confirm.timer = setTimeout(resolve, base * (1 + (Math.random() * 2 - 1) * RECONCILE_JITTER))
           unrefTimer(confirm.timer)
         })
         confirm.timer = undefined
@@ -2524,13 +2591,16 @@ export class WaitHub {
       }
       const waiters = this.liveWaiters(sandboxId)
       if (waiters.length === 0) return
-      confirm.reads++
-      if (!(await this.confirmRead(sock, sandboxId, confirm, waiters))) return
+      if (!retryAtOnce) confirm.reads++
+      const verdict = await this.confirmRead(sock, sandboxId, confirm, waiters)
+      if (verdict === 'done') return
+      // 'retry': the read's own client refused it; another wait's reads.
+      retryAtOnce = verdict === 'retry'
     }
   }
 
-  /** One confirming read; whether the report stays refuted (some wait goes on). */
-  private async confirmRead(sock: SocketState, sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): Promise<boolean> {
+  /** One confirming read: `refuted` when some wait goes on through the report, `retry` when the read's own client refused it and other waits remain (read again through one of theirs), else `done`. */
+  private async confirmRead(sock: SocketState, sandboxId: string, confirm: Confirm, waiters: readonly Waiter[]): Promise<'refuted' | 'done' | 'retry'> {
     const report = confirm.report
     const reader = waiters[0]?.reader ?? this.api
     const deadlines = waiters.map((w) => w.deadlineAtMs)
@@ -2541,7 +2611,7 @@ export class WaitHub {
       detail = response.data
       assertSandboxResponse(detail)
     } catch (error) {
-      if (confirm.cancelled) return false
+      if (confirm.cancelled) return 'done'
       const live = waiters.filter((w) => !w.settled)
       if (error instanceof NotFoundError) {
         // A sandbox the read no longer finds confirms a `destroyed` report;
@@ -2550,15 +2620,22 @@ export class WaitHub {
           if (report.state === 'destroyed') this.settle(w, report, 'reject')
           else this.failWaiter(w, error)
         }
-      } else if (error instanceof AuthenticationError || error instanceof ForbiddenError || error instanceof ClientClosedError || !(error instanceof DaytonaError)) {
+      } else if (error instanceof AuthenticationError || error instanceof ForbiddenError || error instanceof ClientClosedError) {
+        // The read's own client refused it (or is closed): only the waits
+        // reading through it fail; the others read through their own.
+        for (const w of this.liveWaiters(sandboxId)) {
+          if ((w.reader ?? this.api) === reader) this.failWaiter(w, error)
+        }
+        return this.liveWaiters(sandboxId).length > 0 ? 'retry' : 'done'
+      } else if (!(error instanceof DaytonaError)) {
         for (const w of live) this.failWaiter(w, error instanceof Error ? error : new ConnectionError(String(error), { cause: error }))
       } else {
         // A read that decides nothing: the report itself is the outcome.
         for (const w of live) this.settle(w, report, 'reject')
       }
-      return false
+      return 'done'
     }
-    if (confirm.cancelled) return false
+    if (confirm.cancelled) return 'done'
     const raw = String(detail.status ?? '')
     const outcome = withReason({ state: sandboxState(raw), rawState: raw, detail, fullRead: true }, typeof detail.error === 'string' && detail.error !== '' ? detail.error : undefined)
     confirm.read = outcome
@@ -2574,7 +2651,7 @@ export class WaitHub {
       refuted = this.judge(w, outcome, report) || refuted
     }
     if (refuted && sock.confirms.get(sandboxId) === confirm) sock.refuted.set(sandboxId, confirm.key)
-    return refuted
+    return refuted ? 'refuted' : 'done'
   }
 
   /** Decide a wait by a confirming read; whether the read refuted the report for it (it waits on). */

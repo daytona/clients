@@ -138,7 +138,9 @@ async def test_a_fork_of_a_source_read_while_it_starts_waits_for_started(
         "/sandboxes/fork",
         "/sandboxes/batch-wait",
     ]
-    assert _query(api.requests[-1].path)["wait"] == ["running"]
+    # The batched read asks for the fork itself, held for `running` for at
+    # most the remaining budget (the 30 s hold).
+    assert _query(api.requests[-1].path) == {"ids": ["fork"], "wait": ["running"], "timeout_ms": ["30000"]}
 
 
 @pytest.mark.anyio

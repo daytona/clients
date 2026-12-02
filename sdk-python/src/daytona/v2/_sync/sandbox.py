@@ -163,8 +163,9 @@ class Sandbox:
         ``error`` state raises :class:`SandboxTerminalStateError` (one the
         events stream reports is confirmed by one read first while budget
         remains; with the budget spent, or when that read fails, the reported
-        state is raised; a batched read decides at once, with no further read). A
-        sandbox the server no longer finds while waiting counts as destroyed. Deleting the sandbox's image or snapshot
+        state is raised; a batched read decides at once, with no further
+        read). Refused credentials and a closed client end the wait with their
+        own error instead. A sandbox the server no longer finds while waiting counts as destroyed. Deleting the sandbox's image or snapshot
         right afterwards may still be refused with 409 for a while:
         ``images.delete()`` and ``snapshots.delete()`` retry it when the API
         answers ``SANDBOX_TRANSITION_IN_PROGRESS``, and raise a plain
@@ -402,7 +403,8 @@ class Sandbox:
         remains, and with the budget spent, or when that read fails, the
         reported state is raised; a target state the events stream already held
         when a step began (possibly from before the restart) counts only once a
-        fresh snapshot shows it.
+        fresh snapshot shows it. Refused credentials, a closed client and a
+        missing sandbox end the wait with their own error instead.
 
         Reaching ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`; so does a return to ``stopped`` or
@@ -629,7 +631,8 @@ class Sandbox:
         ``started``) is described in the README's "How waits work" section. A
         terminal state the stream reports is confirmed by one read only while
         budget remains; with the budget spent, or when that read fails, the
-        reported state is raised. A
+        reported state is raised. Refused credentials, a closed client and a
+        missing sandbox end the wait with their own error instead. A
         read that fails transiently (no response, a stalled read, HTTP 429
         other than ``LIMIT_EXCEEDED``, or a 5xx other than 501) is retried
         with back-off within the budget, and the timeout then carries the last

@@ -432,7 +432,8 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
 
 - **A target state** the sandbox events stream reports ends the wait with no
   further request. `Start` / `Resume` of a macOS sandbox then read it once,
-  while budget remains, for its boot mode and reservation.
+  while budget remains, for its boot mode and reservation; that read is best
+  effort: when it fails, the observed success stands.
 - **A terminal state that is not the target** (`error`, `destroying`,
   `destroyed`, or the state an operation fails on, such as `stopped` for a
   start that joined another caller's), whether the stream reports it live or
@@ -443,9 +444,13 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   terminal state no lag can show (or the reported one again) returns
   `*daytona.SandboxTerminalStateError` with the read's state and reason, and
   any other state refutes the report, so the wait stays on the stream and
-  frames repeating that report decide nothing. A refuted report is read once
-  more about 2 s later (±10%), since the first read can predate the
-  platform's commit; after that only the final check reads. With no budget
+  frames repeating that report decide nothing. While the stream keeps
+  repeating a refuted report, it is read again on a back-off of 2 s, 4 s,
+  8 s and 16 s, then every 30 s (each ±10%), shared by every wait on that
+  sandbox in the client: a read can predate the platform's commit, and the
+  commit of a status the stream already shows sends nothing new. The
+  re-reads stop when the stream reports another state, a read decides, or the
+  sandbox's last wait ends. With no budget
   left the read is skipped, and when it fails the wait ends with the reported
   state either way (refused credentials end it with their own error, a closed
   client with `daytona.ErrClientClosed`, and a missing sandbox with
@@ -485,13 +490,20 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   the answer carries; a field it omits or sends as null (these answers carry
   no labels, lifecycle policy, spot, run timestamps, macOS boot mode or
   reservation) keeps the handle's value. An answer item that breaks the
-  contract fails only its own wait; one that names no sandbox is skipped,
-  and the sandboxes that answer omits are read again rather than reported
-  missing. A request that fails transiently (see below) is retried in the
+  contract fails only its own wait, and one that names no sandbox is
+  skipped. A sandbox the answer omits is missing (`daytona.ErrNotFound`; for
+  a delete, done), unless the answer could not cover every region or carried
+  an item naming no sandbox (or no known one): then it is read again in the
+  next round. The error message follows presence too: these answers always
+  carry it, so a null clears the handle's. A request that fails transiently (see below) is retried in the
   next round; any other failure ends the waits it read with that error, never
   as a missing sandbox.
-- **A sandbox id too long for any request** fails its wait at once with
-  `daytona.ErrBadRequest`, as a read of it would, with no request sent.
+- **A sandbox id too long for any request** (more than 10,997 encoded
+  bytes), and **an id of another kind** (a volume, image, snapshot or
+  function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body),
+  fail their wait at once with `daytona.ErrBadRequest`, as a read of them
+  would, before any subscribe or read: such an id never shares a batched read
+  with other waits.
 - **`Create*` and `Fork`** return the handle when their wait ends on a terminal state, a
   spent budget or a failed read, instead of failing; wait on the handle (for
   example `Sandbox.Wait`) to get the error.
