@@ -1937,7 +1937,7 @@ func TestConfirmRead_aWaitThatJoinsAReadWhoseLastMemberLeftInTheWindowIsAnswered
 		require.NoError(t, err)
 		batcher := sandbox.client.confirmBatches()
 		fetch := first.startConfirm()
-		require.True(t, batcher.leave(fetch))
+		require.True(t, batcher.leave(fetch, first.deadline))
 		batcher.join(fetch, time.Time{})
 		// When
 		ctx, cancel := context.WithCancel(t.Context())
@@ -2531,5 +2531,57 @@ func TestWait_aRepeatOfARefutedReportDecidesNothingForAWaitWhoseTargetItIs(t *te
 		require.NoError(t, <-second)
 		cancel()
 		<-first
+	})
+}
+
+func TestConfirmRead_aMemberThatLeavesInTheWindowDoesNotBoundTheRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: an unbounded wait A and a 300 ms wait B share a confirming
+		// read of failed@1, and A leaves inside the 20 ms window. The first
+		// read stalls until its bound.
+		var mu sync.Mutex
+		var bounds []bool
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			_, bounded := r.Context().Deadline()
+			mu.Lock()
+			bounds = append(bounds, bounded)
+			first := len(bounds) == 1
+			mu.Unlock()
+			if first {
+				<-r.Context().Done()
+				return
+			}
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		aCtx, cancelA := context.WithCancel(t.Context())
+		defer cancelA()
+		aDone, bDone, cDone := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+		go func() { aDone <- sandbox.Wait(aCtx, &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		report := stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+		source.send(report)
+		time.Sleep(5 * time.Millisecond)
+		go func() { bDone <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 300 * time.Millisecond}) }()
+		synctest.Wait()
+		source.send(report)
+		time.Sleep(5 * time.Millisecond)
+		cancelA()
+		require.ErrorIs(t, <-aDone, context.Canceled)
+		time.Sleep(30 * time.Millisecond)
+		// When: C (2 s) joins the read after it went out.
+		go func() { cDone <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 2 * time.Second}) }()
+		synctest.Wait()
+		source.send(report)
+		// Then: the request was bounded by B, the member still waiting when
+		// it went out, so B ends with the report and C, outliving that
+		// bound, reads again and sees running.
+		var terminal *SandboxTerminalStateError
+		require.ErrorAs(t, <-bDone, &terminal)
+		require.NoError(t, <-cDone)
+		mu.Lock()
+		defer mu.Unlock()
+		require.Equal(t, []bool{true, true}, bounds)
 	})
 }

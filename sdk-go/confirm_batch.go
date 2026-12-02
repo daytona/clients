@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 )
@@ -27,10 +28,12 @@ type confirmFetch struct {
 	// the window closes; members counts the waits still waiting for the read,
 	// and gone is set (under the batcher's lock) when the last one leaves.
 	// chunk is the request the read rides once the window closes.
-	deadline time.Time
-	bounded  bool
-	members  int
-	gone     bool
+	// deadlines holds each member's deadline (zero: none): the request is
+	// bounded, when the window closes, by the latest among the members still
+	// waiting for it.
+	deadlines []time.Time
+	members   int
+	gone      bool
 	// dropped: the window closed with no member left, so the fetch was not
 	// read (done closed with cut).
 	dropped bool
@@ -96,7 +99,7 @@ func (w *sandboxWait) startConfirm() *confirmFetch {
 	client := w.sandbox.client
 	batcher := client.confirmBatches()
 	fetch := &confirmFetch{
-		id: w.sandbox.id, path: w.path, deadline: w.deadline, bounded: !w.deadline.IsZero(), members: 1,
+		id: w.sandbox.id, path: w.path, deadlines: []time.Time{w.deadline}, members: 1,
 		done: make(chan struct{}), factor: 1,
 	}
 	endpoint := client.sandboxEndpoint(w.sandbox.id, w.region)
@@ -147,13 +150,7 @@ func (b *confirmBatcher) join(fetch *confirmFetch, deadline time.Time) {
 	if fetch.gone && fetch.chunk == nil && !fetch.dropped {
 		fetch.gone = false
 	}
-	if fetch.chunk == nil {
-		if deadline.IsZero() {
-			fetch.bounded = false
-		} else if deadline.After(fetch.deadline) {
-			fetch.deadline = deadline
-		}
-	}
+	fetch.deadlines = append(fetch.deadlines, deadline)
 }
 
 // confirmAnswer is what a member takes from a finished fetch.
@@ -190,19 +187,19 @@ func (w *sandboxWait) awaitConfirm(
 		// so does a budget spent before the wait took it (the wait was slow
 		// to look): the read was not had for it.
 		if stopped := w.ended(ctx); stopped != nil {
-			return stateObservation{}, answerEnded, batcher.leave(fetch), stopped
+			return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), stopped
 		}
 		if !w.deadline.IsZero() && waitRemaining(w.deadline) == 0 {
-			return stateObservation{}, answerEnded, batcher.leave(fetch), w.expiredAt(ctx, w.deadline)
+			return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), w.expiredAt(ctx, w.deadline)
 		}
 	case <-ctx.Done():
-		return stateObservation{}, answerEnded, batcher.leave(fetch), transportError(ctx, ctx.Err())
+		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), transportError(ctx, ctx.Err())
 	case <-client.ctx.Done():
-		return stateObservation{}, answerEnded, batcher.leave(fetch), closedError()
+		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), closedError()
 	case <-expired:
 		// The budget ran out before the read answered: it was not had. A
 		// budget that is the caller's context deadline is the caller's error.
-		return stateObservation{}, answerEnded, batcher.leave(fetch), w.expiredAt(ctx, w.deadline)
+		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), w.expiredAt(ctx, w.deadline)
 	}
 	switch {
 	case fetch.cut:
@@ -238,11 +235,15 @@ func (b *confirmBatcher) taken(fetch *confirmFetch) bool {
 // leave records that one member stopped waiting for a fetch; true when it
 // was the last. A fetch with no member left is not read, and the last fetch
 // to leave a request cancels it.
-func (b *confirmBatcher) leave(fetch *confirmFetch) bool {
+func (b *confirmBatcher) leave(fetch *confirmFetch, deadline time.Time) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if fetch.gone {
 		return false
+	}
+	// Its deadline no longer bounds the request.
+	if index := slices.IndexFunc(fetch.deadlines, deadline.Equal); index >= 0 {
+		fetch.deadlines = slices.Delete(fetch.deadlines, index, index+1)
 	}
 	if fetch.members--; fetch.members > 0 {
 		return false
@@ -325,10 +326,12 @@ func (b *confirmBatcher) bind(client *Client, fetches []*confirmFetch) context.C
 	var latest time.Time
 	bounded := true
 	for _, fetch := range fetches {
-		if !fetch.bounded {
-			bounded = false
-		} else if fetch.deadline.After(latest) {
-			latest = fetch.deadline
+		for _, deadline := range fetch.deadlines {
+			if deadline.IsZero() {
+				bounded = false
+			} else if deadline.After(latest) {
+				latest = deadline
+			}
 		}
 	}
 	ctx, cancel := context.WithCancel(client.ctx)
