@@ -113,7 +113,9 @@ func (r *Runtime) runSandbox(ctx context.Context, req *mcp.CallToolRequest, call
 		result := sandboxtools.Run(ctx, r.State, env, req.Params.Name, call.args, call.progress)
 		if result.Outcome != nil {
 			outcome := *result.Outcome
-			if mutatingTool(req.Params.Name) && (result.Delivered || outcome.Delivery == sandboxtools.DeliveryUnknown) {
+			// Delivered reports a write that may have reached the sandbox; a
+			// failed read alone changed nothing.
+			if mutatingTool(req.Params.Name) && result.Delivered {
 				check := "Check sandbox_process_list"
 				if req.Params.Name == "sandbox_write_file" || req.Params.Name == "sandbox_edit_file" {
 					check = "Re-read the file with sandbox_read_file"

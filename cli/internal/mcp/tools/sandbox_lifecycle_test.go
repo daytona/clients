@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -240,4 +241,90 @@ func TestSandboxRelativePathsOnPausedSandbox(t *testing.T) {
 			require.Zero(t, resumes.Load())
 		})
 	}
+}
+
+// dropConnection closes the request's connection without an answer, after the
+// client connected: a request whose delivery is unknown.
+func dropConnection(t *testing.T, w http.ResponseWriter) {
+	t.Helper()
+	conn, _, err := http.NewResponseController(w).Hijack()
+	require.NoError(t, err)
+	require.NoError(t, conn.Close())
+}
+
+func TestSandboxRelativePathsWhenTheMetadataReadFails(t *testing.T) {
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"sandbox_write_file", map[string]any{"sandbox": "s1", "path": "notes.txt", "content": "hi"}},
+		{"sandbox_exec", map[string]any{"sandbox": "s1", "command": "pwd", "cwd": "sub", "wait_seconds": 0}},
+		{"sandbox_read_file", map[string]any{"sandbox": "s1", "path": "notes.txt"}},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			// Given: the proxy loses the connection of the metadata read, as when
+			// the read times out on a slow guest.
+			daemon := sandboxtest.New(t)
+			var mu sync.Mutex
+			var seen []string
+			runtime := sandboxRuntime(t, daemon, func(w http.ResponseWriter, req *http.Request) bool {
+				if !strings.HasPrefix(req.URL.Path, "/proxy/s1/") {
+					return false
+				}
+				mu.Lock()
+				seen = append(seen, req.Method+" "+strings.TrimPrefix(req.URL.Path, "/proxy/s1"))
+				mu.Unlock()
+				if req.URL.Path != "/proxy/s1/info" {
+					return false
+				}
+				dropConnection(t, w)
+				return true
+			})
+			client, definitions := sandboxTestClient(t, runtime)
+
+			// When: the tool is given a relative path or working directory.
+			result := callProject(t, client, definitions[tc.tool], tc.args)
+
+			// Then: there is no working directory, so the call asks for an
+			// absolute path; it sent nothing else and says nothing reached the
+			// sandbox.
+			require.True(t, result.IsError)
+			require.Equal(t, "BAD_REQUEST", result.Meta["com.daytona/error_code"], sandboxText(result))
+			require.Contains(t, sandboxText(result), "give an absolute path")
+			mu.Lock()
+			defer mu.Unlock()
+			require.Equal(t, []string{"GET /info"}, seen)
+		})
+	}
+}
+
+func TestSandboxMutatingToolWhoseOnlyReadFailedDoesNotSayItMayHaveReachedTheSandbox(t *testing.T) {
+	// Given: the proxy loses the connection of the edit's read of the file.
+	daemon := sandboxtest.New(t)
+	daemon.PutFile("/workspace/notes.txt", []byte("old\n"))
+	var uploads atomic.Int32
+	runtime := sandboxRuntime(t, daemon, func(w http.ResponseWriter, req *http.Request) bool {
+		switch req.URL.Path {
+		case "/proxy/s1/files/download":
+			dropConnection(t, w)
+			return true
+		case "/proxy/s1/files/upload":
+			uploads.Add(1)
+		}
+		return false
+	})
+	client, definitions := sandboxTestClient(t, runtime)
+
+	// When.
+	result := callProject(t, client, definitions["sandbox_edit_file"], map[string]any{
+		"sandbox": "s1", "path": "/workspace/notes.txt", "old_text": "old", "new_text": "new",
+	})
+
+	// Then: only a read was sent, so the error says nothing reached the
+	// sandbox's files.
+	require.True(t, result.IsError)
+	require.Equal(t, "CONNECTION_FAILED", result.Meta["com.daytona/error_code"], sandboxText(result))
+	require.NotContains(t, sandboxText(result), "may have reached the sandbox")
+	require.Zero(t, uploads.Load())
+	require.Equal(t, []byte("old\n"), daemon.File("/workspace/notes.txt"))
 }
