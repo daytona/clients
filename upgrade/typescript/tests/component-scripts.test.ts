@@ -4,7 +4,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { componentEdits, componentScripts, componentSources } from '../src/components.js';
@@ -388,8 +388,8 @@ describe('component script blocks', () => {
       'tsconfig.json': '{"compilerOptions":{"allowJs":true,"module":"esnext","moduleResolution":"bundler"},"include":["**/*.ts","../shared/**/*.ts"]}' };
     if (!provider.startsWith('../')) files[provider] = "import { Daytona } from '@daytonaio/sdk';\nexport const daytona = new Daytona();\n";
     for (const [file, text] of Object.entries(files)) {
-      execFileSync('mkdir', ['-p', join(root, file, '..')]);
-      execFileSync('tee', [join(root, file)], { input: text, stdio: ['pipe', 'ignore', 'inherit'] });
+      mkdirSync(join(root, file, '..'), { recursive: true });
+      writeFileSync(join(root, file), text);
     }
     execFileSync('git', ['init', '--quiet', root]);
     // When
@@ -399,6 +399,46 @@ describe('component script blocks', () => {
     expect(readFileSync(join(root, 'Run.vue'), 'utf8')).toBe(vue);
     expect(report(result.output).items).toContainEqual(expect.objectContaining({ file: 'Run.vue', line: 0, kind: 'unsupported-file',
       message: expect.stringMatching(/^`daytona` comes from outside the component/) }));
+  });
+
+  // A project module the run rewrites can still hand on a client it did not
+  // make: a re-export, a forwarding constant, a global or a registry read.
+  const client = "import { Daytona } from '@daytonaio/sdk';\nexport const daytona = new Daytona();\n";
+  it.each([
+    ['a re-export from a skipped directory', "export { daytona } from '../out/client';\n"],
+    ['an export * from a skipped directory', "export * from '../build/client';\n"],
+    ['a forwarding constant', "import { daytona as d } from '../out/client';\nexport const daytona = d;\n"],
+    ['a default export of a namespace member', "import * as c from '../out/client';\nexport default c.daytona;\n"],
+    ['a typed constant read from a global', "import type { Daytona } from '@daytonaio/sdk';\nexport const daytona = (globalThis as any).__daytona as Daytona;\n"],
+    ['a registry read', "import type { Daytona } from '@daytonaio/sdk';\nconst registry = new Map<string, Daytona>();\nexport const daytona: Daytona = registry.get('x')!;\n"],
+  ])('leaves a component unchanged when a migrated module hands on its client through %s', async (label, lib) => {
+    // Given
+    const specifier = label.startsWith('a default') ? "import daytona from './lib/index'" : "import { daytona } from './lib/index'";
+    const vue = `<script setup lang="ts">\n${specifier}\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n`;
+    const root = temporaryProject({ 'package.json': manifest, 'Run.vue': vue, 'lib/index.ts': lib, 'out/client.ts': client, 'build/client.ts': client,
+      'tsconfig.json': '{"compilerOptions":{"allowJs":true,"strict":true,"module":"esnext","moduleResolution":"bundler"},"include":["**/*.ts"]}' });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(root, 'Run.vue'), 'utf8')).toBe(vue);
+    expect(report(result.output).items).toContainEqual(expect.objectContaining({ file: 'Run.vue', line: 0, kind: 'unsupported-file',
+      message: expect.stringMatching(/^`daytona` comes from outside the component/) }));
+  });
+
+  it.each([
+    ['a client made in a re-exporting barrel', { 'lib/client.ts': client, 'lib/index.ts': "export { daytona } from './client';\n" }],
+    ['a client made by a factory', { 'lib/index.ts': "import { Daytona } from '@daytonaio/sdk';\nexport function make() { return new Daytona(); }\nexport const daytona = make();\n" }],
+  ])('migrates a component that imports %s the run migrates', async (_label, files) => {
+    // Given
+    const vue = "<script setup lang=\"ts\">\nimport { daytona } from './lib/index'\nconst ok = (await daytona.list()).length > 0\n</script>\n<template><p>{{ ok }}</p></template>\n";
+    const root = temporaryProject({ 'package.json': manifest, 'Run.vue': vue, ...files });
+    // When
+    const result = await invoke(root, ['--json']);
+    // Then
+    expect(result.code).toBe(0);
+    expect(report(result.output).items.filter(item => item.kind === 'unsupported-file')).toEqual([]);
+    expect(readFileSync(join(root, 'Run.vue'), 'utf8')).not.toBe(vue);
   });
 
   it('migrates a component whose client comes from a project module the run migrates', async () => {

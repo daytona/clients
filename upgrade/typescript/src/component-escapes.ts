@@ -4,7 +4,7 @@
  */
 
 import { Node, SyntaxKind } from 'ts-morph';
-import type { Identifier, SourceFile, ts } from 'ts-morph';
+import type { Identifier, SourceFile, Symbol as TsMorphSymbol, ts } from 'ts-morph';
 import { daytonaModule } from './bindings.js';
 import type { ComponentSource } from './components.js';
 import { outsideScripts } from './components.js';
@@ -224,6 +224,73 @@ function callbackParameters(call: Node): { readonly track?: readonly Node[] } {
   return parameters.length ? { track: parameters } : {};
 }
 
+/**
+ * Whether an imported binding is a Daytona import, or resolves (through
+ * aliases, re-exports, `export *` and `export default`) to a value made in a
+ * project module the run rewrites: a construction, call or read rooted at a
+ * Daytona import of a rewritten file, followed transitively. A forwarded
+ * value from any other file, a global or a registry read is not.
+ */
+function importMadeInside(name: Identifier, migrated: (path: string) => boolean, mapping: Mapping): boolean {
+  const seen = new Set<Node>();
+  const daytonaImport = (declaration: Node): boolean => {
+    const statement = declaration.getFirstAncestorByKind(SyntaxKind.ImportDeclaration);
+    return statement !== undefined && daytonaModule(statement.getModuleSpecifierValue(), mapping) &&
+      migrated(statement.getSourceFile().getFilePath());
+  };
+  const symbolInside = (symbol: TsMorphSymbol | undefined): boolean => {
+    if (!symbol) return false;
+    const declarations = symbol.getDeclarations();
+    if (declarations.some(declaration => Node.isImportSpecifier(declaration) || Node.isImportClause(declaration) || Node.isNamespaceImport(declaration))) {
+      const direct = declarations.find(declaration => daytonaImport(declaration));
+      if (direct) return true;
+      return symbolInside(symbol.getAliasedSymbol());
+    }
+    if (Node.isExportSpecifier(declarations[0])) return symbolInside(symbol.getAliasedSymbol());
+    return declarations.length > 0 && declarations.every(declaration => declarationInside(declaration));
+  };
+  const valueInside = (start: Node | undefined): boolean => {
+    let node = start;
+    for (;;) {
+      if (Node.isAwaitExpression(node) || Node.isParenthesizedExpression(node) || Node.isNonNullExpression(node) ||
+        Node.isAsExpression(node) || Node.isSatisfiesExpression(node) || Node.isTypeAssertion(node) ||
+        Node.isCallExpression(node) || Node.isNewExpression(node) || Node.isElementAccessExpression(node)) {
+        node = node.getExpression();
+      } else if (Node.isPropertyAccessExpression(node)) {
+        // A member of a namespace import is decided by what it names.
+        const object = node.getExpression();
+        const namespace = Node.isIdentifier(object) && object.getSymbol()?.getDeclarations().some(Node.isNamespaceImport);
+        if (namespace && !object.getSymbol()?.getDeclarations().some(declaration => daytonaImport(declaration))) {
+          return symbolInside(node.getNameNode().getSymbol());
+        }
+        node = object;
+      } else break;
+    }
+    return Node.isIdentifier(node) && symbolInside(node.getSymbol());
+  };
+  const returnsInside = (fn: Node): boolean => {
+    if (Node.isArrowFunction(fn) && !Node.isBlock(fn.getBody())) return valueInside(fn.getBody());
+    const returns = fn.getDescendantsOfKind(SyntaxKind.ReturnStatement).filter(statement =>
+      statement.getFirstAncestor(node => Node.isFunctionLikeDeclaration(node)) === fn);
+    return returns.length > 0 && returns.every(statement => valueInside(statement.getExpression()));
+  };
+  function declarationInside(declaration: Node): boolean {
+    if (seen.has(declaration)) return false;
+    seen.add(declaration);
+    if (!migrated(declaration.getSourceFile().getFilePath())) return false;
+    if (Node.isVariableDeclaration(declaration)) {
+      const value = declaration.getInitializer();
+      if (Node.isArrowFunction(value) || Node.isFunctionExpression(value)) return returnsInside(value);
+      return valueInside(value);
+    }
+    if (Node.isFunctionDeclaration(declaration)) return returnsInside(declaration);
+    if (Node.isExportAssignment(declaration)) return valueInside(declaration.getExpression());
+    if (Node.isClassDeclaration(declaration)) return valueInside(declaration.getExtends()?.getExpression());
+    return false;
+  }
+  return symbolInside(name.getSymbol());
+}
+
 function isExported(name: Node): boolean {
   const declaration = name.getParent();
   if (Node.isFunctionDeclaration(declaration) || Node.isClassDeclaration(declaration)) return declaration.isExported() || declaration.isDefaultExport();
@@ -366,14 +433,9 @@ function sourceEscape(source: SourceFile, receivers: Receivers, mapping: Mapping
     const declaration = name?.getParent();
     let inside = false;
     if (Node.isImportSpecifier(declaration) || Node.isImportClause(declaration) || Node.isNamespaceImport(declaration)) {
-      // A Daytona import, or a project module the tool migrates too.
-      const statement = declaration.getFirstAncestorByKindOrThrow(SyntaxKind.ImportDeclaration);
-      const module = statement.getModuleSpecifierSourceFile();
-      inside = daytonaModule(statement.getModuleSpecifierValue(), mapping) ||
-        // Only a module this run analyzes and may rewrite: not a declaration,
-        // a dependency, a skipped, generated or Git-ignored file, or one
-        // outside the scanned folder, which all keep their 0.x client.
-        module !== undefined && migrated(module.getFilePath());
+      // A Daytona import, or a binding made (not just forwarded) in a project
+      // module the run rewrites too.
+      inside = Node.isIdentifier(name) && importMadeInside(name, migrated, mapping);
     } else if (Node.isVariableDeclaration(declaration)) {
       const loop = declaration.getParent()?.getParent();
       inside = Node.isForOfStatement(loop) ? fromInside(loop.getExpression()) : fromInside(declaration.getInitializer());
