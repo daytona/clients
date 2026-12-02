@@ -14,7 +14,7 @@ Python too (it got `0600`), as in TypeScript and Go, and a link that does not
 resolve (dangling, a loop, a target behind a directory the user cannot read,
 a path through a file) gives it the mode of a new file. Before, Python
 replaced every such link with a `0600` file; TypeScript replaced a dangling
-link (`0644`) and refused the others with the file system's error (`ELOOP`,
+link (`0666` minus the umask, `0644` under the usual `022`) and refused the others with the file system's error (`ELOOP`,
 `EACCES`, `ENOTDIR`) before any request; Go replaced a dangling link (`0600`)
 and refused the others with a wrapped file system error only after the whole
 download. A cancelled download is still reported as cancelled first. Python,
