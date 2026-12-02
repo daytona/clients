@@ -215,10 +215,15 @@ Reads in `_wait_for_state`:
   transport, socket endpoint and read query); a batched read evaluates the
   state at once, with no confirming read (a target returns, a terminal state
   raises, any other state is read again next round), and the handle takes
-  the item's state and error, and every other field it carries present and
-  not null (`_adopt_batch_item`, `_BATCH_ITEM_FIELDS`). Rounds are spaced by
+  the item's state; every other field the item carries with a non-null value
+  replaces the handle's, while an omitted or null one keeps it
+  (`_adopt_batch_item`, `_BATCH_ITEM_FIELDS`); the error message follows
+  presence instead: an omitted `error` keeps the handle's, and an explicit
+  null clears it (the API always sends it, null when no failure is
+  recorded). Rounds are spaced by
   the interval lengthened by 0-20% (`_batch_spread`), never shortened. An id
-  too long for any request fails `wait()` up front (`_id_too_long`). An id
+  too long for any request, or a well-formed id of another kind, is refused
+by every wait and lifecycle call before any request (`refuse_unreadable_id`). An id
   omitted under `X-Daytona-Cells-Failed`, or next to an item that names no id
   (skipped), is read again in the next ordinary round (the final check's one
   read is not retried: it stops there and the wait runs out); a transient

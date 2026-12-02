@@ -299,14 +299,19 @@ func (o *waitObserver) scheduleReread(r *confirmReport) {
 // reportDecides ends the wait on the report itself: no budget for the read,
 // or the read could not be had.
 func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
-	// A closed client or the caller's cancellation still wins; a spent budget
-	// does not: the report itself is the outcome (Python and TypeScript raise
-	// it too).
+	// A closed client, the caller's cancellation and the caller's own context
+	// deadline still win; a spent SDK budget does not: the report itself is
+	// the outcome (Python and TypeScript raise it too).
 	if err := o.w.sandbox.client.ensureOpen(); err != nil {
 		return true, err
 	}
 	if ctx.Err() != nil {
 		return true, transportError(ctx, ctx.Err())
+	}
+	if o.w.contextDeadline && waitRemaining(o.w.deadline) == 0 {
+		// The caller's own deadline passed (its timer can fire before the
+		// context reports it): the caller's deadline wins, as cancellation.
+		return true, o.w.expiredAt(ctx, o.w.deadline)
 	}
 	return true, o.w.terminalError(o.w.observeEvent(o.report, false))
 }

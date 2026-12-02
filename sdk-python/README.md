@@ -1491,8 +1491,12 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
 
 - **A target state** the sandbox events stream reports ends the wait with no
   further request. `start()` / `resume()` of a macOS sandbox then read it once,
-  while budget remains, for its boot mode and reservation; that read is best
-  effort: when it fails, the observed success stands.
+  while budget remains, for its boot mode and reservation. That read can
+  change the outcome: when it shows another state, a terminal state no lag
+  can show (`destroyed`, `error`, or `destroying`) raises
+  `SandboxTerminalStateError`, and any other state (a read behind the event, or a later
+  transition) keeps the wait polling under the same budget. When the read
+  fails, the observed success stands.
 - **A terminal state that is not the target** (`error`, `destroying`,
   `destroyed`, or the state an operation fails on, such as `stopped` for a
   start that joined another caller's), whether the stream reports it live or

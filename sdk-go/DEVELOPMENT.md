@@ -278,8 +278,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   other failing that round's waits with that error, never as a not-found,
   rounds at least 1s apart growing to 2s while nothing changed (each interval
   lengthened by 0-20%, never shortened, so 1s stays a floor), merged into the
-  handle by `mergeBatchItem` (every field the item carries replaces the
-  handle's; an omitted or null one keeps it), a shared pause on
+  handle by `mergeBatchItem` (a field the item carries with a non-null value
+  replaces the handle's; an omitted or null one keeps it; for `error`, an
+  omitted one keeps the handle's and a null clears it), a shared pause on
   a 429/503 retry hint (each batch resuming up to 10% of it later), and the
   read back-off on transient failures. A wait that joins a batch on the wire
   signals `batchSlot.joined`; `readJoinable` cancels the request once 1s has
@@ -288,8 +289,8 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   turns that off so virtual clocks advance). An item is merged into the
   handle by `acceptBatchItem` / `mergeBatchItem`: its state; every field it
   carries with a value replaces the handle's, while an omitted or null one
-  keeps it; the error message follows presence (always sent, so a null
-  clears it). Rounds are timed from when each request goes out (the
+  keeps it; the error message follows presence instead: an omitted one keeps
+  the handle's and a null clears it (the API always sends it). Rounds are timed from when each request goes out (the
   transport's `apiRequest.OnSend`), not from when they were scheduled. Test fakes written for single
   reads keep working: `helpers_test.go` `singleReads` answers a batch from
   the fake's `GET /sandboxes/{id}` handlers.

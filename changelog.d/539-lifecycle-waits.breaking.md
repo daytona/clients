@@ -19,11 +19,11 @@ terminal state raises `SandboxTerminalStateError` with its wire status
 the read that confirmed it), the server's `reason`. Accepted `create*()` and
 `fork()` calls are the exception: they return their handle when their wait
 ends on a terminal state, a spent budget or a failed read; wait on the handle
-to get the error. How a terminal state the
-events stream reports is confirmed, and when it is not (a spent budget, a
-failed confirming read), is described in each SDK README's "How waits work";
-a `delete()` right after a sandbox ended in `error` returns once the sandbox
-is gone. Once the target state has been observed, a failed metadata
+to get the error. Each SDK README's "How waits work" describes how a
+terminal state the events stream reports is confirmed, and what happens when
+it cannot be (a spent budget, a failed confirming read: the reported state is
+raised). A `delete()` right after a sandbox ended in `error` returns once the
+sandbox is gone. Once the target state has been observed, a failed metadata
 refresh afterwards no longer turns that success into an error. The lifecycle
 methods no longer refuse calls by sandbox class or persistence before sending
 them: the API decides. `wait_for_state()` / `waitForState()` is no longer

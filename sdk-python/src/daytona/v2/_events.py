@@ -620,6 +620,10 @@ class _SocketState:
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # When each id's latest subscribe went out on this socket.
     last_sent: Dict[str, float] = field(default_factory=dict)
+    # The ids of the subscribe frame being written, and those of them whose
+    # last wait left meanwhile (a new wait may then have subscribed again).
+    writing: Set[str] = field(default_factory=set)
+    released_while_writing: Set[str] = field(default_factory=set)
     # The terminal report of each id a confirming read refuted: (wire status,
     # version). A frame or held state repeating it decides nothing.
     refuted: Dict[str, Tuple[str, int]] = field(default_factory=dict)
@@ -2580,9 +2584,16 @@ class WaitHub:
                 if ws is None or ws is not bound:
                     return
                 written = False
-                with contextlib.suppress(Exception):
-                    await ws.send(_frame_json({"type": "subscribe", "ids": chunk}))
-                    written = True
+                began = _clock.monotonic()
+                sock.writing = {entry["id"] for entry in chunk}  # type: ignore[index]
+                sock.released_while_writing = set()
+                try:
+                    with contextlib.suppress(Exception):
+                        await ws.send(_frame_json({"type": "subscribe", "ids": chunk}))
+                        written = True
+                    released = sock.released_while_writing
+                finally:
+                    sock.writing, sock.released_while_writing = set(), set()
                 if not written:
                     # The connection failed; its replacement resubscribes.
                     continue
@@ -2593,9 +2604,20 @@ class WaitHub:
                 # confirmation.
                 sent = _clock.monotonic()
                 for entry in chunk:
+                    sandbox_id = entry["id"]  # type: ignore[index]
+                    if sandbox_id in released:
+                        # Its last wait left during the write. With no wait
+                        # now, nothing pairs; a wait that subscribed again
+                        # meanwhile is not answered by this frame's send
+                        # time: the frame keeps its place in the pairing,
+                        # stamped when its write began, before that wait,
+                        # and is not that wait's subscribe (last_sent).
+                        if sandbox_id in sock.subscriptions:
+                            sock.sent_at.setdefault(sandbox_id, deque()).append(began)
+                        continue
                     # Paired with its answer in _answered_subscribe.
-                    sock.sent_at.setdefault(entry["id"], deque()).append(sent)  # type: ignore[index]
-                    sock.last_sent[entry["id"]] = sent  # type: ignore[index]
+                    sock.sent_at.setdefault(sandbox_id, deque()).append(sent)
+                    sock.last_sent[sandbox_id] = sent
                 self._subscribes_sent.set()
                 self._subscribes_sent = asyncio.Event()
 
@@ -2652,6 +2674,8 @@ class WaitHub:
         # A subscribe of the id already went out on this socket (it is stamped
         # when one is sent, or when a frame for it arrives).
         held = {sandbox_id} if sandbox_id in sock.heard_at else set()
+        if sandbox_id in sock.writing:
+            sock.released_while_writing.add(sandbox_id)
         sock.subscriptions.discard(sandbox_id)
         sock.heard_at.pop(sandbox_id, None)
         sock.waited_since.pop(sandbox_id, None)

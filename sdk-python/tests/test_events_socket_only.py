@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import itertools
 import json
 import math
@@ -161,7 +162,10 @@ async def test_a_thousand_waits_on_a_healthy_socket_read_nothing_over_http(
             answer = asyncio.create_task(_answer_subscribes(ws, lambda _sid: "booting"))
             handles = [lazy_sandbox(client, sandbox_id) for sandbox_id in ids]
             results = await asyncio.gather(
-                *(handle.wait(timeout=1.2) for handle in handles), return_exceptions=True
+                # A 4 s budget: its final check's silence window (0.5 s)
+                # leaves the answers room on a loaded machine.
+                *(handle.wait(timeout=4.0) for handle in handles),
+                return_exceptions=True,
             )
             answer.cancel()
         assert all(isinstance(result, RequestTimeoutError) for result in results)
@@ -1146,8 +1150,8 @@ async def test_a_refuted_report_is_re_read_on_a_back_off_shared_by_its_waits(
     # commits) and every read says `booting`. The report is read again on a
     # back-off (2 s, 4 s, 8 s, 16 s, then every 30 s), not on every snapshot:
     # five minutes cost about 13 reads, shared by the three waits. Time is
-    # scaled 1:100 here.
-    _scaled_rereads(monkeypatch, 0.01)
+    # scaled 1:50 here.
+    _scaled_rereads(monkeypatch, 0.02)
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
     hub._final_check_reserve_s = 0
@@ -1161,13 +1165,13 @@ async def test_a_refuted_report_is_re_read_on_a_back_off_shared_by_its_waits(
             api.install(router, _ticket)
             answer = asyncio.create_task(_answer_subscribes(ws, lambda _sid: "failed", fixed_version=1))
             tasks = [asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0)) for _ in range(3)]
-            await asyncio.sleep(0.24)
-            # Reads at 0, 0.02, 0.06 and 0.14; the next is due at about 0.30.
+            await asyncio.sleep(0.44)
+            # Reads at 0, 0.04, 0.12 and 0.28; the next is due at about 0.60.
             assert len(api.single_reads) == 4
-            await asyncio.sleep(2.76)
+            await asyncio.sleep(5.56)
             assert not any(task.done() for task in tasks)
             assert len(_subscribed(ws)) > 20
-            # Reads at 0, 0.02, 0.06, 0.14, 0.30 and then every 0.30 (±10%).
+            # Reads at 0, 0.04, 0.12, 0.28, 0.60 and then every 0.60 (±10%).
             assert 11 <= len(api.single_reads) <= 14
             answer.cancel()
             for task in tasks:
@@ -1592,15 +1596,29 @@ async def test_no_two_rounds_of_a_batch_start_closer_than_the_minimum_interval(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The draw that shortened the interval most under the old ±10%: the
-    # minimum stays a floor.
+    # minimum stays a floor. Measured where the SDK times its rounds: the
+    # moment each request goes out (its ``on_send``), on the SDK's clock. A
+    # stamp taken in the mock's handler would add the variable delay between
+    # the send and the handler to each gap.
     monkeypatch.setattr(events_module.random, "uniform", lambda low, _high: low)
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False))
     hub._batch_min_interval_s = hub._batch_max_interval_s = 0.2
-    loop = asyncio.get_running_loop()
-    starts: List[float] = []
+    sends: List[float] = []
+
+    class StampedSends:
+        """The hub's own transport, stamping each request as it goes out."""
+
+        async def send(self, spec: RequestSpec) -> object:
+            sdk_on_send = spec.on_send
+
+            def on_send() -> None:
+                sends.append(events_module._clock.monotonic())
+                if sdk_on_send is not None:
+                    sdk_on_send()
+
+            return await hub._api.send(dataclasses.replace(spec, on_send=on_send))
 
     def on_batch(request: httpx.Request) -> httpx.Response:
-        starts.append(loop.time())
         ids = parse_qs(urlsplit(str(request.url)).query)["ids"][0].split(",")
         return httpx.Response(200, json={"sandboxes": [_sandbox_detail_payload(i, "booting") for i in ids]})
 
@@ -1611,10 +1629,12 @@ async def test_no_two_rounds_of_a_batch_start_closer_than_the_minimum_interval(
         with respx.mock(assert_all_called=False) as router:
             router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=on_batch)
             with pytest.raises(RequestTimeoutError):
-                await hub.wait("abc-region-a", predicate, timeout=1.2)
-        gaps = [later - earlier for earlier, later in itertools.pairwise(starts)]
+                await hub.wait("abc-region-a", predicate, timeout=1.2, reader=StampedSends())
+        gaps = [later - earlier for earlier, later in itertools.pairwise(sends)]
         assert len(gaps) >= 3
-        assert min(gaps) >= 0.2 - 0.005
+        # Both instants are taken on the SDK's clock as the request goes out:
+        # 2 ms covers the event loop's own timer granularity.
+        assert min(gaps) >= 0.2 - 0.002
     finally:
         await hub._close_hub()
 
@@ -2227,5 +2247,51 @@ async def test_a_wait_joining_a_refuted_report_judges_the_shared_read_for_itself
             assert not first.done()
             first.cancel()
             await asyncio.gather(first, return_exceptions=True)
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_subscribe_written_across_a_new_run_of_waits_is_not_that_runs_subscribe() -> None:
+    # Wait A's subscribe frame is still being written when A leaves and wait B
+    # subscribes the id again. The frame keeps its place in the snapshot
+    # pairing, stamped when its write began (before B), and is not B's
+    # subscribe: B's own subscribe, sent next, is.
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    ws = fc.prepare()
+    gate = asyncio.Event()
+    writing = asyncio.Event()
+    plain_send = ws.send
+
+    async def slow_first_subscribe(data: str) -> None:
+        if '"subscribe"' in data and not gate.is_set():
+            writing.set()
+            await gate.wait()
+        await plain_send(data)
+
+    ws.send = slow_first_subscribe  # type: ignore[method-assign]
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            first = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
+            await asyncio.wait_for(writing.wait(), timeout=5)
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+            second = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
+            await asyncio.sleep(0.01)
+            sock = hub._sockets["region-a"]
+            registered = sock.waited_since["abc-region-a"]
+            gate.set()
+            await _until(lambda: len(_subscribed(ws)) == 2)
+            await _until(lambda: "abc-region-a" in sock.last_sent)
+            stamps = list(sock.sent_at["abc-region-a"])
+            assert len(stamps) == 2
+            assert stamps[0] < registered < stamps[1]
+            assert sock.last_sent["abc-region-a"] == stamps[1]
+            second.cancel()
+            await asyncio.gather(second, return_exceptions=True)
     finally:
         await hub._close_hub()

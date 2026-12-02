@@ -11,6 +11,10 @@ import (
 type batch struct {
 	kind string
 	ids  []subscription
+	// runs holds, for a subscribe, the entry.run each id was sent for, and
+	// builtAt when the frame was built.
+	runs    []uint64
+	builtAt time.Time
 }
 
 func (l *socketLoop[T]) schedule(now time.Time) {
@@ -87,10 +91,20 @@ func (s *session[T]) markSent(batches []batch, at time.Time) {
 		if b.kind != "subscribe" {
 			continue
 		}
-		for _, sub := range b.ids {
-			if e := s.entries[sub.ID]; e != nil && len(e.listeners) > 0 {
+		for index, sub := range b.ids {
+			e := s.entries[sub.ID]
+			switch {
+			case e == nil || len(e.listeners) == 0:
+			case e.run == b.runs[index]:
 				e.sentAt, e.lastSent = append(e.sentAt, at), at
 				e.signalSent()
+			default:
+				// Built for an earlier run of listeners, before the current
+				// one began: the server still answers it, so it keeps its
+				// place in the pairing, stamped with its build time, so its
+				// answer never counts as sent since the current run began;
+				// and it is not the current run's subscribe (no SentAt).
+				e.sentAt = append(e.sentAt, b.builtAt)
 			}
 		}
 	}
@@ -104,7 +118,7 @@ func (s *session[T]) pending(now time.Time) []batch {
 	// The server's subscribe budget: ids beyond it wait for the next flush.
 	s.tokens = min(subscribeBurst, s.tokens+now.Sub(s.tokensAt).Seconds()*subscribeRate)
 	s.tokensAt = now
-	subscribe := batch{kind: "subscribe"}
+	subscribe := batch{kind: "subscribe", builtAt: now}
 	unsubscribe := batch{kind: "unsubscribe"}
 	deferred := 0
 	for id, e := range s.entries {
@@ -123,6 +137,7 @@ func (s *session[T]) pending(now time.Time) []batch {
 			s.tokens--
 			_, known := s.hub.known[id]
 			subscribe.ids = append(subscribe.ids, subscription{ID: id, Known: known})
+			subscribe.runs = append(subscribe.runs, e.run)
 			e.pending, e.sent, e.fresh, e.heardAt = true, true, false, now
 			// Its send time is recorded once the frame is written (markSent).
 		}

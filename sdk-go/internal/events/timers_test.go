@@ -449,6 +449,18 @@ func TestSentAtSignalsTheNextSubscribeOfTheWatchedID(t *testing.T) {
 	defer release()
 	p := receive(t, f.accepted)
 	nextFrame(t, p, "subscribe")
+	// The peer reading the frame does not order it with the client's
+	// bookkeeping: wait until the client recorded the send.
+	require.Eventually(t, func() bool {
+		f.hub.mu.Lock()
+		defer f.hub.mu.Unlock()
+		for _, s := range f.hub.regions {
+			if e := s.entries["sbx"]; e != nil && !e.lastSent.IsZero() {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, time.Millisecond)
 	first, next := live.SentAt()
 	require.False(t, first.IsZero())
 	select {
@@ -534,4 +546,36 @@ func TestARefusedMintWhoseNextMintIsOneSecondAwayReadsNothing(t *testing.T) {
 	require.False(t, s.reading)
 	s.failed(Connection{MintRefused: true, RetryAfter: 1500 * time.Millisecond}, errors.New("HTTP 429"))
 	require.True(t, s.reading)
+}
+
+func TestAFrameBuiltForAnEarlierRunOfListenersIsNotTheNewRunsSubscribe(t *testing.T) {
+	// Given: a subscribe frame built for the id's listener, still being
+	// written when that listener leaves and a new one registers.
+	f := newFixture(t, 0)
+	now := f.clock.Now()
+	old := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }}
+	s := &session[Update]{hub: f.hub, entries: map[string]*entry[Update]{
+		"sbx": {listeners: map[*listener[Update]]struct{}{old: {}}, fresh: true, version: -1, run: 1},
+	}, tokens: subscribeBurst, tokensAt: now, flushAt: now}
+	old.session = s
+	f.hub.mu.Lock()
+	defer f.hub.mu.Unlock()
+	batches := s.pending(now)
+	e := s.entries["sbx"]
+	delete(e.listeners, old)
+	fresh := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: s}
+	e.listeners[fresh], e.run = struct{}{}, 2
+	signal := make(chan struct{})
+	e.sentSignal = signal
+	// When the old frame's write completes
+	s.markSent(batches, now.Add(time.Second))
+	// Then the frame keeps its place in the snapshot pairing, stamped before
+	// the new run began, and is not the new run's subscribe.
+	require.True(t, e.lastSent.IsZero())
+	require.Equal(t, []time.Time{now}, e.sentAt)
+	select {
+	case <-signal:
+		t.Fatal("the new run was signalled by a frame built before it")
+	default:
+	}
 }

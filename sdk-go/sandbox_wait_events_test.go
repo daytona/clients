@@ -569,12 +569,13 @@ func TestWait_whenTwoWaitsSeeOneRefutedReport_theyAgree(t *testing.T) {
 		// When
 		source.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
 		// Then: both wait on through the refuted report and end on the target;
-		// the two reads are the first and its re-read, shared.
+		// B judged A's read for itself, so the one read was shared (no time
+		// passed, so no re-read was due).
 		require.NoError(t, <-first)
 		require.NoError(t, <-second)
 		mu.Lock()
 		defer mu.Unlock()
-		require.LessOrEqual(t, reads, 2)
+		require.Equal(t, 1, reads)
 	})
 }
 
@@ -835,4 +836,57 @@ func TestWaitObserver_anOlderTerminalReportNeverStopsANewerOnesReReads(t *testin
 	require.False(t, decided)
 	require.NoError(t, err)
 	require.Empty(t, fresh.reportKey)
+}
+
+// deadlineOnlyContext reports a deadline but never ends: the wait's own timer
+// passes the deadline before the context would report it.
+type deadlineOnlyContext struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c deadlineOnlyContext) Deadline() (time.Time, bool) { return c.deadline, true }
+
+func TestWait_whenTheCallersDeadlinePassesDuringAnotherWaitsConfirmingRead_returnsDeadlineExceeded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: wait A's confirming read of failed@1 is on the wire for a
+		// minute; wait B, bounded by its caller's 5 s deadline, waits for it.
+		release := make(chan struct{})
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			<-release
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		other, err := sandbox.client.lifecycleSandbox("sbx")
+		require.NoError(t, err)
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		first := make(chan error, 1)
+		go func() { first <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		ctx := deadlineOnlyContext{Context: t.Context(), deadline: time.Now().Add(5 * time.Second)}
+		second := make(chan error, 1)
+		go func() { second <- other.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		report := stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+		source.mu.Lock()
+		readerEvents, waiterEvents := source.watches[0], source.watches[1]
+		source.mu.Unlock()
+		readerEvents <- report
+		synctest.Wait()
+		waiterEvents <- report
+		// When: the caller's deadline passes first.
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+		// Then: B ends with the caller's deadline, not the unconfirmed report.
+		select {
+		case waited := <-second:
+			require.ErrorIs(t, waited, context.DeadlineExceeded)
+			var terminal *SandboxTerminalStateError
+			require.NotErrorAs(t, waited, &terminal)
+		default:
+			t.Fatal("the wait did not end at its caller's deadline")
+		}
+		close(release)
+		require.NoError(t, <-first)
+	})
 }

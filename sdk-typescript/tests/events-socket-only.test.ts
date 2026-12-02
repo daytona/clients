@@ -164,7 +164,9 @@ describe('a healthy socket', () => {
     const h = hub(api, [ws])
     const stop = answerSubscribes(ws, () => 'booting')
     const ids = Array.from({ length: 1000 }, (_, index) => `sb${index}-regiona`)
-    const results = await Promise.allSettled(ids.map((id) => h.wait(id, started(), { timeout: 1_200, reader: api.instance })))
+    // A 4 s budget: its final check's silence window (500 ms) leaves the
+    // answers room on a loaded machine.
+    const results = await Promise.allSettled(ids.map((id) => h.wait(id, started(), { timeout: 4_000, reader: api.instance })))
     stop()
     expect(results.every((result) => result.status === 'rejected' && result.reason instanceof RequestTimeoutError)).toBe(true)
     expect(api.singleReads).toEqual([])

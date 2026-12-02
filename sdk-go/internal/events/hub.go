@@ -77,6 +77,8 @@ type Hub[T any] struct {
 	known        map[string]*knownID
 	oldest       *knownID
 	newest       *knownID
+	// runs numbers each run of an entry's listeners, hub-wide (entry.run).
+	runs uint64
 }
 
 type listener[T any] struct {
@@ -99,6 +101,10 @@ type entry[T any] struct {
 	// stale sweep re-subscribes an id watched longer than staleSlowAfter less
 	// often.
 	watchedSince time.Time
+	// run numbers the id's current run of listeners: a subscribe frame built
+	// for an earlier run, written after its last listener left and a new one
+	// came, records no send time for the new run (markSent).
+	run uint64
 	// sentAt holds when each unanswered subscribe of the id went out on this
 	// session's socket, oldest first (cleared when the socket closes or the id
 	// moves). Per the contract's subscribe semantics, one socket sends an id's
@@ -200,6 +206,8 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 	if len(e.listeners) == 0 {
 		e.fresh, e.cached, e.version = true, nil, -1
 		e.watchedSince = h.clock.Now()
+		h.runs++
+		e.run = h.runs
 	}
 	w := &listener[T]{out: make(chan T, 1), session: s}
 	activity := h.liveness(w, id)

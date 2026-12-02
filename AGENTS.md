@@ -1018,7 +1018,9 @@ skipping exist only in the TypeScript tool).
   `_core.py`, TypeScript `waitDeadline` in `src/v2/options.ts`),
   raising `RequestTimeoutError` (source `SDK`) or
   `SandboxTerminalStateError`. **While the events socket works, a wait reads
-  the sandbox over HTTP only to confirm a terminal state** (`client_rules` in
+  the sandbox over HTTP only to confirm a terminal state, for the final
+  check's one batched read, and for a macOS `start()` / `resume()`'s read
+  after its target** (`client_rules` in
   `contract/sandbox-events-protocol.json`; Python `_events.py` `WaitHub`,
   TypeScript `events.ts` `WaitHub`, Go `internal/events` plus
   `sandbox_wait_events.go` / `sandbox_wait_confirm.go` / `batch_reads.go`;
@@ -1086,7 +1088,8 @@ skipping exist only in the TypeScript tool).
   socket is no frame (Python `last_received_at`, TypeScript `lastReceivedAt`,
   Go `FrameStamp.LastReceivedAt`; the open-time stamp only paces the ping).
   That read is not retried: an answer that omits the id with
-  `X-Daytona-Cells-Failed` ends it too, a transient failure of it leaves the
+  `X-Daytona-Cells-Failed` ends that read without concluding the sandbox is
+  missing, leaving the wait to run out, a transient failure of it leaves the
   wait to run out with it as the timeout's cause, and any other failure ends
   the wait with that error, as for every batched read. Liveness: one ping after 5 s of socket silence, and
   no frame within 10 s of it closes the socket and reconnects; its waits stay
