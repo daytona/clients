@@ -115,6 +115,25 @@ func TestFilterKeepsAResponseWhoseOpenEnumValueIsNew(t *testing.T) {
 	require.Equal(t, 1, out.OmittedProperties)
 }
 
+func TestFilterLetsAListedOpenEnumValuePickItsAlternative(t *testing.T) {
+	// Given: alternatives told apart by an open enum, one of them an open
+	// object that keeps undeclared fields.
+	open := func(value string) []json.RawMessage { return []json.RawMessage{json.RawMessage(`"` + value + `"`)} }
+	public := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"kind": {Type: "string", Enum: open("public"), OpenEnum: true}, "value": {Type: "string"},
+	}}
+	private := &apiindex.Schema{Type: "object", Open: true, Properties: map[string]*apiindex.Schema{
+		"kind": {Type: "string", Enum: open("private"), OpenEnum: true}, "value": {Type: "string", Redact: true},
+	}}
+	schema := &apiindex.Schema{OneOf: []*apiindex.Schema{public, private}}
+	// When: the value is one the first alternative lists.
+	out := filteredFixture(t, `{"kind":"public","value":"v","auth":"opaque"}`, schema)
+	// Then: only that alternative applies, so its value is kept and the
+	// undeclared field is dropped, as with a closed enum.
+	require.JSONEq(t, `{"kind":"public","value":"v"}`, string(out.Body))
+	require.Equal(t, 1, out.OmittedProperties)
+}
+
 func TestFilterKeepsOnlyIntegralNumbersInIntegerFields(t *testing.T) {
 	// Given
 	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{

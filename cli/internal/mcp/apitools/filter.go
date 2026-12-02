@@ -117,10 +117,8 @@ func (schemas schemaSet) expand(n *responseNode) schemaSet {
 			visit(child)
 		}
 		for _, alternatives := range [][]*apiindex.Schema{schema.AnyOf, schema.OneOf} {
-			for _, child := range alternatives {
-				if schemaMatches(n, child) {
-					visit(child)
-				}
+			for _, child := range matchingAlternatives(n, alternatives) {
+				visit(child)
 			}
 		}
 	}
@@ -130,11 +128,29 @@ func (schemas schemaSet) expand(n *responseNode) schemaSet {
 	return result
 }
 
-func schemaMatches(n *responseNode, schema *apiindex.Schema) bool {
-	return matchesResponseSchema(n, schema, make(map[*apiindex.Schema]bool))
+// matchingAlternatives returns the alternatives a node matches. An open enum
+// lists the values known when the index was generated: a value an alternative
+// lists picks the alternatives as a closed enum would, and only when no
+// alternative matches that way (a value added later) do open enums accept it,
+// so the alternatives it fits combine and redaction still wins.
+func matchingAlternatives(n *responseNode, alternatives []*apiindex.Schema) []*apiindex.Schema {
+	for _, openEnums := range []bool{false, true} {
+		var matched []*apiindex.Schema
+		for _, child := range alternatives {
+			if matchesResponseSchema(n, child, make(map[*apiindex.Schema]bool), openEnums) {
+				matched = append(matched, child)
+			}
+		}
+		if len(matched) > 0 {
+			return matched
+		}
+	}
+	return nil
 }
 
-func matchesResponseSchema(n *responseNode, schema *apiindex.Schema, seen map[*apiindex.Schema]bool) bool {
+// matchesResponseSchema reports whether a node fits a schema; with openEnums,
+// an open enum accepts a value it does not list.
+func matchesResponseSchema(n *responseNode, schema *apiindex.Schema, seen map[*apiindex.Schema]bool, openEnums bool) bool {
 	if !schemaTypeMatches(n, schema) {
 		return false
 	}
@@ -143,10 +159,7 @@ func matchesResponseSchema(n *responseNode, schema *apiindex.Schema, seen map[*a
 	}
 	seen[schema] = true
 	defer delete(seen, schema)
-	// An open enum lists known values, not every value: one it does not list
-	// may be a later addition, so it matches; ambiguous alternatives then
-	// combine, and redaction still wins.
-	if len(schema.Enum) > 0 && !schema.OpenEnum {
+	if len(schema.Enum) > 0 && !(openEnums && schema.OpenEnum) {
 		match := false
 		for _, value := range schema.Enum {
 			if matchesResponseEnum(n, value) {
@@ -160,13 +173,13 @@ func matchesResponseSchema(n *responseNode, schema *apiindex.Schema, seen map[*a
 	for name, child := range schema.Properties {
 		// Enum properties distinguish object alternatives without depending on
 		// undeclared fields or guessing a discriminator property name.
-		if actual := n.object[name]; actual != nil && len(child.Enum) > 0 && !child.OpenEnum &&
-			!matchesResponseSchema(actual, child, seen) {
+		if actual := n.object[name]; actual != nil && len(child.Enum) > 0 && !(openEnums && child.OpenEnum) &&
+			!matchesResponseSchema(actual, child, seen, openEnums) {
 			return false
 		}
 	}
 	for _, child := range schema.AllOf {
-		if !matchesResponseSchema(n, child, seen) {
+		if !matchesResponseSchema(n, child, seen, openEnums) {
 			return false
 		}
 	}
@@ -176,7 +189,7 @@ func matchesResponseSchema(n *responseNode, schema *apiindex.Schema, seen map[*a
 		}
 		matched := false
 		for _, child := range alternatives {
-			matched = matched || matchesResponseSchema(n, child, seen)
+			matched = matched || matchesResponseSchema(n, child, seen, openEnums)
 		}
 		if !matched {
 			return false
