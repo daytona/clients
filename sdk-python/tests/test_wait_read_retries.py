@@ -232,10 +232,16 @@ async def test_a_polling_wait_retries_one_transient_read_failure(make) -> None: 
 async def test_a_polling_wait_raises_a_permanent_read_failure_at_once(make, raised) -> None:  # type: ignore[no-untyped-def]
     failure = make()
     transport = _Scripted([failure, _sandbox_detail_payload("sbx", "running")])
-    with pytest.raises(raised) as caught:
+    with pytest.raises(DaytonaError if raised is NotFoundError else raised) as caught:
         await _sandbox(transport).wait(until="started", timeout=20)
-    # The batch request's own failure (a 404 included), never a not-found.
-    assert caught.value is failure
+    # The batch request's own failure, never a not-found: a 404 of the
+    # request itself is a 501 NOT_IMPLEMENTED caused by it.
+    if isinstance(failure, NotFoundError):
+        assert not isinstance(caught.value, NotFoundError)
+        assert (caught.value.status_code, caught.value.code) == (501, "NOT_IMPLEMENTED")
+        assert caught.value.__cause__ is failure
+    else:
+        assert caught.value is failure
     assert len(transport.specs) == 1
 
 
