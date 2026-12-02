@@ -1601,14 +1601,22 @@ class WaitHub:
         # Jitter on the interval, drawn once per round so many clients do not
         # re-issue their batches in step.
         spread = 1.0
+        # How long the first read has paused to gather waiters.
+        gathered = 0.0
         while slot.waiters and not self._closed:
             due = self._batch_paused_until
             if due > _clock.monotonic():
                 # Each batch resumes after the shared pause with its own spread.
                 due += random.uniform(0, _RECONCILE_JITTER) * self._batch_pause_s
+            gathering = False
             if started is None:
-                # The first read gathers the waiters that join meanwhile.
-                due = max(due, _gather_until(slot))
+                if gathered < _BATCH_GATHER_MAX_S:
+                    # The first read gathers the waiters that join meanwhile
+                    # (at most the gather maximum of pauses in all, whatever
+                    # the clock reads).
+                    gather = _gather_until(slot)
+                    gathering = gather > max(due, _clock.monotonic())
+                    due = max(due, gather)
             elif not reissue:
                 # A waiter that joined the last round is read at the minimum
                 # interval.
@@ -1616,6 +1624,8 @@ class WaitHub:
                 due = max(due, started + interval, started + retry_pause * spread)
             pause = due - _clock.monotonic()
             if pause > 0:
+                if gathering:
+                    gathered += pause
                 await _sleep(pause)
                 continue
             reissue = False

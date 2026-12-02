@@ -174,7 +174,8 @@ async def test_a_wait_for_several_states_spaces_out_reads_of_an_unchanged_state(
     # Unheld batched reads (a wait for several states holds no long poll): 1 s
     # after the first, doubling to 2 s while the sandbox stays `pending`.
     assert all(_query(request.path) == {"ids": ["sbx"]} for request in api.requests)
-    assert pauses == pytest.approx([1.0, 2.0, 2.0, 2.0])
+    # (The first read waits out the new batch's 5 ms gather.)
+    assert pauses == pytest.approx([0.005, 1.0, 2.0, 2.0, 2.0])
 
 
 @pytest.mark.anyio
