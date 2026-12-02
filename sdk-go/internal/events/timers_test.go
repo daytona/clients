@@ -256,3 +256,137 @@ func TestRefusedMintsBackOffWithTheRetryHintAsTheFloor(t *testing.T) {
 		receive(t, calls)
 	}
 }
+
+func TestEachNewSocketStartsWithTheFullSubscribeBurst(t *testing.T) {
+	// Given: a socket whose subscribe budget an earlier burst spent.
+	f := newFixture(t, 0)
+	_, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	f.hub.mu.Lock()
+	s := f.hub.regions[endpointKey{value: "a"}]
+	s.tokens = -5000
+	f.hub.mu.Unlock()
+
+	// When the socket is replaced
+	require.NoError(t, p.conn.Close(websocket.StatusGoingAway, "restart"))
+	awaitTimer(t, f.clock, f.clock.Now().Add(125*time.Millisecond))
+	f.clock.advance(125 * time.Millisecond)
+	reconnected := receive(t, f.accepted)
+
+	// Then it resubscribes at once, from a full burst.
+	nextFrame(t, reconnected, "subscribe")
+	f.hub.mu.Lock()
+	defer f.hub.mu.Unlock()
+	require.Greater(t, s.tokens, float64(subscribeBurst-10))
+}
+
+func TestReconnectWaitsOutTheWholeRetryHint(t *testing.T) {
+	// Given: a failed connect whose hint is longer than the backoff cap.
+	f := newFixture(t, 0)
+	connect := f.hub.config.Connect
+	calls := make(chan struct{}, 4)
+	count := 0
+	f.hub.config.Connect = func(ctx context.Context, region string) (Connection, error) {
+		count++
+		calls <- struct{}{}
+		if count == 1 {
+			return Connection{RetryAfter: 2 * backoffCap}, errors.New("HTTP 503")
+		}
+		return connect(ctx, region)
+	}
+	_, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	receive(t, calls)
+
+	// Then: nothing before the whole hint.
+	awaitTimer(t, f.clock, f.clock.Now().Add(2*backoffCap))
+	f.clock.advance(backoffCap)
+	select {
+	case <-calls:
+		t.Fatal("reconnected before the retry hint")
+	default:
+	}
+	f.clock.advance(backoffCap)
+	receive(t, calls)
+}
+
+func TestWatchesReadInBatchesUntilANewSocketSendsItsFirstFrame(t *testing.T) {
+	// Given: a refused mint put the session into reading.
+	f := newFixture(t, 0)
+	f.hub.random = func() float64 { return 0 }
+	connect := f.hub.config.Connect
+	count := 0
+	f.hub.config.Connect = func(ctx context.Context, region string) (Connection, error) {
+		count++
+		if count == 1 {
+			return Connection{RetryAfter: time.Second, MintRefused: true}, errors.New("HTTP 429")
+		}
+		return connect(ctx, region)
+	}
+	_, release, activity := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	awaitTimer(t, f.clock, f.clock.Now().Add(time.Second))
+	reading, _ := activity.Reading()
+	require.True(t, reading)
+
+	// When the next socket opens and subscribes, but sends nothing yet
+	f.clock.advance(time.Second)
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+
+	// Then the watch still reads; its first frame ends that.
+	reading, changed := activity.Reading()
+	require.True(t, reading)
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"running","version":1}`)
+	expectClosed(t, changed)
+	reading, _ = activity.Reading()
+	require.False(t, reading)
+}
+
+func TestNewWatchesReadInBatchesAfterRepeatedCredentialRefusals(t *testing.T) {
+	// Given: three 4401s in a row send the session into its fallback window.
+	f := newFixture(t, 0)
+	ch, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	for i := range 3 {
+		p := receive(t, f.accepted)
+		nextFrame(t, p, "subscribe")
+		require.NoError(t, p.conn.Close(4401, "credential refused"))
+		if i < 2 {
+			delay := 125 * time.Millisecond * time.Duration(1<<i)
+			awaitTimer(t, f.clock, f.clock.Now().Add(delay))
+			f.clock.advance(delay)
+		}
+	}
+	expectClosed(t, ch)
+
+	// When a wait registers during that window
+	_, other, activity := f.hub.WatchWithLiveness(t.Context(), "other", "a")
+	defer other()
+
+	// Then it reads in batches: no socket decides it before the window ends.
+	reading, _ := activity.Reading()
+	require.True(t, reading)
+}
+
+func TestAHeldReplayCarriesNoAnsweredTime(t *testing.T) {
+	// Given: the hub holds a snapshot that answered a subscribe.
+	f := newFixture(t, 0)
+	first, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"running","version":1}`)
+	require.False(t, receive(t, first).Answered.IsZero())
+
+	// When a second watch registers
+	second, other := f.hub.Watch(t.Context(), "sbx", "a")
+	defer other()
+
+	// Then its held replay answers none of its subscribes.
+	held := receive(t, second)
+	require.True(t, held.Held)
+	require.True(t, held.Answered.IsZero())
+}

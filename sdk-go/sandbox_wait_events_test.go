@@ -302,7 +302,7 @@ func TestWait_whenTheSocketStaysSilentAfterTheFinalCheck_readsOnceInsideTheBudge
 }
 
 func TestWait_whenTheFinalChecksReadFails_keepsTheTimeoutCause(t *testing.T) {
-	for _, status := range []int{400, 401, 403, 404, 408, 500, 503} {
+	for _, status := range []int{400, 401, 403, 404, 408, 429, 500, 503} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Given: a silent socket, and a final check whose one read fails.

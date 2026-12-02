@@ -223,7 +223,7 @@ async def test_a_polling_wait_raises_a_permanent_read_failure_at_once(make, rais
         await _sandbox(transport).wait(until="started", timeout=20)
     if raised is NotFoundError:
         # The batch omitted the id: not found, as the SDK reports it.
-        assert caught.value.source == "SDK"
+        assert (caught.value.status_code, caught.value.code, caught.value.source) == (404, "NOT_FOUND", "SDK")
     else:
         assert caught.value is failure
     assert len(transport.specs) == 1

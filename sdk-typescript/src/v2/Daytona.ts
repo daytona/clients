@@ -209,11 +209,11 @@ export class Daytona {
    * `user`, ...) is `undefined` (unknown, not empty) until a detail read.
    * A create returns with no wait and no read when its response already
    * reports the sandbox started, when `waitSeconds` is 0, or when the server's
-   * hold (`wait_cap_seconds`) used up a finite `waitSeconds`. Otherwise its
-   * wait reads as every wait does (see {@link Sandbox.wait}): while the
-   * sandbox events stream works it reads nothing but one read that confirms a
-   * terminal event (`error`, `destroying`); without a
-   * stream the client's waits are read together in batches. So call
+   * hold (`wait_cap_seconds`) used up a finite `waitSeconds`. Otherwise it
+   * waits as every wait does (the README's "How waits work"): a target state
+   * the events stream reports ends it with no further request, no read it
+   * makes fills these fields in, and a terminal state, a spent budget or a
+   * failed read ends it with the handle rather than an error. So call
    * `sandbox.refreshData()` before reading them. The
    * same holds for {@link createFromSnapshot}, {@link createFromBuild} and
    * {@link createMacos}.

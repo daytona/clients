@@ -14,13 +14,12 @@ but `wait()`, which took seconds; `images.get()` / `snapshots.get()` made one
 long poll of at most 60 s whatever the budget, and `create_from_build()` had
 no build timeout of its own); running out raises `RequestTimeoutError` (source
 `SDK`), even when a held read is still unanswered at the deadline, and a
-terminal state raises `SandboxTerminalStateError`. A terminal state the events
-hub reports, other than `destroyed`, is confirmed before it raises (see the
-socket-only waits entry); the confirmation decides, in both SDKs: a target
-state returns (for `delete()` a missing sandbox too), a terminal state raises
-with its wire status (`raw_state` / `rawState`) and the server's `reason`, and
-any other state keeps waiting under the same deadline, so a `delete()` right
-after a sandbox ended in `error` returns once the sandbox is gone. Once the target state has been observed, a failed metadata
+terminal state raises `SandboxTerminalStateError` with its wire status
+(`raw_state` / `rawState`) and the server's `reason`. How a terminal state the
+events stream reports is confirmed, and when it is not (a spent budget, a
+failed confirming read), is described in each SDK README's "How waits work";
+a `delete()` right after a sandbox ended in `error` returns once the sandbox
+is gone. Once the target state has been observed, a failed metadata
 refresh afterwards no longer turns that success into an error. The lifecycle
 methods no longer refuse calls by sandbox class or persistence before sending
 them: the API decides. `wait_for_state()` / `waitForState()` is no longer

@@ -197,3 +197,53 @@ func TestWaitRetry_whenEventsDisabledAndReadsKeepFailing_timesOutWithCause(t *te
 		require.Equal(t, 6, reads)
 	})
 }
+
+func TestWaitRetry_whenTheSocketIsHealthy_readsNothing(t *testing.T) {
+	operations := []struct {
+		name   string
+		status string
+		call   func(context.Context, *Sandbox) (*Sandbox, error)
+	}{
+		{"Stop", "stopped", func(ctx context.Context, s *Sandbox) (*Sandbox, error) {
+			return s, s.Stop(ctx, &LifecycleWaitOptions{Timeout: 20 * time.Second})
+		}},
+		{"Wait", "running", func(ctx context.Context, s *Sandbox) (*Sandbox, error) {
+			return s, s.Wait(ctx, &WaitOptions{Timeout: 20 * time.Second})
+		}},
+		{"Create", "running", func(ctx context.Context, s *Sandbox) (*Sandbox, error) {
+			return s.client.Create(ctx, "", nil)
+		}},
+	}
+	for _, operation := range operations {
+		t.Run(operation.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: accepted operations, and a live socket that reports the
+				// target.
+				t.Setenv("DAYTONA_SANDBOX_EVENTS", "1")
+				var reads int
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					switch r.Method + " " + r.URL.Path {
+					case "POST /sandboxes":
+						writeJSON(t, w, map[string]string{"id": "sbx", "status": "pending"})
+					case "POST /sandboxes/sbx/stop":
+						writeJSON(t, w, struct{}{})
+					default:
+						reads++
+						writeJSON(t, w, sandboxFixture("sbx"))
+					}
+				})
+				source := &waitTestSource{events: make(chan stateObservation, 1)}
+				source.events <- stateObservation{State: sandboxState(operation.status), RawState: operation.status}
+				sandbox.client.stateSource = source
+
+				// When
+				result, err := operation.call(t.Context(), sandbox)
+
+				// Then: the socket's report decided; no sandbox was read.
+				require.NoError(t, err)
+				require.Equal(t, sandboxState(operation.status), result.State())
+				require.Zero(t, reads)
+			})
+		})
+	}
+}

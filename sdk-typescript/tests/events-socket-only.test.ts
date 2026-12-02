@@ -315,7 +315,9 @@ describe('a refused mint', () => {
     const waiting = h.wait('abc-regiona', started(), { timeout: 30_000, reader: api.instance })
     await until(() => api.batches.length >= 1)
     await until(() => ws.subscribed().length >= 1, 10_000)
-    // The socket opened: its waits are no longer read.
+    // The socket opened and sent its first frame: its waits are no longer read.
+    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+    await new Promise((r) => setTimeout(r, 50))
     const batches = api.batches.length
     await new Promise((r) => setTimeout(r, 200))
     expect(api.batches.length).toBeLessThanOrEqual(batches + 1)
@@ -700,5 +702,196 @@ describe('review round', () => {
   it('puts a ±10% jitter on the final check mark', () => {
     expect(finalCheckSchedule(60_000, 15_000, 10_000, 1.1)[0]).toBeCloseTo(43_500)
     expect(finalCheckSchedule(60_000, 15_000, 10_000, 0.9)[0]).toBeCloseTo(46_500)
+  })
+})
+
+describe('review round 2', () => {
+  function context(api: Api, h: WaitHub, id = 'abc-regiona'): SandboxWaitContext & { observed: () => WaitOutcome | undefined } {
+    let observed: WaitOutcome | undefined
+    return {
+      id, hub: h, api: api.instance,
+      read: async () => {
+        const value = (await api.instance.get(`/sandboxes/${id}`)) as { data: SandboxDto }
+        const status = value.data.status as string
+        observed = { state: (status === 'deleted' ? 'destroyed' : status === 'running' ? 'started' : 'starting') as SandboxState, rawState: status }
+        return observed
+      },
+      current: () => observed ?? { state: 'starting', rawState: 'booting' },
+      observe: (outcome) => { observed = outcome },
+      adopt: () => {},
+      observed: () => observed,
+    }
+  }
+
+  it.each([['deleted', 'destroyed'], ['running', undefined]] as const)('confirms a live destroyed event with one read (the read shows %s)', async (readStatus, raised) => {
+    const api = fakeApi(() => readStatus)
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    const waiting = waitForSandboxState(context(api, h), ['started'], { timeoutSeconds: 10 })
+    await until(() => ws.subscribed().length === 1)
+    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+    ws.inject({ type: 'event', id: 'abc-regiona', status: 'deleted', version: 2 })
+    if (raised === undefined) await expect(waiting).resolves.toBeUndefined()
+    else await expect(waiting).rejects.toMatchObject({ state: raised })
+    expect(api.singleReads).toEqual(['abc-regiona'])
+  })
+
+  it('confirms a held destroyed state with a fresh snapshot', async () => {
+    const api = fakeApi(() => undefined)
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const keeper = h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['stopped']), new Set<SandboxState>()), { timeout: 10_000 }).catch(() => undefined)
+    await until(() => ws.subscribed().length === 1)
+    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'deleted', version: 1 })
+    await new Promise((r) => setTimeout(r, 20))
+    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000 })
+    await until(() => ws.subscribed().length === 2)
+    let done = false
+    void waiting.then(() => { done = true }, () => { done = true })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(done).toBe(false)
+    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 2 })
+    await expect(waiting).resolves.toMatchObject({ state: 'started' })
+    await h.detach()
+    await keeper
+  })
+
+  it('reads in batches when the mint answers 501 WORKLOAD_PLANE_ELSEWHERE', async () => {
+    const api = fakeApi(() => 'running')
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      api.mints += 1
+      throw new ServiceUnavailableError('elsewhere', { statusCode: 501, code: 'WORKLOAD_PLANE_ELSEWHERE', source: 'DAYTONA_API' })
+    })
+    let sockets = 0
+    const h = new WaitHub(API_URL, 'key', { enabled: true, reconcileIntervalMs: 0 }, () => { sockets++; return new FakeWebSocket() as unknown as WebSocket }, api.instance, { subscribeFlushMs: 5, staleSweepTickMs: 0 })
+    await expect(h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })).resolves.toMatchObject({ state: 'started' })
+    await new Promise((r) => setTimeout(r, 100))
+    expect([api.mints, api.batches.length, sockets]).toEqual([1, 1, 0])
+    await h.detach()
+  })
+
+  it('fails a wait whose id is too long for any batch, sending nothing', async () => {
+    const api = fakeApi(() => 'running')
+    const h = hub(api, [], {}, { enabled: false })
+    await expect(h.wait('x'.repeat(11_000), started(), { timeout: 5_000, reader: api.instance })).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST' })
+    expect(api.batches).toEqual([])
+  })
+
+  it('starts the final check silence window when the re-subscribe goes out', async () => {
+    const api = fakeApi(() => 'running')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { clientPingAfterMs: 60_000, pongDeadlineMs: 100 })
+    const waiting = h.wait('abc-regiona', started(), { timeout: 4_000, reader: api.instance })
+    await until(() => ws.subscribed().length === 1)
+    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+    // The next send (the final check's re-subscribe, ~3 s in) is held back by the
+    // transport; the hub only learns it went out when ws.send returns.
+    const sockets = (h as unknown as { sockets: Map<string, { sendChain: Promise<void> }> }).sockets
+    const sock = [...sockets.values()][0]!
+    const release = new Promise<void>((resolve) => { setTimeout(resolve, 3_400) })
+    sock.sendChain = sock.sendChain.then(() => release)
+    await new Promise((r) => setTimeout(r, 3_350))
+    expect(api.batches).toEqual([])
+    await release
+    await until(() => ws.subscribed().length >= 2)
+    expect(api.batches).toEqual([])
+    await expect(waiting).resolves.toMatchObject({ state: 'started' })
+    expect(api.batches).toHaveLength(1)
+  }, 10_000)
+
+  it('keeps reading in batches until a new socket sends its first frame', async () => {
+    const api = fakeApi(() => 'booting')
+    let mints = 0
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      mints++
+      if (mints === 1) throw new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 1 })
+      return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { batchMinIntervalMs: 20, batchMaxIntervalMs: 20, finalCheckReserveMs: 0 })
+    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+    await until(() => ws.subscribed().length === 1)
+    const seen = api.batches.length
+    await new Promise((r) => setTimeout(r, 200))
+    expect(api.batches.length).toBeGreaterThanOrEqual(seen + 2)
+    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+    await new Promise((r) => setTimeout(r, 50))
+    const settled = api.batches.length
+    await new Promise((r) => setTimeout(r, 200))
+    expect(api.batches.length).toBeLessThanOrEqual(settled + 1)
+    ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
+    await expect(waiting).resolves.toMatchObject({ state: 'started' })
+  })
+
+  it('gives each new socket the full subscribe burst', async () => {
+    const api = fakeApi(() => undefined)
+    const first = new FakeWebSocket()
+    const second = new FakeWebSocket()
+    const h = hub(api, [first, second], { finalCheckReserveMs: 0 })
+    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+    await until(() => first.subscribed().length === 1)
+    const sock = [...(h as unknown as { sockets: Map<string, { subscribeTokens: number }> }).sockets.values()][0]!
+    sock.subscribeTokens = -5_000
+    first.close(1006)
+    await until(() => second.subscribed().length === 1, 3_000)
+    expect(sock.subscribeTokens).toBeGreaterThan(30_000)
+    second.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+    await expect(waiting).resolves.toMatchObject({ state: 'started' })
+  })
+
+  it('never lets an unsubscribe overtake a subscribe waiting for budget', async () => {
+    const api = fakeApi(() => undefined)
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance }).catch(() => undefined)
+    await until(() => ws.subscribed().length === 1)
+    const sock = [...(h as unknown as { sockets: Map<string, { subscribeTokens: number; subscribeTokensAt: number }> }).sockets.values()][0]!
+    sock.subscribeTokens = -800
+    sock.subscribeTokensAt = Date.now()
+    const internals = h as unknown as { sendSubscribeIds: (s: unknown, ids: string[]) => Promise<void>; sendUnsubscribeIds: (s: unknown, ws: unknown, ids: string[]) => Promise<void> }
+    const subscribe = internals.sendSubscribeIds(sock, ['abc-regiona'])
+    await internals.sendUnsubscribeIds(sock, ws, ['abc-regiona'])
+    await subscribe
+    expect(ws.frames().slice(1).map((frame) => frame['type'])).toEqual(['subscribe', 'unsubscribe'])
+    await h.detach()
+    await waiting
+  })
+
+  it('spaces subscribe frames by the budget even when their sleeps end together', async () => {
+    const api = fakeApi(() => undefined)
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance }).catch(() => undefined)
+    await until(() => ws.subscribed().length === 1)
+    const sock = [...(h as unknown as { sockets: Map<string, { subscribeTokens: number; subscribeTokensAt: number }> }).sockets.values()][0]!
+    sock.subscribeTokens = 0
+    sock.subscribeTokensAt = Date.now()
+    const internals = h as unknown as { sendSubscribeIds: (s: unknown, ids: string[]) => Promise<void> }
+    const ids = (n: number): string[] => Array.from({ length: 800 }, (_, i) => `sb${n}-${i}-regiona`)
+    const sent: number[] = []
+    const send = ws.send.bind(ws)
+    ws.send = (data: string): void => { sent.push(Date.now()); send(data) }
+    const began = Date.now()
+    await Promise.all([internals.sendSubscribeIds(sock, ids(1)), internals.sendSubscribeIds(sock, ids(2)), internals.sendSubscribeIds(sock, ids(3))])
+    // 2,400 ids at 8,000/s from an empty bucket: the last goes out ~300 ms in.
+    expect(sent).toHaveLength(3)
+    expect(sent[2]! - began).toBeGreaterThanOrEqual(280)
+    await h.detach()
+    await waiting
+  })
+
+  it('refuses a wait on a client already closed, before a held state could answer it', async () => {
+    const api = fakeApi(() => undefined)
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    const keeper = h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['stopped']), new Set<SandboxState>()), { timeout: 10_000 }).catch(() => undefined)
+    await until(() => ws.subscribed().length === 1)
+    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+    await new Promise((r) => setTimeout(r, 20))
+    const closed = new AbortController()
+    closed.abort()
+    await expect(h.wait('abc-regiona', started(), { timeout: 10_000, signal: closed.signal })).rejects.toThrow('closed')
+    await h.detach()
+    await keeper
   })
 })

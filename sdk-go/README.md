@@ -88,12 +88,10 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   context still applies). How the wait ends:
   - It counts started only after it has seen the sandbox leave it (stopping,
     stopped or a start state), so the started before the restart never ends it.
-  - A target state the events stream reports during the wait ends a step of it
-    with no read. A terminal state it reports is confirmed by one read of the
-    sandbox, which decides, except destroyed.
-  - A state the events stream already held when a step began (possibly from
-    before the restart), target or terminal, counts only once a fresh snapshot
-    shows it, except a held destroyed. A spent budget is the timeout.
+  - Each step waits as [How waits work](#how-waits-work) describes; a state
+    the events stream already held when a step began (possibly from before
+    the restart), target or terminal, counts only once a fresh snapshot shows
+    it.
   - Reaching error, destroying or destroyed returns `*SandboxTerminalStateError`; so
     does a return to stopped or paused once the wait has seen the start begin.
   - The wait runs out (`ErrRequestTimeout`) when the start after the stop is
@@ -342,30 +340,7 @@ Every duration is a `time.Duration`:
   60 seconds by default. `daytona.NoWait` skips waiting where supported;
   `daytona.WaitForever` removes the SDK's wait deadline. When `Sandbox.Wait`
   or a lifecycle operation returns nil, `State()` reports the target it
-  observed. Waits and reads: while the sandbox events stream works, a wait
-  reads the sandbox over HTTP only to confirm a terminal state, and for
-  `Start` / `Resume` of a macOS sandbox (below). A target state the stream
-  reports ends the wait; a terminal state it reports (error, destroying) is
-  confirmed by one read of the sandbox before the wait returns
-  `*daytona.SandboxTerminalStateError` (the read decides: a target ends the
-  wait, a terminal state returns, any other state keeps it waiting on the
-  stream). A bounded wait asks the stream for a fresh snapshot once more when
-  the last 15 seconds (at most a quarter, give or take 10%) of its budget
-  begin, and reads the sandbox once, still within the budget, only if the
-  stream then stays silent for 10 seconds (at most half the budget left);
-  that read is not repeated, even when its answer could not cover every
-  region. When no stream can decide (events off, or the stream unavailable),
-  the client's waits are read together, at most 200 sandboxes per request,
-  about once a second, each request held for the waits' target state; a wait
-  that starts while such a request is on the wire joins it, and the request
-  is sent again with it (no sooner than 1 second after it began). Such a read
-  gives the handle the sandbox's state and error message and any field the
-  handle did not know yet; its other fields stay as they were. The handle
-  takes an event's state and error
-  message verbatim (an event without one clears the handle's), and its other
-  fields,
-  `SpotEvictedAt`, the lifecycle-policy deadlines and the activity clock
-  included, are as of the last read (`Refresh` reloads them). `Start` /
+  observed. They wait as described in [How waits work](#how-waits-work).
   `Resume` of a macOS sandbox read it once more after the target is reported,
   while budget remains and never after destroyed, for the boot mode and the
   reservation (`Client.Resume` by ID knows the class only when a read during
@@ -375,8 +350,8 @@ Every duration is a `time.Duration`:
   stopped or paused, keeps the wait polling until the deadline). `Start` on a sandbox that
   is already starting (another caller started or resumed it) joins that
   operation and returns `*daytona.SandboxTerminalStateError` when the sandbox
-  returns to stopped or paused, once a read confirms it (up to one
-  30-second held read without the events stream). A failed `Pause` is
+  returns to stopped or paused, as [How waits work](#how-waits-work)
+  describes (up to one 30-second held read later without the events stream). A failed `Pause` is
   reported the same way. `Resume` of a paused macOS
   sandbox whose Mac reservation is ending returns
   `daytona.ErrNoActiveReservation`.
@@ -443,11 +418,61 @@ Every duration is a `time.Duration`:
   the context ends or the client is closed. `Images.Get` / `Snapshots.Get`
   with `Wait` but no `Timeout` make a single server-default hold and do not
   retry. Any other failure returns at once, with one exception: the one read
-  of a sandbox wait's final check (the events stream silent near the end of
-  the budget) keeps the wait going through any failure other than 401, 403
-  or a closed client, and the wait's timeout then wraps that failure.
+  of a sandbox wait's final check (see [How waits work](#how-waits-work))
+  keeps the wait going through any failure other than 401, 403 or a closed
+  client, and the wait's timeout then wraps that failure.
 
 The caller's context always applies, including to unbounded waits.
+
+### How waits work
+
+Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
+`Create*` and `Fork`) follows these rules; the rest of this README points here.
+
+- **A target state** the sandbox events stream reports ends the wait with no
+  further request. `Start` / `Resume` of a macOS sandbox then read it once,
+  while budget remains, for its boot mode and reservation.
+- **A terminal state that is not the target** (`error`, `destroying`,
+  `destroyed`, or the state an operation fails on, such as `stopped` for a
+  start that joined another caller's), reported live, is provisional until
+  the platform commits it: one read of the sandbox (`GET /sandboxes/{id}`)
+  while budget remains confirms it, and that read decides. A target ends the
+  wait, a terminal state returns `*daytona.SandboxTerminalStateError` with the read's state and
+  reason, any other state keeps the wait on the stream. With no budget left,
+  or when that read fails, the wait ends with the reported state (refused
+  credentials end it with their own error, and a missing sandbox with
+  `daytona.ErrNotFound`, except after a reported `destroyed`). A wait whose
+  target is `destroyed` (`Delete`) ends on a reported `destroyed` with no
+  read, and `destroying` is not terminal for it.
+- **A state the stream already held** when the wait began may predate the
+  operation. A held terminal state that is not the target, `destroyed`
+  included, is confirmed by a fresh snapshot from the stream for every wait.
+  A held target ends the wait as it is, except for `Restart`, which ends in
+  the state it began in and confirms it the same way.
+- **A spent budget** returns `daytona.ErrRequestTimeout`; the handle keeps the last state
+  it was told.
+- **The final check:** with min(15 s, a quarter of the budget) left (±10%),
+  a bounded wait asks the stream for a fresh snapshot. If no frame arrives
+  within min(10 s, half the budget then left), counted from when that request
+  went out, the sandbox is read once, in a batch. That read is never retried:
+  a failure other than 401 or 403 leaves the wait to time out with it as the
+  cause, and so does an answer that could not cover every region.
+- **With no working stream** (events off, a stream ticket refused with 404 or
+  501, three failed connects in a row, or a rate-limited ticket), the
+  client's waits are read together, up to 200 sandboxes per request (fewer
+  for long ids), every 1–2 s (±10%), separately per event endpoint and kind
+  of wait. A wait for one target state holds its request up to 30 s for it; a
+  wait for several states is not held. A wait that starts while such a
+  request is on the wire joins it. Such a read decides at once, and the
+  handle takes the state and error message from it, plus any field it did
+  not know yet.
+- **`Create*` and `Fork`** return the handle when their wait ends on a terminal state, a
+  spent budget or a failed read, instead of failing; wait on the handle (for
+  example `Sandbox.Wait`) to get the error.
+
+The handle takes a reported error message verbatim (a report without one
+clears it); its other fields, the timestamps and lifecycle-policy deadlines
+included, stay as of the last read (`Refresh` reloads them).
 
 ## Configuration
 

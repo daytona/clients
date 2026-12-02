@@ -782,6 +782,12 @@ interface SocketState {
   lastFrameAt: number
   /** When a frame last arrived (opening a socket stamps `lastFrameAt` for the ping schedule, not this): the final check reads unless one did. */
   lastReceivedAt: number
+  /** When each id's latest subscribe went out on this socket. */
+  readonly lastSent: Map<string, number>
+  /** The tail of this socket's subscribe and unsubscribe sends, which go out one at a time, in order. */
+  sendChain: Promise<void>
+  /** Called whenever a subscribe frame goes out on this socket. */
+  readonly onSubscribeSent: Set<() => void>
   /** When each id's unanswered subscribes went out, oldest first: the server
    *  answers each with one snapshot (or error), in order. */
   readonly sentAt: Map<string, number[]>
@@ -1098,6 +1104,7 @@ export class WaitHub {
       source.refusedRetryTimer = undefined
     }
     source.sentAt.clear()
+    source.lastSent.clear()
     // Batched reads follow the waiters to their new socket's mode.
     for (const sid of movedIds) {
       for (const waiter of this.waiters.get(sid) ?? []) {
@@ -1173,6 +1180,9 @@ export class WaitHub {
         clientClosing: false,
         lastFrameAt: Date.now(),
         lastReceivedAt: 0,
+        lastSent: new Map(),
+        sendChain: Promise.resolve(),
+        onSubscribeSent: new Set(),
         sentAt: new Map(),
         subscribeTokens: SUBSCRIBE_BURST,
         subscribeTokensAt: Date.now(),
@@ -1232,7 +1242,7 @@ export class WaitHub {
     } = {},
   ): Promise<WaitOutcome> {
     const { timeout, regionHint, onObserved } = options
-    if (this.closed) throw new ClientClosedError()
+    if (this.closed || options.signal?.aborted === true) throw new ClientClosedError()
     const start = Date.now()
     const deadline = timeout === undefined || timeout === 0 ? undefined : start + timeout
     if (deadline !== undefined && timeout !== undefined && timeout < 0) throw timeoutError(sandboxId)
@@ -1255,14 +1265,10 @@ export class WaitHub {
           this.dropWaiter(waiter)
           return outcome
         }
-        if (verdict === 'reject' && held === 'destroyed') {
-          // Nothing to confirm: a destroyed sandbox does not come back.
-          this.dropWaiter(waiter)
-          throw new SandboxTerminalStateError(sandboxId, held, { rawState: outcome.rawState || undefined, reason: outcome.reason })
-        }
         if (verdict !== 'keep') {
-          // The held state may be from before the operation: the snapshot of
-          // a fresh subscribe decides.
+          // The held state may be from before the operation, and a terminal
+          // one (`destroyed` included) may be a runner's provisional report:
+          // the snapshot of a fresh subscribe decides.
           waiter.confirmSince = start
           this.enqueueSubscribeIds(sock, [sandboxId])
         }
@@ -1273,6 +1279,8 @@ export class WaitHub {
       sock.subscriptions.add(sandboxId)
       // The newest waiter's start: a fresh wait (a start() next to an old
       // background wait, say) gets the young schedule, not the old wait's.
+      // The young schedule re-subscribes sooner, so the older wait on the
+      // same id is never checked less often for it.
       sock.waitedSince.set(sandboxId, start)
       this.scheduleClientPing(sock)
       if (fresh) this.enqueueSubscribeIds(sock, [sandboxId])
@@ -1418,16 +1426,70 @@ export class WaitHub {
     if (waiter.settled || waiter.slot !== undefined) return
     const sock = this.findSocketForSandbox(waiter.sandboxId)
     if (sock === undefined || sock.reading) return
-    // Batched into the next subscribe frame with every other waiter's.
+    // Batched into the next subscribe frame with every other waiter's; the
+    // silence window starts when that frame goes out.
+    const queuedAt = Date.now()
     this.enqueueSubscribeIds(sock, [waiter.sandboxId])
-    const resubscribedAt = Date.now()
-    const t = setTimeout(() => {
-      waiter.finalCheckTimer = undefined
-      if (waiter.settled || waiter.slot !== undefined) return
-      if (sock.lastReceivedAt <= resubscribedAt) this.readWaiter(waiter, true)
-    }, silenceMs)
-    unrefTimer(t)
-    waiter.finalCheckTimer = t
+    this.whenSubscribeSent(waiter, queuedAt, (resubscribedAt) => {
+      const left = waiter.deadlineAtMs === undefined ? silenceMs : Math.max(0, waiter.deadlineAtMs - resubscribedAt) / 2
+      const t = setTimeout(() => {
+        waiter.finalCheckTimer = undefined
+        if (waiter.settled || waiter.slot !== undefined) return
+        // The socket that holds the id now: a reconnect or a learned
+        // endpoint may have moved it, and a frame on the current one counts.
+        const current = this.findSocketForSandbox(waiter.sandboxId)
+        if (current === undefined || current.reading) return
+        if (current.lastReceivedAt <= resubscribedAt) this.readWaiter(waiter, true)
+      }, Math.max(0, resubscribedAt + Math.min(silenceMs, left) - Date.now()))
+      unrefTimer(t)
+      waiter.finalCheckTimer = t
+    })
+  }
+
+  /**
+   * Call `then` with when a subscribe of the waiter's id went out on its
+   * socket at or after `since`; never once the waiter is decided, its id is
+   * read in batches, or its budget runs out first.
+   */
+  private whenSubscribeSent(waiter: Waiter, since: number, then: (sentAt: number) => void): void {
+    const check = (): boolean => {
+      if (waiter.settled || waiter.slot !== undefined) return true
+      const sock = this.findSocketForSandbox(waiter.sandboxId)
+      if (sock === undefined || sock.reading) return true
+      if (waiter.deadlineAtMs !== undefined && Date.now() >= waiter.deadlineAtMs) return true
+      const sent = sock.lastSent.get(waiter.sandboxId)
+      if (sent !== undefined && sent >= since) {
+        then(sent)
+        return true
+      }
+      return false
+    }
+    if (check()) return
+    const listening = new Set<SocketState>()
+    const stop = (): void => {
+      for (const sock of listening) sock.onSubscribeSent.delete(notify)
+      listening.clear()
+      if (waiter.finalCheckTimer === guard) waiter.finalCheckTimer = undefined
+      clearTimeout(guard)
+    }
+    const listen = (): void => {
+      for (const sock of this.sockets.values()) {
+        if (!listening.has(sock)) {
+          sock.onSubscribeSent.add(notify)
+          listening.add(sock)
+        }
+      }
+    }
+    const notify = (): void => {
+      if (check()) stop()
+      else listen()
+    }
+    // Ends the listening with the waiter's budget (or, without one, when the
+    // waiter's timers are cleared).
+    const guard = setTimeout(() => { stop() }, waiter.deadlineAtMs === undefined ? MAX_TIMER_DELAY_MS : Math.max(0, waiter.deadlineAtMs - Date.now()))
+    unrefTimer(guard)
+    waiter.finalCheckTimer = guard
+    listen()
   }
 
   // ------------------------------------------------------------------
@@ -1447,6 +1509,12 @@ export class WaitHub {
 
   private place(waiter: Waiter, query: ReadQuery): void {
     const cost = idCost(waiter.sandboxId)
+    if (cost > BATCH_MAX_ID_BYTES) {
+      // No batch can carry it, and the API refuses the query string: the wait
+      // fails, with no request sent.
+      this.failWaiter(waiter, new BadRequestError(`sandbox id is too long to read: ${cost - 3} encoded bytes, at most ${BATCH_MAX_ID_BYTES - 3}`, { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' }))
+      return
+    }
     // One request never holds sandboxes of two socket endpoints.
     const [endpoint] = this.socketKeyFor(waiter.sandboxId, waiter.regionHint)
     const key = `${readerId(waiter.reader)}:${JSON.stringify(endpoint)}:${JSON.stringify(query ?? null)}`
@@ -1879,10 +1947,10 @@ export class WaitHub {
         }
         const pauseMs = backoffMs(sock.reconnectAttempt)
         sock.reconnectAttempt++
-        // The server's retry hint lengthens the pause, up to the backoff cap.
-        // The socket is reconnecting meanwhile: nothing reads its waiters.
+        // The server's retry hint is a floor: only the backoff itself is
+        // capped. The socket is reconnecting meanwhile: nothing reads its waiters.
         const hintMs = err instanceof DaytonaError ? retryAfterMs(err) : 0
-        await sleepUnref(Math.max(pauseMs, Math.min(hintMs, BACKOFF_CAP_MS)))
+        await sleepUnref(Math.max(pauseMs, hintMs))
       }
     }
     sock.ws = undefined
@@ -1980,8 +2048,13 @@ export class WaitHub {
       return
     }
 
-    // The socket is open: it decides for its waiters again.
-    this.stopSocketReads(sock)
+    // The subscribe budget is per socket: a new one starts with the full
+    // burst, and with no send of the old socket queued ahead of its own.
+    sock.subscribeTokens = SUBSCRIBE_BURST
+    sock.subscribeTokensAt = Date.now()
+    sock.sendChain = Promise.resolve()
+    // Waits read in batches keep reading until the socket proves itself with
+    // its first frame (noteSocketFrame).
     // The failure count is reset by the first frame (`runWs`), not by the
     // open: a server that answers 101 and then says nothing must still reach
     // the fallback threshold.
@@ -2010,6 +2083,7 @@ export class WaitHub {
   private invalidateSocketCache(sock: SocketState): void {
     // A closed socket answers none of its subscribes.
     sock.sentAt.clear()
+    sock.lastSent.clear()
     for (const sid of sock.subscriptions) {
       sock.states.delete(sid)
       sock.rawStates.delete(sid)
@@ -2035,6 +2109,8 @@ export class WaitHub {
       if (err instanceof NotFoundError || (err instanceof Error && (err as { statusCode?: number }).statusCode === 404)) {
         throw new PermanentFallbackError()
       }
+      // This endpoint serves no socket for the region, for good.
+      if (err instanceof DaytonaError && err.statusCode === 501 && err.code === 'WORKLOAD_PLANE_ELSEWHERE') throw new PermanentFallbackError()
       if (err instanceof AuthenticationError) throw new AuthErrorInternal(err)
       if (err instanceof ForbiddenError) throw new AuthErrorInternal(err)
       if (err instanceof DaytonaError && err.statusCode === 429) throw new MintRefusedError(retryAfterMs(err))
@@ -2245,7 +2321,22 @@ export class WaitHub {
   // Frame dispatch helpers
   // ------------------------------------------------------------------
 
-  /** When the subscribe a snapshot (or a per-id error) answers went out. */
+  /**
+   * When the subscribe a snapshot (or a per-id error) answers went out.
+   *
+   * Per the contract's `subscribe` semantics, one socket sends an id's
+   * snapshots in the order of its subscribes, and may drop a queued snapshot
+   * that a newer subscribe of the same id superseded. So each snapshot answers
+   * a subscribe at least as recent as the oldest one outstanding, and pairing
+   * it with the oldest is conservative: a snapshot is never taken as fresher
+   * than it is; at worst a confirmation waits for the next one. ("Arrival
+   * order is unspecified" in the contract is about snapshots versus live
+   * events, which versions order.) The queue is per socket and cleared when
+   * the socket closes. An error without an id (a socket-level `LIMIT`, a
+   * rejected frame's `MALFORMED`) pops nothing: its frame's ids are not
+   * known, and an extra old entry only delays a confirmation, while popping
+   * the wrong one could pair a snapshot with a newer subscribe.
+   */
   private answeredSubscribe(sock: SocketState, sandboxId: string): number | undefined {
     const sent = sock.sentAt.get(sandboxId)
     if (sent === undefined || sent.length === 0) return undefined
@@ -2255,12 +2346,13 @@ export class WaitHub {
   }
 
   /**
-   * Resolve or reject waiters on a frame. A target state decides, and so does
-   * `destroyed`. A state the hub held when a waiter registered is confirmed
-   * first: the id is re-subscribed and the snapshot that answers that
-   * subscribe decides. Any other terminal state a report shows rejects the
-   * waiter as a live report (`isLiveReport`), which its caller confirms with
-   * one read of the sandbox. `answered` is
+   * Resolve or reject waiters on a frame. A target state decides. A state the
+   * hub held when a waiter registered is confirmed first: the id is
+   * re-subscribed and the snapshot that answers that subscribe decides. A
+   * terminal state a live report shows (`destroyed` included: the runner's
+   * report is provisional until the platform commits it) rejects the waiter
+   * as a live report (`isLiveReport`), which its caller confirms with one read
+   * of the sandbox. `answered` is
    * when the subscribe a snapshot answers went out (undefined for an event);
    * `replay` re-evaluates the state the socket holds for an older snapshot
    * that answered a subscribe.
@@ -2284,7 +2376,7 @@ export class WaitHub {
       } else if (w.confirmHeld && w.confirmSince !== undefined && answered !== undefined && answered < w.confirmSince) {
         // A snapshot as of before this wait: it confirms nothing.
         continue
-      } else if (verdict === 'resolve' || (verdict === 'reject' && outcome.state === 'destroyed')) {
+      } else if (verdict === 'resolve') {
         // A target, or a sandbox gone for good, decides at once, also while
         // another report is being confirmed.
         this.settle(w, outcome, verdict)
@@ -2410,7 +2502,7 @@ export class WaitHub {
     }
 
     if (subscribeIds.length > 0) await this.sendSubscribeIds(sock, subscribeIds)
-    if (unsubscribeIds.length > 0) this.sendUnsubscribeIds(ws, unsubscribeIds)
+    if (unsubscribeIds.length > 0) await this.sendUnsubscribeIds(sock, ws, unsubscribeIds)
   }
 
   private clearPendingSubscribeFlush(sock: SocketState): void {
@@ -2488,34 +2580,49 @@ export class WaitHub {
   // Subscribe / unsubscribe helpers
   // ------------------------------------------------------------------
 
-  private async sendSubscribeIds(sock: SocketState, ids: readonly string[]): Promise<void> {
+  /**
+   * Run `send` after every send queued on the socket before it: subscribe and
+   * unsubscribe frames go out one batch at a time, in the order they were
+   * asked for, so a subscribe waiting for budget is not overtaken by a later
+   * unsubscribe of the same id (which would leave the server subscribed), and
+   * budget reservations cannot burst when their sleeps end together.
+   */
+  private serialized(sock: SocketState, send: () => Promise<void>): Promise<void> {
+    const run = sock.sendChain.then(send, send)
+    sock.sendChain = run.catch(() => undefined)
+    return run
+  }
+
+  private sendSubscribeIds(sock: SocketState, ids: readonly string[]): Promise<void> {
     const ws = sock.ws
-    if (ws === undefined || ws.readyState !== WS_OPEN) return
+    if (ws === undefined || ws.readyState !== WS_OPEN) return Promise.resolve()
     const now = Date.now()
     for (const id of ids) {
       sock.snapshotPending.set(id, sock.versions.get(id) ?? -1)
       sock.heardAt.set(id, now)
     }
-    for (const chunk of frameChunks(ids.map((id) => ({ id, known: this.known.has(id) })), 'subscribe')) {
-      await this.takeSubscribeBudget(sock, chunk.length)
-      if (sock.ws !== ws || ws.readyState !== WS_OPEN) return
-      const sent = Date.now()
-      for (const { id } of chunk) {
-        // The server answers each subscribe with one snapshot, in order, but
-        // may fold queued snapshots of one id into one frame: this queue can
-        // then run one entry behind, which only makes a confirmation wait for
-        // the next snapshot (it never takes an older one for a newer one).
-        const list = sock.sentAt.get(id)
-        if (list === undefined) sock.sentAt.set(id, [sent])
-        else list.push(sent)
+    return this.serialized(sock, async () => {
+      for (const chunk of frameChunks(ids.map((id) => ({ id, known: this.known.has(id) })), 'subscribe')) {
+        if (sock.ws !== ws || ws.readyState !== WS_OPEN) return
+        await this.takeSubscribeBudget(sock, chunk.length)
+        if (sock.ws !== ws || ws.readyState !== WS_OPEN) return
+        const sent = Date.now()
+        for (const { id } of chunk) {
+          // Paired with its answer in answeredSubscribe.
+          sock.lastSent.set(id, sent)
+          const list = sock.sentAt.get(id)
+          if (list === undefined) sock.sentAt.set(id, [sent])
+          else list.push(sent)
+        }
+        const frame = { type: 'subscribe', ids: chunk }
+        try {
+          ws.send(JSON.stringify(frame))
+        } catch {
+          // ignore
+        }
+        for (const notify of [...sock.onSubscribeSent]) notify()
       }
-      const frame = { type: 'subscribe', ids: chunk }
-      try {
-        ws.send(JSON.stringify(frame))
-      } catch {
-        // ignore
-      }
-    }
+    })
   }
 
   /** Wait until the socket's subscribe budget (the server's ids per second, with its burst) covers `count` ids, then spend it. */
@@ -2527,14 +2634,17 @@ export class WaitHub {
     if (sock.subscribeTokens < 0) await sleepUnref(Math.ceil((-sock.subscribeTokens * 1000) / SUBSCRIBE_IDS_PER_SECOND))
   }
 
-  private sendUnsubscribeIds(ws: WebSocket, ids: readonly string[]): void {
-    for (const chunk of frameChunks(ids, 'unsubscribe')) {
-      try {
-        ws.send(JSON.stringify({ type: 'unsubscribe', ids: chunk }))
-      } catch {
-        // ignore
+  private sendUnsubscribeIds(sock: SocketState, ws: WebSocket, ids: readonly string[]): Promise<void> {
+    return this.serialized(sock, async () => {
+      if (sock.ws !== ws || ws.readyState !== WS_OPEN) return
+      for (const chunk of frameChunks(ids, 'unsubscribe')) {
+        try {
+          ws.send(JSON.stringify({ type: 'unsubscribe', ids: chunk }))
+        } catch {
+          // ignore
+        }
       }
-    }
+    })
   }
 
   private async resubscribeAll(sock: SocketState): Promise<void> {
@@ -2564,6 +2674,7 @@ export class WaitHub {
     sock.versions.delete(sandboxId)
     sock.snapshotPending.delete(sandboxId)
     sock.sentAt.delete(sandboxId)
+    sock.lastSent.delete(sandboxId)
     sock.refusedRetryIds.delete(sandboxId)
     this.enqueueUnsubscribeIds(sock, [sandboxId], held)
     this.armIdleClose(sock)
@@ -2616,6 +2727,8 @@ export class WaitHub {
 
   private noteSocketFrame(sock: SocketState): void {
     sock.lastFrameAt = sock.lastReceivedAt = Date.now()
+    // The socket's first frame: it decides for its waiters again.
+    if (sock.reading) this.stopSocketReads(sock)
     sock.consecutiveFailures = 0
     sock.credentialRefusals = 0
     sock.reconnectAttempt = 0
@@ -2754,6 +2867,7 @@ export class WaitHub {
     sock.versions.clear()
     sock.snapshotPending.clear()
     sock.sentAt.clear()
+    sock.lastSent.clear()
     sock.refusedRetryIds.clear()
     this.clearPendingSubscribeFlush(sock)
     sock.pingSentAt = undefined

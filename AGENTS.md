@@ -1021,18 +1021,22 @@ skipping exist only in the TypeScript tool).
   the sandbox over HTTP only to confirm a terminal state** (`client_rules` in
   `contract/sandbox-events-protocol.json`; Python `_events.py` `WaitHub`,
   TypeScript `events.ts` `WaitHub`, Go `internal/events` plus
-  `sandbox_wait_events.go` / `batch_reads.go`): a target state the socket
-  reports ends the wait, and so does `destroyed`. A state the hub already
-  held when the wait registered (a terminal one; under restart's
-  `confirm_held` / `confirmHeld` a target too) is confirmed by re-subscribing
-  the id: only the snapshot that answers a subscribe sent since then decides
-  (each id keeps the send times of its unanswered subscribes, Python
-  `sent_at`, TypeScript `sentAt`, Go `entry.sentAt`; the server may fold
-  queued snapshots of one id into one frame, so that queue can run one entry
-  behind, which only makes a confirmation wait for the next snapshot). Any
-  other terminal state a live report shows (an event, or a snapshot that
-  answers no confirmation) is provisional, since the runner may push one that
-  a fresh snapshot shows the same: it is confirmed by ONE plain
+  `sandbox_wait_events.go` / `batch_reads.go`; the user-facing statement of
+  these rules is each SDK README's "How waits work", which the other docs
+  point to): a target state the socket reports ends the wait. A state the hub
+  already held when the wait registered (a terminal one, `destroyed`
+  included; under restart's `confirm_held` / `confirmHeld` a target too) is
+  confirmed by re-subscribing the id: only the snapshot that answers a
+  subscribe sent since then decides (each id keeps the send times of its
+  unanswered subscribes, per socket and cleared when it closes, Python
+  `sent_at`, TypeScript `sentAt`, Go `entry.sentAt`, paired oldest first: per
+  the contract's subscribe semantics, one socket answers an id's subscribes
+  in order and may drop a queued snapshot a newer subscribe superseded, so
+  the pairing never takes a snapshot as fresher than it is; an error with an
+  id pops that id's entry, one without an id pops nothing). Any other
+  terminal state a live report shows (an event, or a snapshot that answers no
+  confirmation), `destroyed` included, is provisional until the platform
+  commits it: it is confirmed by ONE plain
   `GET /sandboxes/{id}` while budget remains (Python `is_live_report` +
   `AsyncSandbox._confirm_live_report`, TypeScript `isLiveReport` +
   `confirmLiveReport` in `sandboxWait.ts`, Go
@@ -1042,12 +1046,17 @@ skipping exist only in the TypeScript tool).
   state keeps the wait on the socket (the state the hub holds then counts as
   refuted, Python `skip_held`, TypeScript `skipHeld`); with no budget left,
   or when that read fails with anything but a 401 / 403 / 404 or a closed
-  client, the report itself raises. A bounded
+  client, the report itself raises (a 404 after a reported `destroyed`
+  confirms it). A wait whose target is `destroyed` ends on it with no read. A
+  bounded
   wait re-subscribes once more when min(15 s, budget / 4) of it is left, ±10%
   (the final check, batched into the next subscribe frame), and only if the
   socket then receives no frame of any kind within min(the pong deadline
-  10 s, half the budget left) is the sandbox read once, through the batched
-  reads, inside the budget (Python `final_check_schedule`, TypeScript
+  10 s, half the budget left), counted from when the re-subscribe went out
+  (Python `_subscribe_sent`, TypeScript `whenSubscribeSent`, Go
+  `WatchLiveness.SentAt`), is the sandbox read once, through the batched
+  reads, inside the budget, judged by the socket that holds the id then
+  (Python `final_check_schedule`, TypeScript
   `finalCheckSchedule`, Go `finalCheckSchedule`); opening a replacement
   socket is no frame (Python `last_received_at`, TypeScript `lastReceivedAt`,
   Go `FrameStamp.LastReceivedAt`; the open-time stamp only paces the ping).
@@ -1061,11 +1070,16 @@ skipping exist only in the TypeScript tool).
   once it has been watched for a minute (Go `staleSlowAfter` / `staleSlow`);
   each re-subscribe costs the server one snapshot row. Subscribes respect the
   server's limits (at most 1000 ids and 65,536 encoded bytes per frame,
-  compact JSON; 8000 ids/s with a burst of 32000, a token bucket per socket
-  that, once spent, defers the next flush until min(1000, deferred) tokens
-  have accrued). **When no socket can decide** (the mint answers 404 or
-  another permanent refusal, three connects in a row failed, a mint was
-  refused with 429, or `DAYTONA_SANDBOX_EVENTS=0` / events off), the waits
+  compact JSON; 8000 ids/s with a burst of 32000, a token bucket per socket,
+  refilled to the full burst when a socket opens, that, once spent, defers
+  the next flush until min(1000, deferred) tokens have accrued); a socket's
+  subscribe and unsubscribe frames go out one batch at a time, in order
+  (Python `send_lock`, TypeScript `sendChain`), so an unsubscribe never
+  overtakes a subscribe still waiting for budget. **When no socket can
+  decide** (the mint answers 404, or 501 `WORKLOAD_PLANE_ELSEWHERE`, three
+  connects in a row failed, a mint was refused with 429, or
+  `DAYTONA_SANDBOX_EVENTS=0` / events off; and from a reconnect until the new
+  socket's first frame), the waits
   are read together with `GET /sandboxes/batch-wait?ids=…` (at most 200 ids
   and 11,000 encoded id bytes per request, the API refusing a query string
   over 12,288 bytes), grouped by the socket endpoint each id would ride (the
@@ -1094,7 +1108,9 @@ skipping exist only in the TypeScript tool).
   accepts a sandbox id as a bare UUID or base58 of its 16 bytes, with or
   without `sbx_` and the region tag, and answers with its canonical spelling
   (Python `sandbox_identity`, TypeScript `sandboxIdentity`, Go
-  `sandboxIdentity`). An id the response omits is not found (`destroyed`
+  `sandboxIdentity`). An id too long for any request (over the 11,000-byte
+  id budget) fails its wait with the `BadRequestError` a read would give,
+  with no request sent. An id the response omits is not found (`destroyed`
   for a delete), unless the response carries `X-Daytona-Cells-Failed` (the
   API could not read some endpoints) or an item no request named: then the
   id is unknown and is read again in the next round. An item that breaks the
@@ -1114,7 +1130,10 @@ skipping exist only in the TypeScript tool).
   no failed connect: consecutive refusals back off with the reconnect
   back-off (250 ms doubling to 30 s, full jitter) with `Retry-After` as the
   floor, the count resetting when a socket opens, and the waits are read in
-  batches meanwhile. Every `SandboxTerminalStateError` carries the wire status it
+  batches meanwhile. A reconnect after a failure waits out the whole of the
+  server's retry hint; only the backoff is capped. A batched result that
+  arrives once the budget is spent does not end the wait (Go checks the
+  deadline first, as the Python and TypeScript timers settle it). Every `SandboxTerminalStateError` carries the wire status it
   knows as `raw_state` / `rawState`, and one raised from a read or a
   reason-bearing frame the reason too (`failed` and `lost` share the public
   `error`, so a reason read for one never labels the other); a slim terminal
@@ -1160,8 +1179,8 @@ skipping exist only in the TypeScript tool).
   target frame received during a step ends it and a terminal one is confirmed
   by a read as for any wait, while a state the hub held when a step registered (Python
   `WaitOutcome.held`, TypeScript `held`, Go `stateObservation.Held`), target
-  or terminal, is confirmed by re-subscribing (a held `destroyed` raises at
-  once), since a restart ends in the state it began in; a snapshot answering
+  or terminal, `destroyed` included, is confirmed by re-subscribing, since a
+  restart ends in the state it began in; a snapshot answering
   a subscribe sent before the step confirms nothing. `error` / `destroying` /
   `destroyed`, and `stopped` / `paused` once the wait has seen the start
   begin, raise `SandboxTerminalStateError` (CLI exit 6); a start refused or

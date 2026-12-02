@@ -98,7 +98,7 @@ func (s *session[T]) move(id string, target *session[T]) {
 		}
 		held.fresh, held.cached = true, nil
 	} else {
-		e.sent, e.fresh, e.cached, e.refusedAt, e.sentAt = false, true, nil, time.Time{}, nil
+		e.sent, e.fresh, e.cached, e.refusedAt, e.sentAt, e.lastSent = false, true, nil, time.Time{}, nil, time.Time{}
 		target.entries[id] = e
 		for w := range e.listeners {
 			w.session = target

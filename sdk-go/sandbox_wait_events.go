@@ -19,6 +19,10 @@ import (
 // budget left at the re-subscribe).
 const waitPongDeadline = 10 * time.Second
 
+// resubscribeSentPoll is how often the final check looks whether its queued
+// re-subscribe has gone out (it is batched into the next subscribe frame).
+const resubscribeSentPoll = 10 * time.Millisecond
+
 // finalCheckSchedule is when a wait of budget re-subscribes its id (after it
 // began: when min(waitFinalCheck, budget/4) is left, jittered ±10%), and how
 // long the socket may then stay silent before the one read:
@@ -59,6 +63,9 @@ type waitObserver struct {
 	// did, while its pong deadline runs.
 	finalAt        time.Time
 	resubscribedAt time.Time
+	// queuedAt is when the final check queued its re-subscribe, until it goes
+	// out (resubscribedAt is then when it did).
+	queuedAt time.Time
 	// silence is how long the socket may stay quiet after the final check's
 	// re-subscribe before the one read.
 	silence time.Duration
@@ -146,9 +153,14 @@ func (o *waitObserver) nextTimer() time.Duration {
 	}
 	consider(o.w.deadline)
 	if o.member == nil {
-		if o.resubscribedAt.IsZero() {
+		switch {
+		case !o.queuedAt.IsZero():
+			// Waiting for the re-subscribe to go out (the flush delay, the
+			// subscribe budget).
+			consider(time.Now().Add(resubscribeSentPoll))
+		case o.resubscribedAt.IsZero():
 			consider(o.finalAt)
-		} else {
+		default:
 			consider(o.resubscribedAt.Add(o.silence))
 		}
 	}
@@ -198,13 +210,13 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	if o.member != nil {
 		return false, nil
 	}
+	if !o.queuedAt.IsZero() {
+		o.checkResubscribeSent()
+		return false, nil
+	}
 	if o.resubscribedAt.IsZero() {
 		if !o.finalAt.IsZero() && !time.Now().Before(o.finalAt) {
-			// Batched into the session's next subscribe frame.
-			if o.watch.activity.Resubscribe != nil {
-				o.watch.activity.Resubscribe()
-			}
-			o.resubscribedAt = time.Now()
+			o.queueFinalResubscribe()
 		}
 		return false, nil
 	}
@@ -221,21 +233,60 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	return false, nil
 }
 
+// queueFinalResubscribe asks for the final check's re-subscribe, batched
+// into the session's next subscribe frame; its silence window starts once
+// that frame goes out (checkResubscribeSent).
+func (o *waitObserver) queueFinalResubscribe() {
+	o.queuedAt = time.Now()
+	if o.watch.activity.Resubscribe != nil {
+		o.watch.activity.Resubscribe()
+	}
+	if o.watch.activity.SentAt == nil {
+		o.queuedAt, o.resubscribedAt = time.Time{}, time.Now()
+	}
+}
+
+// checkResubscribeSent starts the final check's silence window once its
+// re-subscribe has gone out: min(the pong deadline, half the budget left then).
+func (o *waitObserver) checkResubscribeSent() {
+	sent := time.Time{}
+	if o.watch.activity.SentAt != nil {
+		sent = o.watch.activity.SentAt()
+	}
+	if sent.Before(o.queuedAt) {
+		return
+	}
+	o.queuedAt, o.resubscribedAt = time.Time{}, sent
+	if !o.w.deadline.IsZero() {
+		o.silence = min(o.silence, max(0, o.w.deadline.Sub(sent))/2)
+	}
+}
+
+// readFailed handles a batch request that failed for this member.
+func (o *waitObserver) readFailed(ctx context.Context, err error) (bool, error) {
+	if o.once && !batchFailureDecisive(err) {
+		// The final check's one read: a failure that decides nothing leaves
+		// the wait to run out, with it as the cause. A failed batch request
+		// is never a not-found.
+		o.retry.lastErr = err
+		o.stopReading()
+		return false, nil
+	}
+	if stopped := o.w.retryReadError(ctx, err, o.retry); stopped != nil {
+		return true, stopped
+	}
+	return false, nil
+}
+
 func (o *waitObserver) onRead(ctx context.Context, result batchResult) (bool, error) {
 	w := o.w
+	if !w.deadline.IsZero() && waitRemaining(w.deadline) == 0 {
+		// A result that lost the race with the deadline (as the Python and
+		// TypeScript timers settle it) does not extend the wait.
+		return true, w.expiredAt(ctx, w.deadline)
+	}
 	if result.err != nil {
-		if o.once && !batchFailureDecisive(result.err) {
-			// The final check's one read: a failure that decides nothing
-			// leaves the wait to run out, with it as the cause. A failed
-			// batch request is never a not-found.
-			o.retry.lastErr = result.err
-			o.stopReading()
-			return false, nil
-		}
-		if stopped := w.retryReadError(ctx, result.err, o.retry); stopped != nil {
-			return true, stopped
-		}
-		return false, nil
+		return o.readFailed(ctx, result.err)
 	}
 	if result.unknown {
 		// Some endpoints went unread: the id is read again next round (the
@@ -298,12 +349,12 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 	case w.confirmHeld && !o.confirmSince.IsZero() && !event.Answered.IsZero():
 		// A snapshot as of before this wait: it confirms nothing.
 		return false, nil
-	case target || event.State == SandboxStateDestroyed && terminal:
+	case target:
 		return o.decide(ctx, event, target, terminal)
 	case terminal:
 		// A live report: the runner may push a terminal state that is
-		// provisional, and a fresh snapshot shows the same, so one read of
-		// the sandbox confirms it.
+		// provisional (destroyed included), and a fresh snapshot shows the
+		// same, so one read of the sandbox confirms it.
 		return o.confirmLiveReport(ctx, event)
 	default:
 		w.sandbox.observeWait(event)
@@ -318,10 +369,11 @@ func (o *waitObserver) answers(event stateObservation) bool {
 }
 
 // heldNeedsConfirming reports whether a state the source held when the wait
-// registered needs a fresh snapshot: a terminal one other than destroyed, and
-// under confirmHeld (restart) a target too.
-func (o *waitObserver) heldNeedsConfirming(event stateObservation, target, terminal bool) bool {
-	return terminal && event.State != SandboxStateDestroyed || target && o.w.confirmHeld
+// registered needs a fresh snapshot: a terminal one (destroyed included: a
+// runner's report is provisional until the platform commits it), and under
+// confirmHeld (restart) a target too.
+func (o *waitObserver) heldNeedsConfirming(_ stateObservation, target, terminal bool) bool {
+	return terminal || target && o.w.confirmHeld
 }
 
 // confirmLiveReport confirms a terminal state a live socket report showed
@@ -345,6 +397,8 @@ func (o *waitObserver) confirmLiveReport(ctx context.Context, event stateObserva
 				return true, w.terminalError(fresh)
 			}
 			return false, nil
+		case errors.Is(err, ErrNotFound) && event.State == SandboxStateDestroyed:
+			// A sandbox the read no longer finds confirms a destroyed report.
 		case ctx.Err() != nil, errors.Is(err, ErrClientClosed), errors.Is(err, ErrAuthentication),
 			errors.Is(err, ErrForbidden), errors.Is(err, ErrNotFound):
 			return true, err

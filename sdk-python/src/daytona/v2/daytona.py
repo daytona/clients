@@ -377,11 +377,12 @@ class AsyncDaytona:
         with no wait and no read when its response already reports the sandbox
         started, when ``wait_seconds=0``, or when the server's hold
         (``wait_cap_seconds``) used up a finite ``wait_seconds``. Otherwise
-        its wait observes as every wait does (:meth:`AsyncSandbox.wait`): a
-        wait decided by an event from the sandbox events stream makes no
-        further request, and while the stream works no wait reads its sandbox
-        over HTTP; when it does not, waits read their sandboxes in batches.
-        So call :meth:`AsyncSandbox.refresh_data` before reading them. The same holds
+        it waits as every wait does (the README's "How waits work"): a target
+        state the sandbox events stream reports ends it with no further
+        request, and no read it makes fills these fields in. The wait ends
+        with the handle on a terminal state, a spent budget or a failed read,
+        rather than raising. So call :meth:`AsyncSandbox.refresh_data` before
+        reading them. The same holds
         for :meth:`create_from_snapshot`, :meth:`create_from_build` and
         :meth:`create_macos`.
 

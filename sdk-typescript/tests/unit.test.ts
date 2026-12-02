@@ -10452,7 +10452,8 @@ describe('macOS sandboxes and reservations', () => {
       .mockResolvedValueOnce({ data: { id: 'mac', status: 'running', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { id: 'mac', status: 'running', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { id: 'mac', status: 'stopped', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
-      .mockRejectedValueOnce(new NotFoundError('gone', { statusCode: 404, code: 'NOT_FOUND' }))
+      // The delete's batched read omits the sandbox: it is gone.
+      .mockResolvedValueOnce({ data: { sandboxes: [] } })
     readsInBatches(clientInstance(client))
     const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: {} })
     const del = jest.spyOn(clientInstance(client), 'delete').mockResolvedValue({ data: {} })
@@ -11401,22 +11402,18 @@ describe('sandbox access tokens', () => {
 /**
  * Answer the batched reads a client's waits make from the same mocked sandbox
  * reads: call after spying on `api.get`; a batch read wraps the planned
- * sandbox in `sandboxes`, and a planned 404 becomes an empty batch (the batch
- * omits an id it cannot find). The spy still records each call's URL.
+ * sandbox in `sandboxes`. A planned error (a 404 included) is a failed batch
+ * request; plan `{ data: { sandboxes: [] } }` for an id the batch omits. The
+ * spy still records each call's URL.
  */
 function readsInBatches(api: AxiosInstance): void {
   const read = api.get.bind(api)
   const batched = async (url: string, config?: unknown): Promise<unknown> => {
     if (url !== '/sandboxes/batch-wait') return read(url, config as never)
-    try {
-      const response = await read(url, config as never) as { data?: unknown }
-      const data = response.data
-      if (data !== null && typeof data === 'object' && 'sandboxes' in data) return response
-      return { ...response, data: { sandboxes: data === undefined ? [] : [data] } }
-    } catch (error) {
-      if (error instanceof NotFoundError) return { data: { sandboxes: [] } }
-      throw error
-    }
+    const response = await read(url, config as never) as { data?: unknown }
+    const data = response.data
+    if (data !== null && typeof data === 'object' && 'sandboxes' in data) return response
+    return { ...response, data: { sandboxes: data === undefined ? [] : [data] } }
   }
   api.get = batched as AxiosInstance['get']
 }

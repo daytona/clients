@@ -69,14 +69,17 @@ func TestLivenessKeepsASocketWhoseFrameAnswersThePing(t *testing.T) {
 	f.clock.advance(pingAfter)
 	nextFrame(t, p, "ping")
 
-	// When a frame arrives within the pong deadline
+	// When the pong (and nothing else) arrives within the pong deadline: the
+	// loop re-arms its ping timer for a new silence window once it took it.
+	for len(f.clock.armed) > 0 {
+		<-f.clock.armed
+	}
 	send(t, p, `{"type":"pong"}`)
-	send(t, p, `{"type":"ping"}`)
-	nextFrame(t, p, "pong")
+	receive(t, f.clock.armed)
 	f.clock.advance(pongDeadline)
 
-	// Then the socket stays: the next ping follows a new silence window.
-	f.clock.advance(pingAfter)
+	// Then the socket outlives the first ping's deadline, and the next ping
+	// follows the pong's silence window.
 	nextFrame(t, p, "ping")
 	select {
 	case <-p.done:

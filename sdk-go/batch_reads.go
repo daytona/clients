@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"math/rand/v2"
 	"net/http"
@@ -121,6 +122,13 @@ func (c *Client) batches() *batchReader {
 // ctx lends its values (not its cancellation) to the batch it starts.
 func (b *batchReader) join(ctx context.Context, id string, query func() batchQuery, deadline time.Time) *batchMember {
 	member := &batchMember{id: id, query: query, deadline: deadline, results: make(chan batchResult, 1)}
+	if cost := idCost(id); cost > batchMaxIDBytes {
+		// No batch can carry it, and the API refuses the query string: the
+		// wait fails, with no request sent.
+		member.results <- batchResult{err: newSDKError(CodeBadRequest, http.StatusBadRequest, fmt.Sprintf(
+			"sandbox id is too long to read: %d encoded bytes, at most %d", cost-3, batchMaxIDBytes-3))}
+		return member
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.place(ctx, member, query())

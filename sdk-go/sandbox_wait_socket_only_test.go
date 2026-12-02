@@ -304,35 +304,31 @@ func TestSocketOnly_aThousandWaitsOnAHealthySocketReadNothingOverHTTP(t *testing
 }
 
 func TestSocketOnly_theFinalCheckSnapshotSettlesATransitionTheSocketMissed(t *testing.T) {
-	// Given: the sandbox starts without an event for it.
-	var mu sync.Mutex
-	status := "booting"
-	api := newSocketOnlyAPI(t, func(string) string {
-		mu.Lock()
-		defer mu.Unlock()
-		return status
-	})
+	// Given: the first subscribe's snapshot says booting; the sandbox then
+	// starts without an event for it, so only a later snapshot shows it.
+	var answered atomic.Int32
+	api := newSocketOnlyAPI(t, func(string) string { return "running" })
+	api.answer = func(string) string {
+		if answered.Add(1) == 1 {
+			return "booting"
+		}
+		return "running"
+	}
 	client := api.client(t, api.server(), true)
 	sandbox, err := client.lifecycleSandbox("sbx-region-a")
 	require.NoError(t, err)
-	done := make(chan error, 1)
-	go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 2 * time.Second}) }()
-	require.Eventually(t, func() bool {
-		api.mu.Lock()
-		defer api.mu.Unlock()
-		return len(api.subscribes) == 1
-	}, 5*time.Second, 5*time.Millisecond)
-	mu.Lock()
-	status = "running"
-	mu.Unlock()
 	// When
-	err = <-done
-	// Then
+	err = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 2 * time.Second})
+	// Then: the final check's re-subscribe brought the snapshot that decided,
+	// with no HTTP read.
 	require.NoError(t, err)
 	require.Equal(t, SandboxStateStarted, sandbox.State())
 	single, batches, _, _ := api.counts()
 	require.Zero(t, single)
 	require.Zero(t, batches)
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	require.GreaterOrEqual(t, len(api.subscribes), 2)
 }
 
 func TestSocketOnly_aLiveTerminalEventIsConfirmedByOneRead(t *testing.T) {
@@ -959,4 +955,69 @@ func TestSocketOnly_theFinalCheckReadsInsideTheBudgetWithItsJitter(t *testing.T)
 	require.Equal(t, 51750*time.Millisecond, resubscribe+silence)
 	resubscribe, _ = finalCheckSchedule(time.Minute, func(d time.Duration) time.Duration { return d - d/10 })
 	require.Equal(t, 46500*time.Millisecond, resubscribe)
+}
+
+func TestSocketOnly_theFinalChecksSilenceWindowStartsWhenTheResubscribeGoesOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a silent socket whose subscribe frames go out 3 s after they
+		// are queued (the subscribe budget, say).
+		began := time.Now()
+		var reads []time.Duration
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads = append(reads, time.Since(began))
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		var sent atomic.Pointer[time.Time]
+		source := &waitTestSource{events: make(chan stateObservation), lastFrame: func() time.Time { return began }}
+		source.onResubscribe = func() {
+			go func() {
+				time.Sleep(3 * time.Second)
+				now := time.Now()
+				sent.Store(&now)
+			}()
+		}
+		source.sentAt = func() time.Time {
+			if at := sent.Load(); at != nil {
+				return *at
+			}
+			return began
+		}
+		sandbox.client.stateSource = source
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+		// Then: queued at 45 s, sent at 48 s; the window is min(10 s, half of
+		// the 12 s left then): the one read is at 54 s, not 52.5 s.
+		require.NoError(t, err)
+		require.Equal(t, []time.Duration{54 * time.Second}, reads)
+	})
+}
+
+func TestSocketOnly_aBatchResultAfterTheDeadlineDoesNotEndTheWait(t *testing.T) {
+	// Given: a wait whose budget is spent, and a batched read's answer showing
+	// the target that the observer takes only now.
+	fake := newFakeServer(t, nil)
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	w, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	w.deadline = time.Now().Add(-time.Millisecond)
+	observer := &waitObserver{w: w, retry: &waitReadRetry{}}
+	item, err := parseSandbox([]byte(`{"id":"sbx","name":"sbx","class":"linux","status":"running","cpu":1,"cores_max":1,` +
+		`"memory_mib":1024,"disk_mib":1024,"port_map":[],"region_id":"region-a"}`))
+	require.NoError(t, err)
+	// When
+	done, err := observer.onRead(t.Context(), batchResult{detail: item, found: true})
+	// Then: the wait timed out, as the Python and TypeScript timers settle it.
+	require.True(t, done)
+	require.ErrorIs(t, err, ErrRequestTimeout)
+}
+
+func TestSocketOnly_anIDTooLongForAnyBatchFailsItsWaitWithoutARequest(t *testing.T) {
+	fake := newFakeServer(t, nil)
+	client := newTestClient(t, fake.Server, WithSandboxEvents(SandboxEventsConfig{Enabled: new(bool)}))
+	sandbox, err := client.lifecycleSandbox(strings.Repeat("x", 11000))
+	require.NoError(t, err)
+	err = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second})
+	require.ErrorIs(t, err, ErrBadRequest)
+	require.Empty(t, fake.requests())
 }

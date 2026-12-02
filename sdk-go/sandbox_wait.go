@@ -18,21 +18,12 @@ import (
 // A terminal event without a reason borrows only a matching full read's
 // reason, never an earlier event's explanation.
 // An event reporting a known sandbox's disappearance returns ErrNotFound with source SDK.
-// While the sandbox events socket works, the wait reads the sandbox over HTTP
-// only to confirm a terminal state: a target state it reports ends the wait,
-// and the handle takes the event's
-// state and error message, keeping its other fields, StartedAt, StoppedAt,
-// UpdatedAt, SpotEvictedAt, the lifecycle-policy deadlines and the activity clock included, as of the last
-// read (Refresh reloads them). A terminal state it reports (error,
-// destroying) is confirmed by one read of the sandbox, which decides (a
-// target ends the wait, a terminal state returns, any other state keeps it
-// waiting on the socket). A bounded wait subscribes once more when min(15 s, a
-// quarter of the budget), give or take 10%, is left, and reads the sandbox
-// once, inside the budget, only if the socket then stays silent for min(10 s,
-// half the budget left); that read is not repeated, even when its answer
-// could not cover every region. When no socket can decide (events off, or the
-// socket unavailable), the client's waits are read together, at most 200 per
-// request, about once a second. Caller cancellation is never hidden.
+// How the wait observes the sandbox (the events socket, the one read that
+// confirms a live terminal report, the final check, the batched reads with no
+// socket, the macOS read after started) is described in the README's "How
+// waits work". The handle takes a report's state and error message, keeping
+// its other fields as of the last read (Refresh reloads them). Caller
+// cancellation is never hidden.
 // A transient read failure (no response, a client read timeout, HTTP 429
 // other than LIMIT_EXCEEDED, or a 5xx other than 501) is retried after a
 // backoff of 200 ms doubling to 5 s, or RetryAfter when longer, within the

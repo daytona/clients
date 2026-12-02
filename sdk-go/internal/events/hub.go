@@ -94,12 +94,23 @@ type entry[T any] struct {
 	// stale sweep re-subscribes an id watched longer than staleSlowAfter less
 	// often.
 	watchedSince time.Time
-	// sentAt holds when each unanswered subscribe of the id went out, oldest
-	// first; the server answers each with one snapshot (or error), in order.
-	// The server may fold queued snapshots of one id into one frame, so this
-	// queue can run one entry behind: a confirmation then waits for the next
-	// snapshot, and an older snapshot is never taken for a newer one.
+	// sentAt holds when each unanswered subscribe of the id went out on this
+	// session's socket, oldest first (cleared when the socket closes or the id
+	// moves). Per the contract's subscribe semantics, one socket sends an id's
+	// snapshots in the order of its subscribes and may drop a queued snapshot
+	// that a newer subscribe of the same id superseded. So each snapshot
+	// answers a subscribe at least as recent as the oldest one outstanding, and
+	// pairing it with the oldest (answered) is conservative: a snapshot is
+	// never taken as fresher than it is; at worst a confirmation waits for the
+	// next one. ("Arrival order is unspecified" in the contract is about
+	// snapshots versus live events, which versions order.) An error without an
+	// id (a socket-level LIMIT, a rejected frame's MALFORMED) pops nothing: its
+	// frame's ids are not known, and an extra old entry only delays a
+	// confirmation, while popping the wrong one could pair a snapshot with a
+	// newer subscribe.
 	sentAt []time.Time
+	// lastSent is when the id's latest subscribe went out on this socket.
+	lastSent time.Time
 }
 
 type session[T any] struct {
@@ -175,32 +186,13 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 		e.watchedSince = h.clock.Now()
 	}
 	w := &listener[T]{out: make(chan T, 1), session: s}
-	activity := WatchLiveness{
-		RegisteredAt: h.clock.Now(), Jitter: h.jitter,
-		Frame: func() FrameStamp {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			return w.session.frame
-		},
-		Resubscribe: func() {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			if current := w.session.entries[id]; current != nil && len(current.listeners) > 0 {
-				current.fresh = true
-				w.session.changed()
-			}
-		},
-		Reading: func() (bool, <-chan struct{}) {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			return w.session.reading, w.session.changes
-		},
-	}
+	activity := h.liveness(w, id)
 	e.listeners[w] = struct{}{}
 	s.idleAt = time.Time{}
 	if e.cached != nil && !e.pending {
 		held := *e.cached
-		held.Held = true
+		// A held replay answers no subscribe of this listener.
+		held.Held, held.Answered = true, time.Time{}
 		w.out <- h.config.Observe(held)
 	}
 	release := func() {
@@ -298,5 +290,39 @@ func (s *session[T]) releaseAll() {
 		for w := range e.listeners {
 			s.release(id, w)
 		}
+	}
+}
+
+// liveness is the activity a watch of id reports; it follows the listener's
+// session when routing moves it.
+func (h *Hub[T]) liveness(w *listener[T], id string) WatchLiveness {
+	return WatchLiveness{
+		RegisteredAt: h.clock.Now(), Jitter: h.jitter,
+		Frame: func() FrameStamp {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return w.session.frame
+		},
+		Resubscribe: func() {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if current := w.session.entries[id]; current != nil && len(current.listeners) > 0 {
+				current.fresh = true
+				w.session.changed()
+			}
+		},
+		Reading: func() (bool, <-chan struct{}) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return w.session.reading, w.session.changes
+		},
+		SentAt: func() time.Time {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if current := w.session.entries[id]; current != nil {
+				return current.lastSent
+			}
+			return time.Time{}
+		},
 	}
 }

@@ -486,12 +486,14 @@ describe('poll spacing after a failed readiness read', () => {
 describe('client close on a hub-backed wait', () => {
   it('ends a wait whose batched reads keep failing when the client closes', async () => {
     const http = createHttpClient('http://api.invalid', 'key')
-    script(http, [{ status: 503, body: { code: 'SERVICE_UNAVAILABLE', message: 'busy' }, headers: { 'retry-after': '8' } }])
+    const record = script(http, [{ status: 503, body: { code: 'SERVICE_UNAVAILABLE', message: 'busy' }, headers: { 'retry-after': '8' } }])
     const hub = new WaitHub('https://api.test', 'key', { enabled: false, reconcileIntervalMs: 0 }, () => { throw new Error('unused') }, http)
     const closing = new AbortController()
     try {
       const outcome = caught(hub.wait('sbx', targetPredicate(new Set(['started']), new Set(['error'])), { timeout: 0, reader: http, signal: closing.signal }))
       await sleepMs(50)
+      // The batched read went out (and failed) before the client closes.
+      expect(record.urls).toEqual(['/sandboxes/batch-wait'])
       closing.abort()
       await expect(outcome).resolves.toBeInstanceOf(ClientClosedError)
     } finally {

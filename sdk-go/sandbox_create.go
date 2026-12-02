@@ -33,10 +33,11 @@ import (
 // fixed (class, region, an img_ ID you passed) until something reads the
 // sandbox. A create returns with no wait and no read when the response already
 // reports the sandbox started, with NoWait, or when the server's hold
-// (wait_cap_seconds) used up a finite wait. Otherwise its wait reads as every
-// wait does (see Sandbox.Wait): while the sandbox events stream works it reads
-// nothing but one read that confirms a terminal event (error, destroying);
-// without a stream the client's waits are read together in batches.
+// (wait_cap_seconds) used up a finite wait. Otherwise it waits as every wait
+// does (the README's "How waits work"): a target state the events stream
+// reports ends it with no further request, no read it makes fills the detail
+// fields in, and a terminal state, a spent budget or a failed read ends it
+// with the handle rather than an error.
 // Call Refresh before reading Info().Resources, Info().Labels or other detail
 // fields. Inside the sandbox, nproc reports the CPU limit
 // (Resources.CPUMax * 2 vCPUs), while memory can start near

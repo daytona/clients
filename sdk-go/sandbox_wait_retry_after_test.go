@@ -19,13 +19,15 @@ func TestWaitRetry_whenRateLimited_honorsRetryAfter(t *testing.T) {
 		for _, hint := range []int{0, 2} {
 			t.Run(mode+"/"+strconv.Itoa(hint), func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
-					// Given: two rate-limited reads with a retry hint before reaching started.
+					// Given: six rate-limited reads with a retry hint before
+					// reaching started, enough for the read back-off (200 ms
+					// doubling to 5 s) to outgrow the batch spacing.
 					t.Setenv("DAYTONA_SANDBOX_EVENTS", "1")
 					var reads []time.Time
 					source := &waitTestSource{events: make(chan stateObservation)}
 					sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 						reads = append(reads, time.Now())
-						if len(reads) <= 2 {
+						if len(reads) <= 6 {
 							w.Header().Set("Retry-After", strconv.Itoa(hint))
 							w.WriteHeader(http.StatusTooManyRequests)
 							return
@@ -43,13 +45,16 @@ func TestWaitRetry_whenRateLimited_honorsRetryAfter(t *testing.T) {
 					// When
 					err := sandbox.Wait(t.Context(), nil)
 
-					// Then: the batch waits out the server's retry hint, and at
-					// least the batch spacing.
+					// Then: each retry waits out the largest of the batch
+					// spacing, the server's retry hint and the read back-off,
+					// which keeps growing.
 					require.NoError(t, err)
-					require.Len(t, reads, 3)
+					require.Len(t, reads, 7)
+					backoff := time.Duration(0)
 					for i := 1; i < len(reads); i++ {
+						backoff = min(max(200*time.Millisecond, backoff*2), 5*time.Second)
 						gap := reads[i].Sub(reads[i-1])
-						require.Equal(t, max(batchMinInterval, time.Duration(hint)*time.Second), gap)
+						require.Equal(t, max(batchMinInterval, time.Duration(hint)*time.Second, backoff), gap, i)
 					}
 				})
 			})

@@ -479,9 +479,8 @@ make asynchronous callback work cancellation-aware when needed.
   id you passed) until something reads the sandbox. A create returns with no
   wait and no read when its response already reports the sandbox started (the
   usual case), when `waitSeconds` is 0, or when the server's hold used up a
-  finite `waitSeconds`; otherwise its wait reads the sandbox only as every wait does
-  (see "Waits and reads" below: never after a target event, once to confirm a
-  terminal event, and while it polls when the events stream decides nothing).
+  finite `waitSeconds`; otherwise it waits as every wait does (see
+  [How waits work](#how-waits-work)).
   Call `refreshData()` before reading `cpu`, `memory`, `disk`, their limits,
   `labels` or any other field the response does not report. Until then they
   are `undefined` (unknown). A `fork()` handle holds the fork's detail read,
@@ -1389,12 +1388,9 @@ How the wait ends:
 - It counts `started` only after it has seen the sandbox leave it
   (`stopping`, `stopped` or a start state), so the `started` before the
   restart never ends it.
-- A target state the events stream reports during the wait ends a step of it
-  with no read. A terminal state it reports is confirmed by one read of the
-  sandbox, which decides, except `destroyed`.
-- A state the events stream already held when a step began (possibly from
-  before the restart), target or terminal, counts only once a fresh snapshot
-  shows it, except a held `destroyed`. A spent budget is the timeout.
+- Each step waits as [How waits work](#how-waits-work) describes; a state the
+  events stream already held when a step began (possibly from before the
+  restart), target or terminal, counts only once a fresh snapshot shows it.
 - Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so does a
   return to `stopped` or `paused` once the wait has seen the start begin.
 - The wait runs out (`RequestTimeoutError`) when the start after the stop is
@@ -1418,6 +1414,56 @@ first throws `SandboxTerminalStateError`, with the observed public state as
 `error.state` and the wire status as `error.rawState`. When the server explains
 that state, the explanation is `error.reason` and ends the error message.
 
+#### How waits work
+
+Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
+`create*()` and `fork()`) follows these rules; the rest of this README points here.
+
+- **A target state** the sandbox events stream reports ends the wait with no
+  further request. `start()` / `resume()` of a macOS sandbox then read it once,
+  while budget remains, for its boot mode and reservation.
+- **A terminal state that is not the target** (`error`, `destroying`,
+  `destroyed`, or the state an operation fails on, such as `stopped` for a
+  start that joined another caller's), reported live, is provisional until
+  the platform commits it: one read of the sandbox (`GET /sandboxes/{id}`)
+  while budget remains confirms it, and that read decides. A target ends the
+  wait, a terminal state throws `SandboxTerminalStateError` with the read's state and
+  reason, any other state keeps the wait on the stream. With no budget left,
+  or when that read fails, the wait ends with the reported state (refused
+  credentials end it with their own error, and a missing sandbox with
+  `NotFoundError`, except after a reported `destroyed`). A wait whose
+  target is `destroyed` (`delete()`) ends on a reported `destroyed` with no
+  read, and `destroying` is not terminal for it.
+- **A state the stream already held** when the wait began may predate the
+  operation. A held terminal state that is not the target, `destroyed`
+  included, is confirmed by a fresh snapshot from the stream for every wait.
+  A held target ends the wait as it is, except for `restart()`, which ends in
+  the state it began in and confirms it the same way.
+- **A spent budget** throws `RequestTimeoutError`; the handle keeps the last state
+  it was told.
+- **The final check:** with min(15 s, a quarter of the budget) left (±10%),
+  a bounded wait asks the stream for a fresh snapshot. If no frame arrives
+  within min(10 s, half the budget then left), counted from when that request
+  went out, the sandbox is read once, in a batch. That read is never retried:
+  a failure other than 401 or 403 leaves the wait to time out with it as the
+  cause, and so does an answer that could not cover every region.
+- **With no working stream** (events off, a stream ticket refused with 404 or
+  501, three failed connects in a row, or a rate-limited ticket), the
+  client's waits are read together, up to 200 sandboxes per request (fewer
+  for long ids), every 1–2 s (±10%), separately per event endpoint and kind
+  of wait. A wait for one target state holds its request up to 30 s for it; a
+  wait for several states is not held. A wait that starts while such a
+  request is on the wire joins it. Such a read decides at once, and the
+  handle takes the state and error message from it, plus any field it did
+  not know yet.
+- **`create*()` and `fork()`** return the handle when their wait ends on a terminal state, a
+  spent budget or a failed read, instead of failing; wait on the handle (for
+  example `wait({ until: 'started' })`) to get the error.
+
+The handle takes a reported error message verbatim (a report without one
+clears it); its other fields, the timestamps and lifecycle-policy deadlines
+included, stay as of the last read (`refreshData()` reloads them).
+
 Every wait that reads the server (sandbox waits, `docker.waitUntilReady()`,
 `images.get()` / `snapshots.get()` with `wait: 'ready'` and a positive
 `timeoutSeconds`, the readiness waits of `images.pull()` and
@@ -1440,45 +1486,21 @@ retrying until the server answers or the client is closed (which ends it with
 `wait: 'ready'` but no `timeoutSeconds` make a single server-default hold and
 do not retry. Any other failure, such as an authentication error, is thrown
 at once, with one exception: the one read of a sandbox wait's final check
-(the events stream silent near the end of the budget) keeps the wait going
-through any failure other than 401, 403 or a closed client, and the
-wait's timeout then carries that failure as its cause.
+(see [How waits work](#how-waits-work)) keeps the wait going through any
+failure other than 401, 403 or a closed client, and the wait's timeout then
+carries that failure as its cause.
 
 `start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` accept
 `{ timeoutSeconds }` with the same default and unbounded form. They wait for
 completion: `stop()` returns at `stopped`, and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
 Client methods accept a sandbox or its ID and the same options, for example
-`daytona.v2.stop(sandbox.id, { timeoutSeconds: 120 })`. **Waits and reads:** while
-the sandbox events stream works, a wait reads the sandbox over HTTP only to
-confirm a terminal state. A target state the stream reports ends it; a
-terminal state it reports (`error`, `destroying`) is confirmed by one read
-of the sandbox before the wait throws it (the read decides: a target ends
-the wait, a terminal state throws, any other state keeps it waiting on the
-stream). A bounded wait asks for a fresh snapshot once more when the last
-15 s (at most a quarter, give or take 10%) of its budget begin, and reads
-the sandbox once, still within the budget, only if the stream then stays
-silent for 10 s (at most half the budget left); that read is not repeated,
-even when its answer could not cover every region. When no stream can
-decide (events off, or the stream unavailable), the client's waits are read
-together, up to 200 sandboxes per request, each request held for the waits'
-target state; a wait that starts while such a request is on the wire joins
-it, and the request is sent again with it (no sooner than 1 s after it
-began). Such a read gives the handle the sandbox's state and error message
-and any field the handle did not know yet; its other fields stay as they
-were. The handle takes an event's state and error message (an event
-without one clears the handle's), and its other fields, `startedAt`, `stoppedAt`,
-`updatedAt`, `spotEvictedAt`, the `lifecyclePolicy` deadlines and the activity clock included, are as of the last read
-(`refreshData()` reloads them). `start()` / `resume()` of a macOS sandbox
-read it once more after the target is reported, while budget remains and never
-after `destroyed`, for the boot mode and the reservation: a failed read keeps
-the observed success, and a read that shows another state decides
-(`destroying`, `destroyed` or `error` throw at once; any other state, such
-as `stopped` or `paused`, keeps the wait polling under the same deadline). `start()` on a sandbox that is already `starting`, because
+`daytona.v2.stop(sandbox.id, { timeoutSeconds: 120 })`. They wait as described in
+[How waits work](#how-waits-work). `start()` on a sandbox that is already `starting`, because
 another caller started or resumed it, joins that operation and throws
 `SandboxTerminalStateError` when the sandbox returns to `stopped` or `paused`,
-once a read confirms it (without the stream, up to one 30-second
-held read). A `pause()` that fails is reported the same way. The server decides which
+as [How waits work](#how-waits-work) describes (without the stream, up to
+one 30-second held read later). A `pause()` that fails is reported the same way. The server decides which
 lifecycle actions the sandbox supports: `stop()`, `pause()`, `resume()` and
 `fork()` need a persistent sandbox (`sandbox.persistent`), and on one that is
 not the API throws `ConflictError` (409). Create one with `persistent: true`

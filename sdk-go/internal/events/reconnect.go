@@ -65,7 +65,7 @@ func (s *session[T]) connect() (Connection, error) {
 func (s *session[T]) failed(connection Connection, err error) {
 	h := s.hub
 	for id, e := range s.entries {
-		e.sent, e.cached, e.fresh, e.sentAt = false, nil, true, nil
+		e.sent, e.cached, e.fresh, e.sentAt, e.lastSent = false, nil, true, nil, time.Time{}
 		if len(e.listeners) == 0 {
 			delete(s.entries, id)
 		}
@@ -96,8 +96,11 @@ func (s *session[T]) failed(connection Connection, err error) {
 	if websocket.CloseStatus(err) == 4401 {
 		s.refusals++
 		if s.refusals >= 3 {
-			// Polling will surface the authoritative authentication failure.
+			// Polling will surface the authoritative authentication failure:
+			// the watches close, and new ones read in batches until a socket
+			// opens again.
 			s.retryAt = h.clock.Now().Add(fallbackDelay)
+			s.setReading(true)
 			s.releaseAll()
 			return
 		}
@@ -105,7 +108,8 @@ func (s *session[T]) failed(connection Connection, err error) {
 		s.refusals = 0
 		s.failures++
 	}
-	delay := max(h.backoff(s.attempt), min(connection.RetryAfter, backoffCap))
+	// The server's retry hint is a floor: only the backoff itself is capped.
+	delay := max(h.backoff(s.attempt), connection.RetryAfter)
 	s.attempt++
 	if s.failures >= failedConnects {
 		// The watches are read in batches until a socket opens again, tried

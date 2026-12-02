@@ -91,7 +91,7 @@ func (s *session[T]) pending(now time.Time) []batch {
 			_, known := s.hub.known[id]
 			subscribe.ids = append(subscribe.ids, subscription{ID: id, Known: known})
 			e.pending, e.sent, e.fresh, e.heardAt = true, true, false, now
-			e.sentAt = append(e.sentAt, now)
+			e.sentAt, e.lastSent = append(e.sentAt, now), now
 		}
 	}
 	if deferred > 0 {

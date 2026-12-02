@@ -766,8 +766,9 @@ export class Sandbox {
    * sending start or resume, using the same timeout budget. A sandbox that is
    * already `starting` (a start or resume another caller sent) is waited for
    * without a new request; when that operation fails and the sandbox returns
-   * to `stopped` or `paused`, this throws `SandboxTerminalStateError` once the
-   * wait's long-poll reads confirm either state (up to one 30-second slice).
+   * to `stopped` or `paused`, this throws `SandboxTerminalStateError` once that
+   * state is confirmed (see the README's "How waits work"; without the events
+   * stream, up to one 30-second held read later).
    *
    * A stopped macOS sandbox starts with its disk and size on any Mac of the
    * organization (the handle reads the sandbox once more after the events
@@ -846,8 +847,9 @@ export class Sandbox {
   /**
    * Pause the sandbox with its memory and wait until it is paused.
    * A return to started means the pause failed; this then throws
-   * `SandboxTerminalStateError` once the wait's reads confirm it, after up to
-   * one 30-second long-poll read. A paused macOS sandbox keeps
+   * `SandboxTerminalStateError` once that state is confirmed (see the README's
+   * "How waits work"; without the events stream, up to one 30-second held read
+   * later). A paused macOS sandbox keeps
    * its memory on its Mac. With auto-renew on, it keeps its reservation
    * renewing; otherwise the sandbox is stopped, with its disk, before the
    * reservation ends. Only a persistent sandbox can pause (`persistent: true`
@@ -906,12 +908,10 @@ export class Sandbox {
    *
    * The wait counts `started` only after it has seen the sandbox leave it
    * (`stopping`, `stopped` or a start state), so the `started` before the
-   * restart never ends it. A target state the events stream reports during the
-   * wait ends a step of it with no read. A terminal state it reports is
-   * confirmed by one read of the sandbox, which decides, except `destroyed`. A state the events stream already held when a step began
+   * restart never ends it. Each step waits as the README's "How waits work"
+   * describes; a state the events stream already held when a step began
    * (possibly from before the restart), target or terminal, counts only once a
-   * fresh snapshot shows it, except a held `destroyed`; a spent budget is the
-   * timeout.
+   * fresh snapshot shows it.
    *
    * Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so
    * does a return to `stopped` or `paused` once the wait has seen the start
@@ -1296,26 +1296,12 @@ export class Sandbox {
    * `timeoutSeconds` is a caller wait budget in seconds. The default is 60; `0`,
    * or a value above about 24.8 days (the timer maximum), waits without a deadline. Timeout raises {@link RequestTimeoutError}, and
    * a terminal state before the target raises {@link SandboxTerminalStateError}.
-   * While the sandbox events stream works, the wait reads the sandbox over HTTP only to
-   * confirm a terminal state: a target state it reports ends the wait, and a terminal
-   * state it reports (`error`, `destroying`) is confirmed by one read of the sandbox,
-   * which decides (a target ends the wait, a terminal state throws, any other state
-   * keeps it waiting on the stream). When no stream can decide (events off, or the
-   * stream unavailable), the client's waits are read together, up to 200 sandboxes per
-   * request; such a read gives the handle the state and error message and any field it
-   * did not know yet, keeping its other fields. The handle takes an
-   * event's state and error message (an event without one clears the handle's), and keeps
-   * its other fields, `startedAt`, `stoppedAt`, `updatedAt`, `spotEvictedAt`, the
-   * lifecycle-policy deadlines and the activity clock included, as of the last read
-   * (`refreshData()` reloads them). Only `start()` and `resume()` of a macOS sandbox read
-   * once more after the target is reported, while budget remains and never after `destroyed`,
-   * for the boot mode and the reservation; a failed read keeps the observed success.
-   * When the events hub has reported nothing decisive by the last 15 s (at most a
-   * quarter, ±10%) of a bounded budget, the wait asks the stream for a fresh snapshot, and
-   * reads the sandbox once, inside the budget, if the stream then stays silent for
-   * 10 s (at most half the budget left), so a state the
-   * hub missed still ends the wait; the same holds for the other lifecycle waits and
-   * the create and fork waits.
+   * How the wait observes the sandbox (the events stream, the one read that
+   * confirms a live terminal report, the final check, the batched reads with no
+   * stream, the macOS read after `started`) is described in the README's "How
+   * waits work"; the same rules hold for the other lifecycle waits and the
+   * create and fork waits. The handle takes a report's state and error message,
+   * keeping its other fields as of the last read (`refreshData()` reloads them).
    */
   public async wait(options: WaitOptions = {}): Promise<this> {
     assertKnownOptions('WaitOptions', options, WAIT_KEYS)

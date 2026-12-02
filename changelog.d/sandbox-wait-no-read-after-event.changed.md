@@ -2,8 +2,8 @@
 reports the state a wait is waiting for, `wait()`, `start()`, `stop()`,
 `pause()`, `resume()` and the create and fork waits now return without
 reading the sandbox again, as `delete()` already did (Python, TypeScript and
-Go). A terminal event (`error`, `destroying`) is confirmed before the wait
-raises (see the socket-only waits entry). The handle takes an event's state
+Go). Terminal events, the final check and the reads without a stream follow
+each SDK README's "How waits work". The handle takes an event's state
 and error message (an event without one clears the handle's), and keeps
 its other fields, `spot_evicted_at` / `spotEvictedAt` / `SpotEvictedAt`, the
 lifecycle-policy deadlines and the activity clock included, as of the last

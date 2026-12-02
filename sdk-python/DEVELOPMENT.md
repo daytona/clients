@@ -174,25 +174,36 @@ Reads in `_wait_for_state`:
   404 during a delete, keeps a message held with `destroyed` through
   `_kept_error`; `spot_evicted_at`, the lifecycle-policy deadlines and the
   activity clock stay as of the last read).
-- While the socket works, the sandbox is read only to confirm a terminal
-  report (`WaitHub`, contract `client_rules`). A state the hub held when the
-  waiter registered (a terminal one; with `confirm_held`, for restart, a
-  target too) is confirmed by re-subscribing the id: only a snapshot
-  answering a subscribe sent since `confirm_since` decides (`sent_at` keeps
-  each id's unanswered subscribe times). A live terminal report (`error`,
-  and `destroying` unless the wait targets `destroyed`, as a delete does)
-  rejects the waiter marked `is_live_report`; `AsyncSandbox._wait_for_state`
-  confirms it with one read (`_confirm_live_report`), and a read that shows
-  a state to wait on re-enters the hub with `skip_held`. A target or
-  `destroyed` decides at once. The final check re-subscribes at min(15 s,
-  budget / 4) left (±10%) and joins one batched read only when no frame
-  arrives within min(the pong deadline, half the budget left)
-  (`final_check_schedule`, `last_received_at`).
-- When no socket can decide (events off, a permanently refused mint, three
-  failed connects, a 429 mint), the hub reads its waiters in batches
+- The rules themselves are in the README's "How waits work"; this is where
+  they live. While the socket works, the sandbox is read only to confirm a
+  terminal report (`WaitHub`, contract `client_rules`). A state the hub held
+  when the waiter registered (a terminal one, `destroyed` included; with
+  `confirm_held`, for restart, a target too) is confirmed by re-subscribing
+  the id: only a snapshot answering a subscribe sent since `confirm_since`
+  decides (`sent_at` keeps each id's unanswered subscribe times, paired
+  oldest first: `_answered_subscribe`). A live terminal report that is not a
+  target (`error`, `destroyed`, and `destroying` unless the wait targets
+  `destroyed`, as a delete does) rejects the waiter marked `is_live_report`;
+  `AsyncSandbox._wait_for_state` confirms it with one read
+  (`_confirm_live_report`), and a read that shows a state to wait on
+  re-enters the hub with `skip_held`. With no budget left, or a failed read,
+  the report raises; a spent budget raises the timeout and the handle keeps
+  the last reported state. A target decides at once. The final check
+  re-subscribes at min(15 s, budget / 4) left (±10%) and joins one batched
+  read only when no frame arrives within min(the pong deadline, half the
+  budget left) of the re-subscribe going out (`final_check_schedule`,
+  `_subscribe_sent`, `last_received_at`), on the socket that holds the id
+  then.
+- When no socket can decide (events off, a mint refused with 404 or 501
+  `WORKLOAD_PLANE_ELSEWHERE`, three failed connects, a 429 mint, and until a
+  new socket's first frame), the hub reads its waiters in batches
   (`_run_batch`, `GET /sandboxes/batch-wait`, slots keyed by reader
-  transport, socket endpoint and read query); a batched read decides at once,
-  and its detail is adopted into the handle (`_adopt_read`). An id omitted
+  transport, socket endpoint and read query); a batched read evaluates the
+  state at once, with no confirming read (a target returns, a terminal state
+  raises, any other state is read again next round), and the handle takes
+  the item's state and error, plus the fields it lacks
+  (`_adopt_batch_item`). An id too long for any batch fails its wait with no
+  request. An id omitted
   under `X-Daytona-Cells-Failed` is read again next round; a failed batch
   request is marked (`mark_batch_request_failure`) so a 404 there is never a
   missing sandbox.
@@ -206,7 +217,7 @@ Reads in `_wait_for_state`:
 
 An operation's own failure state (`started` for a pause, `stopped` /
 `paused` for a joined start) is also the state before it, which a lagging
-report shows; the confirming snapshot decides it. With batched reads, the
+report shows; the confirming read decides it. With batched reads, the
 server holds a loose
 `wait=paused` on `started`, and `wait=running` on `paused`, for the whole
 slice, so such a failure is reported up to one 30-second slice later; a loose

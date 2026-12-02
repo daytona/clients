@@ -245,7 +245,11 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
         outcome = await read(left === undefined ? undefined : Math.min(Math.ceil(left), MAX_TIMER_DELAY_MS))
       } catch (error) {
         if (error instanceof AuthenticationError || error instanceof ForbiddenError || error instanceof ClientClosedError) throw error
-        if (error instanceof NotFoundError) throw error
+        // A sandbox the read no longer finds confirms a `destroyed` report.
+        if (error instanceof NotFoundError) {
+          if (report.state === 'destroyed') return 'report'
+          throw error
+        }
         if (error instanceof DaytonaError) return 'report'
         throw error
       }

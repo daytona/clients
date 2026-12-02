@@ -53,8 +53,10 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 	s.frame = FrameStamp{LastFrameAt: now, LastReceivedAt: s.frame.LastReceivedAt, connection: conn}
 	s.flushAt = now // Reconnect resubscribes every live ID immediately.
 	s.mints = 0
-	// The socket is open: it decides for its watches again.
-	s.setReading(false)
+	// The subscribe budget is per socket: a new one starts with the full burst.
+	s.tokens, s.tokensAt = subscribeBurst, now
+	// Watches read in batches keep reading until the socket proves itself
+	// with its first frame.
 	h.mu.Unlock()
 	for {
 		done, err := loop.tick(ctx)
@@ -77,6 +79,8 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 			s.frame.LastFrameAt, loop.pingAt = h.clock.Now(), time.Time{}
 			s.frame.LastReceivedAt = s.frame.LastFrameAt
 			s.failures, s.refusals, s.attempt = 0, 0, 0
+			// The socket's first frame: it decides for its watches again.
+			s.setReading(false)
 			if message.valid {
 				s.dispatch(message.frame)
 			}

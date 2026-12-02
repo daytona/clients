@@ -20,13 +20,13 @@ export type RecordedRequest = {
 }
 
 /**
- * A planned answer to a sandbox read, as `GET /sandboxes/batch-wait` gives it:
- * the sandbox in `sandboxes`, none for a 404 (the batch omits an id it cannot
- * find). Other answers (errors, a planned batch) stay as they are.
+ * A planned sandbox detail, as `GET /sandboxes/batch-wait` gives it: the
+ * sandbox in `sandboxes`. Every other answer (an error, a 404 included, which
+ * is a failed batch request; a planned batch, `{ sandboxes: [] }` for an
+ * omitted id) stays as it is.
  */
 function asBatchAnswer(path: string, response: PlannedResponse): PlannedResponse {
-  if (!path.startsWith('/sandboxes/batch-wait')) return response
-  if (response.status === 404) return { status: 200, body: { sandboxes: [] }, headers: response.headers }
+  if (path.split('?')[0] !== '/sandboxes/batch-wait') return response
   const body = response.body
   if (response.status === 200 && body !== null && typeof body === 'object' && !Array.isArray(body) && !('sandboxes' in body)) {
     return { status: 200, body: { sandboxes: [body] }, headers: response.headers }

@@ -33,6 +33,8 @@ type waitTestSource struct {
 	// each re-subscribe.
 	frameStamp    func() events.FrameStamp
 	onResubscribe func()
+	// sentAt, when set, reports when the latest subscribe went out.
+	sentAt func() time.Time
 	// reading is what the watch's Reading reports; changes is closed when
 	// setReading flips it.
 	reading bool
@@ -94,6 +96,7 @@ func (s *waitTestSource) watch(
 	if s.jitter != nil {
 		activity.Jitter = s.jitter
 	}
+	activity.SentAt = s.sentAt
 	activity.Reading = func() (bool, <-chan struct{}) {
 		s.mu.Lock()
 		defer s.mu.Unlock()

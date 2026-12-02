@@ -38,6 +38,9 @@ type WatchLiveness struct {
 	Jitter       func(time.Duration) time.Duration
 	Resubscribe  func()
 	Reading      func() (bool, <-chan struct{})
+	// SentAt is when the latest subscribe of the watched id went out on the
+	// watch's current socket (zero before one has).
+	SentAt func() time.Time
 }
 
 // Watch subscribes until ctx ends or release is called. Release is idempotent.

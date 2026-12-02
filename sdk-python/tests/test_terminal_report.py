@@ -218,6 +218,7 @@ async def test_a_terminal_state_a_batched_read_finds_carries_its_wire_status_and
     monkeypatch.setattr(events_module, "_default_connector", fc)
     client = AsyncDaytona(DaytonaConfig(api_key="dtn_test_key"))
     api = _Api(lambda _sid: "failed")
+    api.reason = lambda _sid: "the guest crashed"
     try:
         with respx.mock(assert_all_called=False) as router:
             api.install(router, lambda: httpx.Response(404, json={"code": "NOT_FOUND", "message": "no"}))
@@ -225,6 +226,8 @@ async def test_a_terminal_state_a_batched_read_finds_carries_its_wire_status_and
             with pytest.raises(SandboxTerminalStateError) as raised:
                 await asyncio.wait_for(sandbox.wait(until="started", timeout=10), timeout=5)
         assert (raised.value.state, raised.value.raw_state) == ("error", "failed")
+        assert raised.value.reason == "the guest crashed"
+        assert sandbox.error == "the guest crashed"
         assert api.single_reads == []
         assert len(api.batches) == 1
     finally:

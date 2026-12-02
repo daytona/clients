@@ -34,29 +34,70 @@ func TestDelete_whenTerminalEventIsStale_aNotFoundReadDestroys(t *testing.T) {
 	require.Len(t, fake.requests(), 2)
 }
 
-func TestWait_whenDestroyedEvent_skipsMetadataRead(t *testing.T) {
-	for _, target := range []SandboxState{SandboxStateStarted, SandboxStateDestroyed} {
-		t.Run(string(target), func(t *testing.T) {
-			// Given
-			fake := newFakeServer(t, nil)
+func TestWait_whenDestroyedEvent_aTargetDecidesAndAnotherWaitReadsOnce(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		target SandboxState
+		read   string
+		reads  int
+	}{
+		{"target", SandboxStateDestroyed, "", 0},
+		{"confirmed", SandboxStateStarted, "deleted", 1},
+		{"gone", SandboxStateStarted, "404", 1},
+		{"refuted", SandboxStateStarted, "running", 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given: a live destroyed event. A runner's report is provisional
+			// until the platform commits it: a wait whose target it is not
+			// confirms it with one read.
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
+				if test.read == "404" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				detail := sandboxFixture("sbx")
+				detail["status"] = test.read
+				writeJSON(t, w, detail)
+			}})
 			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 			require.NoError(t, err)
 			source := &waitTestSource{events: make(chan stateObservation, 1)}
 			source.events <- stateObservation{State: SandboxStateDestroyed, RawState: "deleted"}
 			sandbox.client.stateSource = source
 			// When
-			err = sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{target}})
+			err = sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{test.target}})
 			// Then
-			if target == SandboxStateStarted {
+			switch test.name {
+			case "target", "refuted":
+				require.NoError(t, err)
+			default:
 				var terminal *SandboxTerminalStateError
 				require.ErrorAs(t, err, &terminal)
-				require.Equal(t, "deleted", terminal.RawState)
-			} else {
-				require.NoError(t, err)
+				require.Equal(t, SandboxStateDestroyed, terminal.State)
 			}
-			require.Empty(t, fake.requests())
+			require.Len(t, fake.requests(), test.reads)
 		})
 	}
+}
+
+func TestWait_whenTheSourceHeldDestroyed_aFreshSnapshotDecides(t *testing.T) {
+	// Given: the source held destroyed when the wait registered; the fresh
+	// subscribe's snapshot shows the sandbox running.
+	fake := newFakeServer(t, nil)
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	source := &waitTestSource{events: make(chan stateObservation, 4)}
+	source.events <- stateObservation{State: SandboxStateDestroyed, RawState: "deleted", Held: true}
+	source.answer = func() []stateObservation {
+		return []stateObservation{{State: SandboxStateStarted, RawState: "running"}}
+	}
+	sandbox.client.stateSource = source
+	// When
+	err = sandbox.Wait(t.Context(), nil)
+	// Then
+	require.NoError(t, err)
+	require.Len(t, source.resubscribes(), 1)
+	require.Empty(t, fake.requests())
 }
 
 func TestWait_whenNoWait_preservesCurrentObservation(t *testing.T) {

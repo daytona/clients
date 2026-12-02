@@ -13,8 +13,9 @@ import (
 // the same budget (default 60 seconds). Already-started sandboxes need no action.
 // A sandbox already starting (a start or resume another caller sent) is joined
 // without a request; its return to stopped or paused is a
-// *SandboxTerminalStateError once the wait's long-poll reads confirm either
-// state (up to one 30-second slice). A macOS sandbox is read once more after
+// *SandboxTerminalStateError once that state is confirmed (see the README's
+// "How waits work"; without the events stream, up to one 30-second held read
+// later). A macOS sandbox is read once more after
 // the events stream reports started, while budget remains, for its boot mode
 // and reservation; a failed read keeps the observed success. Other fields,
 // StartedAt, SpotEvictedAt and the lifecycle-policy deadlines included, are as

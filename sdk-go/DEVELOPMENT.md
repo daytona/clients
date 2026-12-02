@@ -227,16 +227,21 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   into the next subscribe frame) and `Reading` (whether the watch's session
   can decide, with a channel closed when that flips). The wait engine
   (`sandbox_wait_events.go`, `waitObserver`) follows the events contract's
-  `client_rules`: while the socket decides, the sandbox is read only to
-  confirm a live terminal report (`confirmLiveReport`, one plain
-  `GET /sandboxes/{id}`, which decides); a held state that needs confirming
-  re-subscribes, and only a snapshot whose `Update.Answered` (the send time
-  of the subscribe it answers, `entry.sentAt` in the hub) is no earlier than
+  `client_rules`, as the README's "How waits work" states them: a target
+  report decides with no read; while the socket decides, the sandbox is read
+  only to confirm a live terminal report that is not a target, `destroyed`
+  included (`confirmLiveReport`, one plain `GET /sandboxes/{id}`, which
+  decides; with no budget left or a failed read the report itself is
+  returned). A held terminal state (`destroyed` included), and under
+  `confirmHeld` a held target, re-subscribes (`heldNeedsConfirming`), and
+  only a snapshot whose `Update.Answered` (the send time of the subscribe it
+  answers, `entry.sentAt` in the hub, paired oldest first) is no earlier than
   the confirmation decides. The final check re-subscribes at min(15s,
   budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one batched read
   only if no frame arrives within min(the 10s pong deadline, half the budget
-  left) (`finalCheckSchedule`; `FrameStamp.LastReceivedAt`, which opening a
-  socket does not set).
+  left) of the re-subscribe going out (`finalCheckSchedule`;
+  `WatchLiveness.SentAt`; `FrameStamp.LastReceivedAt`, which opening a socket
+  does not set). A session reads in batches until a new socket's first frame.
   While a session reads (three failed connects, a refused mint, events off or
   a permanently unavailable endpoint, where `watch` returns a nil channel),
   the wait joins the client's batched reads (`batch_reads.go`,

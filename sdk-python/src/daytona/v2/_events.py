@@ -566,6 +566,10 @@ class _SocketState:
     # registered, or since its confirmation began.
     sent_at: Dict[str, Deque[float]] = field(default_factory=dict)
     # The subscribe budget (``_SUBSCRIBE_IDS_PER_S``, ``_SUBSCRIBE_BURST``).
+    # Serializes this socket's subscribe and unsubscribe sends.
+    send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # When each id's latest subscribe went out on this socket.
+    last_sent: Dict[str, float] = field(default_factory=dict)
     subscribe_tokens: float = float(_SUBSCRIBE_BURST)
     subscribe_tokens_at: float = field(default_factory=_clock.monotonic)
 
@@ -708,6 +712,8 @@ class WaitHub:
         # The retry hint behind that pause: each batch resumes up to 10% of
         # it later, so a client's batches do not resume in step.
         self._batch_pause_s: float = 0.0
+        # Set (and replaced) whenever a subscribe frame goes out.
+        self._subscribes_sent = asyncio.Event()
         self._subscribe_flush_s: float = _SUBSCRIBE_FLUSH_S
         self._stale_after_min_s: float = _STALE_AFTER_MIN_S
         self._stale_after_s: float = _STALE_AFTER_S
@@ -931,6 +937,7 @@ class WaitHub:
         source.reasons.clear()
         source.snapshot_pending.clear()
         source.sent_at.clear()
+        source.last_sent.clear()
         self._clear_pending_subscribe_ids(source)
         source.refused_retry_ids.clear()
         if source.refused_retry_task is not None and not source.refused_retry_task.done():
@@ -1016,14 +1023,17 @@ class WaitHub:
         """Wait for a predicate on sandbox_id.
 
         Returns the resolving :class:`WaitOutcome`. While the waiter's socket
-        is open or reconnecting, only the socket decides: a terminal state it
-        reports (or a state it already held when the wait registered: a
-        terminal one, and with ``confirm_held`` a target too) is confirmed by
-        re-subscribing the id, whose snapshot decides. A bounded wait still
-        pending when min(15 s, budget / 4) is left re-subscribes its id once
-        (the final check), and is read once through the batched reads if its
-        socket then stays silent for min(the pong deadline, half the budget
-        then left). When the socket cannot open
+        is open or reconnecting, only the socket decides: a state it already
+        held when the wait registered (a terminal one, and with
+        ``confirm_held`` a target too) is confirmed by re-subscribing the id,
+        whose snapshot decides, and a terminal state a live report shows
+        (``destroyed`` included) rejects the wait as a live report
+        (:func:`is_live_report`), which the caller confirms with one read. A
+        bounded wait still pending when min(15 s, budget / 4) (±10%) is left
+        re-subscribes its id once (the final check), and is read once through
+        the batched reads if no frame then arrives for min(the pong deadline,
+        half the budget then left), counted from when the re-subscribe went
+        out. When the socket cannot open
         (fallback, a refused mint) or events are off, the waiter is read with
         ``GET /sandboxes/batch-wait`` together with the other waiters, held for
         ``read_query()``; a read decides like a frame, with no confirmation,
@@ -1079,15 +1089,11 @@ class WaitHub:
                 if verdict == "resolve" and not confirm_held:
                     _remove_waiter(self._waiters, waiter)
                     return outcome
-                if verdict == "reject" and held == "destroyed":
-                    _remove_waiter(self._waiters, waiter)
-                    # Nothing to confirm: a destroyed sandbox does not come back.
-                    raise SandboxTerminalStateError(
-                        sandbox_id, held, raw_state=outcome.raw_state or None, reason=outcome.reason
-                    )
                 if verdict != "keep":
-                    # The held state may be from before the operation: the
-                    # snapshot of a fresh subscribe decides.
+                    # The held state may be from before the operation, and a
+                    # terminal one (``destroyed`` included) may be a runner's
+                    # provisional report: the snapshot of a fresh subscribe
+                    # decides.
                     waiter.confirm_since = start
                     self._enqueue_subscribe_ids(sock, [sandbox_id])
             # The newest waiter's start: a fresh wait (a start() next to an old
@@ -1167,14 +1173,48 @@ class WaitHub:
         sock = self._find_socket_for_sandbox(waiter.sandbox_id)
         if sock is None or sock.reading:
             return
-        # Batched into the next subscribe frame with every other waiter's.
+        # Batched into the next subscribe frame with every other waiter's;
+        # the silence window starts when that frame goes out.
+        queued_at = _clock.monotonic()
         self._enqueue_subscribe_ids(sock, [waiter.sandbox_id])
-        resubscribed_at = _clock.monotonic()
-        await _sleep(silence)
+        resubscribed_at = await self._subscribe_sent(waiter, queued_at)
+        if resubscribed_at is None:
+            return
+        if waiter.deadline_at is not None:
+            silence = min(silence, max(0.0, waiter.deadline_at - resubscribed_at) / 2)
+        await _sleep(max(0.0, resubscribed_at + silence - _clock.monotonic()))
         if not self._waiter_still_pending(waiter) or waiter.read_slot is not None:
             return
-        if sock.last_received_at <= resubscribed_at:
+        # The socket that holds the id now: a reconnect or a learned endpoint
+        # may have moved it, and a frame on the current one counts.
+        current = self._find_socket_for_sandbox(waiter.sandbox_id)
+        if current is None or current.reading:
+            return
+        if current.last_received_at <= resubscribed_at:
             self._read_waiter(waiter, once=True)
+
+    async def _subscribe_sent(self, waiter: _Waiter, since: float) -> Optional[float]:
+        """When a subscribe of the waiter's id went out on its socket at or
+        after ``since``; ``None`` once the waiter is decided, its id is read
+        in batches, or its budget runs out first."""
+        while self._waiter_still_pending(waiter) and waiter.read_slot is None:
+            sock = self._find_socket_for_sandbox(waiter.sandbox_id)
+            if sock is None or sock.reading:
+                return None
+            sent = sock.last_sent.get(waiter.sandbox_id)
+            if sent is not None and sent >= since:
+                return sent
+            if waiter.deadline_at is not None and _clock.monotonic() >= waiter.deadline_at:
+                return None
+            signal = self._subscribes_sent
+            notified = asyncio.ensure_future(signal.wait())
+            try:
+                left = None if waiter.deadline_at is None else waiter.deadline_at - _clock.monotonic()
+                watched: Set[asyncio.Future[object]] = {notified, waiter.future}  # type: ignore[arg-type]
+                await asyncio.wait(watched, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                notified.cancel()
+        return None
 
     # ------------------------------------------------------------------
     # Batched reads (client_rules.fallback)
@@ -1192,6 +1232,20 @@ class WaitHub:
 
     def _place(self, waiter: _Waiter, query: ReadQuery) -> None:
         cost = len(quote(waiter.sandbox_id, safe="")) + 3
+        if cost > _BATCH_MAX_ID_BYTES:
+            # No batch can carry it, and the API refuses the query string: the
+            # wait fails, with no request sent.
+            self._fail_waiter(
+                waiter,
+                create_error(
+                    f"sandbox id is too long to read: {cost - 3} encoded bytes, at most "
+                    f"{_BATCH_MAX_ID_BYTES - 3}",
+                    400,
+                    "BAD_REQUEST",
+                    "SDK",
+                ),
+            )
+            return
         reader: _Reader = waiter.reader if waiter.reader is not None else self._api
         endpoint, _ = self._socket_key_for(waiter.sandbox_id, waiter.region_hint)
         key: _SlotKey = (id(reader), endpoint, query)
@@ -1624,10 +1678,10 @@ class WaitHub:
         pause = _backoff(sock.reconnect_attempt)
         sock.reconnect_attempt += 1
         if retry_after > 0:
-            # The server's retry hint lengthens the pause, up to the backoff
-            # cap. The socket is reconnecting meanwhile: nothing reads its
+            # The server's retry hint is a floor: only the backoff itself is
+            # capped. The socket is reconnecting meanwhile: nothing reads its
             # waiters.
-            pause = max(pause, min(retry_after, _BACKOFF_CAP_S))
+            pause = max(pause, retry_after)
         await _sleep(pause)
 
     async def _connect_and_run(self, sock: _SocketState) -> None:
@@ -1642,8 +1696,12 @@ class WaitHub:
         self._clear_pending_subscribe_ids(sock)
         sock.last_frame_at = _clock.monotonic()
         sock.ping_sent_at = None
-        # The socket is open: it decides for its waiters again.
-        self._stop_socket_reads(sock)
+        # The subscribe budget is per socket: a new one starts with the full
+        # burst.
+        sock.subscribe_tokens = float(_SUBSCRIBE_BURST)
+        sock.subscribe_tokens_at = _clock.monotonic()
+        # Waits read in batches keep reading until the socket proves itself
+        # with its first frame (_run_ws).
         # The failure count resets on the first frame (`_run_ws`), not here:
         # a server that answers 101 and then says nothing must still reach
         # the fallback threshold.
@@ -1672,13 +1730,15 @@ class WaitHub:
     def _invalidate_socket_cache(self, sock: _SocketState) -> None:
         # A closed socket answers none of its subscribes.
         sock.sent_at.clear()
+        sock.last_sent.clear()
         for sandbox_id in list(sock.subscriptions):
             sock.states.pop(sandbox_id, None)
             sock.raw_states.pop(sandbox_id, None)
             sock.reasons.pop(sandbox_id, None)
 
     async def _mint_ticket(self, sock: _SocketState) -> Tuple[str, str]:
-        """``POST /events/{region}/ticket``. A 404 selects the batched reads;
+        """``POST /events/{region}/ticket``. A 404, or a 501
+        ``WORKLOAD_PLANE_ELSEWHERE``, selects the batched reads;
         401/403 are the caller's auth error; a 429 is a refused mint, retried
         after its hint; anything else is a reconnect."""
         path = f"/events/{quote(sock.region, safe='')}/ticket"
@@ -1693,6 +1753,9 @@ class WaitHub:
         except (AuthenticationError, ForbiddenError) as exc:
             raise _AuthError(exc) from exc
         except DaytonaError as exc:
+            if exc.status_code == 501 and exc.code == "WORKLOAD_PLANE_ELSEWHERE":
+                # This endpoint serves no socket for the region, for good.
+                raise _PermanentFallbackError() from exc
             if exc.status_code == 429:
                 raise _MintRefused(retry_after_seconds(exc)) from exc
             raise _ReconnectError(
@@ -1774,6 +1837,9 @@ class WaitHub:
             sock.reconnect_attempt = 0
             sock.last_frame_at = sock.last_received_at = _clock.monotonic()
             sock.ping_sent_at = None
+            if sock.reading:
+                # The socket's first frame: it decides for its waiters again.
+                self._stop_socket_reads(sock)
             try:
                 # A frame nested too deeply to decode is skipped like any
                 # undecodable one, never a RecursionError out of the hub.
@@ -1872,7 +1938,21 @@ class WaitHub:
     # ------------------------------------------------------------------
 
     def _answered_subscribe(self, sock: _SocketState, sandbox_id: str) -> Optional[float]:
-        """When the subscribe a snapshot (or a per-id error) answers went out."""
+        """When the subscribe a snapshot (or a per-id error) answers went out.
+
+        Per the contract's ``subscribe`` semantics, one socket sends an id's
+        snapshots in the order of its subscribes, and may drop a queued
+        snapshot that a newer subscribe of the same id superseded. So each
+        snapshot answers a subscribe at least as recent as the oldest one
+        outstanding, and pairing it with the oldest is conservative: a
+        snapshot is never taken as fresher than it is; at worst a
+        confirmation waits for the next one. ("Arrival order is unspecified"
+        in the contract is about snapshots versus live events, which versions
+        order.) The queue is per socket and cleared when the socket closes.
+        An error without an id (a socket-level ``LIMIT``, a rejected frame's
+        ``MALFORMED``) pops nothing: its frame's ids are not known, and an
+        extra old entry only delays a confirmation, while popping the wrong
+        one could pair a snapshot with a newer subscribe."""
         sent = sock.sent_at.get(sandbox_id)
         if not sent:
             return None
@@ -1892,12 +1972,13 @@ class WaitHub:
     ) -> None:
         """Resolve or reject waiters on a frame.
 
-        A target state decides, and so does ``destroyed``. A state the hub
-        held when a waiter registered is confirmed first: the id is
-        re-subscribed and the snapshot that answers that subscribe decides.
-        Any other terminal state a report shows rejects the waiter as a live
-        report (:func:`is_live_report`), which its caller confirms with one
-        read of the sandbox. ``answered`` is when the
+        A target state decides. A state the hub held when a waiter registered
+        is confirmed first: the id is re-subscribed and the snapshot that
+        answers that subscribe decides. A terminal state a live report shows
+        (``destroyed`` included: the runner's report is provisional until the
+        platform commits it) rejects the waiter as a live report
+        (:func:`is_live_report`), which its caller confirms with one read of
+        the sandbox. ``answered`` is when the
         subscribe a snapshot answers went out (``None`` for an event);
         ``replay`` re-evaluates the state the socket holds for an older
         snapshot that answered a subscribe."""
@@ -1926,9 +2007,9 @@ class WaitHub:
             ):
                 # A snapshot as of before this wait: it confirms nothing.
                 continue
-            elif verdict == "resolve" or (verdict == "reject" and outcome.state == "destroyed"):
-                # A target, or a sandbox gone for good, decides at once, also
-                # while another report is being confirmed.
+            elif verdict == "resolve":
+                # A target decides at once, also while another report is
+                # being confirmed.
                 self._settle(w, outcome, verdict)
             elif verdict == "reject" and (answered is None or w.confirm_since is None):
                 # A live report: the runner may push a terminal state that is
@@ -2136,21 +2217,25 @@ class WaitHub:
             sock.snapshot_pending[sandbox_id] = sock.versions.get(sandbox_id, -1)
             sock.heard_at[sandbox_id] = now
         entries: List[object] = [{"id": sid, "known": sid in self._known} for sid in ids]
-        for chunk in _frame_chunks(entries, "subscribe"):
-            await self._take_subscribe_budget(sock, len(chunk))
-            ws = sock.ws
-            if ws is None:
-                return
-            sent = _clock.monotonic()
-            for entry in chunk:
-                # The server answers each subscribe with one snapshot, in
-                # order, but may fold queued snapshots of one id into one
-                # frame: this queue can then run one entry behind, which only
-                # makes a confirmation wait for the next snapshot (it never
-                # takes an older one for a newer one).
-                sock.sent_at.setdefault(entry["id"], deque()).append(sent)  # type: ignore[index]
-            with contextlib.suppress(Exception):
-                await ws.send(_frame_json({"type": "subscribe", "ids": chunk}))
+        # One send at a time per socket, in the order they were asked for: a
+        # subscribe waiting for budget is not overtaken by a later unsubscribe
+        # of the same id (which would leave the server subscribed), and
+        # budget reservations go out in order.
+        async with sock.send_lock:
+            for chunk in _frame_chunks(entries, "subscribe"):
+                await self._take_subscribe_budget(sock, len(chunk))
+                ws = sock.ws
+                if ws is None:
+                    return
+                sent = _clock.monotonic()
+                for entry in chunk:
+                    # Paired with its answer in _answered_subscribe.
+                    sock.sent_at.setdefault(entry["id"], deque()).append(sent)  # type: ignore[index]
+                    sock.last_sent[entry["id"]] = sent  # type: ignore[index]
+                with contextlib.suppress(Exception):
+                    await ws.send(_frame_json({"type": "subscribe", "ids": chunk}))
+                self._subscribes_sent.set()
+                self._subscribes_sent = asyncio.Event()
 
     async def _take_subscribe_budget(self, sock: _SocketState, count: int) -> None:
         """Wait until the socket's subscribe budget (the server's ids per
@@ -2168,9 +2253,13 @@ class WaitHub:
     async def _send_unsubscribe_ids(self, sock: _SocketState, ids: List[str]) -> None:
         if sock.ws is None:
             return
-        for chunk in _frame_chunks(list[object](ids), "unsubscribe"):
-            with contextlib.suppress(Exception):
-                await sock.ws.send(_frame_json({"type": "unsubscribe", "ids": chunk}))
+        async with sock.send_lock:
+            for chunk in _frame_chunks(list[object](ids), "unsubscribe"):
+                ws = sock.ws
+                if ws is None:
+                    return
+                with contextlib.suppress(Exception):
+                    await ws.send(_frame_json({"type": "unsubscribe", "ids": chunk}))
 
     async def _resubscribe_all(self, sock: _SocketState) -> None:
         """Send subscribe frames for every id that still has a live waiter."""
@@ -2203,6 +2292,7 @@ class WaitHub:
         sock.versions.pop(sandbox_id, None)
         sock.snapshot_pending.pop(sandbox_id, None)
         sock.sent_at.pop(sandbox_id, None)
+        sock.last_sent.pop(sandbox_id, None)
         sock.refused_retry_ids.discard(sandbox_id)
         self._enqueue_unsubscribe_ids(sock, [sandbox_id], held)
         if not self._has_any_waiter_for(sock):
@@ -2315,6 +2405,7 @@ class WaitHub:
         sock.versions.clear()
         sock.snapshot_pending.clear()
         sock.sent_at.clear()
+        sock.last_sent.clear()
         self._clear_pending_subscribe_ids(sock)
         sock.refused_retry_ids.clear()
 

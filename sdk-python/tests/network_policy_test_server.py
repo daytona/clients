@@ -9,6 +9,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Deque
+from urllib.parse import urlsplit
 
 from typing_extensions import Self
 
@@ -98,13 +99,12 @@ class FakeApi:
 
 
 def _as_batch_answer(path: str, response: PlannedResponse) -> PlannedResponse:
-    """A planned answer to a sandbox read, as ``GET /sandboxes/batch-wait``
-    gives it: the sandbox in ``sandboxes``, none for a 404 (the batch omits an
-    id it cannot find). Other answers (errors, a planned batch) stay as they are."""
-    if not path.startswith("/sandboxes/batch-wait"):
+    """A planned sandbox detail, as ``GET /sandboxes/batch-wait`` gives it: the
+    sandbox in ``sandboxes``. Every other answer (an error, a 404 included,
+    which is a failed batch request; a planned batch, ``{"sandboxes": []}`` for
+    an omitted id) stays as it is."""
+    if urlsplit(path).path != "/sandboxes/batch-wait":
         return response
-    if response.status == 404:
-        return PlannedResponse(200, {"sandboxes": []}, response.headers)
     body = response.body
     if response.status == 200 and isinstance(body, dict) and "sandboxes" not in body:
         return PlannedResponse(200, {"sandboxes": [body]}, response.headers)

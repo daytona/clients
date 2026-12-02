@@ -19,8 +19,9 @@ func (s *Sandbox) Stop(ctx context.Context, opts *LifecycleWaitOptions) error {
 }
 
 // Pause saves sandbox memory and waits for paused (default 60 seconds).
-// Returning to started is a *SandboxTerminalStateError, once the wait's reads
-// confirm it (after up to one 30-second long-poll read). NoWait skips waiting.
+// Returning to started is a *SandboxTerminalStateError once that state is
+// confirmed (see the README's "How waits work"; without the events stream, up
+// to one 30-second held read later). NoWait skips waiting.
 // Pause requires a persistent sandbox; the server checks support.
 // Pause/Resume preserves disk, memory and processes.
 // Attached volumes currently prevent pausing (ErrConflict).
@@ -66,12 +67,9 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 //
 // The wait counts started only after it has seen the sandbox leave it
 // (stopping, stopped or a start state), so the started before the restart never
-// ends it. A target state the events stream reports during the wait ends a step
-// of it with no read. A terminal state it reports is confirmed by one read of
-// the sandbox, which decides, except destroyed. A state the events
-// stream already held when a step began (possibly from before the restart),
-// target or terminal, counts only once a fresh snapshot shows it, except a held
-// destroyed; a spent budget is the timeout.
+// ends it. Each step waits as the README's "How waits work" describes; a state
+// the events stream already held when a step began (possibly from before the
+// restart), target or terminal, counts only once a fresh snapshot shows it.
 //
 // Reaching error, destroying or destroyed returns *SandboxTerminalStateError; so does a
 // return to stopped or paused once the wait has seen the start begin. The wait

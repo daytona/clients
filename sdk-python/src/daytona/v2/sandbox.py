@@ -1112,7 +1112,9 @@ class AsyncSandbox:
         ``stopped`` for a start, which a lagging read can also show), and any
         other state is ``"wait"`` (on the socket). ``"report"``: no budget for
         the read, or it failed, and the report itself raises; refused
-        credentials and a closed client raise."""
+        credentials and a closed client raise. A sandbox the read no longer
+        finds confirms a ``destroyed`` report (a delete is then done); after
+        any other report it raises :class:`NotFoundError`."""
         remaining = None if deadline is None else deadline - _clock.monotonic()
         if remaining is not None and remaining <= 0:
             return "report"
@@ -1122,6 +1124,8 @@ class AsyncSandbox:
             if missing_is_destroyed:
                 self._observe_destroyed()
                 return "done"
+            if report.state == "destroyed":
+                return "report"
             raise
         except (AuthenticationError, ForbiddenError, ClientClosedError):
             raise
@@ -1176,24 +1180,25 @@ class AsyncSandbox:
         target state, a typed conflict error is raised with the observed public
         sandbox state attached as ``error.state``.
 
-        The events hub decides (:meth:`WaitHub.wait`). While the socket works,
-        nothing reads the sandbox over HTTP: a target state it reports ends the
-        wait (the handle takes the frame's state and error message; other
-        fields that move on a transition, ``started_at``, ``stopped_at``,
-        ``updated_at``, ``spot_evicted_at``, the
-        ``lifecycle_policy`` deadlines and the activity clock, stay as of the
-        last read); a terminal state it reports, other than ``destroyed``, is
-        confirmed by one read of the sandbox while budget remains (a target
-        returns, a terminal state no lag can show raises, any other state waits
-        on), and a state it already held when the wait registered (a terminal
-        one, and with ``confirm_held``, for restart, a target too) by the
-        snapshot of a fresh subscribe. A bounded wait re-subscribes once when
-        min(15 s, budget / 4) (±10%) is left, and is read once, inside the
-        budget, if the socket then stays silent. When the socket cannot open,
-        or events are off, the hub reads the sandbox with the batched reads; a
-        read decides at once, and the handle takes its state and error message
-        (and the fields it carries that the handle does not know), keeping the
-        rest.
+        The events hub decides (:meth:`WaitHub.wait`), as the README's "How
+        waits work" section describes. A target state the socket reports ends
+        the wait with no read (the handle takes the frame's state and error
+        message; its other fields stay as of the last read). A terminal state
+        a live report shows that is not a target, ``destroyed`` included, is
+        confirmed by one read of the sandbox while budget remains
+        (:meth:`_confirm_live_report`: a target returns, a terminal state no
+        lag can show raises, any other state waits on the socket); with no
+        budget left, or when that read fails, the reported state raises. A
+        state the socket already held when the wait registered (a terminal
+        one, and with ``confirm_held``, for restart, a target too) is
+        confirmed by the snapshot of a fresh subscribe. A spent budget raises
+        :class:`RequestTimeoutError`, and the handle keeps the last state it
+        was told. A bounded wait re-subscribes once when min(15 s, budget / 4)
+        (±10%) is left, and is read once, in a batch, if no frame then
+        arrives. When the socket cannot open, or events are off, the hub reads
+        the sandbox with the batched reads; a read decides at once, and the
+        handle takes its state and error message (and the fields it carries
+        that the handle does not know), keeping the rest.
         ``read_after_target`` (a macOS start or resume, whose boot mode and
         reservation change; asked when the report arrives, since a read during
         the wait may have learned the class) follows a reported target with one
@@ -1467,26 +1472,10 @@ class AsyncSandbox:
         above about 24.8 days, waits without a deadline). Running out raises :class:`RequestTimeoutError`;
         reaching ``destroyed`` or ``error`` first (or ``destroying``, unless
         ``until`` includes ``destroyed``) raises
-        :class:`SandboxTerminalStateError`. A wait decided by a target event
-        from the sandbox events stream makes no further request. While the
-        stream works, nothing else reads the sandbox over HTTP: a terminal
-        event (``error``, ``destroying``) is confirmed by one read of the
-        sandbox, which decides (a ``destroyed`` event needs no confirmation),
-        and the last part of a bounded budget (min(15 s, a quarter of it))
-        re-subscribes it once more, so a state the stream missed still ends
-        the wait; only when the stream then stays silent is the sandbox read,
-        once. The handle takes an event's state and error message (an
-        event without one clears the handle's), and keeps its other fields,
-        ``started_at``, ``stopped_at``, ``updated_at``, ``spot_evicted_at``, the ``lifecycle_policy`` deadlines and the
-        activity clock included, as of the last read (:meth:`refresh_data`
-        reloads them). Only :meth:`start` and :meth:`resume` of a macOS
-        sandbox read once more after the target event, while budget remains
-        and never after ``destroyed``, for the boot mode and the reservation;
-        a failed read keeps the observed success. When the stream is not
-        available (or ``DAYTONA_SANDBOX_EVENTS=0``), the waits of a process
-        read their sandboxes together, up to 200 per request, and a sandbox
-        such a read no longer finds raises :class:`NotFoundError`. The same
-        holds for the other lifecycle waits and the create and fork waits. A
+        :class:`SandboxTerminalStateError`. How the wait observes the sandbox
+        (the events stream, the confirming read of a terminal report, the
+        final check, the batched reads without a stream, the macOS read after
+        ``started``) is described in the README's "How waits work" section. A
         read that fails transiently (no response, a stalled read, HTTP 429
         other than ``LIMIT_EXCEEDED``, or a 5xx other than 501) is retried
         with back-off within the budget, and the timeout then carries the last
@@ -1511,8 +1500,9 @@ class AsyncSandbox:
         is already ``starting`` (a start or resume another caller sent) is
         waited for without a new request; when that operation fails and the
         sandbox returns to ``stopped`` or ``paused``, this raises
-        :class:`SandboxTerminalStateError` once the wait's long-poll reads
-        confirm either state (up to one 30-second slice).
+        :class:`SandboxTerminalStateError` once that state is confirmed (see
+        the README's "How waits work"; without the events stream, up to one
+        30-second held read later).
 
         A stopped macOS sandbox starts with its disk and size on any Mac of the
         organization (the handle reads the sandbox once more after the events
@@ -1588,8 +1578,9 @@ class AsyncSandbox:
         and processes survive pause/resume, unlike stop/start, which keeps disk.
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
         value above about 24.8 days, = no deadline). A pause that fails returns the sandbox to ``started``; this
-        then raises :class:`SandboxTerminalStateError` once the wait's reads
-        confirm it, after up to one 30-second long-poll read. A paused macOS sandbox
+        then raises :class:`SandboxTerminalStateError` once that state is
+        confirmed (see the README's "How waits work"; without the events
+        stream, up to one 30-second held read later). A paused macOS sandbox
         keeps its memory on its Mac. With auto-renew on, it keeps its
         reservation renewing; otherwise the sandbox is stopped, with its disk,
         before the reservation ends.
@@ -1646,11 +1637,10 @@ class AsyncSandbox:
 
         The wait counts ``started`` only after it has seen the sandbox leave it
         (``stopping``, ``stopped`` or a start state), so the ``started`` before the
-        restart never ends it. A target state the events stream reports during the wait
-        ends a step of it with no read. A terminal state it reports is confirmed by
-        one read of the sandbox, which decides, except ``destroyed``. A state the events stream already held when a step began
-        (possibly from before the restart), target or terminal, counts only once such a
-        snapshot shows it, except a held ``destroyed``; a spent budget is the timeout.
+        restart never ends it. Each step waits as the README's "How waits work"
+        describes; a state the events stream already held when a step began
+        (possibly from before the restart), target or terminal, counts only once
+        a fresh snapshot shows it.
 
         Reaching ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`; so does a return to ``stopped`` or

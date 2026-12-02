@@ -12,11 +12,12 @@ import { createSandbox } from './helpers/sandbox'
 
 // A sandbox wait asks the events socket once more before its budget ends. The
 // stream answers each subscribe with a snapshot and then sends no transitions
-// (its reconcile is minutes away). With min(5 s, budget / 4) of its budget
-// left, a pending wait re-subscribes its id (the final check), so a sandbox
-// that reaches the state mid-wait is seen within the budget with no HTTP read,
-// and one that never does still times out. Only when the socket then stays
-// silent for the pong deadline is the sandbox read, once, with a batched read.
+// (its reconcile is minutes away). With min(15 s, budget / 4) of its budget
+// left (±10%), a pending wait re-subscribes its id (the final check), so a
+// sandbox that reaches the state mid-wait is seen within the budget with no
+// HTTP read, and one that never does still times out. Only when no frame then
+// arrives for min(the pong deadline, half the budget left), counted from when
+// the re-subscribe went out, is the sandbox read, once, with a batched read.
 // Timings are scaled down (the state is reached 400 ms in). The Python twin is
 // tests/test_wait_final_read.py.
 

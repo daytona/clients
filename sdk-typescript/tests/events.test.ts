@@ -1801,11 +1801,14 @@ describe('WaitHub: a rate-limited ticket mint', () => {
       await jest.advanceTimersByTimeAsync(20)
       await drain()
       expect(mints).toBe(2)
-      // The socket is open: the third wait is no longer read.
+      // The socket opened and sent its first frame: the third wait is no
+      // longer read (a held read already on the wire may still finish).
+      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'booting', version: 1 })
+      await jest.advanceTimersByTimeAsync(1)
       const reads = get.mock.calls.length
       await jest.advanceTimersByTimeAsync(3_000)
       expect(get.mock.calls.length).toBe(reads)
-      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'running', version: 1 })
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 2 })
       await expect(prom).resolves.toMatchObject({ state: 'started' })
       // Held batched reads, not plain reads.
       for (const [url, config] of get.mock.calls as Array<[string, { params?: Record<string, unknown> }]>) {
