@@ -1560,7 +1560,10 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   already held it when the wait began, is provisional until the platform
   commits it. One read of the sandbox, made while budget remains and shared
   by every wait on that sandbox in the client that follows the same stream
-  (a sandbox that moves to another stream is confirmed there again), confirms it,
+  (a sandbox that moves to another stream is confirmed there again; a wait
+  that joins a read already sent and outlives the bound that read went out
+  with gets no answer from it if that bound cuts it short, and reads again
+  under its own budget), confirms it,
   and that read decides, for each wait by its own targets: a target ends the
   wait, a terminal state no lag can
   show (or the reported one again) raises `SandboxTerminalStateError` with the
