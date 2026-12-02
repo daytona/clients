@@ -51,6 +51,10 @@ func TestCompareSchemasChecksExistingInputsRecursively(t *testing.T) {
 		{"bound widened", `{"maximum":100}`, `{"maximum":200}`, true},
 		{"enum changed", `{"enum":["a","b"]}`, `{"enum":["a"]}`, true},
 		{"enum reordered", `{"enum":["all","running"]}`, `{"enum":["running","all"]}`, false},
+		{"negated required relaxed", `{"not":{"required":["a","b"]}}`, `{"not":{"required":["a"]}}`, true},
+		{"negated required tightened", `{"not":{"required":["a"]}}`, `{"not":{"required":["a","b"]}}`, true},
+		{"negated description", `{"not":{"enum":["."],"description":"old"}}`, `{"not":{"enum":["."],"description":"new"}}`, false},
+		{"condition relaxed", `{"if":{"required":["a","b"]},"then":{"required":["c"]}}`, `{"if":{"required":["a"]},"then":{"required":["c"]}}`, true},
 		{"enum member replaced", `{"enum":["a","b"]}`, `{"enum":["a","c"]}`, true},
 		{
 			"open map property narrows", `{"properties":{"env":{"additionalProperties":{"type":"string"}}}}`,

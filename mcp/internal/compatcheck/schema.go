@@ -77,8 +77,13 @@ func (comparison schemaComparison) compareKeyword(
 		return comparison.compareRequired(a, b, location)
 	case "enum":
 		return compareEnum(a, b, location)
+	case "not", "if":
+		// What these accept takes effect inverted (not) or as a condition
+		// (if), so a relaxation inside is no relaxation outside: a change is
+		// reported in either direction.
+		return comparison.compareBothWays(a, b, location)
 	case "items", "additionalProperties", "unevaluatedProperties", "additionalItems",
-		"unevaluatedItems", "contains", "not", "if", "then", "else", "propertyNames", "contentSchema":
+		"unevaluatedItems", "contains", "then", "else", "propertyNames", "contentSchema":
 		return comparison.compareOptionalSchemas(a, b, location)
 	case "allOf", "anyOf", "oneOf", "prefixItems":
 		return comparison.compareSchemaLists(a, b, location, key != "prefixItems")
@@ -94,6 +99,16 @@ func (comparison schemaComparison) compareOptionalSchemas(
 		return comparison.compareSchemas(base, current, path)
 	}
 	return compareConstraint(base, current, path), nil
+}
+
+// compareBothWays reports a change that compareOptionalSchemas would report
+// from base to current or from current to base.
+func (comparison schemaComparison) compareBothWays(base, current json.RawMessage, path string) ([]string, error) {
+	forward, err := comparison.compareOptionalSchemas(base, current, path)
+	if err != nil || len(forward) > 0 {
+		return forward, err
+	}
+	return comparison.compareOptionalSchemas(current, base, path)
 }
 
 func compareConstraint(base, current json.RawMessage, path string) []string {
