@@ -42,6 +42,20 @@ func TestSandboxCreate_linuxWithoutImageOmitsImage(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestSandboxCreate_fileSendsOutboundProxy(t *testing.T) {
+	policy := `{"network_policy":{"block_all":false,"outbound_proxy":{"url":"https://proxy.example:3128","credentials_secret":"proxy-auth"}}}`
+	bodyPath := filepath.Join(t.TempDir(), "create.json")
+	require.NoError(t, os.WriteFile(bodyPath, []byte(policy), 0o600))
+	_, _, err := runCLI(t, []string{"sandbox", "create", "--file", bodyPath, "--no-wait"}, []expectedRequest{{
+		method:   http.MethodPost,
+		path:     "/sandboxes",
+		status:   202,
+		bodyJSON: policy,
+		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`,
+	}, {method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending")}})
+	require.NoError(t, err)
+}
+
 // No flags at all is an empty body, not one carrying `"image":""`.
 func TestSandboxCreate_linuxWithNoFlagsSendsEmptyBody(t *testing.T) {
 	_, _, err := runCLI(t, []string{"sandbox", "create", "--no-wait"}, []expectedRequest{{
