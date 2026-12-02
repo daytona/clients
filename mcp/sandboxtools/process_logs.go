@@ -29,7 +29,7 @@ func handleProcessLogs(ctx context.Context, c *call, raw json.RawMessage) (resul
 	if err != nil {
 		return c.failure(err)
 	}
-	record, err := output.read(ctx, c, input.ProcessID)
+	record, err := output.read(ctx, c, input.ProcessID, processRecord{})
 	if err != nil {
 		return c.failure(err)
 	}

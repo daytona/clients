@@ -66,9 +66,11 @@ func (c *call) readProcess(
 	return record, 0, err
 }
 
-func recordOverBudget() error {
-	return &localError{"PAYLOAD_TOO_LARGE", "the daemon's answers exceed what one call reads; call the tool again"}
-}
+// errRecordBudget refuses a daemon answer that does not fit in what is left of
+// the call's parse budget.
+var errRecordBudget = &localError{"PAYLOAD_TOO_LARGE", "the daemon's answers exceed what one call reads"}
+
+func recordOverBudget() error { return errRecordBudget }
 
 func processStatus(p processRecord) string {
 	switch p.State {

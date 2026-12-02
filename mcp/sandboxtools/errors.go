@@ -75,6 +75,9 @@ func (c *call) failure(err error) Result {
 		result.Outcome = outcome
 		return result
 	case errors.As(err, &local):
+		if c.delivered {
+			return toolError(local.code, strings.TrimSuffix(local.message, ".")+". "+mutationCheckHint)
+		}
 		return toolError(local.code, local.message)
 	case errors.As(err, &guest):
 		if guest.Status == http.StatusNotFound && guest.Code == "NOT_FOUND" && guest.Message == "route not found" {
@@ -86,6 +89,9 @@ func (c *call) failure(err error) Result {
 		}
 		return guestError(guest.displayCode(), message)
 	case errors.Is(err, ErrBodyLimit):
+		if c.delivered {
+			return toolError("PAYLOAD_TOO_LARGE", "the daemon response exceeds its size limit. "+mutationCheckHint)
+		}
 		return toolError("PAYLOAD_TOO_LARGE", "the daemon response exceeds its size limit; request a smaller range")
 	case errors.Is(err, context.DeadlineExceeded):
 		if c.delivered {

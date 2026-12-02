@@ -176,3 +176,30 @@ func TestExec_whenInlinePageExceedsWireBudgetPreservesWholeFrames(t *testing.T) 
 	require.NotEmpty(t, execHeader(t, result)["next_cursor"])
 	require.Contains(t, fileResultText(t, result), "kept\n")
 }
+
+func TestExec_whenReadingOutputFailsAfterTheCreateNamesTheProcess(t *testing.T) {
+	// Given: the command starts, then its record reads are malformed.
+	fixture := newExecFixture(t)
+	fixture.daemon.Handle("GET /processes/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, err := io.WriteString(w, `{"id":`)
+		assert.NoError(t, err)
+	})
+	// When
+	result := fixture.run(t.Context(), execToolInput{Command: "sleep 60", WaitSeconds: 0})
+	// Then: the error names the started process, so the model reads it
+	// instead of running the command again.
+	text := fileResultText(t, result)
+	require.True(t, result.Tool.IsError, text)
+	require.Equal(t, "INVALID_RESPONSE", result.Code)
+	require.True(t, result.Delivered)
+	var created string
+	for _, request := range fixture.daemon.Requests() {
+		if request.Method == http.MethodGet && strings.HasPrefix(request.Path, "/processes/") {
+			created = strings.TrimPrefix(request.Path, "/processes/")
+		}
+	}
+	require.NotEmpty(t, created)
+	require.Contains(t, text, "the command was started as process_id "+created+"; read it with sandbox_process_logs")
+	require.True(t, strings.HasPrefix(text, "INVALID_RESPONSE: "), text)
+}

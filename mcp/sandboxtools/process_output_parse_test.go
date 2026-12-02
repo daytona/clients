@@ -197,15 +197,31 @@ func TestExec_whenInlinePageIsLargeCountsIt(t *testing.T) {
 	require.LessOrEqual(t, daemon.consumed, int64(logParseLimit+parseSlack*4))
 }
 
-func TestProcessLogs_whenARecordExceedsTheRemainingBudgetRefusesIt(t *testing.T) {
+func TestProcessLogs_whenARecordExceedsTheRemainingBudgetStopsWithTheLastOne(t *testing.T) {
 	// Given: process records of about 7 MiB, so the call's budget runs out
 	// partway through one.
 	daemon := &hostileDaemon{recordPad: 700000}
 	// When
 	text, isError := runHostileResult(t, daemon, "sandbox_process_logs", `{"process_id":"record"}`)
-	// Then: the record is refused within the budget instead of read whole.
-	require.True(t, isError)
-	require.Contains(t, text, "PAYLOAD_TOO_LARGE")
+	// Then: the record is not read whole; the read stops where it got to,
+	// with the last record it read, and says where to resume.
+	require.False(t, isError, text)
+	header, _, _ := strings.Cut(text, "--- stdout [")
+	require.Regexp(t, `(?m)^next_cursor: \S+$`, header)
+	require.LessOrEqual(t, daemon.consumed, int64(logParseLimit+parseSlack*4))
+}
+
+func TestExec_whenRecordsExceedTheBudgetAfterTheCreateKeepsTheProcess(t *testing.T) {
+	// Given: a create that is answered with a full inline page, and process
+	// records of about 7 MiB, so the budget runs out on a record read.
+	daemon := &hostileDaemon{recordPad: 700000, inline: 1000}
+	// When
+	text, isError := runHostileResult(t, daemon, "sandbox_exec", `{"command":"yes","wait_seconds":0}`)
+	// Then: the started command is handed over with its process_id, and
+	// nothing invites running it again.
+	require.False(t, isError, text)
+	require.Contains(t, text, "process_id: record\n")
+	require.NotContains(t, text, "call the tool again")
 	require.LessOrEqual(t, daemon.consumed, int64(logParseLimit+parseSlack*4))
 }
 
@@ -216,8 +232,11 @@ func TestExec_whenCreateIsCutChargesTheNameLookup(t *testing.T) {
 	daemon := &hostileDaemon{cutCreate: true, listPad: 3000000}
 	// When
 	text, isError := runHostileResult(t, daemon, "sandbox_exec", `{"command":"yes","wait_seconds":0}`)
-	// Then: the lookup is held to what is left of the call's budget.
+	// Then: the lookup is held to what is left of the call's budget, and the
+	// error says the command may have started instead of inviting a re-run.
 	require.True(t, isError, text)
+	require.Contains(t, text, "may have reached the sandbox")
+	require.NotContains(t, text, "call the tool again")
 	require.LessOrEqual(t, daemon.consumed, int64(logParseLimit+parseSlack*4))
 }
 
@@ -235,4 +254,36 @@ func TestProcessLogs_whenTooLittleBudgetIsLeftSendsNoPageRequest(t *testing.T) {
 	require.ErrorIs(t, err, errOutputStop)
 	require.True(t, output.stopped)
 	require.Zero(t, daemon.logs)
+}
+
+func TestFailure_afterADeliveredRequestNeverInvitesARerun(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		code string
+	}{
+		{"local", &localError{"INVALID_RESPONSE", "multiple processes matched the command's unique name"}, "INVALID_RESPONSE"},
+		{"local ending in a period", &localError{"BAD_REQUEST", "cursor offset exceeds the log frame."}, "BAD_REQUEST"},
+		{"size", fmt.Errorf("read: %w", ErrBodyLimit), "PAYLOAD_TOO_LARGE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, delivered := range []bool{false, true} {
+				// Given
+				c := &call{delivered: delivered}
+				// When
+				result := c.failure(tc.err)
+				// Then: after a request that may have changed the sandbox, the
+				// error says so; before one, it keeps its own guidance.
+				content, ok := result.Tool.Content[0].(*mcp.TextContent)
+				require.True(t, ok)
+				text := content.Text
+				require.Equal(t, tc.code, result.Code)
+				require.Equal(t, delivered, strings.Contains(text, mutationCheckHint), text)
+				require.NotContains(t, text, "..")
+				if delivered {
+					require.NotContains(t, text, "request a smaller range")
+				}
+			}
+		})
+	}
 }

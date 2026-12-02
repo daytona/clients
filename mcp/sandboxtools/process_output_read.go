@@ -10,7 +10,9 @@ import (
 	"time"
 )
 
-func (o *processOutput) read(ctx context.Context, c *call, id string) (processRecord, error) {
+// read reads the process's output and its record. known is a record already
+// read for the process, such as the create's, or zero.
+func (o *processOutput) read(ctx context.Context, c *call, id string, known processRecord) (processRecord, error) {
 	var record processRecord
 	seen := make(map[logPosition]bool)
 	for {
@@ -28,9 +30,16 @@ func (o *processOutput) read(ctx context.Context, c *call, id string) (processRe
 		var parsed int64
 		record, parsed, err = c.readProcess(ctx, id, logParseLimit-o.parsedBytes)
 		o.parsedBytes += parsed
+		if errors.Is(err, errRecordBudget) && processRecordIDValid(known.ID) {
+			// The budget ran out before this record: stop where the read got
+			// to, with the last record read, as at any other limit.
+			record, err = known, nil
+			o.stopped = true
+		}
 		if err != nil {
 			return record, err
 		}
+		known = record
 		if o.parsedBytes >= o.parseCeiling() {
 			o.stopped = true
 		}
