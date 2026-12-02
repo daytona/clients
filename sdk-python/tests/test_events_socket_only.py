@@ -2567,6 +2567,35 @@ async def test_a_wait_joining_a_refuted_report_judges_the_shared_read_for_itself
 
 
 @pytest.mark.anyio
+async def test_a_bounded_wait_joining_a_report_the_shared_read_refutes_for_it_times_out() -> None:
+    # As above, but the read shows `booting`: it refutes the report for the
+    # joining wait too, so that wait ends with its own timeout, never with the
+    # report, and no new read is made.
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    ws = fc.prepare()
+    for_stopped = _TargetPredicate(states=frozenset({"stopped"}), terminal_states=frozenset({"error"}))
+    for_started = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            first = asyncio.create_task(hub.wait("abc-region-a", for_stopped, timeout=0))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "failed", "version": 1})
+            await _until(lambda: len(api.single_reads) == 1)
+            await asyncio.sleep(0.05)
+            with pytest.raises(RequestTimeoutError):
+                await asyncio.wait_for(hub.wait("abc-region-a", for_started, timeout=0.2), timeout=2)
+            assert len(api.single_reads) == 1
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_a_subscribe_written_across_a_new_run_of_waits_is_not_that_runs_subscribe() -> None:
     # Wait A's subscribe frame is still being written when A leaves and wait B
     # subscribes the id again. The frame keeps its place in the snapshot

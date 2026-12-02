@@ -546,8 +546,9 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 // TypeScript dispatch a frame when it arrives: a target ends the wait in
 // success, a sandbox gone ends it as a not-found does, and the latest
 // terminal report still standing (not one the wait's read already refuted,
-// and not superseded by a later state) ends it with that reported state.
-// Otherwise the wait times out.
+// and not superseded by a later state) ends it: by a read of it another wait
+// stored before this wait's deadline, judged as takeShared does, else with
+// that reported state. Otherwise the wait times out.
 func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 	w := o.w
 	pending := o.drainDelivered()
@@ -577,9 +578,28 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 	}
 	if report != nil {
 		o.report, o.reportKey = *report, reportKey(*report)
-		return o.reportDecides(ctx)
+		return o.reportAtDeadline(ctx)
 	}
 	return true, w.expiredAt(ctx, w.deadline)
+}
+
+// reportAtDeadline ends a wait on the report it holds once its deadline
+// fired. A read of that report already stored (another wait's) is judged as
+// the stored-read path does (takeShared): a read that ended before the
+// deadline decides by what it showed, not by the report.
+func (o *waitObserver) reportAtDeadline(ctx context.Context) (bool, error) {
+	book := o.w.sandbox.client.confirmations()
+	book.mu.Lock()
+	if s := book.ids[sandboxIdentity(o.w.sandbox.id)]; s != nil && s.report != nil &&
+		s.report.key == o.reportKey && s.report.has && s.report.busy == nil {
+		r := s.report
+		shared := sharedRead{r.fresh, r.err, r.read, r.lastAt}
+		judgedBefore := o.judged == r
+		book.mu.Unlock()
+		return o.takeShared(ctx, book, r, shared, judgedBefore)
+	}
+	book.mu.Unlock()
+	return o.reportDecides(ctx)
 }
 
 // drainDelivered takes the frames queued for the wait and those the watch has

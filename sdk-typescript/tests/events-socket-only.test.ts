@@ -1954,6 +1954,28 @@ describe('review round 5', () => {
     }
   })
 
+  it('lets a bounded wait joining a report the shared read refutes for it time out', async () => {
+    // As above, but the read shows booting: it refutes the report for the
+    // joining wait too, so that wait ends with its own timeout, never with the
+    // report, and no new read is made.
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const forStopped = targetPredicate(new Set<SandboxState>(['stopped']), new Set<SandboxState>(['destroying', 'destroyed', 'error']))
+    try {
+      const first = h.wait('abc-regiona', forStopped, { timeout: 0, reader: api.instance })
+      first.catch(() => undefined)
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 1 })
+      await until(() => api.singleReads.length === 1)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      await expect(h.wait('abc-regiona', started(), { timeout: 200, reader: api.instance })).rejects.toBeInstanceOf(RequestTimeoutError)
+      expect(api.singleReads).toHaveLength(1)
+    } finally {
+      await h.detach()
+    }
+  })
+
   it('raises a report whose confirming read failed only for the waits it is a terminal state of', async () => {
     const api = fakeApi(() => 'running')
     ;(api.instance.get as jest.Mock).mockImplementation(async (url: string) => {

@@ -2157,61 +2157,153 @@ func TestWait_anAppliedCorrectionDropsTheSharedReport(t *testing.T) {
 	})
 }
 
-func TestWait_aWaitThatReachesAStoredConfirmingReadPastItsBudgetDoesNotTakeIt(t *testing.T) {
-	for range 20 {
-		// Given: a wait for stopped holds a confirming read of failed@1 that
-		// showed running.
-		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
-			writeJSON(t, w, sandboxFixture("sbx"))
-		})
-		source := &broadcastSource{}
-		sandbox.client.stateSource = source
-		ctx, cancel := context.WithCancel(t.Context())
-		longDone := make(chan error, 1)
-		go func() {
-			longDone <- sandbox.Wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateStopped}, Timeout: WaitForever})
-		}()
-		watches := func() int {
-			source.mu.Lock()
-			defer source.mu.Unlock()
-			return len(source.watches)
-		}
-		require.Eventually(t, func() bool { return watches() == 1 }, time.Second, time.Millisecond)
-		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
-		book := sandbox.client.confirmations()
-		require.Eventually(t, func() bool {
-			book.mu.Lock()
-			defer book.mu.Unlock()
-			s := book.ids[sandboxIdentity("sbx")]
-			return s != nil && s.report != nil && s.report.has
-		}, time.Second, time.Millisecond)
-		// When: a second wait (for started, 200 ms) takes the report inside
-		// its budget, and is held up (on the book) past its budget before it
-		// takes that read.
-		second, err := sandbox.client.lifecycleSandbox("sbx")
-		require.NoError(t, err)
-		shortDone := make(chan error, 1)
-		go func() { shortDone <- second.Wait(t.Context(), &WaitOptions{Timeout: 200 * time.Millisecond}) }()
-		require.Eventually(t, func() bool {
-			book.mu.Lock()
-			defer book.mu.Unlock()
-			s := book.ids[sandboxIdentity("sbx")]
-			return watches() == 2 && s != nil && s.waits == 2
-		}, time.Second, time.Millisecond)
+// storedRefutingRead starts a wait for stopped whose confirming read of
+// failed@1 shows status (refuting the report for it), and returns once that
+// read is stored in the client's book.
+func storedRefutingRead(t *testing.T, status string) (*Sandbox, *broadcastSource, func()) {
+	t.Helper()
+	sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+		item := sandboxFixture("sbx")
+		item["status"] = status
+		writeJSON(t, w, item)
+	})
+	source := &broadcastSource{}
+	sandbox.client.stateSource = source
+	ctx, cancel := context.WithCancel(t.Context())
+	longDone := make(chan error, 1)
+	go func() {
+		longDone <- sandbox.Wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateStopped}, Timeout: WaitForever})
+	}()
+	require.Eventually(t, func() bool {
+		source.mu.Lock()
+		defer source.mu.Unlock()
+		return len(source.watches) == 1
+	}, time.Second, time.Millisecond)
+	source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+	book := sandbox.client.confirmations()
+	require.Eventually(t, func() bool {
 		book.mu.Lock()
-		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
-		time.Sleep(300 * time.Millisecond)
-		book.mu.Unlock()
-		// Then: its budget is spent; the read does not end it in success. The
-		// report was still unconfirmed for it, so it ends with the reported
-		// state, as a wait whose budget runs out with the read on the wire.
-		shortErr := <-shortDone
-		var terminal *SandboxTerminalStateError
-		require.ErrorAs(t, shortErr, &terminal)
-		require.Equal(t, "failed", terminal.RawState)
-		require.NotErrorIs(t, shortErr, ErrTimeout)
+		defer book.mu.Unlock()
+		s := book.ids[sandboxIdentity("sbx")]
+		return s != nil && s.report != nil && s.report.has
+	}, time.Second, time.Millisecond)
+	return sandbox, source, func() {
 		cancel()
 		require.ErrorIs(t, <-longDone, context.Canceled)
+	}
+}
+
+func TestWait_aWaitThatReachesAStoredConfirmingReadPastItsBudgetJudgesIt(t *testing.T) {
+	for _, test := range []struct {
+		status string
+		check  func(t *testing.T, err error)
+	}{
+		// The stored read refutes the report for this wait too: its own
+		// timeout ends it.
+		{"booting", func(t *testing.T, err error) { require.ErrorIs(t, err, ErrTimeout) }},
+		// The stored read shows this wait's target.
+		{"running", func(t *testing.T, err error) { require.NoError(t, err) }},
+	} {
+		t.Run(test.status, func(t *testing.T) {
+			for range 10 {
+				// Given: another wait's read of failed@1, stored before this
+				// wait's deadline, showed status.
+				sandbox, source, stop := storedRefutingRead(t, test.status)
+				book := sandbox.client.confirmations()
+				// When: a second wait (for started, 200 ms) takes the report
+				// inside its budget, and is held up (on the book) past its
+				// budget before it takes that read.
+				second, err := sandbox.client.lifecycleSandbox("sbx")
+				require.NoError(t, err)
+				shortDone := make(chan error, 1)
+				go func() { shortDone <- second.Wait(t.Context(), &WaitOptions{Timeout: 200 * time.Millisecond}) }()
+				require.Eventually(t, func() bool {
+					book.mu.Lock()
+					defer book.mu.Unlock()
+					s := book.ids[sandboxIdentity("sbx")]
+					return s != nil && s.waits == 2
+				}, time.Second, time.Millisecond)
+				book.mu.Lock()
+				source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+				time.Sleep(300 * time.Millisecond)
+				book.mu.Unlock()
+				// Then: it decides by what the stored read showed, as Python
+				// and TypeScript judge it when a wait registers, never by the
+				// report the read refuted.
+				test.check(t, <-shortDone)
+				stop()
+			}
+		})
+	}
+}
+
+func TestWait_atTheDeadlineARepeatedReportIsJudgedByItsStoredRead(t *testing.T) {
+	for _, test := range []struct {
+		status string
+		check  func(t *testing.T, err error)
+	}{
+		{"booting", func(t *testing.T, err error) { require.ErrorIs(t, err, ErrTimeout) }},
+		{"running", func(t *testing.T, err error) { require.NoError(t, err) }},
+	} {
+		t.Run(test.status, func(t *testing.T) {
+			// Given: another wait's read of failed@1 showed status, and a
+			// repeat of failed@1 is queued for a second wait whose deadline
+			// fired.
+			sandbox, _, stop := storedRefutingRead(t, test.status)
+			defer stop()
+			second, err := sandbox.client.lifecycleSandbox("sbx")
+			require.NoError(t, err)
+			wait, err := second.newWait([]SandboxState{SandboxStateStarted})
+			require.NoError(t, err)
+			// The stored read ended before this wait's deadline.
+			time.Sleep(20 * time.Millisecond)
+			wait.deadline = time.Now().Add(-time.Millisecond)
+			events := make(chan stateObservation, 1)
+			events <- stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+			observer := &waitObserver{w: wait, watch: sandboxWatch{events: events}}
+			// When
+			decided, err := observer.onTimer(t.Context())
+			// Then: the stored read decides, not the report it refuted.
+			require.True(t, decided)
+			test.check(t, err)
+		})
+	}
+}
+
+func TestWait_aStoredReadPastTheBudgetDecidesByItsStateOrTheReport(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		readEnds time.Duration
+		fresh    stateObservation
+		raw      string
+	}{
+		// A read that ended before the deadline and shows a terminal state no
+		// lag can show raises with the read's state.
+		{"terminal read", -time.Second, stateObservation{State: SandboxStateDestroyed, RawState: "deleted"}, "deleted"},
+		// A read that ended after the deadline: the report was still
+		// unconfirmed for this wait when its budget ran out.
+		{"read after the deadline", time.Second, stateObservation{State: SandboxStateStarting, RawState: "booting"}, "failed"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
+				t.Error("no read is made")
+			})
+			wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+			require.NoError(t, err)
+			deadline := time.Now().Add(-time.Millisecond)
+			wait.deadline = deadline
+			report := stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+			observer := &waitObserver{w: wait, report: report, reportKey: reportKey(report)}
+			r := &confirmReport{key: reportKey(report), version: 1, has: true, reads: 1}
+			// When
+			decided, err := observer.takeShared(t.Context(), sandbox.client.confirmations(), r,
+				sharedRead{fresh: test.fresh, at: deadline.Add(test.readEnds)}, false)
+			// Then
+			require.True(t, decided)
+			var terminal *SandboxTerminalStateError
+			require.ErrorAs(t, err, &terminal)
+			require.Equal(t, test.raw, terminal.RawState)
+		})
 	}
 }
 

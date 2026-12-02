@@ -275,13 +275,17 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   non-terminal state at least as new (`dropReport`, from `decide`: it also
   drops the sandbox's shared `confirmReport`, so the same status reported
   again is a new report, read again); a wait that reaches a stored or ready
-  read once its budget is spent does not take it: one it has not judged yet
-  leaves the report unconfirmed for it, so it ends with the reported state
-  (`reportDecides` from `stepShared`, `answerEnded` from `awaitConfirm`),
-  while a re-read of a report it already refuted ends with its timeout
-  (`check`); when the deadline fires, the frames the watch already
+  read once its budget is spent: a stored read that ended before the wait's
+  deadline is judged as Python and TypeScript judge one when a wait
+  registers (`takeShared`: a target succeeds, a terminal state no lag can
+  show raises with the read's state, a refuting read leaves the wait to its
+  timeout); one still on the wire, or that ended after the deadline, leaves
+  the report unconfirmed for it, so it ends with the reported state
+  (`reportDecides`, `answerEnded` from `awaitConfirm`), while a re-read of a
+  report it already refuted ends with its timeout (`check`); when the deadline fires, the frames the watch already
   delivered are taken first (`atDeadline`): a target still succeeds, and a
-  terminal report still standing ends the wait with that reported state, as
+  terminal report still standing ends the wait by a stored read of it that
+  ended before the deadline, else with that reported state, as
   Python and TypeScript, which dispatch a frame when it arrives, do; a newer terminal report instead replaces the report being
   confirmed (`confirmTerminal`, which ignores a report older than the one it
   holds, so an older frame never stops a newer report's re-reads). At the

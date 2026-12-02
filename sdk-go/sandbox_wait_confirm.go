@@ -238,9 +238,9 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 		case stepShared:
 			r := s.report
 			fresh, err, read := r.fresh, r.err, r.read
-			judgedBefore := o.judged == r
+			judgedBefore, readAt := o.judged == r, r.lastAt
 			book.mu.Unlock()
-			return o.takeShared(ctx, book, r, fresh, err, read, judgedBefore)
+			return o.takeShared(ctx, book, r, sharedRead{fresh, err, read, readAt}, judgedBefore)
 		case stepRepeated:
 			o.repeatedAt = time.Now()
 			o.scheduleReread(s.report)
@@ -272,32 +272,51 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 	}
 }
 
+// sharedRead is a stored confirming read of a report: what it showed (or
+// its error), the fetch that made it, and when it ended.
+type sharedRead struct {
+	fresh stateObservation
+	err   error
+	read  *confirmFetch
+	at    time.Time
+}
+
 // takeShared judges a stored read of r this wait has not judged yet (another
 // wait's, or one made before it joined).
 func (o *waitObserver) takeShared(
-	ctx context.Context, book *confirmBook, r *confirmReport,
-	fresh stateObservation, err error, read *confirmFetch, judgedBefore bool,
+	ctx context.Context, book *confirmBook, r *confirmReport, shared sharedRead, judgedBefore bool,
 ) (bool, error) {
 	w := o.w
-	if !judgedBefore && waitRemaining(w.deadline) == 0 {
-		// A wait that reaches a stored read of a report it has not judged
-		// once its budget is spent does not take it: the report is still
-		// unconfirmed for it, so it ends with the reported state (as when the
-		// budget runs out while a read is on the wire). A closed client or
-		// the caller's own deadline or cancellation still wins
-		// (reportDecides).
+	spent := waitRemaining(w.deadline) == 0
+	if spent && !judgedBefore && shared.at.After(w.deadline) {
+		// A read that ended after this wait's deadline: the report was still
+		// unconfirmed for it when its budget ran out, so it ends with the
+		// reported state (as when the budget runs out while a read is on the
+		// wire). A closed client or the caller's own deadline or cancellation
+		// still wins (reportDecides).
 		return o.reportDecides(ctx)
 	}
-	if stopped := w.check(ctx); stopped != nil {
+	if spent && judgedBefore {
 		// A re-read of a report this wait already refuted, reached past its
-		// budget (or once its client closed or its caller cancelled): the
-		// wait's own timeout ends it.
+		// budget: the wait's own timeout ends it.
+		return true, w.check(ctx)
+	}
+	if stopped := w.ended(ctx); stopped != nil {
 		return true, stopped
 	}
-	own := false
-	if read != nil && err == nil {
+	if spent && w.contextDeadline {
+		// The caller's own deadline passed: it wins, as cancellation.
+		return true, w.expiredAt(ctx, w.deadline)
+	}
+	// A read that ended before this wait's deadline is judged as Python and
+	// TypeScript judge a stored read when a wait registers, even if this wait
+	// reaches it late: a target succeeds, a terminal state no lag can show
+	// raises with the read's state, and a refuting read leaves the wait to
+	// its own timeout.
+	fresh, err, own := shared.fresh, shared.err, false
+	if shared.read != nil && err == nil {
 		// The handle takes the shared read as its members' did.
-		fresh, err = w.takeConfirmRead(read)
+		fresh, err = w.takeConfirmRead(shared.read)
 		own = true
 	}
 	decided, outcomeErr := o.judge(ctx, fresh, err, own)
@@ -305,6 +324,9 @@ func (o *waitObserver) takeShared(
 		book.mu.Lock()
 		o.refutedBy(r)
 		book.mu.Unlock()
+		if spent {
+			return true, w.expiredAt(ctx, w.deadline)
+		}
 	}
 	return decided, outcomeErr
 }
