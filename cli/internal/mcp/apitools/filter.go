@@ -23,12 +23,26 @@ func credentialName(name string) bool {
 	return false
 }
 
-func filterResponseNode(n *responseNode, schemas schemaSet) int {
-	active := schemas.expand(n)
-	for _, schema := range active {
-		if schema.Redact || schema.WriteOnly || strings.EqualFold(schema.Format, "password") {
-			*n = responseNode{kind: '"', scalar: []byte(`"[redacted]"`)}
-			return 0
+func redacts(schema *apiindex.Schema) bool {
+	return schema.Redact || schema.WriteOnly || strings.EqualFold(schema.Format, "password")
+}
+
+// filterResponseNode keeps the fields that the declaring schemas declare and
+// redacts every value that a schema the node may belong to redacts. Both sets
+// start as the response schema. At a oneOf or anyOf, the declaring set takes
+// the alternatives that a listed open-enum value identifies, and the possible
+// set every alternative the node fits with its open enums read as open: a
+// value added to an open enum after the index was generated can narrow what is
+// kept, never what is redacted.
+func filterResponseNode(n *responseNode, declaring, possible schemaSet) int {
+	active := declaring.expand(n, true)
+	possible = possible.expand(n, false)
+	for _, set := range []schemaSet{active, possible} {
+		for _, schema := range set {
+			if redacts(schema) {
+				*n = responseNode{kind: '"', scalar: []byte(`"[redacted]"`)}
+				return 0
+			}
 		}
 	}
 	omitted := 0
@@ -36,28 +50,22 @@ func filterResponseNode(n *responseNode, schemas schemaSet) int {
 	case '{':
 		for name, child := range n.object {
 			children, open := active.property(name)
-			if open && credentialName(name) {
-				*child = responseNode{kind: '"', scalar: []byte(`"[redacted]"`)}
-				continue
-			}
 			if len(children) == 0 {
 				delete(n.object, name)
 				omitted++
 				continue
 			}
-			omitted += filterResponseNode(child, children)
+			possibleChildren, possiblyOpen := possible.property(name)
+			if (open || possiblyOpen) && credentialName(name) {
+				*child = responseNode{kind: '"', scalar: []byte(`"[redacted]"`)}
+				continue
+			}
+			omitted += filterResponseNode(child, children, possibleChildren)
 		}
 	case '[':
-		var items schemaSet
-		for _, schema := range active {
-			if schema.Items != nil {
-				items = append(items, schema.Items)
-			} else if schema.Open || schema.Type == "array" {
-				items = append(items, &apiindex.Schema{Open: true})
-			}
-		}
+		items, possibleItems := active.items(), possible.items()
 		for _, child := range n.array {
-			omitted += filterResponseNode(child, items)
+			omitted += filterResponseNode(child, items, possibleItems)
 		}
 	default:
 		allowed := false
@@ -93,9 +101,22 @@ func (schemas schemaSet) property(name string) (schemaSet, bool) {
 	return children, open
 }
 
-// expand selects type/enum-compatible alternatives, but retains every applicable
-// redaction. Ambiguous alternatives combine declarations; redaction always wins.
-func (schemas schemaSet) expand(n *responseNode) schemaSet {
+func (schemas schemaSet) items() schemaSet {
+	var items schemaSet
+	for _, schema := range schemas {
+		if schema.Items != nil {
+			items = append(items, schema.Items)
+		} else if schema.Open || schema.Type == "array" {
+			items = append(items, &apiindex.Schema{Open: true})
+		}
+	}
+	return items
+}
+
+// expand selects the type- and enum-compatible alternatives, narrowed by
+// listed open-enum values or not (see matchingAlternatives), but retains every
+// applicable redaction. Ambiguous alternatives combine declarations.
+func (schemas schemaSet) expand(n *responseNode, narrowed bool) schemaSet {
 	var result schemaSet
 	seen := make(map[*apiindex.Schema]bool)
 	var visit func(*apiindex.Schema)
@@ -104,7 +125,7 @@ func (schemas schemaSet) expand(n *responseNode) schemaSet {
 			return
 		}
 		seen[schema] = true
-		if schema.Redact || schema.WriteOnly || strings.EqualFold(schema.Format, "password") {
+		if redacts(schema) {
 			result = append(result, schema)
 			return
 		}
@@ -118,7 +139,7 @@ func (schemas schemaSet) expand(n *responseNode) schemaSet {
 			visit(child)
 		}
 		for _, alternatives := range [][]*apiindex.Schema{schema.AnyOf, schema.OneOf} {
-			for _, child := range matchingAlternatives(n, alternatives) {
+			for _, child := range matchingAlternatives(n, alternatives, narrowed) {
 				visit(child)
 			}
 		}
@@ -130,15 +151,20 @@ func (schemas schemaSet) expand(n *responseNode) schemaSet {
 }
 
 // matchingAlternatives returns the alternatives a node matches. An open enum
-// lists the values known when the index was generated. A value that one of the
-// alternatives lists at a property identifies its alternatives there, as a
-// closed enum would. A value none of them lists there may have been added
-// later: it rules out no alternative, so the alternatives it could belong to
-// combine and redaction still wins.
-func matchingAlternatives(n *responseNode, alternatives []*apiindex.Schema) []*apiindex.Schema {
-	known := make(map[string][]json.RawMessage)
-	for _, child := range alternatives {
-		listedValues(child, "", known, make(map[*apiindex.Schema]bool))
+// lists the values known when the index was generated. Read as open, it admits
+// any value: every alternative the node could belong to matches. Narrowed, a
+// value that one of the alternatives lists at a property identifies its
+// alternatives there, as a closed enum would, while a value none of them lists
+// there rules out no alternative; when that leaves none, the open reading
+// applies. Redaction uses the open reading (filterResponseNode).
+func matchingAlternatives(n *responseNode, alternatives []*apiindex.Schema, narrowed bool) []*apiindex.Schema {
+	var known map[string][]json.RawMessage
+	if narrowed {
+		walk := listing{known: make(map[string][]json.RawMessage), seen: make(map[listedAt]bool), branch: make(map[*apiindex.Schema]bool)}
+		for _, child := range alternatives {
+			walk.add(child, "", 0)
+		}
+		known = walk.known
 	}
 	var matched []*apiindex.Schema
 	for _, child := range alternatives {
@@ -146,42 +172,67 @@ func matchingAlternatives(n *responseNode, alternatives []*apiindex.Schema) []*a
 			matched = append(matched, child)
 		}
 	}
+	if narrowed && len(matched) == 0 {
+		return matchingAlternatives(n, alternatives, false)
+	}
 	return matched
 }
 
-// listedValues records the values the open enums in a schema list, by the
+// listedAt is a schema at a property path: one schema can describe several
+// properties, and its values count at each.
+type listedAt struct {
+	schema *apiindex.Schema
+	path   string
+}
+
+// listing records the values the open enums in alternatives list, by the
 // property path they describe ("" for the node itself), following the parts
 // matchesResponseSchema reads.
-func listedValues(schema *apiindex.Schema, path string, known map[string][]json.RawMessage, seen map[*apiindex.Schema]bool) {
-	if schema == nil || seen[schema] {
+type listing struct {
+	known map[string][]json.RawMessage
+	seen  map[listedAt]bool
+	// branch holds the schemas on the walk's current branch: one that contains
+	// itself ends the walk instead of growing the path, and the values it lists
+	// deeper count as unlisted there, which only combines alternatives.
+	branch map[*apiindex.Schema]bool
+}
+
+// maxListingDepth is the deepest property path a response can reach
+// (checkJSONDepth); a deeper path names nothing.
+const maxListingDepth = 1000
+
+func (l *listing) add(schema *apiindex.Schema, path string, depth int) {
+	if schema == nil || depth > maxListingDepth || l.seen[listedAt{schema, path}] || l.branch[schema] {
 		return
 	}
-	seen[schema] = true
+	l.seen[listedAt{schema, path}] = true
+	l.branch[schema] = true
+	defer delete(l.branch, schema)
 	if schema.OpenEnum {
-		known[path] = append(known[path], schema.Enum...)
+		l.known[path] = append(l.known[path], schema.Enum...)
 	}
 	for name, child := range schema.Properties {
 		if child != nil && len(child.Enum) > 0 {
-			listedValues(child, propertyPath(path, name), known, seen)
+			l.add(child, propertyPath(path, name), depth+1)
 		}
 	}
 	for _, parts := range [][]*apiindex.Schema{schema.AllOf, schema.AnyOf, schema.OneOf} {
 		for _, part := range parts {
-			listedValues(part, path, known, seen)
+			l.add(part, path, depth)
 		}
 	}
 }
 
+// propertyPath appends a property name, quoted, so that a name holding a
+// separator cannot read as two names.
 func propertyPath(path, name string) string {
-	if path == "" {
-		return name
-	}
-	return path + "/" + name
+	return path + strconv.Quote(name)
 }
 
 // enumAdmits reports whether an enum admits a node's value. A closed enum
-// admits only the values it lists; an open one also admits a value no
-// alternative lists at its path.
+// admits only the values it lists; an open one also admits a value that is not
+// among known, the values the alternatives list at its path (any value when
+// known is nil).
 func enumAdmits(n *responseNode, schema *apiindex.Schema, known []json.RawMessage) bool {
 	for _, value := range schema.Enum {
 		if matchesResponseEnum(n, value) {
@@ -200,7 +251,8 @@ func enumAdmits(n *responseNode, schema *apiindex.Schema, known []json.RawMessag
 }
 
 // matchesResponseSchema reports whether a node at a property path fits a
-// schema; known holds the values the alternatives' open enums list, by path.
+// schema; known holds the values the alternatives' open enums list, by path,
+// or is nil to read every open enum as open.
 func matchesResponseSchema(
 	n *responseNode, schema *apiindex.Schema, seen map[*apiindex.Schema]bool, known map[string][]json.RawMessage, path string,
 ) bool {

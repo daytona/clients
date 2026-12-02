@@ -172,9 +172,9 @@ func TestFilterRedactsForEveryAlternativeANewOpenEnumValueCouldBelongTo(t *testi
 	}
 }
 
-func TestFilterLetsAListedOpenEnumValuePickItsAlternative(t *testing.T) {
+func TestFilterLetsAListedOpenEnumValueNarrowWhatIsKeptButNotWhatIsRedacted(t *testing.T) {
 	// Given: alternatives told apart by an open enum, one of them an open
-	// object that keeps undeclared fields.
+	// object that keeps undeclared fields and redacts a field the other keeps.
 	open := func(value string) []json.RawMessage { return []json.RawMessage{json.RawMessage(`"` + value + `"`)} }
 	public := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
 		"kind": {Type: "string", Enum: open("public"), OpenEnum: true}, "value": {Type: "string"},
@@ -185,10 +185,136 @@ func TestFilterLetsAListedOpenEnumValuePickItsAlternative(t *testing.T) {
 	schema := &apiindex.Schema{OneOf: []*apiindex.Schema{public, private}}
 	// When: the value is one the first alternative lists.
 	out := filteredFixture(t, `{"kind":"public","value":"v","auth":"opaque"}`, schema)
-	// Then: only that alternative applies, so its value is kept and the
-	// undeclared field is dropped, as with a closed enum.
-	require.JSONEq(t, `{"kind":"public","value":"v"}`, string(out.Body))
+	// Then: only that alternative's declarations are kept, so the undeclared
+	// field is dropped as with a closed enum, while the other alternative,
+	// whose open enum may have gained the value, still redacts.
+	require.JSONEq(t, `{"kind":"public","value":"[redacted]"}`, string(out.Body))
 	require.Equal(t, 1, out.OmittedProperties)
+}
+
+func TestFilterRedactsWhenAnOpenEnumGainsAValueASiblingLists(t *testing.T) {
+	// Given: alternatives whose open enums share a vocabulary at one property
+	// (a, the redacting one, lists "ok"; b lists "ok" and "syncing") and are
+	// told apart at another, beside parents that keep undeclared fields, and
+	// optionally an untagged open sibling.
+	open := func(values ...string) *apiindex.Schema {
+		enum := make([]json.RawMessage, len(values))
+		for i, value := range values {
+			enum[i] = json.RawMessage(`"` + value + `"`)
+		}
+		return &apiindex.Schema{Type: "string", Enum: enum, OpenEnum: true}
+	}
+	a := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"type": open("s3"), "status": open("ok"), "blob": {Type: "string", Redact: true},
+	}}
+	b := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{"type": open("gcs"), "status": open("ok", "syncing")}}
+	untagged := &apiindex.Schema{Type: "object", Open: true, Properties: map[string]*apiindex.Schema{"name": {Type: "string"}}}
+	for name, alternatives := range map[string][]*apiindex.Schema{"a,b": {a, b}, "a,b,untagged": {a, b, untagged}} {
+		for parent, schema := range map[string]*apiindex.Schema{
+			"oneOf":             {OneOf: alternatives},
+			"anyOf":             {AnyOf: alternatives},
+			"open object":       {Type: "object", Open: true, OneOf: alternatives},
+			"allOf open object": {AllOf: []*apiindex.Schema{{Type: "object", Open: true}, {OneOf: alternatives}}},
+			"allOf map":         {AllOf: []*apiindex.Schema{{Type: "object", Open: true, AdditionalProperties: &apiindex.Schema{Type: "string"}}, {OneOf: alternatives}}},
+		} {
+			for _, status := range []string{"ok", "syncing", "paused"} {
+				t.Run(name+"/"+parent+"/"+status, func(t *testing.T) {
+					// When: the response is a's, after a gained the status.
+					out := filteredFixture(t, `{"type":"s3","status":"`+status+`","blob":"secret"}`, schema)
+					// Then: a's redaction applies, and the declared fields stay.
+					require.NotContains(t, string(out.Body), "secret")
+					require.Contains(t, string(out.Body), `"blob":"[redacted]"`)
+					require.Contains(t, string(out.Body), `"type":"s3"`)
+					require.Contains(t, string(out.Body), `"status":"`+status+`"`)
+				})
+			}
+		}
+	}
+}
+
+func TestFilterReadsAnEnumSchemaSharedByTwoPropertiesAtBoth(t *testing.T) {
+	// Given: one open-enum schema describing two properties of an alternative,
+	// beside an open alternative that lists another value at one of them.
+	shared := &apiindex.Schema{Type: "string", Enum: []json.RawMessage{json.RawMessage(`"v"`)}, OpenEnum: true}
+	first := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{"p1": shared, "p2": shared}}
+	second := &apiindex.Schema{Type: "object", Open: true, Properties: map[string]*apiindex.Schema{
+		"p2": {Type: "string", Enum: []json.RawMessage{json.RawMessage(`"w"`)}, OpenEnum: true},
+	}}
+	schema := &apiindex.Schema{OneOf: []*apiindex.Schema{first, second}}
+	for range 100 {
+		// When: both properties carry the value the shared schema lists.
+		out := filteredFixture(t, `{"p1":"v","p2":"v","extra":"x"}`, schema)
+		// Then: the value counts as listed at both properties every time, so
+		// it identifies the first alternative and the undeclared field goes.
+		require.JSONEq(t, `{"p1":"v","p2":"v"}`, string(out.Body))
+	}
+}
+
+func TestListingEndsOnASchemaThatContainsItself(t *testing.T) {
+	// Given: an open-enum object schema whose property is itself, and a
+	// composition that names itself beside it.
+	recursive := &apiindex.Schema{Type: "object", Enum: []json.RawMessage{json.RawMessage(`{}`)}, OpenEnum: true}
+	recursive.Properties = map[string]*apiindex.Schema{"self": recursive}
+	composed := &apiindex.Schema{Type: "object"}
+	composed.OneOf = []*apiindex.Schema{composed, recursive}
+	walk := listing{known: make(map[string][]json.RawMessage), seen: make(map[listedAt]bool), branch: make(map[*apiindex.Schema]bool)}
+	// When: listing the values the alternatives' open enums name.
+	for _, alternative := range []*apiindex.Schema{recursive, composed} {
+		walk.add(alternative, "", 0)
+	}
+	// Then: the walk ends, recording the schema's values once, at the path
+	// where it first appears.
+	require.Equal(t, map[string][]json.RawMessage{"": {json.RawMessage(`{}`)}}, walk.known)
+	require.Empty(t, walk.branch)
+}
+
+func TestListingStopsAtTheDeepestPathAResponseCanReach(t *testing.T) {
+	// Given: a chain of distinct open-enum object schemas deeper than a
+	// response can be.
+	root := &apiindex.Schema{Type: "object", Enum: []json.RawMessage{json.RawMessage(`{}`)}, OpenEnum: true}
+	for parent, depth := root, 0; depth < maxListingDepth+10; depth++ {
+		child := &apiindex.Schema{Type: "object", Enum: []json.RawMessage{json.RawMessage(`{}`)}, OpenEnum: true}
+		parent.Properties = map[string]*apiindex.Schema{"next": child}
+		parent = child
+	}
+	walk := listing{known: make(map[string][]json.RawMessage), seen: make(map[listedAt]bool), branch: make(map[*apiindex.Schema]bool)}
+	// When
+	walk.add(root, "", 0)
+	// Then: paths down to the response depth limit are recorded, none deeper.
+	require.Len(t, walk.known, maxListingDepth+1)
+}
+
+func TestListingKeepsAPropertyNameWithASeparatorApartFromANestedPath(t *testing.T) {
+	// Given: a property named "a/b" and a property b nested under a, each
+	// listing a different value.
+	enum := func(value string) *apiindex.Schema {
+		return &apiindex.Schema{Type: "string", Enum: []json.RawMessage{json.RawMessage(`"` + value + `"`)}, OpenEnum: true}
+	}
+	nested := &apiindex.Schema{Type: "object", Enum: []json.RawMessage{json.RawMessage(`{}`)}, OpenEnum: true,
+		Properties: map[string]*apiindex.Schema{"b": enum("nested")}}
+	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{"a/b": enum("flat"), "a": nested}}
+	walk := listing{known: make(map[string][]json.RawMessage), seen: make(map[listedAt]bool), branch: make(map[*apiindex.Schema]bool)}
+	// When
+	walk.add(schema, "", 0)
+	// Then: the two positions keep their own values.
+	require.Equal(t, []json.RawMessage{json.RawMessage(`"flat"`)}, walk.known[propertyPath("", "a/b")])
+	require.Equal(t, []json.RawMessage{json.RawMessage(`"nested"`)}, walk.known[propertyPath(propertyPath("", "a"), "b")])
+}
+
+func TestFilterRedactsBesideASchemaThatContainsItself(t *testing.T) {
+	// Given: a recursive open-enum schema beside a redacting alternative.
+	recursive := &apiindex.Schema{Type: "object", Enum: []json.RawMessage{json.RawMessage(`{}`)}, OpenEnum: true}
+	recursive.Properties = map[string]*apiindex.Schema{"self": recursive}
+	redacting := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"kind": {Type: "string", Enum: []json.RawMessage{json.RawMessage(`"k"`)}, OpenEnum: true}, "blob": {Type: "string", Redact: true},
+	}}
+	schema := &apiindex.Schema{OneOf: []*apiindex.Schema{
+		{Type: "object", Properties: map[string]*apiindex.Schema{"node": recursive}}, redacting,
+	}}
+	// When
+	out := filteredFixture(t, `{"node":{"self":{"self":{}}},"kind":"z","blob":"secret"}`, schema)
+	// Then
+	require.NotContains(t, string(out.Body), "secret")
 }
 
 func TestFilterKeepsOnlyIntegralNumbersInIntegerFields(t *testing.T) {

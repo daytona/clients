@@ -84,7 +84,7 @@ func readResponse(resp *http.Response, op apiindex.Operation) (Response, error) 
 	if err != nil {
 		return Response{}, err
 	}
-	out.OmittedProperties = filterResponseNode(root, schemaSet{out.schema})
+	out.OmittedProperties = filterResponseNode(root, schemaSet{out.schema}, schemaSet{out.schema})
 	scrubResponseNode(resp, root)
 	if out.OmittedProperties > 0 {
 		out.Notes = append(out.Notes, "Undeclared response properties were omitted; a newer server release may show them.")

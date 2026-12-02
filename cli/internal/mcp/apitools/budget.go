@@ -78,17 +78,20 @@ func fitsResponse(out Response) bool {
 }
 
 type responseArray struct {
-	node    *responseNode
-	schemas schemaSet
-	size    int
-	total   int
+	node *responseNode
+	// schemas and possible are the items' declaring and possible schemas
+	// (filterResponseNode).
+	schemas, possible schemaSet
+	size              int
+	total             int
 }
 
 func largestResponseArray(root *responseNode, schemas schemaSet) responseArray {
 	best := responseArray{}
-	var walk func(*responseNode, schemaSet) int
-	walk = func(n *responseNode, candidates schemaSet) int {
-		active := candidates.expand(n)
+	var walk func(*responseNode, schemaSet, schemaSet) int
+	walk = func(n *responseNode, candidates, possibleCandidates schemaSet) int {
+		active := candidates.expand(n, true)
+		possible := possibleCandidates.expand(n, false)
 		size := utf8.RuneCount(n.scalar)
 		switch n.kind {
 		case '{':
@@ -96,33 +99,39 @@ func largestResponseArray(root *responseNode, schemas schemaSet) responseArray {
 			for _, key := range slices.Sorted(maps.Keys(n.object)) {
 				child := n.object[key]
 				childSchemas, _ := active.property(key)
+				possibleChildren, _ := possible.property(key)
 				encoded, _ := json.Marshal(key)
-				size += utf8.RuneCount(encoded) + 2 + walk(child, childSchemas)
+				size += utf8.RuneCount(encoded) + 2 + walk(child, childSchemas, possibleChildren)
 			}
 			if len(n.object) > 0 {
 				size--
 			}
 		case '[':
 			size = 2
-			var items schemaSet
+			var items, possibleItems schemaSet
 			for _, schema := range active {
 				if schema.Items != nil {
 					items = append(items, schema.Items)
 				}
 			}
+			for _, schema := range possible {
+				if schema.Items != nil {
+					possibleItems = append(possibleItems, schema.Items)
+				}
+			}
 			for _, child := range n.array {
-				size += 1 + walk(child, items)
+				size += 1 + walk(child, items, possibleItems)
 			}
 			if len(n.array) > 0 {
 				size--
 			}
 			if len(n.array) > 0 && size > best.size {
-				best = responseArray{node: n, schemas: items, size: size, total: len(n.array)}
+				best = responseArray{node: n, schemas: items, possible: possibleItems, size: size, total: len(n.array)}
 			}
 		}
 		return size
 	}
-	walk(root, schemas)
+	walk(root, schemas, schemas)
 	return best
 }
 
@@ -135,13 +144,14 @@ func trimmedResponse(out Response, root *responseNode, target responseArray) Res
 		last := target.node.array[kept-1]
 		declared := false
 		redacted := false
-		for _, schema := range target.schemas.expand(last) {
-			if field := schema.Properties["cursor"]; field != nil {
-				declared = true
-				for _, part := range (schemaSet{field}).expand(last.object["cursor"]) {
-					redacted = redacted || part.Redact || part.WriteOnly || part.Format == "password"
-				}
-			}
+		for _, schema := range target.schemas.expand(last, true) {
+			declared = declared || schema.Properties["cursor"] != nil
+		}
+		// As in filterResponseNode, any schema the item may belong to can
+		// redact the cursor.
+		fields, _ := target.possible.expand(last, false).property("cursor")
+		for _, part := range fields.expand(last.object["cursor"], false) {
+			redacted = redacted || redacts(part)
 		}
 		if declared && !redacted {
 			cursor = nodeString(last.object["cursor"])
