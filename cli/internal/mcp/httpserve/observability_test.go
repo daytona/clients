@@ -205,6 +205,28 @@ func TestMetricsUsesPrometheusHistogramAndFixedLabels(t *testing.T) {
 	}
 }
 
+func TestCallOutcomeGivesAToolFailureABoundedCode(t *testing.T) {
+	failure := func(meta mcp.Meta) *mcp.CallToolResult { return &mcp.CallToolResult{IsError: true, Meta: meta} }
+	for name, tc := range map[string]struct {
+		result *mcp.CallToolResult
+		code   string
+	}{
+		"coded":         {failure(mcp.Meta{"com.daytona/error_code": "NOT_FOUND"}), "NOT_FOUND"},
+		"no code":       {failure(nil), "UNKNOWN"},
+		"empty code":    {failure(mcp.Meta{"com.daytona/error_code": ""}), "UNKNOWN"},
+		"not a code":    {failure(mcp.Meta{"com.daytona/error_code": "lower-case"}), "UNKNOWN"},
+		"too long code": {failure(mcp.Meta{"com.daytona/error_code": strings.Repeat("A", 129)}), "UNKNOWN"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When.
+			outcome, code := callOutcome(tc.result, nil)
+			// Then.
+			require.Equal(t, "error", outcome)
+			require.Equal(t, tc.code, code)
+		})
+	}
+}
+
 func TestCallOutcomeTellsATimeoutFromACancellation(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err           error

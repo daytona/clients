@@ -134,8 +134,10 @@ func callOutcome(result mcp.Result, err error) (string, string) {
 		return "error", "INTERNAL_ERROR"
 	}
 	if call, ok := result.(*mcp.CallToolResult); ok && call.IsError {
+		// A failure without a well-formed code (none, too long, or not an
+		// identifier) is logged and counted under one bounded fallback.
 		code, _ := call.Meta["com.daytona/error_code"].(string)
-		if len(code) > 128 {
+		if code == "" || len(code) > 128 {
 			return "error", "UNKNOWN"
 		}
 		for _, r := range code {
