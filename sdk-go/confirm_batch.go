@@ -44,8 +44,9 @@ type confirmFetch struct {
 	// was had (a member that joined after the window closed, with budget
 	// left, reads again).
 	cut bool
-	// factor is the back-off jitter of the reports this window read, drawn
-	// once per window so reports read together fall due together.
+	// factor lengthens the back-off of the reports this window read (by
+	// 0-20%, never shorter), drawn once per window so reports read together
+	// fall due together.
 	factor float64
 }
 
@@ -221,7 +222,8 @@ func (b *confirmBatcher) flush(client *Client, endpoint string) {
 	}
 	delete(b.windows, endpoint)
 	// One jitter factor for every report this window reads.
-	factor := 1 + (2*b.random()-1)*batchJitter
+	// Lengthened only (0-20%), so no step is shorter than stated.
+	factor := 1 + 2*batchJitter*b.random()
 	for _, fetch := range fetches {
 		fetch.factor = factor
 	}

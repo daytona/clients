@@ -1866,3 +1866,55 @@ func TestWait_aWaitThatJoinsAfterTheSharedReadTakesItsMetadata(t *testing.T) {
 		})
 	}
 }
+
+func TestWait_aRefutedReportsBackOffIsOnlyEverLengthened(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		draw   float64
+		factor float64
+	}{{"minimum", 0, 1}, {"maximum", 1, 1.2}} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: every read of the refuted failed@1 shows booting, and
+				// the back-off's draw at its minimum or maximum.
+				var mu sync.Mutex
+				var readAt []time.Time
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					mu.Lock()
+					readAt = append(readAt, time.Now())
+					mu.Unlock()
+					item := sandboxFixture("sbx")
+					item["status"] = "booting"
+					writeJSON(t, w, item)
+				})
+				sandbox.client.confirmBatches().random = func() float64 { return test.draw }
+				source := &broadcastSource{}
+				sandbox.client.stateSource = source
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan error, 1)
+				go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+				synctest.Wait()
+				// When: the report repeats for two minutes.
+				for range 240 {
+					source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+					time.Sleep(500 * time.Millisecond)
+					synctest.Wait()
+				}
+				// Then: each step is 2, 4, 8, 16, 30, 30 s lengthened by the
+				// draw, never shorter (a gap adds the 20 ms collection window).
+				mu.Lock()
+				got := append([]time.Time(nil), readAt...)
+				mu.Unlock()
+				require.GreaterOrEqual(t, len(got), 7)
+				steps := []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second, 30 * time.Second}
+				for index, step := range steps {
+					gap := got[index+1].Sub(got[index]) - confirmWindow
+					require.Equal(t, time.Duration(float64(step)*test.factor), gap, index)
+					require.GreaterOrEqual(t, gap, step)
+				}
+				cancel()
+				<-done
+			})
+		})
+	}
+}

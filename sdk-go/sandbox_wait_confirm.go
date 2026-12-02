@@ -19,7 +19,7 @@ import (
 // decides. A read that shows a state the wait goes on through refutes the
 // report: frames and held states repeating it decide nothing. While it keeps
 // repeating it is read again on a back-off (confirmRereadAfter, then every
-// confirmRereadMax, each jittered): the first read may have been answered
+// confirmRereadMax, each lengthened by 0-20%, never shortened): the first read may have been answered
 // before the platform committed the report, and a commit of a status the
 // socket already shows sends no new frame. The reads of one report are shared
 // by every wait on the sandbox (by identity, whatever the spelling) in one
@@ -60,7 +60,8 @@ type confirmReport struct {
 	version float64
 	reads   int
 	// lastAt is when the latest read ended: the re-read back-off runs from it,
-	// lengthened or shortened by factor, the jitter of the window that read it.
+	// lengthened by factor (0-20%, never shortened), drawn by the window that
+	// read it.
 	lastAt time.Time
 	factor float64
 	// busy is closed when the read on the wire (fetch) ends; every wait on

@@ -745,7 +745,7 @@ def _answered_at_once(query: ReadQuery, raw: str) -> bool:
 #: Terminal states no lag can show: a confirming read that shows one decides.
 _IRREVERSIBLE: Final = frozenset({"destroying", "destroyed", "error"})
 #: While a refuted report keeps repeating it is read again after these pauses
-#: (±10% each), then every ``_CONFIRM_REREAD_MAX_S``: the first read may have
+#: (each lengthened by 0-20%), then every ``_CONFIRM_REREAD_MAX_S``: the first read may have
 #: been answered before the platform committed the report, and a commit of a
 #: status the stream already shows sends no new frame.
 _CONFIRM_REREAD_S: Final = (2.0, 4.0, 8.0, 16.0)
@@ -773,11 +773,11 @@ class _Confirm:
     # handed the same way.
     read: Optional[WaitOutcome] = None
     failed: Optional[BaseException] = None
-    # The back-off's jitter factor for the next re-read: drawn once per
+    # The back-off's lengthening (1.0-1.2) for the next re-read: drawn once per
     # collection window (``_ConfirmWindow.factor``) and taken by every report
     # its requests answered, so ids read together fall due together and the
     # window gathers them again.
-    factor: float = field(default_factory=lambda: _jittered(1.0))
+    factor: float = field(default_factory=lambda: _batch_spread())
     # The waits that judged the latest read for themselves: a read belongs
     # to the report, and each wait judges it once against its own targets.
     judged: List[_Waiter] = field(default_factory=list)
@@ -790,8 +790,9 @@ class _ConfirmWindow:
     request (a lone id keeps its plain read)."""
 
     reader: _Reader
-    # The back-off jitter factor of every report this window's requests read.
-    factor: float = field(default_factory=lambda: _jittered(1.0))
+    # The back-off lengthening (1.0-1.2, never shorter) of every report this
+    # window's requests read.
+    factor: float = field(default_factory=lambda: _batch_spread())
     # sandbox id -> (the read's result: the detail and whether it is a plain
     # read, the read's own timeout)
     entries: Dict[str, Tuple[asyncio.Future[Tuple[JsonObject, bool]], Optional[float]]] = field(
@@ -2474,7 +2475,8 @@ class WaitHub:
     async def _confirm_reads(self, sock: _SocketState, sandbox_id: str, confirm: _Confirm) -> None:
         """The confirming reads of one report: one at once and, while each
         read refutes the report and the stream keeps repeating it, more on a
-        back-off (2 s, 4 s, 8 s, 16 s, then every 30 s, ±10%, the jitter drawn
+        back-off (2 s, 4 s, 8 s, 16 s, then every 30 s, each lengthened by a
+        random 0-20% and never shortened, the lengthening drawn
         once per collection window, ``_Confirm.factor``): the platform may
         commit the report after a read refuted it, and that commit sends no
         new frame. They stop when the report changes (``_drop_confirm``), a

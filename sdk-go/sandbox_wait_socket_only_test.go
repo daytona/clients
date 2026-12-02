@@ -602,7 +602,11 @@ func TestSocketOnly_theClientConstantsFollowTheContract(t *testing.T) {
 	require.Equal(t, fallback.MaxInterval, batchMaxInterval.Milliseconds())
 	require.Contains(t, fallback.Rule, strconv.Itoa(batchMaxQueryBytes)+"-byte query-string limit")
 	// The mint's only permanent 501 is the code the hub keys on.
-	require.Contains(t, fallback.Rule, "or 501 with code "+CodeWorkloadPlaneElsewhere+" (both permanent")
+	require.Contains(t, fallback.Rule, "or 501 with code "+CodeWorkloadPlaneElsewhere+
+		" (this base URL serves no sandboxes), all permanent for that socket")
+	// The fallback is per socket, and a permanent one is never tried again.
+	require.Contains(t, fallback.Rule, "the socket's waiters, and only that socket's")
+	require.Contains(t, fallback.Rule, "a socket whose mint answered a permanent 404 or 501 is not tried again")
 	require.Contains(t, fallback.Rule, "a 501 with another code included, counts as a failed connect")
 	require.Contains(t, fallback.Rule, batchCellsFailedHeader)
 	var finalCheck struct {
@@ -624,8 +628,11 @@ func TestSocketOnly_theClientConstantsFollowTheContract(t *testing.T) {
 		steps = append(steps, fmt.Sprintf("%g s", step.Seconds()))
 	}
 	pct := int(math.Round(batchJitter * 100))
-	require.Contains(t, confirm, fmt.Sprintf("a back-off of %s, then every %g s (each +-%d%%)",
-		strings.Join(steps, ", "), confirmRereadMax.Seconds(), pct))
+	require.Contains(t, confirm, fmt.Sprintf(
+		"a back-off of %s, then every %g s, each step lengthened by a random 0-%d%%, never shortened",
+		strings.Join(steps, ", "), confirmRereadMax.Seconds(), 2*pct))
+	require.Contains(t, confirm,
+		"The lengthening is drawn once per confirming request and shared by every id that request read")
 	var jitters struct {
 		Jitter string `json:"jitter"`
 	}
@@ -636,6 +643,8 @@ func TestSocketOnly_theClientConstantsFollowTheContract(t *testing.T) {
 	// The confirming reads' collection window, and the two retry jitters.
 	require.Contains(t, confirm, fmt.Sprintf("fall due within a %d ms collection window", confirmWindow.Milliseconds()))
 	require.Contains(t, confirm, "at most fallback.batch_max_ids ids")
+	// A frame version_rule drops is no report.
+	require.Contains(t, confirm, "A frame version_rule drops is no report: it triggers no read and leaves the back-off")
 	// A burst's cost is a lower bound: the confirming batches are cut at the
 	// query-string limit too.
 	require.Contains(t, confirm, fmt.Sprintf("costs at least ceil(N / batch_max_ids) requests per round per endpoint, "+

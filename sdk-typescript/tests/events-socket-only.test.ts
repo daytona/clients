@@ -399,14 +399,20 @@ describe('the client constants', () => {
     const confirm = (contract.client_rules as unknown as Record<string, string>)['confirm']!
     const steps = CONFIRM_RULES.rereadMs.map((ms) => `${ms / 1000} s`).join(', ')
     const pct = Math.round(CONFIRM_RULES.jitter * 100)
-    expect(confirm).toContain(`a back-off of ${steps}, then every ${CONFIRM_RULES.rereadMaxMs / 1000} s (each +-${pct}%)`)
+    expect(confirm).toContain(`a back-off of ${steps}, then every ${CONFIRM_RULES.rereadMaxMs / 1000} s, each step lengthened by a random 0-${Math.round(CONFIRM_RULES.rereadSpreadMax * 100)}%, never shortened`)
+    expect(confirm).toContain('The lengthening is drawn once per confirming request and shared by every id that request read')
     expect((fallback as unknown as Record<string, string>)['jitter']).toBe(`+0-${Math.round(CONFIRM_RULES.batchJitterMax * 100)}%`)
     expect((rules['final_check'] as unknown as Record<string, string>)['jitter']).toBe(`+-${pct}%`)
     // The confirming reads' collection window, and the two retry jitters.
     expect(confirm).toContain(`fall due within a ${CONFIRM_RULES.windowMs} ms collection window`)
     const fallbackRule = (fallback as unknown as Record<string, string>)['rule']!
     // The mint's only permanent 501 is the code the hub keys on.
-    expect(fallbackRule).toContain('or 501 with code WORKLOAD_PLANE_ELSEWHERE (both permanent')
+    expect(fallbackRule).toContain('or 501 with code WORKLOAD_PLANE_ELSEWHERE (this base URL serves no sandboxes), all permanent for that socket')
+    // The fallback is per socket; a permanent one is never tried again, and a
+    // frame version_rule drops is no report.
+    expect(fallbackRule).toContain("the socket's waiters, and only that socket's")
+    expect(fallbackRule).toContain('a socket whose mint answered a permanent 404 or 501 is not tried again')
+    expect(confirm).toContain('A frame version_rule drops is no report: it triggers no read and leaves the back-off')
     expect(fallbackRule).toContain('a 501 with another code included, counts as a failed connect')
     expect(confirm).toContain('at most fallback.batch_max_ids ids')
     // A burst's cost is a lower bound: the confirming batches are cut at the
@@ -2559,6 +2565,38 @@ describe('review round 5', () => {
       await Promise.all([...first, late])
     } finally {
       await h.detach()
+    }
+  })
+
+  it.each([['minimum', 0, 1], ['maximum', 1, 1.2]] as const)('only ever lengthens a refuted report back-off (draw at its %s)', async (_name, draw, factor) => {
+    // The re-reads of a refuted report wait 2, 4, 8, 16 s, then every 30 s,
+    // each lengthened by a random 0-20% and never shortened. A gap between
+    // two reads is that step plus the 20 ms collection window.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    const random = jest.spyOn(Math, 'random').mockReturnValue(draw)
+    const api = fakeApi(() => 'booting')
+    const readAt: number[] = []
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: unknown) => {
+      if (url !== '/sandboxes/batch-wait') readAt.push(Date.now())
+      return original(url, config)
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, clientPingAfterMs: 0 })
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      waiting.catch(() => undefined)
+      for (let step = 0; step < 50 && ws.subscribed().length === 0; step++) await jest.advanceTimersByTimeAsync(10)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 1 })
+      for (let step = 0; step < 200 && readAt.length < 7; step++) await jest.advanceTimersByTimeAsync(1_000)
+      const gaps = readAt.slice(1, 7).map((at, index) => at - readAt[index]! - CONFIRM_RULES.windowMs)
+      const steps = [2_000, 4_000, 8_000, 16_000, 30_000, 30_000]
+      expect(gaps).toEqual(steps.map((ms) => Math.round(ms * factor)))
+      for (const [index, gap] of gaps.entries()) expect(gap).toBeGreaterThanOrEqual(steps[index]!)
+    } finally {
+      await h.detach()
+      random.mockRestore()
+      jest.useRealTimers()
     }
   })
 })

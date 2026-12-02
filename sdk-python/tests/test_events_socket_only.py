@@ -485,7 +485,14 @@ def test_the_client_constants_follow_the_contract() -> None:
     assert events_module._BATCH_MAX_INTERVAL_S * 1000 == fallback["max_interval_ms"]
     assert f"{events_module._BATCH_MAX_QUERY_BYTES}-byte query-string limit" in fallback["rule"]
     # The mint's only permanent 501 is the code the hub keys on.
-    assert "or 501 with code WORKLOAD_PLANE_ELSEWHERE (both permanent" in fallback["rule"]
+    assert "or 501 with code WORKLOAD_PLANE_ELSEWHERE (this base URL serves no sandboxes), all permanent for that" in (
+        fallback["rule"]
+    )
+    # The fallback is per socket; a permanent one is never tried again, and a
+    # frame version_rule drops is no report.
+    assert "the socket's waiters, and only that socket's" in fallback["rule"]
+    assert "a socket whose mint answered a permanent 404 or 501 is not tried again" in fallback["rule"]
+    assert "A frame version_rule drops is no report: it triggers no read and leaves the back-off" in rules["confirm"]
     assert "a 501 with another code included, counts as a failed connect" in fallback["rule"]
     assert "X-Daytona-Cells-Failed" in fallback["rule"]
     assert (
@@ -505,9 +512,13 @@ def test_the_client_constants_follow_the_contract() -> None:
     # The confirm back-off and the two jitters.
     steps = ", ".join(f"{s:g} s" for s in events_module._CONFIRM_REREAD_S)
     pct = round(events_module._RECONCILE_JITTER * 100)
+    spread = round(2 * events_module._RECONCILE_JITTER * 100)
     assert (
-        f"a back-off of {steps}, then every {events_module._CONFIRM_REREAD_MAX_S:g} s (each +-{pct}%)"
-        in rules["confirm"]
+        f"a back-off of {steps}, then every {events_module._CONFIRM_REREAD_MAX_S:g} s, each step lengthened"
+        f" by a random 0-{spread}%, never shortened"
+    ) in rules["confirm"]
+    assert "The lengthening is drawn once per confirming request and shared by every id that request read" in (
+        rules["confirm"]
     )
     assert fallback["jitter"] == f"+0-{round(2 * events_module._RECONCILE_JITTER * 100)}%"
     assert rules["final_check"]["jitter"] == f"+-{pct}%"
@@ -3287,3 +3298,55 @@ async def test_a_wait_that_joins_after_the_shared_read_takes_its_metadata(
             await asyncio.wait_for(asyncio.gather(*first, late), timeout=2)
     finally:
         await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("draw", "factor"), [("min", 1.0), ("max", 1.2)])
+async def test_a_refuted_reports_back_off_is_only_ever_lengthened(
+    monkeypatch: pytest.MonkeyPatch, draw: str, factor: float
+) -> None:
+    # The re-reads of a refuted report wait 2, 4, 8, 16 s, then every 30 s,
+    # each lengthened by a random 0-20% and never shortened: with the draw at
+    # its minimum the steps are exact, at its maximum 20% longer.
+    monkeypatch.setattr(
+        events_module.random, "uniform", (lambda a, b: a) if draw == "min" else (lambda a, b: b)
+    )
+    delays: List[float] = []
+
+    async def record(seconds: float) -> None:
+        if seconds != events_module._CONFIRM_WINDOW_S:
+            delays.append(seconds)
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(events_module, "_sleep", record)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
+
+    async def booting(
+        _reader: object, _sandbox_id: str, future: asyncio.Future[object], _timeout: object
+    ) -> None:
+        future.set_result(({"status": "booting"}, True))
+
+    hub._confirm_single = booting  # type: ignore[method-assign,assignment]
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    loop = asyncio.get_running_loop()
+    sock = events_module._SocketState(key="region-a", region="region-a")
+    sock.subscriptions.add("abc-region-a")
+    hub._sockets = {"region-a": sock}
+    waiter = events_module._Waiter(
+        sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future(), registered_at=0.0
+    )
+    hub._waiters["abc-region-a"] = [waiter]
+    confirm = events_module._Confirm(key=("failed", 1), report=WaitOutcome("error", "failed", None))
+    sock.confirms["abc-region-a"] = confirm
+    task = asyncio.create_task(hub._confirm_reads(sock, "abc-region-a", confirm))
+    try:
+        await _until(lambda: len(delays) >= 6)
+        expected = [2.0, 4.0, 8.0, 16.0, 30.0, 30.0]
+        assert delays[:6] == pytest.approx([d * factor for d in expected])
+        assert all(delay >= step for delay, step in zip(delays, expected))
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        hub._waiters.clear()
+        waiter.future.cancel()
+        await hub._close_hub()
