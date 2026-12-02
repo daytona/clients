@@ -14,7 +14,7 @@ name: Contract deployed
 #   deployment rewords its documentation often.
 # - the other contract files: the deployment publishes nothing to compare
 #   with, so only the automated refresh of that file passes (the sandbox
-#   events protocol has none).
+#   events protocol and the relay MAC vectors have none).
 #
 # An API change that is not deployed stays red until it is (re-run the check
 # then; `CI passed` re-runs itself when it completes). A maintainer can add
