@@ -130,14 +130,17 @@ describe('sandbox secret wire contract', () => {
     const nameOnly = Object.freeze({ name: 'inherited-token' })
     const nullEnv = Object.freeze({ name: 'null-env-token', env: null })
     const emptyEnv = Object.freeze({ name: 'empty-env-token', env: '' })
+    const supplementary = Object.freeze({ name: 'supplementary-\u{1f680}', env: 'TOKEN_\u{1f680}' })
     const secrets: readonly (string | SandboxSecretAttachment)[] = Object.freeze([
       'LEGACY_TOKEN', alias, nameOnly, nullEnv as unknown as SandboxSecretAttachment, emptyEnv, 'LEGACY_TOKEN',
-      ...(route === 'replaceSecrets' ? [''] : []),
+      'LEGACY_\u{1f680}', supplementary,
+      ...(route === 'replaceSecrets' ? ['', Object.freeze({ name: '' }), Object.freeze({ name: '', env: 'EMPTY_NAME_ALIAS' })] : []),
     ])
     const expected = [
       'LEGACY_TOKEN', { name: 'project-token', env: 'SDK_TOKEN' }, { name: 'inherited-token' },
       { name: 'null-env-token' }, { name: 'empty-env-token', env: '' }, 'LEGACY_TOKEN',
-      ...(route === 'replaceSecrets' ? [''] : []),
+      'LEGACY_\u{1f680}', { name: 'supplementary-\u{1f680}', env: 'TOKEN_\u{1f680}' },
+      ...(route === 'replaceSecrets' ? ['', { name: '' }, { name: '', env: 'EMPTY_NAME_ALIAS' }] : []),
     ]
     const api = await startFakeApi([
       ...(route === 'createFromBuild' ? [

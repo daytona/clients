@@ -123,6 +123,8 @@ async def test_create_and_replace_preserve_secret_attachment_shapes_and_input(ro
         {"name": "tenant-token", "env": "TOKEN"},
         {"name": "name-only"},
         {"name": "null-env", "env": None},
+        {"name": legacy},
+        {"name": legacy, "env": "TOKEN"},
         legacy,
     )
     original = deepcopy(secrets)
@@ -162,6 +164,8 @@ async def test_create_and_replace_preserve_secret_attachment_shapes_and_input(ro
         {"name": "tenant-token", "env": "TOKEN"},
         {"name": "name-only"},
         {"name": "null-env"},
+        {"name": legacy},
+        {"name": legacy, "env": "TOKEN"},
         legacy,
     ]
     assert secrets == original
@@ -200,5 +204,32 @@ async def test_invalid_secret_attachments_are_refused_before_any_request(route: 
 
     assert (exc.value.status_code, exc.value.code, exc.value.source) == (400, "BAD_REQUEST", "SDK")
     assert "do-not-echo" not in str(exc.value)
+    assert secrets == original
+    assert api.requests == []
+
+
+@pytest.mark.parametrize("route", ["linux", "macos", "build"])
+@pytest.mark.parametrize("attachment", [{"name": ""}, {"name": "", "env": "TOKEN"}])
+async def test_empty_secret_attachment_names_are_refused_before_create_or_build(
+    route: str, attachment: SandboxSecretAttachment
+) -> None:
+    secrets = (attachment,)
+    original = deepcopy(secrets)
+    with FakeApi([]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(BadRequestError, match="sandbox secret names must not be empty") as exc:
+                if route == "macos":
+                    await client.create_macos("macos-image", secrets=secrets)
+                elif route == "build":
+                    await client.create_from_build(
+                        ImageBuilder.from_dockerfile("FROM alpine:3\n"), secrets=secrets
+                    )
+                else:
+                    await client.create("alpine:3", secrets=secrets)
+        finally:
+            await client.close()
+
+    assert (exc.value.status_code, exc.value.code, exc.value.source) == (400, "BAD_REQUEST", "SDK")
     assert secrets == original
     assert api.requests == []

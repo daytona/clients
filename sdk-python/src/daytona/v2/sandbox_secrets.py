@@ -33,6 +33,8 @@ def serialize_sandbox_secrets_input(
         name = item.get("name")
         if not isinstance(name, str):
             raise create_error("sandbox secret attachment name must be a string", 400, "BAD_REQUEST", "SDK")
+        if creating and not name:
+            raise create_error("sandbox secret names must not be empty", 400, "BAD_REQUEST", "SDK")
         env = item.get("env")
         if env is not None and not isinstance(env, str):
             raise create_error("sandbox secret attachment env must be a string", 400, "BAD_REQUEST", "SDK")

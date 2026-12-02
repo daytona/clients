@@ -75,6 +75,12 @@ describe('sandbox secret validation parity', () => {
     ['a missing name', [{}]],
     ['a numeric name', [{ name: 42 }]],
     ['a numeric env', [{ name: 'TOKEN', env: 42 }]],
+    ['a lone high surrogate in a plain name', ['do-not-echo\ud800']],
+    ['a lone low surrogate in a plain name', ['do-not-echo\udfff']],
+    ['a lone high surrogate in an attachment name', [{ name: 'do-not-echo\ud800' }]],
+    ['a lone low surrogate in an attachment name', [{ name: 'do-not-echo\udfff' }]],
+    ['a lone high surrogate in an env alias', [{ name: 'TOKEN', env: 'do-not-echo\ud800' }]],
+    ['a lone low surrogate in an env alias', [{ name: 'TOKEN', env: 'do-not-echo\udfff' }]],
     ['an unknown value field', [{ name: 'TOKEN', value: 'do-not-echo' }]],
     ['an inherited unknown field', [Object.create({ name: 'TOKEN', value: 'do-not-echo' })]],
     ['an unknown symbol field', [{ name: 'TOKEN', [Symbol('value')]: 'do-not-echo' }]],
@@ -93,7 +99,32 @@ describe('sandbox secret validation parity', () => {
       ]) {
         const pending = call()
         await expect(pending).rejects.toBeInstanceOf(BadRequestError)
+        await expect(pending).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
         await expect(pending).rejects.not.toThrow('do-not-echo')
+      }
+      expect(api.requests).toEqual([])
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
+  it.each([
+    ['a name-only attachment', { name: '' }],
+    ['an aliased attachment', { name: '', env: 'SDK_TOKEN' }],
+  ])('rejects an empty name in %s on every create route before any HTTP request', async (_label, attachment) => {
+    const api = await startFakeApi([])
+    const client = clientAt(api.url)
+    const options = { secrets: [attachment], waitSeconds: 0 } as never
+    try {
+      for (const call of [
+        () => client.v2.create(options),
+        () => client.v2.createMacos('macos', options),
+        () => client.v2.createFromBuild(ImageBuilder.fromRegistry('python:3.12'), options),
+      ]) {
+        const pending = call()
+        await expect(pending).rejects.toBeInstanceOf(BadRequestError)
+        await expect(pending).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
       }
       expect(api.requests).toEqual([])
     } finally {

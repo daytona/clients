@@ -7,6 +7,7 @@ import type { AxiosResponse } from 'axios'
 import type { SandboxSecretAttachment, SandboxSecretsInfo } from './types.js'
 import { badRequest, optionKeys, snapshotOptions } from './options.js'
 import { deepFrozen } from './frozen.js'
+import { hasLoneSurrogate } from './pyText.js'
 
 const ATTACHMENT_KEYS = optionKeys<SandboxSecretAttachment>()({ name: true, env: true })
 
@@ -14,10 +15,15 @@ export function serializeSandboxSecretsInput(secrets: readonly (string | Sandbox
   if (!Array.isArray(secrets)) throw badRequest('sandbox secrets must be an array of secret names or attachment objects')
   return {
     secrets: Array.from(secrets, (item: unknown) => {
-      if (typeof item === 'string') return item
+      if (typeof item === 'string') {
+        if (hasLoneSurrogate(item)) throw badRequest('sandbox secret names must not contain a lone surrogate')
+        return item
+      }
       const attachment = snapshotOptions('SandboxSecretAttachment', item as SandboxSecretAttachment, ATTACHMENT_KEYS)
       if (typeof attachment?.name !== 'string') throw badRequest('SandboxSecretAttachment.name must be a string')
       if (attachment.env != null && typeof attachment.env !== 'string') throw badRequest('SandboxSecretAttachment.env must be a string')
+      if (hasLoneSurrogate(attachment.name)) throw badRequest('SandboxSecretAttachment.name must not contain a lone surrogate')
+      if (attachment.env != null && hasLoneSurrogate(attachment.env)) throw badRequest('SandboxSecretAttachment.env must not contain a lone surrogate')
       return attachment.env === null ? { name: attachment.name } : attachment
     }),
   }
