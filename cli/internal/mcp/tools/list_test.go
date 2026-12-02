@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -62,4 +63,51 @@ func TestFallbackListResumesAtFirstBudgetOmittedSandbox(t *testing.T) {
 	require.Len(t, last.Sandboxes, 1)
 	require.Equal(t, "s3", last.Sandboxes[0].ID)
 	require.Empty(t, last.NextCursor)
+}
+
+func TestSandboxListStatusFilterListsTheContractsStatuses(t *testing.T) {
+	// Given: the API contract's sandbox statuses.
+	raw, err := os.ReadFile("../../../../contract/api-openapi.json")
+	require.NoError(t, err)
+	var contract struct {
+		Components struct {
+			Schemas struct {
+				SandboxStatus struct {
+					Enum []string `json:"enum"`
+				} `json:"SandboxStatus"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &contract))
+	require.NotEmpty(t, contract.Components.Schemas.SandboxStatus.Enum)
+	// When
+	listed := make([]string, 0, len(sandboxStatuses))
+	for _, status := range sandboxStatuses {
+		listed = append(listed, string(status))
+	}
+	// Then: sandbox_list names exactly those values to filter on.
+	require.ElementsMatch(t, contract.Components.Schemas.SandboxStatus.Enum, listed)
+}
+
+func TestSandboxListNamesItsStatusesAndKeepsTheFilterOpen(t *testing.T) {
+	// Given
+	_, definitions := projectClient(t, testRuntime(t, func(http.ResponseWriter, *http.Request) {}))
+	raw, err := json.Marshal(definitions["sandbox_list"].InputSchema)
+	require.NoError(t, err)
+	var schema struct {
+		Properties struct {
+			Status struct {
+				Description string `json:"description"`
+				Items       struct {
+					Enum []any `json:"enum"`
+				} `json:"items"`
+			} `json:"status"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &schema))
+	// Then: the description names every status, and nothing refuses another.
+	for _, status := range sandboxStatuses {
+		require.Contains(t, schema.Properties.Status.Description, string(status))
+	}
+	require.Empty(t, schema.Properties.Status.Items.Enum)
 }

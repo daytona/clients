@@ -428,7 +428,7 @@
             "type": "string"
           },
           "status": {
-            "description": "API statuses; default excludes deleted.",
+            "description": "API statuses, such as queued, pending, assigned, booting, running, pausing, paused, stopping, stopped, deleting, deleted, failed, lost; default excludes deleted.",
             "items": {
               "type": "string"
             },

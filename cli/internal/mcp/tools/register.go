@@ -4,9 +4,21 @@
 package tools
 
 import (
+	"strings"
+
+	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// sandboxStatuses are the API's sandbox statuses, the values sandbox_list
+// filters on. The SDKs' public states (such as "error") are not among them.
+var sandboxStatuses = []gen.SandboxStatus{
+	gen.SandboxStatusQueued, gen.SandboxStatusPending, gen.SandboxStatusAssigned, gen.SandboxStatusBooting,
+	gen.SandboxStatusRunning, gen.SandboxStatusPausing, gen.SandboxStatusPaused, gen.SandboxStatusStopping,
+	gen.SandboxStatusStopped, gen.SandboxStatusDeleting, gen.SandboxStatusDeleted, gen.SandboxStatusFailed,
+	gen.SandboxStatusLost,
+}
 
 func annotations(read, destructive, idempotent bool) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{ReadOnlyHint: read, DestructiveHint: &destructive,
@@ -57,6 +69,16 @@ func add[In, Out any](s *mcp.Server, t *mcp.Tool, handler mcp.ToolHandlerFor[In,
 		case "labels":
 			if t.Name == "sandbox_create" {
 				property.MaxProperties = jsonschema.Ptr(99)
+			}
+		case "status":
+			// The filter names the API's statuses, so a model need not guess
+			// them, and stays open: a newer status still reaches the API.
+			if t.Name == "sandbox_list" {
+				names := make([]string, len(sandboxStatuses))
+				for i, status := range sandboxStatuses {
+					names[i] = string(status)
+				}
+				property.Description = "API statuses, such as " + strings.Join(names, ", ") + "; default excludes deleted."
 			}
 		}
 	}
