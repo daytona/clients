@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Dict, Final, List, Mapping, Optional, Tuple
 
@@ -403,23 +404,30 @@ def _check_status_fields(payload: object) -> Mapping[str, object]:
     return payload
 
 
-def _status_model(payload: object) -> ComputerUseStatusResponse:
+# The status fields the SDK reads. Every other field, typed in the contract or
+# not, is returned verbatim in `extra_fields` and never checked, as the
+# TypeScript and Go SDKs do.
+_STATUS_FIELDS: Final = frozenset({"status", "desktop", "cause"})
+
+
+def _status_model(payload: object) -> Tuple[ComputerUseStatusResponse, Optional[Dict[str, JsonValue]]]:
     if isinstance(payload, ComputerUseStatusResponse):
-        return payload
+        payload = json.loads(payload.to_json())
     fields = _check_status_fields(payload)
+    read = {key: fields[key] for key in _STATUS_FIELDS if key in fields}
     try:
-        return expect_computer_use_status_response(dict(fields))
+        model = expect_computer_use_status_response(read)
     except DaytonaError as exc:
         raise _invalid(_INVALID_STATUS, exc.message) from exc
+    return model, _additional_json_fields(fields, known=_STATUS_FIELDS)
 
 
 def parse_computer_use_status(
     payload: ComputerUseStatusResponse | Mapping[str, JsonValue] | object,
 ) -> ComputerUseStatusResponseInfo:
-    model = _status_model(payload)
+    model, extra_fields = _status_model(payload)
     status = enum_str(model.status)
     desktop = enum_str(model.desktop)
-    extra_fields = _additional_json_fields(model.additional_properties)
     # Outside the failed state the contract allows `cause` to be omitted or null.
     no_cause = model.cause is None
 
@@ -492,7 +500,7 @@ def _parse_computer_use_desktop_failure(payload: ComputerUseDesktopFailureDto) -
 
 
 def _additional_json_fields(
-    payload: Mapping[str, JsonValue], known: set[str] | None = None
+    payload: Mapping[str, object], known: frozenset[str] | set[str] | None = None
 ) -> Dict[str, JsonValue] | None:
     extra: Dict[str, JsonValue] = {}
     for key, value in payload.items():

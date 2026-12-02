@@ -357,6 +357,39 @@ def test_status_parser_keeps_a_failure_attached_to_an_unrecognized_pair() -> Non
     assert status.extra_fields == {"futureField": 7}
 
 
+@pytest.mark.parametrize(
+    ("environment", "resolution"),
+    [
+        ("gnome", {"width": 1920, "height": 1080}),
+        # Fields the status does not read are returned as sent, whatever their shape.
+        (7, "1920x1080"),
+        (None, None),
+    ],
+)
+def test_status_parser_returns_environment_and_resolution_in_extra_fields(
+    environment: object, resolution: object
+) -> None:
+    from daytona.v2 import ComputerUseReadyStatus
+    from daytona.v2._gen.toolbox import ComputerUseStatusResponse
+    from daytona.v2.computer_use_core import parse_computer_use_status
+
+    payload = {
+        "status": "active",
+        "desktop": "ready",
+        "environment": environment,
+        "resolution": resolution,
+        "future": 1,
+    }
+    status = parse_computer_use_status(payload)
+
+    assert isinstance(status, ComputerUseReadyStatus)
+    assert status.extra_fields == {"environment": environment, "resolution": resolution, "future": 1}
+
+    if environment == "gnome":
+        model = ComputerUseStatusResponse.from_dict(payload)
+        assert parse_computer_use_status(model) == status
+
+
 @pytest.mark.parametrize(("payload", "description"), _INVALID_RESTART_CASES)
 def test_restart_parser_rejects_invalid_wire_invariants(
     payload: dict[str, Any],
