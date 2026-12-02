@@ -4,6 +4,7 @@
 package toolbox
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -92,4 +93,21 @@ func TestProxiedHTTPTargetOutsideThePrivateDialRuleIsNotDelivered(t *testing.T) 
 	require.ErrorAs(t, err, &outcome)
 	require.Equal(t, sandboxtools.NotDelivered, outcome.Delivery)
 	require.Contains(t, outcome.Message, "requires HTTPS")
+}
+
+func TestProxiedHTTPTargetCheckKeepsTheCallersCancellation(t *testing.T) {
+	// Given: the call is cancelled before the target's addresses are known.
+	pool := NewPool(t.Context(), Config{Stdio: true})
+	defer pool.CloseIdleConnections()
+	pool.transport.Proxy = func(*http.Request) (*url.URL, error) { return url.Parse("http://proxy.invalid:3128") }
+	daemon, err := pool.Daemon(creds.SandboxAccess{URL: "http://sandbox.invalid/toolbox", Token: "sandbox"})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/files/upload", nil)
+	require.NoError(t, err)
+	// When
+	_, err = daemon.Do(ctx, req, 1024, sandboxtools.DoOptions{})
+	// Then: the call's own cancellation, not a refused connection.
+	require.ErrorIs(t, err, context.Canceled)
 }

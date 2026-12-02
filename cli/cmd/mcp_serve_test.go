@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/daytona/clients/cli/internal/app"
+	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/mcp/httpserve"
 )
 
@@ -114,6 +115,23 @@ func TestMCPServeAPIURLPreservesPrecedenceWithoutReadingCredentials(t *testing.T
 			require.Equal(t, input.want, got)
 		})
 	}
+}
+
+func TestMCPServeAPIURLReportsAMissingProfileAsNotFound(t *testing.T) {
+	// Given: a selected profile that is not saved.
+	dir := t.TempDir()
+	t.Setenv("DAYTONA_CONFIG_DIR", dir)
+	t.Setenv("DAYTONA_V2_API_URL", "")
+	t.Setenv("DAYTONA_PROFILE", "ghost")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("profiles: []\n"), 0o600))
+	root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
+	command, _, err := root.Find([]string{"mcp", "serve"})
+	require.NoError(t, err)
+	// When.
+	_, err = mcpServeAPIURL(command)
+	// Then: the status other commands give for a missing profile.
+	require.ErrorContains(t, err, `no profile "ghost"`)
+	require.Equal(t, cerr.ExitNotFound, cerr.ExitCode(err))
 }
 
 func TestMCPServeRefusesLocalCredentialAndScopeFlags(t *testing.T) {

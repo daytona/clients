@@ -140,6 +140,9 @@ func (d *Daemon) Do(ctx context.Context, req *http.Request, limit int64, opts sa
 		// Refused before any connection, so the request was not delivered.
 		refused := &sandboxtools.OutcomeError{Code: "CONNECTION_FAILED", Message: ErrHTTPS.Error(), Delivery: sandboxtools.NotDelivered}
 		addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", target.Hostname())
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		if err != nil || len(addresses) == 0 {
 			return nil, refused
 		}

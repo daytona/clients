@@ -132,7 +132,9 @@ func mcpServeAPIURL(cmd *cobra.Command) (string, error) {
 	}
 	profile, found := saved.Profile(name)
 	if !found && (explicit || saved.ActiveProfile != "") {
-		return "", cerr.Usage("no profile %q", name)
+		// The status and hint every other command gives (app.Load).
+		return "", cerr.New(cerr.ExitNotFound, "no profile %q", name).
+			WithHint("`daytona profile list` shows the saved profiles; `daytona login --profile %s` creates one", name)
 	}
 	if found {
 		if value := strings.TrimRight(strings.TrimSpace(profile.APIURL), "/"); value != "" {
