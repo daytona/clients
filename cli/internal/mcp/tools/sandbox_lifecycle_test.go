@@ -172,3 +172,62 @@ func TestSandboxReadOnlyToolsDoNotResumePausedSandbox(t *testing.T) {
 		})
 	}
 }
+
+func TestSandboxRelativePathsOnPausedSandbox(t *testing.T) {
+	for _, tc := range []struct {
+		tool    string
+		args    map[string]any
+		resumed bool
+	}{
+		{"sandbox_write_file", map[string]any{"sandbox": "s1", "path": "notes.txt", "content": "hi"}, true},
+		{"sandbox_exec", map[string]any{"sandbox": "s1", "command": "pwd", "cwd": "sub", "wait_seconds": 0}, true},
+		{"sandbox_read_file", map[string]any{"sandbox": "s1", "path": "notes.txt"}, false},
+		{"sandbox_list_files", map[string]any{"sandbox": "s1", "path": "src"}, false},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			// Given: a paused Linux sandbox whose proxy answers SANDBOX_NOT_RUNNING
+			// until it is resumed.
+			daemon := sandboxtest.New(t)
+			daemon.PutFile("/workspace/sub/keep", nil)
+			var running atomic.Bool
+			var resumes atomic.Int32
+			runtime := sandboxRuntime(t, daemon, func(w http.ResponseWriter, req *http.Request) bool {
+				switch {
+				case req.URL.Path == "/sandboxes/s1":
+					status := "paused"
+					if running.Load() {
+						status = "running"
+					}
+					_, err := fmt.Fprintf(w, `{"id":"s1","class":"linux","status":%q,"toolbox_proxy_url":"http://%s/proxy"}`, status, req.Host)
+					assert.NoError(t, err)
+				case req.URL.Path == "/sandboxes/s1/resume":
+					resumes.Add(1)
+					running.Store(true)
+					w.WriteHeader(http.StatusAccepted)
+				case strings.HasPrefix(req.URL.Path, "/proxy/s1/") && !running.Load():
+					w.WriteHeader(http.StatusConflict)
+					_, err := fmt.Fprint(w, `{"source":"DAYTONA_PROXY","code":"SANDBOX_NOT_RUNNING"}`)
+					assert.NoError(t, err)
+				default:
+					return false
+				}
+				return true
+			})
+			client, definitions := sandboxTestClient(t, runtime)
+
+			// When: the tool is given a relative path or working directory.
+			result := callProject(t, client, definitions[tc.tool], tc.args)
+
+			// Then: a mutating tool resumes the sandbox and runs; a read-only one
+			// reports the state, as it does for an absolute path.
+			if tc.resumed {
+				require.False(t, result.IsError, sandboxText(result))
+				require.Equal(t, int32(1), resumes.Load())
+				return
+			}
+			require.True(t, result.IsError)
+			require.Equal(t, "SANDBOX_NOT_RUNNING", result.Meta["com.daytona/error_code"], sandboxText(result))
+			require.Zero(t, resumes.Load())
+		})
+	}
+}

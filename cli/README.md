@@ -560,11 +560,14 @@ immediately. `/readyz` reports ready once the first key set has been fetched
 (at once without OAuth); a later outage of the key set fails OAuth requests
 only, so API-key callers stay served.
 
-`daytona mcp serve` receives each request body, at most 4 MiB, before the
-request takes a shared slot: at most 16 bodies per caller address (an IPv4
-address or IPv6 /64) are received at once, with up to 64 more waiting
-briefly. At most 64 requests per process are then authenticated and decoded
-at a time, and at most 32 tool calls run per credential.
+`daytona mcp serve` checks a request's bearer on its headers before it reads
+the body, so a request without a valid credential makes it read nothing. It
+then receives the body, at most 4 MiB, before the request takes a shared
+slot: at most 16 bodies per caller address (an IPv4 address or IPv6 /64) are
+received at once, with up to 64 more waiting briefly, and the bodies of
+requests in progress take at most 64 MiB per process and 16 MiB per caller
+address. At most 64 requests per process are then decoded at a time, and at
+most 32 tool calls run per credential.
 
 **Migrating 0.x setup:** `daytona mcp start` is a deprecated alias for
 `daytona mcp`, with a one-line stderr notice. Replace it with arguments

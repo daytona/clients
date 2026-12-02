@@ -4,11 +4,9 @@
 package httpserve
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -40,27 +38,14 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 		h.reject(w, &creds.AuthenticationError{Status: http.StatusUnauthorized})
 		return
 	}
-	// Receive the body before taking any shared slot: waiting on the client
-	// then holds only its own address's receipts (admission.go).
 	caller := h.policy.Caller(request)
-	if !h.receive(w, request, caller) {
-		return
-	}
-	// Bound authentication plus protocol decoding, before tool-level admission:
-	// 64 requests per process. Neither waits on the client any more.
-	releaseAdmission := sync.OnceFunc(func() { <-h.dispatch })
-	select {
-	case h.dispatch <- struct{}{}:
-		defer releaseAdmission()
-	default:
-		w.Header().Set("Retry-After", "1")
-		http.Error(w, "server is busy; retry", http.StatusTooManyRequests)
-		return
-	}
 	options, configurationError := connectionOptions(request.URL.RawQuery)
 	ctx := creds.WithClientIdentity(request.Context(), request.UserAgent())
 	ctx = creds.WithTokenRedaction(ctx, bearer)
 	ctx, _ = withTraces(ctx)
+	// Authenticate on the headers alone, before the body: a request without a
+	// valid credential makes the server read and hold nothing. Unseen API keys
+	// are bounded by the lookup budget (creds/apikey_budget.go).
 	authCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	credentials, identity, err := h.auth.Authenticate(authCtx, creds.AuthenticationRequest{
 		Bearer: bearer, Project: options.Project, Caller: caller,
@@ -72,6 +57,24 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 			failure = &creds.AuthenticationError{Status: http.StatusServiceUnavailable}
 		}
 		h.reject(w, failure)
+		return
+	}
+	// Receive the body before taking any shared slot: waiting on the client
+	// then holds only its own address's receipts and body share (admission.go).
+	releaseBody, bodyReceived := h.receive(w, request, caller)
+	if !bodyReceived {
+		return
+	}
+	defer releaseBody()
+	// Bound protocol decoding, before tool-level admission: 64 requests per
+	// process. It never waits on the client.
+	releaseAdmission := sync.OnceFunc(func() { <-h.dispatch })
+	select {
+	case h.dispatch <- struct{}{}:
+		defer releaseAdmission()
+	default:
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "server is busy; retry", http.StatusTooManyRequests)
 		return
 	}
 	switch credentials.Kind() {
@@ -161,27 +164,33 @@ func (h *Handler) reject(w http.ResponseWriter, failure *creds.AuthenticationErr
 }
 
 // receive reads the whole request body, at most 4 MiB, under one of the
-// caller's receipts, and hands it on in memory. It answers the request itself
-// and reports false when the body cannot be received. The buffer grows with
-// the bytes that arrive, never with a declared Content-Length.
-func (h *Handler) receive(w http.ResponseWriter, request *http.Request, caller netip.Addr) bool {
-	release, admitted := h.receipts.acquire(request.Context(), caller)
+// caller's receipts and within the body budgets, and hands it on in memory.
+// release refunds the body's bytes when the request ends. It answers the
+// request itself and reports false when the body cannot be received. Memory
+// follows the bytes that arrive, never a declared Content-Length.
+func (h *Handler) receive(w http.ResponseWriter, request *http.Request, caller netip.Addr) (release func(), received bool) {
+	charge, admitted := h.receipts.acquire(request.Context(), caller)
 	if !admitted {
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "server is busy; retry", http.StatusTooManyRequests)
-		return false
+		return nil, false
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, request.Body, 4<<20))
-	release()
+	body, err := readBody(http.MaxBytesReader(w, request.Body, 4<<20), request.ContentLength, charge)
+	charge.endReceipt()
 	if err != nil {
+		charge.release()
 		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
+		switch {
+		case errors.As(err, &tooLarge):
 			http.Error(w, "request body exceeds 4 MiB", http.StatusRequestEntityTooLarge)
-		} else {
+		case errors.Is(err, errBodyBudget):
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, "server is busy; retry", http.StatusTooManyRequests)
+		default:
 			http.Error(w, "request body could not be read", http.StatusBadRequest)
 		}
-		return false
+		return nil, false
 	}
-	request.Body, request.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
-	return true
+	request.Body, request.ContentLength = body, body.size
+	return charge.release, true
 }

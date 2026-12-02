@@ -43,9 +43,12 @@ func NewPool(ctx context.Context, config Config) *Pool {
 	p := &Pool{config: config}
 	p.privateAPI = config.Stdio && privateAPI(ctx, config.APIURL)
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, ControlContext: p.control}
+	// In daytona mcp serve every sandbox of a region shares its proxy's host,
+	// so the per-host bound is process-wide, as for the API transport: well
+	// above what the per-credential call limits need on HTTP/1.1.
 	p.transport = &http.Transport{
 		DialContext: dialer.DialContext, ForceAttemptHTTP2: true,
-		MaxIdleConns: 128, MaxIdleConnsPerHost: 16, MaxConnsPerHost: 32,
+		MaxIdleConns: 128, MaxIdleConnsPerHost: 16, MaxConnsPerHost: 512,
 		IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
 		ExpectContinueTimeout: time.Second, MaxResponseHeaderBytes: 64 << 10,
 	}

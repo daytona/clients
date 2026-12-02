@@ -24,9 +24,10 @@ import (
 
 func toolRequest(target, name, arguments string) *http.Request {
 	request := protocolRequest(target, "tools/call", "2026-07-28")
-	request.Body = io.NopCloser(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
 		"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"codex","version":"1"}},
-		"name":` + strconv.Quote(name) + `,"arguments":` + arguments + `}}`))
+		"name":` + strconv.Quote(name) + `,"arguments":` + arguments + `}}`
+	request.Body, request.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
 	request.Header.Set("Mcp-Name", name)
 	return request
 }

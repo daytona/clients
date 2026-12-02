@@ -13,7 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -112,7 +114,7 @@ func TestSlowBodiesAreBoundedPerCaller(t *testing.T) {
 	require.Equal(t, http.StatusOK, otherRecorder.Code)
 }
 
-func TestSharedSlotsBoundConcurrentAuthentication(t *testing.T) {
+func TestPendingKeyLookupsDoNotDelayARememberedKey(t *testing.T) {
 	// Given: 64 requests with new keys wait for the API to check them, from
 	// eight callers within each caller's lookup budget.
 	lookups, unblock := make(chan struct{}, 64), make(chan struct{})
@@ -143,21 +145,192 @@ func TestSharedSlotsBoundConcurrentAuthentication(t *testing.T) {
 	for range 64 {
 		<-lookups
 	}
-	// When: a remembered key needs no lookup but a shared slot.
+	// When: a remembered key needs no lookup.
 	recorder := httptest.NewRecorder()
 	again := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28")
 	again.Header.Set("Authorization", "Bearer dtn_known")
 	handler.ServeHTTP(recorder, again)
-	unblock <- struct{}{}
-	// Then.
-	require.Equal(t, http.StatusTooManyRequests, recorder.Code)
-	require.Contains(t, recorder.Body.String(), "server is busy")
+	// Then: the pending lookups hold no slot it needs.
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	go func() {
-		for range 63 {
+		for range 64 {
 			unblock <- struct{}{}
 		}
 	}()
 	wg.Wait()
+}
+
+// unreadBody records whether anything read it.
+type unreadBody struct{ read *atomic.Bool }
+
+func (b unreadBody) Read([]byte) (int, error) {
+	b.read.Store(true)
+	return 0, io.EOF
+}
+
+func (unreadBody) Close() error { return nil }
+
+func TestBodiesWithoutAValidCredentialAreNeverRead(t *testing.T) {
+	// Given: an API that knows one key, and 128 requests with invented keys
+	// and 4 MiB bodies from eight addresses.
+	handler := testHandler(t, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "Bearer dtn_fixture" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"code":"UNAUTHORIZED","message":"invalid API key"}`)
+			return
+		}
+		keyAPI(w, request)
+	}))
+	var read atomic.Bool
+	var wg sync.WaitGroup
+	statuses := make(chan int, 128)
+	for caller := range 8 {
+		for key := range 16 {
+			wg.Go(func() {
+				request := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28").WithContext(t.Context())
+				request.RemoteAddr = "198.51.100." + strconv.Itoa(caller+1) + ":12345"
+				request.Header.Set("Authorization", "Bearer dtn_invented"+strconv.Itoa(caller)+"x"+strconv.Itoa(key))
+				request.Body, request.ContentLength = unreadBody{&read}, 4<<20
+				recorder := httptest.NewRecorder()
+				handler.ServeHTTP(recorder, request)
+				statuses <- recorder.Code
+			})
+		}
+	}
+	wg.Wait()
+	close(statuses)
+	// When: a caller with the known key sends a request.
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28"))
+	// Then: every invented key was refused without its body being read, and
+	// the known caller is served.
+	for status := range statuses {
+		require.Contains(t, []int{http.StatusUnauthorized, http.StatusTooManyRequests}, status)
+	}
+	require.False(t, read.Load(), "a body without a valid credential was read")
+	require.Zero(t, handler.receipts.bytes)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+}
+
+// stalledBody serves size bytes, then blocks until finish closes.
+type stalledBody struct {
+	remaining int
+	sent      chan<- struct{}
+	finish    <-chan struct{}
+	once      sync.Once
+}
+
+func (b *stalledBody) Read(p []byte) (int, error) {
+	if b.remaining > 0 {
+		n := min(len(p), b.remaining)
+		for i := range n {
+			p[i] = ' '
+		}
+		b.remaining -= n
+		return n, nil
+	}
+	b.once.Do(func() { b.sent <- struct{}{} })
+	<-b.finish
+	return 0, io.EOF
+}
+
+func (*stalledBody) Close() error { return nil }
+
+// stallBodies sends count authenticated requests from each caller whose 4 MiB
+// bodies stop one byte short until finish closes, and waits until all of them
+// are held or refused.
+func stallBodies(t *testing.T, handler *Handler, callers []string, count int, finish <-chan struct{}) (<-chan int, *sync.WaitGroup) {
+	t.Helper()
+	sent := make(chan struct{}, len(callers)*count)
+	statuses := make(chan int, len(callers)*count)
+	var wg sync.WaitGroup
+	for _, caller := range callers {
+		for range count {
+			wg.Go(func() {
+				request := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28").WithContext(t.Context())
+				request.Body = &stalledBody{remaining: (4 << 20) - 1, sent: sent, finish: finish}
+				request.ContentLength = -1
+				request.RemoteAddr = caller + ":12345"
+				recorder := httptest.NewRecorder()
+				handler.ServeHTTP(recorder, request)
+				statuses <- recorder.Code
+				sent <- struct{}{} // A refused request counts as settled too.
+			})
+		}
+	}
+	timeout := time.NewTimer(30 * time.Second)
+	defer timeout.Stop()
+	for range len(callers) * count {
+		select {
+		case <-sent:
+		case <-timeout.C:
+			t.Fatal("bodies were neither held nor refused")
+		}
+	}
+	return statuses, &wg
+}
+
+func TestBodyMemoryIsBoundedPerProcess(t *testing.T) {
+	// Given: eight addresses each hold four nearly 4 MiB bodies, twice the
+	// process's body budget.
+	handler := testHandler(t, http.HandlerFunc(keyAPI))
+	finish := make(chan struct{})
+	release := sync.OnceFunc(func() { close(finish) })
+	defer release()
+	var callers []string
+	for i := range 8 {
+		callers = append(callers, "192.0.2."+strconv.Itoa(30+i))
+	}
+	_, wg := stallBodies(t, handler, callers, 4, finish)
+	// When
+	handler.receipts.mu.Lock()
+	held := handler.receipts.bytes
+	handler.receipts.mu.Unlock()
+	release()
+	wg.Wait()
+	// Then: the bodies held at once stayed within the budget, and all of it
+	// was refunded.
+	require.LessOrEqual(t, held, int64(bodyBytesPerProcess))
+	require.Greater(t, held, int64(bodyBytesPerProcess-bodyBytesPerCaller))
+	require.Zero(t, handler.receipts.bytes)
+	require.Empty(t, handler.receipts.callers)
+}
+
+func TestBodyMemoryIsBoundedPerCaller(t *testing.T) {
+	// Given: one address holds four nearly 4 MiB bodies, its share.
+	handler := testHandler(t, http.HandlerFunc(keyAPI))
+	finish := make(chan struct{})
+	release := sync.OnceFunc(func() { close(finish) })
+	defer release()
+	statuses, wg := stallBodies(t, handler, []string{"198.51.100.20"}, 4, finish)
+	sent := make(chan struct{}, 1)
+	more := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28")
+	more.Body, more.ContentLength = &stalledBody{remaining: 64 << 10, sent: sent, finish: finish}, -1
+	more.RemoteAddr = "198.51.100.20:23456"
+	moreRecorder, otherRecorder := httptest.NewRecorder(), httptest.NewRecorder()
+	// When: the same address sends one more body, and another address a request.
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		handler.ServeHTTP(moreRecorder, more)
+	}()
+	select {
+	case <-answered:
+	case <-time.After(10 * time.Second):
+		release()
+		t.Fatal("the address's body past its share was accepted")
+	}
+	handler.ServeHTTP(otherRecorder, protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28"))
+	release()
+	wg.Wait()
+	// Then: only the address past its share is refused.
+	require.Equal(t, http.StatusTooManyRequests, moreRecorder.Code)
+	require.Equal(t, "1", moreRecorder.Header().Get("Retry-After"))
+	require.Equal(t, http.StatusOK, otherRecorder.Code, otherRecorder.Body.String())
+	for range 4 {
+		require.NotEqual(t, http.StatusTooManyRequests, <-statuses, "the share holds four whole bodies")
+	}
 }
 
 func TestUnknownLengthBodyIsBoundedDuringProtocolDecode(t *testing.T) {
@@ -208,9 +381,9 @@ func TestReceiptQueueIsBoundedPerCaller(t *testing.T) {
 		var receipts callerReceipts
 		caller := netip.MustParseAddr("198.51.100.7")
 		for range receiptsPerCaller {
-			release, admitted := receipts.acquire(t.Context(), caller)
+			charge, admitted := receipts.acquire(t.Context(), caller)
 			require.True(t, admitted)
-			defer release()
+			defer charge.release()
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -241,4 +414,60 @@ func TestReceiptIsNotTakenForACancelledRequest(t *testing.T) {
 		require.False(t, admitted)
 	}
 	require.Empty(t, receipts.callers)
+}
+
+func TestReadBodyChargesWhatItKeeps(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		body     io.Reader
+		declared int64
+		want     int64
+	}{
+		{"declared 4 MiB", bytes.NewReader(make([]byte, 4<<20)), 4 << 20, 4 << 20},
+		{"declared, short block", strings.NewReader("{}"), 2, 2},
+		{"unknown length ending on a block", bytes.NewReader(make([]byte, bodyBlock)), -1, bodyBlock},
+		{"unknown length, short block", strings.NewReader("{}"), -1, bodyBlock},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			var receipts callerReceipts
+			charge, admitted := receipts.acquire(t.Context(), netip.MustParseAddr("192.0.2.40"))
+			require.True(t, admitted)
+			// When
+			body, err := readBody(tc.body, tc.declared, charge)
+			// Then: the charge is the memory kept, and a whole body is returned.
+			require.NoError(t, err)
+			require.Equal(t, tc.want, charge.bytes)
+			data, err := io.ReadAll(body)
+			require.NoError(t, err)
+			require.Equal(t, body.size, int64(len(data)))
+			charge.release()
+			require.Zero(t, receipts.bytes)
+			require.Empty(t, receipts.callers)
+		})
+	}
+}
+
+func TestReadBodyRefusesACutBody(t *testing.T) {
+	for name, body := range map[string]io.Reader{
+		"declared longer than sent": strings.NewReader("{}"),
+		"transport cut":             io.MultiReader(strings.NewReader("{"), iotest.ErrReader(io.ErrUnexpectedEOF)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			var receipts callerReceipts
+			charge, admitted := receipts.acquire(t.Context(), netip.MustParseAddr("192.0.2.41"))
+			require.True(t, admitted)
+			declared := int64(-1)
+			if name == "declared longer than sent" {
+				declared = 10
+			}
+			// When
+			_, err := readBody(body, declared, charge)
+			// Then
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			charge.release()
+			require.Zero(t, receipts.bytes)
+		})
+	}
 }

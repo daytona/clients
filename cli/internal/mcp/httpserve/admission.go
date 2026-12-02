@@ -5,37 +5,65 @@ package httpserve
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/netip"
 	"sync"
 	"time"
 )
 
-// A request body is received before the request takes any shared slot
-// (serveMCP), under one of its caller address's receipts, so a client that
-// sends slowly holds only receipts of its own address, whatever number of
-// credentials it uses. A burst of complete bodies waits briefly for a receipt;
-// past the queue, or after the wait, a request is refused.
+// A request is authenticated on its headers first, so a body is received only
+// for a valid credential (serveMCP). The body is then received before the
+// request takes any shared slot, under one of its caller address's receipts:
+// a client that sends slowly holds only receipts of its own address, whatever
+// number of credentials it uses. A burst of complete bodies waits briefly for a
+// receipt; past the queue, or after the wait, a request is refused.
+//
+// The body's bytes are charged as they arrive, against a process budget and
+// its caller's share of it, and stay charged until the request ends: decoding
+// copies a body a few times, so this bounds the memory bodies take whatever
+// the number of callers, and no single address can take all of it.
 const (
-	receiptsPerCaller = 16
-	receiptQueue      = 64
-	receiptWait       = 5 * time.Second
+	receiptsPerCaller   = 16
+	receiptQueue        = 64
+	receiptWait         = 5 * time.Second
+	bodyBytesPerProcess = 64 << 20
+	bodyBytesPerCaller  = 16 << 20
+	bodyBlock           = 32 << 10
 )
 
-// callerReceipts holds receipts per caller: an IPv4 address or an IPv6 /64,
-// as the API-key lookup budget buckets callers. Callers without a known
-// address share one bucket.
+// errBodyBudget refuses a body that would take the process or the caller past
+// its share of body memory.
+var errBodyBudget = errors.New("request body memory is exhausted")
+
+// callerReceipts holds receipts and body bytes per caller: an IPv4 address or
+// an IPv6 /64, as the API-key lookup budget buckets callers. Callers without a
+// known address share one bucket.
 type callerReceipts struct {
 	mu      sync.Mutex
 	callers map[netip.Prefix]*receipts
+	bytes   int64 // body bytes charged process-wide
 }
 
-// receipts exists while a request of its caller holds or awaits one.
+// receipts exists while a request of its caller holds or awaits a receipt, or
+// holds body bytes.
 type receipts struct {
-	held  chan struct{}
-	users int
+	held    chan struct{}
+	waiting int   // requests holding or awaiting a receipt
+	bytes   int64 // body bytes its requests hold
 }
 
-func (c *callerReceipts) acquire(ctx context.Context, caller netip.Addr) (release func(), admitted bool) {
+// bodyCharge is one request's receipt and the body bytes it holds.
+type bodyCharge struct {
+	owner   *callerReceipts
+	key     netip.Prefix
+	caller  *receipts
+	bytes   int64
+	receipt sync.Once
+	done    sync.Once
+}
+
+func (c *callerReceipts) acquire(ctx context.Context, caller netip.Addr) (*bodyCharge, bool) {
 	var key netip.Prefix
 	if caller.IsValid() {
 		address := caller.Unmap()
@@ -54,31 +82,147 @@ func (c *callerReceipts) acquire(ctx context.Context, caller netip.Addr) (releas
 		r = &receipts{held: make(chan struct{}, receiptsPerCaller)}
 		c.callers[key] = r
 	}
-	if r.users >= receiptsPerCaller+receiptQueue {
+	if r.waiting >= receiptsPerCaller+receiptQueue {
 		c.mu.Unlock()
 		return nil, false
 	}
-	r.users++
+	r.waiting++
 	c.mu.Unlock()
-	leave := func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if r.users--; r.users == 0 {
-			delete(c.callers, key)
-		}
-	}
+	charge := &bodyCharge{owner: c, key: key, caller: r}
 	timer := time.NewTimer(receiptWait)
 	defer timer.Stop()
 	select {
 	case r.held <- struct{}{}:
 		// select may take the receipt when the request was already cancelled.
 		if ctx.Err() == nil {
-			return sync.OnceFunc(func() { <-r.held; leave() }), true
+			return charge, true
 		}
 		<-r.held
 	case <-timer.C:
 	case <-ctx.Done():
 	}
-	leave()
+	charge.leave(func(r *receipts) { r.waiting-- })
 	return nil, false
 }
+
+// take charges n more body bytes, or refuses them with errBodyBudget.
+func (b *bodyCharge) take(n int64) error {
+	b.owner.mu.Lock()
+	defer b.owner.mu.Unlock()
+	if b.owner.bytes+n > bodyBytesPerProcess || b.caller.bytes+n > bodyBytesPerCaller {
+		return errBodyBudget
+	}
+	b.owner.bytes += n
+	b.caller.bytes += n
+	b.bytes += n
+	return nil
+}
+
+// refund returns n body bytes taken but not kept.
+func (b *bodyCharge) refund(n int64) {
+	b.owner.mu.Lock()
+	defer b.owner.mu.Unlock()
+	b.owner.bytes -= n
+	b.caller.bytes -= n
+	b.bytes -= n
+}
+
+// endReceipt gives the receipt back once the body has been received.
+func (b *bodyCharge) endReceipt() {
+	b.receipt.Do(func() {
+		<-b.caller.held
+		b.leave(func(r *receipts) { r.waiting-- })
+	})
+}
+
+// release ends the request: it gives the receipt back, if still held, and
+// refunds the body bytes.
+func (b *bodyCharge) release() {
+	b.endReceipt()
+	b.done.Do(func() {
+		b.leave(func(r *receipts) {
+			b.owner.bytes -= b.bytes
+			r.bytes -= b.bytes
+			b.bytes = 0
+		})
+	})
+}
+
+// leave applies change to the caller's entry and drops the entry once no
+// request holds or awaits anything of it.
+func (b *bodyCharge) leave(change func(*receipts)) {
+	b.owner.mu.Lock()
+	defer b.owner.mu.Unlock()
+	change(b.caller)
+	if b.caller.waiting == 0 && b.caller.bytes == 0 {
+		delete(b.owner.callers, b.key)
+	}
+}
+
+// readBody reads body in blocks, charging each block before allocating it, so
+// memory follows the bytes that arrived and the charge is what is kept. A
+// declared length is read exactly, with no block spent to find its end.
+func readBody(body io.Reader, declared int64, charge *bodyCharge) (*blockBody, error) {
+	result := &blockBody{}
+	for declared < 0 || result.size < declared {
+		size := int64(bodyBlock)
+		if declared >= 0 {
+			size = min(size, declared-result.size)
+		}
+		if err := charge.take(size); err != nil {
+			return nil, err
+		}
+		block := make([]byte, size)
+		n, err := fill(body, block)
+		if n > 0 {
+			result.blocks = append(result.blocks, block[:n])
+			result.size += int64(n)
+		} else {
+			charge.refund(size)
+		}
+		switch {
+		case errors.Is(err, io.EOF) && (declared < 0 || result.size == declared):
+			return result, nil
+		case errors.Is(err, io.EOF):
+			return nil, io.ErrUnexpectedEOF
+		case err != nil:
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// fill reads until block is full or body fails; io.EOF is the body's end.
+func fill(body io.Reader, block []byte) (int, error) {
+	n := 0
+	for n < len(block) {
+		m, err := body.Read(block[n:])
+		n += m
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+// blockBody hands a received body on; it drops each block once read, so a
+// decoder's own copy does not keep the received one alive.
+type blockBody struct {
+	blocks [][]byte
+	size   int64
+}
+
+func (b *blockBody) Read(p []byte) (int, error) {
+	for len(b.blocks) > 0 && len(b.blocks[0]) == 0 {
+		b.blocks[0] = nil
+		b.blocks = b.blocks[1:]
+	}
+	if len(b.blocks) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, b.blocks[0])
+	b.blocks[0] = b.blocks[0][n:]
+	return n, nil
+}
+
+func (*blockBody) Close() error { return nil }
