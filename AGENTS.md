@@ -1208,8 +1208,16 @@ causes a resolver conflict there.
   With `increase-if-necessary`, a Dependabot security update inside the
   range moves only the lockfile: raise the floor by hand in the same PR when
   this rule applies.
-- **Upper bounds only on a known break**, the next major at most
-  (`pydantic<3`). No caps on minor versions.
+- **Ceiling = the next major.** Every runtime requirement is capped below the
+  next major release, which may break the SDK before CI has run on it: Python
+  `<N+1` (`pydantic<3`, `websockets<18`), below `1` for a 0.x project
+  (`httpx<1`); TypeScript `^` ranges; Go needs none (a new major is a new
+  module path). No caps on minors: 0.x minors and every new release in range
+  reach the regular jobs through the weekly lockfile update. A new major
+  arrives as its own Dependabot PR; Dependabot may rewrite the floor in it
+  (`increase-if-necessary` treats the release as outside the range), so edit
+  that PR to only move the ceiling (`websockets>=13,<19`), keeping the
+  old floor, and merge it once CI passes on the new major.
 - **Preferred versions come from the lockfiles** (`sdk-python/uv.lock`,
   `sdk-typescript/package-lock.json`): the regular CI jobs install from them
   (`uv sync --locked`, `npm ci`), as does local development outside the

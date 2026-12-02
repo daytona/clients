@@ -26,21 +26,24 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
   "Typing :: Typed",
 ]
+# Every runtime requirement is capped below the next major release (below 1.0
+# for a 0.x project), so a breaking release never reaches users before CI has
+# tested it; see "Dependency ranges" in AGENTS.md.
 dependencies = [
-  "anyio>=4.14.2",
-  "httpx>=0.25.1",
+  "anyio>=4.14.2,<5",
+  "httpx>=0.25.1,<1",
   # Not imported directly: httpx's connection layer, floored here because
   # older releases break the SDK. Before 1.0.3 a stream whose cleanup times
   # out keeps holding its pooled connection; before 1.0.8 it fails to import
   # on Python 3.14; 1.0.9 is the first to require h11 0.16, which fixes a
   # critical advisory in the HTTP/1.1 parser every SDK request goes through.
-  "httpcore>=1.0.9",
+  "httpcore>=1.0.9,<2",
   "pydantic>=2.7,<3",
   # The first pydantic releases with pydantic-core wheels for these Pythons.
   "pydantic>=2.8; python_version >= '3.13'",
   "pydantic>=2.12; python_version >= '3.14'",
-  "typing-extensions>=4.6.1",
-  "websockets>=13",
+  "typing-extensions>=4.6.1,<5",
+  "websockets>=13,<18",
 ]
 
 [project.urls]
