@@ -16,10 +16,11 @@ import type { SandboxEventsConfig } from './v2/types.js'
  * `new Daytona(config)` copies the fields: changing the object afterwards has
  * no effect on the client. An unknown field is a `BadRequestError`, and a
  * renamed one names its replacement (`requestTimeout` → `requestTimeoutSeconds`).
- * `null` reads as `undefined` (unset) for every field; the v2
- * `DaytonaConfig` and `SandboxEventsConfig` say per field what that means
- * (`sharedHub: null` and `events.enabled: null` keep the default `true`, and
- * `events.reconcileIntervalSeconds: null` disables the timer).
+ * A top-level `null` field reads as `undefined` (unset); each field says what
+ * that means (`sharedHub: null` keeps the default `true`). Inside `events`,
+ * `null` means what the v2 `SandboxEventsConfig` says per field:
+ * `enabled: null` keeps the default `true`, while
+ * `reconcileIntervalSeconds: null` disables the timer.
  * There is no API URL field: `DAYTONA_V2_API_URL` (a regional endpoint or a test environment)
  * selects the v2 endpoint; `DAYTONA_API_URL` belongs to the 0.x SDK: SDK 2.x
  * never routes with it and only warns once when it names a non-Cloud URL.
@@ -59,7 +60,10 @@ export type DaytonaConfig = {
   readonly maxResponseBytes?: number | null
   /** Both namespaces. `undefined` or `null` read `DAYTONA_OTEL_ENABLED` (default off). */
   readonly otelEnabled?: boolean | null
-  /** v2 only. `undefined` or `null`: the SDK resolves it. */
+  /**
+   * v2 only. `undefined` or `null`: the SDK resolves it in Node; a bundled
+   * browser app with `otelEnabled` must pass it.
+   */
   readonly otelApi?: OtelApiLike | null
   /** v2 only (v0 at the pinned release has no pool-size setting). `undefined` or `null` keep the default. */
   readonly connectionPoolMaxsize?: number | null

@@ -130,7 +130,8 @@ export interface DaytonaConfig {
    * Your application's `@opentelemetry/api` module (`import * as otel from
    * '@opentelemetry/api'`). Optional in Node, where the SDK resolves the
    * optional peer itself; required for `otelEnabled` in bundled browser apps.
-   * `undefined` or `null`: the SDK resolves it.
+   * `undefined` or `null`: the SDK resolves it in Node; a bundled browser app
+   * with `otelEnabled` must pass it.
    */
   readonly otelApi?: OtelApiLike | null
   /**
