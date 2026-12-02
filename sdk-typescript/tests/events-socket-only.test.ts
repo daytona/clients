@@ -220,6 +220,32 @@ describe('a healthy socket', () => {
     expect(api.batches).toEqual([])
   })
 
+  it('does not reset the liveness clock when a wait registers on a held state', async () => {
+    // The socket's last frame is the snapshot; a second wait registers on the
+    // held state mid-silence. The ping still goes out one silence window after
+    // that frame, not after the second wait registered.
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { clientPingAfterMs: 300, pongDeadlineMs: 10_000 })
+    try {
+      const first = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+      first.catch(() => undefined)
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      const framedAt = Date.now()
+      await new Promise((r) => setTimeout(r, 200))
+      const second = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+      second.catch(() => undefined)
+      await until(() => ws.frames().some((frame) => (frame as { type?: string }).type === 'ping'), 2_000)
+      expect(Date.now() - framedAt).toBeLessThan(450)
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
+      await expect(first).resolves.toMatchObject({ state: 'started' })
+      await expect(second).resolves.toMatchObject({ state: 'started' })
+    } finally {
+      await h.detach()
+    }
+  })
+
   it('pings a silent socket and replaces it without reading sandboxes', async () => {
     const api = fakeApi(() => 'booting')
     const first = new FakeWebSocket()

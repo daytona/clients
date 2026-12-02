@@ -160,3 +160,24 @@ func TestParentCancellationStopsHubWhenCallerForgetsClose(t *testing.T) {
 	expectClosed(t, p.done)
 	f.hub.workers.Wait()
 }
+
+func TestLivenessAWatchOnAHeldStateDoesNotResetTheSilenceClock(t *testing.T) {
+	// Given: the socket's last frame is a snapshot.
+	f := newFixture(t, 0)
+	first, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"booting","version":1}`)
+	receive(t, first)
+	f.clock.advance(pingAfter / 2)
+
+	// When: a second watch registers on the held state mid-silence.
+	second, releaseSecond := f.hub.Watch(t.Context(), "sbx", "a")
+	defer releaseSecond()
+	receive(t, second)
+	f.clock.advance(pingAfter / 2)
+
+	// Then: the ping goes out one silence window after the snapshot.
+	nextFrame(t, p, "ping")
+}

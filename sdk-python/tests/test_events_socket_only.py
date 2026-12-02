@@ -457,6 +457,36 @@ async def test_a_rate_limited_mint_is_not_a_failed_connect(monkeypatch: pytest.M
 
 
 @pytest.mark.anyio
+async def test_a_wait_registering_on_a_held_state_does_not_reset_the_liveness_clock() -> None:
+    # The socket's last frame is the snapshot; a second wait registers on the
+    # held state mid-silence. The ping still goes out one silence window after
+    # that frame, not after the second wait registered.
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._client_ping_after_s = 0.3
+    hub._pong_deadline_s = 10.0
+    ws = fc.prepare()
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    loop = asyncio.get_running_loop()
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "booting").install(router, _ticket)
+            first = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
+            framed_at = loop.time()
+            await asyncio.sleep(0.2)
+            second = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
+            await _until(lambda: {"type": "ping"} in ws.sent_frames(), timeout=2)
+            assert loop.time() - framed_at < 0.45
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 2})
+            assert (await asyncio.wait_for(first, timeout=2)).state == "started"
+            assert (await asyncio.wait_for(second, timeout=2)).state == "started"
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_a_silent_socket_is_pinged_and_replaced_without_reading_sandboxes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
