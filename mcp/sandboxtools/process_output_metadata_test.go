@@ -38,10 +38,10 @@ func TestOutputCursorMetadataIsBoundedForTinyHostileFrames(t *testing.T) {
 
 func TestLogPageCursorValidationIgnoresMemberOrder(t *testing.T) {
 	for _, raw := range []string{
-		`{"nextCursor":"wrong","eof":true,"frames":[{"cursor":"one","channel":"stdout","data":"eA=="}]}`,
-		`{"frames":[{"cursor":"one","channel":"stdout","data":"eA=="}],"eof":true,"nextCursor":"wrong"}`,
-		`{"frames":[],"eof":true,"eof":false,"nextCursor":""}`,
-		`{"frames":[],"eof":true,"nextCursor":"","nextCursor":""}`,
+		`{"nextCursor":"wrong","eof":true,"truncatedHead":false,"frames":[{"cursor":"one","channel":"stdout","timestamp":0,"data":"eA=="}]}`,
+		`{"frames":[{"cursor":"one","channel":"stdout","timestamp":0,"data":"eA=="}],"eof":true,"truncatedHead":false,"nextCursor":"wrong"}`,
+		`{"frames":[],"eof":true,"eof":false,"nextCursor":"","truncatedHead":false}`,
+		`{"frames":[],"eof":true,"nextCursor":"","nextCursor":"","truncatedHead":false}`,
 	} {
 		t.Run(raw, func(t *testing.T) {
 			// Given

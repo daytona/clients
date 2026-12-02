@@ -25,7 +25,7 @@ func TestLogPage_whenEmptyPreservesExistingCursor(t *testing.T) {
 			output, err := newProcessOutput("")
 			require.NoError(t, err)
 			output.cursor.Position.After = tc.after
-			raw := `{"frames":[],"nextCursor":"` + tc.next + `","eof":false}`
+			raw := `{"frames":[],"nextCursor":"` + tc.next + `","eof":false,"truncatedHead":false}`
 			// When
 			err = output.scanPage(newJSONScanner(strings.NewReader(raw)))
 			// Then
@@ -40,4 +40,17 @@ func TestLogPage_whenEmptyPreservesExistingCursor(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLogPage_whenTruncatedHeadMissingRejectsPage(t *testing.T) {
+	// Given
+	output, err := newProcessOutput("")
+	require.NoError(t, err)
+	raw := `{"frames":[],"nextCursor":"","eof":true}`
+	// When
+	err = output.scanPage(newJSONScanner(strings.NewReader(raw)))
+	// Then
+	var local *localError
+	require.ErrorAs(t, err, &local)
+	require.Equal(t, "INVALID_RESPONSE", local.code)
 }

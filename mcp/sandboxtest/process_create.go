@@ -5,15 +5,37 @@ package sandboxtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 )
 
 type createProcessRequest struct {
 	Process
-	Env map[string]string `json:"env"`
+	Env         map[string]string `json:"env"`
+	settingsSet bool
+}
+
+func (r *createProcessRequest) UnmarshalJSON(data []byte) error {
+	type request createProcessRequest
+	var decoded request
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return fmt.Errorf("process create: %w", err)
+	}
+	var settings struct {
+		Cwd, Shell, User, Tag *string
+		Argv                  *[]string
+	}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return fmt.Errorf("process settings: %w", err)
+	}
+	*r = createProcessRequest(decoded)
+	r.settingsSet = settings.Cwd != nil || settings.Shell != nil || settings.User != nil ||
+		settings.Tag != nil || settings.Argv != nil
+	return nil
 }
 
 var processNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
@@ -24,8 +46,8 @@ func (d *Daemon) createProcess(w http.ResponseWriter, r *http.Request) {
 		d.writeFailure(w, r, &failure{Status: 422, Code: "UNPROCESSABLE_ENTITY", Message: "invalid process body"})
 		return
 	}
-	if name := request.Name; name != "" && (!processNamePattern.MatchString(name) || name == "." || name == "..") {
-		d.writeFailure(w, r, &failure{Status: 400, Code: "BAD_REQUEST", Message: "name must be a safe identifier"})
+	if err := validateProcessRequest(request); err != nil {
+		d.writeFailure(w, r, err)
 		return
 	}
 	hold, queryErr := processCreateQuery(r.URL.Query())
@@ -71,6 +93,42 @@ func (d *Daemon) createProcess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.write(w, r, response{status: 201, media: "application/json", body: encode(d, snapshot)})
+}
+
+func validateProcessRequest(request createProcessRequest) *failure {
+	if err := request.validateSettings(); err != nil {
+		return err
+	}
+	p := request.Process
+	if p.Kind == "session" && p.TimeoutMS != nil {
+		return &failure{Status: 400, Code: "UNSUPPORTED_OPERATION", Message: "shell sessions take no execution timeout"}
+	}
+	if p.SessionID == "" || p.Kind == "code" || p.Code != "" {
+		return nil
+	}
+	if p.Kind != "" && p.Kind != "exec" {
+		return &failure{
+			Status: 400, Code: "UNSUPPORTED_OPERATION", Message: "session commands require exec shellCommand",
+		}
+	}
+	if request.settingsSet || len(request.Env) > 0 || p.Login {
+		return &failure{
+			Status: 400, Code: "UNSUPPORTED_OPERATION", Message: "session commands inherit session settings",
+		}
+	}
+	return nil
+}
+
+func (r createProcessRequest) validateSettings() *failure {
+	if name := r.Name; name != "" && (!processNamePattern.MatchString(name) || name == "." || name == "..") {
+		return &failure{Status: 400, Code: "BAD_REQUEST", Message: "name must be a safe identifier"}
+	}
+	for key, value := range r.Env {
+		if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(value, '\x00') {
+			return &failure{Status: 400, Code: "BAD_REQUEST", Message: "invalid process environment"}
+		}
+	}
+	return nil
 }
 
 func processCreateQuery(query url.Values) (time.Duration, *failure) {

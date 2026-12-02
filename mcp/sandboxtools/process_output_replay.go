@@ -59,7 +59,7 @@ func (o *processOutput) resolveTail(ctx context.Context, c *call, id string) err
 		}
 		var guest *daemonError
 		switch {
-		case errors.As(err, &guest) && guest.Code == "CURSOR_EXPIRED":
+		case errors.As(err, &guest) && guest.Status == 409 && guest.Code == "CURSOR_EXPIRED":
 			o.truncatedHead = true
 			o.discardTail()
 			return nil

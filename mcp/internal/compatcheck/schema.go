@@ -61,7 +61,7 @@ func (comparison schemaComparison) compareSchemas(base, current json.RawMessage,
 			"unevaluatedItems", "contains", "not", "if", "then", "else", "propertyNames", "contentSchema":
 			differences, err = comparison.compareOptionalSchemas(a, b, location)
 		case "allOf", "anyOf", "oneOf", "prefixItems":
-			differences, err = comparison.compareSchemaLists(a, b, location)
+			differences, err = comparison.compareSchemaLists(a, b, location, key != "prefixItems")
 		default:
 			differences = compareConstraint(a, b, location)
 		}
@@ -147,7 +147,12 @@ func (comparison schemaComparison) compareRequired(base, current json.RawMessage
 	return changes, nil
 }
 
-func (comparison schemaComparison) compareSchemaLists(base, current json.RawMessage, path string) ([]string, error) {
+// compareSchemaLists compares alternatives in order. When their order carries
+// no meaning (allOf, anyOf, oneOf), alternatives that only moved are not a
+// change.
+func (comparison schemaComparison) compareSchemaLists(
+	base, current json.RawMessage, path string, unordered bool,
+) ([]string, error) {
 	var left, right []json.RawMessage
 	for _, item := range []struct {
 		raw json.RawMessage
@@ -170,7 +175,41 @@ func (comparison schemaComparison) compareSchemaLists(base, current json.RawMess
 		}
 		changes = append(changes, differences...)
 	}
+	if len(changes) == 0 || !unordered {
+		return changes, nil
+	}
+	moved, err := comparison.reordered(left, right, path)
+	if err != nil || moved {
+		return nil, err
+	}
 	return changes, nil
+}
+
+// reordered reports whether each base alternative is unchanged in a distinct
+// current alternative. The greedy pairing can only miss a reordering, which
+// reports a change, never hide one.
+func (comparison schemaComparison) reordered(left, right []json.RawMessage, path string) (bool, error) {
+	used := make([]bool, len(right))
+	for _, base := range left {
+		found := false
+		for j, current := range right {
+			if used[j] {
+				continue
+			}
+			differences, err := comparison.compareSchemas(base, current, path)
+			if err != nil {
+				return false, err
+			}
+			if len(differences) == 0 {
+				used[j], found = true, true
+				break
+			}
+		}
+		if !found {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func equalJSON(left, right json.RawMessage) bool {

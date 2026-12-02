@@ -14,7 +14,7 @@ import (
 
 func TestLogPageBodyLimitKeepsOnlyWholeFrames(t *testing.T) {
 	// Given
-	first := `{"frames":[{"cursor":"one","channel":"stdout","data":"b25l"},`
+	first := `{"frames":[{"cursor":"one","channel":"stdout","timestamp":0,"data":"b25l"},`
 	body := first + `{"cursor":"two","channel":"stderr","data":"` + strings.Repeat("a", 2000)
 	output, err := newProcessOutput("")
 	require.NoError(t, err)
@@ -70,8 +70,8 @@ func TestLogPageNonScalarAndMissingFieldsAreRejected(t *testing.T) {
 
 func TestLogPageAcceptsFloorAlphabet(t *testing.T) {
 	// Given
-	raw := `{"frames":[{"cursor":"one","channel":"stdout","data":"` +
-		base64.RawURLEncoding.EncodeToString([]byte{0xfb, 0xff}) + `"}],"nextCursor":"one","eof":true}`
+	raw := `{"frames":[{"cursor":"one","channel":"stdout","timestamp":0,"data":"` +
+		base64.RawURLEncoding.EncodeToString([]byte{0xfb, 0xff}) + `"}],"nextCursor":"one","eof":true,"truncatedHead":false}`
 	output, err := newProcessOutput("")
 	require.NoError(t, err)
 	// When

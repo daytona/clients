@@ -66,7 +66,6 @@ type logSnapshot struct {
 	page    logPage
 	process processDTO
 	changed <-chan struct{}
-	cursor  string
 }
 
 func (d *Daemon) readLogs(id string, options logOptions) (logSnapshot, *failure) {
@@ -94,7 +93,7 @@ func (d *Daemon) readLogs(id string, options logOptions) (logSnapshot, *failure)
 	selection.start = start
 	selection.urlSafeBase64 = d.urlSafeLogBase64
 	return logSnapshot{
-		page: entry.logPage(selection), process: entry.snapshot(), changed: entry.changed, cursor: selection.cursor,
+		page: entry.logPage(selection), process: entry.snapshot(), changed: entry.changed,
 	}, nil
 }
 
@@ -133,7 +132,7 @@ func (p *processEntry) logPage(options logOptions) logPage {
 		page.FirstAvailableCursor = p.logs[p.retainedFrom-1].cursor
 	}
 	pending := make(map[string][]byte)
-	for index, frame := range p.logs[p.retainedFrom:end] {
+	for index, frame := range p.logs[start:end] {
 		var data string
 		if options.encoding == "base64" {
 			encoding := base64.StdEncoding
@@ -142,18 +141,34 @@ func (p *processEntry) logPage(options logOptions) logPage {
 			}
 			data = encoding.EncodeToString(frame.Data)
 		} else {
+			if _, primed := pending[frame.Channel]; !primed {
+				pending[frame.Channel] = p.precedingText(start + index)
+			}
 			var rest []byte
 			data, rest = decodeFrameText(append(pending[frame.Channel], frame.Data...))
 			pending[frame.Channel] = rest
 		}
-		if index+p.retainedFrom >= start {
-			page.Frames = append(page.Frames, encodedFrame{
-				Cursor: frame.cursor, Channel: frame.Channel, Timestamp: frame.Timestamp.UnixMilli(), Data: data,
-			})
-			page.NextCursor = frame.cursor
-		}
+		page.Frames = append(page.Frames, encodedFrame{
+			Cursor: frame.cursor, Channel: frame.Channel, Timestamp: frame.Timestamp.UnixMilli(), Data: data,
+		})
+		page.NextCursor = frame.cursor
 	}
 	return page
+}
+
+// At most three bytes of the same channel can precede an incomplete UTF-8 rune.
+// Links skip unrelated channels and empty frames without replaying earlier data.
+func (p *processEntry) precedingText(index int) []byte {
+	var prefix []byte
+	for previous := p.logs[index].previous; previous > p.retainedFrom && len(prefix) < utf8.UTFMax-1; {
+		frame := p.logs[previous-1]
+		count := min(len(frame.Data), utf8.UTFMax-1-len(prefix))
+		tail := frame.Data[len(frame.Data)-count:]
+		prefix = append(append([]byte(nil), tail...), prefix...)
+		previous = frame.previous
+	}
+	_, pending := decodeFrameText(prefix)
+	return pending
 }
 
 func decodeFrameText(data []byte) (string, []byte) {

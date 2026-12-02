@@ -21,19 +21,21 @@ func TestProcessLogs_whenDaemonRepeatsFullPageRejectsCycle(t *testing.T) {
 	daemon := sandboxtest.New(t)
 	id := daemon.PutProcess(sandboxtest.Process{})
 	type frame struct {
-		Cursor  string `json:"cursor"`
-		Channel string `json:"channel"`
-		Data    string `json:"data"`
+		Cursor    string `json:"cursor"`
+		Channel   string `json:"channel"`
+		Data      string `json:"data"`
+		Timestamp int64  `json:"timestamp"`
 	}
 	frames := make([]frame, 5000)
 	for i := range frames {
-		frames[i] = frame{fmt.Sprintf("cursor-%d", i), "stdout", "eA=="}
+		frames[i] = frame{Cursor: fmt.Sprintf("cursor-%d", i), Channel: "stdout", Data: "eA=="}
 	}
 	page, err := json.Marshal(struct {
-		Frames []frame `json:"frames"`
-		Next   string  `json:"nextCursor"`
-		EOF    bool    `json:"eof"`
-	}{frames, frames[len(frames)-1].Cursor, false})
+		Frames        []frame `json:"frames"`
+		Next          string  `json:"nextCursor"`
+		EOF           bool    `json:"eof"`
+		TruncatedHead bool    `json:"truncatedHead"`
+	}{Frames: frames, Next: frames[len(frames)-1].Cursor})
 	require.NoError(t, err)
 	pages := 0
 	daemon.Handle("GET /processes/{id}/logs", func(w http.ResponseWriter, _ *http.Request) {
@@ -54,5 +56,5 @@ func TestProcessLogs_whenDaemonRepeatsFullPageRejectsCycle(t *testing.T) {
 	// Then
 	require.True(t, result.Tool.IsError)
 	require.Equal(t, "INVALID_RESPONSE", result.Code)
-	require.LessOrEqual(t, pages, 2)
+	require.Equal(t, 2, pages)
 }

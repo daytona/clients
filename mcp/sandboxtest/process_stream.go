@@ -25,6 +25,10 @@ type streamError struct {
 
 func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logOptions) {
 	options := initial
+	// The daemon's follow loop chooses its own positive replay page size.
+	if options.limit == 0 {
+		options.limit = 500
+	}
 	snapshot, err := d.readLogs(r.PathValue("id"), options)
 	if err != nil {
 		d.writeFailure(w, r, err)
@@ -68,16 +72,18 @@ func (d *Daemon) followLogs(w http.ResponseWriter, r *http.Request, initial logO
 	}
 }
 
-// writeSnapshot sends one read as a state event and its log frames; false
-// means the client is gone.
+// writeSnapshot sends frames before the final terminal state; false means
+// the client is gone.
 func (d *Daemon) writeSnapshot(w http.ResponseWriter, snapshot logSnapshot) bool {
-	if !writeEvent(w, "state", encode(d, streamState{processDTO: snapshot.process, Cursor: snapshot.cursor})) {
-		return false
-	}
 	for _, frame := range snapshot.page.Frames {
 		if !writeEvent(w, "log", encode(d, frame)) {
 			return false
 		}
+	}
+	if snapshot.page.EOF {
+		return writeEvent(w, "state", encode(d, streamState{
+			processDTO: snapshot.process, Cursor: snapshot.page.NextCursor,
+		}))
 	}
 	return true
 }

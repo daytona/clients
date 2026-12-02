@@ -42,12 +42,7 @@ func TestFreshLogFollowCursorResumesWithoutSkippingFrames(t *testing.T) {
 			require.NoError(t, json.Unmarshal(resumed.body, &page))
 			require.True(t, page.EOF)
 			require.NotEmpty(t, page.NextCursor)
-			if output == "" {
-				require.Empty(t, page.Frames)
-			} else {
-				require.Len(t, page.Frames, 1)
-				require.Equal(t, output, page.Frames[0].Data)
-			}
+			require.Empty(t, page.Frames)
 		})
 	}
 }

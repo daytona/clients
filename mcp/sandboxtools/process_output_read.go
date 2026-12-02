@@ -53,6 +53,9 @@ func (o *processOutput) finished(record processRecord) bool {
 }
 
 func (o *processOutput) fetchPage(ctx context.Context, c *call, id string) error {
+	// Retention floors only move forward, so a floor seen before means the
+	// daemon is cycling between cursors.
+	floors := make(map[string]bool)
 	for {
 		err := o.requestPage(ctx, c, id)
 		if err == nil || errors.Is(err, ErrBodyLimit) || errors.Is(err, errOutputStop) {
@@ -67,6 +70,10 @@ func (o *processOutput) fetchPage(ctx context.Context, c *call, id string) error
 		if o.cursor.End != nil {
 			return err
 		}
+		if floors[guest.FirstAvailableCursor] {
+			return &localError{"INVALID_RESPONSE", "the daemon repeated a retention cursor"}
+		}
+		floors[guest.FirstAvailableCursor] = true
 		if resumeErr := o.resumeExpired(guest.FirstAvailableCursor); resumeErr != nil {
 			return resumeErr
 		}

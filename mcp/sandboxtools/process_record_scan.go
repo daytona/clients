@@ -25,7 +25,12 @@ func scanProcessRecord(s *jsonScanner, logs func(*jsonScanner) error) (processRe
 }
 
 func (r *processRecordScanner) scan(s *jsonScanner, logs func(*jsonScanner) error) error {
+	seen := make(map[string]struct{})
 	err := s.object(func(key string) error {
+		if _, duplicate := seen[key]; duplicate {
+			return &localError{"INVALID_RESPONSE", "process record repeats a member"}
+		}
+		seen[key] = struct{}{}
 		if key == "logs" && logs != nil {
 			if s.peek() == 'n' {
 				return s.skip()

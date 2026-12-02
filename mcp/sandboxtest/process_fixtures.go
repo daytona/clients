@@ -161,7 +161,15 @@ func (d *Daemon) AppendLog(id string, frame LogFrame) string {
 		snapshot.Channel = "stdout"
 	}
 	cursor := base64.RawURLEncoding.EncodeToString([]byte(entry.record.ID + ":" + strconv.Itoa(len(entry.logs)+1)))
-	entry.logs = append(entry.logs, storedFrame{LogFrame: snapshot, cursor: cursor})
+	if entry.logHeads == nil {
+		entry.logHeads = make(map[string]int)
+	}
+	entry.logs = append(entry.logs, storedFrame{
+		LogFrame: snapshot, cursor: cursor, previous: entry.logHeads[snapshot.Channel],
+	})
+	if len(snapshot.Data) > 0 {
+		entry.logHeads[snapshot.Channel] = len(entry.logs)
+	}
 	entry.notify()
 	return cursor
 }

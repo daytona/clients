@@ -27,7 +27,7 @@ type logPage struct {
 func (o *processOutput) scanPage(s *jsonScanner) error {
 	o.page = logPage{limit: 1000}
 	o.pageReady = true
-	var framesSeen, nextSeen, eofSeen bool
+	var framesSeen, nextSeen, eofSeen, truncatedSeen bool
 	var declaredNext string
 	err := s.object(func(key string) error {
 		switch key {
@@ -50,6 +50,10 @@ func (o *processOutput) scanPage(s *jsonScanner) error {
 			eofSeen = true
 			return scanLogValue(s, &o.page.eof)
 		case "truncatedHead":
+			if truncatedSeen {
+				return errJSONSyntax
+			}
+			truncatedSeen = true
 			var truncated bool
 			if scanErr := scanLogValue(s, &truncated); scanErr != nil {
 				return scanErr
@@ -65,11 +69,11 @@ func (o *processOutput) scanPage(s *jsonScanner) error {
 		o.stopAtLimit(err)
 		return err
 	}
-	return o.finishPage([3]bool{framesSeen, nextSeen, eofSeen}, declaredNext)
+	return o.finishPage([4]bool{framesSeen, nextSeen, eofSeen, truncatedSeen}, declaredNext)
 }
 
-func (o *processOutput) finishPage(seen [3]bool, declaredNext string) error {
-	if seen != [3]bool{true, true, true} {
+func (o *processOutput) finishPage(seen [4]bool, declaredNext string) error {
+	if seen != [4]bool{true, true, true, true} {
 		return &localError{"INVALID_RESPONSE", "incomplete process log page"}
 	}
 	if o.page.frames > 0 && declaredNext != o.cursor.Position.After {
@@ -113,7 +117,7 @@ func scanLogFrame(s *jsonScanner) (logFrame, error) {
 	var wire struct {
 		cursor, channel, data string
 	}
-	var seen [3]bool
+	var seen [4]bool
 	err := s.object(func(key string) error {
 		switch key {
 		case "data":
@@ -134,6 +138,13 @@ func scanLogFrame(s *jsonScanner) (logFrame, error) {
 			}
 			seen[2] = true
 			return scanLogValue(s, &wire.channel)
+		case "timestamp":
+			if seen[3] {
+				return errJSONSyntax
+			}
+			seen[3] = true
+			var timestamp int64
+			return scanLogValue(s, &timestamp)
 		default:
 			_, scanErr := s.value(1024)
 			return scanErr
@@ -142,7 +153,7 @@ func scanLogFrame(s *jsonScanner) (logFrame, error) {
 	if err != nil {
 		return logFrame{}, err
 	}
-	if !seen[0] || !seen[1] || !seen[2] || wire.cursor == "" {
+	if seen != [4]bool{true, true, true, true} || wire.cursor == "" {
 		return logFrame{}, &localError{"INVALID_RESPONSE", "incomplete process log frame"}
 	}
 	channel, err := parseLogChannel(wire.channel)

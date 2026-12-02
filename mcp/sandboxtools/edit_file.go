@@ -90,8 +90,10 @@ func (input editInput) match(original []byte) (textReplacement, int, error) {
 	if !bytes.Contains(original, []byte(oldText)) && !strings.ContainsRune(oldText, '\r') {
 		oldText = toCRLF(oldText)
 	}
-	if !strings.ContainsRune(newText, '\r') && (strings.Contains(oldText, "\r\n") ||
-		(!strings.ContainsRune(oldText, '\n') && bytes.Contains(original, []byte("\r\n")))) {
+	// toCRLF keeps existing CRLFs and lone CRs, so a new text that already
+	// carries some of them still gets one line-ending style.
+	if strings.Contains(oldText, "\r\n") ||
+		(!strings.ContainsRune(oldText, '\n') && bytes.Contains(original, []byte("\r\n"))) {
 		newText = toCRLF(newText)
 	}
 	count := bytes.Count(original, []byte(oldText))

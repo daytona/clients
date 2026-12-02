@@ -18,6 +18,7 @@ func TestEditFile_whenLineEndingsVaryPreservesTargetStyle(t *testing.T) {
 		{"CRLF old LF new", "old\r\ntext\r\n", "old\r\ntext", "new\nlines", "new\r\nlines\r\n"},
 		{"LF region", "header\r\nold\ntext\n", "old\ntext", "new\nlines", "header\r\nnew\nlines\n"},
 		{"CRLF region", "header\nold\r\ntext\r\n", "old\ntext", "new\nlines", "header\nnew\r\nlines\r\n"},
+		{"CRLF old new with lone CR", "old\r\n", "old\r\n", "a\rb\nc\r\n", "a\rb\r\nc\r\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given

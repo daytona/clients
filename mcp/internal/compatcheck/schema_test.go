@@ -68,6 +68,9 @@ func TestCompareSchemasChecksExistingInputsRecursively(t *testing.T) {
 		},
 		{"alternative changed", `{"anyOf":[{"type":"string"}]}`, `{"anyOf":[{"type":"number"}]}`, true},
 		{"alternative added", `{"anyOf":[{"type":"string"}]}`, `{"anyOf":[{"type":"string"},{"type":"number"}]}`, true},
+		{"alternatives reordered", `{"oneOf":[{"type":"string"},{"type":"null"}]}`, `{"oneOf":[{"type":"null"},{"type":"string"}]}`, false},
+		{"reordered and changed", `{"anyOf":[{"type":"string"},{"type":"null"}]}`, `{"anyOf":[{"type":"null"},{"type":"number"}]}`, true},
+		{"tuple reordered", `{"prefixItems":[{"type":"string"},{"type":"null"}]}`, `{"prefixItems":[{"type":"null"},{"type":"string"}]}`, true},
 		{"pattern added", `{"patternProperties":{}}`, `{"patternProperties":{"x":{"type":"string"}}}`, true},
 		{"large integer", `{"maximum":9007199254740992}`, `{"maximum":9007199254740993}`, true},
 	}

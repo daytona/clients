@@ -65,6 +65,7 @@ type LogFrame struct {
 type processEntry struct {
 	record        Process
 	logs          []storedFrame
+	logHeads      map[string]int
 	changed       chan struct{}
 	retainedFrom  int
 	afterLogPages []func()
@@ -72,7 +73,8 @@ type processEntry struct {
 
 type storedFrame struct {
 	LogFrame
-	cursor string
+	cursor   string
+	previous int
 }
 
 type processDTO struct {

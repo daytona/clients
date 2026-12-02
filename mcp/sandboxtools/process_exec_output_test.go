@@ -41,8 +41,9 @@ func TestExec_whenCreateIncludesOutputUsesInlinePageThenFreshRecord(t *testing.T
 			TruncatedHead bool           `json:"truncatedHead"`
 			Logs          map[string]any `json:"logs"`
 		}{Process: stale, Logs: map[string]any{
-			"frames": []map[string]string{{
+			"frames": []map[string]any{{
 				"cursor": cursor, "channel": "stdout", "data": base64.RawURLEncoding.EncodeToString([]byte("final output\n")),
+				"timestamp": 0,
 			}},
 			"nextCursor": cursor, "eof": true, "truncatedHead": false,
 		}}))
@@ -118,7 +119,7 @@ func TestExec_whenInlineOutputHitsBudgetKeepsProcessAndCursor(t *testing.T) {
 					if i > 0 {
 						comma = ","
 					}
-					if _, err := fmt.Fprintf(w, `%s{"cursor":"%d","channel":"stdout","data":%q}`, comma, i, frame); err != nil {
+					if _, err := fmt.Fprintf(w, `%s{"cursor":"%d","channel":"stdout","timestamp":0,"data":%q}`, comma, i, frame); err != nil {
 						return // The reader closes once its decoded output budget is exhausted.
 					}
 				}
@@ -159,7 +160,7 @@ func TestExec_whenInlinePageExceedsWireBudgetPreservesWholeFrames(t *testing.T) 
 		}
 		id := fixture.daemon.PutProcess(process)
 		w.Header().Set("Content-Type", "application/json")
-		if _, err := fmt.Fprintf(w, `{"id":%q,"logs":{"frames":[{"cursor":"one","channel":"stdout","data":"a2VwdAo="}`,
+		if _, err := fmt.Fprintf(w, `{"id":%q,"logs":{"frames":[{"cursor":"one","channel":"stdout","timestamp":0,"data":"a2VwdAo="}`,
 			id); err != nil {
 			return
 		}

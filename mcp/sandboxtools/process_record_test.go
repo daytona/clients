@@ -49,7 +49,15 @@ func TestProcessRecord_whenMetadataIsMalformed(t *testing.T) {
 	} {
 		t.Run(field, func(t *testing.T) {
 			// Given
-			scanner := newJSONScanner(strings.NewReader("{" + processRecordTestBase + "," + field + "}"))
+			var fields, override map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal([]byte("{"+processRecordTestBase+"}"), &fields))
+			require.NoError(t, json.Unmarshal([]byte("{"+field+"}"), &override))
+			for key, value := range override {
+				fields[key] = value
+			}
+			raw, marshalErr := json.Marshal(fields)
+			require.NoError(t, marshalErr)
+			scanner := newJSONScanner(strings.NewReader(string(raw)))
 			// When
 			_, err := scanProcessRecord(scanner, nil)
 			// Then
@@ -62,10 +70,12 @@ func TestProcessRecord_whenTerminalPreservesMetadata(t *testing.T) {
 	for _, reason := range []string{"exited", "signaled", "timed_out", "lost", "failed"} {
 		t.Run(reason, func(t *testing.T) {
 			// Given
-			fields := `,"state":"terminal","reason":"` + reason + `","exitCode":0,"pid":null,` +
+			fields := `,"reason":"` + reason + `","exitCode":0,"pid":null,` +
 				`"startedAt":"2026-01-01T00:00:01Z","exitedAt":"2026-01-01T00:00:02Z",` +
 				`"truncatedHead":true,"firstAvailableCursor":"first","lastCursor":"last","sessionId":"session"}`
-			scanner := newJSONScanner(strings.NewReader("{" + processRecordTestBase + fields))
+			base := strings.Replace(processRecordTestBase, `"state":"running"`, `"state":"terminal"`, 1)
+			base = strings.TrimSuffix(base, `,"truncatedHead":false`)
+			scanner := newJSONScanner(strings.NewReader("{" + base + fields))
 			// When
 			record, err := scanProcessRecord(scanner, nil)
 			// Then
@@ -120,8 +130,9 @@ func TestProcessRecord_whenUnknownOrUnconsumedLogsExceedMemberLimit(t *testing.T
 
 func TestProcessListScanner_whenSystemOrUnknownMembersAppear(t *testing.T) {
 	// Given
+	visible := strings.Replace(processRecordTestBase, `"id":"record"`, `"id":"visible"`, 1)
 	scanner := newJSONScanner(strings.NewReader(`{"future":true,"items":[{` + processRecordTestBase +
-		`,"system":true},{` + processRecordTestBase + `,"id":"visible"}]}`))
+		`,"system":true},{` + visible + `}]}`))
 	var ids []string
 	// When
 	err := scanProcessList(scanner, func(p processRecord) error {

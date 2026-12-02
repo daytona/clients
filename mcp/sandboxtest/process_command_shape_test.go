@@ -28,6 +28,8 @@ func TestProcessCommandShapeMatchesKind(t *testing.T) {
 		{"code", `{"kind":"code","code":"1","language":"python"}`, 201},
 		{"inferred code", `{"code":"1","language":"python"}`, 201},
 		{"session", `{"kind":"session"}`, 201},
+		{"session timeout", `{"kind":"session","timeoutMs":1}`, 400},
+		{"session zero timeout", `{"kind":"session","timeoutMs":0}`, 400},
 		{"interactive pty", `{"kind":"pty"}`, 201},
 		{"pty argv", `{"kind":"pty","argv":["x"]}`, 201},
 		{"exec terminal", `{"kind":"exec","argv":["x"],"terminal":{"cols":80,"rows":24}}`, 400},
