@@ -1550,7 +1550,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   can show (`destroyed`, `error`, or `destroying`) raises
   `SandboxTerminalStateError`, and any other state (a read behind the event, or a later
   transition) keeps the wait polling under the same budget. When the read
-  fails, the observed success stands.
+  fails, the observed success stands, unless the client was closed or the
+  call cancelled.
 - **A terminal state that is not the target** (`error`, `destroying`,
   `destroyed`, or the state an operation fails on, such as `stopped` for a
   start that joined another caller's), whether the stream reports it live or

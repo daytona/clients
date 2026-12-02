@@ -231,8 +231,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `client_rules`, as the README's "How waits work" states them: a target
   report decides with no read (a macOS start or resume then reads once while
   budget remains); while the socket decides, the sandbox is read only to
-  confirm a terminal report that is not a target, live or held, `destroyed`
-  included (`sandbox_wait_confirm.go`: `confirmTerminal`, one read shared
+  confirm a terminal report that is not a target (any of the wait's
+  terminal states, an operation's own failure states such as `started` for
+  a pause or `stopped` / `paused` for a joined start included), live or
+  held, `destroyed` included (`sandbox_wait_confirm.go`: `confirmTerminal`, one read shared
   through the client's `confirmBook` by every wait on the id, which decides;
   `confirm_batch.go`: reads that fall due within `confirmWindow` (20ms) for
   ids of one endpoint go out as one unheld batch-wait, at most `batchMaxIDs`

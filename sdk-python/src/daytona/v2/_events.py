@@ -1588,7 +1588,7 @@ class WaitHub:
     async def _run_batch(self, slot: _BatchSlot) -> None:
         """One batch's rounds: a read of its ids, then the next no sooner than
         its interval after this one began (1 s, growing to 2 s while none of
-        its sandboxes changed, ±10% per round), never before a shared 429/503
+        its sandboxes changed, each round lengthened by 0-20%), never before a shared 429/503
         pause ends. A waiter that joins while a read is on the wire is read
         in a re-issued request, no sooner than the minimum interval after the
         read on the wire began."""

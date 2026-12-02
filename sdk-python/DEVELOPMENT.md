@@ -177,8 +177,11 @@ Reads in `_wait_for_state`:
 - The rules themselves are in the README's "How waits work"; this is where
   they live. While the socket works, the sandbox is read only to confirm a
   terminal report (`WaitHub`, contract `client_rules`). A terminal report
-  that is not a target (`error`, `destroyed`, and `destroying` unless the
-  wait targets `destroyed`, as a delete does), whether a frame brings it or
+  that is not a target (any of the wait's terminal states: `error`,
+  `destroyed`, and `destroying` unless the wait targets `destroyed`, as a
+  delete does, plus an operation's own failure states, such as `started`
+  for a pause or `stopped` / `paused` for a start joined while another
+  caller starts the sandbox), whether a frame brings it or
   the hub held it when the waiter registered, goes to `_report_terminal`:
   one read per report and socket (`_confirm_reads` / `_confirm_read`,
   shared by every waiter on the id, judged per waiter by `_judge`) decides;
@@ -244,7 +247,7 @@ Reads in `_wait_for_state`:
   `read_after_target=self._is_macos`, checked when the report arrives, for
   the boot mode and the reservation. It happens while budget remains and
   never after `destroyed`. A failed read is suppressed and the observed
-  success stands; a successful one decides (a target returns, `destroyed` /
+  success stands, unless the client was closed or the call cancelled; a successful one decides (a target returns, `destroyed` /
   `error` raise, `destroying` raises unless the wait targets `destroyed`, any
   other state polls on under the same deadline).
 

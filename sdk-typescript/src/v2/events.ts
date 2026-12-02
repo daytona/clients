@@ -3782,4 +3782,3 @@ function cancelConfirm(confirm: Confirm): void {
 function idTooLong(sandboxId: string): BadRequestError {
   return new BadRequestError(`sandbox id is too long to read: ${idCost(sandboxId) - 3} encoded bytes, at most ${BATCH_MAX_ID_BYTES - 3}`, { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
 }
-

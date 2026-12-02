@@ -10,6 +10,7 @@ lifecycle-policy deadlines and the activity clock included, as of the last
 read: call `refresh_data()` / `refreshData()` / `Refresh` to reload them.
 `start()` and `resume()` of a macOS sandbox still read it once more after the
 event, while budget remains, for the boot mode and the reservation; a failed
-read there does not raise and keeps the observed success. A
+read there does not raise and keeps the observed success, unless the client
+was closed or the call cancelled. A
 terminal event now carries the stream's error message as the raised error's
 `reason` in Python and TypeScript, as in Go.
