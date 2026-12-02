@@ -173,12 +173,19 @@ func (w *sandboxWait) awaitConfirm(
 	case !fetch.found:
 		missing := newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")
 		return stateObservation{}, answerRead, false, missing
-	case fetch.full:
-		fresh, err = w.accept(waitReadResult{detail: fetch.item})
-		return fresh, answerRead, false, err
 	}
-	fresh, err = w.acceptBatchItem(fetch.item)
+	fresh, err = w.takeConfirmRead(fetch)
 	return fresh, answerRead, false, err
+}
+
+// takeConfirmRead takes a finished confirming read's sandbox into the wait's
+// handle: a plain read's every field, a batch-wait item's as mergeBatchItem
+// takes them.
+func (w *sandboxWait) takeConfirmRead(fetch *confirmFetch) (stateObservation, error) {
+	if fetch.full {
+		return w.accept(waitReadResult{detail: fetch.item})
+	}
+	return w.acceptBatchItem(fetch.item)
 }
 
 // leave records that one member stopped waiting for a fetch; true when it

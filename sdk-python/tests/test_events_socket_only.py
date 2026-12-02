@@ -3250,3 +3250,40 @@ async def test_a_new_batch_gathers_its_first_read_but_not_past_its_earliest_budg
         assert sent and sent[0][0] - began < 0.006
     finally:
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("read_kind", ["plain", "batched"])
+async def test_a_wait_that_joins_after_the_shared_read_takes_its_metadata(
+    monkeypatch: pytest.MonkeyPatch, read_kind: str
+) -> None:
+    # Wait A's confirming read of failed@1 refuted it (booting, with metadata
+    # the handles do not have yet); wait B on another handle registers after
+    # that read and the report repeats: B's handle takes the shared read.
+    fc = FakeConnector()
+    client = _client(monkeypatch, fc)
+    ws = fc.prepare()
+    ids = ["abc-region-a"] if read_kind == "plain" else ["abc-region-a", "def-region-a"]
+    api = _Api(lambda _sid: "booting")
+    api.extra = lambda _sid: {"name": "from read", "cpu": 4}
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            first = [asyncio.create_task(lazy_sandbox(client, i).wait(timeout=0)) for i in ids]
+            await _until(lambda: sum(len(frame) for frame in _subscribed(ws)) >= len(ids))
+            for sandbox_id in ids:
+                ws.inject({"type": "event", "id": sandbox_id, "status": "failed", "version": 1})
+            await _until(lambda: len(api.single_reads) + len(api.batches) == 1)
+            await asyncio.sleep(0.05)
+            other = lazy_sandbox(client, "abc-region-a")
+            late = asyncio.create_task(other.wait(timeout=0))
+            await asyncio.sleep(0.05)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "failed", "version": 1})
+            await _until(lambda: other.name == "from read", timeout=2)
+            assert other.cpu == 4
+            assert len(api.single_reads) + len(api.batches) == 1
+            for sandbox_id in ids:
+                ws.inject({"type": "event", "id": sandbox_id, "status": "running", "version": 2})
+            await asyncio.wait_for(asyncio.gather(*first, late), timeout=2)
+    finally:
+        await client.close()

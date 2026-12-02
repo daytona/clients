@@ -70,6 +70,10 @@ type confirmReport struct {
 	has   bool
 	fresh stateObservation
 	err   error
+	// read is the fetch that answered the latest read: a wait that joins
+	// after it takes its sandbox into its own handle (every field the read
+	// carried), as the members did.
+	read *confirmFetch
 }
 
 func (c *Client) confirmations() *confirmBook {
@@ -221,9 +225,15 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 			return o.reportDecides(ctx)
 		case stepShared:
 			r := s.report
-			fresh, err := r.fresh, r.err
+			fresh, err, read := r.fresh, r.err, r.read
 			book.mu.Unlock()
-			decided, outcomeErr := o.judge(ctx, fresh, err, false)
+			own := false
+			if read != nil && err == nil {
+				// The handle takes the shared read as its members' did.
+				fresh, err = w.takeConfirmRead(read)
+				own = true
+			}
+			decided, outcomeErr := o.judge(ctx, fresh, err, own)
 			if !decided {
 				book.mu.Lock()
 				o.refutedBy(r)
@@ -291,6 +301,7 @@ func (o *waitObserver) await(
 		// The back-off runs from the read's end, so a slow read does not bring
 		// the next one forward.
 		r.has, r.fresh, r.err, r.lastAt, r.factor = true, fresh, readErr, time.Now(), fetch.factor
+		r.read = fetch
 		r.fetch = nil
 		close(r.busy)
 		r.busy = nil

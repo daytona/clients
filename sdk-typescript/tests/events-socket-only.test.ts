@@ -2524,4 +2524,41 @@ describe('review round 5', () => {
       await new Promise((resolve) => server.close(resolve))
     }
   }, 15_000)
+
+  it.each(['plain', 'batched'] as const)('gives a wait that joins after the shared %s read its metadata', async (readKind) => {
+    // Wait A's confirming read of failed@1 refuted it (booting, with metadata
+    // the handles do not have yet); wait B on another handle registers after
+    // that read and the report repeats: B's handle takes the shared read.
+    const api = fakeApi(() => 'booting')
+    const withMetadata = (dto: SandboxDto): SandboxDto => ({ ...dto, name: 'from read', cpu: 4 } as SandboxDto)
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: unknown) => {
+      const response = (await original(url, config)) as { data: { sandboxes?: SandboxDto[] } & SandboxDto; headers: unknown }
+      if (response.data.sandboxes !== undefined) return { ...response, data: { sandboxes: response.data.sandboxes.map(withMetadata) } }
+      return { ...response, data: withMetadata(response.data) }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const { createSandbox } = await import('./helpers/sandbox')
+    const ids = readKind === 'plain' ? ['abc-regiona'] : ['abc-regiona', 'def-regiona']
+    const reads = (): number => api.singleReads.length + api.batches.length
+    try {
+      const first = ids.map((id) => createSandbox(detail(id, 'booting'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h).wait({ timeoutSeconds: 0 }))
+      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= ids.length)
+      for (const id of ids) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      await until(() => reads() === 1)
+      await new Promise((r) => setTimeout(r, 50))
+      const other = createSandbox(detail('abc-regiona', 'booting'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+      const late = other.wait({ timeoutSeconds: 0 })
+      await new Promise((r) => setTimeout(r, 50))
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 1 })
+      await until(() => other.name === 'from read', 2_000)
+      expect(other.cpu).toBe(4)
+      expect(reads()).toBe(1)
+      for (const id of ids) ws.inject({ type: 'event', id, status: 'running', version: 2 })
+      await Promise.all([...first, late])
+    } finally {
+      await h.detach()
+    }
+  })
 })

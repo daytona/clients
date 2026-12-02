@@ -1799,3 +1799,70 @@ func TestWait_anEqualVersionTargetCorrectionQueuedDuringItsConfirmingReadWins(t 
 		require.Equal(t, int32(1), reads.Load())
 	})
 }
+
+func TestWait_aWaitThatJoinsAfterTheSharedReadTakesItsMetadata(t *testing.T) {
+	for _, readKind := range []string{"plain", "batched"} {
+		t.Run(readKind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: wait A's confirming read of failed@1 refuted it (booting,
+				// with metadata the handles do not have yet); wait B on another
+				// handle of the sandbox registers after that read.
+				reads := 0
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					reads++
+					item := func(id string) map[string]any {
+						detail := sandboxFixture(id)
+						detail["status"], detail["name"], detail["cpu"] = "booting", "from read", 4
+						return detail
+					}
+					if r.URL.Path != "/sandboxes/batch-wait" {
+						writeJSON(t, w, item(strings.TrimPrefix(r.URL.Path, "/sandboxes/")))
+						return
+					}
+					items := []any{}
+					for _, id := range strings.Split(r.URL.Query().Get("ids"), ",") {
+						items = append(items, item(id))
+					}
+					writeJSON(t, w, map[string]any{"sandboxes": items})
+				})
+				source := &idSource{}
+				sandbox.client.stateSource = source
+				ids := []string{"sbx"}
+				if readKind == "batched" {
+					ids = append(ids, "sbxtwo")
+				}
+				done := make(chan error, 2*len(ids))
+				for _, id := range ids {
+					handle, err := sandbox.client.lifecycleSandbox(id)
+					require.NoError(t, err)
+					go func() { done <- handle.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+				}
+				synctest.Wait()
+				for _, id := range ids {
+					source.send(id, stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+				}
+				time.Sleep(time.Second)
+				synctest.Wait()
+				require.Equal(t, 1, reads)
+				other, err := sandbox.client.lifecycleSandbox("sbx")
+				require.NoError(t, err)
+				go func() { done <- other.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
+				synctest.Wait()
+				// When: the report repeats; B joins it.
+				source.send("sbx", stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+				synctest.Wait()
+				// Then: B's handle took the shared read's metadata, with no new
+				// read.
+				require.Equal(t, "from read", other.Info().Name)
+				require.InDelta(t, 4, other.Info().Resources.CPU, 0)
+				require.Equal(t, 1, reads)
+				for _, id := range ids {
+					source.send(id, stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
+				}
+				for range len(ids) + 1 {
+					require.NoError(t, <-done)
+				}
+			})
+		})
+	}
+}
