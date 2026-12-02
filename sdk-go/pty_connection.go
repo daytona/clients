@@ -34,15 +34,18 @@ type PTYConnection struct {
 	readErr   error
 	// pending holds replayed output not read yet, delivered before the socket's.
 	pending []byte
-	// cursor is the replay position the connection was opened with, if any.
+	// cursor is the replay position the connection was opened with, when
+	// replay is set; an empty cursor then means the start of the log.
 	cursor   string
+	replay   bool
 	received bool
 	// tail is the log position still to read after the socket closed, one
-	// page per Read that needs more; empty when there is none. tailSeen holds
+	// page per Read that needs more, while tailPending is set. tailSeen holds
 	// the cursors it has read from: a repeated one ends it, as in every
 	// cursor walk.
-	tail     string
-	tailSeen map[string]bool
+	tail        string
+	tailPending bool
+	tailSeen    map[string]bool
 }
 
 // PTYAttachOptions configures ProcessHandle.Attach. Nil selects live output only.
@@ -66,18 +69,23 @@ func (h *ProcessHandle) Attach(ctx context.Context, opts ...*PTYAttachOptions) (
 	if len(opts) > 1 {
 		return nil, badRequest("Attach takes at most one PTYAttachOptions")
 	}
-	cursor := ""
-	if len(opts) == 1 && opts[0] != nil {
-		cursor = opts[0].Cursor
+	if len(opts) == 1 && opts[0] != nil && opts[0].Cursor != "" {
+		return h.attach(ctx, opts[0].Cursor, true, nil)
 	}
-	return h.attach(ctx, cursor, nil)
+	return h.attach(ctx, "", false, nil)
 }
 
 // attachFromStart replays the terminal from its first output: the cursor is
 // opaque, so it comes from a first-page log read, whose frames are delivered
-// before the connection's.
+// before the connection's. A log whose start the sandbox no longer keeps
+// (ProcessKeepLogsNone drops it when the process ends) is replayed from its
+// first available position, or, when there is none, the connection is live
+// only, as an attach without a cursor is.
 func (h *ProcessHandle) attachFromStart(ctx context.Context) (*PTYConnection, error) {
 	page, err := h.LogPage(ctx, &ProcessLogsOptions{Encoding: LogEncodingBase64})
+	if resume, expired := expiredCursorResume(err); expired {
+		return h.attach(ctx, resume, resume != "", nil)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -85,10 +93,14 @@ func (h *ProcessHandle) attachFromStart(ctx context.Context) (*PTYConnection, er
 	if err != nil {
 		return nil, err
 	}
-	return h.attach(ctx, page.NextCursor, initial)
+	// An empty next cursor is still a replay position (the start of the log),
+	// never a live-only attach, which would lose output written meanwhile.
+	return h.attach(ctx, page.NextCursor, true, initial)
 }
 
-func (h *ProcessHandle) attach(ctx context.Context, cursor string, initial []byte) (*PTYConnection, error) {
+func (h *ProcessHandle) attach(
+	ctx context.Context, cursor string, replay bool, initial []byte,
+) (*PTYConnection, error) {
 	switch h.kind {
 	case ProcessKindExec, ProcessKindSession, ProcessKindCode:
 		return nil, newSDKError(CodeUnsupportedOperation, 400, "attach is only supported for pty handles")
@@ -113,7 +125,7 @@ func (h *ProcessHandle) attach(ctx context.Context, cursor string, initial []byt
 		return nil, err
 	}
 	var query url.Values
-	if cursor != "" {
+	if replay {
 		query = url.Values{"cursor": {cursor}}
 	}
 	endpoint, err := relativeURL(base, "/processes/"+segment+"/attach", query)
@@ -137,7 +149,9 @@ func (h *ProcessHandle) attach(ctx context.Context, cursor string, initial []byt
 	scope.pause()
 	// Reader streams into the caller's buffer, so a large frame needs no whole-message allocation.
 	socket.SetReadLimit(-1)
-	connection := &PTYConnection{handle: h, socket: socket, scope: scope, pending: initial, cursor: cursor}
+	connection := &PTYConnection{
+		handle: h, socket: socket, scope: scope, pending: initial, cursor: cursor, replay: replay,
+	}
 	connection.stop = context.AfterFunc(requestCtx, func() { connection.closeOnce.Do(connection.closeSocket) })
 	return connection, nil
 }
@@ -156,9 +170,9 @@ func (c *PTYConnection) Read(data []byte) (int, error) {
 			c.pending = c.pending[n:]
 			return n, nil
 		}
-		if c.tail != "" {
+		if c.tailPending {
 			if err := c.readTailPage(); err != nil {
-				c.tail, c.readErr = "", err
+				c.tailPending, c.readErr = false, err
 			}
 			continue
 		}
@@ -207,21 +221,27 @@ func (c *PTYConnection) readFailure(err error) error {
 			status != websocket.StatusNoStatusRcvd) {
 		return transportError(c.scope.ctx, err)
 	}
-	if c.cursor != "" && !c.received {
+	if c.replay && !c.received {
 		// A process that ended before the connection opened gets no replay
 		// over it: its output after the cursor is read from the log.
-		c.tail = c.cursor
+		c.tail, c.tailPending = c.cursor, true
 	}
 	return io.EOF
 }
 
-// readTailPage reads one page of the log tail into pending.
+// readTailPage reads one page of the log tail into pending. A position the
+// sandbox no longer keeps moves on to its first available one, or ends the
+// log when there is none.
 func (c *PTYConnection) readTailPage() error {
 	if c.tailSeen == nil {
 		c.tailSeen = make(map[string]bool)
 	}
 	c.tailSeen[c.tail] = true
 	page, err := c.handle.LogPage(c.scope.ctx, &ProcessLogsOptions{Cursor: c.tail, Encoding: LogEncodingBase64})
+	if resume, expired := expiredCursorResume(err); expired {
+		c.tail, c.tailPending = resume, resume != "" && !c.tailSeen[resume]
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -231,11 +251,21 @@ func (c *PTYConnection) readTailPage() error {
 	}
 	c.pending = data
 	if page.EOF || page.NextCursor == "" || c.tailSeen[page.NextCursor] {
-		c.tail = ""
+		c.tailPending = false
 	} else {
 		c.tail = page.NextCursor
 	}
 	return nil
+}
+
+// expiredCursorResume reports whether err is a CURSOR_EXPIRED refusal, and the
+// first position the log still has (empty when it names none).
+func expiredCursorResume(err error) (string, bool) {
+	var sdkErr *Error
+	if !errors.Is(err, ErrCursorExpired) || !errors.As(err, &sdkErr) {
+		return "", false
+	}
+	return sdkErr.Details.FirstAvailableCursor, true
 }
 
 // logFrameBytes concatenates base64 log frames' exact bytes.

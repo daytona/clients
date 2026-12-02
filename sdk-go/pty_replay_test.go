@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -222,6 +223,37 @@ func TestPTYCreate_whenTailCursorsCycle(t *testing.T) {
 	require.Len(t, fake.requests(), 5)
 }
 
+func TestPTYCreate_whenFirstPageHasAnEmptyNextCursor(t *testing.T) {
+	// Given: a first page with no frames and an empty next cursor, and a
+	// process whose output (written before the connection opened) is in the log.
+	var logReads atomic.Int32
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /toolbox/sbx/processes": jsonHandler(t, ptyFixture("pty")),
+		"GET /toolbox/sbx/processes/p/logs": func(w http.ResponseWriter, _ *http.Request) {
+			if logReads.Add(1) == 1 {
+				writeJSON(t, w, logPage("", false))
+				return
+			}
+			writeJSON(t, w, logPage("c1", true, "written before the connection opened"))
+		},
+		"GET /toolbox/sbx/processes/p/attach": rawWebSocket(t, closeWithoutStatus),
+	})
+	sandbox := newPTYTestSandbox(t, fake.Server)
+	// When
+	connection, err := sandbox.PTY().Create(t.Context(), "", nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, connection.Close()) })
+	output, err := io.ReadAll(connection)
+	// Then: the attach replays from the start (an empty cursor, not none), and
+	// the output reaches the caller.
+	require.NoError(t, err)
+	require.Equal(t, "written before the connection opened", string(output))
+	requests := fake.requests()
+	require.Len(t, requests, 4)
+	require.True(t, requests[2].Query.Has("cursor"))
+	require.Empty(t, requests[2].Query.Get("cursor"))
+}
+
 func TestPTYAttach_whenCursorIsGiven(t *testing.T) {
 	// Given
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
@@ -321,4 +353,99 @@ func TestPTYCreate_whenReplayPageIsMalformed(t *testing.T) {
 	requests := fake.requests()
 	require.Len(t, requests, 3)
 	require.Equal(t, http.MethodDelete, requests[2].Method)
+}
+
+func cursorExpired(t *testing.T, w http.ResponseWriter, firstAvailable string) {
+	t.Helper()
+	body := map[string]string{"code": "CURSOR_EXPIRED", "source": SourceDaemon, "message": "evicted"}
+	if firstAvailable != "" {
+		body["firstAvailableCursor"] = firstAvailable
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	writeJSON(t, w, body)
+}
+
+func TestPTYCreate_whenLogStartIsNoLongerKept(t *testing.T) {
+	for _, test := range []struct {
+		name, firstAvailable, socketData, logData string
+		wantCursor                                bool
+		want                                      string
+	}{
+		// keepLogs none, a process that ended before the first read: live only, as before.
+		{name: "no position named", want: ""},
+		{name: "first available position", firstAvailable: "f1", socketData: "kept", wantCursor: true, want: "kept"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given
+			frames := [][]byte{}
+			if test.socketData != "" {
+				frames = append(frames, binaryFrame(test.socketData))
+			}
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST /toolbox/sbx/processes": jsonHandler(t, ptyFixture("pty")),
+				"GET /toolbox/sbx/processes/p/logs": func(w http.ResponseWriter, _ *http.Request) {
+					cursorExpired(t, w, test.firstAvailable)
+				},
+				"GET /toolbox/sbx/processes/p/attach": rawWebSocket(t, append(frames, closeWithoutStatus)...),
+			})
+			sandbox := newPTYTestSandbox(t, fake.Server)
+			// When
+			connection, err := sandbox.PTY().Create(t.Context(), "", &PTYOptions{KeepLogs: ProcessKeepLogsNone})
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, connection.Close()) })
+			output, err := io.ReadAll(connection)
+			// Then
+			require.NoError(t, err)
+			require.Equal(t, test.want, string(output))
+			requests := fake.requests()
+			require.Len(t, requests, 3)
+			require.Equal(t, test.wantCursor, requests[2].Query.Has("cursor"))
+			require.Equal(t, test.firstAvailable, requests[2].Query.Get("cursor"))
+		})
+	}
+}
+
+func TestPTYCreate_whenLogTailIsNoLongerKept(t *testing.T) {
+	for _, test := range []struct {
+		name, firstAvailable, want string
+		reads                      int
+	}{
+		{name: "no position named", want: "", reads: 2},
+		{name: "first available position", firstAvailable: "f1", want: "kept", reads: 3},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST /toolbox/sbx/processes": jsonHandler(t, ptyFixture("pty")),
+				"GET /toolbox/sbx/processes/p/logs": func(w http.ResponseWriter, r *http.Request) {
+					switch r.URL.Query().Get("cursor") {
+					case "":
+						writeJSON(t, w, logPage("c1", false))
+					case "c1":
+						cursorExpired(t, w, test.firstAvailable)
+					default:
+						writeJSON(t, w, logPage("f2", true, "kept"))
+					}
+				},
+				"GET /toolbox/sbx/processes/p/attach": rawWebSocket(t, closeWithoutStatus),
+			})
+			sandbox := newPTYTestSandbox(t, fake.Server)
+			// When
+			connection, err := sandbox.PTY().Create(t.Context(), "", nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, connection.Close()) })
+			output, err := io.ReadAll(connection)
+			// Then: the log tail ends normally, or moves on to the first available position.
+			require.NoError(t, err)
+			require.Equal(t, test.want, string(output))
+			logReads := 0
+			for _, request := range fake.requests() {
+				if request.Path == "/toolbox/sbx/processes/p/logs" {
+					logReads++
+				}
+			}
+			require.Equal(t, test.reads, logReads)
+		})
+	}
 }

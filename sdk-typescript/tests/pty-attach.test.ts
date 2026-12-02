@@ -203,9 +203,104 @@ describe('PTY attach', () => {
     expect(get).toHaveBeenCalledTimes(1)
   })
 
-  it('deletes the PTY when the first log page is malformed', async () => {
+  it('replays from the start of the log when the first page\'s next cursor is empty', async () => {
+    // Given: an empty first page with an empty next cursor, and output in the log by the time the socket closes.
+    get.mockResolvedValueOnce(page('', false)).mockResolvedValueOnce(page('c1', true, 'written before the connection opened'))
+    const pending = pty().attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    // When
+    socket.serverClose(1005)
+    // Then: the attach asked for replay from the start (an empty cursor, not none), and the output arrives.
+    const query = new URL(socket.url).searchParams
+    expect(query.has('cursor')).toBe(true)
+    expect(query.get('cursor')).toBe('')
+    await expect(readAll(connection)).resolves.toBe('written before the connection opened')
+  })
+
+  describe('a log the sandbox no longer keeps (CURSOR_EXPIRED)', () => {
+    const expired = (firstAvailableCursor?: string): Error =>
+      createDaytonaError('the requested position was evicted by log retention', 409, 'CURSOR_EXPIRED', 'DAYTONA_DAEMON',
+        firstAvailableCursor === undefined ? {} : { firstAvailableCursor })
+
+    it('attaches live only, as before, when the first page names no position', async () => {
+      // Given: keepLogs 'none' and a process that ended before the first read.
+      get.mockRejectedValueOnce(expired())
+      const pending = pty().attach('echo hi', { keepLogs: 'none' })
+      const socket = await nextSocket()
+      socket.accept()
+      const { connection } = await pending
+      // When
+      socket.serverClose(1005)
+      // Then
+      await expect(readAll(connection)).resolves.toBe('')
+      expect(new URL(socket.url).searchParams.has('cursor')).toBe(false)
+      expect(get).toHaveBeenCalledTimes(1)
+      expect(remove).not.toHaveBeenCalled()
+    })
+
+    it('replays from the first available position the first page names', async () => {
+      get.mockRejectedValueOnce(expired('f1'))
+      const pending = pty().attach()
+      const socket = await nextSocket()
+      socket.accept()
+      const { connection } = await pending
+      socket.message('kept')
+      socket.serverClose(1005)
+      await expect(readAll(connection)).resolves.toBe('kept')
+      expect(new URL(socket.url).searchParams.get('cursor')).toBe('f1')
+    })
+
+    it('ends the log tail normally when it names no position', async () => {
+      get.mockResolvedValueOnce(page('c1', false)).mockRejectedValueOnce(expired())
+      const pending = pty().attach()
+      const socket = await nextSocket()
+      socket.accept()
+      const { connection } = await pending
+      socket.serverClose(1005)
+      await expect(readAll(connection)).resolves.toBe('')
+      expect(get).toHaveBeenCalledTimes(2)
+    })
+
+    it('continues the log tail from the first available position it names', async () => {
+      get.mockResolvedValueOnce(page('c1', false)).mockRejectedValueOnce(expired('f1'))
+        .mockResolvedValueOnce(page('f2', true, 'kept'))
+      const pending = pty().attach()
+      const socket = await nextSocket()
+      socket.accept()
+      const { connection } = await pending
+      socket.serverClose(1005)
+      await expect(readAll(connection)).resolves.toBe('kept')
+      expect(get.mock.calls.at(-1)?.[0]).toBe('/processes/p/logs?cursor=f1&encoding=base64')
+    })
+  })
+
+  it('ends normally when the caller closes the connection while a log tail read fails', async () => {
     // Given
-    get.mockResolvedValueOnce({ ...page('c1', false), frames: [{ cursor: 'c0', channel: 'pty', timestamp: 1, data: 'not base64!' }] })
+    let failRead: (error: Error) => void = () => undefined
+    get.mockResolvedValueOnce(page('c1', false))
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { failRead = reject }))
+    const pending = pty().attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    socket.serverClose(1005)
+    const iterator = connection.readable[Symbol.asyncIterator]()
+    const read = iterator.next()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    // When
+    connection.close()
+    failRead(new ConnectionError('offline'))
+    // Then
+    await expect(read).resolves.toMatchObject({ done: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await expect(iterator.next()).resolves.toMatchObject({ done: true })
+  })
+
+  it.each(['not base64!', 'AB==', 'ABC=', 'QQ'])('deletes the PTY when the first log page carries %j as frame data', async (data) => {
+    // Given
+    get.mockResolvedValueOnce({ ...page('c1', false), frames: [{ cursor: 'c0', channel: 'pty', timestamp: 1, data }] })
     // When / Then
     await expect(pty().attach()).rejects.toBeInstanceOf(BadRequestError)
     expect(remove).toHaveBeenCalledWith('/processes/p')

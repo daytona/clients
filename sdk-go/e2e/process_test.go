@@ -119,6 +119,15 @@ func TestProcessLive(t *testing.T) {
 		require.Contains(t, string(output), "pty-early")
 		require.NoError(t, connection.Handle().Delete(ctx))
 	})
+	t.Run("pty without logs", func(t *testing.T) {
+		// Given a command that ends at once, with logs dropped when it ends.
+		connection, createErr := sandbox.PTY().Create(ctx, "true", &daytona.PTYOptions{KeepLogs: daytona.ProcessKeepLogsNone})
+		// Then the terminal still connects and ends normally.
+		require.NoError(t, createErr)
+		defer func() { require.NoError(t, connection.Close()) }()
+		_, readErr := io.ReadAll(connection)
+		require.NoError(t, readErr)
+	})
 	t.Run("pty refused cursor", func(t *testing.T) {
 		// Given a running terminal.
 		handle, startErr := sandbox.PTY().Start(ctx, "sleep 30", nil)

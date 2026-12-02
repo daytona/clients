@@ -294,10 +294,20 @@ export class ProcessHandle {
   /**
    * @internal `pty.attach()`: replays the terminal from its first output.
    * The cursor is opaque, so it comes from a first-page log read, whose
-   * frames are delivered before the connection's.
+   * frames are delivered before the connection's. A log whose start the
+   * sandbox no longer keeps (`keepLogs: 'none'` drops it when the process
+   * ends) is replayed from its first available position, or, when there is
+   * none, the connection is live only, as an attach without a cursor is.
    */
   public async attachFromStart(): Promise<PtyDuplex> {
-    const page = await this.logs({ encoding: 'base64' })
+    let page: LogPage
+    try {
+      page = await this.logs({ encoding: 'base64' })
+    } catch (error) {
+      const resume = expiredCursorResume(error)
+      if (resume === null) throw error
+      return this.openTerminal(resume, [])
+    }
     return this.openTerminal(page.nextCursor, page.items.map((frame) => logFrameBytes(frame.data)))
   }
 
@@ -356,14 +366,31 @@ export class ProcessHandle {
    * sandbox closed before sending anything: a process that ended before the
    * connection opened gets no replay over it, so its last output is read
    * from the log, a page at a time as the caller reads. `next` is absent at
-   * the end of the log.
+   * the end of the log. A position the sandbox no longer keeps moves on to
+   * its first available one, or ends the log when there is none.
    */
   private async logTailPage(cursor: string): Promise<TailPage> {
-    const page = await this.logs({ cursor, encoding: 'base64' })
+    let page: LogPage
+    try {
+      page = await this.logs({ cursor, encoding: 'base64' })
+    } catch (error) {
+      const resume = expiredCursorResume(error)
+      if (resume === null) throw error
+      return resume === undefined ? { chunks: [] } : { chunks: [], next: resume }
+    }
     const chunks = page.items.map((frame) => logFrameBytes(frame.data))
     const done = page.eof || page.nextCursor === '' || page.nextCursor === cursor
     return done ? { chunks } : { chunks, next: page.nextCursor }
   }
+}
+
+/**
+ * For a `CURSOR_EXPIRED` refusal, the first position the log still has
+ * (`undefined` when it names none); `null` for any other error.
+ */
+function expiredCursorResume(error: unknown): string | undefined | null {
+  if (!(error instanceof DaytonaError) || error.code !== 'CURSOR_EXPIRED') return null
+  return error.firstAvailableCursor === undefined || error.firstAvailableCursor === '' ? undefined : error.firstAvailableCursor
 }
 
 interface TailPage {
@@ -425,6 +452,7 @@ function terminalConnection(
       }
     }, (error: unknown) => {
       reading = false
+      if (tail === undefined) return
       end(error instanceof Error ? error : new ConnectionError('the terminal log could not be read'))
     })
   }

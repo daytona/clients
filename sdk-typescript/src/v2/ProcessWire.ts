@@ -432,7 +432,10 @@ export function streamEvent(message: SseMessage): StreamLogEvent | undefined {
   }
 }
 
-const STANDARD_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+// Canonical padded base64 (RFC 4648 section 3.5): the bits a padded group leaves
+// unused are zero, so the last symbol before `==` has a value divisible by 16
+// (A, Q, g, w) and the one before `=` a value divisible by 4.
+const STANDARD_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$/
 
 /** A log frame's `base64` payload as bytes; anything but standard padded base64 is a malformed response. */
 export function logFrameBytes(data: string): Uint8Array {
