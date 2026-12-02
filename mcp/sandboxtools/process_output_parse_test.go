@@ -1,65 +1,92 @@
 // Copyright Daytona Platforms Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-package sandboxtools_test
+package sandboxtools
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
-	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
-
-	"github.com/daytona/clients/mcp/v2/sandboxtest"
-	"github.com/daytona/clients/mcp/v2/sandboxtools"
 )
 
-func TestProcessLogs_whenFramesAreTinyBoundsParsedPages(t *testing.T) {
-	// Given: a running process whose output arrives in one-byte frames with
-	// long cursors, an ever-advancing stream of large pages.
-	daemon := sandboxtest.New(t)
-	id := daemon.PutProcess(sandboxtest.Process{})
-	type frame struct {
-		Cursor    string `json:"cursor"`
-		Channel   string `json:"channel"`
-		Data      string `json:"data"`
-		Timestamp int64  `json:"timestamp"`
-	}
-	pad := strings.Repeat("c", 200)
-	pages := 0
-	daemon.Handle("GET /processes/{id}/logs", func(w http.ResponseWriter, _ *http.Request) {
-		pages++
-		frames := make([]frame, 5000)
-		for i := range frames {
-			frames[i] = frame{Cursor: fmt.Sprintf("%s-%d-%d", pad, pages, i), Channel: "stdout", Data: "eA==", Timestamp: 1}
+// tinyFrameDaemon serves a running process whose output arrives in one-byte
+// frames with long cursors: each log request gets a page of 5,000 frames
+// continuing the last. It counts the log page bytes the tools read.
+type tinyFrameDaemon struct {
+	mu       sync.Mutex
+	pages    int
+	consumed int64
+}
+
+func (*tinyFrameDaemon) QuietReads() bool { return false }
+
+func (d *tinyFrameDaemon) Do(_ context.Context, req *http.Request, limit int64, _ DoOptions) (*http.Response, error) {
+	var page io.Reader
+	switch req.URL.Path {
+	case "/processes/record":
+		page = strings.NewReader("{" + processRecordTestBase + "}")
+	case "/processes/record/logs":
+		d.mu.Lock()
+		d.pages++
+		number := d.pages
+		d.mu.Unlock()
+		var frames strings.Builder
+		cursor := ""
+		for i := range 5000 {
+			if i > 0 {
+				frames.WriteByte(',')
+			}
+			cursor = fmt.Sprintf("%s-%d-%d", strings.Repeat("c", 200), number, i)
+			fmt.Fprintf(&frames, `{"cursor":%q,"channel":"stdout","data":"eA==","timestamp":1}`, cursor)
 		}
-		page, err := json.Marshal(struct {
-			Frames        []frame `json:"frames"`
-			Next          string  `json:"nextCursor"`
-			EOF           bool    `json:"eof"`
-			TruncatedHead bool    `json:"truncatedHead"`
-		}{Frames: frames, Next: frames[len(frames)-1].Cursor})
-		assert.NoError(t, err)
-		w.Header().Set("Content-Type", "application/json")
-		_, err = w.Write(page)
-		assert.NoError(t, err)
-	})
-	state := sandboxtools.NewState(sandboxtools.StateConfig{})
+		page = &countedPage{Reader: strings.NewReader(`{"frames":[` + frames.String() + `],"nextCursor":"` + cursor +
+			`","eof":false,"truncatedHead":false}`), daemon: d}
+	default:
+		page = strings.NewReader(`{"workDir":"/workspace"}`)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Body: LimitBody(io.NopCloser(page), limit)}, nil
+}
+
+// countedPage counts the bytes read from a log page.
+type countedPage struct {
+	*strings.Reader
+	daemon *tinyFrameDaemon
+}
+
+func (b *countedPage) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	b.daemon.mu.Lock()
+	b.daemon.consumed += int64(n)
+	b.daemon.mu.Unlock()
+	return n, err
+}
+
+func TestProcessLogs_whenFramesAreTinyBoundsParsedPages(t *testing.T) {
+	// Given: output in one-byte frames, about 240 bytes of page JSON each.
+	daemon := &tinyFrameDaemon{}
+	state := NewState(StateConfig{})
 	defer state.Close()
-	raw, err := json.Marshal(map[string]string{"process_id": id})
+	raw, err := json.Marshal(map[string]string{"process_id": "record"})
 	require.NoError(t, err)
 	// When
-	result := sandboxtools.Run(t.Context(), state, sandboxtools.Env{
-		SandboxID: "sandbox", Daemon: daemon, Grant: sandboxtools.Grant{Exec: true},
-	}, "sandbox_process_logs", raw, nil)
+	result := Run(t.Context(), state, Env{SandboxID: "sandbox", Daemon: daemon, Grant: Grant{Exec: true}},
+		"sandbox_process_logs", raw, nil)
 	defer result.Release()
-	// Then: the call stops after about 32 MiB of pages (each page is a little
-	// over 1 MiB), not after 8 MiB of one-byte output, and says where to resume.
-	require.False(t, result.Tool.IsError, fileResultText(t, result))
-	require.LessOrEqual(t, pages, 40, "pages read: "+strconv.Itoa(pages))
-	require.NotEmpty(t, outputHeader(fileResultText(t, result), "next_cursor"))
+	// Then: the pages and any tail replay read exactly the 32 MiB budget,
+	// plus the byte that shows a cut page continues, and the call says where
+	// to resume.
+	text, ok := result.Tool.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	require.False(t, result.Tool.IsError, text.Text)
+	require.Equal(t, int64(logParseLimit+1), daemon.consumed, "pages read: %d", daemon.pages)
+	header, _, _ := strings.Cut(text.Text, "--- stdout [")
+	require.Regexp(t, `(?m)^next_cursor: \S+$`, header)
 }

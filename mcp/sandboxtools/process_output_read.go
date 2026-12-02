@@ -85,11 +85,19 @@ func (o *processOutput) fetchPage(ctx context.Context, c *call, id string) error
 }
 
 func (o *processOutput) requestPage(ctx context.Context, c *call, id string) (err error) {
+	// A page may use only what is left of the call's parse budget, so the
+	// pages and the tail replay together never parse more than logParseLimit;
+	// a page cut by it ends the read like one past logPageLimit.
+	budget := min(logPageLimit, logParseLimit-o.parsedBytes)
+	if budget <= 0 {
+		o.stopAtLimit(errOutputStop)
+		return errOutputStop
+	}
 	query := url.Values{"encoding": {"base64"}, "limit": {"5000"}}
 	if o.cursor.Position.After != "" {
 		query.Set("cursor", o.cursor.Position.After)
 	}
-	resp, err := c.do(ctx, requestSpec{Path: "/processes/" + id + "/logs", Query: query, Limit: logPageLimit})
+	resp, err := c.do(ctx, requestSpec{Path: "/processes/" + id + "/logs", Query: query, Limit: budget})
 	if err != nil {
 		return err
 	}
