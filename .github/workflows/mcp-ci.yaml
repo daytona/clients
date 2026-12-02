@@ -71,13 +71,21 @@ jobs:
       - name: Daytona MCP tools remain compatible with the latest CLI release
         run: |
           set -euo pipefail
-          latest=$(git tag --merged HEAD --list 'v*' --sort=-version:refname |
-            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed -n '1p' || true)
+          releases=$(git tag --merged HEAD --list 'v*' --sort=-version:refname |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
           previous=$(mktemp)
           trap 'rm -f "$previous"' EXIT
           for golden in project project-tools project-writes one-sandbox; do
             path="cli/internal/mcp/server/testdata/${golden}.json"
-            if [ -z "$latest" ] || ! git cat-file -e "${latest}:${path}" 2>/dev/null; then
+            # The newest stable release on this branch that has this golden.
+            latest=""
+            for release in $releases; do
+              if git cat-file -e "${release}:${path}" 2>/dev/null; then
+                latest=$release
+                break
+              fi
+            done
+            if [ -z "$latest" ]; then
               echo "::notice::No CLI release has ${path}; skipping its released-tool compatibility check"
               continue
             fi
