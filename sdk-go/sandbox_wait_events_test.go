@@ -1989,10 +1989,20 @@ func TestWait_aWaitThatJoinsAsTheReadsLastMemberLeavesNeverHangs(t *testing.T) {
 		})
 		ctx, cancel := context.WithCancel(t.Context())
 		doneFirst, doneSecond := make(chan error, 1), make(chan error, 1)
+		registered := func(count int) func() bool {
+			return func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				return watches == count
+			}
+		}
+		// Each wait has registered its watch before the next step, so no
+		// frame is sent to a source nobody watches; only the cancellation's
+		// timing varies.
 		go func() { doneFirst <- sandbox.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
-		time.Sleep(2 * time.Millisecond)
+		require.Eventually(t, registered(1), 5*time.Second, time.Millisecond)
 		go func() { doneSecond <- other.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
-		time.Sleep(2 * time.Millisecond)
+		require.Eventually(t, registered(2), 5*time.Second, time.Millisecond)
 		first.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
 		time.Sleep(time.Duration(iteration%5) * time.Millisecond)
 		go cancel()
