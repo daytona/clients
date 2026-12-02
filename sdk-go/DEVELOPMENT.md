@@ -337,7 +337,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   later; every 429 from batch-wait is transient, `batchReadRetryable`, while
   other reads keep `readRetryable`, where a 429 `LIMIT_EXCEEDED` is final), and the
   read back-off on transient failures. A wait that joins a batch on the wire
-  signals `batchSlot.joined`; `readJoinable` cancels the request once 1s has
+  either rides the request (`batchSlot.rides`: the request already carries
+  its sandbox, has gone out, its hold ends within the wait's budget, and the
+  wait may take an answer that predates it, `sandboxWait.mayRide`), taking
+  its answer with no re-issue (`answeredMembers`), or signals
+  `batchSlot.joined`; then `readJoinable` cancels the request once 1s has
   passed since it began and the round re-issues it with the newcomer. An
   answer takes the members it decides out of their batch at once
   (`batchReader.settle`, using each member's `decides`: a missing sandbox,
