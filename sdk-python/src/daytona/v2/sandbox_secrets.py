@@ -7,7 +7,7 @@ from typing import Final, Sequence, Union
 
 import httpx
 
-from ._core import finite_number, parse_json_response
+from ._core import finite_number, has_surrogate, parse_json_response
 from .errors import create_error
 from .types import JsonObject, JsonValue, SandboxSecretAttachment, SandboxSecretsInfo
 
@@ -24,6 +24,10 @@ def serialize_sandbox_secrets_input(
         if isinstance(item, str):
             if creating and not item:
                 raise create_error("sandbox secret names must not be empty", 400, "BAD_REQUEST", "SDK")
+            if has_surrogate(item):
+                raise create_error(
+                    "sandbox secret names must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK"
+                )
             items.append(item)
             continue
         if not isinstance(item, dict):
@@ -35,11 +39,19 @@ def serialize_sandbox_secrets_input(
             raise create_error("sandbox secret attachment name must be a string", 400, "BAD_REQUEST", "SDK")
         if creating and not name:
             raise create_error("sandbox secret names must not be empty", 400, "BAD_REQUEST", "SDK")
+        if has_surrogate(name):
+            raise create_error(
+                "sandbox secret attachment name must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK"
+            )
         env = item.get("env")
         if env is not None and not isinstance(env, str):
             raise create_error("sandbox secret attachment env must be a string", 400, "BAD_REQUEST", "SDK")
         attachment: JsonObject = {"name": name}
         if env is not None:
+            if has_surrogate(env):
+                raise create_error(
+                    "sandbox secret attachment env must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK"
+                )
             attachment["env"] = env
         items.append(attachment)
     return {_INPUT_FIELD: items}
