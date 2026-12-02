@@ -330,18 +330,19 @@ func TestWatchesReadInBatchesUntilANewSocketSendsItsFirstFrame(t *testing.T) {
 	f.hub.config.Connect = func(ctx context.Context, region string) (Connection, error) {
 		count++
 		if count == 1 {
-			return Connection{RetryAfter: time.Second, MintRefused: true}, errors.New("HTTP 429")
+			// The next mint is more than a second away: the watch reads.
+			return Connection{RetryAfter: 2 * time.Second, MintRefused: true}, errors.New("HTTP 429")
 		}
 		return connect(ctx, region)
 	}
 	_, release, activity := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
 	defer release()
-	awaitTimer(t, f.clock, f.clock.Now().Add(time.Second))
+	awaitTimer(t, f.clock, f.clock.Now().Add(2*time.Second))
 	reading, _ := activity.Reading()
 	require.True(t, reading)
 
 	// When the next socket opens and subscribes, but sends nothing yet
-	f.clock.advance(time.Second)
+	f.clock.advance(2 * time.Second)
 	p := receive(t, f.accepted)
 	nextFrame(t, p, "subscribe")
 
@@ -499,4 +500,38 @@ func TestASubscribeSendTimeIsRecordedOnlyOnceItsFrameIsWritten(t *testing.T) {
 	require.Equal(t, written, s.entries["sbx"].lastSent)
 	require.Equal(t, []time.Time{written}, s.entries["sbx"].sentAt)
 	expectClosed(t, signal)
+}
+
+func TestAMintThatSucceedsResetsTheRefusedMintBackOff(t *testing.T) {
+	// Given: two refused mints grew the back-off.
+	f := newFixture(t, 0)
+	f.hub.mu.Lock()
+	defer f.hub.mu.Unlock()
+	s := f.hub.session(endpointKey{value: "a"}, "a")
+	w := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: s}
+	s.entries["sbx"] = &entry[Update]{listeners: map[*listener[Update]]struct{}{w: {}}, version: -1}
+	refused := Connection{MintRefused: true, RetryAfter: time.Second}
+	s.failed(refused, errors.New("HTTP 429"))
+	s.failed(refused, errors.New("HTTP 429"))
+	require.Equal(t, 2, s.mints)
+	// When: the next mint succeeds but the upgrade fails.
+	s.failed(Connection{Minted: true}, errors.New("upgrade refused"))
+	// Then: the refused-mint back-off starts over.
+	require.Zero(t, s.mints)
+}
+
+func TestARefusedMintWhoseNextMintIsOneSecondAwayReadsNothing(t *testing.T) {
+	// The contract reads the watches in batches only when the next connect is
+	// more than min_interval_ms (1 s) away.
+	f := newFixture(t, 0)
+	f.hub.mu.Lock()
+	defer f.hub.mu.Unlock()
+	s := f.hub.session(endpointKey{value: "a"}, "a")
+	w := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: s}
+	s.entries["sbx"] = &entry[Update]{listeners: map[*listener[Update]]struct{}{w: {}}, version: -1}
+	f.hub.random = func() float64 { return 0 }
+	s.failed(Connection{MintRefused: true, RetryAfter: time.Second}, errors.New("HTTP 429"))
+	require.False(t, s.reading)
+	s.failed(Connection{MintRefused: true, RetryAfter: 1500 * time.Millisecond}, errors.New("HTTP 429"))
+	require.True(t, s.reading)
 }

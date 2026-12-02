@@ -64,6 +64,10 @@ func (s *session[T]) connect() (Connection, error) {
 
 func (s *session[T]) failed(connection Connection, err error) {
 	h := s.hub
+	if connection.Minted {
+		// A mint that succeeds resets the refused-mint back-off.
+		s.mints = 0
+	}
 	for id, e := range s.entries {
 		e.sent, e.cached, e.fresh, e.sentAt, e.lastSent = false, nil, true, nil, time.Time{}
 		if len(e.listeners) == 0 {
@@ -86,10 +90,14 @@ func (s *session[T]) failed(connection Connection, err error) {
 	}
 	if connection.MintRefused {
 		// Not a failed connect: mint again after reconnect_backoff (full
-		// jitter) with the hint as its floor; the count resets when a socket
-		// opens, and the watches are read in batches meanwhile.
-		s.setReading(true)
-		s.retryAt = h.clock.Now().Add(max(connection.RetryAfter, h.backoff(s.mints)))
+		// jitter) with the hint as its floor; the count resets when a mint
+		// succeeds. The watches are read in batches meanwhile when the next
+		// mint is more than readWhileConnectAway away.
+		delay := max(connection.RetryAfter, h.backoff(s.mints))
+		if delay > readWhileConnectAway {
+			s.setReading(true)
+		}
+		s.retryAt = h.clock.Now().Add(delay)
 		s.mints++
 		return
 	}

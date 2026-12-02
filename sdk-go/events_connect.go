@@ -38,7 +38,7 @@ func (c *Client) connectSandboxEvents(ctx context.Context, region string) (event
 	}
 	request, err := c.api().makeRequest(ctx, apiRequest{Path: "/events/" + segment})
 	if err != nil {
-		return events.Connection{}, err
+		return events.Connection{Minted: true}, err
 	}
 	// Only the one-use ticket authenticates the upgrade; never send the bearer.
 	dialCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -59,6 +59,7 @@ func (c *Client) connectSandboxEvents(ctx context.Context, region string) (event
 			}
 		}
 		policy := eventsFailure(failure)
+		policy.Minted = true
 		// An expired/consumed upgrade ticket gets a fresh mint, unlike mint auth.
 		if response != nil && response.StatusCode == http.StatusUnauthorized {
 			policy.Permanent = false
@@ -66,9 +67,10 @@ func (c *Client) connectSandboxEvents(ctx context.Context, region string) (event
 		return policy, failure
 	}
 	if conn.Subprotocol() != events.Subprotocol {
-		return events.Connection{}, errors.Join(badRequest("unexpected events subprotocol"), conn.CloseNow())
+		failure := errors.Join(badRequest("unexpected events subprotocol"), conn.CloseNow())
+		return events.Connection{Minted: true}, failure
 	}
-	return events.Connection{Socket: conn}, nil
+	return events.Connection{Socket: conn, Minted: true}, nil
 }
 
 func eventsFailure(err error) events.Connection {

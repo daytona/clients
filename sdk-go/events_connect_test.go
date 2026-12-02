@@ -155,3 +155,19 @@ func TestEventsMintAnswering501WithAnotherCodeIsAFailedConnect(t *testing.T) {
 	require.Error(t, err)
 	require.False(t, result.Permanent)
 }
+
+func TestEventsAFailedUpgradeAfterAMintReportsTheMint(t *testing.T) {
+	// The mint succeeded: the refused-mint back-off resets, whatever the
+	// upgrade then does.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /events/a/ticket": jsonHandler(t, map[string]string{"ticket": "test-ticket"}),
+		"GET /events/a": func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		},
+	})
+	client := newEventsTestClient(t, fake.Server)
+	result, err := client.connectSandboxEvents(t.Context(), "a")
+	require.Error(t, err)
+	require.True(t, result.Minted)
+	require.False(t, result.Permanent)
+}

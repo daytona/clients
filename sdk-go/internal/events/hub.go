@@ -43,7 +43,10 @@ type Connection struct {
 	Socket      *websocket.Conn
 	Permanent   bool
 	MintRefused bool
-	RetryAfter  time.Duration
+	// Minted: the ticket mint succeeded (whatever the upgrade did), which
+	// resets the refused-mint back-off.
+	Minted     bool
+	RetryAfter time.Duration
 }
 
 // Config binds a hub to its owner's transport and observation type.
