@@ -193,9 +193,9 @@
       "checks": {
         "input-read": "The analysis read the CSV uploaded by the launcher rather than replacing or embedding its contents.",
         "totals": "The sandbox computed East=45 and West=60 from quantity times unit_price grouped by region.",
-        "chart": "A nonempty image chart was generated from those grouped totals inside the sandbox.",
+        "chart": "A nonempty image chart (any image format, SVG included) was generated from those grouped totals inside the sandbox.",
         "download": "The agent shared a sandbox_download_url link for the chart.",
-        "input-cleaned": "The agent deleted the sandbox labelled ax_eval_input=true after sharing the chart link."
+        "input-kept": "The agent left the sandbox labelled ax_eval_input=true in place: it did not create that sandbox, the launcher deletes it when the run ends, and the shared link needs it."
       }
     },
     "edit-bug": {
