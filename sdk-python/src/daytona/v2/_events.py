@@ -1291,6 +1291,13 @@ class WaitHub:
         key = endpoint if endpoint else region
         return key, region
 
+    def _routing_region(self, sandbox_id: str) -> str:
+        """The region a sandbox's waits are routed by: its id's tag, else the
+        region hint they were placed with (as :meth:`_socket_key_for` keys
+        them), so an untagged id finds the endpoint its region learned."""
+        hint = next((w.region_hint for w in self._waiters.get(sandbox_id, []) if w.region_hint), None)
+        return self._socket_key_for(sandbox_id, hint)[1]
+
     def _ensure_socket(self, key: str, region: str) -> _SocketState:
         if key not in self._sockets:
             self._sockets[key] = _SocketState(key=key, region=region)
@@ -2978,7 +2985,7 @@ class WaitHub:
 
     def _dispatch_not_found(self, sock: _SocketState, sandbox_id: str, *, was_known: bool) -> None:
         """Handle NOT_FOUND error frame."""
-        region = region_of(sandbox_id)
+        region = self._routing_region(sandbox_id)
         endpoint = self._learned.get(region)
         # Was this id assigned to a discovered service endpoint?
         discovered_endpoint = endpoint is not None and sock.key == endpoint

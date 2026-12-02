@@ -1427,6 +1427,12 @@ export class WaitHub {
     return [key, region]
   }
 
+  /** The region a sandbox's waits are routed by: its id's tag, else the region hint they were placed with (as `socketKeyFor` keys them), so an untagged id finds the endpoint its region learned. */
+  private routingRegion(sandboxId: string): string {
+    const hint = (this.waiters.get(sandboxId) ?? []).find((w) => w.regionHint)?.regionHint
+    return this.socketKeyFor(sandboxId, hint)[1]
+  }
+
   private ensureSocket(key: string, region: string): SocketState {
     let sock = this.sockets.get(key)
     if (sock === undefined) {
@@ -3247,7 +3253,7 @@ export class WaitHub {
   }
 
   private dispatchNotFound(sock: SocketState, sandboxId: string, wasKnown: boolean): void {
-    const region = regionOf(sandboxId)
+    const region = this.routingRegion(sandboxId)
     const destination = this.learned.get(region)
     // A learned destination may become stale.
     const mapRouted = destination !== undefined && sock.key === destination

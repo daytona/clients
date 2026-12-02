@@ -3946,3 +3946,38 @@ async def test_a_confirming_read_the_handle_cannot_take_fails_only_its_own_wait(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await client.close()
+
+
+@pytest.mark.anyio
+async def test_a_learned_endpoints_not_found_for_an_untagged_id_routed_by_its_hint_is_retried_by_region() -> (
+    None
+):
+    # An untagged id is routed by its region hint to the endpoint that region
+    # learned; that endpoint answers NOT_FOUND (was_known=true): the client
+    # forgets it and subscribes once more on the region's socket, instead of
+    # concluding the sandbox is gone (a delete must not report done).
+    sandbox_id = "0b8e4a8e5d0c4c8a9f3e2d1c0b9a8e70"
+    fc = FakeConnector()
+    learned_ws = fc.prepare()
+    region_ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    for_destroyed = _TargetPredicate(states=frozenset({"destroyed"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "running")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            hub.learn(sandbox_id, "learned-endpoint", "region-a")
+            waiting = asyncio.create_task(
+                hub.wait(sandbox_id, for_destroyed, timeout=0, region_hint="region-a")
+            )
+            await _until(lambda: _subscribed(learned_ws) == [[sandbox_id]])
+            learned_ws.inject({"type": "error", "id": sandbox_id, "code": "NOT_FOUND", "was_known": True})
+            await _until(lambda: [sandbox_id] in _subscribed(region_ws))
+            assert not waiting.done()
+            # One socket per route: the learned one, then the region's.
+            assert fc.connection_count() == 2
+            region_ws.inject({"type": "snapshot", "id": sandbox_id, "status": "deleted", "version": 2})
+            assert (await asyncio.wait_for(waiting, timeout=2)).state == "destroyed"
+    finally:
+        await hub._close_hub()

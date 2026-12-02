@@ -2989,4 +2989,32 @@ describe('review round 5', () => {
     expect(signals.every((signal) => signal.aborted)).toBe(true)
     expect(signals).toHaveLength(phase === 'request' ? 1 : 0)
   })
+
+  it('retries a not-found from a learned endpoint by region for an untagged id routed by its hint', async () => {
+    // An untagged id is routed by its region hint to the endpoint that region
+    // learned; that endpoint answers NOT_FOUND (was_known=true): the client
+    // forgets it and subscribes once more on the region's socket, instead of
+    // concluding the sandbox is gone.
+    const id = '0b8e4a8e5d0c4c8a9f3e2d1c0b9a8e70'
+    const api = fakeApi(() => 'running')
+    const learnedSocket = new FakeWebSocket()
+    const regionSocket = new FakeWebSocket()
+    const h = hub(api, [learnedSocket, regionSocket])
+    try {
+      h.learn(id, 'learned-endpoint', 'regiona')
+      const waiting = h.wait(id, targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>(['error'])), { timeout: 0, reader: api.instance, regionHint: 'regiona' })
+      let settled: unknown = 'pending'
+      waiting.then((value) => { settled = value }, (error: unknown) => { settled = error })
+      await until(() => learnedSocket.subscribed().length === 1)
+      learnedSocket.inject({ type: 'error', id, code: 'NOT_FOUND', was_known: true })
+      await until(() => regionSocket.subscribed().flat().includes(id))
+      expect(settled).toBe('pending')
+      // One socket per route: the learned one, then the region's.
+      expect(api.mints).toBe(2)
+      regionSocket.inject({ type: 'snapshot', id, status: 'deleted', version: 2 })
+      await expect(waiting).resolves.toMatchObject({ state: 'destroyed' })
+    } finally {
+      await h.detach()
+    }
+  })
 })
