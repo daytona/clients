@@ -3167,3 +3167,23 @@ async def test_an_equal_version_correction_is_applied_while_a_snapshot_is_pendin
         assert len(api.single_reads) == 1
     finally:
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_batch_items_toolbox_url_is_adopted_when_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Batch items carry no toolbox URL today; one that does is adopted as a
+    # full read's is.
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    client = _client(monkeypatch, FakeConnector())
+    item = {**_sandbox_detail_payload("victim", "running"), "toolbox_proxy_url": "https://toolbox-new.test"}
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.get(f"{_API_URL}/sandboxes/batch-wait").respond(200, json={"sandboxes": [item]})
+            sandbox = lazy_sandbox(client, "victim")
+            sandbox._toolbox_proxy_url = "https://toolbox-old.test"
+            await sandbox.wait(timeout=5)
+        assert sandbox.state == "started"
+        adopted = urlsplit(sandbox._toolbox_proxy_url)
+        assert (adopted.scheme, adopted.hostname) == ("https", "toolbox-new.test")
+    finally:
+        await client.close()

@@ -1122,7 +1122,7 @@ class AsyncSandbox:
         )
         return fresh
 
-    def _adopt_batch_item(self, detail: JsonObject) -> None:
+    def _adopt_batch_item(self, detail: JsonObject) -> Optional[AsyncSandbox]:
         """Take a batched read's item: its state and wire status, its error
         message when it carries the field (a null clears the handle's, an
         omitted one keeps it), and every other field it carries present and
@@ -1145,6 +1145,25 @@ class AsyncSandbox:
         # Timestamps the item carries replace the handle's; a null one keeps it.
         updates["wire_timestamps"] = {**info.wire_timestamps, **fresh.wire_timestamps}
         self._info = dataclasses.replace(info, **updates)  # type: ignore[arg-type]
+        # Batch items carry no toolbox proxy URL today; one that does is
+        # validated and adopted as a full read's is (the caller rebinds the
+        # handle to it, ``_adopt_toolbox_endpoint``).
+        if not (detail.get("toolbox_proxy_url") or detail.get("toolboxProxyUrl")):
+            return None
+        return AsyncSandbox._from_api(
+            detail,
+            self._require_api(),
+            None,
+            toolbox_owner=self._toolbox_owner,
+            toolbox_url=self._direct_toolbox_url,
+            toolbox_base_url=self._toolbox_base_url,
+            toolbox_token=self._toolbox_token,
+            direct_toolbox_url=self._direct_toolbox_url,
+            request_timeout=self._request_timeout,
+            hub=self._events_hub(),
+            hub_provider=self._hub_provider,
+            toolbox_url_from_api=True,
+        )
 
     async def _wait_for_state(
         self,
@@ -1230,7 +1249,7 @@ class AsyncSandbox:
                 if outcome.full_read:
                     full_read = self._adopt_read(outcome.detail)
                 else:
-                    self._adopt_batch_item(outcome.detail)
+                    full_read = self._adopt_batch_item(outcome.detail) or full_read
                 last_read = (self.state, self.raw_state or "", self.error)
                 return
             # A frame without a status leaves the wire status unknown (None,
