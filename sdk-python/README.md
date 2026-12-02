@@ -1368,15 +1368,20 @@ A context's `run(code, *, cwd=None, timeout=None)` takes no `env`: set it when
 the context is created. If an explicit named
 context vanished, `interpreter.run(..., context=...)` / `context.run()` surface
 the typed `SessionNotFoundError`; recreate the context yourself and decide what
-to rerun. `timeout=` is enforced client-side **(seconds)** and includes time
-queued behind another run in the same context: a run whose budget runs out
-while queued returns a `timed_out` result without starting. When it runs out
-during the run, the SDK interrupts the kernel (like ^C) and waits up to about
-10 more seconds for the run to stop before returning the interrupted result, so
-a run can take up to about 10 seconds longer than `timeout` (up to about 20
-when the sandbox cannot take the interrupt at once and the SDK keeps retrying
-it). Cancelling the task
-that awaits a run (`AsyncDaytona`) closes the request in flight without
+to rerun. `timeout=` is enforced client-side **(seconds)** and covers the
+whole run. Time queued behind another run in the same context counts: a run
+whose budget runs out while queued returns a result with
+`process.reason == "timed_out"` without starting. The setup requests (creating
+an `isolated=True` run's throwaway context, then submitting the code) are
+bounded by the budget left: one that outlives it raises `ClientTimeoutError`,
+and an isolated run whose context creation used up the budget raises
+`RequestTimeoutError` without running the code (both 408, `REQUEST_TIMEOUT`;
+the throwaway context is deleted, best effort, either way). When the budget
+runs out during the run, the SDK interrupts the kernel (like ^C) and waits up
+to about 10 more seconds for the run to stop before returning the interrupted
+result, so a run can take up to about 10 seconds longer than `timeout` (up to
+about 20 when the sandbox cannot take the interrupt at once and the SDK keeps
+retrying it). Cancelling the task that awaits a run (`AsyncDaytona`) closes the request in flight without
 interrupting the kernel, so code that started keeps running there; a run
 waiting behind another in the same context leaves the queue without starting.
 Results are split into `results[]`, `logs{stdout,stderr}`,

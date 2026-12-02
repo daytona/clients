@@ -448,7 +448,8 @@ class AsyncFileSystemService:
         cancelled or failed upload can leave it truncated; use
         ``atomic=True`` (a temporary file renamed into place) when readers
         must see either the old file or the whole new one. On a filesystem
-        that cannot rename atomically (a volume mount) ``atomic=True`` raises
+        that cannot rename atomically (such as a volume mount)
+        ``atomic=True`` raises
         :class:`~daytona.v2.errors.AtomicUploadUnsupportedError`; the SDK
         never retries non-atomically.
         """

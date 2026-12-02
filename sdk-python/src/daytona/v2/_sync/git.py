@@ -66,12 +66,11 @@ class GitService:
         ``timeout`` bounds the whole request in seconds (default 1800, ``0``
         for no limit). The SDK sends ``username`` and ``password`` as given,
         but the sandbox uses them only as a pair: with just one of them the
-        clone runs without credentials. A
-        timeout (or, on the async client, cancelling the awaiting task) ends
-        the SDK's wait, not the clone: a clone that times out can keep running
-        and leave ``path`` behind, and a retry into the same path then fails
-        because it is not empty. Clone into a new path, or remove the old one
-        first.
+        clone runs without credentials. A timeout (or, on the async client,
+        cancelling the awaiting task) ends the SDK's wait, not the clone: a
+        clone that times out can keep running and leave ``path`` behind, and a
+        retry into the same path then fails because it is not empty. Clone into
+        a new path, or remove the old one first.
         """
         return self._bridge.call(
             lambda: self._impl.clone(
@@ -144,17 +143,17 @@ class GitService:
     ) -> None:
         """Pull from the configured or named remote.
 
-        Fast-forward only: when the histories have diverged it fails instead
-        of merging. With neither ``branch`` nor ``remote`` it pulls the
+        Fast-forward only: when the histories have diverged it fails instead of
+        merging. With neither ``branch`` nor ``remote`` it pulls the
         checked-out branch's configured upstream; otherwise it pulls the
         checked-out branch from ``remote`` (default ``origin``), and
         ``branch``, when given, must name the checked-out branch (else
         ``BadRequestError``). ``remote`` names a remote configured in the
         repository, not a URL. The SDK sends ``username`` and ``password`` as
         given, but the sandbox uses them only as a pair: with just one of them
-        the pull runs without credentials. ``timeout`` bounds the whole request in seconds (default
-        1800, ``0`` for no limit); a timeout ends the SDK's wait, not the pull
-        in the sandbox.
+        the pull runs without credentials. ``timeout`` bounds the whole request
+        in seconds (default 1800, ``0`` for no limit); a timeout ends the SDK's
+        wait, not the pull in the sandbox.
         """
         return self._bridge.call(
             lambda: self._impl.pull(
@@ -177,12 +176,12 @@ class GitService:
         """Push to the configured or named remote.
 
         Pushes ``branch`` (default: the checked-out branch) to ``remote``
-        (default ``origin``), a remote configured in the repository, not a
-        URL. The SDK sends ``username`` and ``password`` as given, but the
-        sandbox uses them only as a pair: with just one of them the push runs
-        without credentials. ``timeout``
-        bounds the whole request in seconds (default 1800, ``0`` for no
-        limit); a timeout ends the SDK's wait, not the push in the sandbox.
+        (default ``origin``), a remote configured in the repository, not a URL.
+        The SDK sends ``username`` and ``password`` as given, but the sandbox
+        uses them only as a pair: with just one of them the push runs without
+        credentials. ``timeout`` bounds the whole request in seconds (default
+        1800, ``0`` for no limit); a timeout ends the SDK's wait, not the push
+        in the sandbox.
         """
         return self._bridge.call(
             lambda: self._impl.push(

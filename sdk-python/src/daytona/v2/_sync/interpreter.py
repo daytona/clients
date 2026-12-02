@@ -129,16 +129,30 @@ class InterpreterService:
         wait/kill, but it does not reconstruct this decomposed result on
         another worker. A vanished explicit context surfaces the API's typed
         ``SESSION_NOT_FOUND`` error; callers decide whether to recreate the
-        context and what to rerun. ``timeout`` is the caller wait budget in
-        seconds; ``0`` waits unbounded. It is enforced client-side and
-        includes time spent queued behind another run in the same context: a
-        run whose budget runs out while queued returns a ``timed_out`` result
-        without starting, and nothing is interrupted. When it runs out during
-        the run, the SDK interrupts the kernel (like ^C) and waits up to about
-        10 more seconds for the run to stop before returning the interrupted
-        result, so a run can take up to about 10 seconds longer than
-        ``timeout`` (up to about 20 when the sandbox cannot take the interrupt
-        at once and the SDK keeps retrying it).
+        context and what to rerun.
+
+        **Timeout.** ``timeout`` is the caller wait budget in seconds; ``0``
+        waits unbounded. It is enforced client-side and covers the whole run:
+
+        - Time queued behind another run in the same context counts. A run
+          whose budget runs out while queued returns a result with
+          ``process.reason == "timed_out"`` without starting, and nothing is
+          interrupted.
+        - The setup requests (creating an ``isolated=True`` run's throwaway
+          context, then submitting the code) are bounded by the budget left.
+          One that outlives it raises
+          :class:`~daytona.v2.errors.ClientTimeoutError` (408,
+          ``REQUEST_TIMEOUT``), and an isolated run whose context creation
+          used up the budget raises
+          :class:`~daytona.v2.errors.RequestTimeoutError` (408,
+          ``REQUEST_TIMEOUT``) without running the code. The throwaway context
+          is deleted (best effort) either way.
+        - When the budget runs out during the run, the SDK interrupts the
+          kernel (like ^C) and waits up to about 10 more seconds for the run
+          to stop before returning the interrupted result, so a run can take
+          up to about 10 seconds longer than ``timeout`` (up to about 20 when
+          the sandbox cannot take the interrupt at once and the SDK keeps
+          retrying it).
 
         **First run of a language.** The sandbox starts the language's kernel
         on its first run, installing it when the image does not ship it:
