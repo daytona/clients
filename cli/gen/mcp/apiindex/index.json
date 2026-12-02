@@ -348,6 +348,32 @@
                     "type": "boolean",
                     "description": "Default-deny toggle. With a non-null `allow_domains`, omitted or null\nnormalizes to `true`, and an explicit `false` is rejected with\n`400 NETWORK_POLICY_DOMAINS",
                     "nullable": true
+                  },
+                  "outbound_proxy": {
+                    "description": "Sends the sandbox's web egress through this HTTP or HTTPS forward\nproxy. Omitted or null means egress is not proxied. Combines with every\nother rule in the poli",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "description": "The forward proxy a network policy sends egress through, as requested.",
+                        "properties": {
+                          "credentials_secret": {
+                            "type": "string",
+                            "description": "Name of a project secret whose value is `username:password`, sent to\nthe proxy as HTTP basic proxy authorization. The value never enters\nthe sandbox. The secret",
+                            "nullable": true
+                          },
+                          "url": {
+                            "type": "string",
+                            "description": "The proxy URL: `http://` or `https://`, a host, and an optional port\n(default 80 for `http`, 443 for `https`). It must not contain\ncredentials, a path other tha"
+                          }
+                        },
+                        "required": [
+                          "url"
+                        ]
+                      }
+                    ]
                   }
                 }
               }
@@ -739,6 +765,32 @@
                     "type": "boolean",
                     "description": "Default-deny toggle. With a non-null `allow_domains`, omitted or null\nnormalizes to `true`, and an explicit `false` is rejected with\n`400 NETWORK_POLICY_DOMAINS",
                     "nullable": true
+                  },
+                  "outbound_proxy": {
+                    "description": "Sends the sandbox's web egress through this HTTP or HTTPS forward\nproxy. Omitted or null means egress is not proxied. Combines with every\nother rule in the poli",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "description": "The forward proxy a network policy sends egress through, as requested.",
+                        "properties": {
+                          "credentials_secret": {
+                            "type": "string",
+                            "description": "Name of a project secret whose value is `username:password`, sent to\nthe proxy as HTTP basic proxy authorization. The value never enters\nthe sandbox. The secret",
+                            "nullable": true
+                          },
+                          "url": {
+                            "type": "string",
+                            "description": "The proxy URL: `http://` or `https://`, a host, and an optional port\n(default 80 for `http`, 443 for `https`). It must not contain\ncredentials, a path other tha"
+                          }
+                        },
+                        "required": [
+                          "url"
+                        ]
+                      }
+                    ]
                   }
                 }
               }
@@ -2125,7 +2177,7 @@
         }
       ],
       "responses": {
-        "200": "244ae84ac98a2bd6",
+        "200": "135f3a5a6e811638",
         "400": "af6ad896c2c6570f",
         "401": "af6ad896c2c6570f",
         "403": "af6ad896c2c6570f",
@@ -2244,73 +2296,6 @@
       }
     },
     {
-      "operation": "get_sandbox_usage_history",
-      "method": "GET",
-      "path": "/sandboxes/{sandbox_id}/usage/history",
-      "summary": "Get sandbox usage history",
-      "description": "Returns resource usage in minute or hour buckets for the requested half-open time range.",
-      "tags": [
-        "usage"
-      ],
-      "security": [
-        "api_key",
-        "platform_token"
-      ],
-      "class": "read",
-      "policy": "read",
-      "parameters": [
-        {
-          "name": "sandbox_id",
-          "in": "path",
-          "description": "The sandbox ID",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "end_at",
-          "in": "query",
-          "description": "End of the time range, exclusive. Defaults to now.",
-          "required": false,
-          "schema": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        {
-          "name": "resolution",
-          "in": "query",
-          "description": "Bucket size. Defaults to `minute`.",
-          "required": false,
-          "schema": {
-            "type": "string",
-            "enum": [
-              "minute",
-              "hour"
-            ]
-          }
-        },
-        {
-          "name": "start_at",
-          "in": "query",
-          "description": "Start of the time range, inclusive. Defaults to 24 hours before `end_at`.",
-          "required": false,
-          "schema": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      ],
-      "responses": {
-        "200": "920e088010241103",
-        "400": "af6ad896c2c6570f",
-        "401": "af6ad896c2c6570f",
-        "403": "af6ad896c2c6570f",
-        "404": "af6ad896c2c6570f"
-      }
-    },
-    {
       "operation": "get_secret",
       "method": "GET",
       "path": "/secrets/{name}",
@@ -2426,63 +2411,6 @@
         "401": "af6ad896c2c6570f",
         "403": "af6ad896c2c6570f",
         "502": "af6ad896c2c6570f"
-      }
-    },
-    {
-      "operation": "get_usage_report",
-      "method": "GET",
-      "path": "/usage/report",
-      "summary": "Get a project usage report",
-      "description": "Returns sandbox usage for the project. Changes can take up to 30 seconds to appear.",
-      "tags": [
-        "usage"
-      ],
-      "security": [
-        "api_key",
-        "platform_token"
-      ],
-      "class": "read",
-      "policy": "read",
-      "parameters": [
-        {
-          "name": "end_at",
-          "in": "query",
-          "description": "End of the time range, exclusive. Defaults to now.",
-          "required": false,
-          "schema": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        {
-          "name": "resolution",
-          "in": "query",
-          "description": "Bucket size. Defaults to `hour`.",
-          "required": false,
-          "schema": {
-            "type": "string",
-            "enum": [
-              "hour",
-              "day"
-            ]
-          }
-        },
-        {
-          "name": "start_at",
-          "in": "query",
-          "description": "Start of the time range, inclusive. Defaults to 24 hours before `end_at`.",
-          "required": false,
-          "schema": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      ],
-      "responses": {
-        "200": "6896c39ed0cc06f9",
-        "400": "af6ad896c2c6570f",
-        "401": "af6ad896c2c6570f",
-        "403": "af6ad896c2c6570f"
       }
     },
     {
@@ -4236,13 +4164,39 @@
                 "type": "boolean",
                 "description": "Default-deny toggle. With a non-null `allow_domains`, omitted or null\nnormalizes to `true`, and an explicit `false` is rejected with\n`400 NETWORK_POLICY_DOMAINS",
                 "nullable": true
+              },
+              "outbound_proxy": {
+                "description": "Sends the sandbox's web egress through this HTTP or HTTPS forward\nproxy. Omitted or null means egress is not proxied. Combines with every\nother rule in the poli",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "The forward proxy a network policy sends egress through, as requested.",
+                    "properties": {
+                      "credentials_secret": {
+                        "type": "string",
+                        "description": "Name of a project secret whose value is `username:password`, sent to\nthe proxy as HTTP basic proxy authorization. The value never enters\nthe sandbox. The secret",
+                        "nullable": true
+                      },
+                      "url": {
+                        "type": "string",
+                        "description": "The proxy URL: `http://` or `https://`, a host, and an optional port\n(default 80 for `http`, 443 for `https`). It must not contain\ncredentials, a path other tha"
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ]
+                  }
+                ]
               }
             }
           }
         ]
       },
       "responses": {
-        "202": "244ae84ac98a2bd6",
+        "202": "135f3a5a6e811638",
         "400": "af6ad896c2c6570f",
         "401": "af6ad896c2c6570f",
         "403": "af6ad896c2c6570f",
@@ -5561,6 +5515,158 @@
         "cpu_types"
       ]
     },
+    "135f3a5a6e811638": {
+      "type": "object",
+      "properties": {
+        "applied": {
+          "description": "Rules currently active for the sandbox, or null when the policy is open.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "allow_cidrs": {
+                  "type": "array",
+                  "description": "IPv4 addresses and CIDR ranges allowed by the policy.",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "allow_domains": {
+                  "type": "array",
+                  "description": "Domain names allowed by the policy, or null when domain filtering is not configured.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "nullable": true
+                },
+                "block_all": {
+                  "type": "boolean",
+                  "description": "Whether traffic is denied unless an allow rule matches."
+                },
+                "outbound_proxy": {
+                  "type": "object",
+                  "description": "The forward proxy the sandbox's egress is sent through, or omitted\nwhen egress is not proxied.",
+                  "properties": {
+                    "credentials_secret": {
+                      "type": "string",
+                      "description": "Name of the project secret that holds the proxy credentials, or\nomitted when the proxy is used without credentials."
+                    },
+                    "url": {
+                      "type": "string",
+                      "description": "The proxy URL in normalized form: `\u003cscheme\u003e://\u003chost\u003e:\u003cport\u003e`, with the\nhost lowercased, an IPv6 address in brackets, and the scheme's default\nport filled in."
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Policy format version: `3` when `outbound_proxy` is set, else `2`."
+                }
+              },
+              "required": [
+                "version",
+                "block_all",
+                "allow_cidrs"
+              ]
+            }
+          ]
+        },
+        "applied_revision": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Revision currently active for the sandbox.",
+          "nullable": true
+        },
+        "applied_start_id": {
+          "type": "string",
+          "description": "The sandbox start the active revision was applied to, or `null` when\nno revision is active.",
+          "nullable": true
+        },
+        "desired": {
+          "description": "Requested rules, or null when the policy is open.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "allow_cidrs": {
+                  "type": "array",
+                  "description": "IPv4 addresses and CIDR ranges allowed by the policy.",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "allow_domains": {
+                  "type": "array",
+                  "description": "Domain names allowed by the policy, or null when domain filtering is not configured.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "nullable": true
+                },
+                "block_all": {
+                  "type": "boolean",
+                  "description": "Whether traffic is denied unless an allow rule matches."
+                },
+                "outbound_proxy": {
+                  "type": "object",
+                  "description": "The forward proxy the sandbox's egress is sent through, or omitted\nwhen egress is not proxied.",
+                  "properties": {
+                    "credentials_secret": {
+                      "type": "string",
+                      "description": "Name of the project secret that holds the proxy credentials, or\nomitted when the proxy is used without credentials."
+                    },
+                    "url": {
+                      "type": "string",
+                      "description": "The proxy URL in normalized form: `\u003cscheme\u003e://\u003chost\u003e:\u003cport\u003e`, with the\nhost lowercased, an IPv6 address in brackets, and the scheme's default\nport filled in."
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                },
+                "version": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Policy format version: `3` when `outbound_proxy` is set, else `2`."
+                }
+              },
+              "required": [
+                "version",
+                "block_all",
+                "allow_cidrs"
+              ]
+            }
+          ]
+        },
+        "desired_revision": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Revision of the requested rules."
+        },
+        "error": {
+          "type": "string",
+          "description": "Failure detail when the requested rules could not be applied.",
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "description": "Application status of the requested rules.",
+          "nullable": true
+        }
+      },
+      "required": [
+        "desired_revision"
+      ]
+    },
     "16d9f0e177df3e9c": {
       "type": "object",
       "description": "Free Macs and prices per Mac model, per region.",
@@ -5894,124 +6000,6 @@
       "required": [
         "id",
         "status"
-      ]
-    },
-    "244ae84ac98a2bd6": {
-      "type": "object",
-      "properties": {
-        "applied": {
-          "description": "Rules currently active for the sandbox, or null when the policy is open.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "allow_cidrs": {
-                  "type": "array",
-                  "description": "IPv4 addresses and CIDR ranges allowed by the policy.",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "allow_domains": {
-                  "type": "array",
-                  "description": "Domain names allowed by the policy, or null when domain filtering is not configured.",
-                  "items": {
-                    "type": "string"
-                  },
-                  "nullable": true
-                },
-                "block_all": {
-                  "type": "boolean",
-                  "description": "Whether traffic is denied unless an allow rule matches."
-                },
-                "version": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Policy format version."
-                }
-              },
-              "required": [
-                "version",
-                "block_all",
-                "allow_cidrs"
-              ]
-            }
-          ]
-        },
-        "applied_revision": {
-          "type": "integer",
-          "format": "int64",
-          "description": "Revision currently active for the sandbox.",
-          "nullable": true
-        },
-        "applied_start_id": {
-          "type": "string",
-          "description": "The sandbox start the active revision was applied to, or `null` when\nno revision is active.",
-          "nullable": true
-        },
-        "desired": {
-          "description": "Requested rules, or null when the policy is open.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "allow_cidrs": {
-                  "type": "array",
-                  "description": "IPv4 addresses and CIDR ranges allowed by the policy.",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "allow_domains": {
-                  "type": "array",
-                  "description": "Domain names allowed by the policy, or null when domain filtering is not configured.",
-                  "items": {
-                    "type": "string"
-                  },
-                  "nullable": true
-                },
-                "block_all": {
-                  "type": "boolean",
-                  "description": "Whether traffic is denied unless an allow rule matches."
-                },
-                "version": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Policy format version."
-                }
-              },
-              "required": [
-                "version",
-                "block_all",
-                "allow_cidrs"
-              ]
-            }
-          ]
-        },
-        "desired_revision": {
-          "type": "integer",
-          "format": "int64",
-          "description": "Revision of the requested rules."
-        },
-        "error": {
-          "type": "string",
-          "description": "Failure detail when the requested rules could not be applied.",
-          "nullable": true
-        },
-        "status": {
-          "type": "string",
-          "description": "Application status of the requested rules.",
-          "nullable": true
-        }
-      },
-      "required": [
-        "desired_revision"
       ]
     },
     "2d248fd7edf9c027": {
@@ -6531,128 +6519,6 @@
       "required": [
         "sandbox_id",
         "usage"
-      ]
-    },
-    "6896c39ed0cc06f9": {
-      "type": "object",
-      "description": "Project usage over a time range.",
-      "properties": {
-        "available": {
-          "type": "boolean",
-          "description": "Whether usage reporting is available."
-        },
-        "end_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "End of the reported time range, exclusive.",
-          "nullable": true
-        },
-        "items": {
-          "type": "array",
-          "description": "Usage grouped by sandbox and interval.",
-          "items": {
-            "type": "object",
-            "description": "Usage for one sandbox and interval.",
-            "properties": {
-              "interval_start_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "Start of the aggregation interval."
-              },
-              "resources": {
-                "type": "object",
-                "description": "Resource consumption during the interval.",
-                "properties": {
-                  "cpu_core_seconds": {
-                    "type": "number",
-                    "format": "double",
-                    "description": "CPU time used during the interval, in core-seconds (1 core = 2 vCPUs;\na macOS core is one Mac CPU)."
-                  },
-                  "disk_read_bytes": {
-                    "type": "integer",
-                    "format": "int64",
-                    "description": "Bytes read from disk during the interval."
-                  },
-                  "disk_used_bytes": {
-                    "type": "integer",
-                    "format": "int64",
-                    "description": "Highest disk space used during the interval, in bytes."
-                  },
-                  "disk_written_bytes": {
-                    "type": "integer",
-                    "format": "int64",
-                    "description": "Bytes written to disk during the interval."
-                  },
-                  "memory_byte_seconds": {
-                    "type": "number",
-                    "format": "double",
-                    "description": "Memory use integrated over the interval, in byte-seconds."
-                  },
-                  "memory_peak_bytes": {
-                    "type": "integer",
-                    "format": "int64",
-                    "description": "Peak physical memory use during the interval, in bytes."
-                  },
-                  "network_received_bytes": {
-                    "type": "integer",
-                    "format": "int64",
-                    "description": "Bytes received over the network during the interval."
-                  },
-                  "network_sent_bytes": {
-                    "type": "integer",
-                    "format": "int64",
-                    "description": "Bytes sent over the network during the interval."
-                  }
-                },
-                "required": [
-                  "cpu_core_seconds",
-                  "memory_byte_seconds",
-                  "memory_peak_bytes",
-                  "disk_used_bytes",
-                  "disk_read_bytes",
-                  "disk_written_bytes",
-                  "network_received_bytes",
-                  "network_sent_bytes"
-                ]
-              },
-              "sandbox_id": {
-                "type": "string",
-                "description": "The sandbox ID."
-              }
-            },
-            "required": [
-              "sandbox_id",
-              "interval_start_at",
-              "resources"
-            ]
-          }
-        },
-        "resolution": {
-          "description": "Effective bucket size. Omitted when usage reporting is unavailable.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "string",
-              "enum": [
-                "hour",
-                "day"
-              ],
-              "open_enum": true
-            }
-          ]
-        },
-        "start_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Start of the reported time range, inclusive.",
-          "nullable": true
-        }
-      },
-      "required": [
-        "available",
-        "items"
       ]
     },
     "6b33f15c17e10051": {
@@ -7619,113 +7485,6 @@
         "secrets_per_project",
         "api_keys_per_project",
         "api_keys_per_organization"
-      ]
-    },
-    "920e088010241103": {
-      "type": "object",
-      "description": "Historical resource usage for a sandbox.",
-      "properties": {
-        "available": {
-          "type": "boolean",
-          "description": "Whether usage history is available. When `false`, `periods` is empty\nand `resolution` is absent."
-        },
-        "periods": {
-          "type": "array",
-          "description": "Usage buckets in chronological order.",
-          "items": {
-            "type": "object",
-            "description": "Resource usage during one time bucket.",
-            "properties": {
-              "cpu_core_seconds": {
-                "type": "number",
-                "format": "double",
-                "description": "CPU time consumed in the bucket, in core-seconds (1 core = 2 vCPUs; a\nmacOS core is one Mac CPU)."
-              },
-              "disk_read_bytes": {
-                "type": "integer",
-                "format": "int64",
-                "description": "Bytes read from disk during the bucket."
-              },
-              "disk_used_bytes": {
-                "type": "integer",
-                "format": "int64",
-                "description": "Disk space used, in bytes: the last sample in the bucket at `minute`\nresolution, and the highest sample in the bucket at `hour` resolution."
-              },
-              "disk_written_bytes": {
-                "type": "integer",
-                "format": "int64",
-                "description": "Bytes written to disk during the bucket."
-              },
-              "duration_ms": {
-                "type": "integer",
-                "format": "int64",
-                "description": "Wall-clock span the bucket actually covered, ms."
-              },
-              "memory_byte_seconds": {
-                "type": "number",
-                "format": "double",
-                "description": "Memory integral over the bucket, byte-seconds."
-              },
-              "memory_peak_bytes": {
-                "type": "integer",
-                "format": "int64",
-                "description": "Peak physical memory use during the bucket, in bytes."
-              },
-              "network_received_bytes": {
-                "type": "integer",
-                "format": "int64",
-                "description": "Bytes received over the network during the bucket."
-              },
-              "network_sent_bytes": {
-                "type": "integer",
-                "format": "int64",
-                "description": "Bytes sent over the network during the bucket."
-              },
-              "start_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "Start of the bucket."
-              }
-            },
-            "required": [
-              "cpu_core_seconds",
-              "disk_used_bytes",
-              "duration_ms",
-              "disk_read_bytes",
-              "disk_written_bytes",
-              "memory_byte_seconds",
-              "memory_peak_bytes",
-              "network_received_bytes",
-              "network_sent_bytes",
-              "start_at"
-            ]
-          }
-        },
-        "resolution": {
-          "description": "Effective bucket size. Omitted when usage history is unavailable.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "string",
-              "enum": [
-                "minute",
-                "hour"
-              ],
-              "open_enum": true
-            }
-          ]
-        },
-        "sandbox_id": {
-          "type": "string",
-          "description": "The sandbox ID."
-        }
-      },
-      "required": [
-        "available",
-        "periods",
-        "sandbox_id"
       ]
     },
     "97ca16db57ff5b4a": {

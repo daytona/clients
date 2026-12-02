@@ -40,10 +40,11 @@ Reviewed keeps in the current contract:
 |---|---|
 | `Sandbox.toolbox_proxy_url`, `SandboxCreateOperation.toolbox_proxy_url`, `ForkSandboxOperation.toolbox_proxy_url`, `Region.api_base_url` | Base addresses contain no bearer credential. |
 | `SandboxPort.url` | Plain private-port address; access still requires a separate credential. |
+| `OutboundProxy.url` | A forward proxy's address in normalized `<scheme>://<host>:<port>` form; its credentials live in a secret. |
 | `ProjectApiKey.key_prefix`, `ProjectApiKey.key_suffix` | Deliberately public recognition fragments, not the complete key. |
 | `OrganizationLimits.api_keys_per_organization`, `.api_keys_per_project`, `.secrets_per_project` | Numeric limits/usage, not credential values. |
 | `SandboxCreateOperation.access_token_expires_at` | Expiration timestamp only. |
-| `SandboxSecrets.secrets`, `SecretPage.secrets`, `SecretSearchPage.secrets`, `V0SandboxImport.secret_env_vars` | Secret names, metadata or environment-variable names; never values. |
+| `SandboxSecrets.secrets`, `SecretPage.secrets`, `SecretSearchPage.secrets`, `V0SandboxImport.secret_env_vars`, `OutboundProxy.credentials_secret` | Secret names, metadata or environment-variable names; never values. |
 | `V0MigrationSummary.api_keys` | Count of keys, not key material. |
 
 `SandboxCreateOperation.access_token` is redacted. `BuildLogsUrl.url` is

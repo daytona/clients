@@ -63,6 +63,8 @@
     "OrganizationLimits.api_keys_per_organization": "keep",
     "OrganizationLimits.api_keys_per_project": "keep",
     "OrganizationLimits.secrets_per_project": "keep",
+    "OutboundProxy.credentials_secret": "keep",
+    "OutboundProxy.url": "keep",
     "ProjectApiKey.key_prefix": "keep",
     "ProjectApiKey.key_suffix": "keep",
     "Region.api_base_url": "keep",
