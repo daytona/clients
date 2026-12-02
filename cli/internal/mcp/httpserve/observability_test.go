@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +35,8 @@ func TestTraceTransportCollectsSuccessfulResponsesPerCall(t *testing.T) {
 		ctx context.Context
 		id  string
 	}{
-		{first, "trace-123"}, {second, "fedc-5678"}, {first, "trace-123"}, {first, strings.Repeat("x", 129)},
+		{first, "4bf92f3577b34da6a3ce929d0e0e4736"}, {second, "00f067aa0ba902b7a3ce929d0e0e4736"},
+		{first, "4bf92f3577b34da6a3ce929d0e0e4736"}, {first, strings.Repeat("a", 65)},
 	} {
 		req, err := http.NewRequestWithContext(input.ctx, http.MethodGet, upstream.URL+"?id="+input.id, nil)
 		require.NoError(t, err)
@@ -43,8 +45,42 @@ func TestTraceTransportCollectsSuccessfulResponsesPerCall(t *testing.T) {
 		require.NoError(t, response.Body.Close())
 	}
 	// Then.
-	require.Equal(t, []string{"trace-123"}, traces.snapshot())
-	require.Equal(t, []string{"fedc-5678"}, other.snapshot())
+	require.Equal(t, []string{"4bf92f3577b34da6a3ce929d0e0e4736"}, traces.snapshot())
+	require.Equal(t, []string{"00f067aa0ba902b7a3ce929d0e0e4736"}, other.snapshot())
+}
+
+func TestToolCallLogNeverHoldsACredentialAnUpstreamEchoes(t *testing.T) {
+	// Given: upstreams that echo credentials as their trace ID, and one that
+	// sends an ordinary trace ID.
+	// Built at run time, so the secret scan does not read them as credentials.
+	echoes := []string{"dtn" + "_fixture", "eyJ" + "hbGciOiJSUzI1NiJ9.e30.c2lnbmF0dXJl", "4bf92f3577b34da6a3ce929d0e0e4736"}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Daytona-Trace-ID", r.URL.Query().Get("id"))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	client := upstream.Client()
+	client.Transport = TraceTransport{Base: client.Transport}
+	var logs bytes.Buffer
+	observer := &callObserver{active: make(map[[32]byte]int), metrics: newMetrics(),
+		logger: slog.New(slog.NewJSONHandler(&logs, nil)), now: time.Now}
+	handler := observer.middleware(callIdentity{})(func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+		for _, id := range echoes {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, upstream.URL+"?id="+url.QueryEscape(id), nil)
+			require.NoError(t, err)
+			response, err := client.Do(req)
+			require.NoError(t, err)
+			require.NoError(t, response.Body.Close())
+		}
+		return &mcp.CallToolResult{}, nil
+	})
+	// When.
+	_, err := handler(t.Context(), "tools/call", &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "sandbox_list"}})
+	// Then: only the trace ID reaches the log.
+	require.NoError(t, err)
+	require.Contains(t, logs.String(), `"trace_ids":["4bf92f3577b34da6a3ce929d0e0e4736"]`)
+	require.NotContains(t, logs.String(), echoes[0])
+	require.NotContains(t, logs.String(), "eyJ")
 }
 
 func TestToolObserverLogsOnlySelectedMetadata(t *testing.T) {

@@ -630,12 +630,11 @@ token in the URL. Tokens minted without a helper must explicitly name
   default, at most one day. Treat links as credentials: they remain usable
   until expiry unless the sandbox's signing key is rotated.
 - A framework's sandbox token lives to its own expiry even if the key
-  used to mint it is revoked. An SDK endpoint helper caps a requested
-  lifetime at one hour; when no lifetime is requested, the token gets the
-  deployment's default, normally one hour. Refresh before expiry for
-  longer runs. Resume an idle sandbox with your
-  backend credential before handing out its endpoint, or configure
-  wake-on-request where supported.
+  used to mint it is revoked. An SDK endpoint helper refuses a requested
+  lifetime over one hour; when no lifetime is requested, the token gets
+  the deployment's default, normally one hour. Refresh before expiry for
+  longer runs. Resume an idle sandbox with your backend credential before
+  handing out its endpoint, or configure wake-on-request where supported.
 - Removing a connector stops that client, not an already issued link.
   For server-side OAuth authorization revocation, contact Daytona support;
   access can remain valid until the current access token expires.

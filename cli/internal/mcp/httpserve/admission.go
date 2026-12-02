@@ -107,11 +107,17 @@ func (c *callerReceipts) acquire(ctx context.Context, caller netip.Addr) (*bodyC
 	return nil, false
 }
 
-// take charges n more body bytes, or refuses them with errBodyBudget.
+// take charges n more body bytes, or refuses them with errBodyBudget. A
+// refused body is dropped, and its bytes return in the same step: bodies that
+// share a caller's budget never all wait on each other's bytes, so one of them
+// always completes.
 func (b *bodyCharge) take(n int64) error {
 	b.owner.mu.Lock()
 	defer b.owner.mu.Unlock()
 	if b.owner.bytes+n > bodyBytesPerProcess || b.caller.bytes+n > bodyBytesPerCaller {
+		b.owner.bytes -= b.bytes
+		b.caller.bytes -= b.bytes
+		b.bytes = 0
 		return errBodyBudget
 	}
 	b.owner.bytes += n

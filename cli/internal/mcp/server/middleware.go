@@ -53,21 +53,32 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 				defer cancel()
 				resolved, err := runtime.Resolve(resolveCtx, opts.Sandbox)
 				if err != nil {
-					project := opts.Project
-					if project.ID == "" {
-						project = opts.Credentials.Project()
-					}
-					hint := "add project=<project id> to the URL"
-					if opts.Transport == Stdio {
-						hint = "pass --project <project id>"
-					}
-					failure := "could not be resolved"
+					// Only the API's answer about the sandbox (not found, or not
+					// readable here) points at the project; any other failure,
+					// such as a rejected credential or an unreachable API, is
+					// reported as it is.
+					message := fmt.Sprintf("sandbox %s could not be resolved: %v", opts.Sandbox, err)
 					var apiErr *api.APIError
-					if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
-						failure = "was not found"
+					if errors.As(err, &apiErr) && (apiErr.Status == http.StatusNotFound || apiErr.Status == http.StatusForbidden) {
+						project := opts.Project
+						if project.ID == "" {
+							project = opts.Credentials.Project()
+						}
+						hint := "add project=<project id> to the URL"
+						if opts.Transport == Stdio {
+							hint = "pass --project <project id>"
+						}
+						where := ""
+						if project.ID != "" {
+							where = fmt.Sprintf(" in project %s (%s)", project.Name, project.ID)
+						}
+						failure := "could not be resolved"
+						if apiErr.Status == http.StatusNotFound {
+							failure = "was not found"
+						}
+						message = fmt.Sprintf("sandbox %s %s%s; if it is in another project, %s: %v", opts.Sandbox, failure, where, hint, err)
 					}
-					return nil, &jsonrpc.Error{Code: ConfigurationErrorCode, Message: creds.RedactTokens(ctx,
-						fmt.Sprintf("sandbox %s %s in project %s (%s); if it is in another project, %s: %v", opts.Sandbox, failure, project.Name, project.ID, hint, err))}
+					return nil, &jsonrpc.Error{Code: ConfigurationErrorCode, Message: creds.RedactTokens(ctx, message)}
 				}
 				os := sandboxtools.OSUnknown
 				switch resolved.Detail.Class {

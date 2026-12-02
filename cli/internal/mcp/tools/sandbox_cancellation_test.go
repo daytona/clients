@@ -5,6 +5,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -78,4 +79,32 @@ func TestSandboxClientCancellationEndsDaemonWaitAndLeavesProcessRunning(t *testi
 	for _, request := range daemon.Requests() {
 		require.NotEqual(t, http.MethodPost, request.Method)
 	}
+}
+
+func TestSandboxWaitEndsBeforeTheSandboxTokenExpires(t *testing.T) {
+	// Given: a running process, and a sandbox token that expires in about
+	// seven seconds.
+	daemon := sandboxtest.New(t)
+	id := daemon.PutProcess(sandboxtest.Process{})
+	runtime := sandboxRuntime(t, daemon, func(w http.ResponseWriter, req *http.Request) bool {
+		if req.URL.Path != "/sandboxes/s1/access-token" {
+			return false
+		}
+		_, err := fmt.Fprintf(w, `{"access_token":"sandbox-fixture","expires_at":%q}`, time.Now().Add(7*time.Second).Format(time.RFC3339))
+		assert.NoError(t, err)
+		return true
+	})
+	client, definitions := sandboxTestClient(t, runtime)
+	started := time.Now()
+
+	// When: the call asks to wait 30 seconds.
+	result := callProject(t, client, definitions["sandbox_process_logs"], map[string]any{
+		"sandbox": "s1", "process_id": id, "wait_seconds": 30,
+	})
+
+	// Then: the wait ended five seconds before the token's expiry, and the
+	// call handed the running process over.
+	require.False(t, result.IsError, sandboxText(result))
+	require.Contains(t, sandboxText(result), "status: running\n")
+	require.Less(t, time.Since(started), 7*time.Second)
 }

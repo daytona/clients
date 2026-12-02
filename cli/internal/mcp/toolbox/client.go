@@ -66,9 +66,10 @@ func NewPool(ctx context.Context, config Config) *Pool {
 func (p *Pool) CloseIdleConnections() { p.transport.CloseIdleConnections() }
 
 type Daemon struct {
-	pool  *Pool
-	base  *url.URL
-	token string
+	pool    *Pool
+	base    *url.URL
+	token   string
+	expires time.Time
 }
 
 func (p *Pool) Daemon(access creds.SandboxAccess) (*Daemon, error) {
@@ -83,7 +84,7 @@ func (p *Pool) Daemon(access creds.SandboxAccess) (*Daemon, error) {
 	if problem := apiCredentialProblem(access.Token); problem != "" {
 		return nil, fmt.Errorf("%w: %s", ErrURL, problem)
 	}
-	return &Daemon{pool: p, base: base, token: access.Token}, nil
+	return &Daemon{pool: p, base: base, token: access.Token, expires: access.ExpiresAt}, nil
 }
 
 func apiCredentialProblem(token string) string {
@@ -160,6 +161,12 @@ func (d *Daemon) Do(ctx context.Context, req *http.Request, limit int64, opts sa
 	if opts.QueryAtSend != nil {
 		// The query as of sending, for a time budget in it.
 		out.URL.RawQuery = opts.QueryAtSend().Encode()
+	}
+	if !d.expires.IsZero() && !time.Now().Before(d.expires) {
+		// The token is never sent past its expiry, which for a hosted OAuth
+		// caller is its exchange's deadline; the caller mints another.
+		return nil, &sandboxtools.OutcomeError{Status: http.StatusUnauthorized, Code: "UNAUTHORIZED",
+			Message: "the sandbox token expired", Delivery: sandboxtools.NotDelivered}
 	}
 	resp, err := d.pool.client.Do(out)
 	if err != nil {

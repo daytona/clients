@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	gen "github.com/daytona/clients/cli/gen/api"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -181,4 +182,39 @@ func TestCreateImportsRegistryReferenceBeforeCreating(t *testing.T) {
 	// Then.
 	require.False(t, result.IsError)
 	require.True(t, created)
+}
+
+func TestCreateFailureSaysWhenTheSandboxMayExist(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		note   bool
+	}{
+		"refused":      {http.StatusConflict, false},
+		"server error": {http.StatusBadGateway, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given: the create request fails.
+			runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+				switch req.URL.Path {
+				case "/orgs/org/limits":
+					w.WriteHeader(403)
+					_, _ = io.WriteString(w, `{"code":"FORBIDDEN","message":"read:limits"}`)
+				case "/sandboxes":
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, `{"code":"FAILED","message":"create failed"}`)
+				default:
+					t.Errorf("unexpected %s", req.URL.Path)
+					w.WriteHeader(500)
+				}
+			})
+			client, definitions := projectClient(t, runtime)
+			// When.
+			result := callProject(t, client, definitions["sandbox_create"], map[string]any{})
+			// Then: only a refusal is known to have created nothing.
+			require.True(t, result.IsError)
+			text, ok := result.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+			require.Equal(t, tc.note, strings.Contains(text.Text, "may have been created; call sandbox_list"), text.Text)
+		})
+	}
 }

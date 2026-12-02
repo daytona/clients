@@ -48,12 +48,15 @@ func (t TraceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return response, nil
 }
 
+// safeTraceID accepts what the API and the toolbox proxy send, an
+// OpenTelemetry trace ID in hex, so an upstream that echoes a credential in
+// the header cannot put it in the service log.
 func safeTraceID(id string) bool {
-	if len(id) == 0 || len(id) > 128 {
+	if len(id) < 16 || len(id) > 64 {
 		return false
 	}
 	for _, r := range id {
-		if r < 0x20 || r > 0x7e {
+		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f' || 'A' <= r && r <= 'F' || r == '-') {
 			return false
 		}
 	}

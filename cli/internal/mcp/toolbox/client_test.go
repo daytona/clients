@@ -10,7 +10,9 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/daytona/clients/cli/internal/mcp/creds"
 	"github.com/daytona/clients/mcp/v2/sandboxtools"
@@ -75,6 +77,47 @@ func TestDaemonSendsTheQueryAsOfSending(t *testing.T) {
 	// Then.
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
+}
+
+func TestDaemonNeverSendsAnExpiredSandboxToken(t *testing.T) {
+	for name, tc := range map[string]struct {
+		expires time.Time
+		sent    int32
+	}{
+		"expired": {time.Now().Add(-time.Second), 0},
+		"valid":   {time.Now().Add(time.Minute), 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given.
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				_, err := io.WriteString(w, "{}")
+				assert.NoError(t, err)
+			}))
+			defer server.Close()
+			daemon, err := localPool(t).Daemon(creds.SandboxAccess{
+				URL: server.URL + "/toolbox/sbox", Token: "sandbox-only", ExpiresAt: tc.expires,
+			})
+			require.NoError(t, err)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/files", nil)
+			require.NoError(t, err)
+			// When.
+			resp, err := daemon.Do(t.Context(), req, 1024, sandboxtools.DoOptions{})
+			// Then: an expired token is refused before it is sent, as a
+			// rejected token the caller replaces with a new one.
+			require.Equal(t, tc.sent, requests.Load())
+			if tc.sent == 1 {
+				require.NoError(t, err)
+				require.NoError(t, resp.Body.Close())
+				return
+			}
+			var outcome *sandboxtools.OutcomeError
+			require.ErrorAs(t, err, &outcome)
+			require.Equal(t, http.StatusUnauthorized, outcome.Status)
+			require.Equal(t, sandboxtools.NotDelivered, outcome.Delivery)
+		})
+	}
 }
 
 func TestDaemonBodyLimitIsNotSilentEOF(t *testing.T) {

@@ -496,6 +496,26 @@ func TestReceiptIsNotTakenForACancelledRequest(t *testing.T) {
 	require.Empty(t, receipts.callers)
 }
 
+func TestRefusedBodyReturnsItsBytesAtOnce(t *testing.T) {
+	// Given: two bodies of one caller that together fill its share.
+	var receipts callerReceipts
+	caller := netip.MustParseAddr("203.0.113.9")
+	first, admitted := receipts.acquire(t.Context(), caller)
+	require.True(t, admitted)
+	defer first.release()
+	second, admitted := receipts.acquire(t.Context(), caller)
+	require.True(t, admitted)
+	defer second.release()
+	require.NoError(t, first.take(bodyBytesPerCaller/2))
+	require.NoError(t, second.take(bodyBytesPerCaller/2))
+	// When: one of them is refused its next block.
+	require.ErrorIs(t, first.take(bodyBlock), errBodyBudget)
+	// Then: its bytes return at once, so the other body can complete.
+	require.NoError(t, second.take(bodyBytesPerCaller/2-bodyBlock))
+	require.Zero(t, first.bytes)
+	require.Equal(t, int64(bodyBytesPerCaller-bodyBlock), receipts.bytes)
+}
+
 func TestReadBodyChargesWhatItKeeps(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

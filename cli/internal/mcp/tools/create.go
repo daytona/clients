@@ -110,7 +110,12 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 			copy.Message += "; for a registry image, give its tag, such as python:3.12"
 			return failure[SandboxSummary](&copy)
 		}
-		return failure[SandboxSummary](err)
+		result, zero, _ := failure[SandboxSummary](err)
+		if !errors.As(err, &ae) || ae.Status < 400 || ae.Status >= 500 {
+			// Only a refusal is known not to have created anything.
+			note(result, "The sandbox may have been created; call sandbox_list before creating another.")
+		}
+		return result, zero, nil
 	}
 	if created.Id == "" {
 		return failure[SandboxSummary](invalid("create response omitted sandbox id"))

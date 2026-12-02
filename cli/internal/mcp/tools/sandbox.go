@@ -108,8 +108,11 @@ func (r *Runtime) runSandbox(ctx context.Context, req *mcp.CallToolRequest, call
 		if err != nil {
 			return sandboxtools.Result{}, err
 		}
+		// Waits end before the sandbox token expires, so a long wait hands
+		// its process over instead of meeting the expired-token refusal.
 		env := sandboxtools.Env{SandboxID: call.id, Daemon: daemon, OS: sandboxOS(call.access.Detail.Class),
-			Grant: sandboxtools.Grant{Exec: true, FS: true}, Hold: sandboxtools.HoldUnknown}
+			Grant: sandboxtools.Grant{Exec: true, FS: true}, Hold: sandboxtools.HoldUnknown,
+			CredentialExpiry: call.access.ExpiresAt}
 		result := sandboxtools.Run(ctx, r.State, env, req.Params.Name, call.args, call.progress)
 		if result.Outcome != nil {
 			outcome := *result.Outcome

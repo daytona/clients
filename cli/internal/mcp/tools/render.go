@@ -35,6 +35,28 @@ func trim(s string, limit int) string {
 	return string([]rune(s)[:max(0, limit-1)]) + "…"
 }
 
+// trimError is trim for error text built from upstream values. Its cut never
+// splits a run of credential characters (letters, digits and "-._~+/="): it
+// moves back to the run's start, so a credential an upstream echoed reaches
+// the connection middleware whole, where it is redacted, or not at all.
+func trimError(s string, limit int) string {
+	if utf8.RuneCountInString(s) <= limit {
+		return s
+	}
+	runes := []rune(s)
+	cut := max(0, limit-1)
+	if cut < len(runes) && credentialRune(runes[cut]) {
+		for cut > 0 && credentialRune(runes[cut-1]) {
+			cut--
+		}
+	}
+	return string(runes[:cut]) + "…"
+}
+
+func credentialRune(r rune) bool {
+	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || strings.ContainsRune("-._~+/=", r)
+}
+
 // ErrorResult keeps trusted error codes separate from guest-controlled prose.
 func ErrorResult(err error) *mcp.CallToolResult {
 	code, message, suffix := "", err.Error(), ""
@@ -83,13 +105,13 @@ func ErrorResult(err error) *mcp.CallToolResult {
 			message += "; " + hint
 		}
 	}
-	code = trim(code, 128)
-	message = trim(message, ErrorBudget-utf8.RuneCountInString(code)-utf8.RuneCountInString(suffix)-2) + suffix
+	code = trimError(code, 128)
+	message = trimError(message, ErrorBudget-utf8.RuneCountInString(code)-utf8.RuneCountInString(suffix)-2) + suffix
 	text := message
 	if code != "" {
 		text = code + ": " + message
 	}
-	result := &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: trim(text, ErrorBudget)}}}
+	result := &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: trimError(text, ErrorBudget)}}}
 	if code != "" {
 		result.Meta = mcp.Meta{"com.daytona/error_code": code}
 	}
@@ -156,11 +178,11 @@ func note(result *mcp.CallToolResult, message string) {
 		return
 	}
 	if text, ok := result.Content[0].(*mcp.TextContent); ok {
-		budget := ResultBudget
+		budget, cut := ResultBudget, trim
 		if result.IsError {
-			budget = ErrorBudget
+			budget, cut = ErrorBudget, trimError
 		}
 		message = trim(message, 1024)
-		text.Text = trim(text.Text, budget-utf8.RuneCountInString(message)-1) + "\n" + message
+		text.Text = cut(text.Text, budget-utf8.RuneCountInString(message)-1) + "\n" + message
 	}
 }

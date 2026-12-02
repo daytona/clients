@@ -82,21 +82,45 @@ func TestOneSandboxOutsideProjectFailsConnectionWithProjectSelection(t *testing.
 					var rpc *jsonrpc.Error
 					require.ErrorAs(t, err, &rpc)
 					require.EqualValues(t, ConfigurationErrorCode, rpc.Code)
-					require.Contains(t, rpc.Message, "project-a")
 					if status == http.StatusNotFound {
 						require.Contains(t, rpc.Message, "was not found")
 					} else {
 						require.NotContains(t, rpc.Message, "was not found")
 						require.Contains(t, rpc.Message, http.StatusText(status))
 					}
-					switch transport {
-					case Stdio:
-						require.Contains(t, rpc.Message, "--project")
-					case HTTP:
-						require.Contains(t, rpc.Message, "project=")
+					// Only an answer about the sandbox points at the project.
+					hint := "project="
+					if transport == Stdio {
+						hint = "--project"
 					}
+					aboutSandbox := status == http.StatusNotFound || status == http.StatusForbidden
+					require.Equal(t, aboutSandbox, strings.Contains(rpc.Message, "project-a"), rpc.Message)
+					require.Equal(t, aboutSandbox, strings.Contains(rpc.Message, hint), rpc.Message)
 				})
 			}
 		})
 	}
+}
+
+func TestOneSandboxWithAnUnreachableAPIReportsTheFailureNotTheProject(t *testing.T) {
+	// Given: an API that refuses connections.
+	upstream := httptest.NewServer(http.NotFoundHandler())
+	unreachable := upstream.URL
+	upstream.Close()
+	releases := &ResultReleases{}
+	defer releases.Close()
+	s := New(Options{Credentials: modeProfile(t, unreachable), Transport: Stdio, Sandbox: "s1", Results: releases})
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := s.Connect(t.Context(), st, nil)
+	require.NoError(t, err)
+	defer ss.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	// When.
+	_, err = client.Connect(t.Context(), ct, nil)
+	// Then: the connection failure is named, without a project to change.
+	var rpc *jsonrpc.Error
+	require.ErrorAs(t, err, &rpc)
+	require.EqualValues(t, ConfigurationErrorCode, rpc.Code)
+	require.Contains(t, rpc.Message, "sandbox s1 could not be resolved: ")
+	require.NotContains(t, rpc.Message, "project")
 }
