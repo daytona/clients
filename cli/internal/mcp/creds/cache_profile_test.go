@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,4 +131,63 @@ func TestProfileRefreshesShortProjectTokenBeforeSandboxMint(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, refreshes)
 	require.WithinDuration(t, TokenExpiry(fresh), access.ExpiresAt, time.Second)
+}
+
+func TestProfileSandboxRefusesACancelledCallEvenWithACachedToken(t *testing.T) {
+	// Given: a sandbox token minted and cached by an earlier call.
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		requests.Add(1)
+		switch req.URL.Path {
+		case "/sandboxes/s1":
+			_, _ = io.WriteString(w, `{"id":"s1","class":"linux","status":"running","toolbox_proxy_url":"https://proxy.example.test"}`)
+		case "/sandboxes/s1/access-token":
+			_, _ = fmt.Fprintf(w, `{"access_token":"sandbox","expires_at":%q}`, time.Now().Add(time.Hour).Format(time.RFC3339))
+		default:
+			w.WriteHeader(500)
+		}
+	}))
+	defer server.Close()
+	profile := NewProfile(profileApp(t, server.URL))
+	_, err := profile.Sandbox(t.Context(), "s1")
+	require.NoError(t, err)
+	sent := requests.Load()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	// When.
+	_, err = profile.Sandbox(ctx, "s1")
+	// Then: the cancelled call gets its error, and no request.
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, sent, requests.Load())
+}
+
+func TestProfileRefusesSandboxTokenOutlivingAnExpiredCredential(t *testing.T) {
+	// Given: a sign-in credential that has just expired, which the API still
+	// accepted for the mint.
+	jwt := func(exp time.Time) string {
+		return "e30." + base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"exp":%d}`, exp.Unix()))) + ".signature"
+	}
+	expired := jwt(time.Now().Add(-time.Second))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/sandboxes/s1":
+			_, _ = io.WriteString(w, `{"id":"s1","class":"linux","status":"running","toolbox_proxy_url":"https://proxy.example.test"}`)
+		case "/sandboxes/s1/access-token":
+			_, _ = fmt.Fprintf(w, `{"access_token":"sandbox","expires_at":%q}`, time.Now().Add(time.Hour).Format(time.RFC3339))
+		default:
+			w.WriteHeader(500)
+		}
+	}))
+	defer server.Close()
+	a := profileApp(t, server.URL)
+	a.CredentialSource = "profile-oidc"
+	a.Profile.OrgID = "org"
+	a.Profile.ProjectByOrg = map[string]string{"org": "00000000-0000-0000-0000-000000000001"}
+	a.WorkloadCredentialFn = func(context.Context, string, string) (string, error) { return expired, nil }
+	a.PlatformTokenFn = func(context.Context, string, string) (string, bool, error) { return expired, true, nil }
+	profile := NewProfile(a)
+	// When.
+	_, err := profile.Sandbox(t.Context(), "s1")
+	// Then: no sandbox token is handed out past the credential's expiry.
+	require.ErrorIs(t, err, errAccess)
 }

@@ -471,3 +471,23 @@ func TestReadBodyRefusesACutBody(t *testing.T) {
 		})
 	}
 }
+
+func TestEndedRequestKeepsANewerRequestsCallerEntry(t *testing.T) {
+	// Given: a request with an empty body has given its receipt back, which
+	// dropped its caller's entry, and a newer request from the same caller
+	// holds a receipt in a new entry.
+	var receipts callerReceipts
+	caller := netip.MustParseAddr("192.0.2.50")
+	ended, admitted := receipts.acquire(t.Context(), caller)
+	require.True(t, admitted)
+	ended.endReceipt()
+	newer, admitted := receipts.acquire(t.Context(), caller)
+	require.True(t, admitted)
+	defer newer.release()
+	entry := receipts.callers[netip.MustParsePrefix("192.0.2.50/32")]
+	// When: the first request ends.
+	ended.release()
+	// Then: the newer request's entry stays, so the caller's receipts and
+	// bytes keep being counted in one place.
+	require.Same(t, entry, receipts.callers[netip.MustParsePrefix("192.0.2.50/32")])
+}

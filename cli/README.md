@@ -475,7 +475,8 @@ either one may be the local endpoint.
 ## MCP
 
 Most people want the **Daytona MCP**, hosted at
-`https://mcp.daytona.com/mcp`: connect with OAuth, or send a project API key
+`https://mcp.daytona.com/mcp` once the platform rolls it out (until then, run
+`daytona mcp` locally, below): connect with OAuth, or send a project API key
 in the `Authorization: Bearer <API key>` header. OAuth uses the organization
 chosen at sign-in and its default project; add `?project=<project-id>` to
 choose another project in that organization. An API key stays in its own
@@ -541,7 +542,10 @@ Both commands follow the CLI's API URL order: `--api-url`,
 expose a metrics listener publicly. Trust only the actual load balancer
 ranges, not arbitrary callers.
 
-Loopback listeners, and non-loopback listeners without an explicit
+A request must name an allowed host in its `Host` header: a loopback name or
+address, the `--listen` host, or the host of an explicit `--public-url`.
+Clients on other machines therefore need `--public-url` set to the address
+they use. Loopback listeners, and non-loopback listeners without an explicit
 `--public-url`, reject browser origins unless listed in `--allowed-origin`;
 non-browser requests without `Origin` are accepted with a bearer.
 A non-loopback listener with explicit `--public-url` permits all origins

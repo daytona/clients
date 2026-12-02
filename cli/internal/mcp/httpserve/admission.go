@@ -149,12 +149,13 @@ func (b *bodyCharge) release() {
 }
 
 // leave applies change to the caller's entry and drops the entry once no
-// request holds or awaits anything of it.
+// request holds or awaits anything of it. An entry already dropped may have
+// been replaced by a newer one for the same caller, which stays.
 func (b *bodyCharge) leave(change func(*receipts)) {
 	b.owner.mu.Lock()
 	defer b.owner.mu.Unlock()
 	change(b.caller)
-	if b.caller.waiting == 0 && b.caller.bytes == 0 {
+	if b.caller.waiting == 0 && b.caller.bytes == 0 && b.owner.callers[b.key] == b.caller {
 		delete(b.owner.callers, b.key)
 	}
 }

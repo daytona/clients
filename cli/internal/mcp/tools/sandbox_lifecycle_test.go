@@ -218,11 +218,21 @@ func TestSandboxRelativePathsOnPausedSandbox(t *testing.T) {
 			// When: the tool is given a relative path or working directory.
 			result := callProject(t, client, definitions[tc.tool], tc.args)
 
-			// Then: a mutating tool resumes the sandbox and runs; a read-only one
-			// reports the state, as it does for an absolute path.
+			// Then: a mutating tool resumes the sandbox and runs against the
+			// working directory; a read-only one reports the state, as it does
+			// for an absolute path.
 			if tc.resumed {
 				require.False(t, result.IsError, sandboxText(result))
 				require.Equal(t, int32(1), resumes.Load())
+				switch tc.tool {
+				case "sandbox_write_file":
+					require.Equal(t, []byte("hi"), daemon.File("/workspace/notes.txt"))
+				case "sandbox_exec":
+					id, _, _ := strings.Cut(strings.TrimPrefix(sandboxText(result), "process_id: "), "\n")
+					process, found := daemon.Process(id)
+					require.True(t, found, sandboxText(result))
+					require.Equal(t, "/workspace/sub", process.Cwd)
+				}
 				return
 			}
 			require.True(t, result.IsError)

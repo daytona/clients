@@ -59,6 +59,9 @@ func NewSandboxResolver(provider APIProvider) *SandboxResolver {
 }
 
 func (s *SandboxResolver) Sandbox(ctx context.Context, id string) (SandboxAccess, error) {
+	if err := ctx.Err(); err != nil {
+		return SandboxAccess{}, err
+	}
 	// Resolve the caller's API credential before consulting derived access.
 	client, err := s.provider.API(ctx)
 	if err != nil {
@@ -166,6 +169,10 @@ func (s *SandboxResolver) mint(ctx context.Context, home *api.Client, id string)
 		margin = time.Minute
 		if exp := TokenExpiry(client.Credential); !exp.IsZero() && exp.Before(expires) {
 			expires = exp
+		}
+		// The sandbox token is not used past the credential that minted it.
+		if !expires.After(now) {
+			return SandboxAccess{}, errAccess
 		}
 	}
 	access := SandboxAccess{URL: route.url, Token: token.Token, ExpiresAt: expires,
