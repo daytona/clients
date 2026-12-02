@@ -1658,3 +1658,25 @@ func TestSocketOnly_aConfirmingBatchWhoseIDsPassTheByteLimitIsSplit(t *testing.T
 	slices.Sort(expected)
 	require.Equal(t, expected, read)
 }
+
+func TestSocketOnly_aBatchItemsSSHGatewayFollowsPresence(t *testing.T) {
+	for _, carried := range []bool{false, true} {
+		t.Run(strconv.FormatBool(carried), func(t *testing.T) {
+			// Carried, the SSH gateway replaces the handle's; omitted, the
+			// handle keeps it.
+			item := sandboxFixture("sbx")
+			if carried {
+				item["ssh_gateway_host"], item["ssh_gateway_port"] = "ssh.new.example", 2222
+			}
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{item}}),
+			})
+			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+			require.NoError(t, err)
+			sandbox.info.SSHGatewayHost, sandbox.info.SSHGatewayPort = "ssh.old.example", 22
+			require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second}))
+			want := map[bool][2]any{false: {"ssh.old.example", 22}, true: {"ssh.new.example", 2222}}[carried]
+			require.Equal(t, want, [2]any{sandbox.Info().SSHGatewayHost, sandbox.Info().SSHGatewayPort})
+		})
+	}
+}

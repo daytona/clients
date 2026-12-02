@@ -2548,6 +2548,8 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "forked_from": ("forked_from",),
     "reservation_id": ("reservation_id",),
     "user": ("user",),
+    "ssh_gateway_host": ("ssh_gateway_host",),
+    "ssh_gateway_port": ("ssh_gateway_port",),
 }
 
 

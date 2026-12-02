@@ -676,6 +676,7 @@ describe('review round', () => {
     const full = {
       ...detail('abc-regiona', 'booting'), labels: { team: 'a' }, persistent: true, spot: true, forked_from: 'src-regiona',
       started_at: '2026-12-01T10:00:00Z', lifecycle_policy: { idle_expiry_seconds: 900, on_idle_timeout: 'stop', wake_on_request: false },
+      ssh_gateway_host: 'ssh.old.example', ssh_gateway_port: 22,
     }
     // As the API serves it: no extras, the run timestamps null, and a field it
     // does carry (a changed cpu) replaces the handle's.
@@ -693,6 +694,7 @@ describe('review round', () => {
     expect(sandbox.forkedFrom).toBe('src-regiona')
     expect(sandbox.startedAt).toBe('2026-12-01T10:00:00Z')
     expect(sandbox.lifecyclePolicy?.idleExpirySeconds).toBe(900)
+    expect([sandbox.sshGatewayHost, sandbox.sshGatewayPort]).toEqual(['ssh.old.example', 22])
   })
 
   it('backs a refused mint off with its retry hint as the floor', async () => {
