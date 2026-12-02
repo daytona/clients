@@ -39,8 +39,8 @@ class ProjectDataPolicy(BaseModel):
     """ # noqa: E501
     data_policy: DataPolicy
     effective_data_policy: DataPolicy
-    not_covered: List[UncoveredResource] = Field(description="Existing resources of the project the effective policy does not cover, at most 1000: a policy applies only to sandboxes created after it is set. These are the live sandboxes created under the standard policy, and every image, snapshot and volume of the project, in every region. A sandbox, image or snapshot created in the last few seconds may not be listed yet.")
-    not_covered_count: StrictInt = Field(description="How many existing resources the effective policy does not cover; more than the length of `not_covered` when the list is cut at 1000.")
+    not_covered: List[UncoveredResource] = Field(description="Existing resources of the project the effective policy does not cover, at most 1000: a policy applies only to sandboxes created after it is set. These are the live sandboxes created under the standard policy, and every image, snapshot and volume of the project, in every region. A sandbox, image or snapshot created in the last few seconds may not be listed yet. Only the kinds of resource the caller may read are listed.")
+    not_covered_count: StrictInt = Field(description="How many existing resources the effective policy does not cover, of the kinds the caller may read; more than the length of `not_covered` when the list is cut at 1000.")
     notice: Optional[StrictStr] = Field(description="What the effective policy means for sandbox creation, or null under the standard policy.")
     project_id: StrictStr = Field(description="The project ID.")
     status: DataPolicyStatus

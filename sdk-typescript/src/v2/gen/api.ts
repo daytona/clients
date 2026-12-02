@@ -1912,7 +1912,7 @@ export interface paths {
         };
         /**
          * Get the project data policy
-         * @description Returns the project's data policy, the policy new sandboxes are created under, and the existing resources that policy does not cover. The read waits up to two seconds for every region to apply the current policy.
+         * @description Returns the project's data policy, the policy new sandboxes are created under, whether every region has applied the last change of the policy, and the existing resources that policy does not cover. The read waits for the regions only while that change is still being recorded, and for at most two seconds.
          */
         get: operations["get_project_data_policy"];
         /**
@@ -2396,7 +2396,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Fork a sandbox */
+        /**
+         * Fork a sandbox
+         * @description Forks a persistent Linux, Windows or macOS sandbox. A Windows fork requires `windows_machine_state` and `windows_sandboxes` for the organization, a running source with a persistent disk and no attached volumes, and memory fork support on the source host. The Windows child restores on that host and goes directly to `running`, without a separate resume or start from `paused` or `stopped`.
+         */
         post: operations["fork_sandbox"];
         delete?: never;
         options?: never;
@@ -4428,7 +4431,10 @@ export interface components {
              * @description Optional expiry; must be in the future. Absent means it never expires.
              */
             expires_at?: string | null;
-            /** @description The key's display name. */
+            /**
+             * @description The key's display name: at most 128 characters after trimming, with no
+             *     control characters.
+             */
             name: string;
             /**
              * @description The organization permissions the key holds. Required, with at least
@@ -4479,7 +4485,10 @@ export interface components {
              * @description Optional expiry; must be in the future. Absent means it never expires.
              */
             expires_at?: string | null;
-            /** @description The key's display name. */
+            /**
+             * @description The key's display name: at most 128 characters after trimming, with no
+             *     control characters. Absent or blank names the key `default`.
+             */
             name?: string | null;
             /**
              * @description The project permissions the key holds. Required, with at least one
@@ -4634,7 +4643,9 @@ export interface components {
             /**
              * Format: double
              * @description Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots
-             *     at. A positive multiple of 0.5; the system or plan cap when omitted.
+             *     at. A positive multiple of 0.5, up to 64 cores and your organization's
+             *     plan limit. Defaults to 16 cores, or to `cpu` rounded up to a multiple
+             *     of 0.5 when that is larger, within the same limits.
              */
             cores_max?: number | null;
             /**
@@ -4664,8 +4675,10 @@ export interface components {
             desktop?: components["schemas"]["DesktopConfig"];
             /**
              * Format: int32
-             * @description Per-sandbox disk limit in MiB. Same semantics as `cores_max`; when
-             *     restoring a snapshot, it must equal the captured disk size or be absent.
+             * @description Per-sandbox disk limit in MiB, up to the most disk a sandbox can have and
+             *     your organization's plan limit. Defaults to 256 GiB (262144 MiB), or to
+             *     `disk_mib` when that is larger, within the same limits; when restoring a
+             *     snapshot, it must equal the captured disk size or be absent.
              */
             disk_max_mib?: number | null;
             /**
@@ -4696,7 +4709,8 @@ export interface components {
             lifecycle_policy?: null | components["schemas"]["UpdateSandboxLifecyclePolicyRequest"];
             /**
              * Format: int32
-             * @description Per-sandbox memory limit in MiB; same semantics as `cores_max`.
+             * @description Per-sandbox memory limit in MiB. Defaults to the most memory a sandbox
+             *     can have.
              */
             memory_max_mib?: number | null;
             /**
@@ -5011,16 +5025,17 @@ export interface components {
             subject_token_type: string;
         };
         ExternalBucketOrigin: "external" | (string & {});
-        /** @description The result of forking a sandbox. */
+        /** @description The result of forking a sandbox. A Windows child counts toward the organization's Windows sandbox limit. */
         ForkSandboxOperation: {
             /** @description The ID of the source sandbox. */
             forked_from: string;
             /** @description The ID of the new fork. */
             id: string;
             /**
-             * @description The fork's status at acceptance, always `pending`. A memory fork then
-             *     lands `paused` and a disk-only fork lands `stopped`; a fork of a
-             *     `running` source is brought up automatically.
+             * @description Always `pending` at acceptance. A successful Windows fork goes directly to `running` with
+             *     its own identity; a Windows child left `stopped` does not start automatically.
+             *     On Linux and macOS, a child of a running source starts or resumes automatically;
+             *     a child of a paused or stopped source stays `paused` if memory was copied, otherwise `stopped`.
              * @example pending
              */
             status: string;
@@ -5028,9 +5043,14 @@ export interface components {
             toolbox_proxy_url: string;
         };
         ForkSandboxRequest: {
-            /** @description Whether to include memory (default `true`), allowing the fork to continue running processes. `false` copies only the disk and starts fresh, without pausing the source. A stopped source is always copied disk-only. macOS supports disk-only forks: omitted selects disk-only, and `true` returns `409 NOT_SUPPORTED_FOR_CLASS`. */
+            /**
+             * @description Whether to copy memory so the child can continue the source's running processes.
+             *     On Linux, the default is `true`; `false` copies only the disk, and a stopped source is always copied disk-only.
+             *     On Windows, omit this field or pass `true` for a live memory fork; `false` is unsupported.
+             *     On macOS, omit this field or pass `false` for a disk-only fork; `true` is unsupported.
+             */
             memory?: boolean | null;
-            /** @description Optional name for the fork (defaults to "<source>-fork"). */
+            /** @description Name for the new sandbox. Defaults to `<source>-fork` if that is a valid name, otherwise a generated name. */
             name?: string | null;
         };
         /** @description API health and build identity. */
@@ -6671,6 +6691,11 @@ export interface components {
             max_sandbox_cores?: number | null;
             /**
              * Format: int64
+             * @description The disk limit of one Linux sandbox in MiB, or `null` when only the platform maximum applies.
+             */
+            max_sandbox_disk_mib?: number | null;
+            /**
+             * Format: int64
              * @description The memory limit of one Linux sandbox in MiB, or `null` when only the platform maximum applies.
              */
             max_sandbox_memory_mib?: number | null;
@@ -6979,13 +7004,15 @@ export interface components {
              *     set. These are the live sandboxes created under the standard policy,
              *     and every image, snapshot and volume of the project, in every region.
              *     A sandbox, image or snapshot created in the last few seconds may not
-             *     be listed yet.
+             *     be listed yet. Only the kinds of resource the caller may read are
+             *     listed.
              */
             not_covered: components["schemas"]["UncoveredResource"][];
             /**
              * Format: int64
-             * @description How many existing resources the effective policy does not cover; more
-             *     than the length of `not_covered` when the list is cut at 1000.
+             * @description How many existing resources the effective policy does not cover, of
+             *     the kinds the caller may read; more than the length of `not_covered`
+             *     when the list is cut at 1000.
              */
             not_covered_count: number;
             /**
@@ -7756,6 +7783,11 @@ export interface components {
              * @description The maximum `cores_max` of one sandbox, in cores (1 core = 2 vCPUs).
              */
             max_cores: number;
+            /**
+             * Format: int64
+             * @description The maximum `disk_max_mib` of one sandbox, in MiB.
+             */
+            max_disk_mib?: number;
             /**
              * Format: int64
              * @description The maximum `memory_max_mib` of one sandbox, in MiB.
@@ -9599,6 +9631,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_audit_actions: {
@@ -9621,6 +9654,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     exchange_token: {
@@ -9669,6 +9703,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_build_context_upload: {
@@ -9867,6 +9902,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_sandbox_event_stream: {
@@ -10048,6 +10084,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_image: {
@@ -10203,6 +10240,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
             /** @description Search is not enabled (`SEARCH_NOT_CONFIGURED`) */
             501: {
                 headers: {
@@ -10277,6 +10315,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     delete_image: {
@@ -10335,6 +10374,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_image: {
@@ -10398,6 +10438,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_image_build_logs_url: {
@@ -10447,6 +10488,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Build logs are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -10619,6 +10661,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     lookup_invitation: {
@@ -10665,6 +10708,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_mac_catalog: {
@@ -10720,6 +10764,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Prices are unavailable; try again (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -10753,6 +10798,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_current_user: {
@@ -10775,6 +10821,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_privacy_policy: {
@@ -10797,6 +10844,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     accept_privacy_policy: {
@@ -10841,6 +10889,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_v0_sandboxes: {
@@ -10888,6 +10937,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Importing from Daytona v0 is temporarily unavailable (`V0_BRIDGE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -11033,6 +11083,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_orgs: {
@@ -11070,6 +11121,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_org: {
@@ -11143,6 +11195,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     delete_org: {
@@ -11187,6 +11240,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description The billing check for deleting the organization is unavailable; try again (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -11248,6 +11302,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_org_api_keys: {
@@ -11299,6 +11354,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_org_api_key: {
@@ -11386,6 +11442,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_org_api_key: {
@@ -11424,6 +11481,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     revoke_org_api_key: {
@@ -11460,6 +11518,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_audit_logs: {
@@ -11527,6 +11586,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_audit_config: {
@@ -11563,6 +11623,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_audit_config: {
@@ -11622,6 +11683,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_automatic_top_up: {
@@ -11668,6 +11730,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -11769,6 +11832,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -11844,6 +11908,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -11921,6 +11986,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -12022,6 +12088,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -12097,6 +12164,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -12189,6 +12257,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -12281,6 +12350,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -12372,6 +12442,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -12449,6 +12520,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -12550,6 +12622,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -12651,6 +12724,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -12745,6 +12819,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -12834,6 +12909,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -12925,6 +13001,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13002,6 +13079,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13079,6 +13157,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13171,6 +13250,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13248,6 +13328,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13339,6 +13420,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13406,6 +13488,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13483,6 +13566,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13560,6 +13644,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13627,6 +13712,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is disabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13728,6 +13814,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13820,6 +13907,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13897,6 +13985,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Billing is not enabled (`BILLING_DISABLED`) */
             501: {
                 headers: {
@@ -13964,6 +14053,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_org_feature_flags: {
@@ -14000,6 +14090,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_org_invitations: {
@@ -14051,6 +14142,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_invitation: {
@@ -14158,6 +14250,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_org_limits: {
@@ -14194,6 +14287,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_macos_settings: {
@@ -14230,6 +14324,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_macos_settings: {
@@ -14280,6 +14375,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_members: {
@@ -14331,6 +14427,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     remove_member: {
@@ -14377,6 +14474,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_member: {
@@ -14439,6 +14537,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_member_removal_preview: {
@@ -14477,6 +14576,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     preview_member_update: {
@@ -14539,6 +14639,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_otel_config: {
@@ -14575,6 +14676,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     set_otel_config: {
@@ -14625,6 +14727,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     delete_otel_config: {
@@ -14659,6 +14762,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_parent_regions: {
@@ -14695,6 +14799,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_preview_warning: {
@@ -14745,6 +14850,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_projects: {
@@ -14796,6 +14902,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_project: {
@@ -14908,6 +15015,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -14979,6 +15087,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15028,6 +15137,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15085,6 +15195,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15148,6 +15259,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15197,6 +15309,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15261,6 +15374,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15324,6 +15438,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15373,6 +15488,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15448,6 +15564,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15512,6 +15629,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15575,6 +15693,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15624,6 +15743,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15688,6 +15808,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15739,6 +15860,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15798,6 +15920,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15859,6 +15982,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15920,6 +16044,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Organization regions are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -15967,6 +16092,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_organization_role: {
@@ -16027,6 +16153,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_organization_role: {
@@ -16065,6 +16192,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     delete_organization_role: {
@@ -16120,6 +16248,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_organization_role: {
@@ -16182,6 +16311,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     preview_organization_role_update: {
@@ -16244,6 +16374,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_service_accounts: {
@@ -16295,6 +16426,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_service_account: {
@@ -16394,6 +16526,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     archive_service_account: {
@@ -16430,6 +16563,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_service_account: {
@@ -16492,6 +16626,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     preview_service_account_update: {
@@ -16554,6 +16689,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_sso_connections: {
@@ -16605,6 +16741,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description The single sign-on provider could not complete the request (`BAD_GATEWAY`) */
             502: {
                 headers: {
@@ -16686,6 +16823,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description The single sign-on provider could not complete the request (`BAD_GATEWAY`) */
             502: {
                 headers: {
@@ -16743,6 +16881,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Webhooks are not configured on this deployment (`WEBHOOKS_NOT_CONFIGURED`) */
             501: {
                 headers: {
@@ -16789,6 +16928,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Webhooks are not configured on this deployment (`WEBHOOKS_NOT_CONFIGURED`) */
             501: {
                 headers: {
@@ -16855,6 +16995,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Webhooks are not configured on this deployment (`WEBHOOKS_NOT_CONFIGURED`) */
             501: {
                 headers: {
@@ -16919,6 +17060,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Webhooks are not configured on this deployment (`WEBHOOKS_NOT_CONFIGURED`) */
             501: {
                 headers: {
@@ -16974,6 +17116,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_project: {
@@ -17020,6 +17163,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     delete_project: {
@@ -17074,6 +17218,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_project: {
@@ -17134,6 +17279,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_project_api_keys: {
@@ -17185,6 +17331,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_project_api_key: {
@@ -17284,6 +17431,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     revoke_project_api_key: {
@@ -17320,6 +17468,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_project_api_key: {
@@ -17382,6 +17531,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_project_budget: {
@@ -17428,6 +17578,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     set_project_budget: {
@@ -17478,6 +17629,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     delete_project_budget: {
@@ -17522,6 +17674,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_project_data_policy: {
@@ -17568,6 +17721,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description The list of resources the policy does not cover is temporarily unavailable (`SEARCH_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -17618,7 +17772,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description The caller cannot change the project, or the request asks for the standard policy, which only Daytona can set (`FORBIDDEN`). Switching a project to zero data retention is not available yet (`FEATURE_NOT_ENABLED`). The organization's plan does not include zero data retention (`ENTITLEMENT_REQUIRED`). */
+            /** @description The caller cannot change the project or cannot read all of its sandboxes, images, snapshots and volumes, or the request asks for the standard policy, which only Daytona can set (`FORBIDDEN`). Switching a project to zero data retention is not available yet (`FEATURE_NOT_ENABLED`). The organization's plan does not include zero data retention (`ENTITLEMENT_REQUIRED`). */
             403: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -17638,6 +17792,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description The list of resources the policy does not cover is temporarily unavailable (`SEARCH_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -17695,6 +17850,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_project_lifecycle_policy: {
@@ -17745,6 +17901,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_project_limits: {
@@ -17791,6 +17948,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_project_limits: {
@@ -17841,6 +17999,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_project_members: {
@@ -17892,6 +18051,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     add_project_members: {
@@ -17962,6 +18122,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     remove_project_member: {
@@ -18018,6 +18179,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_project_service_accounts: {
@@ -18069,6 +18231,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     add_project_service_account: {
@@ -18139,6 +18302,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     remove_project_service_account: {
@@ -18195,6 +18359,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_regions: {
@@ -18217,6 +18382,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
             /** @description The region list is temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -18266,6 +18432,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_registry: {
@@ -18312,6 +18479,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Registry metadata is temporarily unavailable (`BAD_GATEWAY`) */
             502: {
                 headers: {
@@ -18438,6 +18606,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_reservations: {
@@ -18476,6 +18645,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_reservation: {
@@ -18714,6 +18884,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_reservation: {
@@ -18783,6 +18954,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_reservation_renewal: {
@@ -18895,6 +19067,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_sandboxes: {
@@ -18943,6 +19116,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_sandbox: {
@@ -19083,6 +19257,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_sandbox_from_snapshot: {
@@ -19393,6 +19568,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
             /** @description Sandbox search is not enabled (`SEARCH_NOT_CONFIGURED`) */
             501: {
                 headers: {
@@ -19467,6 +19643,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     delete_sandbox: {
@@ -19584,6 +19761,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Access tokens are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -19631,6 +19809,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Build logs are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -19678,6 +19857,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Sandbox logs are temporarily unavailable (`BAD_GATEWAY`) */
             502: {
                 headers: {
@@ -19738,6 +19918,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     fork_sandbox: {
@@ -19750,7 +19931,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Optional body; omit it for a fork with the default name and the default `memory`. */
+        /** @description Omit the body to use the default name and the memory setting for the source's class. */
         requestBody?: {
             content: {
                 "application/json": null | components["schemas"]["ForkSandboxRequest"];
@@ -19778,7 +19959,17 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description The required permission is missing (`FORBIDDEN`). macOS sandboxes are unavailable (`FEATURE_NOT_ENABLED`) */
+            /** @description The organization is suspended (`ORG_SUSPENDED`), or the project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`) */
+            402: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The required permission is missing (`FORBIDDEN`). The source sandbox is on hold (`SANDBOX_ABUSE_HOLD`). Windows or macOS sandbox creation is not enabled for the organization, or the source or project has zero data retention (`FEATURE_NOT_ENABLED`). */
             403: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -19798,7 +19989,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support forking, or a macOS fork asked for memory (`NOT_SUPPORTED_FOR_CLASS`). The sandbox state or configuration cannot be forked (`CONFLICT`). The sandbox is still starting, stopping or pausing, or its previous fork is still being recorded; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the fork later (`DISK_NOT_READY`). */
+            /** @description The class or requested fork mode is unsupported, or Windows memory forks are not enabled for the organization or supported for this source (`NOT_SUPPORTED_FOR_CLASS`). The source state or configuration prevents the fork, the source changed state, or another fork is in progress (`CONFLICT`). The sandbox is still starting, stopping or pausing, or its previous fork is still being recorded; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The source's secrets changed during the fork; retry (`SECRETS_TRANSITION_IN_PROGRESS`). The macOS source disk is not ready; retry later (`DISK_NOT_READY`). */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -19810,7 +20001,17 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
-            /** @description The sandbox cannot be forked now (`SERVICE_UNAVAILABLE`) */
+            /** @description The organization's Windows sandbox limit could not be verified; retry shortly (`BAD_GATEWAY`) */
+            502: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The fork is temporarily unavailable, including when there is no capacity for a child where the Windows source runs (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -19943,6 +20144,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     update_sandbox_lifecycle_policy: {
@@ -20003,6 +20205,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_sandbox_logs: {
@@ -20039,6 +20242,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Sandbox logs are temporarily unavailable (`BAD_GATEWAY`) */
             502: {
                 headers: {
@@ -20097,6 +20301,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     set_sandbox_network_policy: {
@@ -20183,6 +20388,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description The network policy cannot be applied now (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -20240,6 +20446,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_sandbox_ports: {
@@ -20301,6 +20508,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_sandbox_port: {
@@ -20359,6 +20567,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     set_sandbox_port: {
@@ -20431,6 +20640,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     delete_sandbox_port: {
@@ -20477,6 +20687,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_sandbox_preview_url: {
@@ -20535,6 +20746,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Preview URLs are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
@@ -20608,6 +20820,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     reset_sandbox_idle_timer: {
@@ -20654,6 +20867,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     restart_sandbox: {
@@ -20710,6 +20924,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     resume_sandbox: {
@@ -20826,6 +21041,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     set_sandbox_secrets: {
@@ -20912,6 +21128,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Secrets are temporarily unavailable; try again (`BAD_GATEWAY`) */
             502: {
                 headers: {
@@ -20967,6 +21184,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     rotate_sandbox_signing_key: {
@@ -21001,6 +21219,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_sandbox_snapshot: {
@@ -21186,6 +21405,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_sandbox_usage: {
@@ -21222,6 +21442,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Current usage is unavailable (`BAD_GATEWAY`) */
             502: {
                 headers: {
@@ -21280,6 +21501,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Secrets are temporarily unavailable; try again (`BAD_GATEWAY`) */
             502: {
                 headers: {
@@ -21359,6 +21581,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
             /** @description Search is not enabled (`SEARCH_NOT_CONFIGURED`) */
             501: {
                 headers: {
@@ -21426,6 +21649,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Secrets are temporarily unavailable; try again (`BAD_GATEWAY`) */
             502: {
                 headers: {
@@ -21586,6 +21810,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description Secrets are temporarily unavailable; try again (`BAD_GATEWAY`) */
             502: {
                 headers: {
@@ -21731,6 +21956,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     search_snapshots: {
@@ -21804,6 +22030,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
             /** @description Search is not enabled (`SEARCH_NOT_CONFIGURED`) */
             501: {
                 headers: {
@@ -21878,6 +22105,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     delete_snapshot: {
@@ -21936,6 +22164,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     get_usage_budget: {
@@ -21959,6 +22188,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
             /** @description The spend budget is temporarily unavailable (`BAD_GATEWAY`) */
             502: {
                 headers: {
@@ -22017,6 +22247,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     create_volume: {
@@ -22163,6 +22394,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
             /** @description Search is not enabled (`SEARCH_NOT_CONFIGURED`) */
             501: {
                 headers: {
@@ -22233,6 +22465,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     delete_volume: {
@@ -22300,6 +22533,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
             /** @description The bucket could not be deleted (`BUCKET_DELETE_FAILED`) */
             502: {
                 headers: {

@@ -37,7 +37,7 @@ class CreateProjectApiKeyRequest(BaseModel):
     CreateProjectApiKeyRequest
     """ # noqa: E501
     expires_at: Optional[datetime] = Field(default=None, description="Optional expiry; must be in the future. Absent means it never expires.")
-    name: Optional[StrictStr] = Field(default=None, description="The key's display name.")
+    name: Optional[Annotated[str, Field(strict=True, max_length=128)]] = Field(default=None, description="The key's display name: at most 128 characters after trimming, with no control characters. Absent or blank names the key `default`.")
     project_permissions: Annotated[List[StrictStr], Field(min_length=1)] = Field(description="The project permissions the key holds. Required, with at least one entry: a key never gets a default or implied permission set.")
     service_account_id: Optional[StrictStr] = Field(default=None, description="The service account that owns this key, or `null` for the current user.")
     sync_to_v0: Optional[StrictBool] = Field(default=None, description="Whether the v0 ↔ v2 key sync may copy this key to Daytona v0. Absent = `true`. Only a key a person mints in the organization's `default` project is ever copied; elsewhere the field is ignored and the response says `false`. A Daytona v0 copy can read every sandbox, snapshot and registry of the organization on Daytona v0, which has no read permissions; `false` keeps the key on this platform only. Change it later by updating the API key.")
