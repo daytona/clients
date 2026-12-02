@@ -1292,11 +1292,21 @@ The helper grants eight tools:
 `sandbox_process_kill`, `sandbox_read_file`, `sandbox_write_file`,
 `sandbox_edit_file`, and `sandbox_list_files`. It cannot mint preview, upload,
 or download links; your backend creates those with its own credentials.
-For narrower access, configure `sandbox.createAccessToken()` with the public
-`CreateAccessTokenOptions`
-type, exported from `@daytona/sdk/v2`. Choose only the process or file operations
-you need and disable private-preview access. File-only access is not an isolation boundary inside the guest:
-an agent can write a script another process later runs.
+For narrower access, mint the token with `sandbox.createAccessToken()`
+(options type `CreateAccessTokenOptions`, exported from `@daytona/sdk/v2`),
+naming the operations and an empty `ports`: omitted `ports` grants every
+private-preview port.
+
+```ts
+// The four file tools only, with no private-preview access.
+const { accessToken } = await sandbox.createAccessToken({ operations: ['toolbox:fs'], ports: [] })
+// Execution and the three process tools: operations: ['toolbox:exec'], ports: []
+```
+
+Always name the operations, never omit them or grant bare `toolbox` for
+MCP: older platforms must refuse rather than forward the connection.
+File-only access is not an isolation boundary inside the guest: an agent can
+write a script another process later runs.
 
 Endpoint creation mints credentials only; it neither probes availability nor
 resumes the sandbox. Resume a paused sandbox with your backend's credentials
