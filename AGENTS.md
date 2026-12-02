@@ -1196,11 +1196,12 @@ causes a resolver conflict there.
   resolves them to their newest; TypeScript keeps the lockfile's versions), so
   a transitive release the SDK breaks on is invisible there. When one is
   known, declare its floor directly with a comment saying why (Python
-  `httpcore>=1.0.9`).
+  `httpcore>=1.0.8` on 3.14, where older releases fail to import).
 - **Security floors.** A floor never allows a release with a known advisory
-  that the SDK's own use of that direct dependency reaches (Python
-  `httpcore>=1.0.9`, which requires the h11 release with the HTTP/1.1
-  parser fix; TypeScript `axios` and `ws`).
+  that the SDK's own use of that direct dependency reaches (TypeScript
+  `axios` and `ws`). Raising a Python floor stops installs pinned below it,
+  so it waits for a release that may break; until then CI covers it with a
+  skip, as for the httpcore 1.0.3 connection-release fix.
   An advisory in a code path the SDK does not use is not a reason to raise a
   floor. The one deliberate exception is defense in depth on the TLS path:
   Python `anyio>=4.14.2` fixes a TLS host-name encoding advisory in

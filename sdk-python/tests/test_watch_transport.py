@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.metadata import version
 from typing import Optional
 
 import pytest
@@ -945,8 +946,16 @@ async def test_endless_heartbeats_before_start_are_refused_at_the_budget(base: s
     assert exits == []
 
 
+def _httpcore_before(release: tuple[int, ...]) -> bool:
+    parts = version("httpcore").split(".")[: len(release)]
+    return tuple(int(part) for part in parts) < release
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("client_close", ["completes", "fails"])
+# Freeing a connection whose response cleanup is stuck needs httpcore 1.0.3
+# or later; the SDK still allows older releases (httpx>=0.24).
+@pytest.mark.skipif(_httpcore_before((1, 0, 3)), reason="needs httpcore 1.0.3 or later")
 async def test_an_owned_stream_whose_release_times_out_still_frees_its_connection(
     base: str, monkeypatch: pytest.MonkeyPatch, client_close: str
 ) -> None:
