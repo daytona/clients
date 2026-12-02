@@ -4,6 +4,7 @@
 package apitools
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -53,4 +54,14 @@ func TestAPIErrorScrubsCredentialsBeforeShorteningText(t *testing.T) {
 	// Then: no prefix of the credential survives the cut.
 	text := result.Content[0].(*mcp.TextContent).Text
 	require.NotContains(t, text, credential[:8])
+}
+
+func TestAPIErrorWithoutCodeIsAnInternalError(t *testing.T) {
+	// Given: a failure that carries no code, such as an encoding error.
+	err := errors.New("encode request: unsupported value")
+	// When
+	result := errorResult(err)
+	// Then: a stable code leads the text and is in the metadata.
+	require.Equal(t, "INTERNAL_SERVER_ERROR: the API operation failed", result.Content[0].(*mcp.TextContent).Text)
+	require.Equal(t, "INTERNAL_SERVER_ERROR", result.Meta["com.daytona/error_code"])
 }

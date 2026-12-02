@@ -520,7 +520,7 @@ daytona mcp serve                        # HTTP on 127.0.0.1:8080; request beare
 as usual. A project key cannot select another project. stdout is reserved
 for MCP; logs and notices go only to stderr.
 
-`daytona mcp serve` requires every request's own bearer and never uses your
+`daytona mcp serve` requires each MCP request's own bearer and never uses your
 local sign-in as its callers' credential. Its endpoint is `/mcp`; select
 project, general API writes or one sandbox through the same URL query
 parameters as the hosted server.

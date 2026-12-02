@@ -149,17 +149,19 @@ func scrubbedErrorResult(err error, scrub func(string) string) *mcp.CallToolResu
 	case errors.As(err, &coded):
 		code, message = coded.ErrorCode(), err.Error()
 	}
+	if code == "" {
+		code = "INTERNAL_SERVER_ERROR" // The shared tool contract's code for a call the server could not complete.
+	}
 	code, message, trace = scrub(code), scrub(message), scrub(trace)
 	code, trace = clip(code, 128), clip(trace, 256)
 	message = clip(message, 10000-utf8.RuneCountInString(code)-utf8.RuneCountInString(trace)-20)
 	if trace != "" {
 		message += " (trace " + trace + ")"
 	}
-	res := &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: code + ": " + message}}}
-	if code != "" {
-		res.Meta = mcp.Meta{"com.daytona/error_code": code}
+	return &mcp.CallToolResult{
+		IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: code + ": " + message}},
+		Meta: mcp.Meta{"com.daytona/error_code": code},
 	}
-	return res
 }
 
 func failure[T any](err error) (*mcp.CallToolResult, T, error) {
