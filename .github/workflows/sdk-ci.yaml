@@ -366,6 +366,69 @@ jobs:
       # Verify the publishable tarball contents (dist + README), no upload.
       - run: npm pack --dry-run
 
+  # The tests again on the oldest dependency versions the manifest allows
+  # (lowest-direct: each direct dependency at its floor), so a floor is never
+  # a guess (see "Dependency ranges" in AGENTS.md). 3.13 and 3.14 have their
+  # own pydantic floors in pyproject.toml.
+  python-lowest:
+    name: Python (${{ matrix.python }}, lowest dependencies)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.13', '3.14']
+    defaults:
+      run:
+        working-directory: sdk-python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install every direct dependency at its floor
+        run: |
+          set -euo pipefail
+          uv pip install --system --resolution lowest-direct -e ".[dev,otel]"
+          uv pip list --system
+      - name: Test
+        run: |
+          pytest -n 8 -m "not timing"
+          pytest -m timing
+
+  typescript-lowest:
+    name: TypeScript (Node 22.15, lowest dependencies)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk-typescript
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.15'
+          cache: npm
+          cache-dependency-path: sdk-typescript/package-lock.json
+      - run: npm ci
+      # Replace each runtime and peer dependency with the lowest version its
+      # range allows (scripts/dependency-floors.mjs), then type-check and test.
+      - name: Install every runtime and peer dependency at its floor
+        run: |
+          set -euo pipefail
+          mapfile -t floors < <(node scripts/dependency-floors.mjs)
+          npm install --no-save --no-audit --no-fund "${floors[@]}"
+          for floor in "${floors[@]}"; do
+            installed=$(node -p "require('./node_modules/${floor%@*}/package.json').version")
+            [ "$installed" = "${floor##*@}" ] || { echo "${floor%@*}: installed $installed, floor ${floor##*@}" >&2; exit 1; }
+            echo "$floor"
+          done
+      - run: npm run typecheck
+      - run: npm test
+
   python:
     name: Python (${{ matrix.python }})
     runs-on: ubuntu-latest

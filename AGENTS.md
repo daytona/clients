@@ -1179,6 +1179,42 @@ skipping exist only in the TypeScript tool).
   no builder classes, no `any`/ts-ignore, discriminated unions for results.
 - Tolerate unknown response fields everywhere.
 
+## Dependency ranges
+
+The SDKs are libraries: their dependency ranges are installed into the
+user's application next to its other dependencies, so an unneeded floor
+causes a resolver conflict there.
+
+- **Floor = the oldest version CI tests.** The `python-lowest` and
+  `typescript-lowest` jobs in `sdk-ci.yaml` install each direct dependency at its
+  floor and run the suite. Lower a floor only together with a run that
+  passes on it; raise one when the code starts needing a newer release (say
+  why in the changelog fragment).
+- **Security floors.** A floor never allows a release with a known advisory
+  that the SDK's own use of that dependency reaches (Python `anyio>=4.14.2`
+  for its TLS host-name check, which httpx connections go through; TypeScript
+  `axios` and `ws`). An advisory in a code path the SDK does not use is not
+  a reason to raise a floor.
+- **Upper bounds only on a known break**, the next major at most
+  (`pydantic<3`). No caps on minor versions.
+- **Preferred versions come from the lockfiles** (`sdk-python/uv.lock`,
+  `sdk-typescript/package-lock.json`): the regular CI jobs and development
+  run on them, and Dependabot (`versioning-strategy: increase-if-necessary`)
+  moves them without touching the manifest floors. Users' resolvers pick the
+  newest version in range on their own.
+- **Python versions:** where a floor has no wheels for a newer Python, add an
+  environment-marker line for that Python (pydantic for 3.13 and 3.14) and a
+  `python-lowest` matrix entry for it.
+- **TypeScript:** the published manifest's `dependencies` are rewritten at
+  publish time from the bundled v0 release's lockfile (`scripts/bundle-v0.mjs`),
+  so the floors in `sdk-typescript/package.json` are what the v2 code is tested
+  against, not what npm users see.
+- **Go:** `go.mod` has no separate lockfile; its requirements are the
+  versions every consumer builds with at least (minimal version selection).
+  Dependabot version updates for `sdk-go/` are off; raise a requirement only
+  when the code needs it or for a security update. The `go` directive
+  stays at the oldest Go release that is still supported.
+
 ## Shipped READMEs are public
 
 `sdk-python/README.md` and `sdk-typescript/README.md` are packaged (PyPI `readme`,

@@ -27,9 +27,12 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "anyio>=4.16.0",
-  "httpx>=0.24",
-  "pydantic>=2.14.3,<3",
+  "anyio>=4.14.2",
+  "httpx>=0.25.1",
+  "pydantic>=2.7,<3",
+  # The first pydantic releases with pydantic-core wheels for these Pythons.
+  "pydantic>=2.8; python_version >= '3.13'",
+  "pydantic>=2.12; python_version >= '3.14'",
   "typing-extensions>=4.6",
   "websockets>=13",
 ]
@@ -46,13 +49,13 @@ Issues = "https://github.com/daytona/clients/issues"
 # release.
 v0-sdk = []
 otel = [
-  "opentelemetry-api>=1.45.2,<2",
+  "opentelemetry-api>=1.27,<2",
 ]
 dev = [
   "pytest>=9.2.0",
   "pytest-cov>=5",
   "pytest-xdist>=3.6",
-  "respx>=0.20",
+  "respx>=0.21.1",
   # Pin lint rules for reproducible checks; update the version and any required
   # lint fixes together.
   "ruff==0.17.6",

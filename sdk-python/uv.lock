@@ -4,7 +4,8 @@ requires-python = ">=3.10"
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version == '3.14.*'",
-    "python_full_version >= '3.11' and python_full_version < '3.14'",
+    "python_full_version == '3.13.*'",
+    "python_full_version >= '3.11' and python_full_version < '3.13'",
     "python_full_version < '3.11'",
 ]
 
@@ -276,17 +277,19 @@ otel = [
 
 [package.metadata]
 requires-dist = [
-    { name = "anyio", specifier = ">=4.16.0" },
+    { name = "anyio", specifier = ">=4.14.2" },
     { name = "h2", marker = "extra == 'dev'", specifier = ">=4" },
-    { name = "httpx", specifier = ">=0.24" },
+    { name = "httpx", specifier = ">=0.25.1" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=2.4.1" },
-    { name = "opentelemetry-api", marker = "extra == 'otel'", specifier = ">=1.45.2,<2" },
+    { name = "opentelemetry-api", marker = "extra == 'otel'", specifier = ">=1.27,<2" },
     { name = "opentelemetry-sdk", marker = "extra == 'dev'", specifier = ">=1.27,<2" },
-    { name = "pydantic", specifier = ">=2.14.3,<3" },
+    { name = "pydantic", specifier = ">=2.7,<3" },
+    { name = "pydantic", marker = "python_full_version >= '3.13'", specifier = ">=2.8" },
+    { name = "pydantic", marker = "python_full_version >= '3.14'", specifier = ">=2.12" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.2.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=5" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.6" },
-    { name = "respx", marker = "extra == 'dev'", specifier = ">=0.20" },
+    { name = "respx", marker = "extra == 'dev'", specifier = ">=0.21.1" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.6" },
     { name = "typing-extensions", specifier = ">=4.6" },
     { name = "websockets", specifier = ">=13" },
@@ -1129,7 +1132,8 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version == '3.14.*'",
-    "python_full_version >= '3.11' and python_full_version < '3.14'",
+    "python_full_version == '3.13.*'",
+    "python_full_version >= '3.11' and python_full_version < '3.13'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/01/89/3f825ab71c242fffb62ea8fe638741c290f62f8d7aadf8125ff897747af3/websockets-17.2.tar.gz", hash = "sha256:36c2fb94c990cc2545143b12690e2de6c16300f9dbe5b4f33fa300cf57dc8792", size = 188355, upload-time = "2026-10-03T14:56:53.5Z" }
 wheels = [
