@@ -3106,6 +3106,53 @@ async def test_a_newcomer_reissue_keeps_the_floor_from_when_the_read_was_sent() 
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("same_id", [True, False])
+async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(same_id: bool) -> None:
+    # A held request (2 s, the first wait's budget) is on the wire; a new wait
+    # arrives every 0.1 s for 1.5 s. On the same sandbox each rides that
+    # request (no re-issue) and takes its answer; on other sandboxes they are
+    # re-issued with, no sooner than 1 s after it went out.
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
+    loop = asyncio.get_running_loop()
+    release = asyncio.Event()
+    sent: List[List[str]] = []
+
+    class Reader:
+        async def send(self, spec: RequestSpec) -> Dict[str, object]:
+            if spec.on_send is not None:
+                spec.on_send()
+            ids = str((spec.params or {})["ids"]).split(",")
+            sent.append(ids)
+            await release.wait()
+            return {"sandboxes": [_sandbox_detail_payload(sid, "running") for sid in ids]}
+
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    reader = Reader()
+    tasks = [asyncio.create_task(hub.wait("same-region-a", predicate, timeout=2, reader=reader))]  # type: ignore[arg-type]
+    try:
+        await _until(lambda: len(sent) == 1)
+        began = loop.time()
+        for index in range(15):
+            await asyncio.sleep(0.1)
+            sandbox_id = "same-region-a" if same_id else f"sb{index}-region-a"
+            tasks.append(asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=10, reader=reader)))  # type: ignore[arg-type]
+        await asyncio.sleep(max(0.0, 1.6 - (loop.time() - began)))
+        release.set()
+        outcomes = await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
+        assert [outcome.state for outcome in outcomes] == ["started"] * 16
+        if same_id:
+            assert sent == [["same-region-a"]]
+        else:
+            # The control: newcomers on other sandboxes still re-issue it.
+            assert len(sent) >= 2
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_a_newcomer_pulls_an_idle_batchs_next_round_in_to_the_minimum_interval(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

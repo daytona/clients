@@ -869,6 +869,10 @@ interface BatchSlot {
   joinedDuringRound: boolean
   /** Ends the pause before the batch's next round early (a newcomer joined an idle batch). */
   wake?: () => void
+  /** The sandboxes the request on the wire carries (by identity), its hold, and when it went out (undefined before): a newcomer on one of them whose budget outlasts the hold rides that request, with no re-issue. */
+  asked: Set<string>
+  holdMs: number
+  sentAt?: number
   /** Whether a final check's one read opened the batch: its first read then gathers the waiters that join meanwhile (gatherUntil), counted from when the batch was created and when a waiter last joined it. */
   readonly gather: boolean
   readonly createdAt: number
@@ -880,6 +884,19 @@ function slotCost(slot: BatchSlot, waiter: Waiter): number | undefined {
   if (slot.ids.has(sandboxIdentity(waiter.sandboxId))) return 0
   const cost = idCost(waiter.sandboxId)
   return slot.ids.size >= BATCH_MAX_IDS || slot.idBytes + cost > BATCH_MAX_ID_BYTES ? undefined : cost
+}
+
+/** Whether `waiter` can take the answer of the request `slot` has on the wire: it carries the waiter's sandbox, has gone out, and its hold ends no later than the waiter's budget. */
+function ridesRequest(slot: BatchSlot, waiter: Waiter): boolean {
+  if (slot.sentAt === undefined || !slot.asked.has(sandboxIdentity(waiter.sandboxId))) return false
+  return waiter.deadlineAtMs === undefined || waiter.deadlineAtMs >= slot.sentAt + slot.holdMs
+}
+
+/** The waiters a round's outcome reaches: those it read that the batch still reads, and the newcomers on a sandbox it carried that rode it. */
+function answeredWaiters(slot: BatchSlot, waiters: readonly Waiter[]): Waiter[] {
+  const read = new Set(waiters)
+  const riders = slot.waiters.filter((waiter) => !read.has(waiter) && slot.asked.has(sandboxIdentity(waiter.sandboxId)))
+  return [...waiters, ...riders].filter((waiter) => waiter.slot === slot && !waiter.settled)
 }
 
 function slotAdd(slot: BatchSlot, waiter: Waiter): void {
@@ -1831,12 +1848,16 @@ export class WaitHub {
     let slot = slots.find((each) => each.ids.has(identity)) ?? slots.find((each) => slotCost(each, waiter) !== undefined)
     if (slot === undefined) {
       const now = Date.now()
-      slot = { key, reader: waiter.reader, query, waiters: [], ids: new Map(), idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map(), joinedDuringRound: false, gather: waiter.readOnce, createdAt: now, joinedAt: now }
+      slot = { key, reader: waiter.reader, query, waiters: [], ids: new Map(), asked: new Set(), holdMs: 0, idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map(), joinedDuringRound: false, gather: waiter.readOnce, createdAt: now, joinedAt: now }
       slots.push(slot)
     }
     slotAdd(slot, waiter)
     slot.joinedAt = Date.now()
-    if (slot.inFlight) {
+    if (slot.inFlight && ridesRequest(slot, waiter)) {
+      // The request on the wire already carries its sandbox and is answered
+      // before its budget ends: its answer reaches this wait too, so it is
+      // not re-issued.
+    } else if (slot.inFlight) {
       slot.joinedDuringRound = true
       slot.joined?.()
     } else if (slot.running) {
@@ -1979,12 +2000,17 @@ export class WaitHub {
         let found: Map<string, SandboxDto>
         let partial: boolean
         let refused: Map<string, Error>
+        slot.asked = new Set(waiters.map((waiter) => sandboxIdentity(waiter.sandboxId)))
+        const budgets = waiters.flatMap((waiter) => (waiter.deadlineAtMs === undefined ? [] : [Math.max(1, waiter.deadlineAtMs - sent.at)]))
+        slot.holdMs = slot.query === undefined ? 0 : Math.min(BATCH_HOLD_MS, ...budgets)
+        slot.sentAt = undefined
         slot.inFlight = true
         const abort = new AbortController()
         slot.abort = abort
         try {
           const request = this.batchRead(slot, waiters, abort.signal, () => {
             sent.at = Date.now()
+            slot.sentAt = sent.at
             started = sent.at
             for (const waiter of waiters) waiter.lastReadAt = sent.at
           })
@@ -1993,6 +2019,7 @@ export class WaitHub {
             // A waiter joined: re-issue at once with it.
             request.catch(() => undefined)
             abort.abort()
+            slot.sentAt = undefined
             slot.inFlight = false
             slot.abort = undefined
             reissue = true
@@ -2000,12 +2027,13 @@ export class WaitHub {
           }
           ;({ found, partial, refused } = answer)
         } catch (error) {
+          slot.sentAt = undefined
           slot.inFlight = false
           slot.abort = undefined
           if (abort.signal.aborted) continue
           // Only the waiters still read by this batch take its outcome: one the
           // socket took back meanwhile waits on.
-          const members = waiters.filter((waiter) => waiter.slot === slot && !waiter.settled)
+          const members = answeredWaiters(slot, waiters)
           if (!(error instanceof DaytonaError)) {
             // Not an SDK error: every waiter of the batch gets it rather than
             // waiting out its budget.
@@ -2041,14 +2069,14 @@ export class WaitHub {
           for (const waiter of members) this.failWaiter(waiter, failure)
           continue
         }
+        slot.sentAt = undefined
         slot.inFlight = false
         slot.abort = undefined
         backoffMs = 0
         retryPauseMs = 0
         let changed = false
         const answeredAt = Date.now()
-        for (const waiter of waiters) {
-          if (waiter.slot !== slot || waiter.settled) continue
+        for (const waiter of answeredWaiters(slot, waiters)) {
           // An answer that arrives once the budget is spent does not decide
           // the wait: its own timer ends it with the timeout.
           if (waiter.deadlineAtMs !== undefined && answeredAt >= waiter.deadlineAtMs) continue

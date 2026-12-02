@@ -1214,7 +1214,12 @@ skipping exist only in the TypeScript tool).
   one held request per batch (at most 200 ids and 11,000 encoded id bytes)
   and query (Python `_BatchSlot.joined` /
   `_read_round`, TypeScript `raceJoin`, Go `batchSlot.joined` /
-  `readJoinable`); idle batches of one query also merge before their next
+  `readJoinable`); a newcomer on a sandbox the request on the wire already
+  carries, once it has gone out, whose budget outlasts that request's hold,
+  rides it instead: no re-issue, and the answer reaches it too (Python
+  `_rides_request` / `_answered`, TypeScript `ridesRequest` /
+  `answeredWaiters`, Go `batchSlot.rides` / `answeredMembers`); idle
+  batches of one query also merge before their next
   round. A batch counts sandboxes, not waits: its limits and id bytes are
   charged once per sandbox identity, a wait on a sandbox a batch already
   reads joins it at no cost, and the cost is released when the sandbox's

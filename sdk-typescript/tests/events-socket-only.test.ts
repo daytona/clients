@@ -1644,6 +1644,46 @@ describe('review round 5', () => {
     await h.detach()
   })
 
+  it.each([[true], [false]] as const)('lets a newcomer on a sandbox the held request carries ride it (same sandbox: %s)', async (sameId) => {
+    // A held request (2 s, the first wait's budget) is on the wire; a new wait
+    // arrives every 100 ms for 1.5 s. On the same sandbox each rides that
+    // request (no re-issue) and takes its answer; on other sandboxes they are
+    // re-issued with, no sooner than 1 s after it went out.
+    const api = fakeApi(() => 'running')
+    let release!: () => void
+    const released = new Promise<void>((resolve) => { release = resolve })
+    const sent: string[][] = []
+    ;(api.instance.get as jest.Mock).mockImplementation(async (_url: string, config: { params: Record<string, unknown>; signal?: AbortSignal; daytona?: { onSend?: () => void } }) => {
+      config.daytona?.onSend?.()
+      const ids = String(config.params['ids']).split(',')
+      sent.push(ids)
+      await new Promise<void>((resolve, reject) => {
+        void released.then(resolve)
+        config.signal?.addEventListener('abort', () => reject(new ClientClosedError()), { once: true })
+      })
+      return { data: { sandboxes: ids.map((id) => detail(id, 'running')) }, headers: {} }
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    try {
+      const waits = [h.wait('same-regiona', started(), { timeout: 2_000, reader: api.instance })]
+      await until(() => sent.length === 1)
+      const began = Date.now()
+      for (let index = 0; index < 15; index++) {
+        await new Promise((r) => setTimeout(r, 100))
+        waits.push(h.wait(sameId ? 'same-regiona' : `sb${index}-regiona`, started(), { timeout: 10_000, reader: api.instance }))
+      }
+      await new Promise((r) => setTimeout(r, Math.max(0, 1_600 - (Date.now() - began))))
+      release()
+      const outcomes = await Promise.all(waits)
+      expect(outcomes.map((outcome) => outcome.state)).toEqual(Array(16).fill('started'))
+      if (sameId) expect(sent).toEqual([['same-regiona']])
+      // The control: newcomers on other sandboxes still re-issue it.
+      else expect(sent.length).toBeGreaterThanOrEqual(2)
+    } finally {
+      await h.detach()
+    }
+  }, 15_000)
+
   it('pulls an idle batch round in to the minimum interval when a newcomer joins', async () => {
     // The batch's interval has grown (nothing changed for several rounds); a
     // wait that joins right after a round starts is read at that round's

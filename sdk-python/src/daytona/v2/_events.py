@@ -575,6 +575,12 @@ class _BatchSlot:
     # Set when a waiter joins the idle batch: ends the pause before its next
     # round early, which is then due at the minimum interval.
     wake: asyncio.Event = field(default_factory=asyncio.Event)
+    # The sandboxes the request on the wire carries (by identity), and when its
+    # hold ends once it went out (``None`` before): a newcomer on one of them
+    # whose budget outlasts the hold rides that request, with no re-issue.
+    asked: Set[str] = field(default_factory=set)
+    hold_s: float = 0.0
+    sent_at: Optional[float] = None
     # Whether a final check's one read opened the batch: its first read then
     # gathers the waiters that join meanwhile (``_gather_until``), counted
     # from when the batch was created and when a waiter last joined it.
@@ -1592,7 +1598,12 @@ class WaitHub:
         slot = found
         self._slot_add(slot, waiter)
         slot.joined_at = _clock.monotonic()
-        if slot.in_flight:
+        if slot.in_flight and self._rides_request(slot, waiter):
+            # The request on the wire already carries its sandbox and is
+            # answered before its budget ends: its answer reaches this wait
+            # too, so it is not re-issued.
+            pass
+        elif slot.in_flight:
             slot.joined.set()
         elif slot.task is not None and not slot.task.done():
             # An idle batch whose interval grew: the newcomer pulls the next
@@ -1601,6 +1612,15 @@ class WaitHub:
             slot.wake.set()
         if slot.task is None or slot.task.done():
             slot.task = asyncio.get_running_loop().create_task(self._run_batch(slot))
+
+    @staticmethod
+    def _rides_request(slot: _BatchSlot, waiter: _Waiter) -> bool:
+        """Whether ``waiter`` can take the answer of the request ``slot`` has
+        on the wire: it carries the waiter's sandbox, has gone out, and its
+        hold ends no later than the waiter's budget."""
+        if slot.sent_at is None or sandbox_identity(waiter.sandbox_id) not in slot.asked:
+            return False
+        return waiter.deadline_at is None or waiter.deadline_at >= slot.sent_at + slot.hold_s
 
     def _stop_reading(self, waiter: _Waiter) -> None:
         slot = waiter.read_slot
@@ -1639,6 +1659,7 @@ class WaitHub:
 
         def on_send() -> None:
             sent[0] = _clock.monotonic()
+            slot.sent_at = sent[0]
 
         request = asyncio.ensure_future(self._batch_read(slot, waiters, on_send))
         try:
@@ -1737,12 +1758,21 @@ class WaitHub:
             spread = _batch_spread()
             for waiter in waiters:
                 waiter.last_read_at = sent[0]
+            slot.asked = {sandbox_identity(w.sandbox_id) for w in waiters}
+            remaining = [w.deadline_at - sent[0] for w in waiters if w.deadline_at is not None]
+            slot.hold_s = (
+                0.0
+                if slot.key[2] is None
+                else min([_BATCH_HOLD_MS / 1000, *(max(0.001, r) for r in remaining)])
+            )
+            slot.sent_at = None
             slot.in_flight = True
             try:
                 try:
                     answer = await self._read_round(slot, waiters, sent)
                 finally:
                     slot.in_flight = False
+                    slot.sent_at = None
                     started = sent[0]
                     for waiter in waiters:
                         waiter.last_read_at = started
@@ -1751,7 +1781,7 @@ class WaitHub:
             except Exception as error:
                 # Only the waiters still read by this batch take its outcome:
                 # one the socket took back meanwhile waits on.
-                members = [w for w in waiters if w.read_slot is slot and not w.future.done()]
+                members = self._answered(slot, waiters)
                 if not isinstance(error, DaytonaError):
                     # Not an SDK error (a bug, or a test double): every waiter
                     # of the batch gets it rather than waiting out its budget.
@@ -1793,9 +1823,7 @@ class WaitHub:
             backoff = retry_pause = 0.0
             changed = False
             answered_at = _clock.monotonic()
-            for waiter in waiters:
-                if waiter.read_slot is not slot or waiter.future.done():
-                    continue
+            for waiter in self._answered(slot, waiters):
                 if waiter.deadline_at is not None and answered_at >= waiter.deadline_at:
                     # An answer that arrives once the budget is spent does not
                     # decide the wait: its own timeout ends it.
@@ -1837,6 +1865,15 @@ class WaitHub:
             )
             live = {w.sandbox_id for w in slot.waiters}
             slot.statuses = {k: v for k, v in slot.statuses.items() if k in live}
+
+    @staticmethod
+    def _answered(slot: _BatchSlot, waiters: List[_Waiter]) -> List[_Waiter]:
+        """The waiters a round's outcome reaches: those it read that the batch
+        still reads, and the newcomers on a sandbox it carried that rode it."""
+        riders = [
+            w for w in slot.waiters if w not in waiters and sandbox_identity(w.sandbox_id) in slot.asked
+        ]
+        return [w for w in [*waiters, *riders] if w.read_slot is slot and not w.future.done()]
 
     def _absorb_siblings(self, slot: _BatchSlot) -> None:
         """Fold the waiters of idle batches of the same transport and query

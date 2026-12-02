@@ -111,6 +111,40 @@ type batchSlot struct {
 	// wake ends the pause before the next round early: a member joined the
 	// idle batch, and the round is due at batchMinInterval.
 	wake chan struct{}
+	// asked holds the sandboxes the request on the wire carries (by
+	// identity), hold its hold, and wired when it went out (nil before): a
+	// newcomer on one of them whose budget outlasts the hold rides that
+	// request, with no re-issue (rides).
+	asked map[string]bool
+	hold  time.Duration
+	wired atomic.Pointer[time.Time]
+}
+
+// rides reports whether member can take the answer of the request slot has
+// on the wire (under the reader's lock): it carries member's sandbox, has
+// gone out, and its hold ends no later than member's budget.
+func (slot *batchSlot) rides(member *batchMember) bool {
+	wired := slot.wired.Load()
+	if wired == nil || !slot.asked[sandboxIdentity(member.id)] {
+		return false
+	}
+	return member.deadline.IsZero() || !member.deadline.Before(wired.Add(slot.hold))
+}
+
+// answeredMembers is who a round's outcome reaches (under the reader's lock):
+// the members it read, and the newcomers on a sandbox it carried that rode it.
+func (slot *batchSlot) answeredMembers(members []*batchMember) []*batchMember {
+	read := make(map[*batchMember]bool, len(members))
+	for _, member := range members {
+		read[member] = true
+	}
+	answered := members
+	for _, member := range slot.members {
+		if !read[member] && slot.asked[sandboxIdentity(member.id)] {
+			answered = append(answered, member)
+		}
+	}
+	return answered
 }
 
 type batchReader struct {
@@ -258,7 +292,11 @@ func (b *batchReader) place(ctx context.Context, member *batchMember, query batc
 	}
 	slot.add(member)
 	slot.joinedAt = time.Now()
-	if slot.inFlight {
+	if slot.inFlight && slot.rides(member) {
+		// The request on the wire already carries its sandbox and is answered
+		// before its budget ends: its answer reaches this wait too, so it is
+		// not re-issued.
+	} else if slot.inFlight {
 		slot.joinedDuringRound = true
 		select {
 		case slot.joined <- struct{}{}:
@@ -483,6 +521,18 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	// never shortened: the minimum interval stays a floor.
 	rounds.spread = 1 + 2*batchJitter*b.random()
 	ids := slot.spellings(members)
+	slot.asked = make(map[string]bool, len(members))
+	slot.hold = 0
+	if query.key != "" {
+		slot.hold = batchHold
+	}
+	for _, member := range members {
+		slot.asked[sandboxIdentity(member.id)] = true
+		if query.key != "" && !member.deadline.IsZero() {
+			slot.hold = min(slot.hold, max(time.Millisecond, time.Until(member.deadline)))
+		}
+	}
+	slot.wired.Store(nil)
 	b.mu.Unlock()
 
 	result, elapsed, reissued, err := b.readJoinable(readCtx, cancel, slot, &sent, query, members, ids)
@@ -494,6 +544,8 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 		member.lastRead = rounds.started
 	}
 	slot.inFlight, slot.cancel = false, nil
+	slot.wired.Store(nil)
+	members = slot.answeredMembers(members)
 	if len(slot.members) == 0 {
 		// Every member left while the read was on the wire.
 		slot.running = false
@@ -559,6 +611,7 @@ func (b *batchReader) readJoinable(
 	result, elapsed, err = b.read(ctx, query, members, ids, func() {
 		now := time.Now()
 		sent.Store(&now)
+		slot.wired.Store(&now)
 		once.Do(func() { close(wire) })
 	})
 	close(done)

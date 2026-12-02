@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -520,4 +521,66 @@ func TestWaitANewcomerPullsAnIdleBatchsNextRoundInToTheMinimumInterval(t *testin
 			require.ErrorIs(t, <-done, context.Canceled)
 		}
 	})
+}
+
+func TestWaitANewcomerOnASandboxTheHeldRequestCarriesRidesIt(t *testing.T) {
+	for _, sameID := range []bool{true, false} {
+		t.Run(strconv.FormatBool(sameID), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a held request (2 s, the first wait's budget) on the
+				// wire, answered at 1.6 s.
+				release := make(chan struct{})
+				var mu sync.Mutex
+				var sent []string
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					ids := r.URL.Query().Get("ids")
+					mu.Lock()
+					sent = append(sent, ids)
+					mu.Unlock()
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					}
+					split := strings.Split(ids, ",")
+					items := make([]any, 0, len(split))
+					for _, id := range split {
+						items = append(items, sandboxFixture(id))
+					}
+					writeJSON(t, w, map[string]any{"sandboxes": items})
+				})
+				done := make(chan error, 16)
+				go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 2 * time.Second}) }()
+				synctest.Wait()
+				// When: a new wait arrives every 100 ms for 1.5 s.
+				for index := range 15 {
+					time.Sleep(100 * time.Millisecond)
+					id := "sbx"
+					if !sameID {
+						id = "sb" + strconv.Itoa(index)
+					}
+					other, err := sandbox.client.lifecycleSandbox(id)
+					require.NoError(t, err)
+					go func() { done <- other.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second}) }()
+				}
+				time.Sleep(100 * time.Millisecond)
+				synctest.Wait()
+				mu.Lock()
+				whileHeld := append([]string(nil), sent...)
+				mu.Unlock()
+				close(release)
+				for range 16 {
+					require.NoError(t, <-done)
+				}
+				// Then: on the same sandbox each rode the one request while it
+				// was held and took its answer; on other sandboxes it was
+				// re-issued with them.
+				if sameID {
+					require.Equal(t, []string{"sbx"}, whileHeld)
+				} else {
+					require.GreaterOrEqual(t, len(whileHeld), 2)
+				}
+			})
+		})
+	}
 }
