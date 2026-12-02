@@ -649,8 +649,10 @@ tools) or `create_access_token(operations=["toolbox:exec"], ports=[])`
 Always name those operations, never omit them or grant bare `toolbox` for
 MCP: older platforms must refuse rather than forward the connection.
 
-Lifetimes must be positive whole seconds, at most 3,600; omission uses the
-deployment's default, normally one hour. Ask for a new endpoint before
+The helper's `ttl_seconds` must be a positive whole number, at most 3,600;
+omission uses the deployment's default, normally one hour.
+`create_access_token(ttl_seconds=...)` takes any lifetime up to the
+deployment's cap and refuses a longer one. Ask for a new endpoint before
 `expires_at` for a longer run: a token cannot refresh itself. The regional
 Sandbox MCP needs a platform release serving `/mcp`; an older release answers
 403 or 404. Resume a paused sandbox with your own credential before handing
