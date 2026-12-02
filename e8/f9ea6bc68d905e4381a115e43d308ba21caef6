@@ -1,0 +1,19 @@
+mcp/internal/compatcheck/schema_test.go
+  s_de78cb4b2dd4c9::t_2db25074ee1631 54-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e8f9ea6bc68d905e4381a115e43d308ba21caef6",
+  "prompts": {},
+  "sessions": {
+    "s_de78cb4b2dd4c9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce0408c7ffesgbi0MMNI3qNBf",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
