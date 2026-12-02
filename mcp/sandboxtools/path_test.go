@@ -129,6 +129,26 @@ func TestWorkingDirectory_whenWindowsRelativePathCrossesVolumeRoot(t *testing.T)
 	}
 }
 
+func TestWorkingDirectory_whenWindowsPathIsDriveRelativeRefusesIt(t *testing.T) {
+	for _, relative := range []string{`C:tmp`, `d:`, `C:..\file`} {
+		t.Run(relative, func(t *testing.T) {
+			// Given: a working directory on another drive's root.
+			daemon := infoDaemon{read: func(context.Context, DoOptions) (*http.Response, error) {
+				return infoResponse(`{"workDir":"E:\\app"}`), nil
+			}}
+			c := call{state: NewState(StateConfig{}), env: Env{OS: OSWindows, Daemon: daemon}}
+			// When
+			_, err := c.resolvePath(t.Context(), guestPath(relative))
+			// Then: the drive's own current directory is unknown, so the path
+			// is refused instead of joined to the working directory.
+			var local *localError
+			require.ErrorAs(t, err, &local)
+			require.Equal(t, "BAD_REQUEST", local.code)
+			require.Contains(t, local.message, "drive-relative")
+		})
+	}
+}
+
 func TestWorkingDirectory_whenPOSIXNameLooksLikeWindowsPath(t *testing.T) {
 	for _, name := range []string{`\\server\share`, `C:\file`} {
 		t.Run(name, func(t *testing.T) {
@@ -151,6 +171,7 @@ func TestWorkingDirectory_whenPlatformAnswersForTheSandbox(t *testing.T) {
 	notRunning := &OutcomeError{Status: 409, Code: "SANDBOX_NOT_RUNNING", Delivery: NotDelivered}
 	rejected := &OutcomeError{Status: 401, Code: "UNAUTHORIZED", Delivery: NotDelivered}
 	lost := &OutcomeError{Code: "CONNECTION_FAILED", Delivery: DeliveryUnknown}
+	unreached := &OutcomeError{Code: "CONNECTION_FAILED", Delivery: NotDelivered}
 	for _, tc := range []struct {
 		name      string
 		quiet     bool
@@ -168,6 +189,9 @@ func TestWorkingDirectory_whenPlatformAnswersForTheSandbox(t *testing.T) {
 		// A lost connection or a timeout is no answer: there is no directory.
 		{"connection lost", false, nil, lost, "", "BAD_REQUEST", 1},
 		{"quiet answer, then connection lost", true, notRunning, lost, "", "BAD_REQUEST", 2},
+		// A connection that never opened reached nothing: the Daytona MCP
+		// answers it by refreshing the sandbox's proxy URL.
+		{"connection refused before delivery", false, nil, unreached, "", "CONNECTION_FAILED", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given
@@ -197,6 +221,7 @@ func TestWorkingDirectory_whenPlatformAnswersForTheSandbox(t *testing.T) {
 			if tc.wantCode == "BAD_REQUEST" {
 				var local *localError
 				require.ErrorAs(t, err, &local)
+				require.Equal(t, "BAD_REQUEST", local.code)
 				require.Contains(t, local.message, "give an absolute path")
 				return
 			}

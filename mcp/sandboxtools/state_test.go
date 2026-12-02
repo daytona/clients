@@ -146,9 +146,7 @@ func TestSandboxInfo_whenSharedReadWasCancelledStartsAFreshRead(t *testing.T) {
 		defer close(left)
 		state.sandboxInfo(first, env)
 	}()
-	for reads.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
+	require.Eventually(t, func() bool { return reads.Load() > 0 }, 10*time.Second, time.Millisecond)
 	cancel()
 	<-left
 	timer := time.AfterFunc(time.Second, release)

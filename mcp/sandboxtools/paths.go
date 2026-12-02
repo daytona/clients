@@ -55,6 +55,12 @@ func (c *call) resolvePath(ctx context.Context, value guestPath) (string, error)
 // joinWorkingDirectory resolves a relative path against base, which is "" when
 // there is no working directory.
 func joinWorkingDirectory(base string, value guestPath, os OS) (string, error) {
+	if os == OSWindows && len(value) >= 2 && value[1] == ':' && unicode.IsLetter(rune(value[0])) {
+		// C:dir is relative to drive C's own current directory, not to base.
+		return "", &localError{
+			"BAD_REQUEST", `a drive-relative path such as C:dir is not supported; give an absolute path such as C:\dir`,
+		}
+	}
 	if base == "" {
 		return "", &localError{"BAD_REQUEST", "the working directory is unavailable; give an absolute path"}
 	}
