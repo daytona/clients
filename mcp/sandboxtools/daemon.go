@@ -27,6 +27,8 @@ type requestSpec struct {
 	ContentType string
 	Limit       int64
 	Quiet       bool
+	// QueryAtSend recomputes Query when the request is sent (DoOptions).
+	QueryAtSend func() url.Values
 }
 
 func (c *call) do(ctx context.Context, spec requestSpec) (*http.Response, error) {
@@ -46,7 +48,7 @@ func (c *call) do(ctx context.Context, spec requestSpec) (*http.Response, error)
 	if limit == 0 {
 		limit = jsonLimit
 	}
-	resp, err := c.env.Daemon.Do(ctx, req, limit, DoOptions{Quiet: spec.Quiet})
+	resp, err := c.env.Daemon.Do(ctx, req, limit, DoOptions{Quiet: spec.Quiet, QueryAtSend: spec.QueryAtSend})
 	if method != http.MethodGet && method != http.MethodHead {
 		var outcome *OutcomeError
 		if !errors.As(err, &outcome) || outcome.Delivery != NotDelivered {

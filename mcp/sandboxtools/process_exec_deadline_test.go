@@ -172,3 +172,114 @@ func TestExecDeadline_whenProgressWaitEndsStopsBeforeReadingOutput(t *testing.T)
 		require.Contains(t, text.Text, "waited_seconds: 31.000")
 	})
 }
+
+// routeWaitDaemon is a proxy's view of a sandbox whose route arrives at ready:
+// it answers quiet reads at once that the sandbox is not running, and holds
+// every other request until the route arrives, then sends it with the query
+// as of then. execTimeDaemon behind it answers a create when its waitMs ends,
+// startDelay later; this answers a wait when its timeoutMs ends.
+type routeWaitDaemon struct {
+	*execTimeDaemon
+	ready time.Time
+}
+
+func (*routeWaitDaemon) QuietReads() bool { return true }
+
+func (d *routeWaitDaemon) Do(ctx context.Context, req *http.Request, limit int64, opts DoOptions) (*http.Response, error) {
+	if wait := time.Until(d.ready); wait > 0 {
+		if opts.Quiet {
+			return nil, &OutcomeError{Status: http.StatusConflict, Code: "SANDBOX_NOT_RUNNING", Delivery: NotDelivered}
+		}
+		if !sleepUntilDone(ctx, wait) {
+			return nil, ctx.Err()
+		}
+	}
+	if opts.QueryAtSend != nil {
+		req = req.Clone(ctx)
+		req.URL.RawQuery = opts.QueryAtSend().Encode()
+	}
+	body := ""
+	switch req.URL.Path {
+	case "/processes/process-1/wait":
+		ms, err := strconv.ParseInt(req.URL.Query().Get("timeoutMs"), 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		d.wait = time.Duration(ms) * time.Millisecond
+		if !sleepUntilDone(ctx, d.wait) {
+			return nil, ctx.Err()
+		}
+		body = `{"reason":"timed_out"}`
+	case "/processes/process-1/logs":
+		body = `{"frames":[],"nextCursor":"","eof":false,"truncatedHead":false}`
+	default:
+		return d.execTimeDaemon.Do(ctx, req, limit, opts)
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: LimitBody(io.NopCloser(strings.NewReader(body)), limit),
+	}, nil
+}
+
+// sleepUntilDone waits for d, or until ctx ends; it reports whether d passed.
+func sleepUntilDone(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func TestExecDeadline_whenRouteArrivesLateWaitsWhatIsLeft(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		ready      time.Duration
+		startDelay time.Duration
+		tool, args string
+		wantWait   time.Duration
+	}{
+		{
+			name: "route at 28 seconds", ready: 28 * time.Second,
+			tool: "sandbox_exec", args: `{"command":"run","wait_seconds":40}`, wantWait: 12 * time.Second,
+		},
+		{
+			name: "route at 39 seconds plus create", ready: 39 * time.Second, startDelay: 3 * time.Second,
+			tool: "sandbox_exec", args: `{"command":"run","wait_seconds":40}`, wantWait: time.Second,
+		},
+		{
+			name: "route at 20 seconds, default wait", ready: 20 * time.Second,
+			tool: "sandbox_exec", args: `{"command":"run"}`, wantWait: 20 * time.Second,
+		},
+		{
+			name: "logs, route at 20 seconds", ready: 20 * time.Second,
+			tool: "sandbox_process_logs", args: `{"process_id":"process-1","wait_seconds":30}`, wantWait: 20 * time.Second,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: requests wait for the sandbox's route before they leave.
+				state := NewState(StateConfig{})
+				defer state.Close()
+				start := time.Now()
+				daemon := &routeWaitDaemon{execTimeDaemon: &execTimeDaemon{startDelay: tc.startDelay}, ready: start.Add(tc.ready)}
+				ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+				defer cancel()
+				// When
+				result := Run(ctx, state, Env{
+					SandboxID: "sandbox", Daemon: daemon, OS: OSLinux, Grant: Grant{Exec: true},
+				}, tc.tool, json.RawMessage(tc.args), nil)
+				// Then: the wait was what was left after the route, so the call
+				// returned the process in time.
+				text, ok := result.Tool.Content[0].(*mcp.TextContent)
+				require.True(t, ok)
+				require.False(t, result.Tool.IsError, text.Text)
+				require.Equal(t, tc.wantWait, daemon.wait)
+				require.Less(t, time.Since(start), 45*time.Second)
+				require.Contains(t, text.Text, "process_id: process-1")
+			})
+		})
+	}
+}

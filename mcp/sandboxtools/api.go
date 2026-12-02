@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,9 +25,20 @@ type Daemon interface {
 	QuietReads() bool
 }
 
-// DoOptions selects reads that hold no activity, wake nothing, and never wait
-// for a starting sandbox. Use Quiet only when Daemon.QuietReads reports true.
-type DoOptions struct{ Quiet bool }
+// DoOptions are one request's options.
+type DoOptions struct {
+	// Quiet selects a read that holds no activity, wakes nothing, and never
+	// waits for a starting sandbox. Use it only when Daemon.QuietReads reports
+	// true.
+	Quiet bool
+	// QueryAtSend, when set, gives the request's query as of the moment it is
+	// sent. A Daemon calls it right before sending, after any wait of its own
+	// for the sandbox (for its route, or to wake it), and sends its result in
+	// place of the request's query, so a time budget in the query counts from
+	// when the request leaves. A Daemon that ignores it sends the request's
+	// query, which was current when the request was built.
+	QueryAtSend func() url.Values
+}
 
 // Delivery describes whether a failed request could have reached the daemon.
 type Delivery int

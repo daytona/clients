@@ -62,10 +62,14 @@ func (d *Daemon) prepareRequest(
 	if attempt.Method == "" {
 		attempt.Method = http.MethodGet
 	}
+	if opts.QueryAtSend != nil {
+		// Sent now: a time budget in the query counts from here.
+		attempt.URL.RawQuery = opts.QueryAtSend().Encode()
+	}
 	d.mu.Lock()
 	d.requests = append(d.requests, Request{
 		Method: attempt.Method, Path: req.URL.Path,
-		Query: req.URL.Query(), Options: opts,
+		Query: attempt.URL.Query(), Options: opts,
 	})
 	outcome := d.outcome
 	d.mu.Unlock()

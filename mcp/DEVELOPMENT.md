@@ -52,7 +52,10 @@ into a typed input with `decodeArgs`. Use the following shared operations:
   implement result shapes and budgets.
 - `waitBudget`, `waitMilliseconds`, and `startProgress` preserve the
   five-second reserve. A zero daemon wait is unbounded: use at least one
-  millisecond for create and skip a wait that has no budget.
+  millisecond for create and skip a wait that has no budget. A request that
+  carries a wait also sets `requestSpec.QueryAtSend` to compute it again
+  when it is sent, so a `Daemon` that first waits for a starting or waking
+  sandbox sends what is left (`DoOptions.QueryAtSend`).
 - Attach process cleanup to the result's release callback and invoke
   `c.state.afterProcessCall(ctx, c.env, cleanup)`. The callback takes
   `(context.Context, DoOptions) error`; use its context and quiet option.

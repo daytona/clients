@@ -21,13 +21,18 @@ func (c *call) createExec(
 	if err != nil {
 		return processRecord{}, fmt.Errorf("encode process create: %w", err)
 	}
+	// The command's wait counts from when the create is sent: a Daemon that
+	// first waits for a starting or waking sandbox sends what is left of it.
+	query := func() url.Values {
+		return url.Values{
+			"waitMs": {strconv.FormatInt(waitMilliseconds(ctx, request.Wait), 10)},
+			"logs":   {"base64"},
+		}
+	}
 	resp, err := c.do(ctx, requestSpec{
 		Method: http.MethodPost, Path: "/processes", Body: bytes.NewReader(body),
 		ContentType: "application/json", Limit: min(12<<20, output.parseCeiling()-output.parsedBytes),
-		Query: url.Values{
-			"waitMs": {strconv.FormatInt(waitMilliseconds(ctx, request.Wait), 10)},
-			"logs":   {"base64"},
-		},
+		Query: query(), QueryAtSend: query,
 	})
 	if err != nil {
 		return processRecord{}, err

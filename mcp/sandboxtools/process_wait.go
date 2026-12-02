@@ -26,10 +26,12 @@ func (c *call) waitProcess(
 	defer func() { elapsed = max(0, c.state.now().Sub(started)) }()
 	stopProgress := startProgress(ctx, c.progress)
 	defer stopProgress()
+	// The wait counts from when it is sent, as a create's does.
+	query := func() url.Values {
+		return url.Values{"timeoutMs": {strconv.FormatInt(max(1, waitBudget(ctx, requested).Milliseconds()), 10)}}
+	}
 	resp, err := c.do(ctx, requestSpec{
-		Path:  "/processes/" + id + "/wait",
-		Query: url.Values{"timeoutMs": {strconv.FormatInt(max(1, budget.Milliseconds()), 10)}},
-		Limit: jsonLimit,
+		Path: "/processes/" + id + "/wait", Query: query(), QueryAtSend: query, Limit: jsonLimit,
 	})
 	if err != nil {
 		return 0, err

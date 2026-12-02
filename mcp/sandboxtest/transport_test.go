@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 
@@ -155,4 +156,33 @@ func TestRequestsPreserveQueryOptionsAndCallerURL(t *testing.T) {
 	require.Equal(t, before, req.URL.String())
 	recorded[0].Query.Set("path", "/mutated")
 	require.Equal(t, "/workspace", d.Requests()[0].Query.Get("path"))
+}
+
+func TestRequestsSendTheQueryAsOfSending(t *testing.T) {
+	for name, transport := range map[string]func(*sandboxtest.Daemon) sandboxtools.Daemon{
+		"HTTP":       func(d *sandboxtest.Daemon) sandboxtools.Daemon { return d },
+		"in process": func(d *sandboxtest.Daemon) sandboxtools.Daemon { return d.InProcess() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given: a request built with one listing depth, and options that
+			// give another when it is sent.
+			d := sandboxtest.New(t)
+			d.PutFile("/workspace/a/b/c", []byte("x"))
+			req := httptest.NewRequestWithContext(t.Context(), "GET", "/files?path=%2Fworkspace&depth=3", nil)
+			before := req.URL.String()
+			// When
+			response, err := transport(d).Do(t.Context(), req, 1<<20, sandboxtools.DoOptions{
+				QueryAtSend: func() url.Values { return url.Values{"path": {"/workspace"}, "depth": {"1"}} },
+			})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, response.Body.Close()) }()
+			body, err := io.ReadAll(response.Body)
+			require.NoError(t, err)
+			// Then: the daemon served and recorded the query as of sending.
+			require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+			require.NotContains(t, string(body), "/workspace/a/b")
+			require.Equal(t, "1", d.Requests()[0].Query.Get("depth"))
+			require.Equal(t, before, req.URL.String())
+		})
+	}
 }
