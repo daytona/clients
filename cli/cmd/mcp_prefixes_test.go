@@ -16,7 +16,7 @@ import (
 )
 
 func TestMCPServeRejectsUniversalTrustedProxyBeforeNetwork(t *testing.T) {
-	for _, prefix := range []string{"0.0.0.0/0", "::/0"} {
+	for _, prefix := range []string{"0.0.0.0/0", "::/0", "::ffff:0.0.0.0/96"} {
 		t.Run(prefix, func(t *testing.T) {
 			// Given.
 			t.Setenv("DAYTONA_MCP_OAUTH_ISSUER", "https://auth.example")

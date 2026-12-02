@@ -77,7 +77,7 @@ func (k *apiKeyChecks) check(ctx context.Context, token string, caller netip.Add
 		return checkedKey{}, invalidBearer()
 	}
 	if !caller.IsValid() || caller.Zone() != "" {
-		return checkedKey{}, authUnavailable()
+		return checkedKey{}, callerUnknown()
 	}
 	hash := sha256.Sum256([]byte(token))
 	entry, hit := k.checks.Get(hash)

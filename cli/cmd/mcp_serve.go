@@ -174,6 +174,11 @@ func mcpPrefixes(raw []string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, cerr.Usage("--trusted-proxy requires a CIDR: %s", value)
 		}
+		// Callers are compared unmapped, so a mapped range is the IPv4 range
+		// it holds: ::ffff:0.0.0.0/96 is all of IPv4.
+		if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
 		if prefix.Bits() == 0 {
 			return nil, cerr.Usage("--trusted-proxy %s would trust every address; list the proxy ranges instead", value)
 		}

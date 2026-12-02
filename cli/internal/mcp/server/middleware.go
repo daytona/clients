@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -87,12 +88,13 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 			if list, ok := result.(*mcp.ListToolsResult); ok && err == nil {
 				result = discoveryTools(list)
 			}
+			if call, ok := result.(*mcp.CallToolResult); ok {
+				// Successful results too: a proxy that echoed its bearer, or a
+				// file that holds the caller's key, never puts it in the
+				// model's transcript.
+				redactResult(ctx, call)
+			}
 			if call, ok := result.(*mcp.CallToolResult); ok && call.IsError {
-				for _, content := range call.Content {
-					if text, ok := content.(*mcp.TextContent); ok {
-						text.Text = creds.RedactTokens(ctx, text.Text)
-					}
-				}
 				if code, ok := call.Meta["com.daytona/error_code"].(string); ok {
 					call.Meta["com.daytona/error_code"] = creds.RedactTokens(ctx, code)
 				}
@@ -109,6 +111,29 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 				}
 			}
 			return result, err
+		}
+	}
+}
+
+// redactResult removes this request's credentials from a tool result's text
+// and from its structured content, which keeps matching its JSON text.
+func redactResult(ctx context.Context, call *mcp.CallToolResult) {
+	for _, content := range call.Content {
+		if text, ok := content.(*mcp.TextContent); ok {
+			text.Text = creds.RedactTokens(ctx, text.Text)
+		}
+	}
+	if call.StructuredContent == nil {
+		return
+	}
+	raw, err := json.Marshal(call.StructuredContent)
+	if err != nil {
+		return
+	}
+	if redacted := creds.RedactTokens(ctx, string(raw)); redacted != string(raw) {
+		var value any
+		if json.Unmarshal([]byte(redacted), &value) == nil {
+			call.StructuredContent = value
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -89,14 +90,18 @@ func TestUnknownCallerRefusesAPIKeyBeforeLookup(t *testing.T) {
 	defer upstream.Close()
 	config := testConfig(upstream.URL)
 	config.Policy.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	var logs bytes.Buffer
+	config.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	handler, err := New(t.Context(), config)
 	require.NoError(t, err)
 	defer handler.Close()
 	recorder := httptest.NewRecorder()
 	// When.
 	handler.ServeHTTP(recorder, protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28"))
-	// Then.
+	// Then: the request's own fault is logged as a warning, not an outage.
 	require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+	require.Contains(t, logs.String(), `"level":"WARN","msg":"mcp caller address unknown"`)
+	require.NotContains(t, logs.String(), `"level":"ERROR"`)
 }
 
 func TestHTTPNeverRetriesRejectedAPIKeyToolRequest(t *testing.T) {

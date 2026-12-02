@@ -54,6 +54,27 @@ func TestStdioDrainEndsWhenConcurrentRequestsReuseID(t *testing.T) {
 	})
 }
 
+func TestConnectionMiddlewareRedactsCredentialsFromSuccessfulResults(t *testing.T) {
+	// Given: a successful result that echoes the request's credential in its
+	// text and in its structured content.
+	next := func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+		creds.WithTokenRedaction(ctx, "sandbox-token-fixture")
+		return &mcp.CallToolResult{
+			Content:           []mcp.Content{&mcp.TextContent{Text: `{"content":"Bearer sandbox-token-fixture"}`}},
+			StructuredContent: map[string]any{"content": "Bearer sandbox-token-fixture"},
+		}, nil
+	}
+	handler := connectionMiddleware(Options{}, nil, "")(next)
+	// When.
+	result, err := handler(t.Context(), "tools/call", &mcp.CallToolRequest{})
+	// Then: neither carries it, and both still say the same.
+	require.NoError(t, err)
+	call := result.(*mcp.CallToolResult)
+	require.False(t, call.IsError)
+	require.Equal(t, `{"content":"Bearer [redacted]"}`, call.Content[0].(*mcp.TextContent).Text)
+	require.Equal(t, map[string]any{"content": "Bearer [redacted]"}, call.StructuredContent)
+}
+
 func TestConnectionMiddlewareRedactsCredentialsFromErrorMetadata(t *testing.T) {
 	for _, sandbox := range []string{"", "s1"} {
 		t.Run(sandbox, func(t *testing.T) {

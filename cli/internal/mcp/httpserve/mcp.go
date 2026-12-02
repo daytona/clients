@@ -151,7 +151,11 @@ func connectionOptions(raw string) (ConnectionOptions, string) {
 }
 
 func (h *Handler) reject(w http.ResponseWriter, failure *creds.AuthenticationError) {
-	if failure.Status == http.StatusServiceUnavailable {
+	switch {
+	case failure.CallerUnknown():
+		// The request's own fault, not an outage: no alert.
+		h.config.Logger.Warn("mcp caller address unknown", slog.Int("status", failure.Status))
+	case failure.Status == http.StatusServiceUnavailable:
 		h.config.Logger.Error("mcp authentication unavailable", slog.Int("status", failure.Status))
 	}
 	if failure.Status == http.StatusUnauthorized {

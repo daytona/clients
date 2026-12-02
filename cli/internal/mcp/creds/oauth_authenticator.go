@@ -51,12 +51,22 @@ type AuthenticationRequest struct {
 
 // AuthenticationError describes HTTP admission failure without disclosing tokens.
 type AuthenticationError struct {
-	Status     int
-	RetryAfter string
-	message    string
+	Status        int
+	RetryAfter    string
+	message       string
+	callerUnknown bool
 }
 
 func (e *AuthenticationError) Error() string { return e.message }
+
+// CallerUnknown reports a 503 caused by the request rather than an outage: it
+// named no usable caller address, such as a trusted proxy's request without a
+// forwarded hop.
+func (e *AuthenticationError) CallerUnknown() bool { return e.callerUnknown }
+
+func callerUnknown() *AuthenticationError {
+	return &AuthenticationError{Status: http.StatusServiceUnavailable, message: "the caller's address is unknown", callerUnknown: true}
+}
 
 // Unwrap preserves the existing MCP tool renderer's typed status handling when
 // a credential expires or is revoked during an admitted request.
