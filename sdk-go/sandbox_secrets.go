@@ -93,6 +93,29 @@ func (s *Sandbox) ReplaceSecretAttachments(
 	})
 }
 
+func createSecrets(opts *CreateOptions) (JSONValue, error) {
+	switch {
+	case opts.Secrets != nil && opts.SecretAttachments != nil:
+		return nil, badRequest("Secrets cannot accompany SecretAttachments")
+	case opts.Secrets != nil:
+		for _, secret := range opts.Secrets {
+			if secret == "" {
+				return nil, badRequest("secrets must contain non-empty secret names")
+			}
+		}
+		return sandboxSecretsJSON(opts.Secrets)
+	case opts.SecretAttachments != nil:
+		for _, attachment := range opts.SecretAttachments {
+			if attachment.Name == "" {
+				return nil, badRequest("secrets must contain non-empty secret names")
+			}
+		}
+		return sandboxSecretsJSON(opts.SecretAttachments)
+	default:
+		return nil, nil
+	}
+}
+
 func sandboxSecretsJSON[T string | SandboxSecretAttachment](secrets []T) (JSONValue, error) {
 	if err := checkRequestUTF8(struct {
 		Secrets []T `json:"secrets"`

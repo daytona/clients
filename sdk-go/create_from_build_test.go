@@ -43,7 +43,8 @@ func TestCreateFromBuild_whenImageBecomesReady(t *testing.T) {
 			Env: map[string]string{"APP": "demo"}, Resources: &Resources{CPU: 2, MemoryGiB: 1},
 			User: "app", CPUType: "shared", Persistent: &persistent,
 			SecretAttachments: []SandboxSecretAttachment{
-				{Name: "SERVICE_KEY", Env: "BUILD_TOKEN"}, {Name: "PLAIN"},
+				{Name: "SERVICE_KEY", Env: "BUILD_TOKEN"},
+				{Name: "PLAIN"},
 				{Name: "SERVICE_KEY", Env: "SECOND_TOKEN"},
 			},
 		},

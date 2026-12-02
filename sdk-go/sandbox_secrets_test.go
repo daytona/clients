@@ -135,8 +135,10 @@ func TestReplaceSecretAttachments(t *testing.T) {
 	}{
 		{"empty detaches", []SandboxSecretAttachment{}, `{"secrets":[]}`},
 		{"aliases and inheritance", []SandboxSecretAttachment{
-			{Name: "SERVICE_KEY", Env: "APP_TOKEN"}, {Name: "PLAIN"},
-			{Name: "SERVICE_KEY", Env: "SECOND_TOKEN"}, {Name: ""},
+			{Name: "SERVICE_KEY", Env: "APP_TOKEN"},
+			{Name: "PLAIN"},
+			{Name: "SERVICE_KEY", Env: "SECOND_TOKEN"},
+			{Name: ""},
 		}, `{"secrets":[{"name":"SERVICE_KEY","env":"APP_TOKEN"},{"name":"PLAIN"},
 			{"name":"SERVICE_KEY","env":"SECOND_TOKEN"},{"name":""}]}`},
 	} {

@@ -113,8 +113,9 @@ func createEnv(input map[string]string) (map[string]string, error) {
 }
 
 func prepareCreateAttachments(body *createBody, opts *CreateOptions) error {
-	if opts.Secrets != nil && opts.SecretAttachments != nil {
-		return badRequest("Secrets cannot accompany SecretAttachments")
+	secrets, secretErr := createSecrets(opts)
+	if secretErr != nil {
+		return secretErr
 	}
 	if opts.Env != nil {
 		env, err := createEnv(opts.Env)
@@ -133,30 +134,7 @@ func prepareCreateAttachments(body *createBody, opts *CreateOptions) error {
 		}
 		body.Volumes = &volumes
 	}
-	if opts.Secrets != nil {
-		for _, secret := range opts.Secrets {
-			if secret == "" {
-				return badRequest("secrets must contain non-empty secret names")
-			}
-		}
-		secrets, err := sandboxSecretsJSON(opts.Secrets)
-		if err != nil {
-			return err
-		}
-		body.Secrets = secrets
-	}
-	if opts.SecretAttachments != nil {
-		for _, attachment := range opts.SecretAttachments {
-			if attachment.Name == "" {
-				return badRequest("secrets must contain non-empty secret names")
-			}
-		}
-		secrets, err := sandboxSecretsJSON(opts.SecretAttachments)
-		if err != nil {
-			return err
-		}
-		body.Secrets = secrets
-	}
+	body.Secrets = secrets
 	if opts.ClearNetworkPolicy {
 		if opts.NetworkPolicy != nil {
 			return badRequest("ClearNetworkPolicy cannot accompany NetworkPolicy")

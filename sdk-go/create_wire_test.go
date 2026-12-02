@@ -183,7 +183,8 @@ func TestCreateSecretAttachments(t *testing.T) {
 			})
 			client := newTestClient(t, fake.Server)
 			attachments := []SandboxSecretAttachment{
-				{Name: "SERVICE_KEY", Env: "APP_TOKEN"}, {Name: "PLAIN"},
+				{Name: "SERVICE_KEY", Env: "APP_TOKEN"},
+				{Name: "PLAIN"},
 				{Name: "SERVICE_KEY", Env: "SECOND_TOKEN"},
 			}
 			original := slices.Clone(attachments)
