@@ -660,8 +660,9 @@ tools) or `create_access_token(operations=["toolbox:exec"], ports=[])`
 from `sandbox.mcp.endpoint()` and the narrower token's `access_token` as the
 bearer (`Authorization: Bearer <access_token>`), in place of the endpoint's
 headers. The URL does not depend on the token, so mint that endpoint with a
-short `ttl_seconds`: its own broader token goes unused. File-only access is not an isolation boundary inside the guest: an
-agent can write a script another process later runs.
+short `ttl_seconds`: its own broader token goes unused. File-only access is
+not an isolation boundary inside the guest: an agent can write a script
+another process later runs.
 Always name those operations, never omit them or grant bare `toolbox` for
 MCP: older platforms must refuse rather than forward the connection.
 

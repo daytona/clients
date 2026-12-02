@@ -1,11 +1,12 @@
 // Copyright Daytona Platforms Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Install the eval's Claude Code configuration in the agent's project (/app):
-// the server in .mcp.json, the hook and environment in .claude/settings.json,
-// and in managed settings the approval and permission a project file cannot
-// give a `claude -p` or SDK session. No deny rules: the grading session reads
-// the same files (README.md).
+// Install the eval's Claude Code configuration: the server in the agent's
+// project (/app/.mcp.json) and its environment in .claude/settings.json there;
+// in managed settings the approval and permission a project file cannot give a
+// `claude -p` or SDK session, and the hook, which no other settings file can
+// switch off. No deny rules: the grading session reads the same files
+// (README.md).
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -45,14 +46,14 @@ if (managed.disabledMcpjsonServers) {
   managed.disabledMcpjsonServers = managed.disabledMcpjsonServers.filter((name) => name !== 'daytona')
 }
 managed.permissions = { ...managed.permissions, allow: union(managed.permissions?.allow, ['mcp__daytona__*']) }
+const hook = { matcher: '.*', hooks: [{ type: 'command', command: 'node /opt/daytona-mcp/mcp-only.cjs' }] }
+const preToolUse = (managed.hooks?.PreToolUse || []).filter((entry) => JSON.stringify(entry) !== JSON.stringify(hook))
+managed.hooks = { ...managed.hooks, PreToolUse: [...preToolUse, hook] }
 write(managedPath, managed)
 
-// The hook and the environment.
+// The environment.
 const settingsPath = path.join(project, '.claude', 'settings.json')
 const settings = read(settingsPath)
-const hook = { matcher: '.*', hooks: [{ type: 'command', command: 'node /opt/daytona-mcp/mcp-only.cjs' }] }
-const preToolUse = (settings.hooks?.PreToolUse || []).filter((entry) => JSON.stringify(entry) !== JSON.stringify(hook))
-settings.hooks = { ...settings.hooks, PreToolUse: [...preToolUse, hook] }
 settings.disableClaudeAiConnectors = true
 settings.env = { ...settings.env, ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '120000', ...(timeout && { MCP_TOOL_TIMEOUT: String(timeout) }) }
 write(settingsPath, settings)

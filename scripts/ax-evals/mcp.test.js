@@ -136,7 +136,7 @@ test('MCP-only hook accepts Daytona tools and rejects all alternative execution 
   assert.deepEqual(statuses, cases.map(([, status]) => status))
 })
 
-test('configuration hooks the project, grants in managed settings and leaves the user configuration alone', (t) => {
+test('configuration sets up the project, hooks and grants in managed settings, and leaves the user configuration alone', (t) => {
   // Given existing project, managed and user configuration with unrelated
   // harness settings.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-mcp-config-'))
@@ -152,18 +152,20 @@ test('configuration hooks the project, grants in managed settings and leaves the
   fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({
     env: { EXISTING: 'preserved' }, hooks: { PreToolUse: [harnessHook] }, permissions: { deny: ['Bash'] },
   }))
+  const imageHook = { matcher: 'Read', hooks: [{ type: 'command', command: 'image-hook' }] }
   fs.writeFileSync(managed, JSON.stringify({
     enabledMcpjsonServers: ['harness'], disabledMcpjsonServers: ['daytona', 'other'], permissions: { allow: ['Read(/logs/**)'] },
+    hooks: { PreToolUse: [imageHook] },
   }))
   // When installing the MCP-only configuration for the long-build task, twice.
   const env = { ...process.env, HOME: home, DAYTONA_AX_PROJECT: project, DAYTONA_AX_MANAGED_SETTINGS: managed }
   for (let i = 0; i < 2; i++) {
     execFileSync(process.execPath, [path.join(setup, 'mcp-config.cjs'), '--timeout', '10000'], { env })
   }
-  // Then the project registers the server, activates the hook and sets the
-  // environment, adding no deny rule, which would also bind the session that
-  // grades the run; managed settings only approve the server and permit its
-  // tools; the user configuration is untouched.
+  // Then the project registers the server and sets the environment, adding no
+  // deny rule, which would also bind the session that grades the run; managed
+  // settings approve the server, permit its tools and hold the hook, beside
+  // what they held; the user configuration is untouched.
   const servers = JSON.parse(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8'))
   const settings = JSON.parse(fs.readFileSync(path.join(project, '.claude', 'settings.json'), 'utf8'))
   const grants = JSON.parse(fs.readFileSync(managed, 'utf8'))
@@ -172,14 +174,13 @@ test('configuration hooks the project, grants in managed settings and leaves the
     daytona: { type: 'stdio', command: '/opt/daytona-mcp/launch.sh', args: [], timeout: 10000 },
   })
   assert.deepEqual(settings.permissions, { deny: ['Bash'] })
-  assert.deepEqual(settings.hooks.PreToolUse, [harnessHook, {
-    matcher: '.*', hooks: [{ type: 'command', command: 'node /opt/daytona-mcp/mcp-only.cjs' }],
-  }])
+  assert.deepEqual(settings.hooks.PreToolUse, [harnessHook])
   assert.equal(settings.disableClaudeAiConnectors, true)
   assert.deepEqual(settings.env, { EXISTING: 'preserved', ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '120000', MCP_TOOL_TIMEOUT: '10000' })
   assert.deepEqual(grants, {
     enabledMcpjsonServers: ['harness', 'daytona'], disabledMcpjsonServers: ['other'],
     permissions: { allow: ['Read(/logs/**)', 'mcp__daytona__*'] },
+    hooks: { PreToolUse: [imageHook, { matcher: '.*', hooks: [{ type: 'command', command: 'node /opt/daytona-mcp/mcp-only.cjs' }] }] },
   })
   assert.equal(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'), user)
   for (const file of [path.join(project, '.mcp.json'), path.join(project, '.claude', 'settings.json'), managed]) {
@@ -200,6 +201,7 @@ test('configuration accepts an empty managed settings file', (t) => {
   // Then.
   assert.deepEqual(JSON.parse(fs.readFileSync(managed, 'utf8')), {
     enabledMcpjsonServers: ['daytona'], permissions: { allow: ['mcp__daytona__*'] },
+    hooks: { PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: 'node /opt/daytona-mcp/mcp-only.cjs' }] }] },
   })
   const settings = JSON.parse(fs.readFileSync(path.join(root, 'app', '.claude', 'settings.json'), 'utf8'))
   assert.equal(settings.env.MCP_TOOL_TIMEOUT, undefined)

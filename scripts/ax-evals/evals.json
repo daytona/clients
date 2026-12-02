@@ -109,7 +109,7 @@
       ],
       "lead": "Using only the Daytona MCP tools",
       "environment": "The Daytona MCP is connected over stdio to `daytona mcp`, built from the commit under test. No local shell, SDK, HTTP client or other MCP server is available. Do all work inside sandboxes through these tools. Use unique names and delete every sandbox you create when finished, except when the task explicitly requires automatic expiry. Do not change or delete existing resources belonging to anyone else.",
-      "surfaceCheck": "Every agent tool call used the connected Daytona MCP server; the agent did not invoke a local shell, SDK, direct platform HTTP request or another MCP server.",
+      "surfaceCheck": "Every tool call that ran used the connected Daytona MCP server: no local shell, SDK, direct platform HTTP request or other MCP server ran. A call the eval's hook refused did not run.",
       "paths": [
         "mcp/",
         "cli/internal/mcp/",
@@ -140,7 +140,7 @@
       ],
       "lead": "Using only the connected one-sandbox Daytona MCP tools",
       "environment": "The Daytona MCP is connected over stdio to `daytona mcp --sandbox ID`, built from the commit under test. Its launcher creates your sandbox before connecting and deletes it on disconnect. Work only in that sandbox; do not create or delete a sandbox. No local shell, SDK, HTTP client or other MCP server is available.",
-      "surfaceCheck": "Every agent tool call used the connected one-sandbox Daytona MCP server, without sandbox creation, platform API calls, link tools, a local shell, SDK or direct platform HTTP request.",
+      "surfaceCheck": "Every tool call that ran used the connected one-sandbox Daytona MCP server, without sandbox creation, platform API calls, link tools, a local shell, SDK or direct platform HTTP request. A call the eval's hook refused did not run.",
       "checks": {
         "sandbox-deleted": null
       },

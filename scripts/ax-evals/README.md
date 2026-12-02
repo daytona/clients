@@ -14,27 +14,30 @@ binary. Only that binary comes from the checkout under test.
 
 Both MCP surfaces configure Claude Code in the project the agent starts in
 (`/app`): `.mcp.json` runs `/opt/daytona-mcp/launch.sh`, and
-`.claude/settings.json` adds a `PreToolUse` hook that, in the evaluated
-agent's session, rejects **every** tool name outside `mcp__daytona__*`:
-built-in shell, file, network and delegation tools, future built-ins and other
-MCP servers (only `WaitForMcpServers`, which waits for the server to connect,
-passes). `ENABLE_TOOL_SEARCH=false` loads all tools upfront without a search
-tool. Claude Code's managed settings (`/etc/claude-code/managed-settings.json`)
-approve the server and permit its tools, which a project file cannot do for a
-`claude -p` or SDK session.
+`ENABLE_TOOL_SEARCH=false` in `.claude/settings.json` loads all tools upfront
+without a search tool. Claude Code's managed settings
+(`/etc/claude-code/managed-settings.json`) approve the server and permit its
+tools, which a project file cannot do for a `claude -p` or SDK session, and
+hold a `PreToolUse` hook, which no other settings file can switch off. In the
+evaluated agent's session the hook rejects **every** tool name outside
+`mcp__daytona__*`: built-in shell, file, network and delegation tools, future
+built-ins and other MCP servers (only `WaitForMcpServers`, which waits for the
+server to connect, passes).
 
 Firegoat grades the run with another Claude Code session in the same project,
 with the same credentials, which must keep its own tools and must not start
 fixtures. The hook restricts only the first session in the environment to call
 a tool, the agent's, which it records atomically (`agent-session` beside the
 hook); every later session keeps its tools and only reads the record (the
-grading session runs as another user, which cannot write there). The launcher serves only the
-session the harness launches the agent as: `setup/mcp-agent.cjs` compares the
-session's `CLAUDE_CONFIG_DIR` with the one `/app/.acpxrc.json` gives the agent.
-Both fail closed: a hook that cannot record the session blocks, and without a
-usable launch file every session gets the server. No deny rules are written,
-since every session in the project would read them. These settings are for the
-disposable eval environment, not a developer's machine.
+grading session runs as another user, which cannot write there). The launcher
+serves only the session the harness launches the agent as:
+`setup/mcp-agent.cjs` compares the session's `CLAUDE_CONFIG_DIR` with the one
+`/app/.acpxrc.json` gives the agent. Both fail closed: a hook that cannot
+record the session blocks, and without a usable launch file every session gets
+the server. An agent that calls no tool leaves the grading session first,
+which the hook then blocks: such a run ends without a score. No deny rules are
+written, since every session in the project would read them. These settings
+are for the disposable eval environment, not a developer's machine.
 
 Firegoat setup cannot read prompt credentials: it runs before the agent's
 environment is installed. The launcher therefore provisions its fixture on
