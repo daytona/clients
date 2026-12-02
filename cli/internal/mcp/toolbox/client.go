@@ -154,6 +154,10 @@ func (d *Daemon) Do(ctx context.Context, req *http.Request, limit int64, opts sa
 	var connected atomic.Bool
 	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
 	out = out.WithContext(httptrace.WithClientTrace(context.WithValue(callCtx, dialPolicyKey{}, policy), trace))
+	if opts.QueryAtSend != nil {
+		// The query as of sending, for a time budget in it.
+		out.URL.RawQuery = opts.QueryAtSend().Encode()
+	}
 	resp, err := d.pool.client.Do(out)
 	if err != nil {
 		delivery := sandboxtools.DeliveryUnknown

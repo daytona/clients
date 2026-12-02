@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -52,6 +53,28 @@ func TestDaemonScopesPathAndSynthesizesHeaders(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "hello", string(body))
 	require.False(t, daemon.QuietReads())
+}
+
+func TestDaemonSendsTheQueryAsOfSending(t *testing.T) {
+	// Given: a request built with one wait, and options that give the wait
+	// left when it is sent.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		assert.Equal(t, url.Values{"waitMs": {"12000"}, "logs": {"base64"}}, req.URL.Query())
+		_, err := io.WriteString(w, "{}")
+		assert.NoError(t, err)
+	}))
+	defer server.Close()
+	daemon, err := localPool(t).Daemon(creds.SandboxAccess{URL: server.URL + "/toolbox/sbox", Token: "sandbox-only"})
+	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/processes?waitMs=40000&logs=base64", nil)
+	require.NoError(t, err)
+	// When.
+	resp, err := daemon.Do(t.Context(), req, 1024, sandboxtools.DoOptions{QueryAtSend: func() url.Values {
+		return url.Values{"waitMs": {"12000"}, "logs": {"base64"}}
+	}})
+	// Then.
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
 }
 
 func TestDaemonBodyLimitIsNotSilentEOF(t *testing.T) {
