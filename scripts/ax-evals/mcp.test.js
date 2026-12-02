@@ -120,19 +120,21 @@ test('MCP-only hook accepts Daytona tools and rejects all alternative execution 
   // Given names from the allowed server, another server, and built-in tools.
   const cases = [
     ['mcp__daytona__sandbox_exec', 0], ['mcp__daytona__daytona_api_read', 0],
-    ['mcp__daytona__Sandbox.Exec-v2', 0], ['mcp__daytona__', 2],
-    ['Bash', 2], ['Agent', 2], ['Read', 2], ['WebFetch', 2],
+    ['mcp__daytona__Sandbox.Exec-v2', 0], ['mcp__daytona__', 2], ['WaitForMcpServers', 0],
+    ['Bash', 2], ['Agent', 2], ['Read', 2], ['WebFetch', 2], ['StructuredOutput', 2],
     ['mcp__other__sandbox_exec', 2], ['mcp__daytona_evil__sandbox_exec', 2], ['UnknownFutureTool', 2],
   ]
-  // When the actual PreToolUse program receives each call.
+  // When the actual PreToolUse program receives each call in the coding
+  // agent's session, which holds the eval's DAYTONA_API_KEY.
   const statuses = cases.map(([name]) => spawnSync(process.execPath, [path.join(setup, 'mcp-only.cjs')], {
-    input: JSON.stringify({ tool_name: name }), encoding: 'utf8',
+    input: JSON.stringify({ tool_name: name }), encoding: 'utf8', env: { ...process.env, DAYTONA_API_KEY: 'local-fixture' },
   }).status)
-  // Then only the configured server can execute tools.
+  // Then only the configured server can execute tools; waiting for it to
+  // connect is allowed.
   assert.deepEqual(statuses, cases.map(([, status]) => status))
 })
 
-test('configuration restricts the project, grants in managed settings and leaves the user configuration alone', (t) => {
+test('configuration hooks the project, grants in managed settings and leaves the user configuration alone', (t) => {
   // Given existing project, managed and user configuration with unrelated
   // harness settings.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-mcp-config-'))
@@ -148,15 +150,18 @@ test('configuration restricts the project, grants in managed settings and leaves
   fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({
     env: { EXISTING: 'preserved' }, hooks: { PreToolUse: [harnessHook] }, permissions: { deny: ['Bash'] },
   }))
-  fs.writeFileSync(managed, JSON.stringify({ enabledMcpjsonServers: ['harness'], permissions: { allow: ['Read(/logs/**)'] } }))
+  fs.writeFileSync(managed, JSON.stringify({
+    enabledMcpjsonServers: ['harness'], disabledMcpjsonServers: ['daytona', 'other'], permissions: { allow: ['Read(/logs/**)'] },
+  }))
   // When installing the MCP-only configuration for the long-build task, twice.
   const env = { ...process.env, HOME: home, DAYTONA_AX_PROJECT: project, DAYTONA_AX_MANAGED_SETTINGS: managed }
   for (let i = 0; i < 2; i++) {
     execFileSync(process.execPath, [path.join(setup, 'mcp-config.cjs'), '--timeout', '10000'], { env })
   }
-  // Then the project registers the server, denies built-ins, activates the hook
-  // and sets the environment; managed settings only approve the server and
-  // permit its tools; the user configuration is untouched.
+  // Then the project registers the server, activates the hook and sets the
+  // environment, adding no deny rule, which would also bind the session that
+  // grades the run; managed settings only approve the server and permit its
+  // tools; the user configuration is untouched.
   const servers = JSON.parse(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8'))
   const settings = JSON.parse(fs.readFileSync(path.join(project, '.claude', 'settings.json'), 'utf8'))
   const grants = JSON.parse(fs.readFileSync(managed, 'utf8'))
@@ -164,16 +169,14 @@ test('configuration restricts the project, grants in managed settings and leaves
     harness: { command: 'harness' },
     daytona: { type: 'stdio', command: '/opt/daytona-mcp/launch.sh', args: [], timeout: 10000 },
   })
-  for (const tool of ['Bash', 'Read', 'Write', 'Agent', 'WebFetch', 'ToolSearch']) assert.ok(settings.permissions.deny.includes(tool))
-  assert.equal(settings.permissions.deny.filter((tool) => tool === 'Bash').length, 1)
-  assert.equal(settings.permissions.allow, undefined)
+  assert.deepEqual(settings.permissions, { deny: ['Bash'] })
   assert.deepEqual(settings.hooks.PreToolUse, [harnessHook, {
     matcher: '.*', hooks: [{ type: 'command', command: 'node /opt/daytona-mcp/mcp-only.cjs' }],
   }])
   assert.equal(settings.disableClaudeAiConnectors, true)
   assert.deepEqual(settings.env, { EXISTING: 'preserved', ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '120000', MCP_TOOL_TIMEOUT: '10000' })
   assert.deepEqual(grants, {
-    enabledMcpjsonServers: ['harness', 'daytona'],
+    enabledMcpjsonServers: ['harness', 'daytona'], disabledMcpjsonServers: ['other'],
     permissions: { allow: ['Read(/logs/**)', 'mcp__daytona__*'] },
   })
   assert.equal(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'), user)
@@ -218,7 +221,9 @@ test('the installed helpers run under a parent package.json of type module', (t)
     env: { ...process.env, HOME: home, DAYTONA_AX_PROJECT: path.join(home, 'app'), DAYTONA_AX_MANAGED_SETTINGS: path.join(home, 'managed-settings.json') },
     encoding: 'utf8',
   })
-  const allowed = spawnSync(process.execPath, [path.join(installed, 'mcp-only.cjs')], { input: JSON.stringify({ tool_name: 'mcp__daytona__sandbox_list' }), encoding: 'utf8' })
+  const allowed = spawnSync(process.execPath, [path.join(installed, 'mcp-only.cjs')], {
+    input: JSON.stringify({ tool_name: 'mcp__daytona__sandbox_list' }), encoding: 'utf8', env: { ...process.env, DAYTONA_API_KEY: 'local-fixture' },
+  })
   // Then both run as CommonJS: the helper configures Claude Code, and the hook
   // allows a Daytona tool.
   assert.equal(configured.status, 0, configured.stderr)

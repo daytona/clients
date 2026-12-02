@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Install the eval's Claude Code configuration in the project the agent's
-// session starts in. The harness points Claude Code's user configuration
-// elsewhere (CLAUDE_CONFIG_DIR), and it grades the run with another Claude Code
-// session, which must keep its own tools. So the server and its restrictions
-// are the project's: its .mcp.json and .claude/settings.json, whose server,
-// hooks, deny rules and env a `claude -p` or SDK session applies without
-// workspace trust. Managed settings, which every session reads, hold only the
-// grants an untrusted project file cannot give: the server's approval and its
-// tools' permission. Neither does anything in a session that has no server.
+// session starts in (/app). The harness points that session's user
+// configuration elsewhere (CLAUDE_CONFIG_DIR) and rewrites it, and the session
+// that grades the run also starts in the project and reads every file there,
+// managed settings included, so nothing here may take its tools away. The
+// project's .mcp.json registers the server, and its .claude/settings.json adds
+// the hook (mcp-only.cjs), which restricts only the coding agent's session, and
+// the environment; a `claude -p` or SDK session applies both without workspace
+// trust. Managed settings hold the grants an untrusted project file cannot
+// give: the server's approval and its tools' permission, which do nothing in a
+// session without the server.
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -48,20 +50,15 @@ write(serversPath, servers)
 // The grants, merged into what the image's managed settings already hold.
 const managed = read(managedPath)
 managed.enabledMcpjsonServers = union(managed.enabledMcpjsonServers, ['daytona'])
+if (managed.disabledMcpjsonServers) {
+  managed.disabledMcpjsonServers = managed.disabledMcpjsonServers.filter((/** @type {string} */ name) => name !== 'daytona')
+}
 managed.permissions = { ...managed.permissions, allow: union(managed.permissions?.allow, ['mcp__daytona__*']) }
 write(managedPath, managed)
 
-// The restrictions and the environment. Bare-name deny rules remove built-ins
-// from the model's tool list; the hook closes the allowlist for new built-ins or
-// MCP servers added by the harness.
+// The hook and the environment.
 const settingsPath = path.join(project, '.claude', 'settings.json')
 const settings = read(settingsPath)
-const builtins = [
-  'Bash', 'Read', 'Write', 'Edit', 'MultiEdit', 'Glob', 'Grep', 'LS',
-  'WebFetch', 'WebSearch', 'NotebookEdit', 'NotebookRead', 'Task', 'Agent',
-  'TaskOutput', 'TaskStop', 'Skill', 'ToolSearch', 'EnterPlanMode', 'ExitPlanMode',
-]
-settings.permissions = { ...settings.permissions, deny: union(settings.permissions?.deny, builtins) }
 const hook = { matcher: '.*', hooks: [{ type: 'command', command: 'node /opt/daytona-mcp/mcp-only.cjs' }] }
 const preToolUse = (settings.hooks?.PreToolUse || []).filter((entry) => JSON.stringify(entry) !== JSON.stringify(hook))
 settings.hooks = { ...settings.hooks, PreToolUse: [...preToolUse, hook] }

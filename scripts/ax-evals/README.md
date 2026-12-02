@@ -13,19 +13,21 @@ commit selected by the workflow; the existing CLI setup builds its `daytona`
 binary. Only that binary comes from the checkout under test.
 
 Both MCP surfaces configure Claude Code in the project the agent starts in
-(`/app`). The harness points Claude Code's user configuration elsewhere
-(`CLAUDE_CONFIG_DIR`), and the session that grades the run must keep its own
-tools, so everything restrictive is the project's: `.mcp.json` runs
-`/opt/daytona-mcp/launch.sh`, and `.claude/settings.json` denies built-in
-shell, file, network and delegation tools and adds a `PreToolUse` hook that
-rejects **every** tool name outside `mcp__daytona__*`, including future
-built-ins and other MCP servers. `ENABLE_TOOL_SEARCH=false` loads all tools
-upfront without a search tool. A `claude -p` or SDK session applies a
-project's server, hooks, deny rules and `env` without workspace trust, but not
-its approvals or allow rules: Claude Code's managed settings
+(`/app`): `.mcp.json` runs `/opt/daytona-mcp/launch.sh`, and
+`.claude/settings.json` adds a `PreToolUse` hook that, in the coding agent's
+session, rejects **every** tool name outside `mcp__daytona__*`: built-in shell,
+file, network and delegation tools, future built-ins and other MCP servers
+(only `WaitForMcpServers`, which waits for the server to connect, passes).
+`ENABLE_TOOL_SEARCH=false` loads all tools upfront without a search tool.
+Firegoat grades the run with another Claude Code session in the same project,
+which must keep its own tools, and the harness points the agent's user
+configuration elsewhere (`CLAUDE_CONFIG_DIR`) and rewrites it. So the setup
+adds no deny rules, and the hook restricts only a session that has
+`DAYTONA_API_KEY`, which Firegoat sets from the prompt on the coding agent's
+process alone. Claude Code's managed settings
 (`/etc/claude-code/managed-settings.json`) approve the server and permit its
-tools, which does nothing in a session without the server. These settings are
-for the disposable eval environment, not a developer's machine.
+tools, which a project file cannot do for a `claude -p` or SDK session. These
+settings are for the disposable eval environment, not a developer's machine.
 
 Firegoat setup cannot read prompt credentials: it runs before the agent's
 environment is installed. The launcher therefore provisions its fixture on
