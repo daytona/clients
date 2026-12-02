@@ -88,14 +88,18 @@ describe('platform volumes', () => {
     expect(requests).toEqual([{ method: 'POST', path: '/volumes', body: { name: 'data' } }])
   })
 
-  it.each(['disk', 'bucket'] as const)('sends an explicit %s type as given', async (type) => {
+  // A size applies to disk volumes only: the API refuses it on a bucket volume.
+  it.each([
+    ['disk', { sizeGib: 8 }, { size_gib: 8 }],
+    ['bucket', {}, {}],
+  ] as const)('sends an explicit %s type as given', async (type, size, wireSize) => {
     // Given
-    responses.push({ status: 201, body: { ...volume, type, size_gib: 8 } })
+    responses.push({ status: 201, body: { ...volume, type, ...wireSize } })
     // When
-    const result = await service.create({ name: 'data', sizeGib: 8, type })
+    const result = await service.create({ name: 'data', type, ...size })
     // Then
     expect(result.type).toBe(type)
-    expect(requests).toEqual([{ method: 'POST', path: '/volumes', body: { name: 'data', type, size_gib: 8 } }])
+    expect(requests).toEqual([{ method: 'POST', path: '/volumes', body: { name: 'data', type, ...wireSize } }])
   })
 
   it.each(['', 'DISK', 'unknown', 'nfs', 1, ['disk'], null])('refuses type %j before any request', async (type) => {

@@ -22,6 +22,7 @@ const LISTS: readonly (readonly [string, string, Lister])[] = [
   ['snapshots', 'snapshots', (client) => client.v2.snapshots.list()],
   ['volumes', 'volumes', (client) => client.v2.volumes.list()],
   ['secrets', 'secrets', (client) => client.v2.secrets.list()],
+  ['registries', 'registries', (client) => client.v2.registries.list()],
   ['reservations', 'reservations', (client) => client.v2.reservations.list()],
   ['Mac models', 'mac_models', (client) => client.v2.macModels.list()],
   ['preview endpoints', 'ports', (_client, api) => createSandbox('sbx', createHttpClient(api.url, 'key')).ports.listEndpoints()],

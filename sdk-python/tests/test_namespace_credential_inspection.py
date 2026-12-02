@@ -19,6 +19,7 @@ from daytona.v2._sync.ports import PortsService
 from daytona.v2._sync.services import (
     ImagesService,
     MacModelsService,
+    RegistriesService,
     ReservationsService,
     SecretsService,
     SnapshotsService,
@@ -29,6 +30,7 @@ from daytona.v2.sandbox import AsyncSandbox, sandbox_info_from_id
 from daytona.v2.services import (
     AsyncImagesService,
     AsyncMacModelsService,
+    AsyncRegistriesService,
     AsyncReservationsService,
     AsyncSecretsService,
     AsyncSnapshotsService,
@@ -72,8 +74,9 @@ class CallerOwnedProvider:
         (AsyncReservationsService, ReservationsService),
         (AsyncMacModelsService, MacModelsService),
         (AsyncSecretsService, SecretsService),
+        (AsyncRegistriesService, RegistriesService),
     ],
-    ids=["images", "snapshots", "reservations", "mac-models", "secrets"],
+    ids=["images", "snapshots", "reservations", "mac-models", "secrets", "registries"],
 )
 async def test_namespace_repr_when_transport_retains_caller_credentials(
     constructors: tuple[

@@ -38,10 +38,114 @@ type GetVolumeOptions struct {
 
 // CreateVolumeOptions controls volume creation.
 type CreateVolumeOptions struct {
-	// Type is disk or bucket; empty lets the server choose (currently disk).
+	// Type is disk or bucket; empty lets the server choose (currently disk),
+	// or bucket when Bucket is set.
 	Type VolumeType
 	// SizeGiB is disk capacity in GiB, up to 2147483647; zero uses the server default.
+	// It does not apply to a bucket volume.
 	SizeGiB int64
+	// Bucket mounts an existing S3-compatible bucket of yours as a bucket
+	// volume; nil gives a bucket volume a platform-managed bucket.
+	Bucket *BucketOptions
+}
+
+// BucketOptions names an existing S3-compatible bucket for a bucket volume.
+// The platform reaches it with two project secret names (AccessKeySecret and
+// SecretKeySecret, the secrets holding the access key and the secret key) or,
+// for an AWS bucket, with RoleARN alone: an IAM role the platform assumes with
+// your organization ID as its external ID. Empty fields are omitted.
+type BucketOptions struct {
+	// Name is the bucket name (required).
+	Name string
+	// Endpoint is a non-AWS S3 endpoint (http(s)://…); empty means AWS.
+	Endpoint string
+	// Region is the bucket's S3 region (not a Daytona region); empty uses the
+	// default bucket region.
+	Region string
+	// Prefix is the key prefix the volume is scoped to.
+	Prefix string
+	// PathStyle selects path-style bucket addressing.
+	PathStyle bool
+	// AccessKeySecret is the project secret holding the access key.
+	AccessKeySecret string
+	// SecretKeySecret is the project secret holding the secret key.
+	SecretKeySecret string
+	// RoleARN is an IAM role the platform assumes instead of the secrets.
+	RoleARN string
+}
+
+type bucketCredentialsWire struct {
+	AccessKeySecret string `json:"access_key_secret,omitempty"`
+	SecretKeySecret string `json:"secret_key_secret,omitempty"`
+	RoleARN         string `json:"role_arn,omitempty"`
+}
+
+type bucketWire struct {
+	Name        string                `json:"name"`
+	Endpoint    string                `json:"endpoint,omitempty"`
+	Region      string                `json:"region,omitempty"`
+	Prefix      string                `json:"prefix,omitempty"`
+	PathStyle   bool                  `json:"path_style,omitempty"`
+	Credentials bucketCredentialsWire `json:"credentials"`
+}
+
+// bucketBody is the wire bucket of a volume create, refusing what the API
+// would, with the Python and TypeScript SDKs' rules.
+func bucketBody(bucket *BucketOptions, volumeType VolumeType) (*bucketWire, error) {
+	if volumeType != "" && volumeType != VolumeTypeBucket {
+		return nil, badRequest("Bucket options need Type bucket")
+	}
+	if builderTrim(bucket.Name) == "" {
+		return nil, badRequest("Bucket.Name must be a non-empty string")
+	}
+	for _, text := range []struct{ name, value string }{
+		{"Bucket.Name", bucket.Name},
+		{"Bucket.Endpoint", bucket.Endpoint},
+		{"Bucket.Region", bucket.Region},
+		{"Bucket.Prefix", bucket.Prefix},
+		{"Bucket.AccessKeySecret", bucket.AccessKeySecret},
+		{"Bucket.SecretKeySecret", bucket.SecretKeySecret},
+		{"Bucket.RoleARN", bucket.RoleARN},
+	} {
+		if !utf8.ValidString(text.value) {
+			return nil, badRequest(text.name + " must be a UTF-8 string")
+		}
+	}
+	credentials, err := bucketCredentials(bucket)
+	if err != nil {
+		return nil, err
+	}
+	return &bucketWire{
+		Name: bucket.Name, Endpoint: bucket.Endpoint, Region: bucket.Region, Prefix: bucket.Prefix,
+		PathStyle: bucket.PathStyle, Credentials: credentials,
+	}, nil
+}
+
+// bucketCredentials accepts both secret names, or the role ARN alone, as the CLI does.
+func bucketCredentials(bucket *BucketOptions) (bucketCredentialsWire, error) {
+	credentials := bucketCredentialsWire{bucket.AccessKeySecret, bucket.SecretKeySecret, bucket.RoleARN}
+	for _, text := range []struct{ name, value string }{
+		{"Bucket.AccessKeySecret", credentials.AccessKeySecret},
+		{"Bucket.SecretKeySecret", credentials.SecretKeySecret},
+		{"Bucket.RoleARN", credentials.RoleARN},
+	} {
+		if text.value != "" && builderTrim(text.value) == "" {
+			return credentials, badRequest(text.name + " must be a non-empty string")
+		}
+	}
+	switch {
+	case credentials.RoleARN != "":
+		if credentials.AccessKeySecret != "" || credentials.SecretKeySecret != "" {
+			return credentials, badRequest(
+				"Bucket.RoleARN replaces Bucket.AccessKeySecret and Bucket.SecretKeySecret; give one or the other")
+		}
+	case credentials.AccessKeySecret == "" && credentials.SecretKeySecret == "":
+		return credentials, badRequest(
+			"Bucket needs AccessKeySecret and SecretKeySecret (project secret names), or RoleARN")
+	case credentials.AccessKeySecret == "" || credentials.SecretKeySecret == "":
+		return credentials, badRequest("Bucket.AccessKeySecret and Bucket.SecretKeySecret are required together")
+	}
+	return credentials, nil
 }
 
 // DeleteVolumeOptions controls volume deletion.
@@ -146,7 +250,9 @@ func (v *Volumes) read(ctx context.Context, segment string, idOnly bool) (*Volum
 }
 
 // Create creates a named volume. An omitted type uses the server default (disk).
-// Invalid names, types or sizes return ErrBadRequest before any request.
+// Invalid names, types, sizes or bucket options (RoleARN together with the
+// secret names, one secret name alone, or neither) return ErrBadRequest
+// before any request.
 func (v *Volumes) Create(ctx context.Context, name string, opts *CreateVolumeOptions) (*Volume, error) {
 	if builderTrim(name) == "" || !utf8.ValidString(name) {
 		return nil, badRequest("name must be a non-empty UTF-8 string")
@@ -158,26 +264,21 @@ func (v *Volumes) Create(ctx context.Context, name string, opts *CreateVolumeOpt
 	if opts != nil {
 		options = *opts
 	}
-	switch options.Type {
-	case "", VolumeTypeDisk, VolumeTypeBucket:
-	case VolumeTypeUnknown:
-		fallthrough
-	default:
-		return nil, badRequest("Type must be disk or bucket")
-	}
-	if options.SizeGiB < 0 || options.SizeGiB > math.MaxInt32 {
-		return nil, badRequest("SizeGiB must be a positive integer up to 2147483647, or zero for default")
+	bucket, err := checkCreateVolumeOptions(&options)
+	if err != nil {
+		return nil, err
 	}
 	body := struct {
-		Name    string     `json:"name"`
-		Type    VolumeType `json:"type,omitempty"`
-		SizeGiB int64      `json:"size_gib,omitempty"`
-	}{name, options.Type, options.SizeGiB}
+		Name    string      `json:"name"`
+		Type    VolumeType  `json:"type,omitempty"`
+		SizeGiB int64       `json:"size_gib,omitempty"`
+		Bucket  *bucketWire `json:"bucket,omitempty"`
+	}{name, options.Type, options.SizeGiB, bucket}
 	var raw JSONValue
-	if err := v.client.api().do(ctx, apiRequest{
+	if requestErr := v.client.api().do(ctx, apiRequest{
 		Method: http.MethodPost, Path: "/volumes", Body: body, Result: &raw,
-	}); err != nil {
-		return nil, err
+	}); requestErr != nil {
+		return nil, requestErr
 	}
 	result, err := parseVolume(raw)
 	if err != nil {
@@ -187,6 +288,34 @@ func (v *Volumes) Create(ctx context.Context, name string, opts *CreateVolumeOpt
 		return nil, badRequest("volume response is missing its id")
 	}
 	return &result, nil
+}
+
+// checkCreateVolumeOptions refuses invalid create options before any request
+// and returns the wire bucket; a bucket makes the type bucket.
+func checkCreateVolumeOptions(options *CreateVolumeOptions) (*bucketWire, error) {
+	switch options.Type {
+	case "", VolumeTypeDisk, VolumeTypeBucket:
+	case VolumeTypeUnknown:
+		fallthrough
+	default:
+		return nil, badRequest("Type must be disk or bucket")
+	}
+	var bucket *bucketWire
+	if options.Bucket != nil {
+		var err error
+		if bucket, err = bucketBody(options.Bucket, options.Type); err != nil {
+			return nil, err
+		}
+		options.Type = VolumeTypeBucket
+	}
+	// The API refuses a size on any bucket volume, managed or customer-owned.
+	if options.Type == VolumeTypeBucket && options.SizeGiB != 0 {
+		return nil, badRequest("SizeGiB applies to disk volumes only; a bucket volume has no size")
+	}
+	if options.SizeGiB < 0 || options.SizeGiB > math.MaxInt32 {
+		return nil, badRequest("SizeGiB must be a positive integer up to 2147483647, or zero for default")
+	}
+	return bucket, nil
 }
 
 // Delete requests deletion by ID or name and returns when accepted, without
