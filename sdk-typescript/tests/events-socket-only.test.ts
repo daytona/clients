@@ -2314,4 +2314,30 @@ describe('review round 5', () => {
       await h.detach()
     }
   })
+
+  it('keeps a refuted burst batched through its re-reads', async () => {
+    // 500 waits (no deadline) see failed@1 at once; every read shows booting,
+    // so every report is refuted and re-read on the back-off. With the
+    // default 20 ms collection window, ids read together must fall due
+    // together: each back-off step costs at most ceil(500 / 200) requests (a
+    // little slack), with no plain read. Five minutes, scaled 1:50.
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, confirmRereadMs: [40, 80, 160, 320], confirmRereadMaxMs: 600 })
+    const ids = Array.from({ length: 500 }, (_, index) => `sb${index}-regiona`)
+    try {
+      const waits = ids.map((id) => h.wait(id, started(), { timeout: 0, reader: api.instance }).catch(() => undefined))
+      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= 500)
+      for (const id of ids) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      await new Promise((r) => setTimeout(r, 6_000))
+      // The first read and the steps at 2, 6, 14, 30 s, then every 30 s.
+      const steps = 1 + 4 + Math.floor((300 - 30) / 30)
+      expect(api.singleReads).toEqual([])
+      expect(api.batches.length).toBeLessThanOrEqual(steps * Math.ceil(500 / 200) + 6)
+      await h.detach()
+      await Promise.all(waits)
+    } finally {
+      await h.detach()
+    }
+  }, 20_000)
 })

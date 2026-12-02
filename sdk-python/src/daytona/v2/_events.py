@@ -748,6 +748,11 @@ class _Confirm:
     # handed the same way.
     read: Optional[WaitOutcome] = None
     failed: Optional[BaseException] = None
+    # The back-off's jitter factor for the next re-read: drawn once per
+    # collection window (``_ConfirmWindow.factor``) and taken by every report
+    # its requests answered, so ids read together fall due together and the
+    # window gathers them again.
+    factor: float = field(default_factory=lambda: _jittered(1.0))
     # The waits that judged the latest read for themselves: a read belongs
     # to the report, and each wait judges it once against its own targets.
     judged: List[_Waiter] = field(default_factory=list)
@@ -760,6 +765,8 @@ class _ConfirmWindow:
     request (a lone id keeps its plain read)."""
 
     reader: _Reader
+    # The back-off jitter factor of every report this window's requests read.
+    factor: float = field(default_factory=lambda: _jittered(1.0))
     # sandbox id -> (the read's result: the detail and whether it is a plain
     # read, the read's own timeout)
     entries: Dict[str, Tuple[asyncio.Future[Tuple[JsonObject, bool]], Optional[float]]] = field(
@@ -2390,14 +2397,15 @@ class WaitHub:
     async def _confirm_reads(self, sock: _SocketState, sandbox_id: str, confirm: _Confirm) -> None:
         """The confirming reads of one report: one at once and, while each
         read refutes the report and the stream keeps repeating it, more on a
-        back-off (2 s, 4 s, 8 s, 16 s, then every 30 s, ±10%): the platform may
+        back-off (2 s, 4 s, 8 s, 16 s, then every 30 s, ±10%, the jitter drawn
+        once per collection window, ``_Confirm.factor``): the platform may
         commit the report after a read refuted it, and that commit sends no
         new frame. They stop when the report changes (``_drop_confirm``), a
         read decides, or the id's last wait leaves."""
         retry_at_once = False
         while True:
             if confirm.reads > 0 and not retry_at_once:
-                await _sleep(_jittered(_confirm_reread_after(confirm.reads)))
+                await _sleep(_confirm_reread_after(confirm.reads) * confirm.factor)
                 if sock.confirms.get(sandbox_id) is not confirm:
                     return
             waiters = [w for w in self._waiters.get(sandbox_id, []) if not w.future.done()]
@@ -2474,6 +2482,9 @@ class WaitHub:
             window.task = asyncio.get_running_loop().create_task(self._flush_confirm_window(key, window))
         future: asyncio.Future[Tuple[JsonObject, bool]] = asyncio.get_running_loop().create_future()
         window.entries[sandbox_id] = (future, timeout)
+        confirm = sock.confirms.get(sandbox_id)
+        if confirm is not None:
+            confirm.factor = window.factor
         try:
             return await future
         except asyncio.CancelledError:

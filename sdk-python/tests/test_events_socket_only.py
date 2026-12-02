@@ -3033,3 +3033,42 @@ async def test_a_failed_report_whose_confirming_read_shows_a_deletion_raises_the
         assert (raised.value.state, raised.value.raw_state, raised.value.reason) == (state, status, "stale")
     finally:
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.timing
+async def test_a_refuted_burst_stays_batched_through_its_re_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 500 waits (no deadline) see `failed`@1 at once; every read shows
+    # `booting`, so every report is refuted and re-read on the back-off. With
+    # the default 20 ms collection window, ids read together must fall due
+    # together: each back-off step costs at most ceil(500 / 200) requests (a
+    # little slack), with no plain read. Five minutes, scaled 1:50.
+    scale = 0.02
+    _scaled_rereads(monkeypatch, scale)
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    hub._stale_sweep_tick_s = 0
+    ws = fc.prepare()
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    ids = [f"sb{index}-region-a" for index in range(500)]
+    loop = asyncio.get_running_loop()
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks = [asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=0)) for sandbox_id in ids]
+            await _until(lambda: sum(len(frame) for frame in _subscribed(ws)) >= 500)
+            began = loop.time()
+            for sandbox_id in ids:
+                ws.inject({"type": "event", "id": sandbox_id, "status": "failed", "version": 1})
+            await asyncio.sleep(max(0.0, began + 300 * scale - loop.time()))
+            # The first read and the steps at 2, 6, 14, 30 s, then every 30 s.
+            steps = 1 + 4 + (300 - 30) // 30
+            assert api.single_reads == []
+            assert len(api.batches) <= steps * math.ceil(500 / 200) + 6, len(api.batches)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+    finally:
+        await hub._close_hub()

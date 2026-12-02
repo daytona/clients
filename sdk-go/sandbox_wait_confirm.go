@@ -59,10 +59,14 @@ type confirmReport struct {
 	key     string
 	version float64
 	reads   int
-	// lastAt is when the latest read ended: the re-read back-off runs from it.
+	// lastAt is when the latest read ended: the re-read back-off runs from it,
+	// lengthened or shortened by factor, the jitter of the window that read it.
 	lastAt time.Time
-	// busy is closed when the read on the wire ends.
+	factor float64
+	// busy is closed when the read on the wire (fetch) ends; every wait on
+	// the report waits for it as one of its members.
 	busy  chan struct{}
+	fetch *confirmFetch
 	has   bool
 	fresh stateObservation
 	err   error
@@ -232,58 +236,84 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 			book.mu.Unlock()
 			return false, nil
 		case stepAwait:
-			busy := s.report.busy
+			r, fetch := s.report, s.report.fetch
+			w.sandbox.client.confirmBatches().join(fetch, w.deadline)
 			book.mu.Unlock()
-			if stop := o.awaitRead(ctx, busy); stop {
-				return o.reportDecides(ctx)
+			decided, again, err := o.await(ctx, book, r, fetch)
+			if again {
+				continue
 			}
-			continue
+			return decided, err
 		case stepRead:
 		}
-		return o.read(ctx, book, s.report)
-	}
-}
-
-// read makes the confirming read of r (entered with the book locked, which it
-// releases) and records it in r for the other waits on the id.
-func (o *waitObserver) read(ctx context.Context, book *confirmBook, r *confirmReport) (bool, error) {
-	busy := make(chan struct{})
-	r.busy = busy
-	r.reads++
-	book.mu.Unlock()
-	fresh, err := o.w.confirmRead(ctx)
-	if err != nil && o.ownEnd(ctx, err) {
-		// The read ended with this wait (its caller's cancellation, or its
-		// own budget, which bounds the read): no read was had for the other
-		// waits on the report, and one of them reads again for itself.
-		book.mu.Lock()
-		r.reads--
-		r.busy = nil
-		close(busy)
+		r := s.report
+		// The read is the client's, not this wait's: it outlives the wait
+		// while another member waits for it.
+		r.busy, r.fetch = make(chan struct{}), w.startConfirm() //nolint:contextcheck // see above
+		r.reads++
+		fetch := r.fetch
 		book.mu.Unlock()
-		return o.reportDecides(ctx)
+		decided, again, err := o.await(ctx, book, r, fetch)
+		if again {
+			continue
+		}
+		return decided, err
 	}
-	decided, outcomeErr := o.judge(ctx, fresh, err, true)
-	book.mu.Lock()
-	defer book.mu.Unlock()
-	// The back-off runs from the read's end, so a slow read does not bring
-	// the next one forward.
-	r.has, r.fresh, r.err, r.busy, r.lastAt = true, fresh, err, nil, time.Now()
-	if !decided {
-		o.refutedBy(r)
-	}
-	close(busy)
-	return decided, outcomeErr
 }
 
-// ownEnd reports whether a confirming read failed because this wait ended:
-// its caller cancelled, or its budget (which bounds the read) ran out.
-func (o *waitObserver) ownEnd(ctx context.Context, err error) bool {
-	if ctx.Err() != nil {
-		return true
+// await waits, as one of its members, for the read on the wire for r. The
+// first member to take its outcome records it in r for the waits that join
+// later; each member judges it against its own targets. again: no read was
+// had for this wait (the request ended on its own bound, or every other
+// member left it), and the wait goes on to the next step.
+func (o *waitObserver) await(
+	ctx context.Context, book *confirmBook, r *confirmReport, fetch *confirmFetch,
+) (decided, again bool, err error) {
+	fresh, answer, last, readErr := o.w.awaitConfirm(ctx, fetch)
+	book.mu.Lock()
+	switch answer {
+	case answerEnded:
+		if last {
+			// No member is left: the read is not had, and a wait on the report
+			// that comes later reads it again.
+			o.unread(r, fetch)
+		}
+		book.mu.Unlock()
+		decided, err = o.reportDecides(ctx)
+		return decided, false, err
+	case answerCut:
+		o.unread(r, fetch)
+		book.mu.Unlock()
+		return false, true, nil
+	case answerRead:
 	}
-	return waitRemaining(o.w.deadline) == 0 &&
-		(errors.Is(err, ErrRequestTimeout) || errors.Is(err, context.DeadlineExceeded))
+	if r.fetch == fetch {
+		// The back-off runs from the read's end, so a slow read does not bring
+		// the next one forward.
+		r.has, r.fresh, r.err, r.lastAt, r.factor = true, fresh, readErr, time.Now(), fetch.factor
+		r.fetch = nil
+		close(r.busy)
+		r.busy = nil
+	}
+	book.mu.Unlock()
+	decided, err = o.judge(ctx, fresh, readErr, true)
+	if !decided {
+		book.mu.Lock()
+		o.refutedBy(r)
+		book.mu.Unlock()
+	}
+	return decided, false, err
+}
+
+// unread takes back a read that was not had (entered with the book locked).
+func (o *waitObserver) unread(r *confirmReport, fetch *confirmFetch) {
+	if r.fetch != fetch {
+		return
+	}
+	r.reads--
+	r.fetch = nil
+	close(r.busy)
+	r.busy = nil
 }
 
 // queuedTargetWins takes the frames the watch queued while this wait was busy
@@ -325,35 +355,15 @@ func (o *waitObserver) refutedBy(r *confirmReport) {
 	o.scheduleReread(r)
 }
 
-// awaitRead waits for another wait's read of the same report; true when the
-// wait must decide without it (its budget, its context or the client ended).
-func (o *waitObserver) awaitRead(ctx context.Context, busy <-chan struct{}) bool {
-	var expired <-chan time.Time
-	if !o.w.deadline.IsZero() {
-		t := time.NewTimer(waitRemaining(o.w.deadline))
-		defer t.Stop()
-		expired = t.C
-	}
-	select {
-	case <-busy:
-		// A close or a cancellation ready with the read wins over it.
-		return o.w.ended(ctx) != nil
-	case <-ctx.Done():
-	case <-o.w.sandbox.client.ctx.Done():
-	case <-expired:
-	}
-	return true
-}
-
 // scheduleReread arms this wait's next re-read of a refuted report, on the
 // back-off from the end of the report's latest read (entered with the book
 // locked).
 func (o *waitObserver) scheduleReread(r *confirmReport) {
-	jitter := func(d time.Duration) time.Duration { return d }
-	if o.watch.activity.Jitter != nil {
-		jitter = o.watch.activity.Jitter
+	factor := r.factor
+	if factor == 0 {
+		factor = 1
 	}
-	o.rereadAt = r.lastAt.Add(jitter(confirmRereadDelay(r.reads)))
+	o.rereadAt = r.lastAt.Add(time.Duration(float64(confirmRereadDelay(r.reads)) * factor))
 }
 
 // reportDecides ends the wait on the report itself: no budget for the read,

@@ -596,6 +596,8 @@ interface Confirm {
   failed?: unknown
   /** Set once the reads have stopped (a read decided, every wait left, or every client read through refused it). */
   done: boolean
+  /** The back-off jitter factor for the next re-read, taken from the window that read the report (ConfirmWindow.factor). */
+  factor: number
   /** Called when the reads are cancelled (the report changed, or its id's last wait left). */
   onCancel?: () => void
   /** The waits that judged the latest read for themselves: a read belongs to the report, and each wait judges it once against its own targets. */
@@ -617,9 +619,16 @@ interface ConfirmEntry {
 /** The confirming reads that fell due within one collection window for the ids of one socket, read through one transport. */
 interface ConfirmWindow {
   readonly reader: AxiosInstance
+  /** The back-off jitter factor of every report this window's requests read: drawn once, so ids read together fall due together and a window gathers them again. */
+  readonly factor: number
   /** Sandbox id → its read's settlement (the detail and whether a plain read gave it) and the read's own timeout. */
   readonly entries: Map<string, ConfirmEntry>
   timer?: ReturnType<typeof setTimeout>
+}
+
+/** A confirm re-read back-off's jitter factor (±10%). */
+function confirmJitter(): number {
+  return 1 + (Math.random() * 2 - 1) * RECONCILE_JITTER
 }
 
 /** A batch round's jitter: the interval is lengthened by up to 20% and never shortened, so the minimum interval stays a floor. */
@@ -2768,7 +2777,7 @@ export class WaitHub {
     }
     if (sock.refuted.get(sandboxId) === key) return
     if (current !== undefined) cancelConfirm(current)
-    const confirm: Confirm = { key, report, reads: 0, judged: new Set(), cancelled: false, done: false }
+    const confirm: Confirm = { key, report, reads: 0, judged: new Set(), cancelled: false, done: false, factor: confirmJitter() }
     sock.confirms.set(sandboxId, confirm)
     this.cover(sandboxId, report)
     void this.confirmReads(sock, sandboxId, confirm).finally(() => {
@@ -2805,7 +2814,8 @@ export class WaitHub {
   /**
    * The confirming reads of one report: one at once and, while each read
    * refutes the report and the stream keeps repeating it, more on a back-off
-   * (2 s, 4 s, 8 s, 16 s, then every 30 s, ±10%): the platform may commit the
+   * (2 s, 4 s, 8 s, 16 s, then every 30 s, ±10%, the jitter drawn once per
+   * collection window): the platform may commit the
    * report after a read refuted it, and that commit sends no new frame. They
    * stop when the report changes (`dropConfirm`), a read decides, or the id's
    * last wait leaves.
@@ -2816,7 +2826,7 @@ export class WaitHub {
       if (confirm.reads > 0 && !retryAtOnce) {
         const base = this.confirmRereadMs[confirm.reads - 1] ?? this.confirmRereadMaxMs
         await new Promise<void>((resolve) => {
-          confirm.timer = setTimeout(resolve, base * (1 + (Math.random() * 2 - 1) * RECONCILE_JITTER))
+          confirm.timer = setTimeout(resolve, base * confirm.factor)
           unrefTimer(confirm.timer)
         })
         confirm.timer = undefined
@@ -2883,7 +2893,7 @@ export class WaitHub {
     }
     let window = byReader.get(sock.key)
     if (window === undefined) {
-      const created: ConfirmWindow = { reader, entries: new Map() }
+      const created: ConfirmWindow = { reader, entries: new Map(), factor: confirmJitter() }
       window = created
       byReader.set(sock.key, created)
       created.timer = setTimeout(() => {
@@ -2894,6 +2904,7 @@ export class WaitHub {
       unrefTimer(created.timer)
     }
     const entries = window.entries
+    confirm.factor = window.factor
     return new Promise((resolve, reject) => {
       const entry: ConfirmEntry = { resolve, reject, timeoutMs, left: false }
       entries.set(sandboxId, entry)

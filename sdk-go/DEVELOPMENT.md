@@ -245,10 +245,16 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   report itself is returned). A read's result belongs to the report and is
   shared; each wait judges it against its own targets (`judged` /
   `judgedReads`), so one read can end one wait and refute the report for
-  another. The wait that makes a read bounds it with its own context and
-  budget; when the read ends because that wait ended (its cancellation or
-  its spent budget, `ownEnd`), no read was had, and another wait on the
-  report reads for itself. A target frame queued while a wait was busy with
+  another. Every wait on the report is a member of its read
+  (`confirmFetch.members`; the first starts it, the others `join`, and each
+  waits with its own context and deadline, `awaitConfirm`): the read runs
+  under the client's context, bounded by the latest deadline among its
+  members when its request is sent, and is cancelled when its last member
+  leaves (`leave`); a read cut short by that bound while a member that
+  joined later still waits counts as no read for it (`answerCut`,
+  `unread`), so it reads again. The re-read back-off's jitter is drawn once
+  per collection window (`confirmFetch.factor`, `confirmBatcher.random`),
+  so reports read together fall due together and are gathered again. A target frame queued while a wait was busy with
   a read, newer than the report, wins over a read that would raise
   (`queuedTargetWins`; the other queued frames are handled next, `queued`).
   A read showing a state the wait goes on through refutes the

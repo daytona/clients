@@ -1060,10 +1060,12 @@ skipping exist only in the TypeScript tool).
   per socket; Go `waitObserver.confirmTerminal` through the client's
   `confirmBook`, keyed by `sandboxIdentity`; the read goes through one wait's
   client, and a refusal of that client itself (401, 403, closed) fails only
-  that client's waits, the others reading again through theirs; in Go the
-  wait that makes the read bounds it with its context and budget, and a
-  read that ends with that wait (`ownEnd`) counts as no read, so another
-  wait reads for itself), and that
+  that client's waits, the others reading again through theirs; in Go every
+  wait on the report is a member of its read, `confirmFetch.members`, which
+  runs under the client's context, bounded by the latest deadline among
+  its members when it is sent and cancelled when the last one leaves; a
+  read cut short by that bound with a member that joined later still
+  waiting counts as no read for it, so it reads again), and that
   read decides. Its result belongs to the report and each wait judges it
   against its own targets (Python / TypeScript `_apply_read` / `applyRead`,
   each wait once per read; Go `judged` / `judgedReads`): a target returns, a
@@ -1078,15 +1080,20 @@ skipping exist only in the TypeScript tool).
   repeating it trigger no read and decide nothing; a different status or a
   higher version is a new report, and ends the refuted one's re-reads. While
   a refuted report keeps repeating it is read again on a back-off of 2 s,
-  4 s, 8 s, 16 s, then every 30 s (each ±10%, counted from the end of the
+  4 s, 8 s, 16 s, then every 30 s (each ±10%, the jitter drawn once per
+  collection window and taken by every report its requests read, so reports
+  read together fall due together and are gathered again: Python
+  `_ConfirmWindow.factor`, TypeScript `ConfirmWindow.factor`, Go
+  `confirmFetch.factor`; counted from the end of the
   last read; Python `_CONFIRM_REREAD_S` /
   `_CONFIRM_REREAD_MAX_S`, TypeScript `CONFIRM_REREAD_MS` /
   `CONFIRM_REREAD_MAX_MS`, Go `confirmRereadAfter` / `confirmRereadMax`),
   shared by every wait on the id, because a read may have been answered
   before the platform committed the report and that commit sends no new
   frame: without the re-reads a wait with no deadline (no final check) would
-  never end. That costs at most one plain read per 30 s per id stuck on a
-  refuted report (about 13 in five minutes), whatever the number of waits.
+  never end. That costs about one read per 30 s per id stuck on a refuted
+  report (about 13 in five minutes), batched with the others due with it,
+  whatever the number of waits.
   At the final check a snapshot repeating a refuted report counts as no
   frame. With no budget left, or when the read
   fails with an SDK error other than a 401 / 403 / 404 or a closed client,

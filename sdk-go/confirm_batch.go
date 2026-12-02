@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"sync"
 	"time"
 )
@@ -15,21 +16,37 @@ import (
 // client_rules.confirm).
 const confirmWindow = 20 * time.Millisecond
 
-// confirmFetch is one wait's confirming read in a collection window.
+// confirmFetch is one report's confirming read in a collection window,
+// shared by every wait on the report (its members). It runs under the
+// client's context, not a wait's: bounded by the latest deadline among its
+// members when its request is sent, and cancelled when its last member leaves.
 type confirmFetch struct {
 	id string
-	// deadline is the wait's (zero: none); gone is set (under the batcher's
-	// lock) when the wait stops waiting for the read, and chunk is the
-	// request the read rides once the window closes.
+	// path is the sandbox's plain read path.
+	path string
+	// deadline is the latest among the members' (zero: one has none), until
+	// the window closes; members counts the waits still waiting for the read,
+	// and gone is set (under the batcher's lock) when the last one leaves.
+	// chunk is the request the read rides once the window closes.
 	deadline time.Time
+	bounded  bool
+	members  int
 	gone     bool
 	chunk    *confirmChunk
 	done     chan struct{}
-	// solo: the window held only this read, which the wait makes plainly.
-	solo  bool
+	// full: a plain GET answered (the window held only this read), which
+	// refreshes every field; else a batch-wait item.
+	full  bool
 	item  sandboxObservation
 	found bool
 	err   error
+	// cut: the request ended on its own bound or cancellation, so no read
+	// was had (a member that joined after the window closed, with budget
+	// left, reads again).
+	cut bool
+	// factor is the back-off jitter of the reports this window read, drawn
+	// once per window so reports read together fall due together.
+	factor float64
 }
 
 // confirmRequest is one chunk of a window and its request context.
@@ -55,24 +72,30 @@ type confirmBatcher struct {
 	windows map[string][]*confirmFetch
 	// window is confirmWindow (tests set it before the first read).
 	window time.Duration
+	// random draws a window's back-off jitter (tests may set it).
+	random func() float64
 }
 
 func (c *Client) confirmBatches() *confirmBatcher {
 	c.confirmBatchOnce.Do(func() {
-		c.confirmBatcher = &confirmBatcher{windows: make(map[string][]*confirmFetch), window: confirmWindow}
+		c.confirmBatcher = &confirmBatcher{
+			windows: make(map[string][]*confirmFetch), window: confirmWindow, random: rand.Float64,
+		}
 	})
 	return c.confirmBatcher
 }
 
-// confirmRead makes the wait's confirming read, batched with the others of
-// its window. The answer decides as the plain read would: the sandbox's item,
-// or, when the answer omits it, not found (a read that could not be had when
-// the answer is partial). A failed batch request is a failed read of each id,
-// never a missing sandbox.
-func (w *sandboxWait) confirmRead(ctx context.Context) (stateObservation, error) {
+// startConfirm registers a confirming read of the wait's sandbox, with the
+// wait as its first member, in its endpoint's collection window. The read is
+// the client's, not the wait's: it outlives the wait that started it while
+// another member waits for it.
+func (w *sandboxWait) startConfirm() *confirmFetch {
 	client := w.sandbox.client
 	batcher := client.confirmBatches()
-	fetch := &confirmFetch{id: w.sandbox.id, deadline: w.deadline, done: make(chan struct{})}
+	fetch := &confirmFetch{
+		id: w.sandbox.id, path: w.path, deadline: w.deadline, bounded: !w.deadline.IsZero(), members: 1,
+		done: make(chan struct{}), factor: 1,
+	}
 	endpoint := client.sandboxEndpoint(w.sandbox.id, w.region)
 	batcher.mu.Lock()
 	window, open := batcher.windows[endpoint]
@@ -81,6 +104,46 @@ func (w *sandboxWait) confirmRead(ctx context.Context) (stateObservation, error)
 	if !open {
 		go batcher.flush(client, endpoint)
 	}
+	return fetch
+}
+
+// join adds a wait to a fetch's members; its deadline extends the request's
+// bound while the window is still open.
+func (b *confirmBatcher) join(fetch *confirmFetch, deadline time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	fetch.members++
+	if fetch.chunk == nil {
+		if deadline.IsZero() {
+			fetch.bounded = false
+		} else if deadline.After(fetch.deadline) {
+			fetch.deadline = deadline
+		}
+	}
+}
+
+// confirmAnswer is what a member takes from a finished fetch.
+type confirmAnswer int
+
+const (
+	// answerRead: the read was had (fresh or err is its outcome).
+	answerRead confirmAnswer = iota
+	// answerEnded: this wait ended first (its caller, its budget, a closed
+	// client); err is its own error, and it left the fetch.
+	answerEnded
+	// answerCut: the request ended on its own bound or cancellation with
+	// this wait still waiting: no read was had for it.
+	answerCut
+)
+
+// awaitConfirm waits, as one member, for fetch: its outcome taken into this
+// wait's handle, or this wait's own end (it then leaves the fetch; last
+// reports whether it was the last member).
+func (w *sandboxWait) awaitConfirm(
+	ctx context.Context, fetch *confirmFetch,
+) (fresh stateObservation, answer confirmAnswer, last bool, err error) {
+	client := w.sandbox.client
+	batcher := client.confirmBatches()
 	var expired <-chan time.Time
 	if !w.deadline.IsZero() {
 		timer := time.NewTimer(waitRemaining(w.deadline))
@@ -91,39 +154,44 @@ func (w *sandboxWait) confirmRead(ctx context.Context) (stateObservation, error)
 	case <-fetch.done:
 		// A close or a cancellation ready with the result wins over it.
 		if stopped := w.ended(ctx); stopped != nil {
-			batcher.leave(fetch)
-			return stateObservation{}, stopped
+			return stateObservation{}, answerEnded, batcher.leave(fetch), stopped
 		}
 	case <-ctx.Done():
-		batcher.leave(fetch)
-		return stateObservation{}, transportError(ctx, ctx.Err())
+		return stateObservation{}, answerEnded, batcher.leave(fetch), transportError(ctx, ctx.Err())
 	case <-client.ctx.Done():
-		batcher.leave(fetch)
-		return stateObservation{}, closedError()
+		return stateObservation{}, answerEnded, batcher.leave(fetch), closedError()
 	case <-expired:
 		// The budget ran out before the read answered: it was not had. A
 		// budget that is the caller's context deadline is the caller's error.
-		batcher.leave(fetch)
-		return stateObservation{}, w.expiredAt(ctx, w.deadline)
+		return stateObservation{}, answerEnded, batcher.leave(fetch), w.expiredAt(ctx, w.deadline)
 	}
 	switch {
-	case fetch.solo:
-		return w.read(ctx, waitReadOptions{deadline: w.deadline})
+	case fetch.cut:
+		return stateObservation{}, answerCut, false, nil
 	case fetch.err != nil:
-		return stateObservation{}, fetch.err
+		return stateObservation{}, answerRead, false, fetch.err
 	case !fetch.found:
-		return stateObservation{}, newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")
+		missing := newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")
+		return stateObservation{}, answerRead, false, missing
+	case fetch.full:
+		fresh, err = w.accept(waitReadResult{detail: fetch.item})
+		return fresh, answerRead, false, err
 	}
-	return w.acceptBatchItem(fetch.item)
+	fresh, err = w.acceptBatchItem(fetch.item)
+	return fresh, answerRead, false, err
 }
 
-// leave records that a fetch's wait stopped waiting for its read; the last
-// wait to leave a request cancels it.
-func (b *confirmBatcher) leave(fetch *confirmFetch) {
+// leave records that one member stopped waiting for a fetch; true when it
+// was the last. A fetch with no member left is not read, and the last fetch
+// to leave a request cancels it.
+func (b *confirmBatcher) leave(fetch *confirmFetch) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if fetch.gone {
-		return
+		return false
+	}
+	if fetch.members--; fetch.members > 0 {
+		return false
 	}
 	fetch.gone = true
 	if chunk := fetch.chunk; chunk != nil {
@@ -131,6 +199,7 @@ func (b *confirmBatcher) leave(fetch *confirmFetch) {
 			chunk.cancel()
 		}
 	}
+	return true
 }
 
 func (b *confirmBatcher) flush(client *Client, endpoint string) {
@@ -144,12 +213,20 @@ func (b *confirmBatcher) flush(client *Client, endpoint string) {
 		}
 	}
 	delete(b.windows, endpoint)
-	if len(fetches) <= 1 {
+	// One jitter factor for every report this window reads.
+	factor := 1 + (2*b.random()-1)*batchJitter
+	for _, fetch := range fetches {
+		fetch.factor = factor
+	}
+	if len(fetches) == 1 {
+		// A lone read keeps the plain GET, which refreshes every field.
+		ctx := b.bind(client, fetches)
 		b.mu.Unlock()
-		if len(fetches) == 1 {
-			fetches[0].solo = true
-			close(fetches[0].done)
-		}
+		readConfirmSolo(ctx, client, fetches[0])
+		return
+	}
+	if len(fetches) == 0 {
+		b.mu.Unlock()
 		return
 	}
 	var chunks [][]*confirmFetch
@@ -176,13 +253,13 @@ func (b *confirmBatcher) flush(client *Client, endpoint string) {
 }
 
 // bind gives a chunk its request context (entered with b.mu held): bounded by
-// the latest deadline among its waits (none when any has none), cancelled
-// when its last wait leaves or the client closes.
+// the latest deadline among its fetches' members (none when any has none),
+// cancelled when its last member leaves or the client closes.
 func (b *confirmBatcher) bind(client *Client, fetches []*confirmFetch) context.Context {
 	var latest time.Time
 	bounded := true
 	for _, fetch := range fetches {
-		if fetch.deadline.IsZero() {
+		if !fetch.bounded {
 			bounded = false
 		} else if fetch.deadline.After(latest) {
 			latest = fetch.deadline
@@ -216,6 +293,14 @@ func readConfirmChunk(ctx context.Context, client *Client, endpoint string, fetc
 	}
 	// Its result decides only the waits still waiting for it.
 	answer, _, err := client.batches().read(ctx, batchQuery{endpoint: endpoint}, members, nil)
+	if ctx.Err() != nil && client.ctx.Err() == nil {
+		// The request's own bound or cancellation: no read was had.
+		for _, fetch := range fetches {
+			fetch.cut = true
+			close(fetch.done)
+		}
+		return
+	}
 	if err != nil && errors.Is(err, ErrNotFound) {
 		// A 404 of the batch request says nothing about any one sandbox.
 		err = confirmBatchFailure{cause: err}
@@ -235,4 +320,26 @@ func readConfirmChunk(ctx context.Context, client *Client, endpoint string, fetc
 		}
 		close(fetch.done)
 	}
+}
+
+// readConfirmSolo makes a lone confirming read: the plain GET, under the
+// fetch's request context.
+func readConfirmSolo(ctx context.Context, client *Client, fetch *confirmFetch) {
+	defer fetch.chunk.cancel()
+	defer close(fetch.done)
+	spec := apiRequest{Path: fetch.path}
+	var raw JSONValue
+	spec.Result = &raw
+	err := client.api().do(ctx, spec)
+	if ctx.Err() != nil && client.ctx.Err() == nil {
+		// The request's own bound or cancellation: no read was had.
+		fetch.cut = true
+		return
+	}
+	if err != nil {
+		fetch.err = err
+		return
+	}
+	fetch.item, fetch.err = parseSandbox(raw)
+	fetch.found, fetch.full = fetch.err == nil, true
 }

@@ -5,7 +5,10 @@ package daytona
 
 import (
 	"context"
+	"fmt"
+	"math/rand/v2"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1197,11 +1200,11 @@ func TestConfirmRead_aCancellationReadyWithTheBatchResultWins(t *testing.T) {
 			require.NoError(t, err)
 			results := make(chan error, 1)
 			go func() {
-				_, readErr := second.confirmRead(t.Context())
+				readErr := confirmReadOnce(t.Context(), second)
 				results <- readErr
 			}()
 			// When
-			_, readErr := first.confirmRead(ctx)
+			readErr := confirmReadOnce(ctx, first)
 			// Then: the cancellation wins over the ready result; the other
 			// wait takes the answer.
 			require.ErrorIs(t, readErr, context.Canceled)
@@ -1269,11 +1272,11 @@ func TestConfirmRead_runningOutOfTheCallersDeadlineIsTheCallersError(t *testing.
 		first.deadline, first.contextDeadline = time.Now().Add(time.Second), true
 		results := make(chan error, 1)
 		go func() {
-			_, readErr := second.confirmRead(t.Context())
+			readErr := confirmReadOnce(t.Context(), second)
 			results <- readErr
 		}()
 		// When
-		_, err = first.confirmRead(t.Context())
+		err = confirmReadOnce(t.Context(), first)
 		// Then: the caller's deadline, as the plain read reports it.
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		require.NoError(t, <-results)
@@ -1394,9 +1397,14 @@ func TestWait_aSharedConfirmingReadOutlivesTheWaitThatStartedIt(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		budget time.Duration
+		reads  int32
 	}{
-		{"cancelled", WaitForever},
-		{"out of budget", 2 * time.Second},
+		// A's cancellation leaves B the read's one member: the same request
+		// goes on and decides.
+		{"cancelled", WaitForever, 1},
+		// B joined after the window closed, so the request was bound by A's
+		// 2 s budget: it ends with no read had for B, which reads again.
+		{"out of budget", 2 * time.Second, 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -1434,10 +1442,9 @@ func TestWait_aSharedConfirmingReadOutlivesTheWaitThatStartedIt(t *testing.T) {
 					cancel()
 				}
 				require.Error(t, <-first)
-				// Then: B is not failed by A's end: it reads for itself and the
-				// read decides.
+				// Then: B is not failed by A's end, and a read decides.
 				require.NoError(t, <-second)
-				require.Equal(t, int32(2), reads.Load())
+				require.Equal(t, test.reads, reads.Load())
 			})
 		})
 	}
@@ -1550,4 +1557,155 @@ func (readingSource) watch(context.Context, string, string) (<-chan stateObserva
 		RegisteredAt: time.Now(), Jitter: func(d time.Duration) time.Duration { return d },
 		Reading: func() (bool, <-chan struct{}) { return true, make(chan struct{}) },
 	}
+}
+
+// idSource routes each frame to the watches of its sandbox id; jitter, when
+// set, is every watch's Jitter (the hub draws ±10%).
+type idSource struct {
+	mu      sync.Mutex
+	watches map[string][]chan stateObservation
+	jitter  func(time.Duration) time.Duration
+}
+
+func (s *idSource) watch(_ context.Context, id, _ string) (<-chan stateObservation, func(), events.WatchLiveness) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.watches == nil {
+		s.watches = make(map[string][]chan stateObservation)
+	}
+	channel := make(chan stateObservation, 64)
+	s.watches[id] = append(s.watches[id], channel)
+	jitter := s.jitter
+	if jitter == nil {
+		jitter = func(d time.Duration) time.Duration { return d }
+	}
+	return channel, func() {}, events.WatchLiveness{
+		RegisteredAt: time.Now(), Jitter: jitter,
+		Frame: func() events.FrameStamp {
+			return events.FrameStamp{LastFrameAt: time.Now(), LastReceivedAt: time.Now()}
+		},
+	}
+}
+
+func (s *idSource) send(id string, frame stateObservation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, channel := range s.watches[id] {
+		channel <- frame
+	}
+}
+
+func TestWait_aRefutedBurstStaysBatchedThroughItsReReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: 500 waits (no deadline) on one endpoint; each sees failed@1
+		// at once, and every read shows booting, so every report is refuted
+		// and re-read on the back-off. The jitter is the hub's ±10%.
+		var mu sync.Mutex
+		batches, singles := 0, 0
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/sandboxes/batch-wait" {
+				mu.Lock()
+				singles++
+				mu.Unlock()
+				item := sandboxFixture(strings.TrimPrefix(r.URL.Path, "/sandboxes/"))
+				item["status"] = "booting"
+				writeJSON(t, w, item)
+				return
+			}
+			mu.Lock()
+			batches++
+			mu.Unlock()
+			ids := strings.Split(r.URL.Query().Get("ids"), ",")
+			items := make([]any, 0, len(ids))
+			for _, id := range ids {
+				item := sandboxFixture(id)
+				item["status"] = "booting"
+				items = append(items, item)
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": items})
+		})
+		client := sandbox.client
+		client.confirmBatches().random = rand.Float64
+		source := &idSource{jitter: func(d time.Duration) time.Duration {
+			return time.Duration(float64(d) * (1 + (2*rand.Float64()-1)*batchJitter))
+		}}
+		client.stateSource = source
+		ctx, cancel := context.WithCancel(t.Context())
+		ids := make([]string, 500)
+		done := make(chan error, len(ids))
+		for index := range ids {
+			ids[index] = fmt.Sprintf("sb%d-region-a", index)
+			handle, err := client.lifecycleSandbox(ids[index])
+			require.NoError(t, err)
+			go func() { done <- handle.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+		}
+		synctest.Wait()
+		// When: every report arrives at once, then five minutes pass.
+		for _, id := range ids {
+			source.send(id, stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		}
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		// Then: the first read and the steps at 2, 6, 14, 30 s, then every
+		// 30 s, each at most ceil(500 / 200) requests (a little slack), with
+		// no plain read.
+		mu.Lock()
+		gotBatches, gotSingles := batches, singles
+		mu.Unlock()
+		steps := 1 + 4 + (300-30)/30
+		require.Zero(t, gotSingles)
+		require.LessOrEqual(t, gotBatches, steps*3+6)
+		cancel()
+		for range ids {
+			<-done
+		}
+	})
+}
+
+func TestWait_aConfirmingReadEndsOnlyWhenItsLastWaitLeaves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: 20 waits (no deadline) on one sandbox share the confirming
+		// read of failed@1, which stalls.
+		var reads atomic.Int32
+		sandbox := virtualWaitSandbox(t, func(_ http.ResponseWriter, r *http.Request) {
+			reads.Add(1)
+			<-r.Context().Done()
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		cancels := make([]context.CancelFunc, 20)
+		done := make(chan error, len(cancels))
+		for index := range cancels {
+			handle, err := sandbox.client.lifecycleSandbox("sbx")
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancels[index] = cancel
+			go func() { done <- handle.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+		}
+		synctest.Wait()
+		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		time.Sleep(time.Second)
+		synctest.Wait()
+		// When: the waits are cancelled one at a time, whoever made the read.
+		for _, cancel := range cancels[:19] {
+			cancel()
+			require.ErrorIs(t, <-done, context.Canceled)
+			time.Sleep(time.Second)
+			synctest.Wait()
+		}
+		// Then: one read, still running for the last wait.
+		require.Equal(t, int32(1), reads.Load())
+		cancels[19]()
+		require.ErrorIs(t, <-done, context.Canceled)
+	})
+}
+
+// confirmReadOnce makes one confirming read with w as its only member (until
+// another joins).
+func confirmReadOnce(ctx context.Context, w *sandboxWait) error {
+	_, answer, _, err := w.awaitConfirm(ctx, w.startConfirm()) //nolint:contextcheck // the read is the client's
+	if answer == answerCut {
+		return unreadError(w.sandbox.id)
+	}
+	return err
 }
