@@ -1480,23 +1480,40 @@ describe('review round 5', () => {
 
   it('re-reads a refuted report on a back-off shared by its waits', async () => {
     // Every snapshot repeats `failed`; every read shows `booting`. The report
-    // is read again at 2, 6, 14 and 30 s, then every 30 s (scaled 1:100):
-    // five minutes cost about 13 reads, shared by the three waits.
+    // is read again on a back-off (2, 4, 8, 16 s, then every 30 s, ±10%;
+    // scaled 1:25), each counted from the end of the previous read, never on
+    // a repeated snapshot, and the three waits share the reads. A slow read
+    // pushes every later one back, so the test waits for the reads and
+    // checks the gaps between them.
+    const delays = [80, 160, 320, 640, 1_200, 1_200]
     const api = fakeApi(() => 'booting')
+    const readAt: number[] = []
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: unknown) => {
+      if (url !== '/sandboxes/batch-wait') readAt.push(Date.now())
+      return original(url, config)
+    })
     const ws = new FakeWebSocket()
-    const h = hub(api, [ws], { finalCheckReserveMs: 0, staleSweepTickMs: 20, staleAfterMinMs: 50, staleAfterMs: 50, staleAfterSlowMs: 50, ...scaled })
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, staleSweepTickMs: 20, staleAfterMinMs: 50, staleAfterMs: 50, staleAfterSlowMs: 50, confirmRereadMs: delays.slice(0, 4), confirmRereadMaxMs: 1_200 })
     const stop = answerAllRefuted(ws)
     const waits = [0, 1, 2].map(() => h.wait('abc-regiona', started(), { reader: api.instance }).catch(() => undefined))
-    await new Promise((r) => setTimeout(r, 240))
-    expect(api.singleReads).toHaveLength(4)
-    await new Promise((r) => setTimeout(r, 2_760))
-    expect(api.singleReads.length).toBeGreaterThanOrEqual(11)
-    expect(api.singleReads.length).toBeLessThanOrEqual(14)
-    expect(ws.subscribed().length).toBeGreaterThan(20)
-    stop()
-    await h.detach()
-    await Promise.all(waits)
-  }, 10_000)
+    try {
+      await until(() => readAt.length > delays.length, 30_000)
+      // Snapshots kept repeating the report meanwhile; none read.
+      expect(ws.subscribed().length).toBeGreaterThan(20)
+      delays.forEach((delay, index) => {
+        const gap = readAt[index + 1]! - readAt[index]!
+        // Never sooner than the jittered back-off (one read for the three
+        // waits); later by at most the collection window and scheduling.
+        expect(gap).toBeGreaterThanOrEqual(Math.floor(delay * (1 - CONFIRM_RULES.jitter)))
+        expect(gap).toBeLessThanOrEqual(delay * (1 + CONFIRM_RULES.jitter) + 500)
+      })
+    } finally {
+      stop()
+      await h.detach()
+      await Promise.all(waits)
+    }
+  }, 40_000)
 
   it('ends an unbounded wait when the platform commits a refuted report', async () => {
     // Two reads show `booting`; the platform then commits `failed`, which
@@ -1514,9 +1531,11 @@ describe('review round 5', () => {
   })
 
   it('stops re-reading a refuted report when the report changes', async () => {
+    // The next re-read would be due 200 ms after the second read: the change
+    // reaches the hub well before it, however loaded the runner.
     const api = fakeApi(() => 'booting')
     const ws = new FakeWebSocket()
-    const h = hub(api, [ws], { finalCheckReserveMs: 0, ...scaled })
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, confirmRereadMs: [100, 200, 400, 800], confirmRereadMaxMs: 1_500 })
     const waiting = h.wait('abc-regiona', started(), { reader: api.instance }).catch(() => undefined)
     await until(() => ws.subscribed().length === 1)
     ws.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 2 })

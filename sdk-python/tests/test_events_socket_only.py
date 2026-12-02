@@ -1195,10 +1195,12 @@ async def test_a_refuted_report_is_re_read_on_a_back_off_shared_by_its_waits(
 ) -> None:
     # Every snapshot says `failed` (a provisional report the platform never
     # commits) and every read says `booting`. The report is read again on a
-    # back-off (2 s, 4 s, 8 s, 16 s, then every 30 s), not on every snapshot:
-    # five minutes cost about 13 reads, shared by the three waits. Time is
-    # scaled 1:50 here.
-    _scaled_rereads(monkeypatch, 0.02)
+    # back-off (2 s, 4 s, 8 s, 16 s, then every 30 s, ±10%), each counted from
+    # the end of the previous read, not on every snapshot, and the three waits
+    # share the reads. Time is scaled 1:25. A slow read pushes every later one
+    # back, so the test waits for the reads and checks the gaps between them.
+    scale = 0.04
+    _scaled_rereads(monkeypatch, scale)
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
     hub._final_check_reserve_s = 0
@@ -1207,19 +1209,31 @@ async def test_a_refuted_report_is_re_read_on_a_back_off_shared_by_its_waits(
     ws = fc.prepare()
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     api = _Api(lambda _sid: "booting")
+    loop = asyncio.get_running_loop()
+    read_at: List[float] = []
+
+    def status(_sandbox_id: str) -> str:
+        read_at.append(loop.time())
+        return "booting"
+
+    api.status = status
+    delays = [d * scale for d in (2.0, 4.0, 8.0, 16.0, 30.0, 30.0)]
     try:
         with respx.mock(assert_all_called=False) as router:
             api.install(router, _ticket)
             answer = asyncio.create_task(_answer_subscribes(ws, lambda _sid: "failed", fixed_version=1))
             tasks = [asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0)) for _ in range(3)]
-            await asyncio.sleep(0.44)
-            # Reads at 0, 0.04, 0.12 and 0.28; the next is due at about 0.60.
-            assert len(api.single_reads) == 4
-            await asyncio.sleep(5.56)
+            await _until(lambda: len(read_at) > len(delays), timeout=60)
             assert not any(task.done() for task in tasks)
+            # Snapshots kept repeating the report meanwhile; none read.
             assert len(_subscribed(ws)) > 20
-            # Reads at 0, 0.04, 0.12, 0.28, 0.60 and then every 0.60 (±10%).
-            assert 11 <= len(api.single_reads) <= 14
+            gaps = [later - earlier for earlier, later in itertools.pairwise(read_at)]
+            for gap, delay in zip(gaps, delays):
+                # Never sooner than the jittered back-off (one read for the
+                # three waits); later by at most the collection window and
+                # scheduling delay.
+                assert gap >= delay * (1 - events_module._RECONCILE_JITTER), (gaps, delays)
+                assert gap <= delay * (1 + events_module._RECONCILE_JITTER) + 0.5, (gaps, delays)
             answer.cancel()
             for task in tasks:
                 task.cancel()
@@ -1261,7 +1275,7 @@ async def test_an_unbounded_wait_ends_when_the_platform_commits_a_refuted_report
 async def test_a_refuted_reports_re_reads_stop_when_the_report_changes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _scaled_rereads(monkeypatch, 0.01)
+    _scaled_rereads(monkeypatch, 0.05)
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
     hub._final_check_reserve_s = 0
