@@ -65,6 +65,14 @@ class AsyncSandboxMcpService:
         base_url = self._sandbox._require_toolbox().base_url
         if base_url is None:
             raise create_error("sandbox handle has no toolbox URL", 400, "BAD_REQUEST", "SDK")
+        # /mcp is appended to the path, which a query or fragment would follow.
+        if "?" in base_url or "#" in base_url:
+            raise create_error(
+                "sandbox toolbox URL has a query or fragment, so it has no MCP endpoint",
+                400,
+                "BAD_REQUEST",
+                "SDK",
+            )
         token = await self._sandbox.create_access_token(
             operations=["toolbox:exec", "toolbox:fs"], ports=[], ttl_seconds=ttl_seconds
         )

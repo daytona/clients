@@ -169,3 +169,22 @@ def test_endpoint_is_frozen_when_caller_attempts_to_replace_fields() -> None:
     # When / Then
     with pytest.raises(FrozenInstanceError):
         endpoint.url = "https://other.example/mcp"
+
+
+@respx.mock
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "base", ["https://toolbox.example/direct?region=a", "https://toolbox.example/direct#part"]
+)
+async def test_endpoint_refuses_toolbox_url_when_it_has_a_query_or_fragment(base: str) -> None:
+    # Given
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = lazy_sandbox(root.v2, "sbx", toolbox_url=base)
+
+        # When
+        with pytest.raises(BadRequestError) as caught:
+            await sandbox.mcp.endpoint()
+
+    # Then
+    assert respx.calls.call_count == 0
+    assert "query or fragment" in str(caught.value)

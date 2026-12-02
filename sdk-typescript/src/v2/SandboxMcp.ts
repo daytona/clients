@@ -58,6 +58,10 @@ export class SandboxMcpService {
     }
     const baseUrl = this.sandbox.toolboxProxyUrl
     if (!baseUrl) throw badRequest('sandbox handle has no toolbox URL; fetch the sandbox with get(id) (or pass toolboxUrl)')
+    // /mcp is appended to the path, which a query or fragment would follow.
+    if (baseUrl.includes('?') || baseUrl.includes('#')) {
+      throw badRequest('sandbox toolbox URL has a query or fragment, so it has no MCP endpoint')
+    }
     const grant = { operations: ['toolbox:exec', 'toolbox:fs'], ports: [] }
     const token = await this.sandbox.createAccessToken(
       ttlSeconds === undefined ? grant : { ...grant, ttlSeconds },

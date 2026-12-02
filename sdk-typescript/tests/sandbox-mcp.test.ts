@@ -136,6 +136,20 @@ describe('sandbox MCP endpoint', () => {
     },
   )
 
+  it.each([
+    'https://regional.example/toolbox?region=a',
+    'https://regional.example/toolbox#part',
+  ])('refuses the toolbox URL %s, which has a query or fragment, before minting', async (toolboxUrl) => {
+    // Given
+    const sandbox = new Sandbox(INTERNAL, { sandbox: 'sbx', options: { toolboxUrl } })
+    const mint = jest.spyOn(sandbox, 'createAccessToken')
+    // When
+    const pending = sandbox.mcp.endpoint()
+    // Then
+    await expect(pending).rejects.toBeInstanceOf(BadRequestError)
+    expect(mint).not.toHaveBeenCalled()
+  })
+
   it('refuses a handle without a toolbox URL before minting', async () => {
     // Given
     const sandbox = new Sandbox(INTERNAL, { sandbox: 'sbx' })
