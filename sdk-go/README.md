@@ -294,7 +294,10 @@ Never log `Headers` or pass a project API key to Sandbox MCP.
 For fewer tools, use `CreateAccessToken` with explicit `Operations` containing
 `toolbox:fs`, `toolbox:exec` or both, and `Ports: []int{}`. Never omit
 `Operations` or use the bare `toolbox` wildcard for MCP: older deployments
-must refuse the request rather than pass it into the sandbox. File-only
+must refuse the request rather than pass it into the sandbox. Connect with
+the `URL` of an endpoint from `MCPEndpoint` and the narrower token's
+`AccessToken` as the bearer (`Authorization: Bearer <token>`), in place of the
+endpoint's `Headers`. File-only
 access is not a code-execution boundary inside the guest: a written script
 can be run by a later process. When connecting multiple sandbox servers,
 namespace their identically named tools in your framework.

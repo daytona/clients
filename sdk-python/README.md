@@ -656,9 +656,11 @@ The helper grants `toolbox:exec` and `toolbox:fs`, selecting all eight sandbox
 tools, and no private preview ports. For a narrower connection, mint with
 `create_access_token(operations=["toolbox:fs"], ports=[])` (the four file
 tools) or `create_access_token(operations=["toolbox:exec"], ports=[])`
-(execution and three process tools). File-only access is not an isolation
-boundary inside the guest: an agent can write a script another process later
-runs.
+(execution and three process tools). Connect with the `url` of an endpoint
+from `sandbox.mcp.endpoint()` and the narrower token's `access_token` as the
+bearer (`Authorization: Bearer <access_token>`), in place of the endpoint's
+headers. File-only access is not an isolation boundary inside the guest: an
+agent can write a script another process later runs.
 Always name those operations, never omit them or grant bare `toolbox` for
 MCP: older platforms must refuse rather than forward the connection.
 

@@ -1303,6 +1303,10 @@ const { accessToken } = await sandbox.createAccessToken({ operations: ['toolbox:
 // Execution and the three process tools: operations: ['toolbox:exec'], ports: []
 ```
 
+Connect with the `url` of an endpoint from `sandbox.mcp.endpoint()` and the
+narrower token as the bearer (`Authorization: Bearer <accessToken>`), in place
+of the endpoint's headers.
+
 Always name the operations, never omit them or grant bare `toolbox` for
 MCP: older platforms must refuse rather than forward the connection.
 File-only access is not an isolation boundary inside the guest: an agent can
