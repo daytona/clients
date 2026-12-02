@@ -40,13 +40,12 @@ type Update struct {
 // connect, the mint is tried again after RetryAfter (with jitter), and the
 // watches are read in batches meanwhile.
 type Connection struct {
-	Socket      *websocket.Conn
-	Permanent   bool
+	Socket    *websocket.Conn
+	Permanent bool
+	// MintRefused: the mint or the upgrade answered 429 (contract
+	// mint_refused): not a failed connect.
 	MintRefused bool
-	// Minted: the ticket mint succeeded (whatever the upgrade did), which
-	// resets the refused-mint back-off.
-	Minted     bool
-	RetryAfter time.Duration
+	RetryAfter  time.Duration
 }
 
 // Config binds a hub to its owner's transport and observation type.
@@ -125,6 +124,21 @@ type entry[T any] struct {
 	// sentSignal, while a watch waits for the id's next subscribe to go out,
 	// is closed when it does (signalSent).
 	sentSignal chan struct{}
+	// limitedAt is when the id was last refused with LIMIT (per id, or the
+	// whole socket); limitSignal, while a watch waits for that, is closed
+	// when it happens (limit).
+	limitedAt   time.Time
+	limitSignal chan struct{}
+}
+
+// limit records a LIMIT refusal of the id and wakes the watches waiting for
+// one (a final check waiting for its re-subscribe's answer).
+func (e *entry[T]) limit(at time.Time) {
+	e.limitedAt = at
+	if e.limitSignal != nil {
+		close(e.limitSignal)
+		e.limitSignal = nil
+	}
 }
 
 // signalSent wakes the watches waiting for the id's next subscribe.
@@ -339,6 +353,18 @@ func (h *Hub[T]) liveness(w *listener[T], id string) WatchLiveness {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			return w.session.reading, w.session.changes
+		},
+		Limited: func() (time.Time, <-chan struct{}) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			current := w.session.entries[id]
+			if current == nil {
+				return time.Time{}, nil
+			}
+			if current.limitSignal == nil {
+				current.limitSignal = make(chan struct{})
+			}
+			return current.limitedAt, current.limitSignal
 		},
 		SentAt: func() (time.Time, <-chan struct{}) {
 			h.mu.Lock()

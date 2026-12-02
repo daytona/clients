@@ -82,6 +82,11 @@ type waitObserver struct {
 	// sent is closed when the id's next subscribe goes out, while the final
 	// check's queued re-subscribe has not (WatchLiveness.SentAt).
 	sent <-chan struct{}
+	// finalAnswered: a snapshot of this id answered the final check's
+	// re-subscribe; limited is closed when the id is refused with LIMIT
+	// meanwhile (WatchLiveness.Limited).
+	finalAnswered bool
+	limited       <-chan struct{}
 }
 
 // observe decides the wait from the events socket. A terminal state that is
@@ -192,10 +197,7 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 	if o.member != nil {
 		results = o.member.results
 	}
-	var sent <-chan struct{}
-	if o.member == nil && !o.queuedAt.IsZero() {
-		sent = o.sent
-	}
+	sent, limited := o.finalCheckSignals()
 	select {
 	case <-ctx.Done():
 		return true, transportError(ctx, ctx.Err())
@@ -209,6 +211,9 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 	case <-sent:
 		o.checkResubscribeSent()
 		return false, nil
+	case <-limited:
+		o.checkLimited(ctx)
+		return false, nil
 	case result := <-results:
 		return o.onRead(ctx, result)
 	case event, ok := <-o.watch.events:
@@ -220,6 +225,21 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 		}
 		return o.onEvent(ctx, event)
 	}
+}
+
+// finalCheckSignals are what the final check waits on besides its timer: its
+// re-subscribe going out, then a LIMIT refusal of the id.
+func (o *waitObserver) finalCheckSignals() (sent, limited <-chan struct{}) {
+	if o.member != nil {
+		return nil, nil
+	}
+	if !o.queuedAt.IsZero() {
+		sent = o.sent
+	}
+	if !o.resubscribedAt.IsZero() {
+		limited = o.limited
+	}
+	return sent, limited
 }
 
 func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
@@ -246,17 +266,41 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	if time.Now().Before(o.resubscribedAt.Add(o.silence)) {
 		return false, nil
 	}
-	// A snapshot repeating a refuted report answers nothing: the read still
-	// runs.
-	if frame := o.watch.activity.Frame; frame != nil && frame().LastReceivedAt.After(o.resubscribedAt) &&
-		!o.repeatedAt.After(o.resubscribedAt) {
-		// The socket spoke since: it decides.
-		o.finalAt, o.resubscribedAt = time.Time{}, time.Time{}
+	// Only this id's own answer counts: a snapshot answering the
+	// re-subscribe (a NOT_FOUND decides on its own). Another id's frame or a
+	// pong does not, and a snapshot repeating a refuted report answers
+	// nothing: the read still runs.
+	if o.finalAnswered && !o.repeatedAt.After(o.resubscribedAt) {
+		o.endFinalCheck()
 		return false, nil
 	}
-	o.finalAt, o.resubscribedAt = time.Time{}, time.Time{}
-	o.startReading(ctx, true)
+	o.finalRead(ctx)
 	return false, nil
+}
+
+func (o *waitObserver) endFinalCheck() {
+	o.finalAt, o.resubscribedAt, o.finalAnswered, o.limited = time.Time{}, time.Time{}, false, nil
+}
+
+// finalRead reads the sandbox once, through the batched reads.
+func (o *waitObserver) finalRead(ctx context.Context) {
+	o.endFinalCheck()
+	o.startReading(ctx, true)
+}
+
+// checkLimited reads at once when the id was refused with LIMIT since the
+// final check's re-subscribe went out: no snapshot will answer it.
+func (o *waitObserver) checkLimited(ctx context.Context) {
+	if o.watch.activity.Limited == nil {
+		o.limited = nil
+		return
+	}
+	at, next := o.watch.activity.Limited()
+	if !at.IsZero() && !at.Before(o.resubscribedAt) {
+		o.finalRead(ctx)
+		return
+	}
+	o.limited = next
 }
 
 // queueFinalResubscribe asks for the final check's re-subscribe, batched
@@ -269,9 +313,26 @@ func (o *waitObserver) queueFinalResubscribe() {
 	}
 	if o.watch.activity.SentAt == nil {
 		o.queuedAt, o.resubscribedAt = time.Time{}, time.Now()
+		o.finalAnswered = false
+		o.armLimited(o.resubscribedAt)
 		return
 	}
 	o.checkResubscribeSent()
+}
+
+// armLimited makes the step wait for a LIMIT refusal of the id: one since the
+// re-subscribe went out at sent reads at once (the next step).
+func (o *waitObserver) armLimited(sent time.Time) {
+	if o.watch.activity.Limited == nil {
+		return
+	}
+	at, next := o.watch.activity.Limited()
+	o.limited = next
+	if !at.IsZero() && !at.Before(sent) {
+		closed := make(chan struct{})
+		close(closed)
+		o.limited = closed
+	}
 }
 
 // checkResubscribeSent starts the final check's silence window once its
@@ -284,9 +345,11 @@ func (o *waitObserver) checkResubscribeSent() {
 		return
 	}
 	o.queuedAt, o.resubscribedAt, o.sent = time.Time{}, sent, nil
+	o.finalAnswered = false
 	if !o.w.deadline.IsZero() {
 		o.silence = min(o.silence, max(0, o.w.deadline.Sub(sent))/2)
 	}
+	o.armLimited(sent)
 }
 
 // readFailed handles a batch request that failed for this member.
@@ -359,6 +422,7 @@ func (o *waitObserver) onRead(ctx context.Context, result batchResult) (bool, er
 
 func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (bool, error) {
 	w := o.w
+	o.noteFinalAnswer(event)
 	if event.NotFound {
 		return w.eventNotFound()
 	}
@@ -390,6 +454,14 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 		return o.confirmTerminal(ctx, event)
 	default:
 		return o.decide(ctx, event, target, terminal)
+	}
+}
+
+// noteFinalAnswer records a snapshot of this id answering the final check's
+// re-subscribe.
+func (o *waitObserver) noteFinalAnswer(event stateObservation) {
+	if !o.resubscribedAt.IsZero() && !event.Answered.IsZero() && !event.Answered.Before(o.resubscribedAt) {
+		o.finalAnswered = true
 	}
 }
 

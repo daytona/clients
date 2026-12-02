@@ -2793,23 +2793,33 @@ describe('V2 model', () => {
   })
 
   it('keeps the last failed batched read as the cause when the hub runs out of time', async () => {
+    // A real hub wait with events off: every batched read is cut by the
+    // client's own timeout (transient), so the wait runs out with that
+    // failure as its cause.
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
-    const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, async () => { throw new Error('unused') }, api)
-    const cut = new ClientTimeoutError()
-    jest.spyOn(hub, 'wait').mockRejectedValue(
-      new RequestTimeoutError('sandbox sbx did not reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK', cause: cut }),
-    )
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, async () => { throw new Error('unused') }, api, { batchMinIntervalMs: 50, batchMaxIntervalMs: 50 })
+    const cuts: ClientTimeoutError[] = []
+    const get = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url !== '/sandboxes/batch-wait') throw new Error(`unexpected read ${url}`)
+      const cut = new ClientTimeoutError()
+      cuts.push(cut)
+      throw cut
+    })
     const sandbox = createSandbox({ id: 'sbx', status: 'booting' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
-    const get = jest.spyOn(api, 'get')
     try {
-      const error = await sandbox.wait({ until: 'started', timeoutSeconds: 1 }).then(() => undefined, (caught: unknown) => caught)
+      const waiting = sandbox.wait({ until: 'started', timeoutSeconds: 1 }).then(() => undefined, (caught: unknown) => caught)
+      // This block runs on fake timers: move them through the budget.
+      for (let step = 0; step < 30; step++) await jest.advanceTimersByTimeAsync(100)
+      const error = await waiting
       expect(error).toBeInstanceOf(RequestTimeoutError)
       expect(error).toMatchObject({ message: 'sandbox failed to reach the requested state before timeout', source: 'SDK' })
-      expect((error as RequestTimeoutError).cause).toBe(cut)
-      expect(get).not.toHaveBeenCalled()
+      expect(cuts.length).toBeGreaterThanOrEqual(2)
+      expect((error as RequestTimeoutError).cause).toBe(cuts[cuts.length - 1])
+      expect(get.mock.calls.every(([url]) => url === '/sandboxes/batch-wait')).toBe(true)
     } finally {
       get.mockRestore()
+      await hub.detach()
     }
   })
 

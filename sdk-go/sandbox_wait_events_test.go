@@ -624,6 +624,8 @@ func TestWait_whenANewerReportArrivesWhileAnOlderReadIsOnTheWire_theOlderReadKee
 		go func() { first <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
 		synctest.Wait()
 		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		// A's collection window closes and its read goes on the wire.
+		time.Sleep(confirmWindow)
 		synctest.Wait()
 		second := make(chan error, 1)
 		go func() { second <- other.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
@@ -718,8 +720,9 @@ func TestWait_whenOneConfirmingReadDecidesOneWaitOnly_eachWaitJudgesIt(t *testin
 				synctest.Wait()
 				sharerEvents <- report
 				synctest.Wait()
-				// When: the read answers running.
+				// When: the read (after its collection window) answers running.
 				close(release)
+				time.Sleep(confirmWindow)
 				synctest.Wait()
 				// Then: the wait for started ends at once, whichever wait read;
 				// the wait for stopped goes on, and its re-read comes 2 s later.
@@ -776,7 +779,8 @@ func TestWait_theReReadBackOffRunsFromTheEndOfTheRead(t *testing.T) {
 		got := append([]time.Duration(nil), startedAt...)
 		mu.Unlock()
 		require.GreaterOrEqual(t, len(got), 2)
-		require.InDelta(t, 0, got[0].Seconds(), 0.01)
+		// (each read leaves after its 20 ms collection window).
+		require.InDelta(t, 0, got[0].Seconds(), 0.03)
 		require.InDelta(t, 7, got[1].Seconds(), 0.6)
 		source.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
 		require.NoError(t, <-done)
@@ -888,5 +892,80 @@ func TestWait_whenTheCallersDeadlinePassesDuringAnotherWaitsConfirmingRead_retur
 		}
 		close(release)
 		require.NoError(t, <-first)
+	})
+}
+
+func TestWait_theFinalCheckReadsUnlessItsOwnIDAnswersTheResubscribe(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a socket that keeps receiving frames (another id's events,
+		// pongs), but no snapshot of this id answers the final check.
+		began := time.Now()
+		var reads []time.Duration
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads = append(reads, time.Since(began))
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+		sandbox.client.stateSource = source
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+		// Then: re-subscribed at 45 s; the one read, at the end of its window
+		// (half the 15 s left), decides.
+		require.NoError(t, err)
+		require.Equal(t, []time.Duration{52500 * time.Millisecond}, reads)
+	})
+}
+
+func TestWait_theFinalCheckSkipsItsReadWhenItsOwnIDAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+		source.answer = func() []stateObservation {
+			return []stateObservation{{State: SandboxStateStarting, RawState: "booting", Version: 1}}
+		}
+		sandbox.client.stateSource = source
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+		require.ErrorIs(t, err, ErrRequestTimeout)
+		require.Zero(t, reads)
+	})
+}
+
+func TestWait_aLimitForTheResubscribedIDReadsAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the final check's re-subscribe is refused with LIMIT 1 s
+		// after it went out.
+		began := time.Now()
+		var reads []time.Duration
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads = append(reads, time.Since(began))
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		var mu sync.Mutex
+		var limitedAt time.Time
+		signal := make(chan struct{})
+		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+		source.onResubscribe = func() {
+			time.AfterFunc(time.Second, func() {
+				mu.Lock()
+				limitedAt = time.Now()
+				mu.Unlock()
+				close(signal)
+			})
+		}
+		source.limited = func() (time.Time, <-chan struct{}) {
+			mu.Lock()
+			defer mu.Unlock()
+			return limitedAt, signal
+		}
+		sandbox.client.stateSource = source
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+		// Then: re-subscribed at 45 s, read at 46 s, not at 52.5 s.
+		require.NoError(t, err)
+		require.Equal(t, []time.Duration{46 * time.Second}, reads)
 	})
 }

@@ -30,12 +30,14 @@ import (
 // stream report's state and error message, keeping its other fields as of the
 // last read (Refresh reloads them); a batched read also replaces every field
 // it carries. Caller cancellation is never hidden.
-// A transient read failure (no response, a client read timeout, HTTP 429
-// other than LIMIT_EXCEEDED, or a 5xx other than 501) is retried after a
-// backoff of 200 ms doubling to 5 s, or RetryAfter when longer, within the
-// budget; the last read failure is retained as the timeout's cause (the final
-// check's one read is not retried). Other failures, including any other 4xx,
-// 501, and LIMIT_EXCEEDED, return at once.
+// A transient failure of a polling or batched read (no response, a client
+// read timeout, HTTP 429 other than LIMIT_EXCEEDED, or a 5xx other than 501)
+// is retried after a backoff of 200 ms doubling to 5 s, or RetryAfter when
+// longer, within the budget; the last read failure is retained as the
+// timeout's cause. Other failures, including any other 4xx, 501, and
+// LIMIT_EXCEEDED, return at once. Two reads are never retried: the final
+// check's one read, and the read that confirms a terminal report (whose
+// failure returns the reported state, as above).
 func (s *Sandbox) Wait(ctx context.Context, opts *WaitOptions) error {
 	if err := s.client.ensureOpen(); err != nil {
 		return err

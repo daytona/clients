@@ -91,3 +91,19 @@ func (h *Hub[T]) backoff(attempt int) time.Duration {
 	window := backoffBase * time.Duration(1<<min(attempt, 7))
 	return time.Duration(float64(min(window, backoffCap)) * h.random())
 }
+
+// mintRefusedDelay is the wait after a refused mint or upgrade (contract
+// mint_refused): the larger of the retry hint lengthened by a random 0-20% and
+// a full-jitter draw of the reconnect back-off, so a fleet refused together
+// does not retry together.
+func (h *Hub[T]) mintRefusedDelay(retryAfter time.Duration, refusals int) time.Duration {
+	hinted := retryAfter + time.Duration(float64(retryAfter)*0.2*h.random())
+	return max(hinted, h.backoff(refusals))
+}
+
+// fallbackRetryDelay is the wait before a socket is tried again after three
+// failed connects (contract fallback.socket_retry_s), lengthened by a random
+// 0-20%, never shortened.
+func (h *Hub[T]) fallbackRetryDelay() time.Duration {
+	return fallbackDelay + time.Duration(float64(fallbackDelay)*0.2*h.random())
+}

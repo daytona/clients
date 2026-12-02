@@ -231,9 +231,13 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   report decides with no read (a macOS start or resume then reads once while
   budget remains); while the socket decides, the sandbox is read only to
   confirm a terminal report that is not a target, live or held, `destroyed`
-  included (`sandbox_wait_confirm.go`: `confirmTerminal`, one plain
-  `GET /sandboxes/{id}` shared through the client's `confirmBook` by every
-  wait on the id, which decides; with no budget left, or when the read fails
+  included (`sandbox_wait_confirm.go`: `confirmTerminal`, one read shared
+  through the client's `confirmBook` by every wait on the id, which decides;
+  `confirm_batch.go`: reads that fall due within `confirmWindow` (20ms) for
+  ids of one endpoint go out as one unheld batch-wait, at most `batchMaxIDs`
+  ids and `batchMaxIDBytes` per request, through the batch reader's `read`,
+  and a lone one stays a plain `GET /sandboxes/{id}`; an omitted id is not
+  found, unknown when the answer is partial; with no budget left, or when the read fails
   other than with refused credentials, a closed client or a not-found, the
   report itself is returned). A read's result belongs to the report and is
   shared; each wait judges it against its own targets (`judged` /
@@ -256,11 +260,13 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   answers, `entry.sentAt` in the hub, paired oldest first) is no earlier than
   the confirmation decides. The final check re-subscribes at min(15s,
   budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one batched read
-  only if no frame arrives within min(the 10s pong deadline, half the budget
-  left) of the re-subscribe going out (`finalCheckSchedule`;
-  `WatchLiveness.SentAt`; `FrameStamp.LastReceivedAt`, which opening a socket
-  does not set). A session reads in batches until a new socket's first frame.
-  While a session reads (three failed connects, a refused mint, any next
+  only if the id's own snapshot answering it (`Update.Answered` no earlier
+  than the re-subscribe) does not arrive within min(the 10s pong deadline,
+  half the budget left) of the re-subscribe going out, or at once when the
+  id is refused with `LIMIT` meanwhile (`finalCheckSchedule`;
+  `WatchLiveness.SentAt`; `WatchLiveness.Limited`; `finalAnswered`); other
+  ids' frames and pongs do not count. A session reads in batches until a new socket's first frame.
+  While a session reads (three failed connects, any next
   connect more than `readWhileConnectAway` (1s) away for a retry hint or the
   back-off, events off or a permanently unavailable endpoint, where `watch`
   returns a nil channel),

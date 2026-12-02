@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -243,7 +244,7 @@ func TestStaleSweepResubscribesLongWatchedIDsLessOften(t *testing.T) {
 	require.True(t, s.entries["old"].fresh)
 }
 
-func TestRefusedMintsBackOffWithTheRetryHintAsTheFloor(t *testing.T) {
+func TestRefusedMintsBackOffWithTheJitteredRetryHintAsTheFloor(t *testing.T) {
 	// Given: back-off without jitter (the window itself), and mints that keep
 	// answering 429 with a 1 s hint.
 	f := newFixture(t, 0)
@@ -257,8 +258,10 @@ func TestRefusedMintsBackOffWithTheRetryHintAsTheFloor(t *testing.T) {
 	defer release()
 	receive(t, calls)
 
-	// Then: max(hint, back-off), not their sum: 1 s, 1 s, 1 s, 2 s.
-	for _, gap := range []time.Duration{time.Second, time.Second, time.Second, 2 * time.Second} {
+	// Then: max(hint lengthened by up to 20%, back-off), not their sum: with
+	// the largest draw, 1.2 s, 1.2 s, 1.2 s, 2 s.
+	hinted := 1200 * time.Millisecond
+	for _, gap := range []time.Duration{hinted, hinted, hinted, 2 * time.Second} {
 		awaitTimer(t, f.clock, f.clock.Now().Add(gap))
 		f.clock.advance(gap)
 		receive(t, calls)
@@ -514,22 +517,59 @@ func TestASubscribeSendTimeIsRecordedOnlyOnceItsFrameIsWritten(t *testing.T) {
 	expectClosed(t, signal)
 }
 
-func TestAMintThatSucceedsResetsTheRefusedMintBackOff(t *testing.T) {
-	// Given: two refused mints grew the back-off.
+func TestTheRefusedMintBackOffResetsOnlyWhenASocketOpens(t *testing.T) {
+	// Given: two refused mints (or upgrades) grew the back-off.
 	f := newFixture(t, 0)
 	f.hub.mu.Lock()
-	defer f.hub.mu.Unlock()
 	s := f.hub.session(endpointKey{value: "a"}, "a")
 	w := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: s}
 	s.entries["sbx"] = &entry[Update]{listeners: map[*listener[Update]]struct{}{w: {}}, version: -1}
 	refused := Connection{MintRefused: true, RetryAfter: time.Second}
 	s.failed(refused, errors.New("HTTP 429"))
 	s.failed(refused, errors.New("HTTP 429"))
+	// When: a connect then fails otherwise (the mint succeeded).
+	s.failed(Connection{}, errors.New("upgrade refused"))
+	// Then: the refused-mint back-off is kept.
 	require.Equal(t, 2, s.mints)
-	// When: the next mint succeeds but the upgrade fails.
-	s.failed(Connection{Minted: true}, errors.New("upgrade refused"))
-	// Then: the refused-mint back-off starts over.
-	require.Zero(t, s.mints)
+	f.hub.mu.Unlock()
+}
+
+func TestAFleetRefusedTogetherRetriesSpreadOverAFifthOfTheRetryHint(t *testing.T) {
+	f := newFixture(t, 0)
+	f.hub.random = rand.Float64
+	for _, refusals := range []int{0, 3, 6} {
+		var lowest, highest time.Duration
+		windows := map[int64]int{}
+		for index := range 400 {
+			delay := f.hub.mintRefusedDelay(10*time.Second, refusals)
+			if index == 0 || delay < lowest {
+				lowest = delay
+			}
+			highest = max(highest, delay)
+			windows[int64(delay/(100*time.Millisecond))]++
+		}
+		require.GreaterOrEqual(t, lowest, 10*time.Second)
+		require.GreaterOrEqual(t, highest-lowest, 1600*time.Millisecond)
+		for _, count := range windows {
+			require.Less(t, count, 100)
+		}
+	}
+}
+
+func TestTheSocketRetryAfterFailedConnectsIsLengthenedByUpToAFifth(t *testing.T) {
+	f := newFixture(t, 0)
+	f.hub.random = rand.Float64
+	var lowest, highest time.Duration
+	for index := range 400 {
+		delay := f.hub.fallbackRetryDelay()
+		if index == 0 || delay < lowest {
+			lowest = delay
+		}
+		highest = max(highest, delay)
+	}
+	require.GreaterOrEqual(t, lowest, time.Minute)
+	require.LessOrEqual(t, highest, 72*time.Second)
+	require.GreaterOrEqual(t, highest-lowest, 9600*time.Millisecond)
 }
 
 func TestARefusedMintWhoseNextMintIsOneSecondAwayReadsNothing(t *testing.T) {
@@ -578,4 +618,34 @@ func TestAFrameBuiltForAnEarlierRunOfListenersIsNotTheNewRunsSubscribe(t *testin
 		t.Fatal("the new run was signalled by a frame built before it")
 	default:
 	}
+}
+
+func TestALimitRefusalOfTheWatchedIDSignalsItsWatch(t *testing.T) {
+	// Given: a watch whose subscribe went out.
+	f := newFixture(t, 0)
+	_, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	at, next := live.Limited()
+	require.True(t, at.IsZero())
+
+	// When: the server refuses the id with LIMIT.
+	send(t, p, `{"type":"error","id":"sbx","code":"LIMIT","message":"snapshot queue full; retry"}`)
+
+	// Then: the watch is told, with the refusal's time.
+	expectClosed(t, next)
+	at, _ = live.Limited()
+	require.Equal(t, f.clock.Now(), at)
+}
+
+func TestASocketWideLimitSignalsEveryWatch(t *testing.T) {
+	f := newFixture(t, 0)
+	_, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	_, next := live.Limited()
+	send(t, p, `{"type":"error","id":null,"code":"LIMIT","message":"retry"}`)
+	expectClosed(t, next)
 }

@@ -195,12 +195,14 @@ class Daytona:
         (``wait_cap_seconds``) used up a finite ``wait_seconds``. Otherwise
         it waits as every wait does (the README's "How waits work"): a target
         state the sandbox events stream reports ends it with no further
-        request; a terminal report is confirmed by one read only while budget
-        remains (with the budget spent, or when that read fails, the reported
-        state stands); a wait still undecided goes on through the stream, its
-        final check and the batched reads; a plain read it makes (the
-        confirming read) fills these fields in, while a batched read updates
-        only the fields its item carries. Once the create request has been
+        request; a terminal report is confirmed by a first read only while
+        budget remains (with the budget spent, or when that read fails, the
+        reported state stands), and a report that read refutes is read again
+        on a back-off while the stream keeps repeating it; a wait still
+        undecided goes on through the stream, its final check and the batched
+        reads; a plain read it makes (a confirming read made alone) fills these
+        fields in, while a batched read (confirming reads made together
+        included) updates only the fields its item carries. Once the create request has been
         accepted, the call returns the handle however the wait ends: a
         terminal state, a spent budget or any failed read (refused
         credentials, a closed client and a missing sandbox included) ends the

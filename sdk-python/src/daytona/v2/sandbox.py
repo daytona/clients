@@ -1195,9 +1195,13 @@ class AsyncSandbox:
         # The latest full read the hub made for this wait (the plain confirming
         # read), whose toolbox URL the handle adopts once the wait ends.
         full_read: Optional[AsyncSandbox] = None
+        # The outcome the hub last handed over: the one it resolves with was
+        # observed already, unless it resolved from a held state.
+        observed: Optional[WaitOutcome] = None
 
         def _on_observed(outcome: WaitOutcome) -> None:
-            nonlocal last_read, full_read
+            nonlocal last_read, full_read, observed
+            observed = outcome
             if outcome.detail is not None:
                 if outcome.full_read:
                     full_read = self._adopt_read(outcome.detail)
@@ -1256,7 +1260,11 @@ class AsyncSandbox:
             if full_read is not None:
                 await self._adopt_toolbox_endpoint(full_read)
 
-        _on_observed(resolved)
+        if resolved is not observed:
+            # A held state the hub resolved with, which no callback carried.
+            # (A read the callback took is adopted once: adopting it again
+            # would build a toolbox transport no one closes.)
+            _on_observed(resolved)
         # An events frame (or a batched read's item) carries the state and the
         # error message, and no read follows it. A macOS start or resume
         # changes the boot mode and the reservation, which neither carries:
@@ -1610,10 +1618,14 @@ class AsyncSandbox:
         remains, and with the budget spent, or when that read fails, the
         reported state is raised; a target state the events stream already held
         when a step began (possibly from before the restart) counts only once a
-        fresh snapshot shows it. Refused credentials, a closed client and a
-        missing sandbox end the wait with their own error instead, except
-        after a reported ``destroyed``: a sandbox the read no longer finds
-        confirms it, and :class:`SandboxTerminalStateError` is raised.
+        fresh snapshot shows it. A confirming read can also refute the report
+        (it shows a state the step goes on through): the step keeps waiting,
+        and a report the stream keeps repeating is read again on the back-off
+        the README describes. Refused credentials, a closed client and a
+        missing sandbox end the wait with their own error instead, with one
+        exception: when the events stream reported ``destroyed`` and the
+        confirming read no longer finds the sandbox, that confirms the report
+        and :class:`SandboxTerminalStateError` is raised.
 
         Reaching ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`; so does a return to ``stopped`` or

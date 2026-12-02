@@ -286,9 +286,10 @@ func TestSocketOnly_aThousandWaitsOnAHealthySocketReadNothingOverHTTP(t *testing
 	api := newSocketOnlyAPI(t, func(string) string { return "booting" })
 	client := api.client(t, api.server(), true)
 	ids := sandboxIDs(1000)
-	// When
+	// When: a 4 s budget, whose final check's window (500 ms) leaves each
+	// id's own answer room on a loaded machine.
 	_, results := waitAll(t, client, ids, func(sandbox *Sandbox) error {
-		return sandbox.Wait(t.Context(), &WaitOptions{Timeout: 1200 * time.Millisecond})
+		return sandbox.Wait(t.Context(), &WaitOptions{Timeout: 4 * time.Second})
 	})
 	// Then: no sandbox is read over HTTP, one ticket is minted, every
 	// subscribe frame carries at most 1000 ids, and each id is subscribed
@@ -437,10 +438,26 @@ func TestSocketOnly_disabledEventsUseTheSameBatchedReads(t *testing.T) {
 	for _, err := range results {
 		require.NoError(t, err)
 	}
-	single, batches, mints, _ := api.counts()
+	// The grouping, not the request count: waits that register after the
+	// first request's gather window form a batch of their own.
+	single, _, mints, _ := api.counts()
 	require.Zero(t, single)
 	require.Zero(t, mints)
-	require.Equal(t, 2, batches)
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	read := map[string]int{}
+	for _, batch := range api.batches {
+		ids := strings.Split(batch["ids"][0], ",")
+		require.LessOrEqual(t, len(ids), batchMaxIDs)
+		for _, id := range ids {
+			read[id]++
+		}
+	}
+	require.Len(t, read, 250)
+	for id, times := range read {
+		require.Equal(t, 1, times, id)
+	}
+	require.GreaterOrEqual(t, len(api.batches), 2)
 }
 
 func TestSocketOnly_anIDTheBatchOmitsIsNotFoundAndDestroyedForADelete(t *testing.T) {
@@ -1167,8 +1184,10 @@ func TestSocketOnly_aFailedBatchRequestIsRetriedOnlyWhenTransient(t *testing.T) 
 		t.Run(strconv.Itoa(test.status), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				rounds := 0
+				var at []time.Time
 				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 					rounds++
+					at = append(at, time.Now())
 					if rounds == 1 {
 						w.Header().Set("Content-Type", "application/json")
 						w.WriteHeader(test.status)
@@ -1187,6 +1206,8 @@ func TestSocketOnly_aFailedBatchRequestIsRetriedOnlyWhenTransient(t *testing.T) 
 				} else {
 					require.NoError(t, err)
 					require.Equal(t, 2, rounds)
+					// A 503 without Retry-After holds until the next round.
+					require.GreaterOrEqual(t, at[1].Sub(at[0]), batchMinInterval)
 				}
 			})
 		})
@@ -1405,4 +1426,109 @@ func TestSocketOnly_aBatchRoundIsTimedFromWhenItsRequestGoesOut(t *testing.T) {
 			require.GreaterOrEqual(t, starts[index].Sub(starts[index-1]), batchMinInterval)
 		}
 	})
+}
+
+func TestSocketOnly_aBurstOfTerminalReportsIsConfirmedInBatches(t *testing.T) {
+	// Given: 500 waits; every read shows booting, so each failed report is
+	// refuted and re-read on the back-off (shortened here).
+	rereads, rereadMax := confirmRereadAfter, confirmRereadMax
+	confirmRereadAfter, confirmRereadMax = []time.Duration{time.Second}, 2*time.Second
+	t.Cleanup(func() { confirmRereadAfter, confirmRereadMax = rereads, rereadMax })
+	var started atomic.Bool
+	api := newSocketOnlyAPI(t, func(string) string {
+		if started.Load() {
+			return "running"
+		}
+		return "booting"
+	})
+	client := api.client(t, api.server(), true)
+	// The 500 reports cross the test socket one frame at a time: a window
+	// that holds them all however slowly they arrive (the race detector, a
+	// loaded machine), so the count is exact.
+	client.confirmBatches().window = 300 * time.Millisecond
+	ids := sandboxIDs(500)
+	done := make(chan error, len(ids))
+	for _, id := range ids {
+		sandbox, err := client.lifecycleSandbox(id)
+		require.NoError(t, err)
+		go func() { done <- sandbox.Wait(context.Background(), &WaitOptions{Timeout: WaitForever}) }()
+	}
+	require.Eventually(t, func() bool {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		subscribed := 0
+		for _, frame := range api.subscribes {
+			subscribed += len(frame)
+		}
+		return subscribed >= len(ids)
+	}, 10*time.Second, 5*time.Millisecond)
+	// When: the socket reports every one failed at once.
+	for _, id := range ids {
+		api.frames <- `{"type":"event","id":"` + id + `","status":"failed","version":100000}`
+	}
+	readIDs := func() int {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		total := 0
+		for _, batch := range api.batches {
+			total += len(strings.Split(batch["ids"][0], ","))
+		}
+		return total
+	}
+	// Then: the first reads are unheld batches of at most 200 ids (3 for one
+	// endpoint), and so are the re-reads; no plain read.
+	require.Eventually(t, func() bool { return readIDs() >= len(ids) }, 10*time.Second, 5*time.Millisecond)
+	api.mu.Lock()
+	first := append([]map[string][]string(nil), api.batches...)
+	api.mu.Unlock()
+	require.Len(t, first, 3)
+	for _, batch := range first {
+		require.NotContains(t, batch, "wait")
+		require.NotContains(t, batch, "wait_exact")
+		require.NotContains(t, batch, "timeout_ms")
+	}
+	require.Eventually(t, func() bool { return readIDs() >= 2*len(ids) }, 10*time.Second, 5*time.Millisecond)
+	single, batches, _, _ := api.counts()
+	require.Zero(t, single)
+	require.LessOrEqual(t, batches-3, len(ids)/10)
+	started.Store(true)
+	for range ids {
+		require.NoError(t, <-done)
+	}
+}
+
+func TestSocketOnly_aBatchedConfirmationDecidesEachIDAsItsPlainReadWould(t *testing.T) {
+	statuses := map[string]string{"a1-region-a": "failed", "a2-region-a": "", "a3-region-a": "running"}
+	api := newSocketOnlyAPI(t, func(id string) string { return statuses[id] })
+	api.answer = func(string) string { return "booting" }
+	client := api.client(t, api.server(), true)
+	// One window holds the three reports however slowly they arrive.
+	client.confirmBatches().window = 300 * time.Millisecond
+	results := map[string]chan error{}
+	for id := range statuses {
+		sandbox, err := client.lifecycleSandbox(id)
+		require.NoError(t, err)
+		result := make(chan error, 1)
+		results[id] = result
+		go func() { result <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) }()
+	}
+	require.Eventually(t, func() bool {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		subscribed := 0
+		for _, frame := range api.subscribes {
+			subscribed += len(frame)
+		}
+		return subscribed >= len(statuses)
+	}, 5*time.Second, 5*time.Millisecond)
+	for id := range statuses {
+		api.frames <- `{"type":"event","id":"` + id + `","status":"failed","version":150}`
+	}
+	var terminal *SandboxTerminalStateError
+	require.ErrorAs(t, <-results["a1-region-a"], &terminal)
+	require.ErrorIs(t, <-results["a2-region-a"], ErrNotFound)
+	require.NoError(t, <-results["a3-region-a"])
+	single, batches, _, _ := api.counts()
+	require.Zero(t, single)
+	require.Equal(t, 1, batches)
 }

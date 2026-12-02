@@ -13,9 +13,11 @@
 // tests/test_events_socket_only.py; Go's is events_socket_only_test.go.
 
 import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import type { AxiosInstance } from 'axios'
-import { CLIENT_RULES, CONFIRM_RULES, WaitHub, finalCheckSchedule, frameChunks, otherKind, sandboxIdentity, targetPredicate } from '../src/v2/events'
+import { CLIENT_RULES, CONFIRM_RULES, WaitHub, defaultWsFactory, fallbackRetryPauseMs, mintRefusedPauseMs, finalCheckSchedule, frameChunks, otherKind, sandboxIdentity, targetPredicate } from '../src/v2/events'
 import type { EventsHubConfig, WaitOutcome } from '../src/v2/events'
 import { waitForSandboxState } from '../src/v2/sandboxWait'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
@@ -731,6 +733,52 @@ describe('review round', () => {
     expect(frames.reduce((total, frame) => total + frame.length, 0)).toBe(1000)
     for (const frame of frames) expect(Buffer.byteLength(JSON.stringify({ type: 'subscribe', ids: frame }))).toBeLessThanOrEqual(65_536)
   })
+
+  async function finalCheckScene(afterResubscribe: (ws: FakeWebSocket) => void, timeoutMs: number, pongDeadlineMs: number): Promise<{ api: Api; resubscribedAt: number; readAt: number }> {
+    const api = fakeApi(() => 'booting')
+    const reads: number[] = []
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: unknown) => {
+      reads.push(Date.now())
+      return original(url, config)
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { pongDeadlineMs })
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: timeoutMs, reader: api.instance })
+      waiting.catch(() => undefined)
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      await until(() => ws.subscribed().length === 2, timeoutMs + 1_000)
+      const resubscribedAt = Date.now()
+      afterResubscribe(ws)
+      await expect(waiting).rejects.toBeInstanceOf(RequestTimeoutError)
+      return { api, resubscribedAt, readAt: reads[0] ?? Infinity }
+    } finally {
+      await h.detach()
+    }
+  }
+
+  it('reads at the final check unless its own id answers the re-subscribe', async () => {
+    // Another id's event and a pong arrive, but no snapshot of this id.
+    const { api } = await finalCheckScene((ws) => {
+      ws.inject({ type: 'event', id: 'other-regiona', status: 'running', version: 1 })
+      ws.inject({ type: 'pong' })
+    }, 1_000, 50)
+    expect(api.batches).toHaveLength(1)
+  })
+
+  it('skips the final check read when its own id answers', async () => {
+    const { api } = await finalCheckScene((ws) => ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 2 }), 1_000, 50)
+    expect(api.batches).toEqual([])
+  })
+
+  it('reads at once when the re-subscribed id is refused with LIMIT', async () => {
+    // The window is half the 1 s left (500 ms); the LIMIT reads well before it.
+    const { api, resubscribedAt, readAt } = await finalCheckScene((ws) => ws.inject({ type: 'error', id: 'abc-regiona', code: 'LIMIT', message: 'retry' }), 4_000, 10_000)
+    expect(api.batches).toHaveLength(1)
+    expect(readAt - resubscribedAt).toBeLessThan(300)
+  }, 15_000)
 
   it('puts a ±10% jitter on the final check mark', () => {
     expect(finalCheckSchedule(60_000, 15_000, 10_000, 1.1)[0]).toBeCloseTo(43_500)
@@ -1521,27 +1569,82 @@ describe('review round 5', () => {
     await waiting
   })
 
-  it('resets the refused-mint back-off when a mint succeeds, even if the upgrade fails', async () => {
+  it('handles an upgrade refused with 429 as a refused mint, resetting the back-off only when a socket opens', async () => {
+    // Every mint succeeds; the server answers the first two upgrades 429 (the
+    // socket cap, claimed at the upgrade) and the third 503. The two 429s count
+    // as refused mints, not failed connects, so the count grows across the
+    // successful mints.
+    let upgrades = 0
+    const server = createServer((_req, res) => res.writeHead(404).end())
+    server.on('upgrade', (_req, socket) => {
+      upgrades += 1
+      const status = upgrades <= 2 ? '429 Too Many Requests\r\nRetry-After: 0.01' : '503 Service Unavailable'
+      socket.end(`HTTP/1.1 ${status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const api = fakeApi(() => 'booting')
+    const seen: Array<{ refusals: number; failures: number }> = []
+    let h: WaitHub
+    const factory = async (target: string, protocols: readonly string[]): Promise<WebSocket> => {
+      const sock = [...(h as unknown as { sockets: Map<string, { mintRefusals: number; consecutiveFailures: number }> }).sockets.values()][0]!
+      seen.push({ refusals: sock.mintRefusals, failures: sock.consecutiveFailures })
+      return defaultWsFactory(target, protocols)
+    }
+    h = new WaitHub(url, 'key', { enabled: true, reconcileIntervalMs: 0 }, factory, api.instance, { subscribeFlushMs: 5, staleSweepTickMs: 0 })
+    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance }).catch(() => undefined)
+    try {
+      await until(() => seen.length >= 3, 8_000)
+      expect(seen.slice(0, 3)).toEqual([
+        { refusals: 0, failures: 0 },
+        { refusals: 1, failures: 0 },
+        { refusals: 2, failures: 0 },
+      ])
+      expect(api.mints).toBeGreaterThanOrEqual(3)
+    } finally {
+      await h.detach()
+      await waiting
+      await new Promise((resolve) => server.close(resolve))
+    }
+  }, 15_000)
+
+  it('resets the refused-mint back-off when a socket opens', async () => {
     const api = fakeApi(() => 'booting')
     ;(api.instance.post as jest.Mock).mockImplementation(async () => {
       api.mints += 1
-      if (api.mints <= 2) throw new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API' })
+      if (api.mints === 1) throw new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 1 })
       return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
     })
-    const seen: number[] = []
-    let h: WaitHub
-    const factory = (): WebSocket => {
-      const sockets = (h as unknown as { sockets: Map<string, { mintRefusals: number }> }).sockets
-      seen.push([...sockets.values()][0]!.mintRefusals)
-      throw new Error('upgrade refused')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+      await until(() => ws.subscribed().length === 1)
+      const sock = [...(h as unknown as { sockets: Map<string, { mintRefusals: number }> }).sockets.values()][0]!
+      expect(sock.mintRefusals).toBe(0)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+      await expect(waiting).resolves.toMatchObject({ state: 'started' })
+    } finally {
+      await h.detach()
     }
-    h = new WaitHub(API_URL, 'key', { enabled: true, reconcileIntervalMs: 0 }, factory, api.instance, { subscribeFlushMs: 5, staleSweepTickMs: 0 })
-    const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance }).catch(() => undefined)
-    await until(() => seen.length >= 1, 5_000)
-    // At the first upgrade, after two refusals and one successful mint.
-    expect(seen[0]).toBe(0)
-    await h.detach()
-    await waiting
+  })
+
+  it('spreads a fleet refused together over a fifth of the retry hint', () => {
+    for (const refusals of [0, 3, 6]) {
+      const pauses = Array.from({ length: 400 }, () => mintRefusedPauseMs(10_000, refusals))
+      expect(Math.min(...pauses)).toBeGreaterThanOrEqual(10_000)
+      expect(Math.max(...pauses) - Math.min(...pauses)).toBeGreaterThanOrEqual(0.2 * 10_000 * 0.8)
+      const windows = new Map<number, number>()
+      for (const pause of pauses) windows.set(Math.floor(pause / 100), (windows.get(Math.floor(pause / 100)) ?? 0) + 1)
+      expect(Math.max(...windows.values())).toBeLessThan(100)
+    }
+  })
+
+  it('lengthens the socket retry after failed connects by up to a fifth', () => {
+    const pauses = Array.from({ length: 400 }, () => fallbackRetryPauseMs())
+    expect(Math.min(...pauses)).toBeGreaterThanOrEqual(60_000)
+    expect(Math.max(...pauses)).toBeLessThanOrEqual(72_000)
+    expect(Math.max(...pauses) - Math.min(...pauses)).toBeGreaterThanOrEqual(60_000 * 0.2 * 0.8)
   })
 
   it('reads nothing while a refused mint\'s next mint is only the minimum interval away', async () => {
@@ -1617,6 +1720,93 @@ describe('review round 5', () => {
       expect(api.singleReads).toHaveLength(1)
       await new Promise((resolve) => setTimeout(resolve, 20))
       expect(otherSettled).toBe(false)
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('confirms a burst of terminal reports in batches, re-reads included', async () => {
+    // 500 waits see failed at once (provisional; every read shows booting):
+    // unheld batch-wait requests of at most 200 ids, 3 in all, no plain read.
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, confirmRereadMs: [100, 200, 400, 800], confirmRereadMaxMs: 1_500 })
+    const ids = Array.from({ length: 500 }, (_, index) => `sb${index}-regiona`)
+    const read = (): number => api.batches.reduce((total, params) => total + String(params['ids']).split(',').length, 0)
+    try {
+      const waits = ids.map((id) => h.wait(id, started(), { timeout: 0, reader: api.instance }))
+      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= 500)
+      for (const id of ids) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      await until(() => read() >= 500)
+      expect(api.batches).toHaveLength(3)
+      for (const params of api.batches) {
+        expect(params['wait']).toBeUndefined()
+        expect(params['wait_exact']).toBeUndefined()
+        expect(params['timeout_ms']).toBeUndefined()
+      }
+      // The re-reads, about 100 ms later, are batched too.
+      await until(() => read() >= 1000)
+      expect(api.singleReads).toEqual([])
+      expect(api.batches.length - 3).toBeLessThanOrEqual(50)
+      for (const id of ids) ws.inject({ type: 'event', id, status: 'running', version: 2 })
+      const results = await Promise.all(waits)
+      expect(results.every((result) => result.state === 'started')).toBe(true)
+    } finally {
+      await h.detach()
+    }
+  }, 20_000)
+
+  it('keeps the plain read for a lone terminal report', async () => {
+    const api = fakeApi(() => 'failed')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 1 })
+      await expect(waiting).rejects.toBeInstanceOf(SandboxTerminalStateError)
+      expect(api.singleReads).toEqual(['abc-regiona'])
+      expect(api.batches).toEqual([])
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('decides each id of a batched confirmation as its plain read would', async () => {
+    const statuses: Record<string, string | undefined> = { 'a1-regiona': 'failed', 'a2-regiona': undefined, 'a3-regiona': 'running' }
+    const api = fakeApi((id) => statuses[id])
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    try {
+      const waits = Object.keys(statuses).map((id) => h.wait(id, started(), { timeout: 10_000, reader: api.instance }))
+      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= 3)
+      for (const id of Object.keys(statuses)) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      const [a1, a2, a3] = await Promise.allSettled(waits)
+      expect(a1).toMatchObject({ status: 'rejected', reason: expect.any(SandboxTerminalStateError) })
+      expect(a2).toMatchObject({ status: 'rejected', reason: expect.any(NotFoundError) })
+      expect(a3).toMatchObject({ status: 'fulfilled', value: { state: 'started' } })
+      expect(api.batches).toHaveLength(1)
+      expect(api.singleReads).toEqual([])
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('takes a missing sandbox after a reported destroyed as its confirmation, without missingIsDestroyed', async () => {
+    const api = fakeApi(() => 'booting')
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string) => {
+      api.singleReads.push(url.split('/').pop() ?? '')
+      throw new NotFoundError('gone', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' })
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'deleted', version: 1 })
+      await expect(waiting).rejects.toMatchObject({ state: 'destroyed' })
+      await expect(waiting).rejects.toBeInstanceOf(SandboxTerminalStateError)
+      expect(api.singleReads).toEqual(['abc-regiona'])
     } finally {
       await h.detach()
     }

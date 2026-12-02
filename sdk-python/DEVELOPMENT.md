@@ -180,8 +180,12 @@ Reads in `_wait_for_state`:
   that is not a target (`error`, `destroyed`, and `destroying` unless the
   wait targets `destroyed`, as a delete does), whether a frame brings it or
   the hub held it when the waiter registered, goes to `_report_terminal`:
-  one plain read per report and socket (`_confirm_reads` / `_confirm_read`,
-  shared by every waiter on the id, judged per waiter by `_judge`) decides.
+  one read per report and socket (`_confirm_reads` / `_confirm_read`,
+  shared by every waiter on the id, judged per waiter by `_judge`) decides;
+  reads that fall due within `_CONFIRM_WINDOW_S` (20 ms) for ids of one
+  socket and transport go out as one unheld batch-wait (`_confirm_fetch`,
+  `_flush_confirm_window`, `_confirm_batch`, through `_batch_request`), and
+  a lone one stays a plain `GET /sandboxes/{id}`.
   A read that shows the waiter's target resolves it, and one that shows a
   terminal state no lag can show (or the reported state again) raises with
   the read's state and reason; only a read that shows a state the wait goes
@@ -202,12 +206,14 @@ Reads in `_wait_for_state`:
   decides (`sent_at` keeps each id's unanswered subscribe times, paired
   oldest first: `_answered_subscribe`). A target decides at once. The final check
   re-subscribes at min(15 s, budget / 4) left (±10%) and joins one batched
-  read only when no frame arrives within min(the pong deadline, half the
-  budget left) of the re-subscribe going out (`final_check_schedule`,
-  `_subscribe_sent`, `last_received_at`), on the socket that holds the id
-  then.
+  read only when the id's own answer to it (a snapshot or a per-id
+  NOT_FOUND: `answered_at`) does not arrive within min(the pong deadline,
+  half the budget left) of the re-subscribe going out, or at once when the
+  id is refused with `LIMIT` meanwhile (`final_check_schedule`,
+  `_subscribe_sent`, `limited_at`, `_final_check_refused`), on the socket
+  that holds the id then; other ids' frames and pongs do not count.
 - When no socket can decide (events off, a mint refused with 404 or 501
-  `WORKLOAD_PLANE_ELSEWHERE`, three failed connects, a 429 mint, any pause
+  `WORKLOAD_PLANE_ELSEWHERE`, three failed connects, any pause
   before the next connect longer than the batch minimum interval
   (`_pause_before_connect`: a retry hint, the reconnect back-off), and until
   a new socket's first frame), the hub reads its waiters in batches

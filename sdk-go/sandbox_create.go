@@ -35,12 +35,14 @@ import (
 // reports the sandbox started, with NoWait, or when the server's hold
 // (wait_cap_seconds) used up a finite wait. Otherwise it waits as every wait
 // does (the README's "How waits work"): a target state the events stream
-// reports ends it with no further request; a terminal report gets one
+// reports ends it with no further request; a terminal report gets a first
 // confirming read while budget remains (none with the budget spent, and a
-// failed read keeps the reported state); a bounded wait's final check may read
-// once; and the batched reads poll while no socket can decide. A plain read it
-// makes (the confirming read) refreshes every detail field; a batched read
-// updates only the fields its item carries, so detail fields it omits stay
+// failed read keeps the reported state), and a report that read refutes is
+// read again on a back-off while the stream repeats it; a bounded wait's final
+// check may read once; and the batched reads poll while no socket can decide.
+// A plain read it makes (a confirming read made alone) refreshes every detail
+// field; a batched read (confirming reads made together included) updates
+// only the fields its item carries, so detail fields it omits stay
 // unknown. A terminal state, a spent budget or a failed read ends it with the
 // handle rather than an error.
 // Call Refresh before reading Info().Resources, Info().Labels or other detail

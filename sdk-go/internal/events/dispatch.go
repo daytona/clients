@@ -83,9 +83,14 @@ func (s *session[T]) publish(e *entry[T], update Update) {
 
 func (s *session[T]) dispatchError(f frame) {
 	if f.Code == "LIMIT" && f.ID == nil {
+		now := s.hub.clock.Now()
 		for _, e := range s.entries {
-			if len(e.listeners) > 0 && e.refusedAt.IsZero() {
-				e.refusedAt = s.hub.clock.Now().Add(refusedDelay)
+			if len(e.listeners) == 0 {
+				continue
+			}
+			e.limit(now)
+			if e.refusedAt.IsZero() {
+				e.refusedAt = now.Add(refusedDelay)
 			}
 		}
 		return
@@ -106,6 +111,7 @@ func (s *session[T]) dispatchError(f frame) {
 	}
 	switch f.Code {
 	case "LIMIT":
+		e.limit(s.hub.clock.Now())
 		if e.refusedAt.IsZero() {
 			e.refusedAt = s.hub.clock.Now().Add(refusedDelay)
 		}

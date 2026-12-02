@@ -24,6 +24,7 @@ import {
   NotFoundError,
   RequestTimeoutError,
   SandboxTerminalStateError,
+  ServiceUnavailableError,
 } from './errors/DaytonaError.js'
 import type { SandboxDto, SandboxEventsConfig, SandboxState } from './types.js'
 import { MAX_TIMER_DELAY_MS, badRequest, optionalSeconds } from './options.js'
@@ -121,6 +122,8 @@ const DEFAULT_PONG_DEADLINE_MS = 10_000
 const FINAL_CHECK_RESERVE_MS = 15_000
 /** Batched reads: at most this many ids per `GET /sandboxes/batch-wait`... */
 const BATCH_MAX_IDS = 200
+/** Confirming reads that fall due within this window for ids of one endpoint (one socket) go out together (contract `client_rules.confirm`). */
+const CONFIRM_WINDOW_MS = 20
 /** ...held for at most this long when every id waits for one status... */
 const BATCH_HOLD_MS = 30_000
 /** ...re-issued no sooner than this after the previous request of the batch
@@ -308,7 +311,30 @@ type NodeWsCtor = new (
   url: string,
   protocols: string[],
   options: { maxPayload: number },
-) => WebSocket & { on(event: 'upgrade', listener: (res: { socket: LoopHandle }) => void): unknown }
+) => WebSocket & {
+  on(event: 'upgrade', listener: (res: { socket: LoopHandle }) => void): unknown
+  on(event: 'unexpected-response', listener: (req: UpgradeRequest, res: UpgradeResponse) => void): unknown
+}
+
+/** The upgrade request and a non-101 response, as `ws` hands them over. */
+interface UpgradeRequest {
+  destroy(error: Error): void
+}
+interface UpgradeResponse {
+  readonly statusCode?: number
+  readonly headers: Readonly<Record<string, string | string[] | undefined>>
+  resume(): void
+}
+
+/** Sockets whose upgrade the server refused with 429, with the retry hint (ms). */
+const upgradeRefusals = new WeakMap<WebSocket, number>()
+
+/** The retry hint of a `Retry-After` header in seconds (0 when absent or not a number). */
+function retryAfterHeaderMs(value: string | string[] | undefined): number {
+  const text = Array.isArray(value) ? value[0] : value
+  const seconds = text === undefined ? NaN : Number(text.trim())
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0
+}
 
 // A variable specifier keeps browser bundlers from resolving a Node-only package.
 const WS_PACKAGE = 'ws'
@@ -331,6 +357,13 @@ export const defaultWsFactory: WebSocketFactory = async (url, protocols): Promis
   // frame is buffered.
   const ws = new NodeWs(url, [...protocols], { maxPayload: MAX_SERVER_FRAME_BYTES })
   loopHolds.set(ws, { handle: undefined, held: true })
+  ws.on('unexpected-response', (req, res) => {
+    // A non-101 answer: record a 429's retry hint, then fail the handshake
+    // as `ws` would without this listener (an 'error', then a 'close').
+    if (res.statusCode === 429) upgradeRefusals.set(ws, retryAfterHeaderMs(res.headers['retry-after']))
+    res.resume()
+    req.destroy(new ConnectionError(`Unexpected server response: ${res.statusCode ?? 'unknown'}`, { source: 'SDK' }))
+  })
   ws.on('upgrade', (res) => {
     // A runtime whose `ws` stand-in hands back no real socket cannot release
     // it: forget the hold so the idle close applies instead of a hang.
@@ -563,6 +596,14 @@ interface Confirm {
   cancelled: boolean
 }
 
+/** The confirming reads that fell due within one collection window for the ids of one socket, read through one transport. */
+interface ConfirmWindow {
+  readonly reader: AxiosInstance
+  /** Sandbox id → its read's settlement (the detail and whether a plain read gave it) and the read's own timeout. */
+  readonly entries: Map<string, { readonly resolve: (value: readonly [SandboxDto, boolean]) => void; readonly reject: (error: unknown) => void; readonly timeoutMs: number | undefined }>
+  timer?: ReturnType<typeof setTimeout>
+}
+
 /** A batch round's jitter: the interval is lengthened by up to 20% and never shortened, so the minimum interval stays a floor. */
 function batchSpread(): number {
   return 1 + Math.random() * 2 * RECONCILE_JITTER
@@ -571,6 +612,22 @@ function batchSpread(): number {
 function backoffMs(attempt: number): number {
   const window = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * Math.pow(2, attempt))
   return Math.random() * window
+}
+
+/**
+ * The wait after a refused mint or upgrade (contract `mint_refused`): the larger of the retry hint lengthened by a random 0-20% and a full-jitter draw of the reconnect back-off, so a fleet refused together does not retry together.
+ * @internal
+ */
+export function mintRefusedPauseMs(retryAfterMs: number, refusals: number): number {
+  return Math.max(retryAfterMs * batchSpread(), backoffMs(refusals))
+}
+
+/**
+ * The wait before the socket is tried again after three failed connects (contract `fallback.socket_retry_s`), lengthened by a random 0-20%, never shortened.
+ * @internal
+ */
+export function fallbackRetryPauseMs(): number {
+  return FALLBACK_RETRY_MS * batchSpread()
 }
 
 /**
@@ -732,6 +789,8 @@ interface Waiter {
   pendingReport: WaitOutcome | undefined
   timeoutTimer: ReturnType<typeof setTimeout> | undefined
   finalCheckTimer: ReturnType<typeof setTimeout> | undefined
+  /** While the final check waits for its re-subscribe's answer: reads at once (a LIMIT for the id). */
+  finalLimited?: () => void
   /** Stops the final check's wait for its re-subscribe to go out (`whenSubscribeSent`). */
   stopSubscribeWatch: (() => void) | undefined
   /** The batch the waiter is read in, when it is. */
@@ -851,8 +910,6 @@ interface SocketState {
   wake: (() => void) | undefined
   clientClosing: boolean
   lastFrameAt: number
-  /** When a frame last arrived (opening a socket stamps `lastFrameAt` for the ping schedule, not this): the final check reads unless one did. */
-  lastReceivedAt: number
   /** When each id's latest subscribe went out on this socket. */
   readonly lastSent: Map<string, number>
   /** The tail of this socket's subscribe and unsubscribe sends, which go out one at a time, in order. */
@@ -866,6 +923,10 @@ interface SocketState {
   /** When each id's unanswered subscribes went out, oldest first: the server
    *  answers each with one snapshot (or error), in order. */
   readonly sentAt: Map<string, number[]>
+  /** The send time of the latest subscribe of each id a snapshot or a per-id NOT_FOUND answered (answeredSubscribe): the final check's answer. */
+  readonly answeredAt: Map<string, number>
+  /** When each id was last refused with LIMIT (per id, or the whole socket). */
+  readonly limitedAt: Map<string, number>
   subscribeTokens: number
   subscribeTokensAt: number
 }
@@ -914,6 +975,8 @@ export class WaitHub {
   private readonly batchMinIntervalMs: number
   private readonly batchMaxIntervalMs: number
   private readonly slots: Map<string, BatchSlot[]>
+  /** Confirming reads collecting, by transport and socket. */
+  private readonly confirmWindows = new Map<AxiosInstance, Map<string, ConfirmWindow>>()
   /** A 429 or 503 holds every batch back until then. */
   private batchPausedUntil: number
   /** The retry hint behind that pause: each batch resumes up to 10% of it later. */
@@ -1042,6 +1105,13 @@ export class WaitHub {
       }
     }
     for (const slots of this.slots.values()) for (const slot of slots) slot.abort?.abort()
+    for (const byReader of this.confirmWindows.values()) {
+      for (const window of byReader.values()) {
+        if (window.timer !== undefined) clearTimeout(window.timer)
+        for (const entry of window.entries.values()) entry.reject(new ClientClosedError())
+      }
+    }
+    this.confirmWindows.clear()
     // The hub closes when its last client does.
     const err = new ClientClosedError()
     for (const list of this.waiters.values()) {
@@ -1077,6 +1147,7 @@ export class WaitHub {
       clearTimeout(waiter.timeoutTimer)
       waiter.timeoutTimer = undefined
     }
+    waiter.finalLimited = undefined
     if (waiter.finalCheckTimer !== undefined) {
       clearTimeout(waiter.finalCheckTimer)
       waiter.finalCheckTimer = undefined
@@ -1270,13 +1341,14 @@ export class WaitHub {
         wake: undefined,
         clientClosing: false,
         lastFrameAt: Date.now(),
-        lastReceivedAt: 0,
         lastSent: new Map(),
         sendChain: Promise.resolve(),
         refuted: new Map(),
         confirms: new Map(),
         repeatedAt: new Map(),
         sentAt: new Map(),
+        answeredAt: new Map(),
+        limitedAt: new Map(),
         subscribeTokens: SUBSCRIBE_BURST,
         subscribeTokensAt: Date.now(),
       }
@@ -1537,22 +1609,47 @@ export class WaitHub {
     this.enqueueSubscribeIds(sock, [waiter.sandboxId])
     this.whenSubscribeSent(waiter, queuedAt, (resubscribedAt) => {
       const left = waiter.deadlineAtMs === undefined ? silenceMs : Math.max(0, waiter.deadlineAtMs - resubscribedAt) / 2
-      const t = setTimeout(() => {
+      // Only this id's own answer counts: a snapshot or a per-id NOT_FOUND
+      // answering the re-subscribe. Another id's frame, a pong or a LIMIT
+      // does not; a LIMIT for the id (it gets no snapshot) reads at once.
+      const decide = (limited: boolean): void => {
         waiter.finalCheckTimer = undefined
+        waiter.finalLimited = undefined
         if (waiter.settled || waiter.slot !== undefined) return
         // The socket that holds the id now: a reconnect or a learned
-        // endpoint may have moved it, and a frame on the current one counts.
+        // endpoint may have moved it, and an answer on the current one
+        // counts.
         const current = this.findSocketForSandbox(waiter.sandboxId)
         if (current === undefined || current.reading) return
         // A snapshot repeating a refuted report answers nothing: the read
         // still runs.
-        if (current.lastReceivedAt <= resubscribedAt || (current.repeatedAt.get(waiter.sandboxId) ?? -Infinity) >= resubscribedAt) {
+        const answered = (current.answeredAt.get(waiter.sandboxId) ?? -Infinity) >= resubscribedAt
+        if (limited || !answered || (current.repeatedAt.get(waiter.sandboxId) ?? -Infinity) >= resubscribedAt) {
           this.readWaiter(waiter, true)
         }
-      }, Math.max(0, resubscribedAt + Math.min(silenceMs, left) - Date.now()))
+      }
+      const holder = this.findSocketForSandbox(waiter.sandboxId)
+      if (holder !== undefined && (holder.limitedAt.get(waiter.sandboxId) ?? -Infinity) >= resubscribedAt) {
+        decide(true)
+        return
+      }
+      const t = setTimeout(() => decide(false), Math.max(0, resubscribedAt + Math.min(silenceMs, left) - Date.now()))
       unrefTimer(t)
       waiter.finalCheckTimer = t
+      waiter.finalLimited = (): void => {
+        clearTimeout(t)
+        decide(true)
+      }
     })
+  }
+
+  /** A LIMIT for ids whose final check waits for its answer: no snapshot will come, so each such waiter is read once now. */
+  private finalCheckRefused(sock: SocketState, sandboxIds: Iterable<string>): void {
+    const now = Date.now()
+    for (const sandboxId of sandboxIds) {
+      sock.limitedAt.set(sandboxId, now)
+      for (const waiter of this.waiters.get(sandboxId) ?? []) waiter.finalLimited?.()
+    }
   }
 
   /**
@@ -1913,23 +2010,35 @@ export class WaitHub {
    * items that broke the contract, by identity.
    */
   private async batchRead(slot: BatchSlot, waiters: readonly Waiter[], signal: AbortSignal, onSend?: () => void): Promise<{ found: Map<string, SandboxDto>; partial: boolean; refused: Map<string, Error> }> {
-    const ids = [...new Set(waiters.map((waiter) => waiter.sandboxId))]
+    let holdMs: number | undefined
+    for (const waiter of waiters) {
+      if (waiter.deadlineAtMs !== undefined) holdMs = Math.min(holdMs ?? Infinity, Math.max(1, Math.ceil(waiter.deadlineAtMs - Date.now())))
+    }
+    return this.batchRequest(slot.reader, [...new Set(waiters.map((waiter) => waiter.sandboxId))], slot.query, { holdMs, signal, onSend })
+  }
+
+  /** One `GET /sandboxes/batch-wait` of `ids`: held for `query` (at most `holdMs`), or unheld (undefined) with `timeoutMs`. Returns what `batchRead` does. */
+  private async batchRequest(
+    reader: AxiosInstance,
+    ids: readonly string[],
+    query: ReadQuery | undefined,
+    options: { readonly holdMs?: number; readonly timeoutMs?: number; readonly signal: AbortSignal; readonly onSend?: () => void },
+  ): Promise<{ found: Map<string, SandboxDto>; partial: boolean; refused: Map<string, Error> }> {
+    const { signal, onSend } = options
     const params: Record<string, string | number> = { ids: ids.join(',') }
     let holdMs: number | undefined
-    if (slot.query !== undefined) {
-      const [key, wire] = slot.query
+    if (query !== undefined) {
+      const [key, wire] = query
       params[key] = wire
-      holdMs = BATCH_HOLD_MS
-      for (const waiter of waiters) {
-        if (waiter.deadlineAtMs !== undefined) holdMs = Math.min(holdMs, Math.max(1, Math.ceil(waiter.deadlineAtMs - Date.now())))
-      }
+      holdMs = Math.min(BATCH_HOLD_MS, options.holdMs ?? BATCH_HOLD_MS)
       params['timeout_ms'] = holdMs
     }
     // `daytona.onSend` is called by the SDK's adapter as the request goes out.
     const config: { params: Record<string, string | number>; timeout?: number; signal: AbortSignal; daytona?: { onSend: () => void } } = { params, signal }
     if (onSend !== undefined) config.daytona = { onSend }
     if (holdMs !== undefined) config.timeout = holdMs + BATCH_READ_SLACK_MS
-    const response = await slot.reader.get<unknown>('/sandboxes/batch-wait', config)
+    else if (options.timeoutMs !== undefined) config.timeout = options.timeoutMs
+    const response = await reader.get<unknown>('/sandboxes/batch-wait', config)
     const body = response.data
     const items = body !== null && typeof body === 'object' ? (body as { sandboxes?: unknown }).sandboxes : undefined
     if (!Array.isArray(items)) throw new BadRequestError('malformed response: sandboxes must be a list', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
@@ -2042,12 +2151,13 @@ export class WaitHub {
           break
         }
         if (err instanceof MintRefusedError) {
-          // Not a failed connect: the mint backs off (reconnect_backoff, full
-          // jitter) with its retry hint as the floor, and the count resets
-          // when a mint succeeds. The waiters are read in batches meanwhile
-          // when the next mint is more than the batch minimum interval away
+          // A 429 from the mint or the upgrade: not a failed connect. The
+          // wait is the larger of the retry hint lengthened by 0-20% and a
+          // full-jitter back-off draw; the count resets only when a socket
+          // opens. The waiters are read in batches meanwhile when the next
+          // mint is more than the batch minimum interval away
           // (pauseBeforeConnect).
-          const pause = Math.max(err.retryAfterMs, backoffMs(sock.mintRefusals))
+          const pause = mintRefusedPauseMs(err.retryAfterMs, sock.mintRefusals)
           sock.mintRefusals++
           await this.pauseBeforeConnect(sock, Math.min(pause, MAX_TIMER_DELAY_MS))
           continue
@@ -2072,7 +2182,7 @@ export class WaitHub {
           // The waiters are read in batches until the socket opens again,
           // tried after the fallback window (jittered, never sooner).
           this.startSocketReads(sock)
-          await sleepUnref(FALLBACK_RETRY_MS * (1 + Math.random() * RECONCILE_JITTER))
+          await sleepUnref(fallbackRetryPauseMs())
           sock.consecutiveFailures = 0
           continue
         }
@@ -2102,9 +2212,6 @@ export class WaitHub {
 
   private async connectAndRun(sock: SocketState): Promise<void> {
     const ticket = await this.mintTicket(sock)
-    // A mint that succeeds resets the refused-mint back-off (contract
-    // mint_refused), whatever the upgrade then does.
-    sock.mintRefusals = 0
     if (this.closed) return
     const url = toWsUrl(this.apiUrl, sock.region)
     const protocols = [SUBPROTOCOL, `${TICKET_PROTOCOL_PREFIX}${ticket}`]
@@ -2156,19 +2263,25 @@ export class WaitHub {
         ws.onclose = null
         resolve()
       }
+      // An upgrade the server refused with 429 (its socket cap, claimed at
+      // the upgrade) is handled as a refused mint.
+      const refused = (): MintRefusedError | undefined => {
+        const hint = upgradeRefusals.get(ws)
+        return hint === undefined ? undefined : new MintRefusedError(hint)
+      }
       const onError = (ev: Event): void => {
         clearTimeout(timeout)
         ws.onopen = null
         ws.onerror = (): void => {}
         ws.onclose = null
-        reject(new Error(`WebSocket open failed: ${String(ev)}`))
+        reject(refused() ?? new Error(`WebSocket open failed: ${String(ev)}`))
       }
       const onClose = (ev: CloseEvent): void => {
         clearTimeout(timeout)
         ws.onopen = null
         ws.onerror = (): void => {}
         ws.onclose = null
-        reject(new Error(`WebSocket closed before open: code ${ev.code}`))
+        reject(refused() ?? new Error(`WebSocket closed before open: code ${ev.code}`))
       }
       if (ws.readyState === WS_OPEN) {
         clearTimeout(timeout)
@@ -2192,6 +2305,8 @@ export class WaitHub {
       } catch {}
       return
     }
+    // The refused-mint back-off resets only when a socket opens.
+    sock.mintRefusals = 0
 
     // The subscribe budget is per socket: a new one starts with the full
     // burst, and with no send of the old socket queued ahead of its own.
@@ -2229,6 +2344,8 @@ export class WaitHub {
     // A closed socket answers none of its subscribes.
     sock.sentAt.clear()
     sock.lastSent.clear()
+    sock.answeredAt.clear()
+    sock.limitedAt.clear()
     dropConfirms(sock)
     for (const sid of sock.subscriptions) {
       sock.states.delete(sid)
@@ -2397,6 +2514,7 @@ export class WaitHub {
           const sid = frame['id']
           const code = frame['code']
           if (code === 'LIMIT' && sid === null) {
+            this.finalCheckRefused(sock, [...sock.subscriptions])
             this.retrySocketLevelLimit(sock)
             return
           }
@@ -2412,7 +2530,9 @@ export class WaitHub {
           } else if (code === 'LIMIT') {
             // The server refused this id and will send no snapshot for it;
             // waiting for one is waiting forever. Retry it after a pause,
-            // which is what the frame means.
+            // which is what the frame means; a final check waiting for its
+            // answer reads at once.
+            this.finalCheckRefused(sock, [sid])
             this.retryRefused(sock, sid)
           } else if (code === 'MALFORMED') {
             // The id itself does not parse: retrying cannot help.
@@ -2494,6 +2614,7 @@ export class WaitHub {
     if (sent === undefined || sent.length === 0) return undefined
     const answered = sent.shift()
     if (sent.length === 0) sock.sentAt.delete(sandboxId)
+    if (answered !== undefined) sock.answeredAt.set(sandboxId, Math.max(answered, sock.answeredAt.get(sandboxId) ?? answered))
     return answered
   }
 
@@ -2642,14 +2763,13 @@ export class WaitHub {
     const deadlines = waiters.map((w) => w.deadlineAtMs)
     const timeout = deadlines.some((d) => d === undefined) ? undefined : Math.max(1, Math.max(...deadlines.map((d) => (d ?? 0) - Date.now())))
     let detail: SandboxDto
+    let fullRead: boolean
     try {
-      const response = await reader.get<SandboxDto>(`/sandboxes/${strictUriEncode(sandboxId)}`, timeout === undefined ? {} : { timeout })
-      detail = response.data
-      assertSandboxResponse(detail)
+      ;[detail, fullRead] = await this.confirmFetch(sock, sandboxId, reader, timeout)
     } catch (error) {
       if (confirm.cancelled) return 'done'
       const live = waiters.filter((w) => !w.settled)
-      if (error instanceof NotFoundError) {
+      if (error instanceof NotFoundError && !isBatchRequestFailure(error)) {
         // A sandbox the read no longer finds confirms a `destroyed` report
         // (each wait takes it by its own targets); after any other, it is a
         // not-found (a delete reads it as done).
@@ -2678,12 +2798,96 @@ export class WaitHub {
     }
     if (confirm.cancelled) return 'done'
     const raw = String(detail.status ?? '')
-    const outcome = withReason({ state: sandboxState(raw), rawState: raw, detail, fullRead: true }, typeof detail.error === 'string' && detail.error !== '' ? detail.error : undefined)
+    const outcome = withReason({ state: sandboxState(raw), rawState: raw, detail, fullRead }, typeof detail.error === 'string' && detail.error !== '' ? detail.error : undefined)
     confirm.read = outcome
     confirm.judged = new Set()
     const refuted = this.applyRead(sandboxId, confirm, this.liveWaiters(sandboxId))
     if (refuted && sock.confirms.get(sandboxId) === confirm) sock.refuted.set(sandboxId, confirm.key)
     return refuted ? 'refuted' : 'done'
+  }
+
+  /**
+   * One confirming read of `sandboxId`: the sandbox and whether a plain read gave it. Reads that fall due within one collection window for the ids of one socket, through one transport, go out together as one unheld batch-wait request (a lone id keeps its plain read), first reads and back-off re-reads alike.
+   */
+  private confirmFetch(sock: SocketState, sandboxId: string, reader: AxiosInstance, timeoutMs: number | undefined): Promise<readonly [SandboxDto, boolean]> {
+    let byReader = this.confirmWindows.get(reader)
+    if (byReader === undefined) {
+      byReader = new Map()
+      this.confirmWindows.set(reader, byReader)
+    }
+    let window = byReader.get(sock.key)
+    if (window === undefined) {
+      const created: ConfirmWindow = { reader, entries: new Map() }
+      window = created
+      byReader.set(sock.key, created)
+      created.timer = setTimeout(() => {
+        if (byReader.get(sock.key) === created) byReader.delete(sock.key)
+        if (byReader.size === 0 && this.confirmWindows.get(reader) === byReader) this.confirmWindows.delete(reader)
+        void this.flushConfirmWindow(created)
+      }, CONFIRM_WINDOW_MS)
+      unrefTimer(created.timer)
+    }
+    const entries = window.entries
+    return new Promise((resolve, reject) => {
+      entries.set(sandboxId, { resolve, reject, timeoutMs })
+    })
+  }
+
+  private async flushConfirmWindow(window: ConfirmWindow): Promise<void> {
+    const entries = [...window.entries.entries()]
+    if (this.closed) {
+      for (const [, entry] of entries) entry.reject(new ClientClosedError())
+      return
+    }
+    if (entries.length === 1) {
+      const [sandboxId, entry] = entries[0]!
+      try {
+        const response = await window.reader.get<SandboxDto>(`/sandboxes/${strictUriEncode(sandboxId)}`, entry.timeoutMs === undefined ? {} : { timeout: entry.timeoutMs })
+        assertSandboxResponse(response.data)
+        entry.resolve([response.data, true])
+      } catch (error) {
+        entry.reject(error)
+      }
+      return
+    }
+    const timeouts = entries.map(([, entry]) => entry.timeoutMs)
+    const timeoutMs = timeouts.some((t) => t === undefined) ? undefined : Math.max(...(timeouts as number[]))
+    const chunks: string[][] = [[]]
+    let idBytes = 0
+    for (const [sandboxId] of entries) {
+      const cost = idCost(sandboxId)
+      const chunk = chunks[chunks.length - 1]!
+      if (chunk.length >= BATCH_MAX_IDS || (chunk.length > 0 && idBytes + cost > BATCH_MAX_ID_BYTES)) {
+        chunks.push([])
+        idBytes = 0
+      }
+      chunks[chunks.length - 1]!.push(sandboxId)
+      idBytes += cost
+    }
+    await Promise.all(chunks.map((ids) => this.confirmBatch(window, ids, timeoutMs)))
+  }
+
+  /** One unheld batch-wait of confirming reads. Each id is decided as its plain read would be: its item, or, when the answer omits it, not found (unknown when the answer is partial: a read that could not be had). A failed request is a failed read of each id, never a missing sandbox. */
+  private async confirmBatch(window: ConfirmWindow, ids: readonly string[], timeoutMs: number | undefined): Promise<void> {
+    let answer: { found: Map<string, SandboxDto>; partial: boolean; refused: Map<string, Error> }
+    try {
+      answer = await this.batchRequest(window.reader, ids, undefined, { timeoutMs, signal: new AbortController().signal })
+    } catch (error) {
+      if (error !== null && typeof error === 'object') batchRequestFailures.add(error)
+      for (const id of ids) window.entries.get(id)?.reject(error)
+      return
+    }
+    for (const id of ids) {
+      const entry = window.entries.get(id)
+      if (entry === undefined) continue
+      const identity = sandboxIdentity(id)
+      const refusal = answer.refused.get(identity)
+      const detail = answer.found.get(identity)
+      if (refusal !== undefined) entry.reject(refusal)
+      else if (detail !== undefined) entry.resolve([detail, false])
+      else if (answer.partial) entry.reject(new ServiceUnavailableError(`sandbox ${id} was not read: some endpoints went unread`, { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'SDK' }))
+      else entry.reject(new NotFoundError(`sandbox ${id} was not found`, { statusCode: 404, code: 'NOT_FOUND', source: 'SDK' }))
+    }
   }
 
   private unjudged(sandboxId: string, confirm: Confirm): Waiter[] {
@@ -3015,6 +3219,8 @@ export class WaitHub {
     sock.snapshotPending.delete(sandboxId)
     sock.sentAt.delete(sandboxId)
     sock.lastSent.delete(sandboxId)
+    sock.answeredAt.delete(sandboxId)
+    sock.limitedAt.delete(sandboxId)
     sock.refuted.delete(sandboxId)
     sock.repeatedAt.delete(sandboxId)
     const confirm = sock.confirms.get(sandboxId)
@@ -3071,7 +3277,7 @@ export class WaitHub {
   }
 
   private noteSocketFrame(sock: SocketState): void {
-    sock.lastFrameAt = sock.lastReceivedAt = Date.now()
+    sock.lastFrameAt = Date.now()
     // The socket's first frame: it decides for its waiters again.
     if (sock.reading) this.stopSocketReads(sock)
     sock.consecutiveFailures = 0
@@ -3213,6 +3419,8 @@ export class WaitHub {
     sock.snapshotPending.clear()
     sock.sentAt.clear()
     sock.lastSent.clear()
+    sock.answeredAt.clear()
+    sock.limitedAt.clear()
     dropConfirms(sock)
     sock.refusedRetryIds.clear()
     this.clearPendingSubscribeFlush(sock)

@@ -245,7 +245,7 @@ func (o *waitObserver) read(ctx context.Context, book *confirmBook, r *confirmRe
 	r.busy = busy
 	r.reads++
 	book.mu.Unlock()
-	fresh, err := o.w.read(ctx, waitReadOptions{deadline: o.w.deadline})
+	fresh, err := o.w.confirmRead(ctx)
 	decided, outcomeErr := o.judge(ctx, fresh, err, true)
 	book.mu.Lock()
 	defer book.mu.Unlock()

@@ -64,10 +64,6 @@ func (s *session[T]) connect() (Connection, error) {
 
 func (s *session[T]) failed(connection Connection, err error) {
 	h := s.hub
-	if connection.Minted {
-		// A mint that succeeds resets the refused-mint back-off.
-		s.mints = 0
-	}
 	for id, e := range s.entries {
 		e.sent, e.cached, e.fresh, e.sentAt, e.lastSent = false, nil, true, nil, time.Time{}
 		if len(e.listeners) == 0 {
@@ -89,11 +85,12 @@ func (s *session[T]) failed(connection Connection, err error) {
 		return
 	}
 	if connection.MintRefused {
-		// Not a failed connect: mint again after reconnect_backoff (full
-		// jitter) with the hint as its floor; the count resets when a mint
-		// succeeds. The watches are read in batches meanwhile when the next
-		// mint is more than readWhileConnectAway away.
-		delay := max(connection.RetryAfter, h.backoff(s.mints))
+		// A 429 from the mint or the upgrade: not a failed connect. Mint
+		// again after the larger of the hint lengthened by 0-20% and a
+		// full-jitter back-off draw; the count resets only when a socket
+		// opens. The watches are read in batches meanwhile when the next mint
+		// is more than readWhileConnectAway away.
+		delay := h.mintRefusedDelay(connection.RetryAfter, s.mints)
 		if delay > readWhileConnectAway {
 			s.setReading(true)
 		}
@@ -107,7 +104,7 @@ func (s *session[T]) failed(connection Connection, err error) {
 			// Polling will surface the authoritative authentication failure:
 			// the watches close, and new ones read in batches until a socket
 			// opens again.
-			s.retryAt = h.clock.Now().Add(fallbackDelay)
+			s.retryAt = h.clock.Now().Add(h.fallbackRetryDelay())
 			s.setReading(true)
 			s.releaseAll()
 			return
@@ -122,7 +119,7 @@ func (s *session[T]) failed(connection Connection, err error) {
 	if s.failures >= failedConnects {
 		// The watches are read in batches until a socket opens again, tried
 		// after the fallback window (jittered, never sooner).
-		delay = max(delay, fallbackDelay+time.Duration(float64(fallbackDelay)*0.1*h.random()))
+		delay = max(delay, h.fallbackRetryDelay())
 		s.failures = 0
 	}
 	if delay > readWhileConnectAway {

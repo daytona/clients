@@ -17,7 +17,7 @@ type FrameStamp struct {
 	// the liveness ping).
 	LastFrameAt time.Time
 	// LastReceivedAt is when a frame last arrived: opening a socket is no
-	// frame (the final check reads unless one arrived).
+	// frame.
 	LastReceivedAt time.Time
 	connection     *websocket.Conn
 }
@@ -43,6 +43,10 @@ type WatchLiveness struct {
 	// the next one goes out (or the watch moves to another entry), so a
 	// caller waiting for a queued re-subscribe needs no polling.
 	SentAt func() (time.Time, <-chan struct{})
+	// Limited is when the watched id was last refused with LIMIT on the
+	// watch's current socket (zero when it has not been), and a channel
+	// closed at the next refusal: the id then gets no snapshot.
+	Limited func() (time.Time, <-chan struct{})
 }
 
 // Watch subscribes until ctx ends or release is called. Release is idempotent.

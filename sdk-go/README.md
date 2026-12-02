@@ -413,7 +413,9 @@ Every duration is a `time.Duration`:
   the spacing grows to 2 s while none of the batch's sandboxes changes, and
   returns to 1 s when one does. A read the server held longer than the
   spacing is followed at once. A 429 or 503 with `RetryAfter` holds every
-  batch of the client back until it has passed.
+  batch of the client back until it has passed; one without it holds its
+  batch until the next round. The sandbox confirming reads of the events
+  stream are the exception: they are not retried (see "How waits work").
   The timeout then wraps the last failed read. A wait without a deadline
   keeps retrying until the server answers,
   the context ends or the client is closed. `Images.Get` / `Snapshots.Get`
@@ -442,9 +444,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   `destroyed`, or the state an operation fails on, such as `stopped` for a
   start that joined another caller's), whether the stream reports it live or
   already held it when the wait began, is provisional until the platform
-  commits it. One plain read of the sandbox (`GET /sandboxes/{id}`), made
-  while budget remains and shared by every wait on that sandbox in the
-  client, confirms it, and that read decides, for each wait by its own
+  commits it. One read of the sandbox, made while budget remains and shared
+  by every wait on that sandbox in the client that follows the same stream,
+  confirms it, and that read decides, for each wait by its own
   targets: a target ends the wait, a
   terminal state no lag can show (or the reported one again) returns
   `*daytona.SandboxTerminalStateError` with the read's state and reason, and
@@ -452,8 +454,8 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   frames repeating that report decide nothing. While the stream keeps
   repeating a refuted report, it is read again on a back-off of 2 s, 4 s,
   8 s and 16 s, then every 30 s (each ±10%, counted from the end of the last
-  read), shared by every wait on that
-  sandbox in the client: a read can predate the platform's commit, and the
+  read), shared the same way and batched the same way as the first read: a
+  read can predate the platform's commit, and the
   commit of a status the stream already shows sends nothing new. The
   re-reads stop when the stream reports another state, a read decides, or the
   sandbox's last wait ends. With no budget
@@ -463,6 +465,13 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   `daytona.ErrNotFound`, except after a reported `destroyed`). A wait whose
   target is `destroyed` (`Delete`) ends on a reported `destroyed` with no
   read, and `destroying` is not terminal for it.
+  Confirming reads that fall due within 20 ms of each other for sandboxes on
+  one stream (first reads and re-reads alike) go out together as one
+  `GET /sandboxes/batch-wait` that is not held, up to 200 sandboxes per
+  request; a lone one stays a plain `GET /sandboxes/{id}`. A batched answer
+  decides each sandbox as its plain read would: a sandbox it omits is
+  missing, unless the answer could not cover every region (then the read is
+  not had).
 - **A target state the stream already held** when the wait began ends the
   wait as it is (`Start` / `Resume` of a macOS sandbox still reads it once for
   its boot mode and reservation, as above), except for `Restart`, which ends
@@ -472,23 +481,30 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   still unconfirmed: then the wait ends with that reported state
   (`*daytona.SandboxTerminalStateError`). The handle keeps the last state it was told.
 - **The final check:** with min(15 s, a quarter of the budget) left (±10%),
-  a bounded wait asks the stream for a fresh snapshot. If no frame arrives
+  a bounded wait asks the stream for a fresh snapshot of its sandbox. If
+  that sandbox's own answer (a snapshot, or a not-found) does not arrive
   within min(10 s, half the budget then left), counted from when that request
-  went out (a snapshot repeating a refuted report does not count), the
-  sandbox is read once, in a batch. That read is never retried: a transient
+  went out, or the stream refuses the request (`LIMIT`), the sandbox is read
+  once, in a batch; other sandboxes' frames and pongs do not count, and
+  neither does a snapshot repeating a refuted report. That read is never
+  retried: a transient
   failure leaves the wait to time out with it as the cause, and so does an
   answer that could not cover every region; any other failure ends the wait
   with that error.
 - **A silent or dropped stream** is pinged after 5 s of silence and replaced
   when no frame follows within 10 s; its waits stay registered and are
   resubscribed on the new stream. Whenever the next connect is more than 1 s
-  away (a retry hint, a rate-limited ticket, whose back-off starts over once
-  a ticket is issued, or the reconnect back-off), the waits
+  away (a retry hint, a rate-limited ticket or socket, or the reconnect
+  back-off), the waits
   are read in batches meanwhile, as below, until the new stream's first
-  frame.
+  frame. A stream refused with 429 (its ticket or its socket) is no failed
+  connect: it is tried again after the larger of the server's retry hint
+  lengthened by up to 20% and the reconnect back-off, which starts over
+  only once a stream opens.
 - **With no working stream** (events off, a stream ticket refused with 404,
   or with 501 `WORKLOAD_PLANE_ELSEWHERE`; any other 501 is a failed connect
-  and is retried; or three failed connects in a row), the
+  and is retried; or three failed connects in a row, after which the stream
+  is tried again 60–72 s later), the
   client's waits are read together, up to 200 sandboxes per request (fewer
   for long ids), every 1–2 s, timed from when each request goes out (each
   interval lengthened by up to 20%, never shortened), separately per event endpoint and kind of wait. A wait for one

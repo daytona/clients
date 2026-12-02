@@ -35,6 +35,8 @@ type waitTestSource struct {
 	onResubscribe func()
 	// sentAt, when set, reports when the latest subscribe went out.
 	sentAt func() time.Time
+	// limited, when set, is the watch's Limited.
+	limited func() (time.Time, <-chan struct{})
 	// reading is what the watch's Reading reports; changes is closed when
 	// setReading flips it.
 	reading bool
@@ -108,6 +110,9 @@ func (s *waitTestSource) watch(
 			time.AfterFunc(time.Millisecond, func() { close(next) })
 			return s.sentAt(), next
 		}
+	}
+	if s.limited != nil {
+		activity.Limited = s.limited
 	}
 	activity.Reading = func() (bool, <-chan struct{}) {
 		s.mu.Lock()

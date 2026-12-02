@@ -125,6 +125,9 @@ _BATCH_MAX_ID_BYTES: Final = 11_000
 _CELLS_FAILED_HEADER: Final = "x-daytona-cells-failed"
 #: A batched read's own slack past its hold.
 _BATCH_READ_SLACK_S: Final = 5.0
+#: Confirming reads that fall due within this window for ids of one endpoint
+#: (one socket) go out together (contract ``client_rules.confirm``).
+_CONFIRM_WINDOW_S: Final = 0.02
 #: The server's subscribe budget per socket (``limits``): ids per second and
 #: the burst it allows. Subscribe frames wait for it.
 _SUBSCRIBE_IDS_PER_S: Final = 8_000
@@ -218,6 +221,37 @@ def _backoff(attempt: int) -> float:
     """Full-jitter exponential backoff (seconds)."""
     window = min(_BACKOFF_CAP_S, _BACKOFF_BASE_S * (2**attempt))
     return random.uniform(0.0, window)
+
+
+def _mint_refused_pause(retry_after: float, refusals: int) -> float:
+    """The wait after a refused mint or upgrade (contract ``mint_refused``):
+    the larger of the retry hint lengthened by a random 0-20% and a
+    full-jitter draw of the reconnect back-off, so a fleet refused together
+    does not retry together."""
+    hinted = retry_after * (1 + random.uniform(0.0, 2 * _RECONCILE_JITTER))
+    return max(hinted, _backoff(refusals))
+
+
+def _fallback_retry_pause() -> float:
+    """The wait before the socket is tried again after three failed connects
+    (contract ``fallback.socket_retry_s``), lengthened by a random 0-20%,
+    never shortened."""
+    return _FALLBACK_RETRY_S * (1 + random.uniform(0.0, 2 * _RECONCILE_JITTER))
+
+
+def _upgrade_refusal(exc: BaseException) -> Optional[float]:
+    """The retry hint of an upgrade the server refused with 429 (its socket
+    cap), ``None`` for any other failure."""
+    response = getattr(exc, "response", None)
+    if getattr(response, "status_code", None) != 429:
+        return None
+    headers = getattr(response, "headers", None)
+    raw = headers.get("Retry-After") if headers is not None else None
+    try:
+        hint = float(str(raw).strip()) if raw is not None else 0.0
+    except ValueError:
+        hint = 0.0
+    return hint if math.isfinite(hint) and hint > 0 else 0.0
 
 
 def _frame_json(frame: object) -> str:
@@ -477,6 +511,10 @@ class _Waiter:
     # budget runs out first.
     pending_report: Optional[WaitOutcome] = None
     final_check_task: Optional[asyncio.Task[None]] = None
+    # While the final check waits for its re-subscribe's answer: when the
+    # re-subscribe went out, and set when the id is refused with LIMIT.
+    final_resubscribed_at: Optional[float] = None
+    final_limited: Optional[asyncio.Event] = None
     # The batch the waiter is read in, when it is.
     read_slot: Optional[_BatchSlot] = None
     read_once: bool = False
@@ -605,9 +643,6 @@ class _SocketState:
     flush_send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     subscribe_flush_task: Optional[asyncio.Task[None]] = None
     last_frame_at: float = field(default_factory=_clock.monotonic)
-    # When a frame last arrived (opening a socket stamps ``last_frame_at`` for
-    # the ping schedule, not this): the final check reads unless one did.
-    last_received_at: float = 0.0
     # When the liveness ping went out, if one is unanswered.
     ping_sent_at: Optional[float] = None
     # When each id's unanswered subscribes went out, oldest first: the
@@ -620,6 +655,11 @@ class _SocketState:
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # When each id's latest subscribe went out on this socket.
     last_sent: Dict[str, float] = field(default_factory=dict)
+    # The send time of the latest subscribe of each id a snapshot or a per-id
+    # NOT_FOUND answered (_answered_subscribe): the final check's answer.
+    answered_at: Dict[str, float] = field(default_factory=dict)
+    # When each id was last refused with LIMIT (per id, or the whole socket).
+    limited_at: Dict[str, float] = field(default_factory=dict)
     # The ids of the subscribe frame being written, and those of them whose
     # last wait left meanwhile (a new wait may then have subscribed again).
     writing: Set[str] = field(default_factory=set)
@@ -702,6 +742,21 @@ class _Confirm:
     # The waits that judged the latest read for themselves: a read belongs
     # to the report, and each wait judges it once against its own targets.
     judged: List[_Waiter] = field(default_factory=list)
+
+
+@dataclass(eq=False)
+class _ConfirmWindow:
+    """The confirming reads that fell due within one collection window for
+    the ids of one socket, read through one transport: one unheld batch-wait
+    request (a lone id keeps its plain read)."""
+
+    reader: _Reader
+    # sandbox id -> (the read's result: the detail and whether it is a plain
+    # read, the read's own timeout)
+    entries: Dict[str, Tuple[asyncio.Future[Tuple[JsonObject, bool]], Optional[float]]] = field(
+        default_factory=dict
+    )
+    task: Optional[asyncio.Task[None]] = None
 
 
 _BATCH_REQUEST_FAILURE = "_daytona_batch_request_failure"
@@ -792,6 +847,8 @@ class WaitHub:
         self._batch_max_interval_s: float = _BATCH_MAX_INTERVAL_S
         # The batches of waiters read together, per read query.
         self._slots: Dict[_SlotKey, List[_BatchSlot]] = {}
+        # Confirming reads collecting, by (transport, socket).
+        self._confirm_windows: Dict[Tuple[int, str], _ConfirmWindow] = {}
         # A 429 or 503 holds every batch back until then.
         self._batch_paused_until: float = 0.0
         # The retry hint behind that pause: each batch resumes up to 10% of
@@ -862,6 +919,10 @@ class WaitHub:
             sock.unsubscribe_replaced_ids.clear()
             sock.refused_retry_ids.clear()
             self._drop_confirms(sock)
+        for window in self._confirm_windows.values():
+            if window.task is not None and not window.task.done():
+                window.task.cancel()
+        self._confirm_windows.clear()
         # The hub closes when its last client does.
         err = ClientClosedError()
         for waiters in self._waiters.values():
@@ -1296,21 +1357,50 @@ class WaitHub:
             return
         if waiter.deadline_at is not None:
             silence = min(silence, max(0.0, waiter.deadline_at - resubscribed_at) / 2)
-        await _sleep(max(0.0, resubscribed_at + silence - _clock.monotonic()))
+        # Only this id's own answer counts: a snapshot or a per-id NOT_FOUND
+        # answering the re-subscribe. Another id's frame, a pong or a LIMIT
+        # does not; a LIMIT for the id (it gets no snapshot) reads at once.
+        limited = asyncio.Event()
+        waiter.final_resubscribed_at, waiter.final_limited = resubscribed_at, limited
+        held_by = self._find_socket_for_sandbox(waiter.sandbox_id)
+        if (
+            held_by is not None
+            and held_by.limited_at.get(waiter.sandbox_id, float("-inf")) >= resubscribed_at
+        ):
+            limited.set()
+        try:
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(
+                    limited.wait(), timeout=max(0.0, resubscribed_at + silence - _clock.monotonic())
+                )
+        finally:
+            waiter.final_resubscribed_at = waiter.final_limited = None
         if not self._waiter_still_pending(waiter) or waiter.read_slot is not None:
             return
         # The socket that holds the id now: a reconnect or a learned endpoint
-        # may have moved it, and a frame on the current one counts.
+        # may have moved it, and an answer on the current one counts.
         current = self._find_socket_for_sandbox(waiter.sandbox_id)
         if current is None or current.reading:
             return
         # A snapshot repeating a refuted report answers nothing: the read
         # still runs.
+        answered = current.answered_at.get(waiter.sandbox_id, float("-inf")) >= resubscribed_at
         if (
-            current.last_received_at <= resubscribed_at
+            limited.is_set()
+            or not answered
             or current.repeated_at.get(waiter.sandbox_id, float("-inf")) >= resubscribed_at
         ):
             self._read_waiter(waiter, once=True)
+
+    def _final_check_refused(self, sock: _SocketState, sandbox_ids: Iterable[str]) -> None:
+        """A LIMIT for ids whose final check waits for its answer: no snapshot
+        will come, so each such waiter is read once now."""
+        now = _clock.monotonic()
+        for sandbox_id in sandbox_ids:
+            sock.limited_at[sandbox_id] = now
+            for waiter in self._waiters.get(sandbox_id, []):
+                if waiter.final_limited is not None:
+                    waiter.final_limited.set()
 
     async def _subscribe_sent(self, waiter: _Waiter, since: float) -> Optional[float]:
         """When a subscribe of the waiter's id went out on its socket at or
@@ -1607,17 +1697,36 @@ class WaitHub:
         some endpoints unread, ``X-Daytona-Cells-Failed``, or it carries an
         item no request named), and the items that broke the contract, by
         identity."""
-        query = slot.key[2]
-        ids = list(dict.fromkeys(w.sandbox_id for w in waiters))
+        remaining = [w.deadline_at - _clock.monotonic() for w in waiters if w.deadline_at is not None]
+        return await self._batch_request(
+            slot.reader,
+            list(dict.fromkeys(w.sandbox_id for w in waiters)),
+            slot.key[2],
+            hold_s=min(remaining) if remaining else None,
+            on_send=on_send,
+        )
+
+    async def _batch_request(
+        self,
+        reader: _Reader,
+        ids: List[str],
+        query: ReadQuery,
+        *,
+        hold_s: Optional[float] = None,
+        timeout: Optional[float] = None,
+        on_send: Optional[Callable[[], None]] = None,
+    ) -> Tuple[Dict[str, JsonObject], bool, Dict[str, DaytonaError]]:
+        """One ``GET /sandboxes/batch-wait`` of ``ids``: held for ``query``
+        (at most ``hold_s``), or unheld (``None``) with ``timeout``. Returns
+        what :meth:`_batch_read` does."""
         params: Dict[str, Union[str, int]] = {"ids": ",".join(ids)}
         hold_ms: Optional[int] = None
         if query is not None:
             key, wire = query
             params[key] = wire
-            remaining = [w.deadline_at - _clock.monotonic() for w in waiters if w.deadline_at is not None]
             hold_ms = _BATCH_HOLD_MS
-            if remaining:
-                hold_ms = min(hold_ms, max(1, math.ceil(min(remaining) * 1000)))
+            if hold_s is not None:
+                hold_ms = min(hold_ms, max(1, math.ceil(hold_s * 1000)))
             params["timeout_ms"] = hold_ms
         partial = False
 
@@ -1626,12 +1735,12 @@ class WaitHub:
             partial = bool(headers.get(_CELLS_FAILED_HEADER))
 
         payload = expect_object(
-            await slot.reader.send(
+            await reader.send(
                 RequestSpec(
                     "GET",
                     "/sandboxes/batch-wait",
                     params=params,
-                    timeout=None if hold_ms is None else hold_ms / 1000 + _BATCH_READ_SLACK_S,
+                    timeout=timeout if hold_ms is None else hold_ms / 1000 + _BATCH_READ_SLACK_S,
                     on_headers=on_headers,
                     on_send=on_send,
                 )
@@ -1749,12 +1858,13 @@ class WaitHub:
                 self._start_socket_reads(sock)
                 break
             except _MintRefused as exc:
-                # Not a failed connect: the mint backs off (reconnect_backoff,
-                # full jitter) with its retry hint as the floor, and the count
-                # resets when a mint succeeds. The waiters are read in batches
+                # A 429 from the mint or the upgrade: not a failed connect.
+                # The wait is the larger of the retry hint lengthened by
+                # 0-20% and a full-jitter back-off draw; the count resets
+                # only when a socket opens. The waiters are read in batches
                 # meanwhile when the next mint is more than the batch minimum
                 # interval away (_pause_before_connect).
-                pause = max(exc.retry_after, _backoff(sock.mint_refusals))
+                pause = _mint_refused_pause(exc.retry_after, sock.mint_refusals)
                 sock.mint_refusals += 1
                 await self._pause_before_connect(sock, pause)
             except _ReconnectError as exc:
@@ -1794,7 +1904,7 @@ class WaitHub:
         if sock.consecutive_failures >= _TRANSIENT_FAILURE_THRESHOLD:
             # The waiters are read in batches until the socket opens again,
             # tried after the fallback window (jittered, never sooner).
-            pause = _FALLBACK_RETRY_S * (1 + random.uniform(0, _RECONCILE_JITTER))
+            pause = _fallback_retry_pause()
             sock.fallback_until = _clock.monotonic() + pause
             self._start_socket_reads(sock)
             await _sleep(pause)
@@ -1822,14 +1932,21 @@ class WaitHub:
     async def _connect_and_run(self, sock: _SocketState) -> None:
         """Mint a ticket, open WS, resubscribe, run frame loop."""
         ticket, _ = await self._mint_ticket(sock)
-        # A mint that succeeds resets the refused-mint back-off (contract
-        # mint_refused), whatever the upgrade then does.
-        sock.mint_refusals = 0
         uri = _ws_url(self._api_url, sock.region)
         subprotocols = [_SUBPROTOCOL, f"{_TICKET_PROTOCOL_PREFIX}{ticket}"]
 
-        ws = await self._connector(uri, subprotocols)
+        try:
+            ws = await self._connector(uri, subprotocols)
+        except Exception as exc:
+            hint = _upgrade_refusal(exc)
+            if hint is not None:
+                # The upgrade's 429 (the socket cap, claimed at the upgrade)
+                # is handled as a refused mint.
+                raise _MintRefused(hint) from exc
+            raise
         sock.ws = ws
+        # The refused-mint back-off resets only when a socket opens.
+        sock.mint_refusals = 0
         self._clear_pending_subscribe_ids(sock)
         sock.last_frame_at = _clock.monotonic()
         sock.ping_sent_at = None
@@ -1868,6 +1985,8 @@ class WaitHub:
         # A closed socket answers none of its subscribes.
         sock.sent_at.clear()
         sock.last_sent.clear()
+        sock.answered_at.clear()
+        sock.limited_at.clear()
         for sandbox_id in list(sock.subscriptions):
             sock.states.pop(sandbox_id, None)
             sock.raw_states.pop(sandbox_id, None)
@@ -1972,7 +2091,7 @@ class WaitHub:
             sock.consecutive_failures = 0
             sock.credential_refusals = 0
             sock.reconnect_attempt = 0
-            sock.last_frame_at = sock.last_received_at = _clock.monotonic()
+            sock.last_frame_at = _clock.monotonic()
             sock.ping_sent_at = None
             if sock.reading:
                 # The socket's first frame: it decides for its waiters again.
@@ -2047,6 +2166,7 @@ class WaitHub:
                     # them and pops nothing (_answered_subscribe).
                     self._answered_subscribe(sock, sid)
                 if code == "LIMIT" and sid is None:
+                    self._final_check_refused(sock, list(sock.subscriptions))
                     self._retry_socket_level_limit(sock)
                     continue
                 if not isinstance(sid, str):
@@ -2058,7 +2178,9 @@ class WaitHub:
                 elif code == "LIMIT":
                     # The server refused this id and will send no snapshot
                     # for it; waiting for one is waiting forever. Retry it
-                    # after a pause, which is what the frame means.
+                    # after a pause, which is what the frame means; a final
+                    # check waiting for its answer reads at once.
+                    self._final_check_refused(sock, [sid])
                     self._retry_refused(sock, sid)
                 elif code == "MALFORMED":
                     # The id itself does not parse: retrying cannot help.
@@ -2106,6 +2228,7 @@ class WaitHub:
         answered = sent.popleft()
         if not sent:
             del sock.sent_at[sandbox_id]
+        sock.answered_at[sandbox_id] = max(answered, sock.answered_at.get(sandbox_id, answered))
         return answered
 
     def _dispatch_state(
@@ -2254,23 +2377,22 @@ class WaitHub:
         """One confirming read: ``refuted`` when some wait goes on through the
         report, ``retry`` when the read's own client refused it and other
         waits remain (read again through one of theirs), else ``done``."""
-        from ._api_core import sandbox_detail_wire  # a cycle at import time
-
         report = confirm.report
         reader = self._reader_of(waiters[0])
         remaining = [w.deadline_at - _clock.monotonic() for w in waiters if w.deadline_at is not None]
         timeout = None if len(remaining) < len(waiters) else max(0.0, max(remaining))
         try:
-            detail = sandbox_detail_wire(
-                expect_object(
-                    await reader.send(
-                        RequestSpec("GET", f"/sandboxes/{quote(sandbox_id, safe='')}", timeout=timeout)
-                    )
-                )
-            )
+            detail, full_read = await self._confirm_fetch(sock, sandbox_id, reader, timeout)
         except asyncio.CancelledError:
             raise
         except NotFoundError as error:
+            if is_batch_request_failure(error):
+                # A failed batch request says nothing about this sandbox: a
+                # read that decides nothing, so the report is the outcome.
+                for w in self._live(sandbox_id, waiters):
+                    if _evaluate(w.predicate, report.state, sandbox_id) == "reject":
+                        self._settle(w, report, "reject")
+                return "done"
             # A sandbox the read no longer finds confirms a `destroyed` report
             # (each wait takes it by its own targets); after any other, it is
             # a not-found (a delete reads it as done).
@@ -2306,7 +2428,7 @@ class WaitHub:
             raw,
             reason if isinstance(reason, str) and reason else None,
             detail=detail,
-            full_read=True,
+            full_read=full_read,
         )
         confirm.read = outcome
         confirm.judged = []
@@ -2316,6 +2438,134 @@ class WaitHub:
         if refuted and sock.confirms.get(sandbox_id) is confirm:
             sock.refuted[sandbox_id] = confirm.key
         return "refuted" if refuted else "done"
+
+    async def _confirm_fetch(
+        self, sock: _SocketState, sandbox_id: str, reader: _Reader, timeout: Optional[float]
+    ) -> Tuple[JsonObject, bool]:
+        """One confirming read of ``sandbox_id``: the sandbox and whether it
+        came from a plain read. Reads that fall due within one collection
+        window for the ids of one socket, through one transport, go out
+        together as one unheld batch-wait request (a lone id keeps its plain
+        read), first reads and back-off re-reads alike."""
+        key = (id(reader), sock.key)
+        window = self._confirm_windows.get(key)
+        if window is None:
+            window = _ConfirmWindow(reader=reader)
+            self._confirm_windows[key] = window
+            window.task = asyncio.get_running_loop().create_task(self._flush_confirm_window(key, window))
+        future: asyncio.Future[Tuple[JsonObject, bool]] = asyncio.get_running_loop().create_future()
+        window.entries[sandbox_id] = (future, timeout)
+        try:
+            return await future
+        except asyncio.CancelledError:
+            if not future.done():
+                future.cancel()
+            raise
+
+    async def _flush_confirm_window(self, key: Tuple[int, str], window: _ConfirmWindow) -> None:
+        await _sleep(_CONFIRM_WINDOW_S)
+        if self._confirm_windows.get(key) is window:
+            del self._confirm_windows[key]
+        entries = {sid: entry for sid, entry in window.entries.items() if not entry[0].done()}
+        if not entries:
+            return
+        if len(entries) == 1:
+            ((sandbox_id, (future, timeout)),) = entries.items()
+            await self._confirm_single(window.reader, sandbox_id, future, timeout)
+            return
+        timeouts = [timeout for _future, timeout in entries.values()]
+        timeout = None if any(t is None for t in timeouts) else max(t for t in timeouts if t is not None)
+        chunks: List[List[str]] = [[]]
+        id_bytes = 0
+        for sandbox_id in entries:
+            cost = len(quote(sandbox_id, safe="")) + 3
+            if len(chunks[-1]) >= _BATCH_MAX_IDS or (chunks[-1] and id_bytes + cost > _BATCH_MAX_ID_BYTES):
+                chunks.append([])
+                id_bytes = 0
+            chunks[-1].append(sandbox_id)
+            id_bytes += cost
+        await asyncio.gather(
+            *(self._confirm_batch(window.reader, chunk, entries, timeout) for chunk in chunks)
+        )
+
+    async def _confirm_single(
+        self,
+        reader: _Reader,
+        sandbox_id: str,
+        future: asyncio.Future[Tuple[JsonObject, bool]],
+        timeout: Optional[float],
+    ) -> None:
+        from ._api_core import sandbox_detail_wire  # a cycle at import time
+
+        try:
+            detail = sandbox_detail_wire(
+                expect_object(
+                    await reader.send(
+                        RequestSpec("GET", f"/sandboxes/{quote(sandbox_id, safe='')}", timeout=timeout)
+                    )
+                )
+            )
+        except asyncio.CancelledError:
+            if not future.done():
+                future.cancel()
+            raise
+        except BaseException as error:  # handed to the confirming read
+            if not future.done():
+                future.set_exception(error)
+            return
+        if not future.done():
+            future.set_result((detail, True))
+
+    async def _confirm_batch(
+        self,
+        reader: _Reader,
+        ids: List[str],
+        entries: Dict[str, Tuple[asyncio.Future[Tuple[JsonObject, bool]], Optional[float]]],
+        timeout: Optional[float],
+    ) -> None:
+        """One unheld batch-wait of confirming reads. Each id is decided as
+        its plain read would be: its item, or, when the answer omits it, not
+        found (unknown when the answer is partial, a read that could not be
+        had). A failed request is a failed read of each id, never a missing
+        sandbox."""
+        try:
+            found, partial, refused = await self._batch_request(reader, ids, None, timeout=timeout)
+        except asyncio.CancelledError:
+            for sandbox_id in ids:
+                if not entries[sandbox_id][0].done():
+                    entries[sandbox_id][0].cancel()
+            raise
+        except BaseException as error:  # handed to each confirming read
+            mark_batch_request_failure(error)
+            for sandbox_id in ids:
+                if not entries[sandbox_id][0].done():
+                    entries[sandbox_id][0].set_exception(error)
+            return
+        for sandbox_id in ids:
+            future = entries[sandbox_id][0]
+            if future.done():
+                continue
+            identity = sandbox_identity(sandbox_id)
+            detail = found.get(identity)
+            if identity in refused:
+                future.set_exception(refused[identity])
+            elif detail is not None:
+                future.set_result((detail, False))
+            elif partial:
+                future.set_exception(
+                    create_error(
+                        f"sandbox {sandbox_id} was not read: some endpoints went unread",
+                        503,
+                        "SERVICE_UNAVAILABLE",
+                        "SDK",
+                    )
+                )
+            else:
+                future.set_exception(
+                    NotFoundError(
+                        f"sandbox {sandbox_id} was not found", status_code=404, code="NOT_FOUND", source="SDK"
+                    )
+                )
 
     def _unjudged(self, sandbox_id: str, confirm: _Confirm) -> List[_Waiter]:
         return [
@@ -2686,6 +2936,8 @@ class WaitHub:
         sock.snapshot_pending.pop(sandbox_id, None)
         sock.sent_at.pop(sandbox_id, None)
         sock.last_sent.pop(sandbox_id, None)
+        sock.answered_at.pop(sandbox_id, None)
+        sock.limited_at.pop(sandbox_id, None)
         sock.refuted.pop(sandbox_id, None)
         sock.repeated_at.pop(sandbox_id, None)
         confirm = sock.confirms.pop(sandbox_id, None)

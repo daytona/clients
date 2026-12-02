@@ -927,10 +927,15 @@ export class Sandbox {
    * remains, and with the budget spent, or when that read fails, the reported
    * state is thrown; a target state the events stream already held when a step
    * began (possibly from before the restart) counts only once a fresh snapshot
-   * shows it. Refused credentials, a closed client and a missing sandbox end
-   * the wait with their own error instead, except after a reported
-   * `destroyed`: a sandbox the read no longer finds confirms it, and
-   * `SandboxTerminalStateError` is thrown.
+   * shows it. A confirming read can also refute the report (it shows a state
+   * the step goes on through): the step keeps waiting, and a report the stream
+   * keeps repeating is read again on the back-off the README describes.
+   * Refused credentials, a closed client and a missing sandbox end the wait
+   * with their own error instead, with one exception: when the events stream
+   * reported `destroyed` and the confirming read no longer finds the sandbox,
+   * that confirms the report and `SandboxTerminalStateError` is thrown. (A
+   * missing sandbox a batched read finds with no stream is `NotFoundError`;
+   * only `delete()` takes it as done.)
    *
    * Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so
    * does a return to `stopped` or `paused` once the wait has seen the start

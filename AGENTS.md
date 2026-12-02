@@ -1040,9 +1040,21 @@ skipping exist only in the TypeScript tool).
   nothing). Every terminal
   state that is not the wait's target, `destroyed` included, whether a frame
   reports it or the hub held it when the wait registered, is provisional
-  until the platform commits it: it is confirmed by ONE plain
-  `GET /sandboxes/{id}` while budget remains, shared by every wait on the id
-  (Python `WaitHub._report_terminal`, TypeScript `WaitHub.reportTerminal`,
+  until the platform commits it: it is confirmed by ONE read while budget
+  remains, shared by every wait on the id that follows the same socket.
+  Confirming reads (first reads and back-off re-reads alike) that fall due
+  within a 20 ms collection window for ids of one socket, through one client,
+  go out as one unheld `GET /sandboxes/batch-wait?ids=…` (at most 200 ids and
+  11,000 encoded id bytes per request), which the API answers at once from
+  the same view as the single read; a window holding one id keeps the plain
+  `GET /sandboxes/{id}` (it reaches one cell, a batch reaches them all).
+  The answer decides each id as its plain read would: its item, or, when the
+  answer omits it, not found (a read that could not be had when the answer is
+  partial: `X-Daytona-Cells-Failed`, or an item naming no id); a failed
+  request is a failed read of each id, never a not-found (Python
+  `_confirm_fetch` / `_ConfirmWindow`, TypeScript `confirmFetch` /
+  `ConfirmWindow`, Go `confirmRead` / `confirmBatcher`; the macOS read after
+  a target stays a plain read: it needs fields batch items lack) (Python `WaitHub._report_terminal`, TypeScript `WaitHub.reportTerminal`,
   per socket; Go `waitObserver.confirmTerminal` through the client's
   `confirmBook`, keyed by `sandboxIdentity`; the read goes through one wait's
   client, and a refusal of that client itself (401, 403, closed) fails only
@@ -1078,15 +1090,19 @@ skipping exist only in the TypeScript tool).
   bounded
   wait re-subscribes once more when min(15 s, budget / 4) of it is left, ±10%
   (the final check, batched into the next subscribe frame), and only if the
-  socket then receives no frame of any kind within min(the pong deadline
-  10 s, half the budget left), counted from when the re-subscribe went out
-  (Python `_subscribe_sent`, TypeScript `whenSubscribeSent`, Go
-  `WatchLiveness.SentAt`), is the sandbox read once, through the batched
+  id's own answer to it (a snapshot or a per-id NOT_FOUND answering that
+  re-subscribe) does not arrive within min(the pong deadline 10 s, half the
+  budget left), counted from when the re-subscribe went out (Python
+  `_subscribe_sent`, TypeScript `whenSubscribeSent`, Go
+  `WatchLiveness.SentAt`), or the id is refused with `LIMIT` meanwhile (it
+  then reads at once: Python / TypeScript `limited_at` / `limitedAt`, Go
+  `WatchLiveness.Limited`), is the sandbox read once, through the batched
   reads, inside the budget, judged by the socket that holds the id then
   (Python `final_check_schedule`, TypeScript
-  `finalCheckSchedule`, Go `finalCheckSchedule`); opening a replacement
-  socket is no frame (Python `last_received_at`, TypeScript `lastReceivedAt`,
-  Go `FrameStamp.LastReceivedAt`; the open-time stamp only paces the ping).
+  `finalCheckSchedule`, Go `finalCheckSchedule`). Another id's frame, a pong
+  and a socket opening do not count (Python / TypeScript `answered_at` /
+  `answeredAt`, the send time of the latest subscribe an answer paired with;
+  Go the watch's `Update.Answered`).
   That read is not retried: an answer that omits the id with
   `X-Daytona-Cells-Failed` ends that read without concluding the sandbox is
   missing, leaving the wait to run out, a transient failure of it leaves the
@@ -1135,7 +1151,9 @@ skipping exist only in the TypeScript tool).
   (200 ms doubling to 5 s, at least the retry hint, lengthened the same
   way), and a 429 / 503
   with a retry hint holds every batch of the client back until it has
-  passed, each batch resuming up to 10% of the hint later. A wait that
+  passed, each batch resuming up to 10% of the hint later; one without a
+  hint holds its batch until the next round (the round's interval from when
+  the failed request went out). A wait that
   registers while its query's batch is on the wire joins that batch: once
   1 s has passed since the request began (at once if it has), the request is
   cancelled and re-issued with the newcomers, so staggered waits still share
@@ -1165,10 +1183,10 @@ skipping exist only in the TypeScript tool).
   then the id is unknown and is read again in the next round. An item that
   names its id and breaks the contract fails only its own wait. A batch
   request follows the single-read retry policy: a transient failure (no
-  response, a client timeout, a 429 other than `LIMIT_EXCEEDED`, a 5xx other
-  than 501) is retried in the next round after the shared retry hint; any
-  other answer that is not 2xx (401, 403, any other 4xx, 501,
-  `LIMIT_EXCEEDED`) ends that batch's waits at once with that error, the
+  response, a client timeout, a 429, a 5xx other than 501; batch-wait never
+  answers `LIMIT_EXCEEDED`) is retried in the next round after the shared
+  retry hint; any other answer that is not 2xx (401, 403, any other 4xx,
+  501) ends that batch's waits at once with that error, the
   final check's included, and is never a not-found (Python
   `is_batch_request_failure`, TypeScript `isBatchRequestFailure`): a delete
   never reports `destroyed` because of it.
@@ -1184,12 +1202,16 @@ skipping exist only in the TypeScript tool).
   handle's, while an omitted or null one keeps it (Python `AsyncSandbox._adopt_batch_item` / `_BATCH_ITEM_FIELDS`,
   TypeScript `adoptBatchItem`, Go `mergeBatchItem`); a toolbox proxy URL,
   absent from batch items, is validated and adopted only when present. The socket is tried
-  again after 60 s (+0–10%) of failed connects; a mint refused with 429 is
-  no failed connect: consecutive refusals back off with the reconnect
-  back-off (250 ms doubling to 30 s, full jitter) with `Retry-After` as the
-  floor, the count resetting when a mint succeeds (whatever the upgrade then
-  does), and the waits are read in batches meanwhile only while the next
-  mint is more than 1 s away. A reconnect after a failure waits out the whole of the
+  again 60 s after three failed connects, lengthened by a random 0–20%
+  (Python `_fallback_retry_pause`, TypeScript `fallbackRetryPauseMs`, Go
+  `fallbackRetryDelay`); a 429 from the mint or from the upgrade (the socket
+  cap) is no failed connect: each wait is the larger of the `Retry-After`
+  lengthened by a random 0–20% and a full-jitter draw of the reconnect
+  back-off (250 ms doubling to 30 s; Python `_mint_refused_pause`, TypeScript
+  `mintRefusedPauseMs`, Go `mintRefusedDelay`), so a fleet refused together
+  does not retry together; the count resets only when a socket opens, and
+  the waits are read in batches meanwhile only while the next mint is more
+  than 1 s away. A reconnect after a failure waits out the whole of the
   server's retry hint; only the backoff is capped. A batched result that
   arrives once the budget is spent does not end the wait (Go checks the
   deadline first, as the Python and TypeScript timers settle it). Every `SandboxTerminalStateError` carries the wire status it
