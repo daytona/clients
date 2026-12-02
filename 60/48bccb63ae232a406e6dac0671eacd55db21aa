@@ -1,0 +1,44 @@
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_8ba5ff40d6fb5e 172
+sdk-python/tests/test_wait_final_read.py
+  s_4e3f9dcca99e0b::t_0c028014fcf043 257-258
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_8ba5ff40d6fb5e 1205-1206
+changelog.d/sandbox-restart.added.md
+  s_4e3f9dcca99e0b::t_8ba5ff40d6fb5e 12-14
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_3cf493db24988c 2988-3005,3010-3014,3017-3021
+  s_4e3f9dcca99e0b::t_4a3ba24d6e1ab5 3015-3016
+  s_4e3f9dcca99e0b::t_2755a4300ea8d3 3006-3009
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_c2b3a8cc2090d5 2278-2295
+sdk-go/sandbox_wait.go
+  s_4e3f9dcca99e0b::t_8ba5ff40d6fb5e 38-39
+changelog.d/822.changed.md
+  s_4e3f9dcca99e0b::t_dec4c8070287b2 4-5
+changelog.d/joined-start-failure.fixed.md
+  s_4e3f9dcca99e0b::t_8ba5ff40d6fb5e 4-5
+sdk-go/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_dec4c8070287b2 227-229,283-288
+sdk-typescript/tests/wait-final-read.test.ts
+  s_4e3f9dcca99e0b::t_0c028014fcf043 209-210
+AGENTS.md
+  s_4e3f9dcca99e0b::t_dec4c8070287b2 1092-1097
+  s_4e3f9dcca99e0b::t_8ba5ff40d6fb5e 1250-1251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6048bccb63ae232a406e6dac0671eacd55db21aa",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
