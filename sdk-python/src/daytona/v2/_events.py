@@ -3224,6 +3224,12 @@ class WaitHub:
                 ws = sock.ws
                 if ws is None or ws is not bound:
                     return
+                # An id whose waits all left while this send waited for budget
+                # is no longer subscribed: it is not sent (that would leave the
+                # server subscribed) nor stamped.
+                chunk = [entry for entry in chunk if entry["id"] in sock.subscriptions]  # type: ignore[index]
+                if not chunk:
+                    continue
                 written = False
                 began = _clock.monotonic()
                 sock.writing = {entry["id"] for entry in chunk}  # type: ignore[index]

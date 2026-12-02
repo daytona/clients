@@ -1129,11 +1129,13 @@ describe('review round 2', () => {
     const h = hub(api, [ws], { finalCheckReserveMs: 0 })
     const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance }).catch(() => undefined)
     await until(() => ws.subscribed().length === 1)
-    const sock = [...(h as unknown as { sockets: Map<string, { subscribeTokens: number; subscribeTokensAt: number }> }).sockets.values()][0]!
+    const sock = [...(h as unknown as { sockets: Map<string, { subscribeTokens: number; subscribeTokensAt: number; subscriptions: Set<string> }> }).sockets.values()][0]!
     sock.subscribeTokens = 0
     sock.subscribeTokensAt = Date.now()
     const internals = h as unknown as { sendSubscribeIds: (s: unknown, ids: string[]) => Promise<void> }
+    // Ids the socket holds subscriptions for (a send skips any it no longer does).
     const ids = (n: number): string[] => Array.from({ length: 800 }, (_, i) => `sb${n}-${i}-regiona`)
+    for (const n of [1, 2, 3]) for (const id of ids(n)) sock.subscriptions.add(id)
     const sent: number[] = []
     const send = ws.send.bind(ws)
     ws.send = (data: string): void => { sent.push(Date.now()); send(data) }
@@ -3063,6 +3065,33 @@ describe('review round 5', () => {
       await until(() => sock().refuted.size === ids.length)
       expect(asked).toHaveLength(1)
       expect(asked[0]).toHaveLength(sandboxes)
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('skips ids whose waits left while a subscribe waited for budget', async () => {
+    // A re-subscribe of 400 ids waits for subscribe budget; meanwhile every
+    // wait ends. When the budget allows, nothing is sent for them and no send
+    // time is kept: the per-id maps stay empty.
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    const ids = Array.from({ length: 400 }, (_, index) => `queued${index}-regiona`)
+    try {
+      const waits = ids.map((id) => h.wait(id, started(), { timeout: 0, reader: api.instance }))
+      await until(() => ws.subscribed().flat().length === ids.length)
+      const sock = [...(h as unknown as { sockets: Map<string, { subscribeTokens: number; subscribeTokensAt: number; sentAt: Map<string, unknown>; lastSent: Map<string, unknown> }> }).sockets.values()][0]!
+      sock.subscribeTokens = 0
+      sock.subscribeTokensAt = Date.now()
+      const resend = (h as unknown as { sendSubscribeIds: (sock: unknown, ids: readonly string[]) => Promise<void> }).sendSubscribeIds(sock, ids)
+      for (const id of ids) ws.inject({ type: 'event', id, status: 'running', version: 2 })
+      await Promise.all(waits)
+      const framesBefore = ws.subscribed().length
+      await resend
+      expect(ws.subscribed()).toHaveLength(framesBefore)
+      expect(sock.sentAt.size).toBe(0)
+      expect(sock.lastSent.size).toBe(0)
     } finally {
       await h.detach()
     }

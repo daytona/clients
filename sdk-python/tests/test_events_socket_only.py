@@ -1823,6 +1823,7 @@ async def test_an_unsubscribe_does_not_overtake_a_subscribe_waiting_for_budget()
     sock.ws = ws  # type: ignore[assignment]
     sock.subscribe_tokens = -800.0  # about 100 ms of budget owed
     sock.subscribe_tokens_at = events_module._clock.monotonic()
+    sock.subscriptions.add("abc-region-a")
     try:
         subscribe = asyncio.create_task(hub._send_subscribe_ids(sock, ["abc-region-a"]))
         await asyncio.sleep(0)
@@ -2409,6 +2410,7 @@ async def test_a_subscribe_send_time_is_recorded_once_the_frame_is_written() -> 
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
     sock = hub._ensure_socket("region-a", "region-a")
     sock.ws = SlowWS()  # type: ignore[assignment]
+    sock.subscriptions.add("abc-region-a")
     try:
         began = events_module._clock.monotonic()
         task = asyncio.create_task(hub._send_subscribe_ids(sock, ["abc-region-a"]))
@@ -4059,4 +4061,35 @@ async def test_confirming_reads_count_sandboxes_not_spellings(sandboxes: int, sp
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_subscribe_queued_behind_the_budget_skips_ids_whose_waits_left() -> None:
+    # A re-subscribe of 400 ids waits for subscribe budget; meanwhile every
+    # wait ends. When the budget allows, nothing is sent for them and no send
+    # time is kept: the per-id maps stay empty.
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    ids = [f"queued{index}-region-a" for index in range(400)]
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "booting").install(router, _ticket)
+            waits = [asyncio.create_task(hub.wait(sid, predicate, timeout=0)) for sid in ids]
+            await _until(lambda: sum(map(len, _subscribed(ws))) == len(ids))
+            sock = next(iter(hub._sockets.values()))
+            sock.subscribe_tokens, sock.subscribe_tokens_at = 0.0, events_module._clock.monotonic()
+            resend = asyncio.create_task(hub._send_subscribe_ids(sock, ids))
+            await asyncio.sleep(0)
+            for sid in ids:
+                ws.inject({"type": "event", "id": sid, "status": "running", "version": 2})
+            await asyncio.wait_for(asyncio.gather(*waits), timeout=5)
+            frames_before = len(_subscribed(ws))
+            await asyncio.wait_for(resend, timeout=5)
+        assert len(_subscribed(ws)) == frames_before
+        assert not sock.sent_at
+        assert not sock.last_sent
+    finally:
         await hub._close_hub()

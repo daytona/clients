@@ -3478,7 +3478,12 @@ export class WaitHub {
         if (sock.ws !== ws || ws.readyState !== WS_OPEN) return
         await this.takeSubscribeBudget(sock, chunk.length)
         if (sock.ws !== ws || ws.readyState !== WS_OPEN) return
-        const frame = { type: 'subscribe', ids: chunk }
+        // An id whose waits all left while this send waited for budget is no
+        // longer subscribed: it is not sent (that would leave the server
+        // subscribed) nor stamped.
+        const live = chunk.filter(({ id }) => sock.subscriptions.has(id))
+        if (live.length === 0) continue
+        const frame = { type: 'subscribe', ids: live }
         try {
           ws.send(JSON.stringify(frame))
         } catch {
@@ -3487,7 +3492,7 @@ export class WaitHub {
         }
         // Recorded once the frame is handed to the socket, never before.
         const sent = Date.now()
-        for (const { id } of chunk) {
+        for (const { id } of live) {
           // Paired with its answer in answeredSubscribe.
           sock.lastSent.set(id, sent)
           const list = sock.sentAt.get(id)
