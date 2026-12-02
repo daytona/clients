@@ -85,7 +85,8 @@ func TestPTYCreate_whenAttachFailsCleansUp(t *testing.T) {
 		t.Run(http.StatusText(cleanupStatus), func(t *testing.T) {
 			// Given
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
-				"POST /toolbox/sbx/processes": jsonHandler(t, ptyFixture("pty")),
+				"POST /toolbox/sbx/processes":       jsonHandler(t, ptyFixture("pty")),
+				"GET /toolbox/sbx/processes/p/logs": jsonHandler(t, logPage("c1", false)),
 				"GET /toolbox/sbx/processes/p/attach": func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusNotFound)
@@ -103,8 +104,8 @@ func TestPTYCreate_whenAttachFailsCleansUp(t *testing.T) {
 			require.ErrorIs(t, err, ErrProcessNotFound)
 			require.NotErrorIs(t, err, ErrInternalServer)
 			requests := fake.requests()
-			require.Len(t, requests, 3)
-			require.Equal(t, http.MethodDelete, requests[2].Method)
+			require.Len(t, requests, 4)
+			require.Equal(t, http.MethodDelete, requests[3].Method)
 		})
 	}
 }

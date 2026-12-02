@@ -61,15 +61,17 @@ func (s *PTY) Start(ctx context.Context, command string, opts *PTYOptions) (*Pro
 	return s.sandbox.Process().start(ctx, body, 0)
 }
 
-// Create starts a terminal and attaches to it. The context bounds the returned
-// connection's lifetime. If an accepted create record is malformed or attaching fails, Create attempts to delete the
+// Create starts a terminal and attaches to it. The connection delivers the
+// terminal's output from its start, including what it wrote before the
+// connection opened. The context bounds the returned connection's lifetime.
+// If an accepted create record is malformed or attaching fails, Create attempts to delete the
 // process with a separate, at-most-five-second cleanup budget and returns the
 // original error.
 func (s *PTY) Create(ctx context.Context, command string, opts *PTYOptions) (*PTYConnection, error) {
 	handle, err := s.Start(ctx, command, opts)
 	var connection *PTYConnection
 	if err == nil {
-		connection, err = handle.Attach(ctx)
+		connection, err = handle.attachFromStart(ctx)
 	}
 	if err != nil && handle != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

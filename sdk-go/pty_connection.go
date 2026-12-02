@@ -5,10 +5,12 @@ package daytona
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"sync"
 
 	"github.com/coder/websocket"
@@ -30,15 +32,57 @@ type PTYConnection struct {
 	readMu    sync.Mutex
 	reader    io.Reader
 	readErr   error
+	// pending holds replayed output not read yet, delivered before the socket's.
+	pending []byte
+	// cursor is the replay position the connection was opened with, if any.
+	cursor   string
+	received bool
+}
+
+// PTYAttachOptions configures ProcessHandle.Attach. Nil selects live output only.
+type PTYAttachOptions struct {
+	// Cursor replays the terminal output written after this log cursor (from
+	// LogPage or StreamLogs) before live output. Empty attaches live only. A
+	// cursor the sandbox no longer has, or does not accept, ends the
+	// connection: Read returns an ErrConnection error.
+	Cursor string
 }
 
 var _ io.ReadWriteCloser = (*PTYConnection)(nil)
 
 // Attach connects to this process's terminal. Known non-PTY kinds return
 // ErrUnsupportedOperation; an ID-only handle lets the server decide.
-// The request timeout bounds opening only, while ctx and Client.Close bound
-// the connection's entire lifetime. The caller must close the connection.
-func (h *ProcessHandle) Attach(ctx context.Context) (*PTYConnection, error) {
+// Without a cursor the connection carries live output only; pass at most one
+// options value. The request timeout bounds opening only, while ctx and
+// Client.Close bound the connection's entire lifetime. The caller must close
+// the connection.
+func (h *ProcessHandle) Attach(ctx context.Context, opts ...*PTYAttachOptions) (*PTYConnection, error) {
+	if len(opts) > 1 {
+		return nil, badRequest("Attach takes at most one PTYAttachOptions")
+	}
+	cursor := ""
+	if len(opts) == 1 && opts[0] != nil {
+		cursor = opts[0].Cursor
+	}
+	return h.attach(ctx, cursor, nil)
+}
+
+// attachFromStart replays the terminal from its first output: the cursor is
+// opaque, so it comes from a first-page log read, whose frames are delivered
+// before the connection's.
+func (h *ProcessHandle) attachFromStart(ctx context.Context) (*PTYConnection, error) {
+	page, err := h.LogPage(ctx, &ProcessLogsOptions{Encoding: LogEncodingBase64})
+	if err != nil {
+		return nil, err
+	}
+	initial, err := logFrameBytes(page.Items)
+	if err != nil {
+		return nil, err
+	}
+	return h.attach(ctx, page.NextCursor, initial)
+}
+
+func (h *ProcessHandle) attach(ctx context.Context, cursor string, initial []byte) (*PTYConnection, error) {
 	switch h.kind {
 	case ProcessKindExec, ProcessKindSession, ProcessKindCode:
 		return nil, newSDKError(CodeUnsupportedOperation, 400, "attach is only supported for pty handles")
@@ -62,7 +106,11 @@ func (h *ProcessHandle) Attach(ctx context.Context) (*PTYConnection, error) {
 		scope.close()
 		return nil, err
 	}
-	endpoint, err := relativeURL(base, "/processes/"+segment+"/attach", nil)
+	var query url.Values
+	if cursor != "" {
+		query = url.Values{"cursor": {cursor}}
+	}
+	endpoint, err := relativeURL(base, "/processes/"+segment+"/attach", query)
 	if err != nil {
 		scope.close()
 		return nil, err
@@ -83,7 +131,7 @@ func (h *ProcessHandle) Attach(ctx context.Context) (*PTYConnection, error) {
 	scope.pause()
 	// Reader streams into the caller's buffer, so a large frame needs no whole-message allocation.
 	socket.SetReadLimit(-1)
-	connection := &PTYConnection{handle: h, socket: socket, scope: scope}
+	connection := &PTYConnection{handle: h, socket: socket, scope: scope, pending: initial, cursor: cursor}
 	connection.stop = context.AfterFunc(requestCtx, func() { connection.closeOnce.Do(connection.closeSocket) })
 	return connection, nil
 }
@@ -97,6 +145,11 @@ func (c *PTYConnection) Read(data []byte) (int, error) {
 		return 0, nil
 	}
 	for {
+		if len(c.pending) > 0 {
+			n := copy(data, c.pending)
+			c.pending = c.pending[n:]
+			return n, nil
+		}
 		if c.readErr != nil {
 			return 0, c.readErr
 		}
@@ -108,11 +161,14 @@ func (c *PTYConnection) Read(data []byte) (int, error) {
 			_, reader, err := c.socket.Reader(c.scope.ctx)
 			if err != nil {
 				c.readErr = c.readFailure(err)
-				return 0, c.readErr
+				continue
 			}
 			c.reader = reader
 		}
 		n, err := c.reader.Read(data)
+		if n > 0 {
+			c.received = true
+		}
 		if errors.Is(err, io.EOF) {
 			c.reader = nil
 			if n > 0 {
@@ -122,18 +178,66 @@ func (c *PTYConnection) Read(data []byte) (int, error) {
 		}
 		if err != nil {
 			c.readErr = c.readFailure(err)
+			if n == 0 {
+				continue
+			}
 		}
-		return n, c.readErr
+		return n, nil
 	}
 }
 
+// readFailure ends the connection. A close frame with no status is how the
+// sandbox ends a terminal's connection, so it is a normal close too.
 func (c *PTYConnection) readFailure(err error) error {
 	status := websocket.CloseStatus(err)
-	if c.scope.ctx.Err() == nil &&
-		(status == websocket.StatusNormalClosure || status == websocket.StatusGoingAway) {
-		return io.EOF
+	if c.scope.ctx.Err() != nil ||
+		(status != websocket.StatusNormalClosure && status != websocket.StatusGoingAway &&
+			status != websocket.StatusNoStatusRcvd) {
+		return transportError(c.scope.ctx, err)
 	}
-	return transportError(c.scope.ctx, err)
+	if c.cursor != "" && !c.received {
+		// A process that ended before the connection opened gets no replay
+		// over it: its output after the cursor is read from the log.
+		tail, tailErr := c.logTail()
+		if tailErr != nil {
+			return tailErr
+		}
+		c.pending = tail
+	}
+	return io.EOF
+}
+
+func (c *PTYConnection) logTail() ([]byte, error) {
+	var tail []byte
+	cursor := c.cursor
+	for {
+		page, err := c.handle.LogPage(c.scope.ctx, &ProcessLogsOptions{Cursor: cursor, Encoding: LogEncodingBase64})
+		if err != nil {
+			return nil, err
+		}
+		data, err := logFrameBytes(page.Items)
+		if err != nil {
+			return nil, err
+		}
+		tail = append(tail, data...)
+		if page.EOF || len(page.Items) == 0 || page.NextCursor == cursor {
+			return tail, nil
+		}
+		cursor = page.NextCursor
+	}
+}
+
+// logFrameBytes concatenates base64 log frames' exact bytes.
+func logFrameBytes(frames []LogFrame) ([]byte, error) {
+	var data []byte
+	for _, frame := range frames {
+		decoded, err := base64.StdEncoding.Strict().DecodeString(frame.Data)
+		if err != nil {
+			return nil, badRequest("response field data must be standard padded base64")
+		}
+		data = append(data, decoded...)
+	}
+	return data, nil
 }
 
 // Write sends exact bytes to the terminal, bounded by the attach context.

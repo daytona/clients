@@ -117,7 +117,8 @@ func (tr *ptyTestTransport) RoundTrip(request *http.Request) (*http.Response, er
 func TestPTYCreate_whenPreservingTransportAndHeaders(t *testing.T) {
 	// Given
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
-		"POST /toolbox/sbx/processes": jsonHandler(t, ptyFixture("pty")),
+		"POST /toolbox/sbx/processes":       jsonHandler(t, ptyFixture("pty")),
+		"GET /toolbox/sbx/processes/p/logs": jsonHandler(t, logPage("c1", false)),
 		"GET /toolbox/sbx/processes/p/attach": ptyWebSocket(t, func(socket *websocket.Conn) {
 			<-socket.CloseRead(t.Context()).Done()
 		}),
@@ -130,8 +131,8 @@ func TestPTYCreate_whenPreservingTransportAndHeaders(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, connection.Close()) })
 	require.Equal(t, "p", connection.Handle().ID())
-	require.EqualValues(t, 2, injected.calls.Load())
-	request := fake.requests()[1]
+	require.EqualValues(t, 3, injected.calls.Load())
+	request := fake.requests()[2]
 	require.Equal(t, "Bearer terminal-caller", request.Header.Get("Authorization"))
 	require.Equal(t, "sdk-go", request.Header.Get("X-Daytona-Source"))
 	require.Equal(t, sandbox.client.version, request.Header.Get("X-Daytona-SDK-Version"))
@@ -189,7 +190,8 @@ func TestPTYCreate_whenCancellationStillCleansUp(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
-		"POST /toolbox/sbx/processes": jsonHandler(t, ptyFixture("pty")),
+		"POST /toolbox/sbx/processes":       jsonHandler(t, ptyFixture("pty")),
+		"GET /toolbox/sbx/processes/p/logs": jsonHandler(t, logPage("c1", false)),
 		"GET /toolbox/sbx/processes/p/attach": func(_ http.ResponseWriter, r *http.Request) {
 			cancel()
 			<-r.Context().Done()
@@ -205,6 +207,6 @@ func TestPTYCreate_whenCancellationStillCleansUp(t *testing.T) {
 	require.Nil(t, connection)
 	require.ErrorIs(t, err, context.Canceled)
 	requests := fake.requests()
-	require.Len(t, requests, 3)
-	require.Equal(t, http.MethodDelete, requests[2].Method)
+	require.Len(t, requests, 4)
+	require.Equal(t, http.MethodDelete, requests[3].Method)
 }
