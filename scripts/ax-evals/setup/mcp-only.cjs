@@ -1,13 +1,26 @@
 // Copyright Daytona Platforms Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Claude Code PreToolUse boundary: in the evaluated agent's session, reject
-// every tool outside this eval's server; the session that grades the run keeps
-// its own tools (mcp-agent.cjs tells them apart). WaitForMcpServers only waits
-// for MCP servers to connect.
-const { isAgentSession } = require('./mcp-agent.cjs')
+// PreToolUse hook: in the evaluated agent's session, the first here to call a
+// tool, reject every tool outside this eval's server (README.md).
+const fs = require('node:fs')
+const path = require('node:path')
 
-if (!isAgentSession()) process.exit(0)
+const record = path.join(process.env.DAYTONA_AX_STATE || __dirname, 'agent-session')
+
+/** @param {string} session Whether it is the agent's, recording it if no session is. */
+function agentSession(session) {
+  const claim = `${record}.${process.pid}`
+  fs.writeFileSync(claim, session)
+  try {
+    fs.linkSync(claim, record)
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') throw error
+  } finally {
+    fs.rmSync(claim, { force: true })
+  }
+  return fs.readFileSync(record, 'utf8') === session
+}
 
 let input = ''
 process.stdin.setEncoding('utf8')
@@ -25,8 +38,23 @@ process.stdin.on('end', () => {
     process.exitCode = 2
     return
   }
-  const name = event !== null && typeof event === 'object' ? event.tool_name : undefined
-  if (name === 'WaitForMcpServers') return
+  const object = event !== null && typeof event === 'object'
+  const session = object ? event.session_id : undefined
+  const name = object ? event.tool_name : undefined
+  if (typeof session !== 'string' || session === '') {
+    process.stderr.write('Invalid evaluation hook input.\n')
+    process.exitCode = 2
+    return
+  }
+  let agent
+  try {
+    agent = agentSession(session)
+  } catch (error) {
+    process.stderr.write(`Could not record the evaluated session: ${error}\n`)
+    process.exitCode = 2
+    return
+  }
+  if (!agent || name === 'WaitForMcpServers') return
   if (typeof name === 'string' && /^mcp__daytona__[A-Za-z0-9_.-]+$/.test(name)) return
   process.stderr.write('This evaluation permits only tools from the Daytona MCP server.\n')
   process.exitCode = 2

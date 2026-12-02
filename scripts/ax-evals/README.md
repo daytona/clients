@@ -25,13 +25,15 @@ approve the server and permit its tools, which a project file cannot do for a
 
 Firegoat grades the run with another Claude Code session in the same project,
 with the same credentials, which must keep its own tools and must not start
-fixtures. `setup/mcp-agent.cjs` tells the two apart: the harness launches the
-agent through `/app/.acpxrc.json`, which gives it its own `CLAUDE_CONFIG_DIR`.
-The hook restricts, and the launcher serves, only that session; without a
-usable launch file every session counts as the agent's, so the restrictions
-fail closed. No deny rules are written, since every session in the project
-would read them. These settings are for the disposable eval environment, not a
-developer's machine.
+fixtures. The hook restricts only the first session in the environment to call
+a tool, the agent's, which it records atomically (`agent-session` beside the
+hook); every later session keeps its tools. The launcher serves only the
+session the harness launches the agent as: `setup/mcp-agent.cjs` compares the
+session's `CLAUDE_CONFIG_DIR` with the one `/app/.acpxrc.json` gives the agent.
+Both fail closed: a hook that cannot record the session blocks, and without a
+usable launch file every session gets the server. No deny rules are written,
+since every session in the project would read them. These settings are for the
+disposable eval environment, not a developer's machine.
 
 Firegoat setup cannot read prompt credentials: it runs before the agent's
 environment is installed. The launcher therefore provisions its fixture on

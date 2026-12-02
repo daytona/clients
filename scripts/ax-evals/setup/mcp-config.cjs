@@ -1,17 +1,11 @@
 // Copyright Daytona Platforms Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Install the eval's Claude Code configuration in the project the agent's
-// session starts in (/app). The harness points that session's user
-// configuration elsewhere (CLAUDE_CONFIG_DIR) and rewrites it, and the session
-// that grades the run also starts in the project and reads every file there,
-// managed settings included, so nothing here may take its tools away. The
-// project's .mcp.json registers the server, and its .claude/settings.json adds
-// the hook (mcp-only.cjs), which restricts only the coding agent's session, and
-// the environment; a `claude -p` or SDK session applies both without workspace
-// trust. Managed settings hold the grants an untrusted project file cannot
-// give: the server's approval and its tools' permission, which do nothing in a
-// session without the server.
+// Install the eval's Claude Code configuration in the agent's project (/app):
+// the server in .mcp.json, the hook and environment in .claude/settings.json,
+// and in managed settings the approval and permission a project file cannot
+// give a `claude -p` or SDK session. No deny rules: the grading session reads
+// the same files (README.md).
 const fs = require('node:fs')
 const path = require('node:path')
 

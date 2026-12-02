@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 const assert = require('node:assert/strict')
-const { spawnSync } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -30,7 +30,7 @@ function env(projectDir, configDir) {
   return result
 }
 
-test('the agent check names the session the harness launch file configures, and fails closed without one', (t) => {
+test('the launcher agent check names the session the harness launch file configures, and fails closed without one', (t) => {
   // Given projects with and without a usable launch file.
   const launched = project(t, launchFile)
   const cases = [
@@ -48,24 +48,66 @@ test('the agent check names the session the harness launch file configures, and 
   assert.deepEqual(statuses, cases.map(([, status]) => status))
 })
 
-test('MCP-only hook fails closed in the agent session when input is malformed or has no event object', (t) => {
+function stateDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-mcp-hook-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+function call(state, session, name) {
+  const event = session === undefined ? { tool_name: name } : { session_id: session, tool_name: name }
+  return spawnSync(process.execPath, [hook], {
+    input: JSON.stringify(event), encoding: 'utf8', env: { ...process.env, DAYTONA_AX_STATE: state },
+  }).status
+}
+
+test('MCP-only hook fails closed when input is malformed or names no session', (t) => {
   // Given unexpected hook payloads, including valid JSON with the wrong shape.
-  const inputs = ['', '{', 'null', '[]', '"tool"', '{}', '{"tool_name":null}', '{"tool_name":12}']
-  const agent = env(project(t, launchFile), '/logs/agent/sessions')
-  // When the real hook receives each event in the agent's session.
-  const statuses = inputs.map((input) => spawnSync(process.execPath, [hook], { input, encoding: 'utf8', env: agent }).status)
+  const inputs = ['', '{', 'null', '[]', '"tool"', '{}', '{"tool_name":"Bash"}', '{"session_id":"","tool_name":"Bash"}',
+    '{"session_id":12,"tool_name":"Bash"}', '{"session_id":"agent","tool_name":null}', '{"session_id":"agent","tool_name":12}']
+  const state = stateDir(t)
+  // When the real hook receives each event.
+  const statuses = inputs.map((input) => spawnSync(process.execPath, [hook], {
+    input, encoding: 'utf8', env: { ...process.env, DAYTONA_AX_STATE: state },
+  }).status)
   // Then every event explicitly blocks; none crash with the nonblocking status 1.
   assert.deepEqual(statuses, inputs.map(() => 2))
 })
 
-test('MCP-only hook leaves the grading session alone', (t) => {
-  // Given the session that grades the run: same project, another configuration
-  // directory, and the eval's credential in its environment too.
-  const grader = { ...env(project(t, launchFile), '/logs/verifier/claude'), DAYTONA_API_KEY: 'local-fixture' }
-  // When it calls built-in tools, including the one that returns its result.
-  const statuses = ['Read', 'Grep', 'Bash', 'StructuredOutput', '{'].map((name) => spawnSync(process.execPath, [hook], {
-    input: name === '{' ? name : JSON.stringify({ tool_name: name }), encoding: 'utf8', env: grader,
-  }).status)
-  // Then the hook allows every call.
-  assert.deepEqual(statuses, [0, 0, 0, 0, 0])
+test('MCP-only hook restricts the first session to call a tool and leaves later sessions alone', (t) => {
+  // Given the agent's session, which calls tools first, and the session that
+  // grades the run afterwards.
+  const state = stateDir(t)
+  // When both call tools.
+  const statuses = [
+    call(state, 'agent', 'Bash'), call(state, 'agent', 'mcp__daytona__sandbox_exec'), call(state, 'agent', 'WaitForMcpServers'),
+    call(state, 'grader', 'Read'), call(state, 'grader', 'Bash'), call(state, 'grader', 'StructuredOutput'),
+    call(state, 'agent', 'StructuredOutput'), call(state, 'agent', 'Agent'),
+  ]
+  // Then only the agent's session is held to the Daytona tools.
+  assert.deepEqual(statuses, [2, 0, 0, 0, 0, 0, 2, 2])
+})
+
+test('MCP-only hook records one session when several call tools at once', async (t) => {
+  // Given ten sessions whose first tool calls race.
+  const state = stateDir(t)
+  const run = (session) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [hook], { env: { ...process.env, DAYTONA_AX_STATE: state } })
+    child.on('close', resolve)
+    child.stdin.end(JSON.stringify({ session_id: session, tool_name: 'Bash' }))
+  })
+  // When they all call Bash.
+  const statuses = await Promise.all(Array.from({ length: 10 }, (_, i) => run(`session-${i}`)))
+  // Then exactly one session is the agent's, and no claim file is left behind.
+  assert.equal(statuses.filter((status) => status === 2).length, 1)
+  assert.equal(statuses.filter((status) => status === 0).length, 9)
+  assert.deepEqual(fs.readdirSync(state), ['agent-session'])
+})
+
+test('MCP-only hook fails closed when it cannot record the session', (t) => {
+  // Given a state directory that does not exist.
+  const state = path.join(stateDir(t), 'missing')
+  // When a session calls a tool, even one the eval allows.
+  const statuses = [call(state, 'agent', 'Bash'), call(state, 'agent', 'mcp__daytona__sandbox_exec')]
+  // Then the hook blocks rather than letting the call through unrestricted.
+  assert.deepEqual(statuses, [2, 2])
 })

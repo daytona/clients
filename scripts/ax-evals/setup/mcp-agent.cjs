@@ -1,12 +1,9 @@
 // Copyright Daytona Platforms Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Tells the evaluated agent's Claude Code session from the session Firegoat
-// grades the run with, which starts in the same project and reads the same
-// .mcp.json and settings. The harness launches the agent through the project's
-// .acpxrc.json, which gives it its own CLAUDE_CONFIG_DIR; another session has
-// another one. When the launch file names none, every session counts as the
-// agent's, so the restrictions fail closed. Exits 0 for the agent's session.
+// Exits 0 in the evaluated agent's session: the harness launches it through
+// /app/.acpxrc.json with its own CLAUDE_CONFIG_DIR (README.md). Without a
+// usable launch file every session counts as the agent's.
 const fs = require('node:fs')
 const path = require('node:path')
 

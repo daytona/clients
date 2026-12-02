@@ -116,7 +116,7 @@ print(json.dumps(module.eval_names(config)))
   assert.deepEqual(names, plan.evalsOf(config).map((entry) => entry.name))
 })
 
-test('MCP-only hook accepts Daytona tools and rejects all alternative execution surfaces', () => {
+test('MCP-only hook accepts Daytona tools and rejects all alternative execution surfaces', (t) => {
   // Given names from the allowed server, another server, and built-in tools.
   const cases = [
     ['mcp__daytona__sandbox_exec', 0], ['mcp__daytona__daytona_api_read', 0],
@@ -124,10 +124,12 @@ test('MCP-only hook accepts Daytona tools and rejects all alternative execution 
     ['Bash', 2], ['Agent', 2], ['Read', 2], ['WebFetch', 2], ['StructuredOutput', 2],
     ['mcp__other__sandbox_exec', 2], ['mcp__daytona_evil__sandbox_exec', 2], ['UnknownFutureTool', 2],
   ]
-  // When the actual PreToolUse program receives each call in a session it
-  // cannot tell from the agent's (no harness launch file), which it restricts.
+  // When the actual PreToolUse program receives each call in the agent's
+  // session, the first to call a tool.
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'ax-mcp-only-'))
+  t.after(() => fs.rmSync(state, { recursive: true, force: true }))
   const statuses = cases.map(([name]) => spawnSync(process.execPath, [path.join(setup, 'mcp-only.cjs')], {
-    input: JSON.stringify({ tool_name: name }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: os.tmpdir() },
+    input: JSON.stringify({ session_id: 'agent', tool_name: name }), encoding: 'utf8', env: { ...process.env, DAYTONA_AX_STATE: state },
   }).status)
   // Then only the configured server can execute tools; waiting for it to
   // connect is allowed.
@@ -222,7 +224,7 @@ test('the installed helpers run under a parent package.json of type module', (t)
     encoding: 'utf8',
   })
   const allowed = spawnSync(process.execPath, [path.join(installed, 'mcp-only.cjs')], {
-    input: JSON.stringify({ tool_name: 'mcp__daytona__sandbox_list' }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: root },
+    input: JSON.stringify({ session_id: 'agent', tool_name: 'mcp__daytona__sandbox_list' }), encoding: 'utf8', env: { ...process.env, DAYTONA_AX_STATE: installed },
   })
   // Then both run as CommonJS: the helper configures Claude Code, and the hook
   // allows a Daytona tool.
