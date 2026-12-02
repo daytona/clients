@@ -84,6 +84,8 @@ export interface SandboxStateWaitOptions {
    * of the last read.
    */
   readonly readAfterTarget?: () => boolean
+  /** The lifecycle call the wait belongs to, named by the `SandboxTerminalStateError` it throws. */
+  readonly operation?: string
 }
 
 function timeoutError(cause?: unknown): RequestTimeoutError {

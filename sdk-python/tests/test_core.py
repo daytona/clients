@@ -8326,7 +8326,8 @@ async def test_sandbox_wait_for_destroyed_holds_an_exact_long_poll_and_names_a_f
     assert exc_info.value.state == "error"
     assert exc_info.value.raw_state == "failed"
     assert exc_info.value.reason == "sandbox deletion did not finish"
-    assert str(exc_info.value) == "sandbox sbx reached terminal state error: sandbox deletion did not finish"
+    assert exc_info.value.operation == call
+    assert str(exc_info.value) == f"{call} did not complete: sandbox sbx is error: sandbox deletion did not finish"
     assert sandbox.error == "sandbox deletion did not finish"
 
 
@@ -8379,7 +8380,7 @@ async def test_sandbox_wait_raises_the_state_the_confirming_read_found_with_its_
         "deleted",
         "stale",
     )
-    assert str(exc_info.value) == "sandbox sbx reached terminal state destroyed: stale"
+    assert str(exc_info.value) == "wait did not complete: sandbox sbx is destroyed: stale"
 
 
 @pytest.mark.anyio
@@ -8448,13 +8449,59 @@ async def test_sandbox_wait_never_attaches_a_reason_it_did_not_just_read() -> No
 
     assert len(api.specs) == 2
     assert exc_info.value.reason is None
-    assert str(exc_info.value) == "sandbox sbx reached terminal state error"
+    assert str(exc_info.value) == "wait did not complete: sandbox sbx is error"
 
 
 def test_sandbox_terminal_state_error_without_a_reason_keeps_its_message() -> None:
     error = SandboxTerminalStateError("sbx", "error", reason="")
     assert str(error) == "sandbox sbx reached terminal state error"
     assert error.reason is None
+    assert error.operation is None
+
+
+def test_sandbox_terminal_state_error_names_its_operation() -> None:
+    error = SandboxTerminalStateError("sbx", "started", raw_state="running", reason="", operation="pause")
+    assert str(error) == "pause did not complete: sandbox sbx is started"
+    assert (error.operation, error.state, error.raw_state, error.reason) == ("pause", "started", "running", None)
+    assert (error.status_code, error.code, error.source) == (409, "CONFLICT", "SDK")
+
+
+# #580: every lifecycle call names itself in the terminal-state error its wait
+# raises, whatever error the events hub handed the wait.
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("call", "responses"),
+    [
+        ("start", [_sandbox_detail_payload("sbx", "stopped"), {}]),
+        ("stop", [{}]),
+        ("pause", [{}]),
+        ("resume", [{}]),
+        ("restart", [{}]),
+        ("delete", [{}]),
+        ("wait", []),
+    ],
+)
+async def test_every_lifecycle_call_names_itself_in_a_terminal_state_error(
+    call: str, responses: list[object]
+) -> None:
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    failed = _sandbox_detail_payload("sbx", "failed")
+    failed["error"] = "the host failed"
+    api = RecordingTransport([*responses, failed])
+    bind_api(client, api)
+    sandbox = lazy_sandbox(client, "sbx")
+    hub = _RejectingHub()
+    sandbox._hub = hub  # type: ignore[assignment]
+
+    with pytest.raises(SandboxTerminalStateError) as exc_info:
+        await getattr(sandbox, call)(timeout=10)
+
+    error = exc_info.value
+    assert (error.operation, error.state, error.raw_state, error.reason) == (
+        call, "error", "failed", "the host failed"
+    )
+    assert str(error) == f"{call} did not complete: sandbox sbx is error: the host failed"
+    assert (error.status_code, error.code, error.source) == (409, "CONFLICT", "SDK")
 
 
 @pytest.mark.anyio

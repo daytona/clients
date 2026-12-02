@@ -179,7 +179,7 @@ func TestWaitExpired_reportsTheCallersDeadlineEvenBeforeItsTimerFires(t *testing
 	// observed when that instant passed but before the context's own timer
 	// marked it done (the race the scheduler can produce).
 	sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
-	w, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	w, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 	require.NoError(t, err)
 	w.deadline, w.contextDeadline = time.Now().Add(-time.Millisecond), true
 
@@ -195,7 +195,7 @@ func TestWaitExpired_reportsTheCallersDeadlineEvenBeforeItsTimerFires(t *testing
 func TestWaitExpired_reportsTheSDKTimeoutForItsOwnBudget(t *testing.T) {
 	// Given a wait bound by its own budget
 	sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
-	w, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	w, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 	require.NoError(t, err)
 	w.deadline, w.contextDeadline = time.Now().Add(-time.Millisecond), false
 

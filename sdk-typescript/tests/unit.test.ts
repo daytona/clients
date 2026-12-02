@@ -2749,7 +2749,8 @@ describe('V2 model', () => {
     const error = await waiting
     expect(error).toBeInstanceOf(publicSdk.SandboxTerminalStateError)
     expect(error).toMatchObject({ state: 'error', rawState: 'failed', reason: 'sandbox deletion did not finish' })
-    expect((error as Error).message).toBe('sandbox sbx reached terminal state error: sandbox deletion did not finish')
+    expect(error).toMatchObject({ operation: call })
+    expect((error as Error).message).toBe(`${call} did not complete: sandbox sbx is error: sandbox deletion did not finish`)
     expect(sandbox.error).toBe('sandbox deletion did not finish')
     // `wait=deleted` is already met by `deleting`, so every poll would answer
     // at once while the deletion finishes; the exact form holds it.
@@ -2793,7 +2794,7 @@ describe('V2 model', () => {
       const moved = await sandbox.wait({ until: 'started', timeoutSeconds: 1 }).then(() => undefined, (e: unknown) => e)
       expect(moved).toBeInstanceOf(publicSdk.SandboxTerminalStateError)
       expect(moved).toMatchObject({ state: 'destroyed', rawState: 'deleted', reason: 'stale' })
-      expect((moved as Error).message).toBe('sandbox sbx reached terminal state destroyed: stale')
+      expect((moved as Error).message).toBe('wait did not complete: sandbox sbx is destroyed: stale')
     } finally {
       get.mockRestore()
       if (savedEnv === undefined) delete process.env['DAYTONA_SANDBOX_EVENTS']
@@ -2852,7 +2853,7 @@ describe('V2 model', () => {
       expect(error).toBeInstanceOf(publicSdk.SandboxTerminalStateError)
       expect(get).toHaveBeenCalledTimes(1)
       expect((error as { reason?: string }).reason).toBeUndefined()
-      expect((error as Error).message).toBe('sandbox sbx reached terminal state error')
+      expect((error as Error).message).toBe('wait did not complete: sandbox sbx is error')
     } finally {
       get.mockRestore()
       if (savedEnv === undefined) delete process.env['DAYTONA_SANDBOX_EVENTS']
@@ -2864,6 +2865,44 @@ describe('V2 model', () => {
     const error = new publicSdk.SandboxTerminalStateError('sbx', 'error', { rawState: 'failed', reason: '' })
     expect(error.message).toBe('sandbox sbx reached terminal state error')
     expect(error.reason).toBeUndefined()
+    expect(error.operation).toBeUndefined()
+  })
+
+  it('SandboxTerminalStateError names its operation', () => {
+    const error = new publicSdk.SandboxTerminalStateError('sbx', 'started', { rawState: 'running', operation: 'pause' })
+    expect(error.message).toBe('pause did not complete: sandbox sbx is started')
+    expect(error).toMatchObject({ operation: 'pause', state: 'started', rawState: 'running', statusCode: 409, code: 'CONFLICT', source: 'SDK' })
+  })
+
+  // #580: every lifecycle call names itself in the terminal-state error its
+  // wait throws, whatever error the events hub handed the wait (Python's twin
+  // is test_every_lifecycle_call_names_itself_in_a_terminal_state_error).
+  it.each(['start', 'stop', 'pause', 'resume', 'restart', 'delete', 'wait'] as const)('names %s in a terminal-state error', async (call) => {
+    const savedEnv = process.env['DAYTONA_SANDBOX_EVENTS']
+    process.env['DAYTONA_SANDBOX_EVENTS'] = '1'
+    const client = new Daytona({ apiKey: 'key' })
+    const api = clientInstance(client)
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, async () => { throw new Error('unused') }, api)
+    const shared = new publicSdk.SandboxTerminalStateError('sbx', 'error', { rawState: 'failed' })
+    jest.spyOn(hub, 'wait').mockRejectedValue(shared)
+    const sandbox = createSandbox({ id: 'sbx', status: 'running' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
+    jest.spyOn(api, 'post').mockResolvedValue({ data: {}, headers: {} })
+    jest.spyOn(api, 'delete').mockResolvedValue({ data: {}, headers: {} })
+    const get = jest.spyOn(api, 'get')
+    if (call === 'start') get.mockResolvedValueOnce(wire('stopped'))
+    get.mockResolvedValue(wire('failed', { error: 'the host failed' }))
+    try {
+      const error = await sandbox[call]({ timeoutSeconds: 10 }).then(() => undefined, (e: unknown) => e)
+      expect(error).toBeInstanceOf(publicSdk.SandboxTerminalStateError)
+      expect(error).not.toBe(shared)
+      expect(error).toMatchObject({ operation: call, state: 'error', rawState: 'failed', reason: 'the host failed', statusCode: 409, code: 'CONFLICT', source: 'SDK' })
+      expect((error as Error).message).toBe(`${call} did not complete: sandbox sbx is error: the host failed`)
+      expect(shared.operation).toBeUndefined()
+    } finally {
+      get.mockRestore()
+      if (savedEnv === undefined) delete process.env['DAYTONA_SANDBOX_EVENTS']
+      else process.env['DAYTONA_SANDBOX_EVENTS'] = savedEnv
+    }
   })
 
   it('updates the cached state before rethrowing a hub terminal-state rejection', async () => {
@@ -7440,7 +7479,7 @@ describe('toolbox service request shaping', () => {
       .mockResolvedValueOnce(new Uint8Array([0xef, 0xbb, 0xbf, 0x68, 0x69]).buffer)
       .mockResolvedValueOnce(new Uint8Array([0xff]).buffer)
     await expect(fs.readText('/tmp/bom')).resolves.toBe('\uFEFFhi')
-    await expect(fs.readText('/tmp/bad')).rejects.toMatchObject({ name: 'TypeError' })
+    await expect(fs.readText('/tmp/bad')).rejects.toMatchObject({ name: 'BadRequestError', code: 'BAD_REQUEST', source: 'SDK', cause: expect.objectContaining({ name: 'TypeError' }) })
   })
 
   it('shapes git namespace routes and list response variants', async () => {

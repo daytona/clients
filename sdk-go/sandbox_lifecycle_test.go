@@ -187,3 +187,45 @@ func TestLifecycle_whenTransitionFails_preservesRawReason(t *testing.T) {
 		})
 	}
 }
+
+func TestLifecycle_whenTransitionFails_namesTheOperation(t *testing.T) {
+	for _, verb := range []string{"start", "stop", "pause", "resume", "restart", "delete", "wait"} {
+		t.Run(verb, func(t *testing.T) {
+			// Given: every read shows the sandbox failed.
+			detail := sandboxFixture("sbx")
+			detail["status"], detail["error"] = "failed", "the host failed"
+			routes := map[string]http.HandlerFunc{"GET /sandboxes/sbx": jsonHandler(t, detail)}
+			switch verb {
+			case "delete":
+				routes["DELETE /sandboxes/sbx"] = jsonHandler(t, map[string]string{})
+			case "start", "wait":
+				// No request: the state read decides.
+			default:
+				routes["POST /sandboxes/sbx/"+verb] = jsonHandler(t, map[string]string{})
+			}
+			fake := newFakeServer(t, routes)
+			client := newTestClient(t, fake.Server)
+			sandbox, err := client.lifecycleSandbox("sbx")
+			require.NoError(t, err)
+			call := map[string]func() error{
+				"start":   func() error { return sandbox.Start(t.Context(), nil) },
+				"stop":    func() error { return sandbox.Stop(t.Context(), nil) },
+				"pause":   func() error { return sandbox.Pause(t.Context(), nil) },
+				"resume":  func() error { return sandbox.Resume(t.Context(), nil) },
+				"restart": func() error { return sandbox.Restart(t.Context(), nil) },
+				"delete":  func() error { return sandbox.Delete(t.Context(), nil) },
+				"wait":    func() error { return sandbox.Wait(t.Context(), nil) },
+			}[verb]
+			// When
+			err = call()
+			// Then
+			var terminal *SandboxTerminalStateError
+			require.ErrorAs(t, err, &terminal)
+			require.Equal(t, verb, terminal.Operation)
+			require.Equal(t, SandboxStateError, terminal.State)
+			require.Equal(t, "daytona: "+verb+" did not complete: sandbox sbx is error: the host failed (CONFLICT, HTTP 409)",
+				err.Error())
+			require.ErrorIs(t, err, ErrConflict)
+		})
+	}
+}
