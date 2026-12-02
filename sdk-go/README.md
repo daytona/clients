@@ -348,10 +348,12 @@ Every duration is a `time.Duration`:
   `daytona.WaitForever` removes the SDK's wait deadline. When `Sandbox.Wait`
   or a lifecycle operation returns nil, `State()` reports the target it
   observed. They wait as described in [How waits work](#how-waits-work).
-  `Resume` of a macOS sandbox read it once more after the target is reported,
-  while budget remains and never after destroyed, for the boot mode and the
-  reservation (`Client.Resume` by ID knows the class only when a read during
-  the wait reported it): a failed read keeps the observed success, and a read
+  `Start` and `Resume` of a macOS sandbox read it once more after the target
+  is reported, while budget remains and never after destroyed, for the boot
+  mode and the reservation (`Start`, also by ID, reads the sandbox before it
+  acts, so it always knows the class; `Client.Resume` by ID knows the class
+  only when a read during the wait reported it): a failed read keeps the
+  observed success, and a read
   that shows another state decides (destroying, destroyed or error return
   `*daytona.SandboxTerminalStateError` at once; any other state, such as
   stopped or paused, keeps the wait polling until the deadline). `Start` on a sandbox that
