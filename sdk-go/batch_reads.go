@@ -79,6 +79,9 @@ type batchMember struct {
 	backlog  []batchResult
 	slot     *batchSlot
 	lastRead time.Time
+	// decides reports whether a read showing a state ends the member's wait
+	// (one of its targets or terminal states); nil: none is known.
+	decides func(SandboxState) bool
 }
 
 // slotID is one sandbox a batch reads: the spelling its requests carry and
@@ -174,8 +177,12 @@ func (c *Client) batches() *batchReader {
 // join reads id in every round of its batch until leave; each round's answer
 // replaces any the member has not taken yet.
 // ctx lends its values (not its cancellation) to the batch it starts.
-func (b *batchReader) join(ctx context.Context, id string, query func() batchQuery, deadline time.Time) *batchMember {
-	member := &batchMember{id: id, query: query, deadline: deadline, results: make(chan batchResult, 1)}
+func (b *batchReader) join(
+	ctx context.Context, id string, query func() batchQuery, deadline time.Time, decides func(SandboxState) bool,
+) *batchMember {
+	member := &batchMember{
+		id: id, query: query, deadline: deadline, results: make(chan batchResult, 1), decides: decides,
+	}
 	if err := idTooLong(id); err != nil {
 		// No batch can carry it, and the API refuses the query string: the
 		// wait fails, with no request sent.
@@ -567,6 +574,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	}
 	rounds.backoff, rounds.pause = 0, 0
 	slot.answered(result, members)
+	b.settle(result, members)
 	b.mu.Unlock()
 	deliverAnswer(result, members, elapsed)
 	return true
@@ -636,6 +644,29 @@ func deliverAnswer(result batchAnswer, members []*batchMember, elapsed time.Dura
 			continue
 		}
 		deliver(member, batchResult{detail: observation, found: ok, elapsed: elapsed})
+	}
+}
+
+// settle takes the members an answer decides out of their batch at once
+// (under b.mu), before their waits look: a sandbox missing from a complete
+// answer, or one whose state is a target or terminal state of the member's
+// wait. The batch's next round, due at once after a read held longer than
+// the minimum interval, then carries only the members still waiting.
+func (b *batchReader) settle(result batchAnswer, members []*batchMember) {
+	for _, member := range members {
+		identity := sandboxIdentity(member.id)
+		if _, refused := result.refused[identity]; refused {
+			continue
+		}
+		observation, ok := result.found[identity]
+		switch {
+		case !ok && result.partial:
+			continue
+		case !ok:
+		case member.decides == nil || !member.decides(observation.info.State):
+			continue
+		}
+		b.remove(member)
 	}
 }
 

@@ -159,9 +159,12 @@ func (o *waitObserver) startReading(ctx context.Context, once bool) {
 	}
 	o.once = once
 	o.unheld.Store(once)
-	o.member = o.w.sandbox.client.batches().join(ctx, o.w.sandbox.id, func() batchQuery {
-		return o.w.batchQuery(&o.batchRaw, o.unheld.Load())
-	}, o.w.deadline)
+	w := o.w
+	o.member = w.sandbox.client.batches().join(ctx, w.sandbox.id, func() batchQuery {
+		return w.batchQuery(&o.batchRaw, o.unheld.Load())
+	}, w.deadline, func(state SandboxState) bool {
+		return w.target(state) || slices.Contains(w.terminal, state)
+	})
 }
 
 func (o *waitObserver) stopReading() {

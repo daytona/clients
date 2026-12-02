@@ -1808,3 +1808,80 @@ func TestSocketOnly_batchedReadsGrowWithSandboxesNotWaits(t *testing.T) {
 		})
 	}
 }
+
+func TestSocketOnly_aHeldAnswerThatDecidesEveryWaitIsNotFollowedByAnotherRequest(t *testing.T) {
+	for _, count := range []int{1, 200} {
+		t.Run(strconv.Itoa(count), func(t *testing.T) {
+			// Given: waits on running sandboxes whose held request is answered
+			// after 1.5 s (longer than the minimum interval, so a next round
+			// would be due at once).
+			release := make(chan struct{})
+			api := newSocketOnlyAPI(t, func(string) string { return "running" })
+			api.holdBatch = func(string) <-chan struct{} { return release }
+			client := api.client(t, api.server(), false)
+			results := make([]error, count)
+			var group sync.WaitGroup
+			for index := range count {
+				sandbox, err := client.lifecycleSandbox("sb" + strconv.Itoa(index) + "-region-a")
+				require.NoError(t, err)
+				group.Go(func() { results[index] = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) })
+			}
+			time.Sleep(1500 * time.Millisecond)
+			api.mu.Lock()
+			api.holdBatch = nil
+			before := len(api.batches)
+			api.mu.Unlock()
+			// When
+			close(release)
+			group.Wait()
+			for _, err := range results {
+				require.NoError(t, err)
+			}
+			time.Sleep(1500 * time.Millisecond)
+			// Then: the answer decided every wait, so no request follows it.
+			_, after, _, _ := api.counts()
+			require.Equal(t, before, after)
+		})
+	}
+}
+
+func TestSocketOnly_aHeldAnswerIsFollowedAtOnceForTheWaitsItLeftWaiting(t *testing.T) {
+	// Given: two waits for running in one held batch; one sandbox runs, the
+	// other is still booting when the held request is answered after 1.5 s.
+	release := make(chan struct{})
+	var booted atomic.Bool
+	api := newSocketOnlyAPI(t, func(id string) string {
+		if id == "late-region-a" && !booted.Load() {
+			return "booting"
+		}
+		return "running"
+	})
+	api.holdBatch = func(string) <-chan struct{} { return release }
+	client := api.client(t, api.server(), false)
+	done := make(chan error, 2)
+	for _, id := range []string{"early-region-a", "late-region-a"} {
+		sandbox, err := client.lifecycleSandbox(id)
+		require.NoError(t, err)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) }()
+	}
+	time.Sleep(1500 * time.Millisecond)
+	api.mu.Lock()
+	api.holdBatch = func(string) <-chan struct{} { return nil }
+	before := len(api.batches)
+	api.mu.Unlock()
+	// When
+	close(release)
+	require.NoError(t, <-done)
+	// Then: the next round goes out at once, carrying only the wait still
+	// waiting.
+	require.Eventually(t, func() bool {
+		_, batches, _, _ := api.counts()
+		return batches > before
+	}, 500*time.Millisecond, 5*time.Millisecond)
+	api.mu.Lock()
+	next := api.batches[before]["ids"][0]
+	api.mu.Unlock()
+	require.Equal(t, "late-region-a", next)
+	booted.Store(true)
+	require.NoError(t, <-done)
+}

@@ -335,7 +335,13 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   other reads keep `readRetryable`, where a 429 `LIMIT_EXCEEDED` is final), and the
   read back-off on transient failures. A wait that joins a batch on the wire
   signals `batchSlot.joined`; `readJoinable` cancels the request once 1s has
-  passed since it began and the round re-issues it with the newcomer. A new
+  passed since it began and the round re-issues it with the newcomer. An
+  answer takes the members it decides out of their batch at once
+  (`batchReader.settle`, using each member's `decides`: a missing sandbox,
+  or a target or terminal state of its wait), as Python and TypeScript
+  settle their waits synchronously, so the next round, due at once after a
+  read held longer than the minimum interval, carries only the members
+  still waiting. A new
   batch waits up to 50ms for waits registering together (`newTestClient`
   turns that off so virtual clocks advance). An item is merged into the
   handle by `acceptBatchItem` / `mergeBatchItem`: its state; every field it
