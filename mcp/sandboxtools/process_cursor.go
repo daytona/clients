@@ -23,8 +23,10 @@ const (
 	// logRecoveries bounds the retention answers one page read follows: a
 	// daemon's floor moves a few times while a fast writer outruns the read.
 	logRecoveries = 8
-	logHalf       = 16 << 10
-	cursorLimit   = 8192
+	// logPageFloor is the least budget a page request is sent with.
+	logPageFloor = 64 << 10
+	logHalf      = 16 << 10
+	cursorLimit  = 8192
 )
 
 type logChannel uint8

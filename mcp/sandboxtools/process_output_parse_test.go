@@ -220,3 +220,19 @@ func TestExec_whenCreateIsCutChargesTheNameLookup(t *testing.T) {
 	require.True(t, isError, text)
 	require.LessOrEqual(t, daemon.consumed, int64(logParseLimit+parseSlack*4))
 }
+
+func TestProcessLogs_whenTooLittleBudgetIsLeftSendsNoPageRequest(t *testing.T) {
+	// Given: a read with less budget left than a daemon's answer may take.
+	daemon := &hostileDaemon{floors: true}
+	output, err := newProcessOutput("")
+	require.NoError(t, err)
+	output.parsedBytes = output.parseCeiling() - 200
+	c := &call{env: Env{SandboxID: "sandbox", Daemon: daemon, OS: OSLinux}}
+	// When
+	err = output.requestPage(t.Context(), c, "record")
+	// Then: the read stops where it is, without a request whose answer could
+	// not be read within the budget.
+	require.ErrorIs(t, err, errOutputStop)
+	require.True(t, output.stopped)
+	require.Zero(t, daemon.logs)
+}

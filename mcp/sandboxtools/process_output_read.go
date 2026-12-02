@@ -101,7 +101,9 @@ func (o *processOutput) requestPage(ctx context.Context, c *call, id string) (er
 	// call never parses more than logParseLimit; a page cut by it ends the
 	// read like one past logPageLimit.
 	budget := min(logPageLimit, o.parseCeiling()-o.parsedBytes)
-	if budget <= 0 {
+	if budget < logPageFloor {
+		// Too little is left for a page, or for the daemon's answer when it
+		// refuses one: stop here, as at the limit.
 		o.stopAtLimit(errOutputStop)
 		return errOutputStop
 	}

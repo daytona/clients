@@ -119,7 +119,7 @@ func (s *State) finishInfo(entry *infoEntry, value sandboxInfo, ttl time.Duratio
 	close(entry.ready)
 	entry.ready = nil
 	entry.cancel = nil
-	if ttl == 0 {
+	if ttl == 0 && s.info[entry.key] == entry {
 		delete(s.info, entry.key)
 	}
 	s.trimInfo()
@@ -149,5 +149,9 @@ func (s *State) releaseInfo(entry *infoEntry) {
 	entry.waiters--
 	if entry.waiters == 0 && entry.cancel != nil {
 		entry.cancel()
+		// A later caller starts its own read instead of joining this one.
+		if s.info[entry.key] == entry {
+			delete(s.info, entry.key)
+		}
 	}
 }

@@ -65,19 +65,19 @@ func joinWorkingDirectory(base string, value guestPath, os OS) (string, error) {
 }
 
 // workingDirectory reads the sandbox's metadata for the base of relative
-// paths, whose directory is "" when there is none. A failed read by the guest
-// means there is none. A platform answer, such as a sandbox that is not
-// running or a rejected token, is returned, so the caller can resume the
-// sandbox, refresh its token or name the state. A quiet read neither waits for
-// a starting sandbox nor wakes one, so its platform answer is first checked by
+// paths, whose directory is "" when there is none. A failed read by the guest,
+// a timeout or a lost connection means there is none. A platform answer given
+// before anything reached the sandbox, such as a sandbox that is not running
+// or a rejected token, is returned, so the caller can resume the sandbox,
+// refresh its token or name the state. A quiet read neither waits for a
+// starting sandbox nor wakes one, so its platform answer is first checked by
 // repeating the read as an ordinary tool request, whose metadata is returned.
 func (c *call) workingDirectory(ctx context.Context) (sandboxInfo, error) {
 	info := c.state.sandboxInfo(ctx, c.env)
 	if err := ctx.Err(); err != nil {
 		return sandboxInfo{}, err
 	}
-	var outcome *OutcomeError
-	if !errors.As(info.err, &outcome) {
+	if !platformAnswer(info.err) {
 		return info, nil
 	}
 	if !c.env.Daemon.QuietReads() {
@@ -87,8 +87,16 @@ func (c *call) workingDirectory(ctx context.Context) (sandboxInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return sandboxInfo{}, err
 	}
-	if awake.err != nil {
+	if platformAnswer(awake.err) {
 		return sandboxInfo{}, awake.err
 	}
 	return awake, nil
+}
+
+// platformAnswer reports whether err is the platform's answer for the
+// sandbox, given before the request was delivered, rather than a failure of
+// the request itself.
+func platformAnswer(err error) bool {
+	var outcome *OutcomeError
+	return errors.As(err, &outcome) && outcome.Delivery == NotDelivered
 }

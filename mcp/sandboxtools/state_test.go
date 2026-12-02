@@ -121,3 +121,45 @@ func TestInfo_whenSuccessfulCacheExpires(t *testing.T) {
 	require.True(t, inputs.Workdir)
 	require.Equal(t, ActivityProcess, inputs.Activity)
 }
+
+func TestSandboxInfo_whenSharedReadWasCancelledStartsAFreshRead(t *testing.T) {
+	// Given: the only caller of a read left, cancelling it, and the read has
+	// not finished yet.
+	gate, firstDone := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	var reads atomic.Int32
+	daemon := infoDaemon{quiet: true, read: func(ctx context.Context, _ DoOptions) (*http.Response, error) {
+		if reads.Add(1) == 1 {
+			defer close(firstDone)
+			<-ctx.Done()
+			<-gate
+			return nil, ctx.Err()
+		}
+		return infoResponse(`{"workDir":"/app"}`), nil
+	}}
+	state := NewState(StateConfig{})
+	defer state.Close()
+	env := Env{SandboxID: "sandbox", OS: OSLinux, Daemon: daemon}
+	first, cancel := context.WithCancel(t.Context())
+	left := make(chan struct{})
+	go func() {
+		defer close(left)
+		state.sandboxInfo(first, env)
+	}()
+	for reads.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	<-left
+	timer := time.AfterFunc(time.Second, release)
+	defer func() {
+		timer.Stop()
+		release()
+		<-firstDone
+	}()
+	// When: another caller asks.
+	info := state.sandboxInfo(t.Context(), env)
+	// Then: it gets an answer of its own, not the cancelled read's.
+	require.Equal(t, "/app", info.directory)
+	require.Equal(t, int32(2), reads.Load())
+}

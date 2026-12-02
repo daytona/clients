@@ -150,6 +150,7 @@ func TestWorkingDirectory_whenPOSIXNameLooksLikeWindowsPath(t *testing.T) {
 func TestWorkingDirectory_whenPlatformAnswersForTheSandbox(t *testing.T) {
 	notRunning := &OutcomeError{Status: 409, Code: "SANDBOX_NOT_RUNNING", Delivery: NotDelivered}
 	rejected := &OutcomeError{Status: 401, Code: "UNAUTHORIZED", Delivery: NotDelivered}
+	lost := &OutcomeError{Code: "CONNECTION_FAILED", Delivery: DeliveryUnknown}
 	for _, tc := range []struct {
 		name      string
 		quiet     bool
@@ -164,6 +165,9 @@ func TestWorkingDirectory_whenPlatformAnswersForTheSandbox(t *testing.T) {
 		{"still not running", true, notRunning, notRunning, "", "SANDBOX_NOT_RUNNING", 2},
 		{"not running, ordinary read", false, nil, notRunning, "", "SANDBOX_NOT_RUNNING", 1},
 		{"token rejected", false, nil, rejected, "", "UNAUTHORIZED", 1},
+		// A lost connection or a timeout is no answer: there is no directory.
+		{"connection lost", false, nil, lost, "", "BAD_REQUEST", 1},
+		{"quiet answer, then connection lost", true, notRunning, lost, "", "BAD_REQUEST", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given
@@ -188,6 +192,12 @@ func TestWorkingDirectory_whenPlatformAnswersForTheSandbox(t *testing.T) {
 			if tc.wantCode == "" {
 				require.NoError(t, err)
 				require.Equal(t, tc.want, target)
+				return
+			}
+			if tc.wantCode == "BAD_REQUEST" {
+				var local *localError
+				require.ErrorAs(t, err, &local)
+				require.Contains(t, local.message, "give an absolute path")
 				return
 			}
 			var outcome *OutcomeError
