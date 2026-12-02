@@ -169,6 +169,7 @@ _STALE_SWEEP_IDS_PER_S: Final = 1_500
 # Utilities
 # ---------------------------------------------------------------------------
 
+
 def region_of(sandbox_id: str) -> str:
     """Return the region tag from a sandbox id, ``"_"`` when it has none.
 
@@ -2795,36 +2796,57 @@ class WaitHub:
         # ids when it goes out (those that joined during the window included).
         for sandbox_id, entry in entries.items():
             entry.bound_at = self._confirm_bound(sandbox_id)
-        if len(entries) == 1:
-            ((sandbox_id, entry),) = entries.items()
+        # One read per sandbox, whatever the number of spellings its waits
+        # use: the answer reaches every spelling (by identity).
+        spellings: Dict[str, List[str]] = {}
+        for sandbox_id in entries:
+            spellings.setdefault(sandbox_identity(sandbox_id), []).append(sandbox_id)
+        if len(spellings) == 1:
+            ((group,),) = (tuple(spellings.values()),)
+            bound_at = max(entries[sandbox_id].bound_at for sandbox_id in group)
+            for sandbox_id in group:
+                entries[sandbox_id].bound_at = bound_at
             await self._confirm_single(
-                window.reader, sandbox_id, entry.future, self._bound_timeout(entry.bound_at)
+                window.reader,
+                group[0],
+                [entries[sandbox_id].future for sandbox_id in group],
+                self._bound_timeout(bound_at),
             )
             return
-        chunks: List[List[str]] = [[]]
+        chunks: List[List[List[str]]] = [[]]
         id_bytes = 0
-        for sandbox_id in entries:
-            cost = len(quote(sandbox_id, safe="")) + 3
+        for group in spellings.values():
+            cost = len(quote(group[0], safe="")) + 3
             if len(chunks[-1]) >= _BATCH_MAX_IDS or (chunks[-1] and id_bytes + cost > _BATCH_MAX_ID_BYTES):
                 chunks.append([])
                 id_bytes = 0
-            chunks[-1].append(sandbox_id)
+            chunks[-1].append(group)
             id_bytes += cost
         requests = []
         for chunk in chunks:
-            bound_at = max(entries[sandbox_id].bound_at for sandbox_id in chunk)
-            for sandbox_id in chunk:
+            members = [sandbox_id for group in chunk for sandbox_id in group]
+            bound_at = max(entries[sandbox_id].bound_at for sandbox_id in members)
+            for sandbox_id in members:
                 entries[sandbox_id].bound_at = bound_at
-            requests.append(self._confirm_batch(window.reader, chunk, entries, self._bound_timeout(bound_at)))
+            requests.append(
+                self._confirm_batch(
+                    window.reader,
+                    [group[0] for group in chunk],
+                    members,
+                    entries,
+                    self._bound_timeout(bound_at),
+                )
+            )
         await asyncio.gather(*requests)
 
     async def _confirm_single(
         self,
         reader: _Reader,
         sandbox_id: str,
-        future: asyncio.Future[Tuple[JsonObject, bool]],
+        futures: List[asyncio.Future[Tuple[JsonObject, bool]]],
         timeout: Optional[float],
     ) -> None:
+        """One plain read of a sandbox, answering every spelling's future."""
         from ._api_core import sandbox_detail_wire  # a cycle at import time
 
         try:
@@ -2834,27 +2856,31 @@ class WaitHub:
                         reader.send(
                             RequestSpec("GET", f"/sandboxes/{quote(sandbox_id, safe='')}", timeout=timeout)
                         ),
-                        [future],
+                        futures,
                     )
                 )
             )
         except _Abandoned:
             return
         except asyncio.CancelledError:
-            if not future.done():
-                future.cancel()
+            for future in futures:
+                if not future.done():
+                    future.cancel()
             raise
         except BaseException as error:  # handed to the confirming read
-            if not future.done():
-                future.set_exception(error)
+            for future in futures:
+                if not future.done():
+                    future.set_exception(error)
             return
-        if not future.done():
-            future.set_result((detail, True))
+        for future in futures:
+            if not future.done():
+                future.set_result((detail, True))
 
     async def _confirm_batch(
         self,
         reader: _Reader,
         ids: List[str],
+        members: List[str],
         entries: Dict[str, _ConfirmEntry],
         timeout: Optional[float],
     ) -> None:
@@ -2862,29 +2888,30 @@ class WaitHub:
         its plain read would be: its item, or, when the answer omits it, not
         found (unknown when the answer is partial, a read that could not be
         had). A failed request is a failed read of each id, never a missing
-        sandbox."""
+        sandbox. ``ids`` carries one spelling per sandbox; ``members`` are
+        every spelling whose read it answers (by identity)."""
         try:
             # Bounded by the latest of the waits' budgets (``timeout``), and
             # cancelled once all of them left; the answer decides only the
             # waits still waiting.
             found, partial, refused = await _while_awaited(
                 self._batch_request(reader, ids, None, timeout=timeout),
-                [entries[sandbox_id].future for sandbox_id in ids],
+                [entries[sandbox_id].future for sandbox_id in members],
             )
         except _Abandoned:
             return
         except asyncio.CancelledError:
-            for sandbox_id in ids:
+            for sandbox_id in members:
                 if not entries[sandbox_id].future.done():
                     entries[sandbox_id].future.cancel()
             raise
         except BaseException as error:  # handed to each confirming read
             mark_batch_request_failure(error)
-            for sandbox_id in ids:
+            for sandbox_id in members:
                 if not entries[sandbox_id].future.done():
                     entries[sandbox_id].future.set_exception(error)
             return
-        for sandbox_id in ids:
+        for sandbox_id in members:
             future = entries[sandbox_id].future
             if future.done():
                 continue

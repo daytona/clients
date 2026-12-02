@@ -3103,39 +3103,51 @@ export class WaitHub {
     // Each request is bounded by the latest budget among the waits on its ids
     // when it goes out (those that joined during the window included).
     for (const [sandboxId, entry] of entries) entry.boundAtMs = this.confirmBound(sandboxId)
-    if (entries.length === 1) {
-      const [sandboxId, entry] = entries[0]!
-      const signal = this.confirmRequestSignal([entry])
-      const timeout = boundTimeoutMs(entry.boundAtMs)
+    // One read per sandbox, whatever the number of spellings its waits use:
+    // the answer reaches every spelling (by identity).
+    const spellings = new Map<string, string[]>()
+    for (const [sandboxId] of entries) {
+      const identity = sandboxIdentity(sandboxId)
+      spellings.set(identity, [...(spellings.get(identity) ?? []), sandboxId])
+    }
+    const bind = (members: readonly string[]): number => {
+      const boundAtMs = Math.max(...members.map((id) => window.entries.get(id)!.boundAtMs))
+      for (const id of members) window.entries.get(id)!.boundAtMs = boundAtMs
+      return boundAtMs
+    }
+    if (spellings.size === 1) {
+      const members = [...spellings.values()][0]!
+      const group = members.map((id) => window.entries.get(id)!)
+      const signal = this.confirmRequestSignal(group)
+      const timeout = boundTimeoutMs(bind(members))
       try {
-        const response = await window.reader.get<SandboxDto>(`/sandboxes/${strictUriEncode(sandboxId)}`, timeout === undefined ? { signal } : { timeout, signal })
+        const response = await window.reader.get<SandboxDto>(`/sandboxes/${strictUriEncode(members[0]!)}`, timeout === undefined ? { signal } : { timeout, signal })
         // The whole sandbox, as a handle takes it: a field that breaks the
         // contract fails the read before any wait shares it.
         assertSandboxResponse(response.data)
         metadataFromSandbox(response.data)
-        entry.resolve([response.data, true])
+        for (const entry of group) entry.resolve([response.data, true])
       } catch (error) {
-        entry.reject(error)
+        for (const entry of group) entry.reject(error)
       }
       return
     }
-    const chunks: string[][] = [[]]
+    const chunks: string[][][] = [[]]
     let idBytes = 0
-    for (const [sandboxId] of entries) {
-      const cost = idCost(sandboxId)
+    for (const group of spellings.values()) {
+      const cost = idCost(group[0]!)
       const chunk = chunks[chunks.length - 1]!
       if (chunk.length >= BATCH_MAX_IDS || (chunk.length > 0 && idBytes + cost > BATCH_MAX_ID_BYTES)) {
         chunks.push([])
         idBytes = 0
       }
-      chunks[chunks.length - 1]!.push(sandboxId)
+      chunks[chunks.length - 1]!.push(group)
       idBytes += cost
     }
     await Promise.all(
-      chunks.map((ids) => {
-        const boundAtMs = Math.max(...ids.map((id) => window.entries.get(id)!.boundAtMs))
-        for (const id of ids) window.entries.get(id)!.boundAtMs = boundAtMs
-        return this.confirmBatch(window, ids, boundTimeoutMs(boundAtMs))
+      chunks.map((chunk) => {
+        const members = chunk.flat()
+        return this.confirmBatch(window, chunk.map((group) => group[0]!), members, boundTimeoutMs(bind(members)))
       }),
     )
   }
@@ -3148,19 +3160,21 @@ export class WaitHub {
   }
 
   /** One unheld batch-wait of confirming reads. Each id is decided as its plain read would be: its item, or, when the answer omits it, not found (unknown when the answer is partial: a read that could not be had). A failed request is a failed read of each id, never a missing sandbox. */
-  private async confirmBatch(window: ConfirmWindow, ids: readonly string[], timeoutMs: number | undefined): Promise<void> {
+  private async confirmBatch(window: ConfirmWindow, ids: readonly string[], members: readonly string[], timeoutMs: number | undefined): Promise<void> {
     let answer: { found: Map<string, SandboxDto>; partial: boolean; refused: Map<string, Error> }
     try {
       // Bounded by the latest of the waits' budgets, and aborted once all
-      // of them left; the answer decides only the waits still waiting.
-      const signal = this.confirmRequestSignal(ids.map((id) => window.entries.get(id)!))
+      // of them left; the answer decides only the waits still waiting. `ids`
+      // carries one spelling per sandbox; `members` are every spelling whose
+      // read it answers (by identity).
+      const signal = this.confirmRequestSignal(members.map((id) => window.entries.get(id)!))
       answer = await this.batchRequest(window.reader, ids, undefined, { timeoutMs, signal })
     } catch (error) {
       if (error !== null && typeof error === 'object') batchRequestFailures.add(error)
-      for (const id of ids) window.entries.get(id)?.reject(error)
+      for (const id of members) window.entries.get(id)?.reject(error)
       return
     }
-    for (const id of ids) {
+    for (const id of members) {
       const entry = window.entries.get(id)
       if (entry === undefined) continue
       const identity = sandboxIdentity(id)

@@ -3036,4 +3036,35 @@ describe('review round 5', () => {
       await h.detach()
     }
   })
+
+  it.each([[1, 256], [2, 3]] as const)('counts sandboxes, not spellings, in a confirming read (%d sandboxes, %d spellings each)', async (sandboxes, spellings) => {
+    // Waits on several case spellings of each sandbox see one terminal report
+    // per spelling: the confirming read carries each sandbox once (a lone one
+    // as a plain read), and its answer reaches every spelling.
+    const spell = (sandbox: number, index: number): string =>
+      [...`${'abcdef'.repeat(5)}a${sandbox}`].map((c, i) => (i < 8 && index & (1 << i) ? c.toUpperCase() : c)).join('')
+    const ids = Array.from({ length: sandboxes }, (_, sandbox) => Array.from({ length: spellings }, (_, index) => spell(sandbox, index))).flat()
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(new Set(ids.map(sandboxIdentity)).size).toBe(sandboxes)
+    const api = fakeApi(() => 'booting')
+    const asked: string[][] = []
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+      asked.push(url === '/sandboxes/batch-wait' ? String(config?.params?.['ids']).split(',') : [url.split('/').pop()!])
+      return original(url, config)
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const sock = (): { refuted: Map<string, unknown> } => [...(h as unknown as { sockets: Map<string, { refuted: Map<string, unknown> }> }).sockets.values()][0]!
+    try {
+      for (const id of ids) h.wait(id, started(), { timeout: 0, reader: api.instance }).catch(() => undefined)
+      await until(() => ws.subscribed().flat().length >= ids.length)
+      for (const id of ids) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
+      await until(() => sock().refuted.size === ids.length)
+      expect(asked).toHaveLength(1)
+      expect(asked[0]).toHaveLength(sandboxes)
+    } finally {
+      await h.detach()
+    }
+  })
 })

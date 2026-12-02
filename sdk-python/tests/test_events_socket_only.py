@@ -3673,9 +3673,10 @@ async def test_a_refuted_reports_back_off_is_only_ever_lengthened(
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
 
     async def booting(
-        _reader: object, _sandbox_id: str, future: asyncio.Future[object], _timeout: object
+        _reader: object, _sandbox_id: str, futures: List[asyncio.Future[object]], _timeout: object
     ) -> None:
-        future.set_result(({"status": "booting"}, True))
+        for future in futures:
+            future.set_result(({"status": "booting"}, True))
 
     hub._confirm_single = booting  # type: ignore[method-assign,assignment]
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
@@ -4011,4 +4012,51 @@ async def test_braced_and_urn_uuid_spellings_carry_no_region_tag(spelling: str) 
             )
         assert len(api.batches) == 3
     finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("sandboxes", "spellings"), [(1, 256), (2, 3)])
+async def test_confirming_reads_count_sandboxes_not_spellings(sandboxes: int, spellings: int) -> None:
+    # Waits on several case spellings of each sandbox see one terminal report
+    # per spelling: the confirming read carries each sandbox once (a lone one
+    # as a plain read), and its answer reaches every spelling.
+    def spell(sandbox: int, index: int) -> str:
+        hex_text = f"{'abcdef' * 5}a{sandbox}"
+        return "".join(c.upper() if i < 8 and index & (1 << i) else c for i, c in enumerate(hex_text))
+
+    ids = [spell(sandbox, index) for sandbox in range(sandboxes) for index in range(spellings)]
+    assert len(set(ids)) == len(ids)
+    assert len({events_module.sandbox_identity(sid) for sid in ids}) == sandboxes
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    asked: List[List[str]] = []
+
+    def read(request: httpx.Request) -> httpx.Response:
+        query = parse_qs(urlsplit(str(request.url)).query)
+        names = query["ids"][0].split(",") if query else [request.url.path.rsplit("/", 1)[1]]
+        asked.append(names)
+        items = [_sandbox_detail_payload(sid, "booting") for sid in names]
+        return httpx.Response(200, json={"sandboxes": items} if query else items[0])
+
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(side_effect=lambda _r: _ticket())
+            router.get(url__regex=r"/sandboxes/[^/]+$").mock(side_effect=read)
+            tasks = [asyncio.create_task(hub.wait(sid, predicate, timeout=0)) for sid in ids]
+            await _until(lambda: sum(map(len, _subscribed(ws))) >= len(ids))
+            for sid in ids:
+                ws.inject({"type": "event", "id": sid, "status": "failed", "version": 1})
+            sock = next(iter(hub._sockets.values()))
+            await _until(lambda: len(sock.refuted) == len(ids))
+        assert len(asked) == 1
+        assert len(asked[0]) == sandboxes
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await hub._close_hub()
