@@ -18,7 +18,6 @@ import os
 import random
 import re
 import sys
-import uuid
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import (
@@ -324,15 +323,32 @@ def _base58_uuid(text: str) -> Optional[bytes]:
     return raw if len(raw) == 16 else None
 
 
-def sandbox_identity(sandbox_id: str) -> str:
-    """The sandbox a sandbox id names, whatever its spelling: the API accepts a
-    bare UUID, and base58 of its 16 bytes with or without the ``sbx_`` prefix
-    and the region tag, and answers with its canonical spelling. Two ids of
-    one sandbox have one identity; an id that decodes to none is its own."""
-    try:
-        return uuid.UUID(sandbox_id).hex
-    except ValueError:
-        pass
+_HEX_DIGITS: Final = frozenset("0123456789abcdefABCDEF")
+
+
+def _uuid_hex(text: str) -> Optional[str]:
+    """The lower-case hex of a UUID in the spellings the API accepts: 32 hex
+    digits, the hyphenated 36-character form, that form in braces, or that
+    form after a lower-case ``urn:uuid:``; hex digits in either case."""
+    if len(text) == 38 and text[0] == "{" and text[-1] == "}":
+        text = text[1:-1]
+    elif len(text) == 45 and text.startswith("urn:uuid:"):
+        text = text[9:]
+    if len(text) == 36:
+        if any(text[index] != "-" for index in (8, 13, 18, 23)):
+            return None
+        text = text.replace("-", "")
+    if len(text) != 32 or not all(char in _HEX_DIGITS for char in text):
+        return None
+    return text.lower()
+
+
+def _decoded_identity(sandbox_id: str) -> Optional[str]:
+    """The identity a sandbox id decodes to, or ``None`` when it decodes to
+    none (see :func:`sandbox_identity`)."""
+    hex_text = _uuid_hex(sandbox_id)
+    if hex_text is not None:
+        return hex_text
     body = sandbox_id.removeprefix("sbx_")
     head, separator, region = body.partition("-")
     if separator and region:
@@ -340,7 +356,17 @@ def sandbox_identity(sandbox_id: str) -> str:
         if raw is not None:
             return raw.hex()
     raw = _base58_uuid(body)
-    return raw.hex() if raw is not None else sandbox_id
+    return raw.hex() if raw is not None else None
+
+
+def sandbox_identity(sandbox_id: str) -> str:
+    """The sandbox a sandbox id names, whatever its spelling: the API accepts a
+    UUID (32 hex digits, hyphenated, braced or as a lower-case ``urn:uuid:``),
+    and base58 of its 16 bytes with or without the ``sbx_`` prefix and the
+    region tag, and answers with its canonical spelling. Two ids of one
+    sandbox have one identity; an id that decodes to none is its own."""
+    decoded = _decoded_identity(sandbox_id)
+    return decoded if decoded is not None else sandbox_id
 
 
 #: Prefixes of the ids of other resource kinds the API knows (followed by base58
@@ -1988,6 +2014,9 @@ class WaitHub:
         from ._api_core import sandbox_detail_wire  # a cycle at import time
 
         requested = {sandbox_identity(sandbox_id) for sandbox_id in ids}
+        # A requested id the SDK cannot decode may be a spelling of a sandbox
+        # the API can: then any item no request named may be its answer.
+        undecoded = any(_decoded_identity(sandbox_id) is None for sandbox_id in ids)
         found: Dict[str, JsonObject] = {}
         refused: Dict[str, DaytonaError] = {}
         for item in items:
@@ -1999,12 +2028,14 @@ class WaitHub:
                 partial = True
                 continue
             identity = sandbox_identity(item_id)
-            if identity not in requested and identity == item_id:
+            if identity not in requested and (undecoded or _decoded_identity(item_id) is None):
                 # An item no request named, in a spelling that names no
-                # sandbox identity: an id the answer omits may be its other
-                # spelling, so none is concluded missing this round, whether
-                # or not the item itself is well formed. (One that decodes to
-                # another sandbox answers none of these waits.)
+                # sandbox identity, or beside a requested id the SDK cannot
+                # decode: an id the answer omits may be its other spelling, so
+                # none is concluded missing this round, whether or not the
+                # item itself is well formed. (When every requested id and the
+                # item decode, the item is another sandbox and answers none of
+                # these waits.)
                 partial = True
             try:
                 found[identity] = sandbox_detail_wire(item)

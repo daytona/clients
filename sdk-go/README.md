@@ -551,7 +551,10 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   does. An answer item that breaks the contract fails only its own wait, and
   one that names no sandbox is skipped. A sandbox the answer omits is missing
   (`daytona.ErrNotFound`; for a delete, done), unless the answer could not cover every
-  region or carried an item naming no sandbox (or no known one): then it is
+  region or carried an item naming no sandbox (or no known one), or an item
+  the request did not ask for while one of its ids is not a spelling the
+  client can match to the answer (a UUID, plain, hyphenated, braced or as
+  `urn:uuid:`, or the base58 sandbox id): then it is
   read again in the next round. A request that fails transiently (see
   below; here every 429 counts as transient)
   is retried in the next round; any other failure ends the waits it read with

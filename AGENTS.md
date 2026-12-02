@@ -1233,7 +1233,9 @@ skipping exist only in the TypeScript tool).
   last wait there leaves (Python `_BatchSlot.ids`, TypeScript
   `BatchSlot.ids`, Go `batchSlot.ids`), so 1,000 waits on one sandbox are
   one request carrying one id. Answers are matched to waits by identity, not spelling: the API
-  accepts a sandbox id as a bare UUID or base58 of its 16 bytes, with or
+  accepts a sandbox id as a UUID (32 hex digits, the hyphenated form, that
+  form in braces, or that form after a lower-case `urn:uuid:`; hex digits in
+  either case) or base58 of its 16 bytes, with or
   without `sbx_` and the region tag, and answers with its canonical spelling
   (Python `sandbox_identity`, TypeScript `sandboxIdentity`, Go
   `sandboxIdentity`). An id too long for any request (more than 10,997
@@ -1251,7 +1253,9 @@ skipping exist only in the TypeScript tool).
   id. An id the response omits is not found (`destroyed` for a delete),
   unless the response carries `X-Daytona-Cells-Failed` (the API could not
   read some endpoints), an item that names no id (skipped: no wait can tell
-  it answers it), or an unrequested item whose id decodes to no identity:
+  it answers it), or an unrequested item whose id decodes to no identity
+  or that sits beside a requested id the SDK cannot decode (the API may
+  decode that spelling and answer it canonically):
   then the id is unknown and is read again in the next round. An item that
   names its id and breaks the contract fails only its own wait. A batch
   request follows the single-read retry policy: a transient failure (no

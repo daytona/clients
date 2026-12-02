@@ -480,7 +480,17 @@ function spreadFactor(): number {
 }
 
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
-const UUID_TEXT = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})$/i
+const HYPHENATED_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+const SIMPLE_UUID = /^[0-9a-fA-F]{32}$/
+
+/** The lower-case hex of a UUID in the spellings the API accepts: 32 hex digits, the hyphenated 36-character form, that form in braces, or that form after a lower-case `urn:uuid:`; hex digits in either case. */
+function uuidHex(text: string): string | undefined {
+  if (SIMPLE_UUID.test(text)) return text.toLowerCase()
+  let hyphenated = text
+  if (text.length === 38 && text.startsWith('{') && text.endsWith('}')) hyphenated = text.slice(1, -1)
+  else if (text.length === 45 && text.startsWith('urn:uuid:')) hyphenated = text.slice(9)
+  return HYPHENATED_UUID.test(hyphenated) ? hyphenated.replace(/-/g, '').toLowerCase() : undefined
+}
 
 /** The 16 bytes (as hex) a base58 sandbox id body encodes, or `undefined`. */
 function base58UuidHex(text: string): string | undefined {
@@ -537,18 +547,22 @@ export function refuseUnreadableId(sandboxId: string): void {
   if (kind !== undefined) throw new BadRequestError(`'${sandboxId}' is a ${kind} id, not a sandbox id`, { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
 }
 
+/** The sandbox a sandbox id names, whatever its spelling: the API accepts a UUID (32 hex digits, hyphenated, braced or as a lower-case `urn:uuid:`), and base58 of its 16 bytes with or without the `sbx_` prefix and the region tag, and answers with its canonical spelling. Two ids of one sandbox have one identity; an id that decodes to none is its own. */
 export function sandboxIdentity(sandboxId: string): string {
-  let text = sandboxId
-  if (text.toLowerCase().startsWith('urn:uuid:')) text = text.slice(9)
-  if (text.startsWith('{') && text.endsWith('}')) text = text.slice(1, -1)
-  if (UUID_TEXT.test(text)) return text.replace(/-/g, '').toLowerCase()
+  return decodedIdentity(sandboxId) ?? sandboxId
+}
+
+/** The identity a sandbox id decodes to, or `undefined` when it decodes to none (see `sandboxIdentity`). */
+function decodedIdentity(sandboxId: string): string | undefined {
+  const hex = uuidHex(sandboxId)
+  if (hex !== undefined) return hex
   const body = sandboxId.startsWith('sbx_') ? sandboxId.slice(4) : sandboxId
   const dash = body.indexOf('-')
   if (dash >= 0 && dash < body.length - 1) {
-    const hex = base58UuidHex(body.slice(0, dash))
-    if (hex !== undefined) return hex
+    const decoded = base58UuidHex(body.slice(0, dash))
+    if (decoded !== undefined) return decoded
   }
-  return base58UuidHex(body) ?? sandboxId
+  return base58UuidHex(body)
 }
 
 // The server answers a held read at once when the sandbox's state satisfies
@@ -2216,6 +2230,9 @@ export class WaitHub {
     const items = body !== null && typeof body === 'object' ? (body as { sandboxes?: unknown }).sandboxes : undefined
     if (!Array.isArray(items)) throw new BadRequestError('malformed response: sandboxes must be a list', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
     const requested = new Set(ids.map(sandboxIdentity))
+    // A requested id the SDK cannot decode may be a spelling of a sandbox the
+    // API can: then any item no request named may be its answer.
+    const undecoded = ids.some((id) => decodedIdentity(id) === undefined)
     const found = new Map<string, SandboxDto>()
     const refused = new Map<string, Error>()
     let partial = headerValue(response.headers, CELLS_FAILED_HEADER) !== ''
@@ -2229,11 +2246,12 @@ export class WaitHub {
       }
       const identity = sandboxIdentity(itemId)
       // An item no request named, in a spelling that names no sandbox
-      // identity: an id the answer omits may be its other spelling, so none is
-      // concluded missing this round, whether or not the item itself is well
-      // formed. (One that decodes to another sandbox answers none of these
-      // waits.)
-      if (!requested.has(identity) && identity === itemId) partial = true
+      // identity, or beside a requested id the SDK cannot decode: an id the
+      // answer omits may be its other spelling, so none is concluded missing
+      // this round, whether or not the item itself is well formed. (When
+      // every requested id and the item decode, the item is another sandbox
+      // and answers none of these waits.)
+      if (!requested.has(identity) && (undecoded || decodedIdentity(itemId) === undefined)) partial = true
       try {
         // The whole sandbox, as a handle takes it: a field that breaks the
         // contract refuses the item before any wait shares it.

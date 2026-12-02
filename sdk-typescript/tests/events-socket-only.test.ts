@@ -26,6 +26,19 @@ import type { SandboxDto, SandboxState } from '../src/v2/types'
 
 const API_URL = 'https://api.test'
 
+// The UUID spellings of one sandbox the API decodes, and spellings it does not
+// (each the same in all three SDKs).
+const SPELLING_UUID = '0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70'
+const DECODED_SPELLINGS = [
+  SPELLING_UUID, SPELLING_UUID.toUpperCase(), SPELLING_UUID.replace(/-/g, ''), SPELLING_UUID.replace(/-/g, '').toUpperCase(),
+  `{${SPELLING_UUID}}`, `{${SPELLING_UUID.toUpperCase()}}`, `urn:uuid:${SPELLING_UUID}`, `urn:uuid:${SPELLING_UUID.toUpperCase()}`,
+]
+const UNDECODED_SPELLINGS = [
+  `URN:UUID:${SPELLING_UUID}`, `Urn:uuid:${SPELLING_UUID}`, `{${SPELLING_UUID.replace(/-/g, '')}}`, `urn:uuid:${SPELLING_UUID.replace(/-/g, '')}`,
+  `urn:uuid:{${SPELLING_UUID}}`, `uuid:${SPELLING_UUID}`, `{${SPELLING_UUID}`, `${SPELLING_UUID}}`,
+  '0b8e4a8e5-d0c-4c8a-9f3e-2d1c0b9a8e70', '0b8e-4a8e-5d0c-4c8a-9f3e2d1c0b9a8e70',
+]
+
 // Every test's own bound is above its inner waits (`until` waits up to 5 s by
 // default, a few up to 10 s), so a slow runner fails on an assertion, never on
 // a bare test timeout. Tests that need longer set their own, larger bound.
@@ -2538,6 +2551,51 @@ describe('review round 5', () => {
       const outcome = await h.wait('victim-regiona', targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>(['error'])), { timeout: 1_500, reader: api.instance }).catch((error: unknown) => error)
       expect(outcome).toBeInstanceOf(RequestTimeoutError)
       expect(api.batches.length).toBeGreaterThanOrEqual(1)
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('decodes the UUID spellings the API accepts, and only those', () => {
+    const hex = SPELLING_UUID.replace(/-/g, '')
+    for (const spelling of DECODED_SPELLINGS) expect([spelling, sandboxIdentity(spelling)]).toEqual([spelling, hex])
+    for (const spelling of UNDECODED_SPELLINGS) expect(sandboxIdentity(spelling)).toBe(spelling)
+  })
+
+  it.each(['{' + SPELLING_UUID + '}', 'urn:uuid:' + SPELLING_UUID])('matches a wait by %s to the canonical answer', async (spelling) => {
+    // The API decodes the spelling and answers with the sandbox's canonical
+    // id, still deleting: a wait for destroyed is not done while the item is
+    // present.
+    const canonical = `sbx_${base58(Buffer.from(SPELLING_UUID.replace(/-/g, ''), 'hex'))}`
+    const api = fakeApi(() => undefined)
+    ;(api.instance.get as jest.Mock).mockImplementation(async (_url: string, config?: { params?: Record<string, unknown> }) => {
+      api.batches.push(config?.params ?? {})
+      return { data: { sandboxes: [detail(canonical, 'deleting')] }, headers: {} }
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    try {
+      const outcome = await h.wait(spelling, targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>(['error'])), { timeout: 1_500, reader: api.instance }).catch((error: unknown) => error)
+      expect(outcome).toBeInstanceOf(RequestTimeoutError)
+      expect(api.batches.length).toBeGreaterThanOrEqual(1)
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it.each([['victim', false], [SPELLING_UUID, true]] as const)('leaves an omitted %s unknown beside an unrequested item only when the SDK cannot decode it', async (requested, concludedMissing) => {
+    // The answer omits the requested id and carries a well-formed item no
+    // request named. Beside a requested id the SDK cannot decode, the item may
+    // be its answer, so the id is not concluded missing; when the requested id
+    // decodes, the item is another sandbox and the omitted id is missing.
+    const api = fakeApi(() => undefined)
+    ;(api.instance.get as jest.Mock).mockImplementation(async (_url: string, config?: { params?: Record<string, unknown> }) => {
+      api.batches.push(config?.params ?? {})
+      return { data: { sandboxes: [detail('11111111-2222-4333-8444-555555555555', 'deleting')] }, headers: {} }
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    try {
+      const outcome = await h.wait(requested, targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['error'])), { timeout: 1_500, reader: api.instance }).catch((error: unknown) => error)
+      expect(outcome).toBeInstanceOf(concludedMissing ? NotFoundError : RequestTimeoutError)
     } finally {
       await h.detach()
     }

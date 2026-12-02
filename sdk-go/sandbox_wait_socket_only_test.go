@@ -1885,3 +1885,94 @@ func TestSocketOnly_aHeldAnswerIsFollowedAtOnceForTheWaitsItLeftWaiting(t *testi
 	booted.Store(true)
 	require.NoError(t, <-done)
 }
+
+// The UUID spellings of one sandbox the API decodes, and spellings it does not
+// (each the same in all three SDKs).
+const spellingUUID = "0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70"
+
+var (
+	decodedSpellings = []string{
+		spellingUUID, strings.ToUpper(spellingUUID),
+		strings.ReplaceAll(spellingUUID, "-", ""), strings.ToUpper(strings.ReplaceAll(spellingUUID, "-", "")),
+		"{" + spellingUUID + "}", "{" + strings.ToUpper(spellingUUID) + "}",
+		"urn:uuid:" + spellingUUID, "urn:uuid:" + strings.ToUpper(spellingUUID),
+	}
+	undecodedSpellings = []string{
+		"URN:UUID:" + spellingUUID, "Urn:uuid:" + spellingUUID,
+		"{" + strings.ReplaceAll(spellingUUID, "-", "") + "}", "urn:uuid:" + strings.ReplaceAll(spellingUUID, "-", ""),
+		"urn:uuid:{" + spellingUUID + "}", "uuid:" + spellingUUID, "{" + spellingUUID, spellingUUID + "}",
+		"0b8e4a8e5-d0c-4c8a-9f3e-2d1c0b9a8e70", "0b8e-4a8e-5d0c-4c8a-9f3e2d1c0b9a8e70",
+	}
+)
+
+func TestSocketOnly_sandboxIdentityDecodesTheUUIDSpellingsTheAPIAccepts(t *testing.T) {
+	hexText := strings.ReplaceAll(spellingUUID, "-", "")
+	for _, spelling := range decodedSpellings {
+		require.Equal(t, hexText, sandboxIdentity(spelling), spelling)
+	}
+	for _, spelling := range undecodedSpellings {
+		require.Equal(t, spelling, sandboxIdentity(spelling), spelling)
+	}
+}
+
+func TestSocketOnly_aDeleteByABracedOrURNSpellingMatchesTheCanonicalAnswer(t *testing.T) {
+	raw, decodeErr := hex.DecodeString(strings.ReplaceAll(spellingUUID, "-", ""))
+	require.NoError(t, decodeErr)
+	canonical := "sbx_" + base58Encode(raw)
+	for _, spelling := range []string{"{" + spellingUUID + "}", "urn:uuid:" + spellingUUID} {
+		t.Run(spelling, func(t *testing.T) {
+			// Given: the API decodes the spelling and answers with the
+			// sandbox's canonical id, still deleting.
+			item := sandboxFixture(canonical)
+			item["status"] = "deleting"
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"DELETE /sandboxes/{id}":    jsonHandler(t, map[string]string{}),
+				"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{item}}),
+			})
+			disabled := false
+			client := newTestClient(t, fake.Server, WithSandboxEvents(SandboxEventsConfig{Enabled: &disabled}))
+			sandbox, err := client.lifecycleSandbox(spelling)
+			require.NoError(t, err)
+			// When
+			err = sandbox.Delete(t.Context(), &LifecycleWaitOptions{Timeout: 1500 * time.Millisecond})
+			// Then: the item answers the spelling: the delete is not done while
+			// it is present.
+			require.ErrorIs(t, err, ErrRequestTimeout)
+			require.NotEqual(t, SandboxStateDestroyed, sandbox.State())
+		})
+	}
+}
+
+func TestSocketOnly_anUnrequestedItemBesideAnIDTheSDKCannotDecodeLeavesItUnknown(t *testing.T) {
+	for _, test := range []struct {
+		requested string
+		missing   bool
+	}{{"victim", false}, {spellingUUID, true}} {
+		t.Run(test.requested, func(t *testing.T) {
+			// Given: the answer omits the requested id and carries a
+			// well-formed item no request named.
+			item := sandboxFixture("11111111-2222-4333-8444-555555555555")
+			item["status"] = "deleting"
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"DELETE /sandboxes/{id}":    jsonHandler(t, map[string]string{}),
+				"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{item}}),
+			})
+			disabled := false
+			client := newTestClient(t, fake.Server, WithSandboxEvents(SandboxEventsConfig{Enabled: &disabled}))
+			sandbox, err := client.lifecycleSandbox(test.requested)
+			require.NoError(t, err)
+			// When
+			err = sandbox.Delete(t.Context(), &LifecycleWaitOptions{Timeout: 1500 * time.Millisecond})
+			// Then: beside a requested id the SDK cannot decode, the item may be
+			// its answer, so it is not concluded missing; when the requested id
+			// decodes, the item is another sandbox and the delete is done.
+			if test.missing {
+				require.NoError(t, err)
+				require.Equal(t, SandboxStateDestroyed, sandbox.State())
+			} else {
+				require.ErrorIs(t, err, ErrRequestTimeout)
+				require.NotEqual(t, SandboxStateDestroyed, sandbox.State())
+			}
+		})
+	}
+}

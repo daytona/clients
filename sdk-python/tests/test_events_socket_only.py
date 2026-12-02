@@ -1015,6 +1015,99 @@ def test_sandbox_identity_matches_every_spelling() -> None:
     assert events_module.sandbox_identity("sb1-region-a") == "sb1-region-a"
 
 
+# The UUID spellings of one sandbox the API decodes, and spellings it does not
+# (each the same in all three SDKs).
+_UUID = "0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70"
+_DECODED_SPELLINGS = [
+    _UUID,
+    _UUID.upper(),
+    _UUID.replace("-", ""),
+    _UUID.replace("-", "").upper(),
+    "{" + _UUID + "}",
+    "{" + _UUID.upper() + "}",
+    "urn:uuid:" + _UUID,
+    "urn:uuid:" + _UUID.upper(),
+]
+_UNDECODED_SPELLINGS = [
+    "URN:UUID:" + _UUID,
+    "Urn:uuid:" + _UUID,
+    "{" + _UUID.replace("-", "") + "}",
+    "urn:uuid:" + _UUID.replace("-", ""),
+    "urn:uuid:{" + _UUID + "}",
+    "uuid:" + _UUID,
+    "{" + _UUID,
+    _UUID + "}",
+    "0b8e4a8e5-d0c-4c8a-9f3e-2d1c0b9a8e70",
+    "0b8e-4a8e-5d0c-4c8a-9f3e2d1c0b9a8e70",
+]
+
+
+def test_sandbox_identity_decodes_the_uuid_spellings_the_api_accepts() -> None:
+    hex_text = _UUID.replace("-", "")
+    for spelling in _DECODED_SPELLINGS:
+        assert events_module.sandbox_identity(spelling) == hex_text, spelling
+    for spelling in _UNDECODED_SPELLINGS:
+        assert events_module.sandbox_identity(spelling) == spelling, spelling
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("spelling", ["{" + _UUID + "}", "urn:uuid:" + _UUID])
+async def test_a_delete_by_a_braced_or_urn_spelling_matches_the_canonical_answer(
+    monkeypatch: pytest.MonkeyPatch, spelling: str
+) -> None:
+    # The API decodes the spelling and answers with the sandbox's canonical
+    # id, still deleting: the delete is not done while the item is present.
+    import uuid as uuid_module
+
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    canonical = f"sbx_{_base58(uuid_module.UUID(_UUID).bytes)}"
+    client = _client(monkeypatch, FakeConnector())
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.delete(url__regex=r"/sandboxes/[^/]+$").respond(202, json={})
+            batch = router.get(f"{_API_URL}/sandboxes/batch-wait").respond(
+                200, json={"sandboxes": [_sandbox_detail_payload(canonical, "deleting")]}
+            )
+            sandbox = lazy_sandbox(client, spelling)
+            with pytest.raises(RequestTimeoutError):
+                await sandbox.delete(timeout=1.5)
+        assert sandbox.state != "destroyed"
+        assert batch.call_count >= 1
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("requested", "concluded_missing"), [("victim", False), (_UUID, True)])
+async def test_an_unrequested_item_beside_an_id_the_sdk_cannot_decode_leaves_it_unknown(
+    monkeypatch: pytest.MonkeyPatch, requested: str, concluded_missing: bool
+) -> None:
+    # The answer omits the requested id and carries a well-formed item no
+    # request named. Beside a requested id the SDK cannot decode, the item may
+    # be its answer, so the id is not concluded missing (a delete is not
+    # done). When the requested id decodes, the item is another sandbox and the
+    # omitted id is missing: the delete is done.
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    other = "11111111-2222-4333-8444-555555555555"
+    client = _client(monkeypatch, FakeConnector())
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.delete(url__regex=r"/sandboxes/[^/]+$").respond(202, json={})
+            router.get(f"{_API_URL}/sandboxes/batch-wait").respond(
+                200, json={"sandboxes": [_sandbox_detail_payload(other, "deleting")]}
+            )
+            sandbox = lazy_sandbox(client, requested)
+            if concluded_missing:
+                await asyncio.wait_for(sandbox.delete(timeout=5), timeout=5)
+                assert sandbox.state == "destroyed"
+            else:
+                with pytest.raises(RequestTimeoutError):
+                    await sandbox.delete(timeout=1.5)
+                assert sandbox.state != "destroyed"
+    finally:
+        await client.close()
+
+
 @pytest.mark.anyio
 async def test_a_reconnect_inside_the_final_checks_window_does_not_skip_its_read(
     monkeypatch: pytest.MonkeyPatch,

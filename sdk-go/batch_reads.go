@@ -848,8 +848,14 @@ func (b *batchReader) read(
 // parseBatchItems maps a batch-wait answer's items to the requested ids.
 func parseBatchItems(items []json.RawMessage, ids []string) batchAnswer {
 	requested := make(map[string]bool, len(ids))
+	// A requested id the SDK cannot decode may be a spelling of a sandbox the
+	// API can: then any item no request named may be its answer.
+	undecoded := false
 	for _, id := range ids {
 		requested[sandboxIdentity(id)] = true
+		if _, ok := decodedIdentity(id); !ok {
+			undecoded = true
+		}
 	}
 	answer := batchAnswer{found: make(map[string]sandboxObservation, len(items)), refused: map[string]error{}}
 	for _, item := range items {
@@ -864,12 +870,13 @@ func parseBatchItems(items []json.RawMessage, ids []string) batchAnswer {
 			continue
 		}
 		identity := sandboxIdentity(*named.ID)
-		if !requested[identity] && identity == *named.ID {
+		if _, decodes := decodedIdentity(*named.ID); !requested[identity] && (undecoded || !decodes) {
 			// An item no request named, in a spelling that names no sandbox
-			// identity: an id the answer omits may be its other spelling, so
-			// none is concluded missing this round, whether or not the item
-			// itself is well formed. (One that decodes to another sandbox
-			// answers none of these waits.)
+			// identity, or beside a requested id the SDK cannot decode: an id
+			// the answer omits may be its other spelling, so none is
+			// concluded missing this round, whether or not the item itself is
+			// well formed. (When every requested id and the item decode, the
+			// item is another sandbox and answers none of these waits.)
 			answer.partial = true
 		}
 		observation, parseErr := parseSandbox(item)
@@ -927,33 +934,54 @@ func base58UUID(text string) string {
 }
 
 // sandboxIdentity is the sandbox a sandbox id names, whatever its spelling:
-// the API accepts a bare UUID, and base58 of its 16 bytes with or without the
+// the API accepts a UUID (32 hex digits, hyphenated, braced or after a
+// lower-case "urn:uuid:"), and base58 of its 16 bytes with or without the
 // sbx_ prefix and the region tag, and answers with its canonical spelling.
 // Two ids of one sandbox have one identity; an id that decodes to none is its
 // own.
 func sandboxIdentity(id string) string {
-	if parsed, ok := uuidHex(id); ok {
-		return parsed
-	}
-	body := strings.TrimPrefix(id, "sbx_")
-	if head, region, found := strings.Cut(body, "-"); found && region != "" {
-		if decoded := base58UUID(head); decoded != "" {
-			return decoded
-		}
-	}
-	if decoded := base58UUID(body); decoded != "" {
+	if decoded, ok := decodedIdentity(id); ok {
 		return decoded
 	}
 	return id
 }
 
-// uuidHex is the hex of a UUID's text (hyphenated or not), lower-cased.
-func uuidHex(id string) (string, bool) {
-	text := strings.ReplaceAll(id, "-", "")
-	if len(text) != 32 || (len(id) != 32 && len(id) != 36) {
-		return "", false
+// decodedIdentity is the identity id decodes to; false when it decodes to
+// none (see sandboxIdentity).
+func decodedIdentity(id string) (string, bool) {
+	if parsed, ok := uuidHex(id); ok {
+		return parsed, true
 	}
-	if len(id) == 36 && (id[8] != '-' || id[13] != '-' || id[18] != '-' || id[23] != '-') {
+	body := strings.TrimPrefix(id, "sbx_")
+	if head, region, found := strings.Cut(body, "-"); found && region != "" {
+		if decoded := base58UUID(head); decoded != "" {
+			return decoded, true
+		}
+	}
+	if decoded := base58UUID(body); decoded != "" {
+		return decoded, true
+	}
+	return "", false
+}
+
+// uuidHex is the lower-case hex of a UUID in the spellings the API accepts:
+// 32 hex digits, the hyphenated 36-character form, that form in braces, or
+// that form after a lower-case "urn:uuid:"; hex digits in either case.
+func uuidHex(id string) (string, bool) {
+	text := id
+	switch {
+	case len(text) == 38 && text[0] == '{' && text[37] == '}':
+		text = text[1:37]
+	case len(text) == 45 && strings.HasPrefix(text, "urn:uuid:"):
+		text = text[9:]
+	}
+	if len(text) == 36 {
+		if text[8] != '-' || text[13] != '-' || text[18] != '-' || text[23] != '-' {
+			return "", false
+		}
+		text = strings.ReplaceAll(text, "-", "")
+	}
+	if len(text) != 32 {
 		return "", false
 	}
 	if _, err := hex.DecodeString(text); err != nil {
