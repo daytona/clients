@@ -384,6 +384,17 @@ final class DockerIgnore {
         return match(relative, parent, new boolean[rules.size()]);
     }
 
+    /**
+     * Whether an entry can be part of a build context: a regular file, a directory or a symlink. A
+     * socket cannot be archived, and reading a FIFO or a device would block or never end, so those are
+     * left out.
+     */
+    static boolean isContextFileType(Path path) {
+        return Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+                || Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+                || Files.isSymbolicLink(path);
+    }
+
     /** Whether a later {@code !} rule could re-include something inside an excluded directory. */
     boolean mayIncludeBelow(String relativeDir) {
         if (!hasExclusions) {
@@ -431,6 +442,9 @@ final class DockerIgnore {
 
     private void walk(Path path, String relative, boolean[] parent, List<Path> pending, Set<Path> entries)
             throws IOException {
+        if (!isContextFileType(path)) {
+            return;
+        }
         boolean isDir = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
         boolean excluded = false;
         boolean[] results = null;

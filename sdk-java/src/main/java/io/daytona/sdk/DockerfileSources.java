@@ -71,9 +71,11 @@ final class DockerfileSources {
                 boolean absolute = source.startsWith("/") || source.startsWith(File.separator)
                         || (File.separatorChar == '\\' && WINDOWS_DRIVE.matcher(source).find());
                 String pattern = absolute ? source : join(contextDir, source);
+                // Only the source is a pattern; the context directory is matched literally.
+                String globPattern = absolute ? source : join(Paths.get(GoGlob.escape(contextDir.toString())), source);
                 List<String> matches;
                 try {
-                    matches = GoGlob.glob(pattern);
+                    matches = GoGlob.glob(globPattern);
                 } catch (GoGlob.BadPatternException | IOException e) {
                     matches = List.of();
                 }

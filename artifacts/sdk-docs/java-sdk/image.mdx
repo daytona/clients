@@ -57,6 +57,10 @@ The Dockerfile's directory is the build context: the sources of its `COPY`
 instructions are uploaded to Daytona object storage when the image is used to create a
 snapshot or a Sandbox. Like Docker, files excluded by `<Dockerfile name>.dockerignore`
 next to the Dockerfile, or else by `.dockerignore` in the context, are not uploaded.
+
+A `COPY` source outside the Dockerfile's directory, such as `../shared` or an
+absolute path, is read and uploaded as well. Use `#fromDockerfile(String, boolean)` with
+`strictContext` to reject such sources instead.
 ```java
 Image image = Image.fromDockerfile("Dockerfile");
 ```

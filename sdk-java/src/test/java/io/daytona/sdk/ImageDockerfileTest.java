@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
@@ -386,5 +388,88 @@ class ImageDockerfileTest {
         }
 
         assertThat(archives).containsExactly(Map.entry("app.py", List.of("app.py")), Map.entry("test_app.py", List.of()));
+    }
+
+    private static boolean mkfifo(Path path) {
+        try {
+            return new ProcessBuilder("mkfifo", path.toString()).start().waitFor() == 0;
+        } catch (IOException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    @Test
+    void uploadLeavesSpecialFilesOutWithoutBlocking() throws IOException {
+        Path context = dir.resolve("env");
+        write(context.resolve("app.py"), "print(1)");
+        write(context.resolve(".dockerignore"), "*.log\n");
+        assumeTrue(mkfifo(context.resolve("fifo")), "requires mkfifo");
+        AtomicReference<byte[]> uploaded = captureUploads();
+        ObjectStorage storage = new ObjectStorage(s3, "bucket");
+
+        for (Path dockerignore : new Path[] {null, context.resolve(".dockerignore")}) {
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> upload(storage, context, "env", dockerignore));
+            assertThat(tarNames(uploaded.get())).as(String.valueOf(dockerignore))
+                    .containsExactly("env", "env/.dockerignore", "env/app.py");
+        }
+    }
+
+    @Test
+    void uploadRejectsASpecialFileSource() {
+        assumeTrue(mkfifo(dir.resolve("fifo")), "requires mkfifo");
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+                assertThatThrownBy(() -> new ObjectStorage(s3, "bucket").upload(dir.resolve("fifo"), "org", "fifo"))
+                        .hasMessageContaining("not a regular file, directory or symlink"));
+    }
+
+    @Test
+    void uploadArchivesNestedSourcesAtTheirDockerfilePath() throws IOException {
+        AtomicReference<byte[]> uploaded = captureUploads();
+        write(dir.resolve("src/app.py"), "print(1)");
+        write(dir.resolve("src/lib/util.py"), "print(2)");
+        write(dir.resolve("src/debug.log"), "log");
+        write(dir.resolve(".dockerignore"), "src/*.log\n");
+        Path path = dockerfile(dir.resolve("Dockerfile"), "FROM python:3.12\nCOPY src/app.py /app/\nCOPY src/lib /app/lib\n");
+        ObjectStorage storage = new ObjectStorage(s3, "bucket");
+
+        List<List<String>> archives = new ArrayList<>();
+        for (Image.Context context : Image.fromDockerfile(path.toString()).getContexts()) {
+            upload(storage, Path.of(context.getSourcePath()), context.getArchivePath(), Path.of(context.getDockerignorePath()));
+            archives.add(tarNames(uploaded.get()));
+        }
+
+        assertThat(archives).containsExactly(List.of("src/app.py"), List.of("src/lib", "src/lib/util.py"));
+    }
+
+    @Test
+    void fromDockerfileStartsLaterInstructionsOnANewLine() throws IOException {
+        Path path = dockerfile(dir.resolve("Dockerfile"), "FROM python:3.12");
+
+        Image image = Image.fromDockerfile(path.toString()).runCommands("echo hi");
+
+        assertThat(image.getDockerfile()).isEqualTo("FROM python:3.12\nRUN echo hi\n");
+    }
+
+    @Test
+    void fromDockerfileMatchesTheContextDirectoryLiterally() throws IOException {
+        assumeTrue(java.io.File.separatorChar == '/', "Windows paths cannot hold glob characters");
+        // "ctx[1]" read as a pattern matches "ctx1", a different directory.
+        write(dir.resolve("ctx1/a.txt"), "wrong");
+        write(dir.resolve("ctx[1]/a.txt"), "right");
+        write(dir.resolve("ctx[1]/b.txt"), "right");
+        Path path = dockerfile(dir.resolve("ctx[1]/Dockerfile"), "FROM alpine\nCOPY a.txt *.txt /app/\n");
+
+        List<String> sources = new ArrayList<>();
+        for (Image.Context context : Image.fromDockerfile(path.toString()).getContexts()) {
+            sources.add(context.getSourcePath());
+        }
+
+        Path context = dir.resolve("ctx[1]").toAbsolutePath();
+        assertThat(sources).containsExactly(
+                context.resolve("a.txt").toString(), context.resolve("a.txt").toString(), context.resolve("b.txt").toString());
     }
 }

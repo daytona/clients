@@ -263,6 +263,9 @@ final class GoGlob {
         List<String> names = new ArrayList<>();
         try (Stream<Path> children = Files.list(directory)) {
             children.forEach(child -> names.add(child.getFileName().toString()));
+        } catch (IOException | java.io.UncheckedIOException e) {
+            // Like Go's filepath.Glob, a directory that cannot be read has no matches.
+            return;
         }
         names.sort(GoGlob::compareBytes);
         for (String child : names) {
@@ -280,6 +283,22 @@ final class GoGlob {
             return path;
         }
         return path.substring(0, path.length() - 1);
+    }
+
+    /** Escapes the characters {@link #glob} would read as a pattern. Windows has no glob escape. */
+    static String escape(String path) {
+        if (WINDOWS) {
+            return path;
+        }
+        StringBuilder escaped = new StringBuilder();
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if ("*?[\\".indexOf(c) >= 0) {
+                escaped.append('\\');
+            }
+            escaped.append(c);
+        }
+        return escaped.toString();
     }
 
     private static boolean hasMeta(String path) {

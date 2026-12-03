@@ -164,6 +164,9 @@ final class ObjectStorage implements AutoCloseable {
         if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
             throw new DaytonaException("Path does not exist: " + path);
         }
+        if (!DockerIgnore.isContextFileType(path)) {
+            throw new DaytonaException("Path is not a regular file, directory or symlink: " + path);
+        }
         DockerIgnore dockerignore = DockerIgnore.load(dockerignorePath);
         Path archive = null;
         try {
@@ -343,7 +346,7 @@ final class ObjectStorage implements AutoCloseable {
     private static List<Path> sortedTree(Path root) throws IOException {
         try (Stream<Path> stream = Files.walk(root)) {
             List<Path> paths = new ArrayList<>();
-            stream.forEach(paths::add);
+            stream.filter(DockerIgnore::isContextFileType).forEach(paths::add);
             Collections.sort(paths);
             return paths;
         }

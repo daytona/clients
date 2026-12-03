@@ -140,6 +140,10 @@ public class Image {
      * snapshot or a Sandbox. Like Docker, files excluded by {@code <Dockerfile name>.dockerignore}
      * next to the Dockerfile, or else by {@code .dockerignore} in the context, are not uploaded.
      *
+     * <p>A {@code COPY} source outside the Dockerfile's directory, such as {@code ../shared} or an
+     * absolute path, is read and uploaded as well. Use {@link #fromDockerfile(String, boolean)} with
+     * {@code strictContext} to reject such sources instead.
+     *
      * <pre>{@code
      * Image image = Image.fromDockerfile("Dockerfile");
      * }</pre>
@@ -199,6 +203,10 @@ public class Image {
 
         Image image = new Image();
         image.dockerfile.append(content);
+        if (!content.isEmpty() && !content.endsWith("\n")) {
+            // Instructions added later start on a line of their own.
+            image.dockerfile.append('\n');
+        }
         for (DockerfileSources.Source source : DockerfileSources.extract(content, contextDir, realRoot)) {
             image.contexts.add(new Context(source.localPath.toString(), source.archivePath, dockerignore.toString()));
         }
