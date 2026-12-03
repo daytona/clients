@@ -292,7 +292,7 @@ requires-dist = [
     { name = "respx", marker = "extra == 'dev'", specifier = ">=0.21.1" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.6" },
     { name = "typing-extensions", specifier = ">=4.6.1,<5" },
-    { name = "websockets", specifier = ">=13,<18" },
+    { name = "websockets", specifier = ">=14.1,<18" },
 ]
 provides-extras = ["v0-sdk", "otel", "dev"]
 
