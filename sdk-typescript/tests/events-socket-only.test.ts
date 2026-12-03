@@ -2866,7 +2866,9 @@ describe('review round 5', () => {
   it("gathers a new batch's first read, but not past half its earliest budget", async () => {
     // Final checks whose one reads fall due a few ms apart share a new
     // batch's first read; one with only a few ms left is read before its
-    // budget runs out.
+    // budget runs out. On fake timers, so a slow runner cannot spend the
+    // short budget.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
     const api = fakeApi(() => 'running')
     const sent: Array<{ at: number; ids: string[] }> = []
     const original = (api.instance.get as jest.Mock).getMockImplementation()!
@@ -2885,21 +2887,30 @@ describe('review round 5', () => {
       inner.readWaiter(waiter, true)
       return waiter.promise
     }
+    const outcome = (promise: Promise<unknown>): { value?: string } => {
+      const box: { value?: string } = {}
+      void promise.then(() => { box.value = 'resolved' }, (error: unknown) => { box.value = String(error) })
+      return box
+    }
     try {
-      const reads: Array<Promise<unknown>> = []
+      const reads: Array<{ value?: string }> = []
       for (let index = 0; index < 5; index++) {
-        reads.push(finalCheckRead(`s${index}-regiona`, 10_000))
-        await new Promise((r) => setTimeout(r, 2))
+        reads.push(outcome(finalCheckRead(`s${index}-regiona`, 10_000)))
+        await jest.advanceTimersByTimeAsync(2)
       }
-      await Promise.all(reads)
+      await jest.advanceTimersByTimeAsync(1_000)
+      expect(reads.map((read) => read.value)).toEqual(Array(5).fill('resolved'))
       expect(sent).toHaveLength(1)
       expect(sent[0]!.ids).toHaveLength(5)
       sent.length = 0
       const began = Date.now()
-      await finalCheckRead('short-regiona', 8)
+      const short = outcome(finalCheckRead('short-regiona', 8))
+      await jest.advanceTimersByTimeAsync(1_000)
+      expect(short.value).toBe('resolved')
       expect(sent[0]!.at - began).toBeLessThan(8)
     } finally {
       await h.detach()
+      jest.useRealTimers()
     }
   })
 
