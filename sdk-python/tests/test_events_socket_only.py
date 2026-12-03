@@ -2041,6 +2041,35 @@ class _AnsweringWS(FakeWS):
                 )
 
 
+@pytest.mark.anyio
+async def test_a_re_subscribe_that_went_out_at_the_deadline_starts_no_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The budget is spent when the check looks, though the wait's own timeout
+    # (on the loop's clock) has not run yet, and the re-subscribe went out
+    # just then: no window starts, so nothing reads outside the budget.
+    clock = _VirtualTime(monkeypatch)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    loop = asyncio.get_running_loop()
+    waiter = events_module._Waiter(
+        sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future()
+    )
+    waiter.deadline_at = clock.now
+    sock = events_module._SocketState(key="region-a", region="region-a")
+    sock.subscriptions.add("abc-region-a")
+    sock.last_sent["abc-region-a"] = clock.now
+    hub._sockets = {"region-a": sock}
+    hub._waiters["abc-region-a"] = [waiter]
+    try:
+        assert await hub._subscribe_sent(waiter, clock.now - 1.0, clock.now - 0.5) is None
+    finally:
+        waiter.future.cancel()
+        hub._sockets = {}
+        hub._waiters.clear()
+        await hub._close_hub()
+
+
 class _HeldWS(FakeWS):
     """A socket whose writes after the first subscribe never complete."""
 

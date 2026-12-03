@@ -1600,6 +1600,10 @@ class WaitHub:
             waiter.final_limited = None
         if not self._waiter_still_pending(waiter) or waiter.read_slot is not None:
             return False
+        if waiter.deadline_at is not None and _clock.monotonic() >= waiter.deadline_at:
+            # The budget ran out with the window (its timeout may not have
+            # run yet): the read would fall outside it.
+            return False
         # A reconnect keeps the socket (an answer on its new connection
         # counts); a move to another socket starts the check over there.
         current = self._find_socket_for_sandbox(waiter.sandbox_id)
@@ -1640,12 +1644,14 @@ class WaitHub:
             sock = self._find_socket_for_sandbox(waiter.sandbox_id)
             if sock is None or sock.reading:
                 return None
-            sent = sock.last_sent.get(waiter.sandbox_id)
-            if sent is not None and sent >= since:
-                return sent
+            # The budget is spent (its timeout may not have run yet): no
+            # window starts, and nothing reads.
             now = _clock.monotonic()
             if waiter.deadline_at is not None and now >= waiter.deadline_at:
                 return None
+            sent = sock.last_sent.get(waiter.sandbox_id)
+            if sent is not None and sent >= since:
+                return sent
             if now >= send_by and sock.ws is None:
                 return "unsent"
             # Woken by a send, a connection's close or a move
