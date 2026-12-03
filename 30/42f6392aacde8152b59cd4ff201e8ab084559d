@@ -1,0 +1,51 @@
+upgrade/mapping/report.schema.json
+  s_85f4942bccc5e9::t_28e8e26b13366a 12,54-55
+upgrade/scripts/v2-typescript-surface.mjs
+  s_85f4942bccc5e9::t_cbb734bc05a052 67,74,76,78,92-115,117-120,122-125,130,137,139-146
+  s_85f4942bccc5e9::t_fb8b5e8c389af1 134,138
+  s_85f4942bccc5e9::t_e8c5e5077fe0ba 126-129
+  s_85f4942bccc5e9::t_1d2e164d00038c 116,121,131-133,135-136,149
+upgrade/MIGRATION.md
+  s_85f4942bccc5e9::t_7dd3967e0e41dc 71-95
+AGENTS.md
+  s_85f4942bccc5e9::t_8edaf963c20b43 521-531
+upgrade/typescript/src/mapping.json
+  s_85f4942bccc5e9::t_9d16e67d8ce6c4 1062-1187,2984-2988
+upgrade/scripts/check-v2-surface.test.mjs
+  s_85f4942bccc5e9::t_92733e20355403 167-169,174,185,195,200,215-216
+  s_85f4942bccc5e9::t_e8c5e5077fe0ba 207,209,213
+  s_85f4942bccc5e9::t_1fd26a70cf341d 8,19,23,50,164-166,170-173,175-184,186-194,196-199,201-206,208,210-212,214,217
+upgrade/scripts/gen-guide.mjs
+  s_85f4942bccc5e9::t_7dd3967e0e41dc 32-47,119-140
+upgrade/scripts/check-v0-surface.mjs
+  s_85f4942bccc5e9::t_28486101cbcbdb 54
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_85f4942bccc5e9::t_9d16e67d8ce6c4 1062-1187,2984-2988
+upgrade/mapping/mapping.schema.json
+  s_85f4942bccc5e9::t_88e7027763b32f 20,214-223,411-415,471-515,538-637
+upgrade/scripts/check-v0-surface.test.mjs
+  s_85f4942bccc5e9::t_fdb614796c4190 52-74
+upgrade/scripts/v2-python-surface.py
+  s_85f4942bccc5e9::t_d7ad616b5db87b 111-112,135-136,318-439,441-445
+upgrade/scripts/check-v2-surface.mjs
+  s_85f4942bccc5e9::t_30152d46d296ab 46,48,99-101,107
+  s_85f4942bccc5e9::t_384d1cba470abe 108
+upgrade/mapping/mapping.json
+  s_85f4942bccc5e9::t_753e5906c88f2d 1062-1187,2984-2988
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3042f6392aacde8152b59cd4ff201e8ab084559d",
+  "prompts": {},
+  "sessions": {
+    "s_85f4942bccc5e9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4262d9fffeicBz9kxammFmq0",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
