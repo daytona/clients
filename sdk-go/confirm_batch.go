@@ -285,26 +285,30 @@ func (b *confirmBatcher) flush(client *Client, endpoint string) {
 	for _, fetch := range fetches {
 		fetch.factor = factor
 	}
-	if len(fetches) == 1 {
-		// A lone read keeps the plain GET, which refreshes every field.
-		ctx := b.bind(client, fetches)
-		b.mu.Unlock()
-		readConfirmSolo(ctx, client, fetches[0])
-		return
-	}
 	if len(fetches) == 0 {
 		b.mu.Unlock()
 		return
 	}
+	// One sandbox can have two reads in a window (a newer report's, while the
+	// older one's still has members), under two spellings: each sandbox is
+	// read once, as Python and TypeScript group a window's ids by identity.
+	groups := groupByIdentity(fetches)
+	if len(groups) == 1 {
+		// A lone sandbox keeps the plain GET, which refreshes every field.
+		ctx := b.bind(client, fetches)
+		b.mu.Unlock()
+		readConfirmSolo(ctx, client, fetches)
+		return
+	}
 	var chunks [][]*confirmFetch
 	var current []*confirmFetch
-	bytes := 0
-	for _, fetch := range fetches {
-		cost := idCost(fetch.id)
-		if len(current) >= batchMaxIDs || (len(current) > 0 && bytes+cost > batchMaxIDBytes) {
-			chunks, current, bytes = append(chunks, current), nil, 0
+	bytes, sandboxes := 0, 0
+	for _, group := range groups {
+		cost := idCost(group[0].id)
+		if sandboxes >= batchMaxIDs || (sandboxes > 0 && bytes+cost > batchMaxIDBytes) {
+			chunks, current, bytes, sandboxes = append(chunks, current), nil, 0, 0
 		}
-		current, bytes = append(current, fetch), bytes+cost
+		current, bytes, sandboxes = append(current, group...), bytes+cost, sandboxes+1
 	}
 	chunks = append(chunks, current)
 	requests := make([]confirmRequest, 0, len(chunks))
@@ -348,14 +352,38 @@ func (b *confirmBatcher) bind(client *Client, fetches []*confirmFetch) context.C
 	return ctx
 }
 
+// groupByIdentity groups a window's reads by sandbox identity, in order of
+// first appearance.
+func groupByIdentity(fetches []*confirmFetch) [][]*confirmFetch {
+	var groups [][]*confirmFetch
+	index := make(map[string]int, len(fetches))
+	for _, fetch := range fetches {
+		identity := sandboxIdentity(fetch.id)
+		if at, ok := index[identity]; ok {
+			groups[at] = append(groups[at], fetch)
+			continue
+		}
+		index[identity] = len(groups)
+		groups = append(groups, []*confirmFetch{fetch})
+	}
+	return groups
+}
+
 func readConfirmChunk(ctx context.Context, client *Client, endpoint string, fetches []*confirmFetch) {
 	defer fetches[0].chunk.cancel()
+	// One spelling per sandbox: the answer reaches every read by identity.
 	members := make([]*batchMember, 0, len(fetches))
+	ids := make([]string, 0, len(fetches))
+	seen := make(map[string]bool, len(fetches))
 	for _, fetch := range fetches {
 		members = append(members, &batchMember{id: fetch.id})
+		if identity := sandboxIdentity(fetch.id); !seen[identity] {
+			seen[identity] = true
+			ids = append(ids, fetch.id)
+		}
 	}
 	// Its result decides only the waits still waiting for it.
-	answer, _, err := client.batches().read(ctx, batchQuery{endpoint: endpoint}, members, nil, nil)
+	answer, _, err := client.batches().read(ctx, batchQuery{endpoint: endpoint}, members, ids, nil)
 	if ctx.Err() != nil && client.ctx.Err() == nil {
 		// The request's own bound or cancellation: no read was had.
 		for _, fetch := range fetches {
@@ -383,24 +411,31 @@ func readConfirmChunk(ctx context.Context, client *Client, endpoint string, fetc
 	}
 }
 
-// readConfirmSolo makes a lone confirming read: the plain GET, under the
-// fetch's request context.
-func readConfirmSolo(ctx context.Context, client *Client, fetch *confirmFetch) {
+// readConfirmSolo makes the confirming read of a lone sandbox (one read, or
+// several under its spellings): the plain GET of the first, under their
+// request context, its answer shared by every read.
+func readConfirmSolo(ctx context.Context, client *Client, fetches []*confirmFetch) {
+	fetch := fetches[0]
 	defer fetch.chunk.cancel()
-	defer close(fetch.done)
 	spec := apiRequest{Path: fetch.path}
 	var raw JSONValue
 	spec.Result = &raw
 	err := client.api().do(ctx, spec)
-	if ctx.Err() != nil && client.ctx.Err() == nil {
-		// The request's own bound or cancellation: no read was had.
-		fetch.cut = true
-		return
+	cut := ctx.Err() != nil && client.ctx.Err() == nil
+	var item sandboxObservation
+	if !cut && err == nil {
+		item, err = parseSandbox(raw)
 	}
-	if err != nil {
-		fetch.err = err
-		return
+	for _, shared := range fetches {
+		switch {
+		case cut:
+			// The request's own bound or cancellation: no read was had.
+			shared.cut = true
+		case err != nil:
+			shared.err = err
+		default:
+			shared.item, shared.found, shared.full = item, true, true
+		}
+		close(shared.done)
 	}
-	fetch.item, fetch.err = parseSandbox(raw)
-	fetch.found, fetch.full = fetch.err == nil, true
 }

@@ -3357,3 +3357,59 @@ func TestWait_aTerminalStateErrorNamesTheOperationOnEveryWaitPath(t *testing.T) 
 		})
 	}
 }
+
+func TestWait_aConfirmingWindowReadsOneSandboxOnceWhateverItsSpellings(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: waits on two spellings of one sandbox. failed@7 under the
+		// first starts a confirming read; within the same collection window,
+		// lost@8 under the second starts the newer report's read, while the
+		// first read still has its wait as a member.
+		lower := "00000000-0000-0000-0000-000000000001"
+		upper := "00000000000000000000000000000001"
+		var mu sync.Mutex
+		var requests []string
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			requests = append(requests, r.URL.Path+"?ids="+r.URL.Query().Get("ids"))
+			mu.Unlock()
+			item := sandboxFixture(lower)
+			item["status"] = "failed"
+			if r.URL.Path == "/sandboxes/batch-wait" {
+				writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+				return
+			}
+			writeJSON(t, w, item)
+		})
+		client := sandbox.client
+		source := &idSource{}
+		client.stateSource = source
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		first, err := client.lifecycleSandbox(lower)
+		require.NoError(t, err)
+		second, err := client.lifecycleSandbox(upper)
+		require.NoError(t, err)
+		firstDone, secondDone := make(chan error, 1), make(chan error, 1)
+		go func() { firstDone <- first.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+		go func() { secondDone <- second.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		source.send(lower, stateObservation{State: SandboxStateError, RawState: "failed", Version: 7})
+		synctest.Wait()
+		source.send(upper, stateObservation{State: SandboxStateError, RawState: "lost", Version: 8})
+		synctest.Wait()
+		// When: the window flushes.
+		time.Sleep(time.Second)
+		synctest.Wait()
+		// Then: one request reads the sandbox once, the plain read a lone
+		// sandbox keeps (as Python and TypeScript group a window's ids by
+		// identity), and its answer reaches both reads.
+		mu.Lock()
+		require.Equal(t, []string{"/sandboxes/" + lower + "?ids="}, requests)
+		mu.Unlock()
+		var terminal *SandboxTerminalStateError
+		require.ErrorAs(t, <-secondDone, &terminal)
+		require.Equal(t, "failed", terminal.RawState)
+		cancel()
+		<-firstDone
+	})
+}
