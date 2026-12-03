@@ -23,12 +23,12 @@ from _handles import lazy_sandbox
 from daytona.v2 import RequestTimeoutError, SandboxTerminalStateError
 from daytona.v2._body_limit import DEFAULT_MAX_RESPONSE_BYTES
 from daytona.v2._core import RequestSpec
-from daytona.v2._events import WaitOutcome, _evaluate, _TargetPredicate
+from daytona.v2._events import WaitHub, WaitOutcome, _evaluate, _TargetPredicate
 from daytona.v2._sync import Daytona
 from daytona.v2.daytona import AsyncDaytona
 from daytona.v2.errors import create_error
 from daytona.v2.sandbox import AsyncSandbox
-from daytona.v2.types import DaytonaConfig
+from daytona.v2.types import DaytonaConfig, SandboxEventsConfig
 
 pytestmark = pytest.mark.anyio
 
@@ -397,43 +397,29 @@ async def test_a_macos_read_showing_an_irreversible_state_after_a_target_event_r
     assert len(api.reads()) == 1
 
 
-class _ReadingHub:
-    """Delivers one batched read (``booting``, with the sandbox's class), then
-    reports the target state in a frame."""
-
-    _closed = False
-
-    def __init__(self, sandbox_class: str) -> None:
-        self.sandbox_class = sandbox_class
-
-    async def wait(
-        self,
-        sandbox_id: str,
-        predicate: _TargetPredicate,
-        *,
-        on_observed: Callable[[WaitOutcome], None],
-        **_options: object,
-    ) -> WaitOutcome:
-        on_observed(WaitOutcome("starting", "booting", detail=_detail("booting", self.sandbox_class)))
-        frame = WaitOutcome("started", "running")
-        on_observed(frame)
-        return frame
-
-
 @pytest.mark.parametrize("sandbox_class", ["linux", "macos"])
 async def test_a_resume_whose_class_a_read_during_the_wait_learned_reads_after_the_target(
     sandbox_class: str,
 ) -> None:
-    # A handle built from an id alone knows no class; a batched read reports it.
-    api = _Api(["running"], sandbox_class=sandbox_class)
+    # A handle built from an id alone knows no class. With no stream, the
+    # wait is read with GET /sandboxes/batch-wait: the first answer
+    # (booting) reports the class, the second the target (running).
+    api = _Api(["booting", "running"], sandbox_class=sandbox_class)
     sandbox = lazy_sandbox(AsyncDaytona(DaytonaConfig(api_key="key")), "sbx")
     sandbox._update(state="paused", raw_state="paused")
     sandbox._api = api  # type: ignore[attr-defined]
-    sandbox._hub = _ReadingHub(sandbox_class)  # type: ignore[assignment]
+    hub = WaitHub("https://api.test", "key", config=SandboxEventsConfig(enabled=False))
+    hub._batch_min_interval_s = 0.01
+    sandbox._hub = hub  # type: ignore[assignment]
     assert sandbox.sandbox_class is None
-
-    await sandbox.resume(timeout=30)
+    try:
+        await sandbox.resume(timeout=30)
+    finally:
+        await hub._close_hub()
 
     assert sandbox.state == "started"
-    # Only a macOS resume reads after the target report.
-    assert len(api.reads()) == (1 if sandbox_class == "macos" else 0)
+    assert sandbox.sandbox_class == sandbox_class
+    reads = [spec.path for spec in api.reads()]
+    # Two batched reads; only a macOS resume reads (plainly) after the target.
+    assert reads[:2] == ["/sandboxes/batch-wait"] * 2
+    assert reads[2:] == (["/sandboxes/sbx"] if sandbox_class == "macos" else [])
