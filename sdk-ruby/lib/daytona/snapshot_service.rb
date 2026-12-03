@@ -167,7 +167,8 @@ module Daytona
         object_storage.upload(
           context.source_path,
           push_access_creds.organization_id,
-          context.archive_path
+          context.archive_path,
+          dockerignore_path: context.dockerignore_path
         )
       end
     end

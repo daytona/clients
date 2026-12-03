@@ -120,6 +120,7 @@ result, err := sandbox.Process.ExecuteCommand(ctx, "ls -la")
   - [func Base\(baseImage string\) \*DockerImage](<#Base>)
   - [func DebianSlim\(pythonVersion \*string\) \*DockerImage](<#DebianSlim>)
   - [func FromDockerfile\(dockerfile string\) \*DockerImage](<#FromDockerfile>)
+  - [func FromDockerfilePath\(path string, opts ...func\(\*options.FromDockerfilePath\)\) \(\*DockerImage, error\)](<#FromDockerfilePath>)
   - [func \(img \*DockerImage\) Add\(source, destination string\) \*DockerImage](<#DockerImage.Add>)
   - [func \(img \*DockerImage\) AddLocalDir\(localPath, remotePath string\) \*DockerImage](<#DockerImage.AddLocalDir>)
   - [func \(img \*DockerImage\) AddLocalFile\(localPath, remotePath string\) \*DockerImage](<#DockerImage.AddLocalFile>)
@@ -1240,6 +1241,30 @@ WORKDIR /app`
 image := daytona.FromDockerfile(dockerfile)
 ```
 
+<a name="FromDockerfilePath"></a>
+### func FromDockerfilePath
+
+```go
+func FromDockerfilePath(path string, opts ...func(*options.FromDockerfilePath)) (*DockerImage, error)
+```
+
+FromDockerfilePath creates an Image from the Dockerfile at path.
+
+Unlike [FromDockerfile](<#FromDockerfile>), which takes Dockerfile text, this reads the file and uploads the sources of its COPY instructions as the build context. The Dockerfile's directory is the build context. Like Docker, files excluded by "\<Dockerfile name\>.dockerignore" next to the Dockerfile, or else by ".dockerignore" in the context, are not uploaded.
+
+Optional parameters can be configured using functional options:
+
+- \[options.WithStrictContext\]: Reject COPY sources that resolve outside the build context
+
+Example:
+
+```
+image, err := daytona.FromDockerfilePath("./Dockerfile")
+if err != nil {
+    return err
+}
+```
+
 <a name="DockerImage.Add"></a>
 ### func \(\*DockerImage\) Add
 
@@ -1560,6 +1585,10 @@ When using [DockerImage.AddLocalFile](<#DockerImage.AddLocalFile>) or [DockerIma
 type DockerImageContext struct {
     SourcePath  string // Local path to the file or directory
     ArchivePath string // Path within the build context archive
+    // DockerignorePath is the .dockerignore of the build context the source belongs to. Entries
+    // it excludes are not uploaded. It is empty for [DockerImage.AddLocalFile] and
+    // [DockerImage.AddLocalDir], which upload everything.
+    DockerignorePath string
 }
 ```
 

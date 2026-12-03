@@ -95,6 +95,7 @@ opts := options.Apply(
 - [func WithRestoreStaged\(staged bool\) func\(\*GitRestore\)](<#WithRestoreStaged>)
 - [func WithRestoreWorktree\(worktree bool\) func\(\*GitRestore\)](<#WithRestoreWorktree>)
 - [func WithSetUpstream\(setUpstream bool\) func\(\*GitPush\)](<#WithSetUpstream>)
+- [func WithStrictContext\(\) func\(\*FromDockerfilePath\)](<#WithStrictContext>)
 - [func WithTimeout\(timeout time.Duration\) func\(\*CreateSandbox\)](<#WithTimeout>)
 - [func WithUsername\(username string\) func\(\*GitClone\)](<#WithUsername>)
 - [func WithWaitForStart\(waitForStart bool\) func\(\*CreateSandbox\)](<#WithWaitForStart>)
@@ -103,6 +104,7 @@ opts := options.Apply(
 - [type CreatePty](<#CreatePty>)
 - [type CreateSandbox](<#CreateSandbox>)
 - [type ExecuteCommand](<#ExecuteCommand>)
+- [type FromDockerfilePath](<#FromDockerfilePath>)
 - [type GitAuthenticate](<#GitAuthenticate>)
 - [type GitClone](<#GitClone>)
 - [type GitCommit](<#GitCommit>)
@@ -940,6 +942,23 @@ func WithSetUpstream(setUpstream bool) func(*GitPush)
 
 WithSetUpstream records the pushed branch as the upstream tracking branch \(git push \-\-set\-upstream\).
 
+<a name="WithStrictContext"></a>
+## func WithStrictContext
+
+```go
+func WithStrictContext() func(*FromDockerfilePath)
+```
+
+WithStrictContext rejects a COPY source that resolves outside the Dockerfile's directory instead of reading it.
+
+Sources that legitimately live elsewhere belong in \[daytona.DockerImage.AddLocalFile\] or \[daytona.DockerImage.AddLocalDir\].
+
+Example:
+
+```
+image, err := daytona.FromDockerfilePath("./Dockerfile", options.WithStrictContext())
+```
+
 <a name="WithTimeout"></a>
 ## func WithTimeout
 
@@ -1058,6 +1077,17 @@ type ExecuteCommand struct {
     Cwd     *string           // Working directory for command execution
     Env     map[string]string // Environment variables
     Timeout *time.Duration    // Command execution timeout
+}
+```
+
+<a name="FromDockerfilePath"></a>
+## type FromDockerfilePath
+
+FromDockerfilePath holds optional parameters for \[daytona.FromDockerfilePath\].
+
+```go
+type FromDockerfilePath struct {
+    StrictContext bool // Reject COPY sources that resolve outside the build context
 }
 ```
 

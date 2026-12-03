@@ -306,8 +306,25 @@ RSpec.describe Daytona::SnapshotService do
 
       expect(result).to eq(%w[hash-a hash-b])
       expect(Daytona::ObjectStorage).to have_received(:new).with(hash_including(region: 'us-east-2'))
-      expect(storage).to have_received(:upload).with('/tmp/a', 'org-1', 'a')
-      expect(storage).to have_received(:upload).with('/tmp/b', 'org-1', 'b')
+      expect(storage).to have_received(:upload).with('/tmp/a', 'org-1', 'a', dockerignore_path: nil)
+      expect(storage).to have_received(:upload).with('/tmp/b', 'org-1', 'b', dockerignore_path: nil)
+    end
+
+    it 'passes the .dockerignore of each context to the upload' do
+      image = Daytona::Image.base('python:3.12')
+      image.context_list << Daytona::Context.new(source_path: '/tmp/a', archive_path: 'a',
+                                                 dockerignore_path: '/tmp/.dockerignore')
+      creds = double('PushAccess', storage_url: 'https://s3.example.com', access_key: 'key', secret: 'secret',
+                                   session_token: 'token', bucket: 'bucket', organization_id: 'org-1',
+                                   region: 'us-east-2')
+      storage = instance_double(Daytona::ObjectStorage)
+      allow(object_storage_api).to receive(:get_push_access).and_return(creds)
+      allow(Daytona::ObjectStorage).to receive(:new).and_return(storage)
+      allow(storage).to receive(:upload).and_return('hash-a')
+
+      described_class.process_image_context(object_storage_api, image)
+
+      expect(storage).to have_received(:upload).with('/tmp/a', 'org-1', 'a', dockerignore_path: '/tmp/.dockerignore')
     end
   end
 end

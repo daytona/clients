@@ -13,12 +13,18 @@ module Daytona
   class Context
     attr_reader :source_path
     attr_reader :archive_path
+    # @return [String, nil] The `.dockerignore` of the build context the source belongs to. Entries
+    #   it excludes are not uploaded.
+    attr_reader :dockerignore_path
 
     # @param source_path [String] The path to the source file or directory
     # @param archive_path [String, nil] The path inside the archive file in object storage
-    def initialize(source_path:, archive_path: nil)
+    # @param dockerignore_path [String, nil] The `.dockerignore` of the build context the source
+    #   belongs to
+    def initialize(source_path:, archive_path: nil, dockerignore_path: nil)
       @source_path = source_path
       @archive_path = archive_path
+      @dockerignore_path = dockerignore_path
     end
   end
 
@@ -255,7 +261,8 @@ module Daytona
     # Adds arbitrary Dockerfile-like commands to the image
     #
     # @param dockerfile_commands [Array<String>] The commands to add to the Dockerfile
-    # @param context_dir [String, nil] The path to the context directory
+    # @param context_dir [String, nil] The path to the context directory. Files excluded by its
+    #   `.dockerignore` are not uploaded
     # @param strict_context [Boolean] When true, a COPY source that resolves outside context_dir is
     #   rejected instead of read. Requires context_dir, so that the boundary is explicit rather than
     #   taken from the working directory. Sources that legitimately live elsewhere belong in
@@ -264,17 +271,18 @@ module Daytona
     #
     # @example
     #   image = Image.debian_slim("3.12").dockerfile_commands(["RUN echo 'Hello, world!'"])
-    def dockerfile_commands(dockerfile_commands, context_dir: nil, strict_context: false) # rubocop:disable Metrics/MethodLength
+    def dockerfile_commands(dockerfile_commands, context_dir: nil, strict_context: false) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
       context_dir = self.class.send(:validate_context_dir, context_dir, strict_context)
       root, real_root = self.class.send(:context_boundary, context_dir, strict_context)
       commands = dockerfile_commands.join("\n")
 
       # Extract copy sources from dockerfile commands (class-level helper)
       copy_sources = self.class.send(:extract_copy_sources, commands, context_dir || '', real_root)
+      dockerignore_path = context_dir && File.join(context_dir, '.dockerignore')
       copy_sources.each do |context_path, original_path|
         archive_base_path = context_path
         archive_base_path = context_path.delete_prefix(root) unless original_path.start_with?(root)
-        @context_list << Context.new(source_path: context_path, archive_path: archive_base_path)
+        @context_list << Context.new(source_path: context_path, archive_path: archive_base_path, dockerignore_path:)
       end
 
       @dockerfile += "#{commands}\n"
@@ -283,6 +291,10 @@ module Daytona
 
     class << self
       # Creates an Image from an existing Dockerfile
+      #
+      # The Dockerfile's directory is the build context. Like Docker, files excluded by
+      # `<Dockerfile name>.dockerignore` next to the Dockerfile, or else by `.dockerignore` in the
+      # context, are not uploaded.
       #
       # @param path [String] The path to the Dockerfile
       # @param strict_context [Boolean] When true, a COPY source that resolves outside the
@@ -300,11 +312,13 @@ module Daytona
         # Remove dockerfile filename from path
         path_prefix = path.to_s.delete_suffix(path.basename.to_s)
         real_root = strict_root(path_prefix, strict_context)
+        dockerignore_path = dockerignore_for(path)
 
         extract_copy_sources(dockerfile, path_prefix, real_root).each do |context_path, original_path|
           archive_base_path = context_path
           archive_base_path = context_path.delete_prefix(path_prefix) unless original_path.start_with?(path_prefix)
-          img.context_list << Context.new(source_path: context_path, archive_path: archive_base_path)
+          img.context_list << Context.new(source_path: context_path, archive_path: archive_base_path,
+                                          dockerignore_path:)
         end
 
         img
@@ -346,6 +360,15 @@ module Daytona
       end
 
       private
+
+      # Like Docker, a Dockerfile-specific ignore file takes precedence over the context's one
+      #
+      # @param dockerfile_path [Pathname] The expanded Dockerfile path
+      # @return [String] The `.dockerignore` that applies to the Dockerfile's build context
+      def dockerignore_for(dockerfile_path)
+        specific = "#{dockerfile_path}.dockerignore"
+        File.file?(specific) ? specific : File.join(dockerfile_path.dirname.to_s, '.dockerignore')
+      end
 
       # Processes the Python version
       #
