@@ -185,6 +185,7 @@ jobs:
           - { python: '3.12', resolution: lowest-direct }
           - { python: '3.13', resolution: lowest-direct }
           - { python: '3.10', resolution: highest }
+          - { python: '3.12', resolution: highest }
           - { python: '3.13', resolution: highest }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -204,7 +205,7 @@ jobs:
             -e ./sdk-python -e ./api-client-python -e ./api-client-python-async \
             -e ./toolbox-api-client-python -e ./toolbox-api-client-python-async \
             -e ./analytics-api-client-python -e ./analytics-api-client-python-async \
-            "pytest>=8" "pytest-asyncio>=0.24" "pytest-timeout>=2" packaging
+            "pytest>=8" "pytest-asyncio>=0.24" "pytest-timeout>=2" "packaging>=24"
           VIRTUAL_ENV=.venv-deps uv pip list
       - name: Every requirement is at its floor
         if: matrix.resolution == 'lowest-direct'

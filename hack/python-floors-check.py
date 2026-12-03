@@ -17,7 +17,7 @@ import sys
 from importlib.metadata import PackageNotFoundError, distributions, requires, version
 
 from packaging.requirements import Requirement
-from packaging.utils import canonicalize_name
+from packaging.utils import NormalizedName, canonicalize_name
 from packaging.version import Version
 
 PACKAGES = (
@@ -71,10 +71,26 @@ def main() -> int:
                 failed = True
                 continue
             own[name] = max(floor, own.get(name, floor))
-    # The highest floor any installed distribution declares for each of them.
+    # The distributions our packages pull in (with the extras they enable),
+    # so test tools installed next to them cannot lift a floor unnoticed.
+    installed = {canonicalize_name(dist.metadata["Name"]): dist for dist in distributions()}
+    closure: set[NormalizedName] = set()
+    pending: list[NormalizedName] = list(ours)
+    while pending:
+        current = pending.pop()
+        if current in closure or current not in installed:
+            continue
+        closure.add(current)
+        for line in installed[current].requires or []:
+            req = Requirement(line)
+            if applies(req, frozenset(enabled.get(current, ()))):
+                child = canonicalize_name(req.name)
+                enabled.setdefault(child, set()).update(req.extras)
+                pending.append(child)
+    # The highest floor any of those declares for each of our requirements.
     declared: dict[str, tuple[Version, str]] = {name: (floor, "ours") for name, floor in own.items()}
-    for dist in distributions():
-        requester = canonicalize_name(dist.metadata["Name"])
+    for requester in sorted(closure):
+        dist = installed[requester]
         extras = frozenset(enabled.get(requester, ()))
         for line in dist.requires or []:
             req = Requirement(line)
