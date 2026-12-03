@@ -87,11 +87,15 @@ function serializeOutboundProxy(input: unknown): Record<string, unknown> {
     if (secret !== null && typeof secret !== 'string') {
       throw badRequest('networkPolicy.outboundProxy.credentialsSecret must be a string')
     }
-    // The API sends credentials to the proxy only over TLS.
-    if (secret !== null && secret !== '' && url.slice(0, 8).toLowerCase() !== 'https://') {
-      throw badRequest('networkPolicy.outboundProxy.url must use https when credentialsSecret is set')
+    // An empty secret is no credentials, as in Go, whose empty
+    // CredentialsSecret is omitted.
+    if (secret !== '') {
+      // The API sends credentials to the proxy only over TLS.
+      if (secret !== null && url.slice(0, 8).toLowerCase() !== 'https://') {
+        throw badRequest('networkPolicy.outboundProxy.url must use https when credentialsSecret is set')
+      }
+      body.credentials_secret = secret
     }
-    body.credentials_secret = secret
   }
   return body
 }

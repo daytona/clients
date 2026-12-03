@@ -106,15 +106,18 @@ def _serialize_outbound_proxy(value: object) -> JsonObject:
                 "BAD_REQUEST",
                 "SDK",
             )
-        # The API sends credentials to the proxy only over TLS.
-        if secret and url[:8].lower() != "https://":
-            raise create_error(
-                "network_policy.outbound_proxy.url must use https when credentials_secret is set",
-                400,
-                "BAD_REQUEST",
-                "SDK",
-            )
-        body["credentials_secret"] = secret
+        # An empty secret is no credentials, as in Go, whose empty
+        # CredentialsSecret is omitted.
+        if secret != "":
+            # The API sends credentials to the proxy only over TLS.
+            if secret is not None and url[:8].lower() != "https://":
+                raise create_error(
+                    "network_policy.outbound_proxy.url must use https when credentials_secret is set",
+                    400,
+                    "BAD_REQUEST",
+                    "SDK",
+                )
+            body["credentials_secret"] = secret
     return body
 
 

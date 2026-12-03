@@ -32,7 +32,8 @@ type OutboundProxySpec struct {
 	URL string
 	// CredentialsSecret names a project secret whose value is
 	// username:password, sent to the proxy as basic proxy authorization. It
-	// needs an https URL; empty uses the proxy without credentials.
+	// needs an https URL; empty uses the proxy without credentials and sends
+	// no credentials_secret.
 	CredentialsSecret string
 }
 

@@ -82,6 +82,17 @@ func TestSandboxNetworkUpdateOutboundProxy(t *testing.T) {
 			`{"outbound_proxy":{"url":"HTTPS://p.example","credentials_secret":"creds"}}`,
 		},
 		{"no credentials", OutboundProxySpec{URL: "http://10.0.0.1:3128"}, `{"outbound_proxy":{"url":"http://10.0.0.1:3128"}}`},
+		// An empty secret is no credentials, with an https or an http URL.
+		{
+			"empty secret over https",
+			OutboundProxySpec{URL: "https://p.example", CredentialsSecret: ""},
+			`{"outbound_proxy":{"url":"https://p.example"}}`,
+		},
+		{
+			"empty secret over http",
+			OutboundProxySpec{URL: "http://p.example", CredentialsSecret: ""},
+			`{"outbound_proxy":{"url":"http://p.example"}}`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given

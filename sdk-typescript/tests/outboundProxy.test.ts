@@ -143,6 +143,11 @@ describe('network policy outbound proxy', () => {
     expect(serializeNetworkPolicyInput({ outboundProxy: proxy })).toEqual({ outbound_proxy: body })
   })
 
+  it.each(['http://proxy.example.com', 'https://proxy.example.com'])('treats an empty credentialsSecret with %s as no credentials', (url) => {
+    // As in Go, whose empty CredentialsSecret is omitted: the same request in every SDK.
+    expect(serializeNetworkPolicyInput({ outboundProxy: { url, credentialsSecret: '' } })).toStrictEqual({ outbound_proxy: { url } })
+  })
+
   it.each([
     ['http://p.example', 'desired.outbound_proxy must be an object'],
     [{}, 'desired.outbound_proxy.url must be a string'],

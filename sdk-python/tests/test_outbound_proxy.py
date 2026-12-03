@@ -167,6 +167,14 @@ def test_invalid_outbound_proxy_is_refused_before_sending(proxy: object, message
     assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")
 
 
+@pytest.mark.parametrize("url", ["http://proxy.example.com", "https://proxy.example.com"])
+def test_an_empty_credentials_secret_is_no_credentials(url: str) -> None:
+    # As in Go, whose empty CredentialsSecret is omitted: the same request in every SDK.
+    assert serialize_network_policy_input({"outbound_proxy": {"url": url, "credentials_secret": ""}}) == {
+        "outbound_proxy": {"url": url}
+    }
+
+
 @pytest.mark.parametrize(
     "proxy",
     [

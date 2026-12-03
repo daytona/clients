@@ -355,7 +355,9 @@ egress through an HTTP or HTTPS forward proxy, on create
 (`CreateOptions.NetworkPolicy`) and with `sandbox.UpdateNetworkPolicy`.
 `CredentialsSecret` names a project secret holding `username:password`, sent
 to the proxy and never into the sandbox; it needs an `https` URL, which the
-SDK checks before sending. `GetNetworkPolicy` reports it as
+SDK checks before sending, and an empty one means no credentials. An update
+replaces the whole policy, so one with a nil `OutboundProxy` removes the
+proxy. `GetNetworkPolicy` reports it as
 `NetworkPolicy.OutboundProxy` with the normalized URL, nil when egress is not
 proxied. macOS sandboxes refuse it (`ErrBadRequest`), and where the feature is
 not available the API answers `ErrServiceUnavailable`.

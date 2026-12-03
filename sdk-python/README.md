@@ -514,7 +514,9 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   HTTPS forward proxy on create and on `update_network_policy`;
   `credentials_secret` names a project secret holding `username:password`
   (sent to the proxy, never into the sandbox) and needs an `https` URL, which
-  the SDK checks before sending. The policy reads it back as
+  the SDK checks before sending; an empty one means no credentials. An update
+  replaces the whole policy, so one without `outbound_proxy` (or with `None`)
+  removes the proxy. The policy reads it back as
   `outbound_proxy` (`OutboundProxy`, with the normalized URL; `None` when
   egress is not proxied). macOS sandboxes refuse it (`BadRequestError`), and
   where the feature is not available the API answers `ServiceUnavailableError`
