@@ -259,6 +259,17 @@ func (objStorage *objectStorage) computeHashForPath(pathStr, archiveBasePath str
 			// Write path to hash
 			hasher.Write([]byte(archivePath + "\n"))
 
+			if info.Mode()&os.ModeSymlink != 0 {
+				// A link is archived as a link, so it is hashed by its target path, never as a
+				// regular file holding its target's contents.
+				target, err := os.Readlink(filePath)
+				if err != nil {
+					return err
+				}
+				hasher.Write([]byte("\x00symlink\x00" + target + "\n"))
+				return nil
+			}
+
 			if !info.IsDir() {
 				// Hash file contents
 				f, err := os.Open(filePath)
@@ -393,8 +404,16 @@ func writeTarArchive(w io.Writer, absPath string, fileInfo os.FileInfo, archiveB
 				tarPath = filepath.Join(archiveBasePath, relPath)
 			}
 
+			// A symlink is archived as the link itself, never followed, as the other SDKs archive it.
+			link := ""
+			if info.Mode()&os.ModeSymlink != 0 {
+				if link, err = os.Readlink(filePath); err != nil {
+					return err
+				}
+			}
+
 			// Create tar header
-			header, err := tar.FileInfoHeader(info, "")
+			header, err := tar.FileInfoHeader(info, link)
 			if err != nil {
 				return err
 			}
@@ -405,8 +424,8 @@ func writeTarArchive(w io.Writer, absPath string, fileInfo os.FileInfo, archiveB
 				return err
 			}
 
-			// Write file contents if it's a file
-			if !info.IsDir() {
+			// Write file contents if it's a regular file
+			if info.Mode().IsRegular() {
 				f, err := os.Open(filePath)
 				if err != nil {
 					return err

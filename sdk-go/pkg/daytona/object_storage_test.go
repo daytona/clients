@@ -669,3 +669,79 @@ func TestObjectStorageUploadAsTarInvalidPath(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Failed to stat path")
 }
+
+// Symlinks inside a context directory are archived as links, as the Python and TypeScript SDKs
+// archive them, rather than read through.
+func TestUploadAsTarStoresSymlinksInADirectoryAsLinks(t *testing.T) {
+	fake, server := newFakeS3(t)
+	contextDir := filepath.Join(t.TempDir(), "env")
+	require.NoError(t, os.MkdirAll(filepath.Join(contextDir, "sub"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(contextDir, "target.txt"), []byte("target"), 0o644))
+	for name, target := range map[string]string{"file-link": "target.txt", "dir-link": "sub", "dangling": "missing"} {
+		if err := os.Symlink(target, filepath.Join(contextDir, name)); err != nil {
+			t.Skipf("symlinks are not available: %v", err)
+		}
+	}
+	storage := storageForServer(server)
+
+	_, err := storage.computeHashForPath(contextDir, "env")
+	require.NoError(t, err)
+	require.NoError(t, storage.uploadAsTar(context.Background(), "org/hash/context.tar", contextDir, "env"))
+
+	links := map[string]string{}
+	reader := tar.NewReader(bytes.NewReader(fake.uploadedObject()))
+	for {
+		header, err := reader.Next()
+		if err == io.EOF {
+			break
+		}
+		require.NoError(t, err)
+		if header.Typeflag == tar.TypeSymlink {
+			links[header.Name] = header.Linkname
+			assert.Zero(t, header.Size, header.Name)
+		}
+	}
+	assert.Equal(t, map[string]string{
+		filepath.Join("env", "file-link"): "target.txt",
+		filepath.Join("env", "dir-link"):  "sub",
+		filepath.Join("env", "dangling"):  "missing",
+	}, links)
+}
+
+// A symlink does not hash like a regular file with its target's contents, so the two contexts
+// cannot share an uploaded archive.
+func TestComputeHashDistinguishesASymlinkFromACopyOfItsTarget(t *testing.T) {
+	storage := NewObjectStorage(objectStorageConfig{EndpointURL: "https://s3.us-east-1.amazonaws.com", BucketName: "test"})
+	linked := t.TempDir()
+	copied := t.TempDir()
+	for _, dir := range []string{linked, copied} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "target.txt"), []byte("target"), 0o644))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(copied, "link.txt"), []byte("target"), 0o644))
+	if err := os.Symlink("target.txt", filepath.Join(linked, "link.txt")); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+
+	linkedHash, err := storage.computeHashForPath(linked, "env")
+	require.NoError(t, err)
+	copiedHash, err := storage.computeHashForPath(copied, "env")
+	require.NoError(t, err)
+
+	assert.NotEqual(t, copiedHash, linkedHash)
+}
+
+// Contexts without symlinks keep the hash the SDK has always computed for them, so archives
+// already uploaded are still found.
+func TestComputeHashOfAContextWithoutSymlinksIsUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "src", "lib"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "empty"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "src", "lib", "app.py"), []byte("print(1)\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "README"), []byte("hello"), 0o644))
+	storage := NewObjectStorage(objectStorageConfig{EndpointURL: "https://s3.us-east-1.amazonaws.com", BucketName: "test"})
+
+	hash, err := storage.computeHashForPath(dir, "golden")
+
+	require.NoError(t, err)
+	assert.Equal(t, "2eccc604f9154010aa67abe61a230e76", hash)
+}
