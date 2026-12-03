@@ -469,7 +469,11 @@ make asynchronous callback work cancellation-aware when needed.
   `GET|PUT /sandboxes/{id}/secrets`.
   Responses expose desired secret names, desired/applied revisions, the quoted
   ETag, the apply `status` (`pending`/`applied`/`failed`) with its `error`, and
-  capture metadata. Writes are full replacement only,
+  capture metadata. `SandboxSecretsInfo.bindings` lists each attached secret
+  with the environment variable it is injected under, as a readonly array of
+  `SandboxSecretBinding` (a type exported from `@daytona/sdk/v2`, with `name` and
+  `env`), in the order of `secrets`; it is empty when none is reported, which is
+  also what an API that does not report bindings gives. Writes are full replacement only,
   use caller-supplied `If-Match` (the same ETag rules and errors as the network
   policy), and never send or return secret values. Replacement takes names
   or `{ name, env }` attachments, and so does the `secrets` option of
