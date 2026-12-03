@@ -1887,25 +1887,40 @@ export class WaitHub {
     const stop = (): void => {
       this.subscribeSentListeners.delete(notify)
       if (waiter.stopSubscribeWatch === stop) waiter.stopSubscribeWatch = undefined
-      if (waiter.finalCheckTimer === guard) waiter.finalCheckTimer = undefined
-      clearTimeout(guard)
+      if (guard !== undefined) {
+        if (waiter.finalCheckTimer === guard) waiter.finalCheckTimer = undefined
+        clearTimeout(guard)
+        guard = undefined
+      }
     }
     const notify = (): void => {
       if (check()) stop()
     }
     // Ends the listening at `sendBy` (then `unsent`), or with the waiter's
     // budget if that comes first (or when the waiter settles:
-    // clearWaiterTimers calls stopSubscribeWatch).
-    const guard = setTimeout(() => {
-      if (check()) {
+    // clearWaiterTimers calls stopSubscribeWatch). Timers can fire before a
+    // fractional target (Node truncates the delay): one that does is armed
+    // again.
+    const arm = (): void => {
+      const delayMs = Math.ceil(Math.min(sendBy, waiter.deadlineAtMs ?? Infinity) - Date.now())
+      const t = setTimeout(() => {
+        if (check()) {
+          stop()
+          return
+        }
+        if (Date.now() < Math.min(sendBy, waiter.deadlineAtMs ?? Infinity)) {
+          arm()
+          return
+        }
         stop()
-        return
-      }
-      stop()
-      if (Date.now() >= sendBy) unsent()
-    }, Math.max(0, Math.min(sendBy, waiter.deadlineAtMs ?? Infinity) - Date.now()))
-    unrefTimer(guard)
-    waiter.finalCheckTimer = guard
+        if (Date.now() >= sendBy) unsent()
+      }, Math.max(0, delayMs))
+      unrefTimer(t)
+      guard = t
+      waiter.finalCheckTimer = t
+    }
+    let guard: ReturnType<typeof setTimeout> | undefined
+    arm()
     waiter.stopSubscribeWatch = stop
     this.subscribeSentListeners.add(notify)
   }

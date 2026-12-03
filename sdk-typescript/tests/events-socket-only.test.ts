@@ -1286,6 +1286,37 @@ describe('review round 2', () => {
     }
   })
 
+  it.each([20_000, 60_000])('reads in the final check when its re-subscribe cannot go out, with a fractional window (%i ms budget)', async (budget) => {
+    // Math.random 0.123 makes the window to send the re-subscribe fractional
+    // (its end is not a whole millisecond); a timer set for it can fire just
+    // before it. The check is armed again rather than given up: the socket
+    // dropped and its reconnect hangs, so the one read runs. On fake timers.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    jest.spyOn(Math, 'random').mockReturnValue(0.123)
+    const api = fakeApi(() => 'running')
+    const ws = new FakeWebSocket()
+    const stuck = new FakeWebSocket()
+    stuck.readyState = 0 // never opens
+    const h = hub(api, [ws, stuck], { clientPingAfterMs: 1_000_000 })
+    let outcome: unknown
+    try {
+      h.wait('abc-regiona', started(), { timeout: budget, reader: api.instance }).then((value) => { outcome = value }, (error: unknown) => { outcome = error })
+      await jest.advanceTimersByTimeAsync(100)
+      expect(ws.subscribed()).toHaveLength(1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      await jest.advanceTimersByTimeAsync(2_900)
+      ws.close(1001)
+      await jest.advanceTimersByTimeAsync(budget)
+      expect(outcome).toMatchObject({ state: 'started' })
+      expect(api.batches).toHaveLength(1)
+      expect(api.singleReads).toEqual([])
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+      jest.restoreAllMocks()
+    }
+  })
+
   it('keeps reading in batches until a new socket sends its first frame', async () => {
     const api = fakeApi(() => 'booting')
     let mints = 0
