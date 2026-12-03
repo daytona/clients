@@ -1,0 +1,19 @@
+sdk-go/pkg/daytona/dockerignore_test.go
+  s_bee6014c32d9d5::t_0dccd218b5d7f6 282-299,318-321,348
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ccce2832cb088bc1034f8a52110ba2707666250c",
+  "prompts": {},
+  "sessions": {
+    "s_bee6014c32d9d5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4264250ffes5kUAH53FgWNjJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
