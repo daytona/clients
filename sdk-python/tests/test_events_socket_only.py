@@ -1368,6 +1368,96 @@ def test_subscribe_frames_stay_under_the_frame_byte_limit() -> None:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
+    ("path", "call"),
+    [
+        ("confirming read", "wait"),
+        ("confirming read", "delete"),
+        ("batched read", "stop"),
+        ("final check", "wait"),
+        ("spent budget", "pause"),
+        ("restart step", "restart"),
+        ("refuted report re-read", "wait"),
+    ],
+)
+async def test_a_terminal_state_error_names_the_operation_on_every_wait_path(
+    monkeypatch: pytest.MonkeyPatch, path: str, call: str
+) -> None:
+    # Whichever path of the wait raises the terminal state (a confirming read
+    # of a stream report, a batched read with no stream, the final check's
+    # one read, a spent budget with the report unconfirmed, a restart step, a
+    # re-read of a refuted report), the error names the call:
+    # "<call> did not complete: sandbox <id> is <state>[: <reason>]".
+    sid = "abc-region-a"
+    if path == "batched read":
+        monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    if path == "final check":
+        # The final check re-subscribes at once and reads after 0.2 s of no
+        # answer.
+        monkeypatch.setattr(events_module, "final_check_schedule", lambda _budget, *_args: (0.0, 0.2))
+    if path == "refuted report re-read":
+        _scaled_rereads(monkeypatch, 0.01)
+    fc = FakeConnector()
+    client = _client(monkeypatch, fc)
+    reads = [0]
+
+    def status(_sid: str) -> str:
+        reads[0] += 1
+        return "booting" if path == "refuted report re-read" and reads[0] == 1 else "failed"
+
+    api = _Api(status)
+    api.reason = lambda _sid: "the host failed"
+    ws = fc.prepare()
+    timeout = 1.0 if path == "spent budget" else 10.0
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            if path == "spent budget":
+                # The confirming read outlasts the budget: the report raises.
+                async def slow(_request: httpx.Request) -> httpx.Response:
+                    await asyncio.sleep(5)
+                    return httpx.Response(200, json=_sandbox_detail_payload(sid, "booting"))
+
+                router.get(url__regex=r"/sandboxes/abc-region-a$").mock(side_effect=slow)
+            api.install(router, _ticket)
+            router.post(url__regex=r"/sandboxes/[^/]+/(stop|pause|restart)$").mock(
+                return_value=httpx.Response(202, json={})
+            )
+            router.delete(url__regex=r"/sandboxes/[^/]+$").mock(return_value=httpx.Response(202, json={}))
+            sandbox = lazy_sandbox(client, sid)
+            task = asyncio.create_task(getattr(sandbox, call)(timeout=timeout))
+            if call == "restart":
+                # The first step ends on stopping; the next step subscribes
+                # again and is answered with the failure.
+                await _until(lambda: len(_subscribed(ws)) == 1)
+                ws.inject({"type": "snapshot", "id": sid, "status": "running", "version": 1})
+                ws.inject({"type": "event", "id": sid, "status": "stopping", "version": 2})
+                await _until(lambda: len(_subscribed(ws)) == 2)
+                ws.inject(
+                    {
+                        "type": "snapshot",
+                        "id": sid,
+                        "status": "failed",
+                        "version": 3,
+                        "error": "the host failed",
+                    }
+                )
+            elif path not in ("batched read", "final check"):
+                await _until(lambda: len(_subscribed(ws)) == 1)
+                ws.inject({"type": "snapshot", "id": sid, "status": "booting", "version": 1})
+                ws.inject(
+                    {"type": "event", "id": sid, "status": "failed", "version": 3, "error": "the host failed"}
+                )
+            with pytest.raises(SandboxTerminalStateError) as raised:
+                await asyncio.wait_for(task, timeout=8)
+        error = raised.value
+        assert (error.operation, error.state, error.raw_state) == (call, "error", "failed")
+        assert str(error) == f"{call} did not complete: sandbox {sid} is error: the host failed"
+        assert (error.status_code, error.code, error.source) == (409, "CONFLICT", "SDK")
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
     ("read", "raised"), [("deleted", "destroyed"), (None, "destroyed"), ("running", None)]
 )
 async def test_a_live_destroyed_event_is_confirmed_by_one_read(

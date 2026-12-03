@@ -3267,3 +3267,93 @@ func TestWait_aRefutedRepeatAtTheResubscribesInstantIsNoFinalCheckAnswer(t *test
 		require.True(t, observer.once)
 	})
 }
+
+func TestWait_aTerminalStateErrorNamesTheOperationOnEveryWaitPath(t *testing.T) {
+	for _, test := range []struct{ path, call string }{
+		{"confirming read", "wait"},
+		{"confirming read", "delete"},
+		{"batched read", "stop"},
+		{"final check", "wait"},
+		{"spent budget", "pause"},
+		{"restart step", "restart"},
+		{"refuted report re-read", "wait"},
+	} {
+		t.Run(test.path+"/"+test.call, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a sandbox whose reads show it failed (the first one
+				// booting, for a refuted report's re-read; one slower than the
+				// budget, for a spent budget).
+				var reads atomic.Int32
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodGet {
+						writeJSON(t, w, map[string]string{})
+						return
+					}
+					read := reads.Add(1)
+					if test.path == "spent budget" {
+						select {
+						case <-time.After(5 * time.Second):
+						case <-r.Context().Done():
+							return
+						}
+					}
+					item := sandboxFixture("sbx")
+					item["status"], item["error"] = "failed", "the host failed"
+					if test.path == "refuted report re-read" && read == 1 {
+						item["status"], item["error"] = "booting", nil
+					}
+					writeJSON(t, w, item)
+				})
+				var send func(stateObservation)
+				switch test.path {
+				case "batched read":
+					sandbox.client.stateSource = noopStateSource{}
+				case "final check":
+					sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+				default:
+					source := &broadcastSource{}
+					sandbox.client.stateSource = source
+					send = source.send
+				}
+				timeout := 10 * time.Second
+				if test.path == "spent budget" {
+					timeout = time.Second
+				}
+				done := make(chan error, 1)
+				go func() {
+					options := &LifecycleWaitOptions{Timeout: timeout}
+					switch test.call {
+					case "wait":
+						done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: timeout})
+					case "delete":
+						done <- sandbox.Delete(t.Context(), options)
+					case "stop":
+						done <- sandbox.Stop(t.Context(), options)
+					case "pause":
+						done <- sandbox.Pause(t.Context(), options)
+					case "restart":
+						done <- sandbox.Restart(t.Context(), options)
+					}
+				}()
+				synctest.Wait()
+				// When: the stream reports the failure (a restart leaves
+				// started first).
+				if send != nil {
+					if test.call == "restart" {
+						send(stateObservation{State: SandboxStateStopping, RawState: "stopping", Version: 2})
+						synctest.Wait()
+					}
+					send(stateObservation{State: SandboxStateError, RawState: "failed", Reason: "the host failed", Version: 3})
+				}
+				// Then: the error names the call.
+				err := <-done
+				var terminal *SandboxTerminalStateError
+				require.ErrorAs(t, err, &terminal)
+				require.Equal(t, test.call, terminal.Operation)
+				require.Equal(t, SandboxStateError, terminal.State)
+				require.Equal(t, "failed", terminal.RawState)
+				require.Contains(t, err.Error(), test.call+" did not complete: sandbox sbx is error: the host failed")
+			})
+		})
+	}
+}

@@ -730,6 +730,72 @@ describe('review round', () => {
     expect(sandboxIdentity('sb1-regiona')).toBe('sb1-regiona')
   })
 
+  it.each([
+    ['confirming read', 'wait'],
+    ['confirming read', 'delete'],
+    ['batched read', 'stop'],
+    ['final check', 'wait'],
+    ['spent budget', 'pause'],
+    ['restart step', 'restart'],
+    ['refuted report re-read', 'wait'],
+  ] as const)('names the operation in a terminal-state error on every wait path (%s, %s)', async (path, call) => {
+    // Whichever path of the wait raises the terminal state (a confirming read
+    // of a stream report, a batched read with no stream, the final check's one
+    // read, a spent budget with the report unconfirmed, a restart step, a
+    // re-read of a refuted report), the error names the call:
+    // "<call> did not complete: sandbox <id> is <state>[: <reason>]". On fake
+    // timers.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    const id = 'abc-regiona'
+    let reads = 0
+    const failed = (sandboxId: string): SandboxDto => ({ ...detail(sandboxId, 'failed'), error: 'the host failed' } as unknown as SandboxDto)
+    const api = fakeApi(() => 'failed')
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+      reads++
+      if (path === 'spent budget') await new Promise((r) => setTimeout(r, 5_000))
+      const status = path === 'refuted report re-read' && reads === 1 ? 'booting' : 'failed'
+      const item = status === 'failed' ? failed(id) : detail(id, status)
+      if (url === '/sandboxes/batch-wait') {
+        api.batches.push(config?.params ?? {})
+        return { data: { sandboxes: [item] }, headers: {} }
+      }
+      api.singleReads.push(id)
+      return { data: item, headers: {} }
+    })
+    ;(api.instance as unknown as { delete: jest.Mock }).delete = jest.fn(async () => ({ data: {}, headers: {} }))
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { confirmRereadMs: [20, 40, 80, 160], confirmRereadMaxMs: 300, pongDeadlineMs: 200, finalCheckReserveMs: path === 'final check' ? 1_000_000 : 0 }, path === 'batched read' ? { enabled: false } : undefined)
+    const sandbox = makeSandbox(detail(id, 'booting'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+    let outcome: unknown
+    try {
+      const run = (sandbox as unknown as Record<string, (options: { timeoutSeconds: number }) => Promise<unknown>>)[call]!
+      void run.call(sandbox, { timeoutSeconds: path === 'spent budget' ? 1 : 10 }).then(() => { outcome = 'returned' }, (error: unknown) => { outcome = error })
+      if (call === 'restart') {
+        // The first step ends on stopping; the next step subscribes again and
+        // is answered with the failure.
+        await jest.advanceTimersByTimeAsync(50)
+        expect(ws.subscribed()).toHaveLength(1)
+        ws.inject({ type: 'snapshot', id, status: 'running', version: 1 })
+        ws.inject({ type: 'event', id, status: 'stopping', version: 2 })
+        await jest.advanceTimersByTimeAsync(50)
+        expect(ws.subscribed()).toHaveLength(2)
+        ws.inject({ type: 'snapshot', id, status: 'failed', version: 3, error: 'the host failed' })
+      } else if (path !== 'batched read' && path !== 'final check') {
+        await jest.advanceTimersByTimeAsync(50)
+        expect(ws.subscribed()).toHaveLength(1)
+        ws.inject({ type: 'snapshot', id, status: 'booting', version: 1 })
+        ws.inject({ type: 'event', id, status: 'failed', version: 3, error: 'the host failed' })
+      }
+      await jest.advanceTimersByTimeAsync(10_000)
+      expect(outcome).toBeInstanceOf(SandboxTerminalStateError)
+      expect(outcome).toMatchObject({ operation: call, state: 'error', rawState: 'failed', statusCode: 409, code: 'CONFLICT', source: 'SDK' })
+      expect((outcome as Error).message).toBe(`${call} did not complete: sandbox ${id} is error: the host failed`)
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
+
   it('reads once when a reconnect falls inside the final check window', async () => {
     // The final check re-subscribes, then the socket drops and reconnects
     // within the check's window: the one read is still had, once. The

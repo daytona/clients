@@ -1402,6 +1402,15 @@ TypeScript tool).
   reason-bearing frame the reason too (`failed` and `lost` share the public
   `error`, so a reason read for one never labels the other); a slim terminal
   frame borrows the reason of a matching full read for the raised error only.
+  Whichever path raises it (a confirming read, shared, stored or joined late;
+  a batched read; the final check's read; a spent budget with the report
+  unconfirmed; a restart step; a refuted report's re-read), it names the
+  lifecycle call as `operation` and reads `<operation> did not complete:
+  sandbox <id> is <state>[: <reason>]`: the hub raises it without one, and
+  the handle's call rebuilds it with its name (Python `_with_operation`,
+  TypeScript `waitForState`'s `operation`; Go `sandboxWait.operation`, set by
+  `newWait`). Create and fork keep the handle on any SDK wait error, so they
+  raise none.
   A wait for `destroyed` whose terminal states are only `destroyed` / `error`
   (`delete()`, `wait(until="destroyed")`) holds its batched reads with
   `wait_exact=deleted` (Python `wait_query_key`, TypeScript `waitQueryKey`, Go
