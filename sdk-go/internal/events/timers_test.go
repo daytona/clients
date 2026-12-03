@@ -451,7 +451,7 @@ func TestAWatchKnowsASnapshotWasOnItsWay(t *testing.T) {
 	require.False(t, pending())
 
 	// Then a re-subscribe of the id puts one on its way again.
-	activity.Resubscribe()
+	activity.Resubscribe(0)
 	f.clock.advance(flushDelay)
 	nextFrame(t, p, "subscribe")
 	require.True(t, pending())
@@ -502,7 +502,7 @@ func TestRefusedSubscribesLeaveNoStaleSendTimes(t *testing.T) {
 			return e != nil && e.refusedAt.Equal(due)
 		}, 5*time.Second, time.Millisecond)
 	}
-	live.Resubscribe()
+	live.Resubscribe(0)
 	f.clock.advance(flushDelay)
 	nextFrame(t, p, "subscribe")
 	refuse()
@@ -539,7 +539,7 @@ func TestAPerIDLimitDropsTheNewestSubscribeSendTime(t *testing.T) {
 	send(t, p, `{"type":"event","id":"sbx","status":"running","version":1}`)
 	receive(t, ch)
 	f.clock.advance(time.Second)
-	live.Resubscribe()
+	live.Resubscribe(0)
 	f.clock.advance(flushDelay)
 	nextFrame(t, p, "subscribe")
 
@@ -580,7 +580,7 @@ func TestSentAtSignalsTheNextSubscribeOfTheWatchedID(t *testing.T) {
 
 	// When: a re-subscribe goes out.
 	f.clock.advance(time.Second)
-	live.Resubscribe()
+	live.Resubscribe(0)
 	f.clock.advance(flushDelay)
 	nextFrame(t, p, "subscribe")
 
@@ -842,4 +842,54 @@ func TestTheSweepHoldsOffAnIDWhoseSnapshotIsStillDue(t *testing.T) {
 			require.Equal(t, test.fresh, s.entries["slow"].fresh)
 		})
 	}
+}
+
+func TestAResubscribeThatMustGoOutSoonerThanTheFlushDelayIsSentAtOnce(t *testing.T) {
+	// Given: a watch whose first subscribe went out.
+	f := newFixture(t, 0)
+	_, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	now := f.clock.Now()
+
+	// When: an ordinary re-subscribe, then one that must go out within less
+	// than the flush delay, with no clock movement.
+	live.Resubscribe(0)
+	awaitTimer(t, f.clock, now.Add(flushDelay))
+	live.Resubscribe(flushDelay - time.Millisecond)
+
+	// Then: the frame goes out now, carrying the id once.
+	require.Equal(t, []subscription{{ID: "sbx", Known: false}}, subscriptions(t, nextFrame(t, p, "subscribe")))
+	require.Equal(t, now, f.clock.Now())
+}
+
+func TestOpenFollowsTheConnectionAndItsChangesWakeTheWatch(t *testing.T) {
+	// Given: a watch on an open connection.
+	f := newFixture(t, 0)
+	_, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	require.True(t, live.Open())
+	_, changes := live.Reading()
+
+	// When: the connection closes.
+	require.NoError(t, p.conn.Close(websocket.StatusGoingAway, "bye"))
+
+	// Then: the Reading channel closes, and Open reports no connection
+	// until the next one opens.
+	receive(t, closedSignal(changes))
+	reading, _ := live.Reading()
+	require.False(t, reading)
+	require.False(t, live.Open())
+}
+
+func closedSignal(ch <-chan struct{}) <-chan struct{} {
+	out := make(chan struct{}, 1)
+	go func() {
+		<-ch
+		out <- struct{}{}
+	}()
+	return out
 }

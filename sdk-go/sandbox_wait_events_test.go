@@ -3089,7 +3089,7 @@ func TestWait_aFinalCheckAnswerTakenBeforeItsSendSignalStillCounts(t *testing.T)
 			w: wait, retry: &waitReadRetry{}, silence: time.Second,
 			watch: sandboxWatch{events: make(chan stateObservation, 1), activity: events.WatchLiveness{
 				SentAt:      func() (time.Time, <-chan struct{}) { return sent, changed },
-				Resubscribe: func() {},
+				Resubscribe: func(time.Duration) {},
 			}},
 		}
 		defer observer.stopReading()

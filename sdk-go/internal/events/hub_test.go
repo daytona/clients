@@ -179,7 +179,7 @@ func TestAnEqualVersionCorrectionIsAppliedWhileASnapshotIsPending(t *testing.T) 
 	nextFrame(t, p, "subscribe")
 	send(t, p, `{"type":"snapshot","id":"sbx","status":"failed","version":7}`)
 	require.Equal(t, "failed", receive(t, ch).Status)
-	live.Resubscribe()
+	live.Resubscribe(0)
 	f.clock.advance(time.Second)
 	nextFrame(t, p, "subscribe")
 

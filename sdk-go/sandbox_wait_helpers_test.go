@@ -32,6 +32,11 @@ type waitTestSource struct {
 	onResubscribe func()
 	// sentAt, when set, reports when the latest subscribe went out.
 	sentAt func() time.Time
+	// within records the window each re-subscribe asked to go out in.
+	within []time.Duration
+	// connected, when set, makes the watch report Open: whether the
+	// session has an open connection (setOpen flips it).
+	connected *bool
 	// limited, when set, is the watch's Limited; moves, its Moves.
 	limited func() (time.Time, <-chan struct{})
 	moves   func() uint64
@@ -55,6 +60,18 @@ func (s *waitTestSource) setReading(reading bool) {
 	s.changes = make(chan struct{})
 }
 
+// setOpen flips whether the session has an open connection, and closes the
+// Reading channel, as the hub does.
+func (s *waitTestSource) setOpen(open bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	*s.connected = open
+	if s.changes != nil {
+		close(s.changes)
+	}
+	s.changes = make(chan struct{})
+}
+
 func (s *waitTestSource) resubscribes() []time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -68,11 +85,12 @@ func (s *waitTestSource) watch(
 	var once sync.Once
 	activity := events.WatchLiveness{
 		Jitter: func(d time.Duration) time.Duration { return d },
-		Resubscribe: func() {
+		Resubscribe: func(within time.Duration) {
 			// Record under the lock; run the hook and deliver the answer
 			// after it, so a hook may flip modes or inspect the source.
 			s.mu.Lock()
 			s.resubscribed = append(s.resubscribed, time.Now())
+			s.within = append(s.within, within)
 			hook, answer := s.onResubscribe, s.answer
 			s.mu.Unlock()
 			if hook != nil {
@@ -102,6 +120,13 @@ func (s *waitTestSource) watch(
 	}
 	if s.limited != nil {
 		activity.Limited = s.limited
+	}
+	if s.connected != nil {
+		activity.Open = func() bool {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return *s.connected
+		}
 	}
 	if s.moves != nil {
 		activity.Moves = s.moves

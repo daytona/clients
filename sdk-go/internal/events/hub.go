@@ -190,6 +190,10 @@ type session[T any] struct {
 	// closed and replaced whenever it flips.
 	reading bool
 	changes chan struct{}
+	// open is set while the session has an open connection (from the
+	// upgrade until the socket loop ends); changes is closed and replaced
+	// when it flips too.
+	open bool
 	// tokens is the subscribe budget left, as of tokensAt.
 	tokens   float64
 	tokensAt time.Time
@@ -322,6 +326,29 @@ func (s *session[T]) refuse(e *entry[T], at time.Time) {
 	}
 }
 
+// flushNow brings the next subscribe flush forward to now (the subscribe
+// budget still applies): a subscribe that must go out sooner than the flush
+// delay.
+func (s *session[T]) flushNow() {
+	if now := s.hub.clock.Now(); s.flushAt.IsZero() || s.flushAt.After(now) {
+		s.flushAt = now
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// setOpen records whether the session has an open connection, and wakes the
+// watches waiting on its changes channel to look again.
+func (s *session[T]) setOpen(open bool) {
+	if s.open == open {
+		return
+	}
+	s.open = open
+	s.signalChanges()
+}
+
 func (s *session[T]) changed() {
 	if s.flushAt.IsZero() {
 		s.flushAt = s.hub.clock.Now().Add(flushDelay)
@@ -378,18 +405,27 @@ func (s *session[T]) releaseAll() {
 func (h *Hub[T]) liveness(w *listener[T], id string) WatchLiveness {
 	return WatchLiveness{
 		Jitter: h.jitter,
-		Resubscribe: func() {
+		Resubscribe: func(within time.Duration) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			if current := w.session.entries[id]; current != nil && len(current.listeners) > 0 {
 				current.fresh = true
-				w.session.changed()
+				if within > 0 && within < flushDelay {
+					w.session.flushNow()
+				} else {
+					w.session.changed()
+				}
 			}
 		},
 		Reading: func() (bool, <-chan struct{}) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			return w.session.reading, w.session.changes
+		},
+		Open: func() bool {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return w.session.open
 		},
 		Moves: func() uint64 {
 			h.mu.Lock()

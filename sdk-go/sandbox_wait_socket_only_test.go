@@ -1195,6 +1195,113 @@ func TestSocketOnly_theFinalCheckReadsWhenItsResubscribeCannotGoOut(t *testing.T
 	})
 }
 
+func TestSocketOnly_anOpenConnectionWaitsForTheResubscribesSend(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a silent socket with an open connection whose final-check
+		// re-subscribe goes out 9 s after it is queued (the client's own
+		// subscribe budget, say), after its 7.5 s window.
+		began := time.Now()
+		var reads []time.Duration
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads = append(reads, time.Since(began))
+			writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+		})
+		var sent atomic.Pointer[time.Time]
+		open := true
+		source := &waitTestSource{events: make(chan stateObservation), connected: &open}
+		source.onResubscribe = func() {
+			go func() {
+				time.Sleep(9 * time.Second)
+				now := time.Now()
+				sent.Store(&now)
+			}()
+		}
+		source.sentAt = func() time.Time {
+			if at := sent.Load(); at != nil {
+				return *at
+			}
+			return began
+		}
+		sandbox.client.stateSource = source
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+		// Then: no read at 52.5 s; queued at 45 s and sent at 54 s, its
+		// silence window is min(10 s, half of the 6 s left): one read at 57 s.
+		require.NoError(t, err)
+		require.Equal(t, []time.Duration{57 * time.Second}, reads)
+	})
+}
+
+func TestSocketOnly_aConnectionThatClosesAfterTheWindowWithTheResubscribeUnsentReadsOnce(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		drop  time.Duration
+		reads []time.Duration
+	}{
+		{name: "stays open", reads: nil},
+		{name: "closes at 55 s", drop: 55 * time.Second, reads: []time.Duration{55 * time.Second}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: the final check's re-subscribe never goes out; the
+				// connection is open when its window ends (52.5 s).
+				began := time.Now()
+				var reads []time.Duration
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+					reads = append(reads, time.Since(began))
+					writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+				})
+				open := true
+				source := &waitTestSource{events: make(chan stateObservation), connected: &open}
+				source.sentAt = func() time.Time { return began }
+				sandbox.client.stateSource = source
+				if test.drop > 0 {
+					go func() {
+						time.Sleep(test.drop)
+						source.setOpen(false)
+					}()
+				}
+				// When
+				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+				// Then: no read while the connection is open; its close, the
+				// re-subscribe still unsent, reads once, inside the budget.
+				if test.reads == nil {
+					require.ErrorIs(t, err, ErrRequestTimeout)
+				} else {
+					require.NoError(t, err)
+				}
+				require.Equal(t, test.reads, reads)
+			})
+		})
+	}
+}
+
+func TestSocketOnly_aFinalCheckWindowShorterThanTheFlushDelaySendsAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a 200 ms budget, whose final check (at 150 ms) has a 25 ms
+		// window; and a 1 min budget, whose window is 7.5 s.
+		for _, test := range []struct {
+			budget time.Duration
+			within time.Duration
+		}{{200 * time.Millisecond, 25 * time.Millisecond}, {time.Minute, 7500 * time.Millisecond}} {
+			sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+				writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+			})
+			source := &waitTestSource{events: make(chan stateObservation)}
+			sandbox.client.stateSource = source
+			// When
+			if err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: test.budget}); err != nil {
+				require.ErrorIs(t, err, ErrRequestTimeout)
+			}
+			// Then: the re-subscribe names its window, which the hub sends
+			// at once when shorter than its flush delay.
+			source.mu.Lock()
+			require.Equal(t, []time.Duration{test.within}, source.within)
+			source.mu.Unlock()
+		}
+	})
+}
+
 func TestSocketOnly_aBatchResultAfterTheDeadlineDoesNotEndTheWait(t *testing.T) {
 	// Given: a wait whose budget is spent, and a batched read's answer showing
 	// the target that the observer takes only now.

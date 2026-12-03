@@ -64,6 +64,7 @@ func (s *session[T]) connect() (Connection, error) {
 
 func (s *session[T]) failed(connection Connection, err error) {
 	h := s.hub
+	s.setOpen(false)
 	for id, e := range s.entries {
 		e.sent, e.cached, e.fresh, e.sentAt, e.lastSent = false, nil, true, nil, time.Time{}
 		// A refusal's cooldown belongs to the closed socket: the next one

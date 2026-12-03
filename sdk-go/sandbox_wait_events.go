@@ -67,6 +67,10 @@ type waitObserver struct {
 	// either: the one read runs then.
 	queuedAt time.Time
 	sendBy   time.Time
+	// sendLate: sendBy passed while the session had an open connection, so
+	// the wait goes on for the send (the client's own pacing delays it), and
+	// reads once if the connection closes first (checkUnsent).
+	sendLate bool
 	// silence is how long the socket may stay quiet after the final check's
 	// re-subscribe before the one read.
 	silence time.Duration
@@ -229,8 +233,12 @@ func (o *waitObserver) nextTimer() time.Duration {
 		switch {
 		case !o.queuedAt.IsZero():
 			// Waiting for the re-subscribe to go out (the flush delay, the
-			// subscribe budget): o.sent wakes the step, or sendBy reads.
-			consider(o.sendBy)
+			// subscribe budget): o.sent wakes the step, or sendBy decides
+			// (checkUnsent); once it passed on an open connection, a send or
+			// the connection's end (o.changes) does.
+			if !o.sendLate {
+				consider(o.sendBy)
+			}
 		case o.resubscribedAt.IsZero():
 			consider(o.finalAt)
 		default:
@@ -263,6 +271,7 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 		return true, closedError()
 	case <-o.changes:
 		o.followReading(ctx)
+		o.checkUnsent(ctx)
 		return false, nil
 	case <-timer:
 		return o.onTimer(ctx)
@@ -353,12 +362,7 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	if !o.queuedAt.IsZero() {
-		if time.Now().Before(o.sendBy) || o.checkMoved() {
-			return false, nil
-		}
-		// The re-subscribe could not go out in its window: read once.
-		o.queuedAt, o.sendBy, o.sent = time.Time{}, time.Time{}, nil
-		o.finalRead(ctx)
+		o.checkUnsent(ctx)
 		return false, nil
 	}
 	if o.resubscribedAt.IsZero() {
@@ -383,6 +387,30 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	}
 	o.finalRead(ctx)
 	return false, nil
+}
+
+// checkUnsent reads once when the final check's re-subscribe is still not out
+// after its window and the session has no open connection (it dropped and its
+// reconnect hangs): no answer can come. While a connection is open, the delay
+// is the client's own pacing (the flush delay, the subscribe budget): the wait
+// goes on for the send, whose silence window then runs, and reads once if the
+// connection closes before it (o.changes wakes the step), inside the budget.
+func (o *waitObserver) checkUnsent(ctx context.Context) {
+	if o.member != nil || o.queuedAt.IsZero() || time.Now().Before(o.sendBy) {
+		return
+	}
+	// A move re-queues the re-subscribe on the new session (the window is
+	// kept), which then decides.
+	o.checkMoved()
+	if o.queuedAt.IsZero() {
+		return
+	}
+	if o.watch.activity.Open != nil && o.watch.activity.Open() {
+		o.sendLate = true
+		return
+	}
+	o.queuedAt, o.sendBy, o.sent, o.sendLate = time.Time{}, time.Time{}, nil, false
+	o.finalRead(ctx)
 }
 
 func (o *waitObserver) endFinalCheck() {
@@ -421,13 +449,15 @@ func (o *waitObserver) queueFinalResubscribe() {
 		if !o.w.deadline.IsZero() {
 			o.sendBy = time.Now().Add(min(o.silence, max(0, time.Until(o.w.deadline))/2))
 		}
+		o.sendLate = false
 	}
 	o.queuedAt = time.Now()
 	if o.watch.activity.Moves != nil {
 		o.finalMoves = o.watch.activity.Moves()
 	}
 	if o.watch.activity.Resubscribe != nil {
-		o.watch.activity.Resubscribe()
+		// A window shorter than the flush delay sends the frame at once.
+		o.watch.activity.Resubscribe(max(0, time.Until(o.sendBy)))
 	}
 	if o.watch.activity.SentAt == nil {
 		o.queuedAt, o.sendBy, o.resubscribedAt = time.Time{}, time.Time{}, time.Now()
@@ -785,7 +815,7 @@ func (o *waitObserver) answers(event stateObservation) bool {
 func (o *waitObserver) confirm() {
 	o.confirmSince = time.Now()
 	if o.watch.activity.Resubscribe != nil {
-		o.watch.activity.Resubscribe()
+		o.watch.activity.Resubscribe(0)
 	}
 }
 

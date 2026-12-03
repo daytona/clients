@@ -14,14 +14,18 @@ import (
 // watch; a watch without an observation channel has zero liveness.
 // Timestamps use the hub clock, which is the wall clock in production.
 // Resubscribe asks the server for a fresh snapshot of the watched id, batched
-// into the session's next subscribe frame; the snapshot that answers carries
+// into the session's next subscribe frame (sent at once instead when within,
+// the time it must go out in, is positive and shorter than the flush delay;
+// the subscribe budget still applies); the snapshot that answers carries
 // Update.Answered. Reading reports whether the watch's session reads its
 // sandboxes in batches (no socket can decide them) and a channel closed when
-// that changes.
+// that changes, or when Open does. Open reports whether the session has an
+// open connection now.
 type WatchLiveness struct {
 	Jitter      func(time.Duration) time.Duration
-	Resubscribe func()
+	Resubscribe func(within time.Duration)
 	Reading     func() (bool, <-chan struct{})
+	Open        func() bool
 	// SentAt is when the latest subscribe of the watched id went out on the
 	// watch's current socket (zero before one has), and a channel closed when
 	// the next one goes out or routing moves the watch to another session

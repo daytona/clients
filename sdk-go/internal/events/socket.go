@@ -50,6 +50,7 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 		reconcile: now.Add(h.jitter(h.config.ReconcileInterval)),
 	}
 	h.mu.Lock()
+	s.setOpen(true)
 	s.lastFrameAt = now
 	s.flushAt = now // Reconnect resubscribes every live ID immediately.
 	s.mints = 0

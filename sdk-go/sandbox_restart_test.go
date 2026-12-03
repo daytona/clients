@@ -153,7 +153,7 @@ func (s *heldStateSource) watch(context.Context, string, string) (<-chan stateOb
 	}
 	return channel, func() {}, events.WatchLiveness{
 		Jitter: func(d time.Duration) time.Duration { return d },
-		Resubscribe: func() {
+		Resubscribe: func(time.Duration) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.resubscribes++
