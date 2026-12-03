@@ -60,6 +60,8 @@ class _TrackedEngineIOClient(engineio.AsyncClient):
         try:
             return await super()._connect_websocket(url, headers, engineio_path)
         except BaseException:
+            # After a cancelled receive aiohttp closes at once, without the close handshake. After a handshake
+            # error close() does the handshake, bounded by aiohttp's ws_close timeout and by connect()'s timeout.
             websocket = self._attempt_ws
             if websocket is not None and websocket is not self.ws and not websocket.closed:
                 _ = await websocket.close()
