@@ -5,6 +5,7 @@ package sandboxtools
 
 import (
 	"encoding/json"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -161,7 +162,7 @@ func TestContractStructuredSchemasValidateResults(t *testing.T) {
 	}
 }
 
-func TestWholeNumberTakesEveryIntegerTheSchemasAccept(t *testing.T) {
+func TestWholeNumberTakesExactlyTheIntegersInRange(t *testing.T) {
 	for _, tc := range []struct {
 		input string
 		want  int64
@@ -170,15 +171,26 @@ func TestWholeNumberTakesEveryIntegerTheSchemasAccept(t *testing.T) {
 		{"5", 5, true},
 		{"5.0", 5, true},
 		{"1e1", 10, true},
+		{"1E+2", 100, true},
 		{"2.0E2", 200, true},
 		{"0.1e2", 10, true},
+		{"10e-1", 1, true},
+		{"1.5e1", 15, true},
 		{"-0", 0, true},
 		{"-3.0", -3, true},
+		{"0e99999999999999999999", 0, true},
 		{"9007199254740993", 9007199254740993, true},
+		{"9007199254740993.0", 9007199254740993, true},
 		{"9223372036854775807", 9223372036854775807, true},
+		{"9.223372036854775807e18", 9223372036854775807, true},
+		{"1e18", 1000000000000000000, true},
 		{"5.5", 0, false},
+		{"1.0000000000000001", 0, false},
+		{"1.55e1", 0, false},
+		{"1e-400", 0, false},
+		{"1e19", 0, false},
 		{"1e400", 0, false},
-		{"9007199254740992.0", 0, false},
+		{"1e99999999999999999999", 0, false},
 		{"9223372036854775808", 0, false},
 		{`"5"`, 0, false},
 		{"true", 0, false},
@@ -187,7 +199,7 @@ func TestWholeNumberTakesEveryIntegerTheSchemasAccept(t *testing.T) {
 			// When
 			var n wholeNumber
 			err := json.Unmarshal([]byte(tc.input), &n)
-			// Then: plain digits exactly, other forms only where a float64 is exact.
+			// Then: the value read exactly, a fraction however small refused.
 			if !tc.ok {
 				require.Error(t, err)
 				return
@@ -210,4 +222,28 @@ func TestArgumentsThatDoNotDecodeAreTheCallersError(t *testing.T) {
 	text, ok := result.Tool.Content[0].(*mcp.TextContent)
 	require.True(t, ok)
 	require.NotContains(t, text.Text, "daemon")
+}
+
+func FuzzExactIntegerAgreesWithExactArithmetic(f *testing.F) {
+	for _, seed := range []string{"5", "5.0", "-3.0", "0.1e2", "10e-1", "1.0000000000000001", "9.223372036854775807e18", "1e19", "-0e5"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		var number json.Number
+		if len(text) > 64 || json.Unmarshal([]byte(text), &number) != nil || number.String() != text {
+			return
+		}
+		exact, parsed := new(big.Rat).SetString(text)
+		if !parsed {
+			return
+		}
+		// When
+		value, ok := exactInteger(text)
+		// Then: an integer in range exactly when exact arithmetic says so.
+		want := exact.IsInt() && exact.Num().IsInt64()
+		require.Equal(t, want, ok, text)
+		if ok {
+			require.Equal(t, exact.Num().Int64(), value, text)
+		}
+	})
 }

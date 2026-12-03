@@ -111,10 +111,12 @@ scans them first with `maxValues` set and refuses more than 16,384 values
 any tool runs, so a server also bounds the values of the whole request body.
 Handlers decode the arguments as sent. The schema check counts `5.0` and
 `1e1` as integers, which encoding/json puts into an int field only when written
-`5` and `10`, so integer inputs are `wholeNumber`: plain digits exactly, and
-other forms below 2^53, where a float64 holds them exactly. A decode failure is
-`BAD_REQUEST`. Encode anything that carries caller text with `compactJSON`:
-`json.Marshal` writes each `<`, `>` and `&` as six bytes.
+`5` and `10`, so integer inputs are `wholeNumber`: any spelling of an integer
+that fits in an int64, read exactly from its digits. A fraction however small
+is refused there, though the schema check, reading float64s, may round it
+away. A decode failure is `BAD_REQUEST`. Encode anything that carries caller text with `compactJSON`:
+`json.Marshal` writes each `<`, `>` and `&` as six bytes. U+2028 and U+2029
+take six bytes either way (three in UTF-8), so text of them at most doubles.
 Client structured-result numbers decode as `json.Number` by default.
 Cache scope defaults to public unless overridden, and false-valued boolean
 annotations are emitted.

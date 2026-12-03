@@ -9,8 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -159,8 +159,10 @@ func decodeArgs(raw json.RawMessage, value any) error {
 
 // wholeNumber is an integer input. The input schemas count every number with
 // no fraction as an integer, as JSON Schema does (5, 5.0, 5e0), while
-// encoding/json decodes only 5 into an int field. A form other than plain
-// digits is taken only below 2^53, where a float64 holds it exactly.
+// encoding/json decodes only 5 into an int field. It takes any spelling of an
+// integer that fits in an int64, read exactly from its digits, and refuses a
+// fraction however small, which the schema check, reading float64s, may round
+// away.
 type wholeNumber int64
 
 func (n *wholeNumber) UnmarshalJSON(data []byte) error {
@@ -168,14 +170,42 @@ func (n *wholeNumber) UnmarshalJSON(data []byte) error {
 	if text == "null" {
 		return nil
 	}
-	if whole, err := strconv.ParseInt(text, 10, 64); err == nil {
-		*n = wholeNumber(whole)
-		return nil
+	value, ok := exactInteger(text)
+	if !ok {
+		return fmt.Errorf("%.40s is not an integer this tool takes", text)
 	}
-	number, err := strconv.ParseFloat(text, 64)
-	if err != nil || number != math.Trunc(number) || math.Abs(number) >= 1<<53 {
-		return fmt.Errorf("%s is not an integer this tool takes", text)
-	}
-	*n = wholeNumber(number)
+	*n = wholeNumber(value)
 	return nil
+}
+
+// exactInteger reads a JSON number as an int64 when its value is an integer
+// in range, whatever its spelling: 5, 5.0, 0.5e1 and 50e-1 are all 5.
+func exactInteger(text string) (int64, bool) {
+	sign := ""
+	if strings.HasPrefix(text, "-") {
+		sign, text = "-", text[1:]
+	}
+	mantissa, exponent := text, "0"
+	if i := strings.IndexAny(text, "eE"); i >= 0 {
+		mantissa, exponent = text[:i], text[i+1:]
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	digits := whole + fraction
+	nonZero := func(r rune) bool { return r != '0' }
+	first := strings.IndexFunc(digits, nonZero)
+	if first < 0 {
+		return 0, true
+	}
+	last := strings.LastIndexFunc(digits, nonZero)
+	shift, err := strconv.ParseInt(exponent, 10, 64)
+	// The decimal point sits before digits[len(whole)+shift]. The value is an
+	// integer when every nonzero digit is before it, and fits in an int64 only
+	// when at most 19 digits precede it from the first nonzero one.
+	if err != nil || shift <= int64(last-len(whole)) || shift > int64(19+first-len(whole)) {
+		return 0, false
+	}
+	point := len(whole) + int(shift)
+	integer := digits[first:min(point, len(digits))] + strings.Repeat("0", max(point-len(digits), 0))
+	value, err := strconv.ParseInt(sign+integer, 10, 64)
+	return value, err == nil
 }
