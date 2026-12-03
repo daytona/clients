@@ -2106,6 +2106,25 @@ async def test_a_mint_501_then_a_batch_501_ends_the_wait_at_once(monkeypatch: py
 
 
 @pytest.mark.anyio
+async def test_an_id_with_a_lone_surrogate_is_a_bad_request_before_any_request() -> None:
+    # A surrogate code point has no UTF-8 form: no request can carry the id.
+    # The wait refuses it with the SDK's BadRequestError, not an encoding
+    # error.
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    try:
+        with pytest.raises(BadRequestError) as raised:
+            await hub.wait("ab\ud800c", predicate, timeout=5)
+        assert "surrogate" in str(raised.value)
+        with pytest.raises(BadRequestError):
+            events_module.refuse_unreadable_id("ab\udfffc")
+        assert fc.connection_count() == 0
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_an_id_too_long_for_any_request_fails_before_a_subscribe() -> None:
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)

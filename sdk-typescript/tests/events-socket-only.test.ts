@@ -17,7 +17,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import type { AxiosInstance } from 'axios'
-import { CLIENT_RULES, CONFIRM_RULES, WaitHub, regionOf, defaultWsFactory, fallbackRetryPauseMs, mintRefusedPauseMs, finalCheckSchedule, frameChunks, otherKind, sandboxIdentity, targetPredicate } from '../src/v2/events'
+import { CLIENT_RULES, CONFIRM_RULES, WaitHub, refuseUnreadableId, regionOf, defaultWsFactory, fallbackRetryPauseMs, mintRefusedPauseMs, finalCheckSchedule, frameChunks, otherKind, sandboxIdentity, targetPredicate } from '../src/v2/events'
 import type { EventsHubConfig, WaitOutcome } from '../src/v2/events'
 import { waitForSandboxState } from '../src/v2/sandboxWait'
 import { createSandbox as makeSandbox } from './helpers/sandbox'
@@ -1052,6 +1052,20 @@ describe('review round 2', () => {
     const h = hub(api, [], {}, { enabled: false })
     await expect(h.wait('x'.repeat(11_000), started(), { timeout: 5_000, reader: api.instance })).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST' })
     expect(api.batches).toEqual([])
+  })
+
+  it('refuses an id with a lone surrogate with BadRequestError, sending nothing', async () => {
+    // A lone surrogate cannot be URL-encoded: no request can carry the id.
+    // The wait refuses it with the SDK's error, not the runtime's URIError.
+    const api = fakeApi(() => 'running')
+    const h = hub(api, [], {}, { enabled: false })
+    await expect(h.wait('ab\uD800c', started(), { timeout: 5_000, reader: api.instance })).rejects.toBeInstanceOf(BadRequestError)
+    expect(() => refuseUnreadableId('ab\uDFFFc')).toThrow(BadRequestError)
+    const sandbox = makeSandbox('ab\uD800c', api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+    await expect(sandbox.wait({ timeoutSeconds: 1 })).rejects.toBeInstanceOf(BadRequestError)
+    await expect(sandbox.delete({ timeoutSeconds: 1 })).rejects.toBeInstanceOf(BadRequestError)
+    expect(api.batches).toEqual([])
+    expect(api.singleReads).toEqual([])
   })
 
   it('starts the final check silence window when the re-subscribe goes out', async () => {
