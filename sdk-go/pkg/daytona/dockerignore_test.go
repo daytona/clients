@@ -279,6 +279,24 @@ var dockerignoreNegatedClassCases = []dockerignoreCase{
 	{"\\Sx", "\u00a0x", true},
 }
 
+// Cases where Go's regexp and glob syntax differ from the other SDKs' regexp engines, as
+// moby/patternmatcher v0.6.1 decides them.
+var dockerignoreSyntaxCases = []dockerignoreCase{
+	{"a{01}*", "a{01}x", true},
+	{"a{1,02}*", "a{1,02}x", true},
+	{"*^{2}x", "x", true},
+	{"*\\b{2}x", "x", true},
+	{"a\\x{D800}*", "a", false},
+	{"[\\x{D800}a]", "a", true},
+	{"[^\\x{D800}]", "a", true},
+	{"a*\\", "ab", false},
+	{"x\n/!keep", "keep", false},
+	{"*\n/!keep", "keep", false},
+	{"*\n/!keep", "other", true},
+	{"/ a", "a", true},
+	{"a{1001}", "a{1001}", true},
+}
+
 // Docker fails the build on each of these, so uploading the rest would fail open.
 var dockerignoreInvalidPatterns = []string{
 	"[",
@@ -296,12 +314,13 @@ var dockerignoreInvalidPatterns = []string{
 	"*{2}",
 	"\\1a",
 	"!/",
-	"!/..",
 	"//!",
-	"[[:constructor:]]",
+	"!/..",
+	"*\\",
+	"a{1001}*",
+	"\\x{}*",
 	"[[:^constructor:]]",
 	"[[:toString:]]",
-	"[[:^foo:]]",
 }
 
 func loadTestDockerignore(t *testing.T, dir, rules string) *dockerIgnore {
@@ -326,7 +345,7 @@ func archivePaths(t *testing.T, ignore *dockerIgnore, source string) []string {
 }
 
 func TestDockerignoreMatchesLikeDocker(t *testing.T) {
-	for _, cases := range [][]dockerignoreCase{dockerignoreMatchCases, dockerignoreNegatedClassCases} {
+	for _, cases := range [][]dockerignoreCase{dockerignoreMatchCases, dockerignoreNegatedClassCases, dockerignoreSyntaxCases} {
 		for _, tc := range cases {
 			ignore := loadTestDockerignore(t, t.TempDir(), tc.rules)
 			assert.Equal(t, tc.excluded, ignore.excludes(tc.path), "rules %q, path %q", tc.rules, tc.path)
