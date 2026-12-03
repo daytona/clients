@@ -5,10 +5,11 @@
 
 The python-dependency-ranges CI job installs the packages with `uv pip install --resolution
 lowest-direct` and runs this afterwards. Every runtime requirement of the packages
-below must be installed at the highest `>=` floor that any installed distribution
-declares for it: normally our own floor, or a higher one another package requires
-(reported, not an error). A higher installed version means the suite did not run
-on the floor, and a requirement without a `>=` floor means it has none to test.
+below must be installed at the highest `>=` floor declared for it by the
+distributions our packages pull in: normally our own floor, or a higher one
+another of those packages requires (reported, not an error). A higher installed
+version means the suite did not run on the floor, and a requirement without a
+`>=` floor means it has none to test.
 """
 
 from __future__ import annotations
@@ -101,15 +102,15 @@ def main() -> int:
             if floor is not None and floor > declared[name][0]:
                 declared[name] = (floor, requester)
     for name in sorted(own):
-        installed = Version(version(name))
+        have = Version(version(name))
         expected, source = declared[name]
-        if installed != expected:
-            print(f"{name} {installed}: expected {expected} ({source})", file=sys.stderr)
+        if have != expected:
+            print(f"{name} {have}: expected {expected} ({source})", file=sys.stderr)
             failed = True
         elif source != "ours":
-            print(f"{name} {installed}: {source}'s floor (ours is {own[name]})")
+            print(f"{name} {have}: {source}'s floor (ours is {own[name]})")
         else:
-            print(f"{name} {installed}: at its floor")
+            print(f"{name} {have}: at its floor")
     return 1 if failed else 0
 
 
