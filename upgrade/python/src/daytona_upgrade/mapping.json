@@ -2017,13 +2017,13 @@
         "py": [
           "v0 id becomes a name alias; the process receives a new generated id",
           "pty_size becomes terminal=TerminalSize(cols=..., rows=...) (import TerminalSize from daytona.v2); omitted, it is 80 by 24",
-          "The connection delivers the terminal's output from its start; replace on_data or handle iteration with connection.read() or iteration over connection",
+          "The connection delivers the terminal's output from its start (with keep_logs=\"none\" the sandbox drops the log when the process ends, so the output of one that ends before the connection opens is not delivered); replace on_data or handle iteration with connection.read() or iteration over connection",
           "On AsyncDaytona this call must be awaited"
         ],
         "ts": [
           "v0 id becomes a name alias; the process receives a new generated id",
           "Terminal dimensions move into terminal",
-          "The connection delivers the terminal's output from its start; replace onData with iteration over connection.readable"
+          "The connection delivers the terminal's output from its start (with keepLogs: 'none' the sandbox drops the log when the process ends, so the output of one that ends before the connection opens is not delivered); replace onData with iteration over connection.readable"
         ]
       },
       "anchor": "sandbox-process",
@@ -2903,7 +2903,8 @@
       "notes": {
         "py": [
           "attach opens and awaits a new WebSocket connection",
-          "Keep the connection for reading, writing and closing; on AsyncDaytona attach() must be awaited"
+          "Keep the connection for reading, writing and closing; on AsyncDaytona attach() must be awaited",
+          "attach() takes no timeout: the client's request_timeout (DaytonaConfig) bounds opening the connection, and a refused or failed one raises at once"
         ],
         "ts": [
           "attach opens and awaits a new WebSocket connection",

@@ -165,6 +165,29 @@ def test_sync_twins_are_plain_callables_with_matching_parameters(async_cls: type
 
 
 @pytest.mark.parametrize(("async_cls", "sync_cls"), _pairs(), ids=_pair_id)
+def test_async_iteration_becomes_plain_iteration_through_the_bridge(async_cls: type, sync_cls: type) -> None:
+    """`async for` on an async class becomes `for` on its twin: `__iter__` is a
+    plain function (no coroutine, no async generator) that drains the async
+    iterator through the bridge, and the twin has no `__aiter__`."""
+    import textwrap
+
+    if "__aiter__" not in vars(async_cls):
+        assert "__iter__" not in vars(sync_cls), f"{sync_cls.__name__}.__iter__ has no async counterpart"
+        return
+    twin = inspect.getattr_static(sync_cls, "__iter__")
+    assert inspect.isfunction(twin), f"{sync_cls.__name__}.__iter__ is not a plain function"
+    assert not inspect.iscoroutinefunction(twin), f"{sync_cls.__name__}.__iter__ is a coroutine"
+    assert not inspect.isasyncgenfunction(twin), f"{sync_cls.__name__}.__iter__ is an async generator"
+    assert "__aiter__" not in vars(sync_cls), f"{sync_cls.__name__} still has __aiter__"
+    params = list(inspect.signature(twin).parameters)
+    assert params == ["self"], f"{sync_cls.__name__}.__iter__ takes {params}"
+    body = textwrap.dedent(inspect.getsource(twin))
+    assert "self._bridge.iterate(self._impl.__aiter__())" in body, (
+        f"{sync_cls.__name__}.__iter__ does not drain the async iterator through the bridge"
+    )
+
+
+@pytest.mark.parametrize(("async_cls", "sync_cls"), _pairs(), ids=_pair_id)
 def test_plain_methods_run_on_the_bridge_loop_unless_loop_free(async_cls: type, sync_cls: type) -> None:
     """Plain (non-coroutine) methods on an async class may touch loop-owned
     state (a gate registry, an asyncio.Queue). The generated twin must dispatch

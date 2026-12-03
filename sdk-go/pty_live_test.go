@@ -25,11 +25,12 @@ func newPTYLiveSandbox(t *testing.T) *Sandbox {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	name := "gosdk-pty-" + strings.ToLower(rand.Text()[:10])
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-	defer cancel()
+	createCtx, cancelCreate := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancelCreate()
 	// Create hands back the sandbox however its wait ends, so the cleanup is
-	// registered first and the start is waited for explicitly.
-	sandbox, err := client.Create(ctx, "", &CreateOptions{
+	// registered first and the start is waited for explicitly, with a
+	// context of its own so both budgets apply in full.
+	sandbox, err := client.Create(createCtx, "", &CreateOptions{
 		Name: name, Labels: map[string]string{"purpose": "gosdk-e2e"}, Wait: 2 * time.Minute,
 	})
 	if sandbox != nil {
@@ -41,7 +42,9 @@ func newPTYLiveSandbox(t *testing.T) *Sandbox {
 	}
 	require.NoError(t, err)
 	if sandbox.State() != SandboxStateStarted {
-		require.NoError(t, sandbox.Wait(ctx, &WaitOptions{Timeout: 2 * time.Minute}))
+		waitCtx, cancelWait := context.WithTimeout(t.Context(), 3*time.Minute)
+		defer cancelWait()
+		require.NoError(t, sandbox.Wait(waitCtx, &WaitOptions{Timeout: 2 * time.Minute}))
 	}
 	require.Equal(t, SandboxStateStarted, sandbox.State())
 	return sandbox

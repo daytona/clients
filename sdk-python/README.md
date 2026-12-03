@@ -1173,7 +1173,8 @@ starts an interactive terminal (80×24 when `terminal` is omitted; `cols` and
 takes `cwd`, `env`, `name`, `tag`, `user`, `shell`, `login`, `stdin` (default
 `"open"`), `execution_timeout` and `keep_logs` (default `"until_cleanup"`).
 `pty.attach()` takes the same arguments and also connects to the terminal,
-returning a `PtyConnection` (`connection.handle` is the started process) that
+returning a `PtyConnection` (`AsyncPtyConnection` on `AsyncDaytona`, whose
+methods are awaited; `connection.handle` is the started process) that
 delivers the terminal's output from its start (what it wrote before the
 connection opened included; with `keep_logs="none"` the sandbox drops the log
 when the process ends, so the output of one that ends before the connection
@@ -1182,7 +1183,7 @@ output only; `handle.attach(cursor=...)` first replays the output after a log
 cursor (from `logs()` or `stream_logs()`). `connection.read()` returns the next
 output bytes and `b""` once the terminal closes (`for chunk in connection`
 iterates them), `write()` sends text or bytes, `resize(cols, rows)` resizes
-the terminal, and `close()` (or leaving `with`) disconnects without stopping
+the terminal, and `close()` (or leaving `with` / `async with`) disconnects without stopping
 the process. A read raises `ConnectionError` when the connection is lost or
 the cursor is refused; a `write()` after the connection has ended (the
 terminal closed, the connection was lost or `close()` was called) raises
@@ -1194,6 +1195,15 @@ where there is one (`ProcessNotFoundError` for a process that does not exist).
 with sandbox.pty.attach() as terminal:
     terminal.write("echo hello; exit\n")
     for chunk in terminal:
+        print(chunk.decode(errors="replace"), end="")
+```
+
+On `AsyncDaytona`:
+
+```python
+async with await sandbox.pty.attach() as terminal:
+    await terminal.write("echo hello; exit\n")
+    async for chunk in terminal:
         print(chunk.decode(errors="replace"), end="")
 ```
 
