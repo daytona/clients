@@ -42,13 +42,16 @@ carry the idempotency key because a sandbox may exist), caller cancellation,
 and an unexpected non-SDK error during the wait.
 Create uses whole-second
 `waitSeconds`; fork permits fractions and uses `0` to skip waiting. Forks
-refresh the source before submission when waiting (`forkWaitStates`): a
-`started` source waits for `started`; a `paused` one for `paused` when it is a
-Linux sandbox keeping memory (the default), else `stopped` (macOS, or
-`memory: false`); a `stopped` one for `stopped`. A source read while it moves
-counts as the state it moves to, and one read as `unknown`, `error`,
-`destroying` or `destroyed` waits for the first of `started`, `paused` and
-`stopped`.
+refresh the source before submission when waiting (`forkWaitStates`, as
+Python's `_fork_wait_targets` and Go's `forkWaitTargets`), and the source's
+read state picks the target:
+
+- `started`, `queued`, `creating` or `starting`: `started`;
+- `paused` or `pausing`: `paused` for a Linux source keeping memory (the
+  default), else `stopped` (a macOS source, or `memory: false`);
+- `stopped` or `stopping`: `stopped`;
+- `unknown`, `error`, `destroying` or `destroyed`: the first of `started`,
+  `paused` and `stopped`.
 
 `createFromBuild()` always waits for the image build with its independent
 `buildTimeoutSeconds` budget (omitted or `0` is unbounded), then creates with
