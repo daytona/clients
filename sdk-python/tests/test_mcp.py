@@ -197,19 +197,23 @@ def test_async_sandbox_provides_what_the_mcp_service_uses() -> None:
     from daytona.v2.mcp import _McpSandbox
     from daytona.v2.sandbox import AsyncSandbox
 
-    members = [
-        name for name in vars(_McpSandbox) if not name.startswith("__") and callable(vars(_McpSandbox)[name])
-    ]
-    # Then: AsyncSandbox has each member, with the same parameters and kinds,
-    # so the protocol cannot drift from the handle it describes.
+    # Every member the protocol declares, methods and properties alike; the
+    # names typing.Protocol adds itself are not members.
+    members = sorted(
+        name
+        for name in {*vars(_McpSandbox), *_McpSandbox.__annotations__}
+        if not name.startswith("__") and name not in {"_is_protocol", "_abc_impl"}
+    )
+    # Then: AsyncSandbox has each member, with the same parameters, kinds,
+    # defaults and types, so the protocol cannot drift from the handle.
     assert members == ["_require_toolbox", "create_access_token"]
     for name in members:
         wanted, actual = (
-            inspect.signature(getattr(_McpSandbox, name)),
-            inspect.signature(getattr(AsyncSandbox, name)),
+            inspect.signature(getattr(_McpSandbox, name), eval_str=True),
+            inspect.signature(getattr(AsyncSandbox, name), eval_str=True),
         )
-        assert [(p.name, p.kind, p.default) for p in actual.parameters.values()] == [
-            (p.name, p.kind, p.default) for p in wanted.parameters.values()
+        assert [(p.name, p.kind, p.default, p.annotation) for p in actual.parameters.values()] == [
+            (p.name, p.kind, p.default, p.annotation) for p in wanted.parameters.values()
         ], name
         assert actual.return_annotation == wanted.return_annotation, name
         assert inspect.iscoroutinefunction(getattr(AsyncSandbox, name)) == inspect.iscoroutinefunction(
