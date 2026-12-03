@@ -1768,6 +1768,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   exception: it is never retried (see above), and once sent it is had even
   if the stream stops deciding, or recovers, before its answer; the batched
   reads follow it only if no stream can decide then.
+- **A stream that refuses the credential three times in a row** is the
+  exception: it ends that stream's waits with `AuthenticationError` (401,
+  `UNAUTHORIZED`), and they are not read in batches.
 - **A sandbox id too long for any request** (more than 10,997 encoded
   bytes), and **an id of another kind** (a volume, image, snapshot or
   function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body and,

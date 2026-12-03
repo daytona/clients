@@ -1248,7 +1248,13 @@ TypeScript tool).
   its next connect is more than 1 s, the batch minimum interval, away, for a
   retry hint, a refused mint or the reconnect back-off (Python / TypeScript
   `_pause_before_connect` / `pauseBeforeConnect`, Go `readWhileConnectAway`);
-  and from a reconnect until the new socket's first frame), the waits
+  and from a reconnect until the new socket's first frame; a socket that
+  refuses the credential three times in a row is the exception in Python
+  and TypeScript, which end its waits with `AuthenticationError` (401
+  `UNAUTHORIZED`, source `SDK`) and read nothing (`_MAX_CREDENTIAL_REFUSALS` /
+  `MAX_CREDENTIAL_REFUSALS`), while Go reads them in batches, where the API's
+  own refusal ends them, and tries the stream again after the fallback window
+  (`reconnect.go`)), the waits
   are read together with `GET /sandboxes/batch-wait?ids=…` (at most 200 ids
   and 11,000 encoded id bytes per request, the API refusing a query string
   over 12,288 bytes; each SDK counts an id's bytes as it encodes it, Python
