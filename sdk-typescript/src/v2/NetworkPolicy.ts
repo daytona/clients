@@ -23,7 +23,7 @@ export function serializeNetworkPolicyInput(input: unknown): Record<string, unkn
   if (!isRecord(input)) {
     throw new BadRequestError('networkPolicy must be an object', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   }
-  // Inherited enumerable keys count, and a symbol key is refused, as for options objects.
+  // An unknown inherited enumerable key or an enumerable symbol key is refused, as for options objects.
   const unknownFields = enumerableKeys('networkPolicy', input).filter((field) => !INPUT_FIELDS.has(field))
   if (unknownFields.length > 0) {
     throw new BadRequestError(`networkPolicy contains unknown fields: ${unknownFields.join(', ')}`, { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
@@ -74,7 +74,7 @@ function serializeOutboundProxy(input: unknown): Record<string, unknown> {
   if (!isRecord(input)) {
     throw badRequest('networkPolicy.outboundProxy must be an object')
   }
-  // Inherited enumerable keys count, and a symbol key is refused, as for options objects.
+  // An unknown inherited enumerable key or an enumerable symbol key is refused, as for options objects.
   const unknownFields = enumerableKeys('networkPolicy.outboundProxy', input).filter((field) => !OUTBOUND_PROXY_FIELDS.has(field))
   if (unknownFields.length > 0) {
     throw badRequest(`networkPolicy.outboundProxy contains unknown fields: ${unknownFields.join(', ')}`)
