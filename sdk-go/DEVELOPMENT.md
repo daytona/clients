@@ -277,9 +277,16 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `sandboxIdentity`; one `confirmReport` per report, so an older read on the
   wire never writes into a newer report). The re-reads stop when a read
   decides, when the id's last wait leaves, or when the socket reports a
-  non-terminal state at least as new (`dropReport`, from `decide`: it also
-  drops the sandbox's shared `confirmReport`, so the same status reported
-  again is a new report, read again); a wait that reaches a stored or ready
+  non-terminal state at least as new (`dropReport`, from `decide`). Any state
+  a wait applies under any spelling of the sandbox (`decide`, a target
+  included) also drops the sandbox's shared `confirmReport` when it has
+  another status and is at least as new (`dropShared`, by
+  `sandboxIdentity`, as Python and TypeScript drop their confirmation
+  whoever receives the frame), so the same status reported again is a new
+  report, read again; a read on the wire for the dropped report then decides
+  nothing (`reportSuperseded`), and a terminal frame older than the state
+  that dropped it, still queued for another wait, is no new report
+  (`confirmSandbox.dropped`, in `newerThan`); a wait that reaches a stored or ready
   read once its budget is spent: a stored read that ended before the wait's
   deadline is judged as Python and TypeScript judge one when a wait
   registers (`takeShared`: a target succeeds, a terminal state no lag can

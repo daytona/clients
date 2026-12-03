@@ -47,6 +47,11 @@ type confirmBook struct {
 type confirmSandbox struct {
 	waits  int
 	report *confirmReport
+	// dropped is the version of the newest applied state that dropped a
+	// report (dropShared; hasDropped once one did): a terminal frame older
+	// than it, still queued for another wait, is no new report.
+	dropped    float64
+	hasDropped bool
 }
 
 // confirmReport is the confirming reads of one terminal report. A newer report
@@ -146,7 +151,9 @@ func (o *waitObserver) repeatsRefuted(event stateObservation) bool {
 }
 
 // newerThan reports whether this wait, or the sandbox's latest report, is
-// confirming a report newer than event.
+// confirming a report newer than event, or a newer applied state dropped the
+// sandbox's report (each wait takes its frames in its own time, so one still
+// queued for it may predate that state).
 func (o *waitObserver) newerThan(event stateObservation) bool {
 	if o.reportKey != "" && o.report.Version > event.Version {
 		return true
@@ -155,28 +162,62 @@ func (o *waitObserver) newerThan(event stateObservation) bool {
 	book.mu.Lock()
 	defer book.mu.Unlock()
 	s := book.ids[sandboxIdentity(o.w.sandbox.id)]
-	return s != nil && s.report != nil && s.report.version > event.Version
+	if s == nil {
+		return false
+	}
+	return (s.report != nil && s.report.version > event.Version) || (s.hasDropped && s.dropped > event.Version)
 }
 
 // dropReport ends this wait's part in its report's re-reads: the socket
 // reported another state at least as new, so the report no longer stands.
-// The sandbox's shared report goes too (as Python and TypeScript drop their
-// confirmation when the frame is applied), so the same status reported again
-// is a new report, read again; a read still on the wire writes only into the
-// report it was made for.
 func (o *waitObserver) dropReport(event stateObservation) {
 	if o.reportKey == "" || event.Version < o.report.Version {
 		return
 	}
-	book := o.w.sandbox.client.confirmations()
-	book.mu.Lock()
-	if s := book.ids[sandboxIdentity(o.w.sandbox.id)]; s != nil && s.report != nil &&
-		s.report.key == o.reportKey && event.Version >= s.report.version {
-		s.report = nil
-	}
-	book.mu.Unlock()
 	o.report, o.reportKey, o.rereadAt = stateObservation{}, "", time.Time{}
 	o.judged, o.judgedReads = nil, 0
+}
+
+// dropShared drops the sandbox's shared report when a state applied under any
+// spelling of the sandbox supersedes it (another status, at least as new), as
+// Python and TypeScript drop their confirmation by identity whoever receives
+// the frame: the same status reported again is a new report, read again, and
+// a read still on the wire for the dropped one decides nothing (its waits go
+// on, reportSuperseded). A held replay is no newly applied state.
+func (o *waitObserver) dropShared(event stateObservation) {
+	if event.Held || event.NotFound {
+		return
+	}
+	book := o.w.sandbox.client.confirmations()
+	book.mu.Lock()
+	defer book.mu.Unlock()
+	if s := book.ids[sandboxIdentity(o.w.sandbox.id)]; s != nil && s.report != nil &&
+		s.report.key != reportKey(event) && event.Version >= s.report.version {
+		s.report = nil
+		if !s.hasDropped || event.Version > s.dropped {
+			s.dropped, s.hasDropped = event.Version, true
+		}
+	}
+}
+
+// reportSuperseded reports whether the sandbox's shared report is no longer r
+// (or, with r nil, this wait's report no longer stands): a state applied
+// under another spelling dropped it, or a newer report replaced it.
+func (o *waitObserver) reportSuperseded(r *confirmReport) bool {
+	book := o.w.sandbox.client.confirmations()
+	book.mu.Lock()
+	defer book.mu.Unlock()
+	s := book.ids[sandboxIdentity(o.w.sandbox.id)]
+	if r != nil {
+		return s == nil || s.report != r
+	}
+	if s == nil {
+		return false
+	}
+	if s.report == nil {
+		return s.hasDropped && s.dropped >= o.report.Version
+	}
+	return s.report.key != o.reportKey && s.report.version >= o.report.Version
 }
 
 // confirmStep is what confirmRead does next with the shared report.
@@ -379,6 +420,12 @@ func (o *waitObserver) await(
 		r.fetch = nil
 	}
 	book.mu.Unlock()
+	if o.reportSuperseded(r) {
+		// A state applied meanwhile, under another spelling of the sandbox,
+		// dropped the report: the read decides nothing (Python and TypeScript
+		// cancel it), and the wait goes on.
+		return false, false, nil
+	}
 	decided, err = o.judge(ctx, fresh, readErr, true)
 	if !decided {
 		book.mu.Lock()
@@ -476,14 +523,16 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 	if o.queuedTargetWins() {
 		return true, nil
 	}
-	if o.queuedSupersedes() || o.w.target(o.report.State) {
+	if o.queuedSupersedes() || o.w.target(o.report.State) || o.reportSuperseded(nil) {
 		// A newer state arrived meanwhile: the report no longer stands (as
 		// Python and TypeScript drop a confirmation when a frame with another
 		// status or a higher version is applied); or the report is this
 		// wait's own target (a repeat of a report a read refuted), which a
 		// failed or missing read decides nothing for (the report raises only
 		// for the waits it is a terminal state of, as in Python and
-		// TypeScript). The wait goes on; with the budget spent, it times out.
+		// TypeScript); or a state applied under another spelling of the
+		// sandbox dropped the shared report. The wait goes on; with the budget
+		// spent, it times out.
 		if waitRemaining(o.w.deadline) == 0 {
 			return true, o.w.expiredAt(ctx, o.w.deadline)
 		}

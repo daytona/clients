@@ -3038,3 +3038,73 @@ func TestWait_aFinalCheckAnswerTakenBeforeItsSendSignalStillCounts(t *testing.T)
 		require.Zero(t, reads)
 	})
 }
+
+func TestWait_aStateAppliedUnderAnotherSpellingDropsTheSharedReport(t *testing.T) {
+	for _, mode := range []string{"readAnswers", "budgetEnds"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: waits on two spellings of one sandbox; failed@7 under
+				// the first starts a confirming read, answered at 2 s (with
+				// failed).
+				lower := "00000000-0000-0000-0000-000000000001"
+				upper := "00000000000000000000000000000001"
+				var reads atomic.Int32
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					reads.Add(1)
+					select {
+					case <-time.After(2 * time.Second):
+					case <-r.Context().Done():
+						return
+					}
+					item := sandboxFixture(lower)
+					item["status"] = "failed"
+					writeJSON(t, w, item)
+				})
+				client := sandbox.client
+				source := &idSource{}
+				client.stateSource = source
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				first, err := client.lifecycleSandbox(lower)
+				require.NoError(t, err)
+				second, err := client.lifecycleSandbox(upper)
+				require.NoError(t, err)
+				budget := WaitForever
+				if mode == "budgetEnds" {
+					budget = time.Second
+				}
+				firstDone, secondDone := make(chan error, 1), make(chan error, 1)
+				go func() { firstDone <- first.Wait(ctx, &WaitOptions{Timeout: budget}) }()
+				go func() { secondDone <- second.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+				synctest.Wait()
+				source.send(lower, stateObservation{State: SandboxStateError, RawState: "failed", Version: 7})
+				time.Sleep(100 * time.Millisecond)
+				synctest.Wait()
+				require.EqualValues(t, 1, reads.Load())
+				// When: booting@8 is applied under the second spelling while
+				// that read is on the wire.
+				source.send(upper, stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 8})
+				time.Sleep(3 * time.Second)
+				synctest.Wait()
+				// Then: the report no longer stands: the read decides nothing
+				// for the first wait (it waits on), or its budget ends in a
+				// timeout, never the dropped report.
+				if mode == "budgetEnds" {
+					ended := <-firstDone
+					var terminal *SandboxTerminalStateError
+					require.NotErrorAs(t, ended, &terminal)
+					require.ErrorIs(t, ended, ErrTimeout)
+				} else {
+					select {
+					case ended := <-firstDone:
+						t.Fatalf("decided by a dropped report: %v", ended)
+					default:
+					}
+				}
+				require.EqualValues(t, 1, reads.Load())
+				cancel()
+				<-secondDone
+			})
+		})
+	}
+}

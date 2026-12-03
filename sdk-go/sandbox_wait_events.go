@@ -757,6 +757,7 @@ func (o *waitObserver) confirm() {
 // fails, and any other state keeps waiting.
 func (o *waitObserver) decide(ctx context.Context, event stateObservation, target, terminal bool) (bool, error) {
 	w := o.w
+	o.dropShared(event)
 	if !target && !terminal {
 		// Another state: a report being confirmed no longer stands, and its
 		// re-reads stop for this wait.
