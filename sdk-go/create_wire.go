@@ -21,7 +21,7 @@ type createBody struct {
 	Key         string             `json:"-"`
 	Env         *map[string]string `json:"env,omitempty"`
 	Volumes     *[]createVolume    `json:"volumes,omitempty"`
-	Secrets     *[]string          `json:"secrets,omitempty"`
+	Secrets     JSONValue          `json:"secrets,omitempty"`
 	CPU         float64            `json:"cpu,omitempty"`
 	CPUMax      *float64           `json:"cores_max,omitempty"`
 	Memory      int64              `json:"memory_mib,omitempty"`

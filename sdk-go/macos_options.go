@@ -44,8 +44,12 @@ type CreateMacOSOptions struct {
 	Volumes []VolumeMount
 	// Env sets environment variables; nil omits it and an empty map sends {}.
 	Env map[string]string
-	// Secrets attaches project secret names; nil omits it.
+	// Secrets attaches project secret names; nil omits it and an empty slice sends [].
+	// It cannot accompany SecretAttachments.
 	Secrets []string
+	// SecretAttachments attaches project secrets with optional environment aliases.
+	// Nil omits it and an empty slice sends []. It cannot accompany Secrets.
+	SecretAttachments []SandboxSecretAttachment
 	// Resources sizes the sandbox; nil uses the defaults described by MacOSResources.
 	Resources *MacOSResources
 	// Persistent retains disk across stop/start and memory across pause/resume.

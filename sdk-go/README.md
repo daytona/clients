@@ -344,6 +344,12 @@ volume, err := client.Volumes().Create(ctx, "corp-data", &daytona.CreateVolumeOp
 two secret names; giving both, one secret name alone, or `SizeGiB` with a
 bucket returns `ErrBadRequest` before any request.
 
+**Secrets.** `CreateOptions.Secrets` attaches project secrets by name;
+`SecretAttachments` (not both) takes `SandboxSecretAttachment{Name, Env}`
+values instead, and `sandbox.ReplaceSecretAttachments` replaces them later
+with the same `IfMatch` rule as `ReplaceSecrets`. An empty `Env` sends no
+alias. An alias other than the secret's name needs server support for aliases.
+
 ## Errors
 
 Every error an SDK call returns is, or wraps, a `*daytona.Error`. Match a

@@ -146,6 +146,7 @@ from .types import (
     SandboxHandleJSON,
     SandboxLifecycle,
     SandboxLifecycleJSON,
+    SandboxSecretAttachment,
     SandboxSecretsInfo,
     SandboxState,
     SandboxWaitState,
@@ -2178,13 +2179,15 @@ class AsyncSandbox:
     async def replace_secrets(
         self,
         *,
-        secrets: Sequence[str],
+        secrets: Sequence[Union[str, SandboxSecretAttachment]],
         if_match: str,
     ) -> SandboxSecretsInfo:
         """Replace the full set of project secrets attached to this sandbox (``PUT /sandboxes/{id}/secrets``).
 
-        ``secrets`` names project secrets; unchanged names remain attached. ``if_match`` is
-        the ``etag`` of the last read; a stale one raises :class:`PreconditionFailedError`. The change
+        ``secrets`` accepts project secret names or :class:`SandboxSecretAttachment`
+        objects. An omitted, ``None`` or empty ``env`` preserves an existing attachment's alias.
+        Send ``[]`` to detach all secrets. ``if_match`` is the ``etag`` of the last read;
+        a stale one raises :class:`PreconditionFailedError`. The change
         applies asynchronously: poll :meth:`get_secrets` until ``status`` is ``applied``. Running
         processes keep their environment; processes started afterwards see the new names.
         """

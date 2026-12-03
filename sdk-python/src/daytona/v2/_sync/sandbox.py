@@ -350,11 +350,15 @@ class Sandbox:
         """Read the sandbox's metadata from the API again."""
         return self._bridge.call(lambda: self._impl.refresh_data())
 
-    def replace_secrets(self, *, secrets: Sequence[str], if_match: str) -> SandboxSecretsInfo:
+    def replace_secrets(
+        self, *, secrets: Sequence[Union[str, SandboxSecretAttachment]], if_match: str
+    ) -> SandboxSecretsInfo:
         """Replace the full set of project secrets attached to this sandbox (``PUT /sandboxes/{id}/secrets``).
 
-        ``secrets`` names project secrets; unchanged names remain attached. ``if_match`` is
-        the ``etag`` of the last read; a stale one raises :class:`PreconditionFailedError`. The change
+        ``secrets`` accepts project secret names or :class:`SandboxSecretAttachment`
+        objects. An omitted, ``None`` or empty ``env`` preserves an existing attachment's alias.
+        Send ``[]`` to detach all secrets. ``if_match`` is the ``etag`` of the last read;
+        a stale one raises :class:`PreconditionFailedError`. The change
         applies asynchronously: poll :meth:`get_secrets` until ``status`` is ``applied``. Running
         processes keep their environment; processes started afterwards see the new names.
         """

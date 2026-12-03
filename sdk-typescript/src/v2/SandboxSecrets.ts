@@ -4,16 +4,38 @@
  */
 
 import type { AxiosResponse } from 'axios'
-import { BadRequestError } from './errors/DaytonaError.js'
-import type { SandboxSecretsInfo } from './types.js'
-import { badRequest } from './options.js'
+import type { SandboxSecretAttachment, SandboxSecretsInfo } from './types.js'
+import { badRequest, optionKeys, snapshotOptions } from './options.js'
 import { deepFrozen } from './frozen.js'
+import { hasLoneSurrogate } from './pyText.js'
 
-export function serializeSandboxSecretsInput(secrets: readonly string[]): Record<string, readonly string[]> {
-  if (!Array.isArray(secrets) || secrets.some((item) => typeof item !== 'string')) {
-    throw new BadRequestError('sandbox secrets must be an array of strings', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+const ATTACHMENT_KEYS = optionKeys<SandboxSecretAttachment>()({ name: true, env: true })
+
+/**
+ * The `secrets` request field of a create or a replacement, checked before any
+ * request. Only create refuses empty names: replacement keeps accepting them.
+ */
+export function serializeSandboxSecretsInput(secrets: readonly (string | SandboxSecretAttachment)[], { creating = false } = {}): { secrets: (string | SandboxSecretAttachment)[] } {
+  if (!Array.isArray(secrets)) throw badRequest('sandbox secrets must be an array of names or attachments')
+  return {
+    secrets: Array.from(secrets, (item: unknown) => {
+      if (typeof item === 'string') {
+        if (creating && item === '') throw badRequest('sandbox secret names must not be empty')
+        if (hasLoneSurrogate(item)) throw badRequest('sandbox secret names must not contain a lone surrogate')
+        return item
+      }
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) throw badRequest('sandbox secrets must contain names or attachments')
+      const attachment = snapshotOptions('SandboxSecretAttachment', item as SandboxSecretAttachment, ATTACHMENT_KEYS)
+      if (typeof attachment?.name !== 'string') throw badRequest('sandbox secret attachment name must be a string')
+      if (creating && attachment.name === '') throw badRequest('sandbox secret names must not be empty')
+      if (attachment.env != null && typeof attachment.env !== 'string') throw badRequest('sandbox secret attachment env must be a string')
+      if (hasLoneSurrogate(attachment.name)) throw badRequest('sandbox secret attachment name must not contain a lone surrogate')
+      // An empty alias is no alias, as in Go, whose empty Env is omitted.
+      if (!attachment.env) return { name: attachment.name }
+      if (hasLoneSurrogate(attachment.env)) throw badRequest('sandbox secret attachment env must not contain a lone surrogate')
+      return attachment
+    }),
   }
-  return { secrets: [...secrets] }
 }
 
 export function parseSandboxSecretsResponse(response: AxiosResponse<unknown>): SandboxSecretsInfo {

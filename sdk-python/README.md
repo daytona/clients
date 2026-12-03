@@ -517,7 +517,11 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   ETag, the apply `status` (`pending`/`applied`/`failed`) with its `error`, and
   capture metadata. Writes are full replacement only,
   use caller-supplied `If-Match` (the same ETag rules and errors as the network
-  policy), and never send or return secret values.
+  policy), and never send or return secret values. Replacement takes names
+  or `{"name": ..., "env": ...}` attachments, and so does the `secrets` option of
+  image and build creates, which macOS creates accept too (a snapshot restore
+  takes none; only the runtime reads and replacement above are Linux-only). An `env` alias other than the
+  secret's name needs server support for aliases.
 - **Platform namespaces** — `d.v2.images`, `d.v2.snapshots`, `d.v2.volumes`,
   `d.v2.secrets`, `d.v2.registries`, `d.v2.reservations`, `d.v2.mac_models`.
 

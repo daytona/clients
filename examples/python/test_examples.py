@@ -372,11 +372,16 @@ class FakeWorld:
         assert isinstance(env, Mapping)
         secrets = kwargs.get("secrets") or []
         assert isinstance(secrets, list)
-        for name in secrets:
+        attached: dict[str, str] = {}
+        for item in secrets:
+            # A name, or an attachment whose empty or missing env means no alias.
+            name = item if isinstance(item, str) else item["name"]
+            alias = name if isinstance(item, str) else item.get("env") or name
             # The API rejects a create that attaches a secret the project lacks.
             if name not in self.secrets:
                 raise LookupError(f"secret {name} not found")
-        return {**env, **{name: "DAYTONA_SECRET_PLACEHOLDER" for name in secrets}}
+            attached[alias] = "DAYTONA_SECRET_PLACEHOLDER"
+        return {**env, **attached}
 
     def _create_from_build(self, builder: ImageBuilder, /, **kwargs: object) -> MagicMock:
         # Hold the keywords to create_from_build()'s own signature, as Python does.

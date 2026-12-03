@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 import pytest
 from _handles import lazy_sandbox
 from network_policy_test_server import FakeApi, PlannedResponse, json_body
-from test_core import _config_at
+from test_core import _config_at, _image_page_payload
 
-from daytona.v2 import BadRequestError, PreconditionFailedError
+from daytona.v2 import BadRequestError, ImageBuilder, PreconditionFailedError, SandboxSecretAttachment
 from daytona.v2.daytona import AsyncDaytona
 
 pytestmark = pytest.mark.anyio
@@ -113,16 +115,133 @@ async def test_sandbox_secret_routes_percent_encode_lazy_sandbox_ids_and_preserv
     ]
 
 
-async def test_replace_sandbox_secrets_rejects_plain_objects_before_any_request() -> None:
-    with FakeApi([]) as api:
+@pytest.mark.parametrize("route", ["linux", "macos", "build", "replace"])
+async def test_create_and_replace_preserve_secret_attachment_shapes_and_input(route: str) -> None:
+    legacy = "" if route == "replace" else "LEGACY"
+    secrets: tuple[str | SandboxSecretAttachment, ...] = (
+        legacy,
+        {"name": "tenant-token", "env": "TOKEN"},
+        {"name": "name-only"},
+        {"name": "null-env", "env": None},
+        {"name": "empty-env", "env": ""},
+        "unicode-\U0001f511",
+        {"name": "unicode-\U0001f511", "env": "TOKEN_\U0001f511"},
+        {"name": legacy},
+        {"name": legacy, "env": "TOKEN"},
+        legacy,
+    )
+    original = deepcopy(secrets)
+    responses = []
+    if route == "build":
+        responses.extend(
+            [
+                PlannedResponse(200, {"id": "img-built", "status": "pending"}),
+                PlannedResponse(200, _image_page_payload("img-built")),
+            ]
+        )
+    responses.append(
+        PlannedResponse(202, {"secrets": [], "desired_revision": 2}, headers={"ETag": '"sv-2"'})
+        if route == "replace"
+        else PlannedResponse(200, {"id": "sbx", "status": "running"})
+    )
+    with FakeApi(responses) as api:
         client = AsyncDaytona(_config_at(api.url, api_key="key"))
         try:
-            with pytest.raises(BadRequestError, match="sandbox secrets must be an array of strings"):
-                await lazy_sandbox(client, "sbx").replace_secrets(
-                    secrets={"NAME": "value"},
-                    if_match='"sv-1"',
+            if route == "macos":
+                await client.create_macos("macos-image", secrets=secrets, wait_seconds=0)
+            elif route == "build":
+                await client.create_from_build(
+                    ImageBuilder.from_dockerfile("FROM alpine:3\n"),
+                    secrets=secrets,
+                    wait_seconds=0,
                 )
+            elif route == "replace":
+                await lazy_sandbox(client, "sbx").replace_secrets(secrets=secrets, if_match='"sv-1"')
+            else:
+                await client.create("alpine:3", secrets=secrets, wait_seconds=0)
         finally:
             await client.close()
 
+    assert json_body(api.requests[-1])["secrets"] == [
+        legacy,
+        {"name": "tenant-token", "env": "TOKEN"},
+        {"name": "name-only"},
+        {"name": "null-env"},
+        {"name": "empty-env"},
+        "unicode-\U0001f511",
+        {"name": "unicode-\U0001f511", "env": "TOKEN_\U0001f511"},
+        {"name": legacy},
+        {"name": legacy, "env": "TOKEN"},
+        legacy,
+    ]
+    assert secrets == original
+
+
+@pytest.mark.parametrize("route", ["linux", "macos", "build", "replace"])
+@pytest.mark.parametrize(
+    "secrets",
+    [
+        {"NAME": "do-not-echo"},
+        [{"name": ["do-not-echo"]}],
+        [{"name": "TOKEN", "env": {"value": "do-not-echo"}}],
+        [{"name": "TOKEN", "value": "do-not-echo"}],
+        ["high-do-not-echo\ud800"],
+        ["low-do-not-echo\udfff"],
+        [{"name": "high-do-not-echo\ud800"}],
+        [{"name": "low-do-not-echo\udfff"}],
+        [{"name": "TOKEN", "env": "high-do-not-echo\ud800"}],
+        [{"name": "TOKEN", "env": "low-do-not-echo\udfff"}],
+    ],
+)
+async def test_invalid_secret_attachments_are_refused_before_any_request(route: str, secrets: object) -> None:
+    original = deepcopy(secrets)
+    with FakeApi([]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(BadRequestError) as exc:
+                if route == "macos":
+                    await client.create_macos("macos-image", secrets=secrets)  # type: ignore[arg-type]
+                elif route == "build":
+                    await client.create_from_build(
+                        ImageBuilder.from_dockerfile("FROM alpine:3\n"), secrets=secrets  # type: ignore[arg-type]
+                    )
+                elif route == "replace":
+                    await lazy_sandbox(client, "sbx").replace_secrets(
+                        secrets=secrets, if_match='"sv-1"'  # type: ignore[arg-type]
+                    )
+                else:
+                    await client.create("alpine:3", secrets=secrets)  # type: ignore[arg-type]
+        finally:
+            await client.close()
+
+    assert (exc.value.status_code, exc.value.code, exc.value.source) == (400, "BAD_REQUEST", "SDK")
+    assert "do-not-echo" not in str(exc.value)
+    assert secrets == original
+    assert api.requests == []
+
+
+@pytest.mark.parametrize("route", ["linux", "macos", "build"])
+@pytest.mark.parametrize("attachment", [{"name": ""}, {"name": "", "env": "TOKEN"}])
+async def test_empty_secret_attachment_names_are_refused_before_create_or_build(
+    route: str, attachment: SandboxSecretAttachment
+) -> None:
+    secrets = (attachment,)
+    original = deepcopy(secrets)
+    with FakeApi([]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(BadRequestError, match="sandbox secret names must not be empty") as exc:
+                if route == "macos":
+                    await client.create_macos("macos-image", secrets=secrets)
+                elif route == "build":
+                    await client.create_from_build(
+                        ImageBuilder.from_dockerfile("FROM alpine:3\n"), secrets=secrets
+                    )
+                else:
+                    await client.create("alpine:3", secrets=secrets)
+        finally:
+            await client.close()
+
+    assert (exc.value.status_code, exc.value.code, exc.value.source) == (400, "BAD_REQUEST", "SDK")
+    assert secrets == original
     assert api.requests == []

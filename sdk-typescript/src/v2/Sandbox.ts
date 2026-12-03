@@ -64,6 +64,7 @@ import type {
   ForkOptions,
   NetworkPolicyInfo,
   NetworkPolicyInput,
+  SandboxSecretAttachment,
   SandboxSecretsInfo,
   RunOptions,
   ProcessResult,
@@ -1180,12 +1181,13 @@ export class Sandbox {
 
   /**
    * Replace the full set of project secrets attached to this sandbox (`PUT /sandboxes/{id}/secrets`).
-   * `secrets` names project secrets. `ifMatch` is the
+   * `secrets` accepts project secret names or attachments with environment aliases. An omitted, `null`
+   * or empty `env` preserves an existing alias. `ifMatch` is the
    * `etag` of the last read; a stale one throws `PreconditionFailedError`. The change applies
    * asynchronously: poll `getSecrets` until `status` is `applied`. Running processes keep their
    * environment; processes started afterwards see the new names.
    */
-  public async replaceSecrets(secrets: readonly string[], options: IfMatchOptions): Promise<SandboxSecretsInfo> {
+  public async replaceSecrets(secrets: readonly (string | SandboxSecretAttachment)[], options: IfMatchOptions): Promise<SandboxSecretsInfo> {
     assertIfMatchOptions(options)
     if (!this.api) throw createDaytonaError('API is not available for this rehydrated sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const response = await this.api.put(
