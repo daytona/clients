@@ -11,16 +11,13 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import Optional
 
 from typing_extensions import Self
 
 from .. import session as _async
 from .._bridge import SyncBridge
 from ..session import *
-
-if TYPE_CHECKING:
-    from .process import ProcessHandle
 
 
 class Session:
@@ -127,8 +124,6 @@ class Session:
         commands ahead of it. ``keep_logs`` defaults to ``"on_exit_ttl"``, as
         for :meth:`ProcessService.start`.
         """
-        from .process import ProcessHandle
-
         return ProcessHandle(
             self._bridge.call(
                 lambda: self._impl.start(
@@ -141,3 +136,6 @@ class Session:
     def to_json(self) -> SessionJSON:
         """Return a JSON-safe identity for ``process.connect_session()``."""
         return self._impl.to_json()
+
+
+from .process import ProcessHandle

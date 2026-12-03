@@ -11,7 +11,7 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, Optional
+from typing import Literal, Optional
 
 from typing_extensions import Self
 
@@ -19,17 +19,6 @@ from .. import sandbox as _async
 from .._bridge import SyncBridge
 from ..sandbox import *
 from . import _runtime as _rt
-
-if TYPE_CHECKING:
-    from .computer_use import ComputerUseService
-    from .docker import DockerService
-    from .filesystem import FileSystemService
-    from .git import GitService
-    from .interpreter import InterpreterService
-    from .ports import PortsService
-    from .process import ProcessService, PtyService
-    from .sandbox_volumes import SandboxVolumesService
-    from .types import InterpreterContext
 
 
 class Sandbox:
@@ -672,8 +661,6 @@ class Sandbox:
 
     @property
     def computer_use(self) -> ComputerUseService:
-        from .computer_use import ComputerUseService
-
         return ComputerUseService(self._bridge.call_sync(lambda: self._impl.computer_use), self._bridge)
 
     @property
@@ -705,8 +692,6 @@ class Sandbox:
     @property
     def docker(self) -> DockerService:
         """Docker Engine status inside the sandbox; see :class:`DockerService`."""
-        from .docker import DockerService
-
         return DockerService(self._bridge.call_sync(lambda: self._impl.docker), self._bridge)
 
     @property
@@ -720,14 +705,10 @@ class Sandbox:
 
     @property
     def fs(self) -> FileSystemService:
-        from .filesystem import FileSystemService
-
         return FileSystemService(self._bridge.call_sync(lambda: self._impl.fs), self._bridge)
 
     @property
     def git(self) -> GitService:
-        from .git import GitService
-
         return GitService(self._bridge.call_sync(lambda: self._impl.git), self._bridge)
 
     @property
@@ -746,8 +727,6 @@ class Sandbox:
 
     @property
     def interpreter(self) -> InterpreterService:
-        from .interpreter import InterpreterService
-
         return InterpreterService(self._bridge.call_sync(lambda: self._impl.interpreter), self._bridge)
 
     @property
@@ -793,20 +772,14 @@ class Sandbox:
 
     @property
     def ports(self) -> PortsService:
-        from .ports import PortsService
-
         return PortsService(self._bridge.call_sync(lambda: self._impl.ports), self._bridge)
 
     @property
     def process(self) -> ProcessService:
-        from .process import ProcessService
-
         return ProcessService(self._bridge.call_sync(lambda: self._impl.process), self._bridge)
 
     @property
     def pty(self) -> PtyService:
-        from .process import PtyService
-
         return PtyService(self._bridge.call_sync(lambda: self._impl.pty), self._bridge)
 
     @property
@@ -915,6 +888,15 @@ class Sandbox:
 
     @property
     def volumes(self) -> SandboxVolumesService:
-        from .sandbox_volumes import SandboxVolumesService
-
         return SandboxVolumesService(self._bridge.call_sync(lambda: self._impl.volumes), self._bridge)
+
+
+from .computer_use import ComputerUseService
+from .docker import DockerService
+from .filesystem import FileSystemService
+from .git import GitService
+from .interpreter import InterpreterService
+from .ports import PortsService
+from .process import ProcessService, PtyService
+from .sandbox_volumes import SandboxVolumesService
+from .types import InterpreterContext

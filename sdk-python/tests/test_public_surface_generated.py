@@ -275,7 +275,7 @@ def _unexported_names_on_the_public_surface(
     annotation uses.
     Parameters with a leading underscore (internal constructor inputs) are
     skipped, as are the client classes reachable only through the root
-    (``HIDDEN_CLIENTS``).
+    (``HIDDEN_CLIENTS``) and the root's annotation-only v0 client names.
     """
     from daytona.v2._exports import HIDDEN_CLIENTS
 
@@ -302,6 +302,7 @@ def _unexported_names_on_the_public_surface(
                 and _is_v2_sdk(value.__module__)
                 and not name.startswith("_")
                 and name not in HIDDEN_CLIENTS
+                and name not in _V0_CLIENT_NAMES
                 and exported.get(name) is not value
             ):
                 found.add(f"{position}: {name}")

@@ -26,7 +26,12 @@ from ._gen.toolbox import PullVolumeRequest, PullVolumeResponse
 from ._gen.toolbox import PullVolumeStatus as PullVolumeStatusEnum
 from ._transport import AsyncTransport
 from .errors import create_error
-from .types import JsonObject
+from .types import (
+    JsonObject,
+    # TransportPayload and JsonObject contain the recursive alias JsonValue,
+    # whose forward reference typing.get_type_hints() resolves in this module.
+    JsonValue,  # noqa: F401
+)
 
 PullVolumeStatus = Literal["pulled", "unchanged", "pending", "unknown"]
 _PULL_VOLUME_STATUS_VALUES = tuple(
