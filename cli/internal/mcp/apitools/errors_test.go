@@ -156,7 +156,7 @@ func TestErrorResult_whenRetryAfterIsHTTPDate(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Given
 				err := &upstreamFailure{apiError: &api.APIError{Status: 429, Code: "RATE_LIMITED"},
-					retryAfter: time.Now().Add(tc.delay).Format(http.TimeFormat)}
+					retryAfter: time.Now().Add(tc.delay).UTC().Format(http.TimeFormat)}
 				// When
 				result := errorResult(err)
 				// Then: callers receive the actual remaining retry delay.
