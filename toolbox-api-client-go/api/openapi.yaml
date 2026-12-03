@@ -1271,7 +1271,7 @@ paths:
       operationId: UpdateEnv
       requestBody:
         content:
-          '*/*':
+          application/json:
             schema:
               $ref: "#/components/schemas/UpdateEnvRequest"
         description: Environment update request
@@ -2442,7 +2442,7 @@ paths:
       operationId: Initialize
       requestBody:
         content:
-          '*/*':
+          application/json:
             schema:
               $ref: "#/components/schemas/InitializeRequest"
         description: Initialization request
