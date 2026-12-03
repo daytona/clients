@@ -340,6 +340,43 @@ RSpec.describe Daytona::Utils::DockerIgnore do
       expect { described_class.load(path) }.to raise_error(Daytona::Sdk::Error, /unsupported escape \\p/)
     end
 
+    # Cases where Go's regexp and glob syntax differ from Ruby's, as moby/patternmatcher v0.6.1 decides them
+    [
+      ['a{01}*', 'a{01}x', true],
+      ['a{1,02}*', 'a{1,02}x', true],
+      ['*^{2}x', 'x', true],
+      ['*\\b{2}x', 'x', true],
+      ['a\\x{D800}*', 'a', false],
+      ['[\\x{D800}a]', 'a', true],
+      ['[^\\x{D800}]', 'a', true],
+      ['a*\\', 'ab', false],
+      ["x\n/!keep", 'keep', false],
+      ["*\n/!keep", 'keep', false],
+      ["*\n/!keep", 'other', true],
+      ['/ a', 'a', true],
+      ['a{1001}', 'a{1001}', true]
+    ].each do |rules, path, excluded|
+      it "#{excluded ? 'excludes' : 'keeps'} #{path.inspect} for #{rules.inspect} as Docker does" do
+        expect(load_rules(dir, rules).excludes?(path)).to be(excluded)
+      end
+    end
+
+    [
+      '!/',
+      '//!',
+      '!/..',
+      '*\\',
+      'a{1001}*',
+      '\\x{}*'
+    ].each do |rule|
+      it "rejects #{rule.inspect} as Docker does" do
+        path = File.join(dir, '.dockerignore')
+        File.write(path, "#{rule}\n")
+
+        expect { described_class.load(path) }.to raise_error(Daytona::Sdk::Error, /\.dockerignore:1: invalid pattern/)
+      end
+    end
+
     it 'treats a backslash as a separator on Windows' do
       stub_const('File::ALT_SEPARATOR', '\\')
 

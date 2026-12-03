@@ -54,7 +54,11 @@ module Daytona
       # Go's limit on repetition counts
       MAX_REPEAT = 1000
       MAX_RUNE = 0x10FFFF
-      private_constant :POSIX_CLASSES, :PERL_CLASSES, :CONTROL_ESCAPES, :WORD, :ASSERTIONS, :MAX_REPEAT, :MAX_RUNE
+      SURROGATES = (0xD800..0xDFFF)
+      # Matches nothing
+      NEVER = '(?:(?!))'
+      private_constant :POSIX_CLASSES, :PERL_CLASSES, :CONTROL_ESCAPES, :WORD, :ASSERTIONS, :MAX_REPEAT, :MAX_RUNE,
+                       :SURROGATES, :NEVER
 
       # @param regex [String] A Go regexp as Docker builds it
       # @return [Regexp] The Ruby equivalent
@@ -125,13 +129,15 @@ module Daytona
         emit(operator, :repeat)
       end
 
-      # A Go repetition `{n}`, `{n,}` or `{n,m}`; any other `{` is a literal
-      def translate_brace # rubocop:disable Metrics/CyclomaticComplexity
-        match = @scanner.scan(/(\d+)(,(\d*))?\}/)
+      # A Go repetition `{n}`, `{n,}` or `{n,m}`; any other `{`, including one whose count has a
+      # leading zero, is a literal
+      def translate_brace # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+        match = @scanner.scan(/(0|[1-9]\d*)(,(0|[1-9]\d*)?)?\}/)
         return atom('\{') unless match
 
         low = @scanner[1].to_i
-        high = @scanner[3].nil? || @scanner[3].empty? ? nil : @scanner[3].to_i
+        high = @scanner[2] && @scanner[3] ? @scanner[3].to_i : nil
+        high = low if @scanner[2].nil?
         raise Error, "invalid repeat count {#{match}" if low > MAX_REPEAT || (high && (high > MAX_REPEAT || high < low))
 
         repeat("{#{match}")
@@ -256,18 +262,29 @@ module Daytona
       # A Ruby class holding `ranges` plus the complement of each set in `complements`
       def class_of(ranges, complements, negated: false)
         body = class_body(ranges) + complements.map { |set| "[^#{class_body(set)}]" }.join
+        # Every range was a surrogate, which no text holds.
+        return negated ? '(?m:.)' : NEVER if body.empty?
+
         negated ? "[^#{body}]" : "[#{body}]"
       end
 
       def class_body(ranges)
-        ranges.map { |low, high| low == high ? literal(low) : "#{literal(low)}-#{literal(high)}" }.join
+        without_surrogates(ranges).map do |low, high|
+          low == high ? literal(low) : "#{literal(low)}-#{literal(high)}"
+        end.join
+      end
+
+      # Go accepts surrogates, which never match UTF-8 text, and Ruby cannot spell them
+      def without_surrogates(ranges)
+        ranges.flat_map do |low, high|
+          next [[low, high]] if high < SURROGATES.first || low > SURROGATES.last
+
+          [[low, SURROGATES.first - 1], [SURROGATES.last + 1, high]].reject { |l, h| l > h }
+        end
       end
 
       def literal(code)
-        # Surrogates are valid Go runes but never match UTF-8 text, and Ruby cannot spell them
-        raise Error, 'unsupported surrogate escape' if code.between?(0xD800, 0xDFFF)
-
-        format('\u{%x}', code)
+        SURROGATES.cover?(code) ? NEVER : format('\\u{%x}', code)
       end
     end
   end
