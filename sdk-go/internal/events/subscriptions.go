@@ -4,6 +4,7 @@
 package events
 
 import (
+	"math"
 	"slices"
 	"time"
 )
@@ -189,9 +190,12 @@ func (s *session[T]) pending(now time.Time) []batch {
 	}
 	if deferred > 0 {
 		// Wait until a full frame's worth (or every deferred id) has accrued,
-		// rather than flushing one id at a time.
+		// rather than flushing one id at a time. The wait is rounded up to a
+		// whole nanosecond: rounded down, a bucket a hair short of one token
+		// would set the flush at this same instant, which accrues nothing, and
+		// the loop would spin there.
 		want := float64(min(maxFrameIDs, deferred))
-		s.flushAt = now.Add(time.Duration(float64(time.Second) / subscribeRate * (want - s.tokens)))
+		s.flushAt = now.Add(time.Duration(math.Ceil(float64(time.Second) / subscribeRate * (want - s.tokens))))
 	}
 	// Free capacity before accepting fresh subscriptions.
 	return []batch{unsubscribe, subscribe}

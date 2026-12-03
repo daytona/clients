@@ -223,6 +223,31 @@ func TestSubscribeBudgetDefersTheFlushUntilAFrameOfTokensHasAccrued(t *testing.T
 	require.Len(t, s.pending(at.Add(62500 * time.Microsecond))[1].ids, 500)
 }
 
+func TestADeferredFlushIsNeverDueAtTheInstantItWasSet(t *testing.T) {
+	// Given: a bucket a hair short of one token, and one id to subscribe.
+	f := newFixture(t, 0)
+	now := f.clock.Now()
+	s := &session[Update]{
+		hub: f.hub, entries: make(map[string]*entry[Update]),
+		tokens: 1 - 1e-12, tokensAt: now, flushAt: now,
+	}
+	s.entries["sbx"] = &entry[Update]{listeners: map[*listener[Update]]struct{}{{}: {}}, fresh: true}
+
+	// When: each flush runs when the one before it set it to.
+	flushes := 0
+	for at := now; ; at = s.flushAt {
+		flushes++
+		batches := s.pending(at)
+		if len(batches[1].ids) == 1 {
+			break
+		}
+		// Then: a deferred flush is set later than the flush that deferred
+		// it (time accrues tokens), so the id goes out after a few flushes.
+		require.True(t, s.flushAt.After(at), "flush %d set the next one at its own instant", flushes)
+		require.Less(t, flushes, 5)
+	}
+}
+
 func TestStaleSweepResubscribesLongWatchedIDsLessOften(t *testing.T) {
 	// Given: one id watched for a minute already, one just now; both silent.
 	f := newFixture(t, 0)
