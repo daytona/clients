@@ -3843,6 +3843,49 @@ async def test_a_batch_items_toolbox_url_is_adopted_when_present(monkeypatch: py
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("spread", [1.0, 1.2])
+async def test_a_held_read_that_changed_nothing_is_renewed_after_its_rounds_lengthening(
+    monkeypatch: pytest.MonkeyPatch, spread: float
+) -> None:
+    # A held batched read returns at its 30 s hold with nothing changed: the
+    # next round waits the round's lengthening, (spread - 1) x the interval,
+    # from when the answer arrived, so clients refused together do not renew
+    # their held reads in step. On virtual time, with the round's spread
+    # fixed.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: spread)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    sent: List[float] = []
+    answered: List[float] = []
+
+    class Reader:
+        async def send(self, spec: RequestSpec) -> Dict[str, object]:
+            if spec.on_send is not None:
+                spec.on_send()
+            sent.append(clock.now)
+            await clock.sleep(30)
+            answered.append(clock.now)
+            ids = str((spec.params or {})["ids"]).split(",")
+            return {"sandboxes": [_sandbox_detail_payload(sid, "booting") for sid in ids]}
+
+    reader = Reader()
+    task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0, reader=reader))  # type: ignore[arg-type]
+    try:
+        await clock.advance(95)
+        assert len(sent) >= 3
+        # The first answer is a change (the first status seen): the next round
+        # follows at once. The second changed nothing: the interval has grown
+        # to 2 s, and the third round waits (spread - 1) x 2 s after it.
+        assert sent[1] == answered[0]
+        assert sent[2] - answered[1] == pytest.approx((spread - 1.0) * 2.0)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("status", [500, 502, 504])
 async def test_a_retry_hint_on_a_slow_transient_failure_counts_from_its_arrival(
     monkeypatch: pytest.MonkeyPatch, status: int

@@ -2863,6 +2863,42 @@ describe('review round 5', () => {
     }
   })
 
+  it.each([0, 0.5])('renews a held read that changed nothing after its round\'s lengthening (random %d)', async (draw) => {
+    // A held batched read returns at its 30 s hold with nothing changed: the
+    // next round waits the round's lengthening, (spread - 1) x the interval,
+    // from when the answer arrived, so clients refused together do not renew
+    // their held reads in step. On fake timers, with the round's draw fixed.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    const random = jest.spyOn(Math, 'random').mockReturnValue(draw)
+    const spread = 1 + draw * 0.2
+    const api = fakeApi(() => 'booting')
+    const answer = (api.instance.get as jest.Mock).getMockImplementation()!
+    const sentAt: number[] = []
+    const answeredAt: number[] = []
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: { daytona?: { onSend?: () => void } }) => {
+      config.daytona?.onSend?.()
+      sentAt.push(Date.now())
+      await new Promise((r) => setTimeout(r, 30_000))
+      answeredAt.push(Date.now())
+      return answer(url, config)
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    try {
+      h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance }).catch(() => undefined)
+      await jest.advanceTimersByTimeAsync(95_000)
+      expect(sentAt.length).toBeGreaterThanOrEqual(3)
+      // The first answer is a change (the first status seen): the next round
+      // follows at once. The second changed nothing: the interval has grown
+      // to 2 s, and the third round waits (spread - 1) x 2 s after it.
+      expect(sentAt[1]).toBe(answeredAt[0])
+      expect(sentAt[2]! - answeredAt[1]!).toBeCloseTo((spread - 1) * 2_000, 0)
+    } finally {
+      await h.detach()
+      random.mockRestore()
+      jest.useRealTimers()
+    }
+  })
+
   it.each([500, 502, 504])('counts a retry hint on a slow transient failure (%d) from its arrival', async (status) => {
     // A batched read fails after 1.2 s with a transient status and a 1 s retry
     // hint: the next round goes out at least 1 s after that answer arrived,

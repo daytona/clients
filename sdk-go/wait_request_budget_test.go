@@ -757,3 +757,52 @@ func TestWaitARetryHintOnASlowTransientFailureCountsFromItsArrival(t *testing.T)
 		})
 	}
 }
+
+func TestWaitAHeldReadThatChangedNothingIsRenewedAfterItsRoundsLengthening(t *testing.T) {
+	for _, draw := range []float64{0, 0.5} {
+		t.Run(strconv.FormatFloat(draw, 'f', -1, 64), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: every held read returns at its 30 s hold with nothing
+				// changed (booting), and each round's lengthening draws draw.
+				var mu sync.Mutex
+				var sentAt, answeredAt []time.Time
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					sentAt = append(sentAt, time.Now())
+					mu.Unlock()
+					select {
+					case <-time.After(30 * time.Second):
+					case <-r.Context().Done():
+						return
+					}
+					mu.Lock()
+					answeredAt = append(answeredAt, time.Now())
+					mu.Unlock()
+					item := sandboxFixture("sbx")
+					item["status"] = "booting"
+					writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+				})
+				sandbox.client.batches().random = func() float64 { return draw }
+				spread := 1 + 2*batchJitter*draw
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+				// When
+				time.Sleep(95 * time.Second)
+				synctest.Wait()
+				// Then: the first answer is a change (the first status seen),
+				// and the next round follows at once; the second changed
+				// nothing, the interval has grown to 2 s, and the third round
+				// waits (spread - 1) x 2 s after it.
+				mu.Lock()
+				defer mu.Unlock()
+				require.GreaterOrEqual(t, len(sentAt), 3)
+				require.Equal(t, answeredAt[0], sentAt[1])
+				require.Equal(t, time.Duration((spread-1)*float64(2*time.Second)), sentAt[2].Sub(answeredAt[1]))
+				cancel()
+				<-done
+			})
+		})
+	}
+}

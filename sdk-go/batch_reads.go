@@ -421,7 +421,12 @@ type batchRounds struct {
 	// notBefore is the retry hint counted from when its answer arrived: a
 	// slow failure must not spend the hint before it arrives.
 	notBefore time.Time
-	spread    float64
+	// quietUntil: after an answer that changed nothing, the round's
+	// lengthening is also waited from when it arrived; a read held past its
+	// interval would otherwise be re-sent at once, and clients refused
+	// together would renew their held reads in step.
+	quietUntil time.Time
+	spread     float64
 	// reissue: a member joined the read on the wire, which was cancelled to be
 	// re-issued at once with it.
 	reissue bool
@@ -456,7 +461,7 @@ func (b *batchReader) run(base context.Context, slot *batchSlot) {
 			// interval.
 			interval = batchMinInterval
 		}
-		if wait := time.Until(rounds.due(paused, interval, gather)); wait > 0 {
+		if wait := time.Until(rounds.due(paused, interval, gather, slot.joinedDuringRound)); wait > 0 {
 			b.mu.Unlock()
 			timer := time.NewTimer(wait)
 			select {
@@ -489,7 +494,7 @@ func (b *batchReader) run(base context.Context, slot *batchSlot) {
 // jitter) and any retry pause after the previous round began, and never
 // before the shared pause ends. The first round waits for the waits that
 // register together (gather).
-func (r *batchRounds) due(paused time.Time, interval time.Duration, gather time.Time) time.Time {
+func (r *batchRounds) due(paused time.Time, interval time.Duration, gather time.Time, joined bool) time.Time {
 	if r.started.IsZero() {
 		return latest(paused, gather)
 	}
@@ -497,7 +502,20 @@ func (r *batchRounds) due(paused time.Time, interval time.Duration, gather time.
 		return paused
 	}
 	spread := func(d time.Duration) time.Time { return r.started.Add(time.Duration(float64(d) * r.spread)) }
-	return latest(paused, spread(interval), spread(r.pause), r.notBefore)
+	due := latest(paused, spread(interval), spread(r.pause), r.notBefore)
+	if !joined {
+		due = latest(due, r.quietUntil)
+	}
+	return due
+}
+
+// answered resets the retry state after an answer and, when it changed
+// nothing, waits the round's lengthening from now (quietUntil).
+func (r *batchRounds) answered(changed bool, interval time.Duration) {
+	r.backoff, r.pause, r.notBefore, r.quietUntil = 0, 0, time.Time{}, time.Time{}
+	if !changed {
+		r.quietUntil = time.Now().Add(time.Duration((r.spread - 1) * float64(interval)))
+	}
 }
 
 // prepare readies a round under b.mu: members whose read query changed move to
@@ -600,8 +618,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 		}
 		return true
 	}
-	rounds.backoff, rounds.pause, rounds.notBefore = 0, 0, time.Time{}
-	slot.answered(result, members)
+	rounds.answered(slot.answered(result, members), slot.interval)
 	b.settle(result, members)
 	b.mu.Unlock()
 	deliverAnswer(result, members)
@@ -725,8 +742,9 @@ func (b *batchReader) failed(rounds *batchRounds, err error) {
 
 // answered records what a round saw (under the reader's lock): the next round
 // follows in batchMinInterval when a sandbox changed (or is gone), and the
-// interval doubles up to batchMaxInterval while none did.
-func (slot *batchSlot) answered(result batchAnswer, members []*batchMember) {
+// interval doubles up to batchMaxInterval while none did. It reports whether
+// one changed.
+func (slot *batchSlot) answered(result batchAnswer, members []*batchMember) bool {
 	changed := false
 	for _, member := range members {
 		identity := sandboxIdentity(member.id)
@@ -749,6 +767,7 @@ func (slot *batchSlot) answered(result batchAnswer, members []*batchMember) {
 	} else {
 		slot.interval = min(slot.interval*2, batchMaxInterval)
 	}
+	return changed
 }
 
 func deliver(member *batchMember, result batchResult) {

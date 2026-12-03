@@ -1791,6 +1791,11 @@ class WaitHub:
         # A retry hint counted from when its answer arrived (a monotonic
         # time): a slow failure must not spend the hint before it arrives.
         retry_not_before = 0.0
+        # After an answer that changed nothing, the round's lengthening is
+        # also waited from when it arrived: a read held past its interval
+        # would otherwise be re-sent at once, and clients refused together
+        # would renew their held reads in step.
+        quiet_until = 0.0
         reissue = False
         # Jitter on the interval, drawn once per round so many clients do not
         # re-issue their batches in step.
@@ -1814,8 +1819,11 @@ class WaitHub:
             elif not reissue:
                 # A waiter that joined the last round is read at the minimum
                 # interval.
-                interval = self._batch_min_interval_s if slot.joined.is_set() else slot.interval * spread
+                joined = slot.joined.is_set()
+                interval = self._batch_min_interval_s if joined else slot.interval * spread
                 due = max(due, started + interval, started + retry_pause * spread, retry_not_before)
+                if not joined:
+                    due = max(due, quiet_until)
             pause = due - _clock.monotonic()
             if pause > 0:
                 slot.wake.clear()
@@ -1915,7 +1923,7 @@ class WaitHub:
                 reissue = True
                 continue
             found, partial, refused = answer
-            backoff = retry_pause = retry_not_before = 0.0
+            backoff = retry_pause = retry_not_before = quiet_until = 0.0
             changed = False
             answered_at = _clock.monotonic()
             for waiter in self._answered(slot, waiters):
@@ -1958,6 +1966,8 @@ class WaitHub:
             slot.interval = (
                 self._batch_min_interval_s if changed else min(slot.interval * 2, self._batch_max_interval_s)
             )
+            if not changed:
+                quiet_until = answered_at + (spread - 1.0) * slot.interval
             live = {w.sandbox_id for w in slot.waiters}
             slot.statuses = {k: v for k, v in slot.statuses.items() if k in live}
 
