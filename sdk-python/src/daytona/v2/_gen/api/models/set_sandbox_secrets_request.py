@@ -38,7 +38,7 @@ class SetSandboxSecretsRequest(BaseModel):
     secrets: List[SandboxSecretAttachment] = Field(description="The complete desired set of project secrets. Each is a secret name or an object that names the variable. A secret already attached keeps its variable unless the item sets `env`; a newly attached one is injected under its own name unless the item sets `env`. Required; send `[]` to detach every secret.")
     __properties: ClassVar[List[str]] = ["secrets"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -57,7 +57,7 @@ class Invoice(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["currency", "file_url", "has_pdf", "id", "issued_at", "number", "payment_due_at", "payment_overdue", "payment_status", "status", "subtotal_amount_cents", "suspends_at", "taxes_amount_cents", "total_amount_cents", "total_due_amount_cents", "type"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

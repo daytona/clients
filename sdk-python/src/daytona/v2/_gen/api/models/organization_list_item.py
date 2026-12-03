@@ -56,7 +56,7 @@ class OrganizationListItem(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["budget_stop_grace_seconds", "created_at", "data_policy", "from_v0", "id", "max_sandbox_timeout_seconds", "name", "personal", "preview_warning_disabled", "sso_linked", "sso_organization_id", "suspended", "suspended_reason", "updated_at", "v0_membership_sync_enabled", "membership"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

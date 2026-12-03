@@ -54,7 +54,7 @@ class OrganizationLimits(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["api_keys_per_organization", "api_keys_per_project", "image_builds", "mac_reservations", "members", "sandbox_resources", "sandbox_timeout", "sandboxes", "secrets_per_project", "storage"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

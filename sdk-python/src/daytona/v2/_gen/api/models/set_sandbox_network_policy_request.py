@@ -41,7 +41,7 @@ class SetSandboxNetworkPolicyRequest(BaseModel):
     outbound_proxy: Optional[OutboundProxySettings] = Field(default=None, description="Sends the sandbox's web egress through this HTTP or HTTPS forward proxy. Omitted or null means egress is not proxied. Combines with every other rule in the policy; destinations inside `allow_cidrs` are still reached directly.")
     __properties: ClassVar[List[str]] = ["allow_cidrs", "allow_domains", "block_all", "outbound_proxy"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

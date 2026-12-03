@@ -54,7 +54,7 @@ class Volume(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["created_at", "error", "id", "imported_from", "last_used_at", "name", "options", "size_gib", "status", "type", "updated_at", "used_bytes", "used_bytes_at"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

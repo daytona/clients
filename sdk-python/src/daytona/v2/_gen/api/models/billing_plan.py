@@ -50,7 +50,7 @@ class BillingPlan(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["currency", "current_period", "entitlements", "fee_cents", "limits", "monthly_credit_cents", "pending", "plan", "self_serve"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

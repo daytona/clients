@@ -402,8 +402,8 @@ Never build such a path from `Path(__file__).parents[…]` directly.
 
 Public type completeness (`pyright --verifytypes daytona --ignoreexternal`,
 the "Python public type completeness" job in sdk-ci) is held to
-`type-completeness.json`, which lists the symbols with a completeness gap and
-the score:
+`type-completeness.json`, which lists the symbols with a completeness gap
+(none today) and the score:
 
 ```bash
 uv sync --locked --extra dev --group typecheck

@@ -50,7 +50,7 @@ class V0Sandbox(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["class", "cpu", "disk_gib", "importable", "imported_sandbox_id", "labels", "last_backup_at", "memory_gib", "name", "reason", "status", "v0_id"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

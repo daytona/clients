@@ -82,7 +82,7 @@ class ExchangeTokenRequest(BaseModel):
     __properties: ClassVar[List[str]] = ["audience", "grant_type", "org_id", "project_id", "resource", "scope", "subject_token", "subject_token_type"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["subject_token", ])
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

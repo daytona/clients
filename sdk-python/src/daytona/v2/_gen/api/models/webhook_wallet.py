@@ -41,7 +41,7 @@ class WebhookWallet(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["balance_cents", "currency", "free_credits_balance_cents", "paid_credits_balance_cents"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

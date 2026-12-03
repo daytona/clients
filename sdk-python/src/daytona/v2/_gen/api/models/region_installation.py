@@ -47,7 +47,7 @@ class RegionInstallation(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["api_url", "bootstrap_image", "bus_url", "chart", "chart_version", "installer_image", "proxy_image", "region_id", "terraform_module", "usage_reporting_url"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

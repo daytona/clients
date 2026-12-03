@@ -49,7 +49,7 @@ class BillingUsagePeriod(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["amount_cents", "charges", "currency", "end_at", "issued_at", "start_at", "status", "taxes_amount_cents", "total_amount_cents"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -51,7 +51,7 @@ class OrganizationRunner(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["admin_state", "billed_cores", "enrolled_at", "id", "last_seen_at", "node_name", "region_id", "sandbox_count", "status", "updated_at", "version"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

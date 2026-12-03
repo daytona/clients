@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError, f
 from typing import Any, List, Optional
 from daytona.v2._gen.api.models.sandbox_secret_attachment_binding import SandboxSecretAttachmentBinding
 from pydantic import StrictStr, Field, model_validator
-from typing import Any, Union, List, Set, Optional, Dict
+from typing import Any, ClassVar, Union, List, Set, Optional, Dict
 from typing_extensions import Literal, Self
 
 SANDBOXSECRETATTACHMENT_ONE_OF_SCHEMAS = ["SandboxSecretAttachmentBinding", "str"]
@@ -35,7 +35,7 @@ class SandboxSecretAttachment(BaseModel):
     actual_instance: Optional[Union[SandboxSecretAttachmentBinding, str]] = None
     one_of_schemas: Set[str] = { "SandboxSecretAttachmentBinding", "str" }
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         validate_assignment=True,
         protected_namespaces=(),
     )

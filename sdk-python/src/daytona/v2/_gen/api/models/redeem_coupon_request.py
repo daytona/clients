@@ -46,7 +46,7 @@ class RedeemCouponRequest(BaseModel):
             raise ValueError(r"must validate the regular expression /^[A-Za-z0-9_-]{1,64}$/")
         return value
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

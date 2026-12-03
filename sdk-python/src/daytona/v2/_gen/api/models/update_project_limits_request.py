@@ -40,7 +40,7 @@ class UpdateProjectLimitsRequest(BaseModel):
     max_total_vms: Optional[StrictInt] = Field(default=None, description="Cannot be set on a project: projects do not limit their total sandbox count. Send null or omit it; an integer is refused.")
     __properties: ClassVar[List[str]] = ["max_concurrent_builds", "max_concurrent_vms", "max_persistent_vms", "max_total_vms"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

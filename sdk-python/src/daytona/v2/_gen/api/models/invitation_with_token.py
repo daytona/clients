@@ -48,7 +48,7 @@ class InvitationWithToken(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["created_at", "declined_at", "email", "expires_at", "id", "org_id", "roles", "status", "accept_url"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

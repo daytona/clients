@@ -43,7 +43,7 @@ class UpdateSandboxLifecyclePolicyRequest(BaseModel):
     wake_on_request: Optional[StrictBool] = Field(default=None, description="Whether incoming traffic resumes a stopped persistent Linux sandbox.")
     __properties: ClassVar[List[str]] = ["idle_expiry_seconds", "on_idle_timeout", "on_timeout", "timeout_seconds", "wake_on_request"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

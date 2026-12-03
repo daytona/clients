@@ -40,7 +40,7 @@ class CreateOrganizationRegionRequest(BaseModel):
     subnet_prefix_length: Optional[StrictInt] = Field(default=None, description="The prefix length of each runner's subnet, between 22 and 28 and longer than the prefix length of `sandbox_cidr`. Default 24.")
     __properties: ClassVar[List[str]] = ["name", "parent_region_id", "sandbox_cidr", "subnet_prefix_length"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

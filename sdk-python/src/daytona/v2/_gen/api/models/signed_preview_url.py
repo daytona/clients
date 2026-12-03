@@ -78,7 +78,7 @@ class SignedPreviewUrl(BaseModel):
     __properties: ClassVar[List[str]] = ["expires_at", "token", "url"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["token", "url", ])
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

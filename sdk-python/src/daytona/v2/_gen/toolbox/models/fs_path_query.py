@@ -38,7 +38,7 @@ class FsPathQuery(BaseModel):
     path: Optional[StrictStr] = Field(default=None, description="Absolute target path: `/`-rooted, or on Windows also a drive or UNC path (`/`-rooted paths resolve against the daemon's current drive). Omitted on `GET /files` to use the sandbox’s default working directory. Relative and empty paths are refused with `INVALID_FILE_PATH`.")
     __properties: ClassVar[List[str]] = ["depth", "path"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

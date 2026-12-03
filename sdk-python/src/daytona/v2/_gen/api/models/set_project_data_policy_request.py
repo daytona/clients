@@ -38,7 +38,7 @@ class SetProjectDataPolicyRequest(BaseModel):
     data_policy: DataPolicy
     __properties: ClassVar[List[str]] = ["data_policy"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

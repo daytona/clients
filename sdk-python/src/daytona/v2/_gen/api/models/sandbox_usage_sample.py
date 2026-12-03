@@ -54,7 +54,7 @@ class SandboxUsageSample(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["cpu_cores", "cpu_memory_available", "cpu_nanoseconds", "disk_read_bytes", "disk_read_bytes_per_second", "disk_total_bytes", "disk_used_bytes", "disk_written_bytes", "disk_written_bytes_per_second", "memory_bytes", "network_received_bytes", "network_received_bytes_per_second", "network_sent_bytes", "network_sent_bytes_per_second", "sampled_at"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

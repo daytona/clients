@@ -37,7 +37,7 @@ class BulkUploadQuery(BaseModel):
     atomic: Optional[StrictBool] = Field(default=None, description="Replace each destination file atomically; fail that file if atomic replacement is unsupported. A replacement keeps the existing owner when the sandbox user may assign it, and is otherwise owned by the sandbox user. A non-regular destination refuses the request with `400 INVALID_FILE_PATH`; earlier uploads are not rolled back.")
     __properties: ClassVar[List[str]] = ["atomic"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

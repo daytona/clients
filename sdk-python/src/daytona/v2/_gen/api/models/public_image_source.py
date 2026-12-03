@@ -20,7 +20,7 @@ from typing import Any, List, Optional
 from daytona.v2._gen.api.models.public_image_source_one_of import PublicImageSourceOneOf
 from daytona.v2._gen.api.models.public_image_source_one_of1 import PublicImageSourceOneOf1
 from pydantic import StrictStr, Field, model_validator
-from typing import Any, Union, List, Set, Optional, Dict
+from typing import Any, ClassVar, Union, List, Set, Optional, Dict
 from typing_extensions import Literal, Self
 
 PUBLICIMAGESOURCE_ONE_OF_SCHEMAS = ["PublicImageSourceOneOf", "PublicImageSourceOneOf1"]
@@ -36,7 +36,7 @@ class PublicImageSource(BaseModel):
     actual_instance: Optional[Union[PublicImageSourceOneOf, PublicImageSourceOneOf1]] = None
     one_of_schemas: Set[str] = { "PublicImageSourceOneOf", "PublicImageSourceOneOf1" }
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         validate_assignment=True,
         protected_namespaces=(),
     )

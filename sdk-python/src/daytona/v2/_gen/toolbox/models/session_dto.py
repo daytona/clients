@@ -45,7 +45,7 @@ class SessionDto(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["active", "createdAt", "cwd", "id", "kernel", "kernelProcessId", "processIds"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

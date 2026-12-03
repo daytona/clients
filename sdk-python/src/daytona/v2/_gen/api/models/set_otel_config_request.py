@@ -75,7 +75,7 @@ class SetOtelConfigRequest(BaseModel):
     __properties: ClassVar[List[str]] = ["endpoint", "headers"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["headers", ])
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

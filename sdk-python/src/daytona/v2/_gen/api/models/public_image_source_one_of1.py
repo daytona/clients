@@ -46,7 +46,7 @@ class PublicImageSourceOneOf1(BaseModel):
             raise ValueError("must be one of enum values ('named', 'unknown_default_open_api')")
         return value
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

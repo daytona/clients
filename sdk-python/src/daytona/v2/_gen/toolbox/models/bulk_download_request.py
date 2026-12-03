@@ -37,7 +37,7 @@ class BulkDownloadRequest(BaseModel):
     paths: Optional[List[StrictStr]] = Field(default=None, description="Absolute paths of regular files to stream back as multipart file or error parts. Permission denials and non-regular files discovered before streaming refuse the request.")
     __properties: ClassVar[List[str]] = ["paths"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -46,7 +46,7 @@ class ProjectBudget(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["created_at", "evaluated_at", "exceeded_at", "monthly_limit_cents", "period_start_date", "spent_cents", "stop_at", "updated_at"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

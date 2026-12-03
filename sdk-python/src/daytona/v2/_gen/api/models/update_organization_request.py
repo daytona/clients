@@ -39,7 +39,7 @@ class UpdateOrganizationRequest(BaseModel):
     name: Optional[Annotated[str, Field(min_length=1, strict=True, max_length=64)]] = Field(default=None, description="The replacement organization name: at most 64 characters after trimming, with no control characters.")
     __properties: ClassVar[List[str]] = ["max_sandbox_timeout_seconds", "name"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

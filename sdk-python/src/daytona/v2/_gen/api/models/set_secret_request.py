@@ -76,7 +76,7 @@ class SetSecretRequest(BaseModel):
     __properties: ClassVar[List[str]] = ["allowed_domains", "description", "value"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["value", ])
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

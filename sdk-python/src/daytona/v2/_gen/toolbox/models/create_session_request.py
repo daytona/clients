@@ -42,7 +42,7 @@ class CreateSessionRequest(BaseModel):
     shell: Optional[StrictStr] = Field(default=None, description="Not supported for interpreter sessions; answers 400 `UNSUPPORTED_OPERATION` when set.")
     __properties: ClassVar[List[str]] = ["cwd", "env", "id", "kernel", "login", "shell"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -41,7 +41,7 @@ class RotateRegionProxyTokenRequest(BaseModel):
     overlap_seconds: Optional[StrictInt] = Field(default=None, description="Seconds the replaced token keeps working, 0 to 86400. Default 0.")
     __properties: ClassVar[List[str]] = ["expires_at", "name", "no_expiry", "overlap_seconds"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

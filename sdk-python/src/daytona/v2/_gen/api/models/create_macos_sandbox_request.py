@@ -61,7 +61,7 @@ class CreateMacosSandboxRequest(BaseModel):
     wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds to hold the response until the sandbox is `running`, capped at 3 by default. Omitted uses the cap, `0` returns immediately, and a negative value returns 400. The response carries the status reached when the wait ends.")
     __properties: ClassVar[List[str]] = ["auto_renew", "cores", "create_timeout_seconds", "disk_mib", "env", "idempotency_key", "image", "labels", "lifecycle_policy", "memory_mib", "name", "network_policy", "persistent", "ports", "region_id", "reservation", "secrets", "volumes", "wait_seconds"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

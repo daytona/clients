@@ -38,7 +38,7 @@ class UploadQuery(BaseModel):
     path: Optional[StrictStr] = Field(default=None, description="Absolute destination path for the uploaded file. Existing destinations must be regular files; otherwise returns `400 INVALID_FILE_PATH`, `<path>: not a regular file`.")
     __properties: ClassVar[List[str]] = ["atomic", "path"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -44,7 +44,7 @@ class PlanLimits(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["max_concurrent_sandboxes", "max_mac_reservations", "max_members", "max_sandbox_cores", "max_sandbox_disk_mib", "max_sandbox_memory_mib", "max_sandbox_timeout_seconds"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

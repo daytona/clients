@@ -50,7 +50,7 @@ class Charge(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["amount_cents", "created_at", "currency", "description", "failure_message", "has_invoice", "has_pdf", "id", "invoice_url", "receipt_url", "status"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

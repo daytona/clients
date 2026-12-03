@@ -49,7 +49,7 @@ class Balance(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["applicable_to", "balance_cents", "created_at", "currency", "expires_at", "granted_amount_cents", "id", "name", "type"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

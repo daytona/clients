@@ -45,7 +45,7 @@ class Metrics(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["cpuCount", "cpuUtilization", "diskTotalBytes", "diskUsageBytes", "memoryTotalBytes", "memoryUsageBytes", "timestamp"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

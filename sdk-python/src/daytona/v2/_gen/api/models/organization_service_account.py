@@ -49,7 +49,7 @@ class OrganizationServiceAccount(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["archived_at", "created_at", "created_by", "description", "id", "live_key_count", "name", "org_id", "org_permissions", "roles", "updated_at"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),
