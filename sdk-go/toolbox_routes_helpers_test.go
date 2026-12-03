@@ -75,7 +75,7 @@ func routeHelperAnchor(function string, node ast.Node) ast.Node {
 		case "artifactPath", "buildLogDiscoveryPath":
 			return value
 		case "relativeURL":
-			if function == "Attach" {
+			if function == "attach" {
 				return value
 			}
 		case "read":

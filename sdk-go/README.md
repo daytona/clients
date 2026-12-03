@@ -350,7 +350,12 @@ Every error an SDK call returns is, or wraps, a `*daytona.Error`. Match a
 category or a specific code with `errors.Is`, and read details with `errors.As`.
 Streams that implement `io.Reader` follow its contract instead:
 `PTYConnection.Read` returns `io.EOF`, unwrapped, when the terminal closes
-normally.
+normally, and an `ErrConnection` error when the connection is lost or the
+sandbox refuses the replay cursor given to `Attach` (`PTYAttachOptions.Cursor`).
+`PTY.Create` delivers the terminal's output from its start (with
+`KeepLogs: ProcessKeepLogsNone` the sandbox drops the log when the process
+ends, so the output of one that ends before the connection opens is not
+delivered); `Attach` without a cursor carries live output only.
 
 ```go
 if errors.Is(err, daytona.ErrNotFound) { /* any 404 */ }
