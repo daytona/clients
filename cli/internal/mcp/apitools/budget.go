@@ -50,12 +50,15 @@ func fitResponse(out Response) (Response, error) {
 		slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(arrays[b].size, arrays[a].size) })
 		gone := make([]bool, len(arrays))
 		checks := candidateChecks
+		// Measured once: trimming only adds to the metadata (a note), so this
+		// stays a lower bound for every later candidate.
+		envelope := envelopeLength(out)
 		for _, i := range order {
 			if gone[i] {
 				continue
 			}
 			target := arrays[i]
-			if candidate, ok := fitArray(out, root, target, size, &checks); ok {
+			if candidate, ok := fitArray(out, root, target, envelope+size, &checks); ok {
 				return candidate, nil
 			}
 			// Even an empty array did not fit. Keep its omissions and continue
@@ -96,11 +99,12 @@ func fitResponse(out Response) (Response, error) {
 }
 
 // fitArray returns the response with the longest prefix of target's items
-// that fits, if one does. size is the body's length without next_cursor.
-func fitArray(out Response, root *responseNode, target responseArray, size int, checks *int) (Response, bool) {
+// that fits, if one does. least is at most the length of the metadata and the
+// body without next_cursor.
+func fitArray(out Response, root *responseNode, target responseArray, least int, checks *int) (Response, bool) {
 	// No candidate is shorter than the metadata, the body outside this array
 	// and its kept items as json.Marshal escapes them.
-	floor := envelopeLength(out) + size - target.size
+	floor := least - target.size
 	if floor+2 > responseCharacterLimit {
 		return Response{}, false
 	}

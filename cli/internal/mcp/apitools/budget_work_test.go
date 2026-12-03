@@ -71,3 +71,23 @@ func TestBudgetWorkStaysNearTheResponseSizeWhenManyArraysMustBeEmptied(t *testin
 	require.Equal(t, []string{"A response item exceeded the output budget; use narrower filters."}, got.Notes)
 	require.Less(t, used, uint64(256<<20))
 }
+
+func TestBudgetWorkStaysNearTheResponseSizeWhenMetadataIsLarge(t *testing.T) {
+	// Given: a 15,000-character ETag beside thousands of small arrays and
+	// 4 MiB of text; measuring the metadata once per array allocated it once
+	// per array.
+	members := []string{`"big":"` + strings.Repeat("x", 4<<20) + `"`}
+	for i := range 20000 {
+		members = append(members, fmt.Sprintf(`"a%05d":[0]`, i))
+	}
+	out := Response{Status: 200, ETag: strings.Repeat("e", 15000), Body: json.RawMessage("{" + strings.Join(members, ",") + "}")}
+	// When
+	var got Response
+	var fitErr error
+	used := allocated(func() { got, fitErr = fitResponse(out) })
+	// Then
+	require.NoError(t, fitErr)
+	require.True(t, fitsResponse(got))
+	require.Equal(t, 20000, got.OmittedItems)
+	require.Less(t, used, uint64(128<<20))
+}
