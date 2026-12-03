@@ -114,9 +114,13 @@ Handlers decode the arguments as sent. The schema check counts `5.0` and
 `5` and `10`, so integer inputs are `wholeNumber`: any spelling of an integer
 that fits in an int64, read exactly from its digits. A fraction however small
 is refused there, though the schema check, reading float64s, may round it
-away. A decode failure is `BAD_REQUEST`. Encode anything that carries caller text with `compactJSON`:
-`json.Marshal` writes each `<`, `>` and `&` as six bytes. U+2028 and U+2029
-take six bytes either way (three in UTF-8), so text of them at most doubles.
+away. A decode failure is `BAD_REQUEST`. Encode anything that carries caller
+text with `compactJSON`: `json.Marshal` writes each `<`, `>` and `&` as six
+bytes. U+2028 and U+2029 take six bytes either way (three in UTF-8), so text
+of them at most doubles. A 403 without a Daytona error came from in front of
+the toolbox (a web firewall that refuses some file names in the `path`
+argument); its tool error says so and, with the exec grant, points at
+`sandbox_exec`.
 Client structured-result numbers decode as `json.Number` by default.
 Cache scope defaults to public unless overridden, and false-valued boolean
 annotations are emitted.

@@ -22,6 +22,9 @@ type daemonError struct {
 	TraceID              string `json:"trace_id"`
 	FirstAvailableCursor string `json:"firstAvailableCursor"`
 	size                 int    // bytes of the error body read
+	// outsideToolbox marks a refusal from in front of the toolbox, which
+	// sandbox_exec, sending its command in the body, gets past.
+	outsideToolbox bool
 }
 
 func (e *daemonError) Error() string { return e.displayCode() + ": " + e.Message }
@@ -61,8 +64,8 @@ func readDaemonError(resp *http.Response) error {
 		// from something in front of the toolbox; a web firewall, for one,
 		// refuses some file names in a request's path argument.
 		failure.Message = "HTTP 403 with no Daytona error: something in front of the sandbox refused the request, " +
-			"such as a web firewall that refuses some file names; for a file, use sandbox_exec instead " +
-			"(cat to read it, a heredoc to write it)"
+			"such as a web firewall that refuses some file and directory names"
+		failure.outsideToolbox = true
 	case failure.Message == "":
 		failure.Message = http.StatusText(resp.StatusCode)
 	}
@@ -91,14 +94,7 @@ func (c *call) failure(err error) Result {
 		}
 		return toolError(local.code, local.message)
 	case errors.As(err, &guest):
-		if guest.Status == http.StatusNotFound && guest.Code == "NOT_FOUND" && guest.Message == "route not found" {
-			return toolError("OLDER_DAEMON", "this sandbox runs an older daemon; "+olderDaemonHint(c.env.OS))
-		}
-		message := clipError(guest.Message, 9000)
-		if trace := clipError(guest.TraceID, 256); trace != "" {
-			message += " (trace " + trace + ")"
-		}
-		return guestError(guest.displayCode(), message)
+		return c.guestFailure(guest)
 	case errors.Is(err, ErrBodyLimit):
 		if c.delivered {
 			return toolError("PAYLOAD_TOO_LARGE", "the daemon response exceeds its size limit. "+mutationCheckHint)
@@ -118,6 +114,22 @@ func (c *call) failure(err error) Result {
 		}
 		return toolError("INVALID_RESPONSE", message)
 	}
+}
+
+// guestFailure reports an error answer from the daemon or from what is in
+// front of it.
+func (c *call) guestFailure(guest *daemonError) Result {
+	if guest.Status == http.StatusNotFound && guest.Code == "NOT_FOUND" && guest.Message == "route not found" {
+		return toolError("OLDER_DAEMON", "this sandbox runs an older daemon; "+olderDaemonHint(c.env.OS))
+	}
+	message := clipError(guest.Message, 9000)
+	if trace := clipError(guest.TraceID, 256); trace != "" {
+		message += " (trace " + trace + ")"
+	}
+	if guest.outsideToolbox && c.env.Grant.Exec {
+		message += "; reach that path with sandbox_exec instead (for a file, cat to read it, a heredoc to write it)"
+	}
+	return guestError(guest.displayCode(), message)
 }
 
 func olderDaemonHint(os OS) string {

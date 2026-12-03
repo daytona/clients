@@ -82,13 +82,20 @@ func TestForbiddenWithoutDaytonaError_pointsAtSandboxExec(t *testing.T) {
 				Body:       io.NopCloser(strings.NewReader(tc.body)),
 			}
 			defer func() { require.NoError(t, resp.Body.Close()) }()
-			// When
-			result := (&call{}).failure(readDaemonError(resp))
-			// Then: only a refusal from outside the toolbox suggests sandbox_exec.
-			text, ok := result.Tool.Content[0].(*mcp.TextContent)
-			require.True(t, ok)
-			require.True(t, strings.HasPrefix(text.Text, "FORBIDDEN: "), text.Text)
-			require.Equal(t, tc.advice, strings.Contains(text.Text, "sandbox_exec"), text.Text)
+			for _, exec := range []bool{true, false} {
+				// When
+				failure := readDaemonError(&http.Response{
+					StatusCode: resp.StatusCode, Header: resp.Header, Body: io.NopCloser(strings.NewReader(tc.body)),
+				})
+				result := (&call{env: Env{Grant: Grant{FS: true, Exec: exec}}}).failure(failure)
+				// Then: only a refusal from outside the toolbox suggests
+				// sandbox_exec, and only to a caller that may run it.
+				text, ok := result.Tool.Content[0].(*mcp.TextContent)
+				require.True(t, ok)
+				require.True(t, strings.HasPrefix(text.Text, "FORBIDDEN: "), text.Text)
+				require.Equal(t, tc.advice && exec, strings.Contains(text.Text, "sandbox_exec"), text.Text)
+				require.Equal(t, tc.advice, strings.Contains(text.Text, "something in front of the sandbox"), text.Text)
+			}
 		})
 	}
 }
