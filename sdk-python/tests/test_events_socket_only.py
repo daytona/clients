@@ -4137,6 +4137,50 @@ async def test_braced_and_urn_uuid_spellings_carry_no_region_tag(spelling: str) 
 
 
 @pytest.mark.anyio
+async def test_an_older_frame_under_another_spelling_keeps_the_confirmation() -> None:
+    # Waits on two spellings of one sandbox. failed@2 under the first starts
+    # a confirming read; while it is on the wire, booting@1 arrives under the
+    # second spelling, whose own version is older. Versions are kept per
+    # spelling, but the report belongs to the sandbox: that older frame
+    # neither stops the read nor starts another, and the read decides.
+    lower = f"{'abcdef' * 5}a0"
+    upper = "A" + lower[1:]
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    release = asyncio.Event()
+    reads: List[str] = []
+
+    async def read(request: httpx.Request) -> httpx.Response:
+        reads.append(str(request.url))
+        await release.wait()
+        return httpx.Response(200, json=_sandbox_detail_payload(lower, "failed"))
+
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(side_effect=lambda _r: _ticket())
+            router.get(url__regex=r"/sandboxes/[^/]+$").mock(side_effect=read)
+            tasks = [asyncio.create_task(hub.wait(sid, predicate, timeout=0)) for sid in (lower, upper)]
+            await _until(lambda: sum(map(len, _subscribed(ws))) >= 2)
+            ws.inject({"type": "event", "id": lower, "status": "failed", "version": 2})
+            await _until(lambda: len(reads) == 1)
+            ws.inject({"type": "event", "id": upper, "status": "booting", "version": 1})
+            await asyncio.sleep(0)
+            release.set()
+            with pytest.raises(SandboxTerminalStateError):
+                await asyncio.wait_for(asyncio.shield(tasks[0]), timeout=2)
+        assert len(reads) == 1
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(("sandboxes", "spellings", "gap"), [(1, 256, 0.0), (2, 3, 0.0), (1, 8, 0.03)])
 async def test_confirming_reads_count_sandboxes_not_spellings(
     monkeypatch: pytest.MonkeyPatch, sandboxes: int, spellings: int, gap: float

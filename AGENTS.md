@@ -1053,7 +1053,8 @@ skipping exist only in the TypeScript tool).
   spellings its waits use, and the answer reaches every spelling by
   identity: confirmations, refuted reports and their repeats are keyed by
   identity in all three SDKs, so a report under another spelling joins the
-  read under way or takes the stored one), which the API answers at once from
+  read under way or takes the stored one, and an older version under another
+  spelling neither stops nor replaces it), which the API answers at once from
   the same view as the single read; a window holding one id uses the plain
   `GET /sandboxes/{id}`, which also refreshes every detail field.
   The answer decides each id as its plain read would: its item, or, when the

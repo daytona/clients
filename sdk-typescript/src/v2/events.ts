@@ -602,6 +602,8 @@ export const CONFIRM_RULES = {
 /** The confirming reads of one terminal report of one sandbox on one socket (contract `client_rules.confirm`). */
 interface Confirm {
   readonly key: string
+  /** The report's version: an older frame, under another spelling of the sandbox, neither stops nor replaces it. */
+  readonly version: number
   readonly report: WaitOutcome
   /** The spellings of the sandbox whose waits share these reads (confirms are keyed by identity: a report under another spelling joins them). */
   readonly ids: string[]
@@ -2859,9 +2861,11 @@ export class WaitHub {
     }
     sock.repeatedAt.delete(identity)
     const current = sock.confirms.get(identity)
-    if (current !== undefined && current.key !== reportKey(outcome.rawState, version)) {
+    if (current !== undefined && current.key !== reportKey(outcome.rawState, version) && version >= current.version) {
       // The report changed (another status, a higher version): its
-      // confirming reads stop. A new terminal report starts its own.
+      // confirming reads stop. A new terminal report starts its own. Versions
+      // are kept per spelling, so an older frame under another spelling of
+      // the sandbox changes nothing.
       this.dropConfirm(sock, sandboxId)
     }
     let report = false
@@ -2929,8 +2933,11 @@ export class WaitHub {
       // it read through refused it): the report is read again.
     }
     if (sock.refuted.get(identity) === key) return
+    // An older report under another spelling than the one being confirmed
+    // starts no read and stops none: the newer report stands.
+    if (current !== undefined && version < current.version) return
     if (current !== undefined) cancelConfirm(current)
-    const confirm: Confirm = { key, report, ids: [sandboxId], reads: 0, judged: new Set(), cancelled: false, done: false, factor: batchSpread() }
+    const confirm: Confirm = { key, version, report, ids: [sandboxId], reads: 0, judged: new Set(), cancelled: false, done: false, factor: batchSpread() }
     sock.confirms.set(identity, confirm)
     this.cover(confirm)
     void this.confirmReads(sock, sandboxId, confirm)

@@ -3125,6 +3125,48 @@ describe('review round 5', () => {
     }
   })
 
+  it('keeps a confirmation when an older frame arrives under another spelling of the sandbox', async () => {
+    // Waits on two spellings of one sandbox. failed@2 under the first starts
+    // a confirming read; while it is on the wire, booting@1 arrives under the
+    // second spelling, whose own version is older. Versions are kept per
+    // spelling, but the report belongs to the sandbox: that older frame
+    // neither stops the read nor starts another, and the read decides.
+    const lower = `${'abcdef'.repeat(5)}a0`
+    const upper = `A${lower.slice(1)}`
+    const api = fakeApi(() => 'failed')
+    let release!: () => void
+    const released = new Promise<void>((resolve) => { release = resolve })
+    let reads = 0
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+      reads += 1
+      await released
+      return original(url, config)
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    try {
+      const first = h.wait(lower, started(), { timeout: 0, reader: api.instance })
+      const second = h.wait(upper, started(), { timeout: 0, reader: api.instance })
+      second.catch(() => undefined)
+      await until(() => ws.subscribed().flat().length >= 2)
+      ws.inject({ type: 'event', id: lower, status: 'failed', version: 2 })
+      await until(() => reads === 1)
+      ws.inject({ type: 'event', id: upper, status: 'booting', version: 1 })
+      release()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const outcome = await Promise.race([
+        first.then(() => 'resolved', (error: unknown) => error),
+        new Promise((r) => { timer = setTimeout(() => r('pending'), 2_000) }),
+      ])
+      clearTimeout(timer)
+      expect(outcome).toBeInstanceOf(SandboxTerminalStateError)
+      expect(reads).toBe(1)
+    } finally {
+      await h.detach()
+    }
+  })
+
   it('skips ids whose waits left while a subscribe waited for budget', async () => {
     // A re-subscribe of 400 ids waits for subscribe budget; meanwhile every
     // wait ends. When the budget allows, nothing is sent for them and no send

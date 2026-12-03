@@ -2582,9 +2582,11 @@ class WaitHub:
             return
         sock.repeated_at.pop(identity, None)
         current = sock.confirms.get(identity)
-        if current is not None and current.key != (outcome.raw_state, version):
+        if current is not None and current.key != (outcome.raw_state, version) and version >= current.key[1]:
             # The report changed (another status, a higher version): its
             # confirming reads stop. A new terminal report starts its own.
+            # Versions are kept per spelling, so an older frame under another
+            # spelling of the sandbox changes nothing.
             self._drop_confirm(sock, sandbox_id)
         report = False
         for w in list(waiters):
@@ -2656,6 +2658,10 @@ class WaitHub:
             # No read under way and none had (its waits all left, or every
             # client it read through refused it): the report is read again.
         if sock.refuted.get(identity) == key:
+            return
+        if current is not None and version < current.key[1]:
+            # An older report under another spelling than the one being
+            # confirmed starts no read and stops none: the newer report stands.
             return
         if current is not None and current.task is not None and not current.task.done():
             current.task.cancel()
