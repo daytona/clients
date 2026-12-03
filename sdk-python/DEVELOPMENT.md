@@ -211,7 +211,8 @@ Reads in `_wait_for_state`:
   wait the report is a target or terminal state of leaves
   (`_concerns_a_wait`, checked before each re-read); a later wait that joins
   on a repeat of the report and that it would end or fail restarts them
-  (`_judge_refuted_repeat`). A refusal of the read's own client (401, 403, closed)
+  (`_judge_refuted_repeat`), and a later wait that a stored read refutes the
+  report for makes it refuted and starts them (`_report_terminal`). A refusal of the read's own client (401, 403, closed)
   fails only the waits reading through that client (`_reader_of`); the
   others read again through theirs. A waiter whose budget runs out while its report is being read raises
   the report (`pending_report`); an ordinary failed read raises it too,

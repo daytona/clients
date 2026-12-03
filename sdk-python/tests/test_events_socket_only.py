@@ -4712,6 +4712,63 @@ async def test_a_late_wait_a_refuted_report_would_fail_restarts_its_stopped_re_r
 
 
 @pytest.mark.anyio
+async def test_a_late_wait_a_stored_read_refutes_a_report_for_starts_its_re_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Wait A (for started; stopped fails it) sees stopped@1, and its read
+    # shows running, which ends A: no wait found the report refuted, so no
+    # re-read follows. A wait that stopped does not concern holds the id. A
+    # later unbounded wait for paused (started and stopped fail it) joins on
+    # the held stopped@1: the stored read (running) refutes the report for
+    # it, so the report is now refuted and its re-reads start; the platform
+    # then commits stopped with no new frame, and the next re-read raises it.
+    # On virtual time.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: 1.0)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    hub._client_ping_after_s = 1000.0
+    committed = [False]
+    api = _Api(lambda _sid: "stopped" if committed[0] else "running")
+    started = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"stopped", "error"}))
+    gone = _TargetPredicate(states=frozenset({"destroyed"}), terminal_states=frozenset({"error"}))
+    paused = _TargetPredicate(
+        states=frozenset({"paused"}), terminal_states=frozenset({"started", "stopped", "error"})
+    )
+    sid = "abc-region-a"
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            # The server keeps reporting stopped@1 (every re-subscribe).
+            _answer_on_send(ws, lambda _sid: "stopped", fixed_version=1)
+            first = asyncio.create_task(hub.wait(sid, started, timeout=0))
+            holding = asyncio.create_task(hub.wait(sid, gone, timeout=0))
+            tasks += [first, holding]
+            await clock.advance(0.2)
+            assert api.single_reads == [sid]
+            assert first.done() and first.result().state == "started"
+            late = asyncio.create_task(hub.wait(sid, paused, timeout=0))
+            tasks.append(late)
+            await clock.advance(0.1)
+            assert not late.done()
+            committed[0] = True
+            await clock.advance(5.0)
+            assert late.done()
+            with pytest.raises(SandboxTerminalStateError) as raised:
+                late.result()
+            assert (raised.value.state, raised.value.raw_state) == ("stopped", "stopped")
+            assert len(api.single_reads) == 2
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_a_refuted_held_target_moved_by_a_rekey_does_not_decide_a_new_wait() -> None:
     # As above, but before the later wait registers its region learns an
     # endpoint whose socket already exists (another region's): the region's

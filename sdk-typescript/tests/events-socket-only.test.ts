@@ -3670,6 +3670,49 @@ describe('review round 5', () => {
     }
   })
 
+  it('starts the re-reads of a report the stored read refutes for a late wait', async () => {
+    // Wait A (for started; stopped fails it) sees stopped@1, and its read
+    // shows running, which ends A: no wait found the report refuted, so no
+    // re-read follows. A wait that stopped does not concern holds the id. A
+    // later unbounded wait for paused (started and stopped fail it) joins on
+    // the held stopped@1: the stored read (running) refutes the report for
+    // it, so the report is now refuted and its re-reads start; the platform
+    // then commits stopped with no new frame, and the next re-read raises it.
+    // On fake timers.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    let committed = false
+    const api = fakeApi(() => (committed ? 'stopped' : 'running'))
+    const ws = new FakeWebSocket()
+    // The server keeps reporting stopped@1 (every re-subscribe).
+    answerOnSend(ws, () => 'stopped', 1)
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, clientPingAfterMs: 1_000_000 })
+    let holdingSettled = false
+    try {
+      let first: unknown
+      h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['stopped', 'error'])), { timeout: 0, reader: api.instance })
+        .then((value) => { first = value }, (error: unknown) => { first = error })
+      void h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>(['error'])), { timeout: 0, reader: api.instance })
+        .then(() => { holdingSettled = true }, () => { holdingSettled = true })
+      await jest.advanceTimersByTimeAsync(200)
+      expect(api.singleReads).toEqual(['abc-regiona'])
+      expect(first).toMatchObject({ state: 'started' })
+      let outcome: unknown
+      h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['paused']), new Set<SandboxState>(['started', 'stopped', 'error'])), { timeout: 0, reader: api.instance })
+        .then((value) => { outcome = value }, (error: unknown) => { outcome = error })
+      await jest.advanceTimersByTimeAsync(100)
+      expect(outcome).toBeUndefined()
+      committed = true
+      await jest.advanceTimersByTimeAsync(5_000)
+      expect(outcome).toBeInstanceOf(SandboxTerminalStateError)
+      expect(outcome).toMatchObject({ state: 'stopped', rawState: 'stopped' })
+      expect(api.singleReads).toHaveLength(2)
+      expect(holdingSettled).toBe(false)
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
+
   it('does not decide a new wait on a refuted held target a rekey moved to another socket', async () => {
     // As above, but before the later wait registers its region learns an
     // endpoint whose socket already exists (another region's): the region's

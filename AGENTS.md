@@ -1151,8 +1151,11 @@ TypeScript tool).
   the refuted report and that the report would end or fail is judged by the
   stored read and restarts the re-reads if they had stopped (Python /
   TypeScript `_judge_refuted_repeat` / `judgeRefutedRepeat`, on
-  `_concerns_a_wait` / `concernsAWait`); Go keeps every undecided wait's
-  re-read scheduled, `refutedBy`. The re-reads stop once no remaining wait has the report as
+  `_concerns_a_wait` / `concernsAWait`). Likewise, a late wait on a report
+  whose stored read decided every earlier wait, and that the read refutes
+  for it, makes the report refuted from then on and starts its re-reads
+  (Python / TypeScript `_report_terminal` / `reportTerminal`). Go keeps every
+  undecided wait's re-read scheduled, `refutedBy`. The re-reads stop once no remaining wait has the report as
   a target or a terminal state (Python / TypeScript `_concerns_a_wait` /
   `concernsAWait`, checked before each re-read; Go never reads for such a
   wait): the stream decides the others. A read that fails decides only the waits the

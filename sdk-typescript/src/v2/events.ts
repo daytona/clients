@@ -2994,8 +2994,13 @@ export class WaitHub {
       if (current.read !== undefined) {
         // Already read: that read decides for the waits since, too, each by
         // its own targets (a report it refuted for one wait may resolve
-        // another).
-        this.applyRead(current, this.unjudged(current))
+        // another). One it refutes for a wait that came later is refuted
+        // from now on, and that wait depends on its re-reads (a commit sends
+        // no new frame): they start if none are under way.
+        if (this.applyRead(current, this.unjudged(current))) {
+          sock.refuted.set(identity, key)
+          if (current.done && !current.cancelled) this.runConfirmReads(sock, sandboxId, current)
+        }
         return
       }
       if (!current.done) {

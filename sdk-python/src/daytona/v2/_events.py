@@ -2749,8 +2749,16 @@ class WaitHub:
             if current.read is not None:
                 # Already read: that read decides for the waits since, too,
                 # each by its own targets (a report it refuted for one wait
-                # may resolve another).
-                self._apply_read(current, self._unjudged(current))
+                # may resolve another). One it refutes for a wait that came
+                # later is refuted from now on, and that wait depends on its
+                # re-reads (a commit sends no new frame): they start if none
+                # are under way.
+                if self._apply_read(current, self._unjudged(current)):
+                    sock.refuted[identity] = key
+                    if current.task is None or current.task.done():
+                        current.task = asyncio.get_running_loop().create_task(
+                            self._confirm_reads(sock, sandbox_id, current)
+                        )
                 return
             if current.task is not None and not current.task.done():
                 self._cover(current)
