@@ -1,0 +1,63 @@
+changelog.d/sdk-outbound-proxy.added.md
+  s_1ab2e9467e023a::t_fdccf4caff67e4 1-2,5-11
+sdk-go/network_policy_proxy_test.go
+  s_1ab2e9467e023a::t_ac42f31c76900e 143
+changelog.d/cli-outbound-proxy-flags.added.md
+  s_1ab2e9467e023a::t_fdccf4caff67e4 1,3-6
+sdk-typescript/README.md
+  s_1ab2e9467e023a::t_3b4f3f14e997b9 467-471,474-475
+cli/cmd/sandbox_settings.go
+  s_1ab2e9467e023a::t_b877d7c1ea31b0 419-421,424,436-441
+  s_1ab2e9467e023a::t_c3af229104f277 442
+sdk-typescript/src/v2/NetworkPolicy.ts
+  s_1ab2e9467e023a::t_30f9cc9a4b0496 9,76-77
+README.md
+  s_1ab2e9467e023a::t_3b4f3f14e997b9 97-100
+sdk-go/README.md
+  s_1ab2e9467e023a::t_3b4f3f14e997b9 358-362,365-366,370,372
+sdk-python/tests/test_outbound_proxy.py
+  s_1ab2e9467e023a::t_ac42f31c76900e 215-217,222-235
+  s_1ab2e9467e023a::t_7420f04ea3e1ba 218-221
+  s_1ab2e9467e023a::t_30f9cc9a4b0496 164,170-189
+  s_1ab2e9467e023a::t_2e5ac1203f0e8e 190-191,214
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_1ab2e9467e023a::t_7420f04ea3e1ba 616-622
+sdk-python/src/daytona/v2/sandbox.py
+  s_1ab2e9467e023a::t_3b4f3f14e997b9 2151-2157
+sdk-typescript/tests/outboundProxy.test.ts
+  s_1ab2e9467e023a::t_30f9cc9a4b0496 127,146-166
+  s_1ab2e9467e023a::t_ac42f31c76900e 167,175-190
+  s_1ab2e9467e023a::t_6a7064210e946c 168,174
+cli/README.md
+  s_1ab2e9467e023a::t_3b4f3f14e997b9 828-834
+cli/cmd/sandbox_outbound_proxy_test.go
+  s_1ab2e9467e023a::t_b877d7c1ea31b0 111,122,132-136
+sdk-go/network_policy.go
+  s_1ab2e9467e023a::t_3b4f3f14e997b9 24,35-37
+sdk-typescript/src/v2/types.ts
+  s_1ab2e9467e023a::t_3b4f3f14e997b9 324-326
+sdk-typescript/src/v2/Sandbox.ts
+  s_1ab2e9467e023a::t_3b4f3f14e997b9 1148-1154
+sdk-go/sandbox_network.go
+  s_1ab2e9467e023a::t_3b4f3f14e997b9 16-19
+sdk-python/src/daytona/v2/types.py
+  s_1ab2e9467e023a::t_3b4f3f14e997b9 509-512
+sdk-python/README.md
+  s_1ab2e9467e023a::t_3b4f3f14e997b9 517-521,524-525
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8f942a00e3551f992dec861eba014dfab3292ee",
+  "prompts": {},
+  "sessions": {
+    "s_1ab2e9467e023a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc440a90cffeA2EdzeI2XkVvSh",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
