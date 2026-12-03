@@ -232,10 +232,6 @@ _TOOLBOX_ROUTE_ALLOWLIST: Final[dict[tuple[str, str], str]] = {
     ("GET", "/info"): "Not exposed by the SDK.",
     (
         "GET",
-        "/processes/{id}/attach",
-    ): "WebSocket attach: the Python SDK ships no websocket adapter (TypeScript opens it via a WebSocket URL, so its list has no entry).",
-    (
-        "GET",
         "/sessions/{id}",
     ): "Not exposed by the SDK.",
     ("GET", "/version"): "Not exposed by the SDK.",
@@ -353,6 +349,8 @@ _ROUTE_FORWARDING_HELPERS: dict[str, str] = {
     "read_build_logs": "GET",
     "_discover": "GET",
     "_get_artifact": "GET",
+    # The terminal attach's WebSocket handshake is a GET.
+    "open_websocket": "GET",
 }
 _ROUTE_FORWARDING_PATH_INDEX = {
     "follow_build_logs": 1,

@@ -1172,6 +1172,41 @@ starts an interactive terminal (80×24 when `terminal` is omitted; `cols` and
 `rows` are 1 to 65535; a Windows sandbox refuses more than 32767) with `TERM=xterm-256color` unless `env` sets `TERM`; it also
 takes `cwd`, `env`, `name`, `tag`, `user`, `shell`, `login`, `stdin` (default
 `"open"`), `execution_timeout` and `keep_logs` (default `"until_cleanup"`).
+`pty.attach()` takes the same arguments and also connects to the terminal,
+returning a `PtyConnection` (`AsyncPtyConnection` on `AsyncDaytona`, whose
+methods are awaited; `connection.handle` is the started process) that
+delivers the terminal's output from its start (what it wrote before the
+connection opened included; with `keep_logs="none"` the sandbox drops the log
+when the process ends, so the output of one that ends before the connection
+opens is not delivered). `handle.attach()` connects to a running PTY with live
+output only; `handle.attach(cursor=...)` first replays the output after a log
+cursor (from `logs()` or `stream_logs()`). `connection.read()` returns the next
+output bytes and `b""` once the terminal closes (`for chunk in connection`
+iterates them), `write()` sends text or bytes, `resize(cols, rows)` resizes
+the terminal, and `close()` (or leaving `with` / `async with`) disconnects without stopping
+the process. A read raises `ConnectionError` when the connection is lost or
+the cursor is refused; a `write()` after the connection has ended (the
+terminal closed, the connection was lost or `close()` was called) raises
+`ConnectionError` without sending, and once the client is closed
+`ClientClosedError`. A refused connection raises the process's own error
+where there is one (`ProcessNotFoundError` for a process that does not exist).
+
+```python
+with sandbox.pty.attach() as terminal:
+    terminal.write("echo hello; exit\n")
+    for chunk in terminal:
+        print(chunk.decode(errors="replace"), end="")
+```
+
+On `AsyncDaytona`:
+
+```python
+async with await sandbox.pty.attach() as terminal:
+    await terminal.write("echo hello; exit\n")
+    async for chunk in terminal:
+        print(chunk.decode(errors="replace"), end="")
+```
+
 `pty.list()` is the PTY-only view of `process.list(kind="pty")`, and
 `pty.delete(id)` kills then cleans up that PTY record.
 

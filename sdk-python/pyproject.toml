@@ -37,7 +37,10 @@ dependencies = [
   "pydantic>=2.8; python_version >= '3.13'",
   "pydantic>=2.12; python_version >= '3.14'",
   "typing-extensions>=4.6.1,<5",
-  "websockets>=13,<18",
+  # 14.1 is the first release whose asyncio client still returns the messages
+  # it buffered once the close frame arrives; earlier ones drop them, which
+  # loses a PTY's last output.
+  "websockets>=14.1,<18",
 ]
 
 [project.urls]

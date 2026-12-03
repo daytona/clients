@@ -3,9 +3,16 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import contextlib
 import dataclasses
+from collections import deque
 from collections.abc import Mapping
-from typing import AsyncIterator, List, Optional, Sequence, Union
+from typing import AsyncIterator, Deque, Final, List, Optional, Sequence, Set, Union
+
+import anyio
+from typing_extensions import Self
 
 from . import _clock
 from . import _codes as codes
@@ -30,6 +37,7 @@ from ._core import (
     process_list_spec,
     process_record_read_timeout,
     process_wait_hold,
+    query_text,
     refuse_dot_segment,
     resize_spec,
     signal_spec,
@@ -40,7 +48,7 @@ from ._core import (
     wait_budget,
     wait_spec,
 )
-from ._transport import AsyncTransport
+from ._transport import AsyncTransport, WebSocketConnection
 from .errors import ClientTimeoutError, ConnectionError, DaytonaError, UnsupportedOperationError, create_error
 from .session import AsyncSession
 from .session import _require_id as _require_session_id
@@ -146,6 +154,10 @@ def _started_process_kind(reported: ProcessReportedKind, requested: ProcessKind)
         return reported
     return requested
 
+
+# How long pty.attach() spends deleting the PTY it started when the
+# connection fails or the call is cancelled.
+_PTY_CLEANUP_SECONDS: Final = 5.0
 
 # Pages of logs fetched for a process that is STILL RUNNING when the caller
 # budget expires. A live process can out-write the paginator, so the snapshot
@@ -486,6 +498,59 @@ class AsyncProcessHandle:
         self._require_pty_kind("resize")
         await self._send(resize_spec(self.id, cols=cols, rows=rows))
 
+    async def attach(self, *, cursor: Optional[str] = None) -> AsyncPtyConnection:
+        """Connect to a PTY's terminal.
+
+        Without ``cursor`` the connection carries live output only; with one
+        (from :meth:`logs` or :meth:`stream_logs`), the output written after
+        it is replayed first. Reading the connection returns ``b""`` once the
+        terminal closes, and raises ``ConnectionError`` when the connection is
+        lost or the sandbox refuses ``cursor``. A refused connection raises
+        the process's own error (``ProcessNotFoundError`` for a process that
+        does not exist), else ``ConnectionError``. Close the connection when
+        done (``async with``); closing it does not stop the process.
+        """
+        self._require_pty_kind("attach")
+        if cursor is not None:
+            if not isinstance(cursor, str) or not cursor:
+                raise create_error("cursor must be a non-empty string", 400, "BAD_REQUEST", "SDK")
+            query_text(cursor, "cursor")
+        return await self._open_terminal(cursor, [])
+
+    async def _attach_from_start(self) -> AsyncPtyConnection:
+        """``pty.attach()``: replay the terminal from its first output.
+
+        The cursor is opaque, so it comes from a first-page log read, whose
+        frames are delivered before the connection's (an empty next cursor is
+        still a replay position: the start of the log). A log whose start the
+        sandbox no longer keeps (``keep_logs="none"`` drops it when the
+        process ends) is replayed from its first available position, or, when
+        there is none, the connection is live only, as an attach without a
+        cursor is.
+        """
+        try:
+            page = await self.logs(encoding="base64")
+        except DaytonaError as exc:
+            if exc.code != codes.CURSOR_EXPIRED:
+                raise
+            return await self._open_terminal(exc.first_available_cursor or None, [])
+        return await self._open_terminal(page.next_cursor, _log_frame_bytes(page.items))
+
+    async def _open_terminal(self, cursor: Optional[str], initial: Sequence[bytes]) -> AsyncPtyConnection:
+        transport = self._require_transport()
+        socket = await transport.open_websocket(
+            f"/processes/{path_segment(self.id, 'process id')}/attach",
+            params=None if cursor is None else {"cursor": cursor},
+        )
+        connection = AsyncPtyConnection(self, socket, cursor, initial)
+        try:
+            transport.track(connection)
+        except BaseException:
+            with anyio.CancelScope(shield=True):
+                await socket.close()
+            raise
+        return connection
+
     async def delete(self) -> None:
         """Delete the process record and retained logs, stopping it first.
 
@@ -521,6 +586,228 @@ class AsyncProcessHandle:
                 code=codes.UNSUPPORTED_OPERATION,
                 source="SDK",
             )
+
+
+# Close codes that end a terminal connection normally: a normal close, going
+# away, and a close frame with no status (how the sandbox ends a terminal).
+_NORMAL_CLOSE_CODES: Final = frozenset({1000, 1001, 1005})
+
+
+def _log_frame_bytes(frames: Sequence[LogFrame]) -> List[bytes]:
+    """The exact bytes of ``base64`` log frames; anything but standard padded
+    base64 (RFC 4648 section 4, zero pad bits) is a malformed response."""
+    chunks: List[bytes] = []
+    for frame in frames:
+        try:
+            decoded = base64.b64decode(frame.data, validate=True)
+        except (binascii.Error, ValueError):
+            decoded = None
+        if decoded is None or base64.b64encode(decoded).decode("ascii") != frame.data:
+            raise create_error(
+                "process log page: frame data must be standard padded base64", 400, "BAD_REQUEST", "SDK"
+            )
+        chunks.append(decoded)
+    return chunks
+
+
+def _close_error(code: int, reason: str) -> ConnectionError:
+    status = f"WebSocket close {code}"
+    if reason:
+        return ConnectionError(f"the terminal connection closed: {reason} ({status})")
+    return ConnectionError(f"the terminal connection closed ({status})")
+
+
+class AsyncPtyConnection:
+    """A live connection to a PTY's terminal.
+
+    Returned by ``handle.attach()`` and ``pty.attach()``, never constructed
+    directly. :meth:`read` returns the terminal's next output bytes, ``b""``
+    once the terminal has closed; iterating the connection (``async for chunk
+    in connection``) yields the same chunks until then. A lost connection, or
+    a replay cursor the sandbox refuses, raises ``ConnectionError`` from the
+    read that observes it. :meth:`close` (or leaving ``async with``)
+    disconnects without stopping the process; reads then end normally, and
+    :meth:`write` raises ``ConnectionError`` once the connection has ended.
+    """
+
+    def __init__(
+        self,
+        _handle: AsyncProcessHandle,
+        _socket: WebSocketConnection,
+        _cursor: Optional[str] = None,
+        _initial: Sequence[bytes] = (),
+    ) -> None:
+        self.handle: AsyncProcessHandle = _handle
+        self._socket = _socket
+        # The replay position the connection was opened with (None: live
+        # only; "" is the start of the log).
+        self._cursor = _cursor
+        self._pending: Deque[bytes] = deque(chunk for chunk in _initial if chunk)
+        self._received = False
+        self._closed_locally = False
+        self._ended = False
+        self._failure: Optional[BaseException] = None
+        # The log position still to read once the socket closed, a page per
+        # read that needs more. `_tail_seen` holds the cursors it has read
+        # from: a repeated one ends it, as in every cursor walk.
+        self._tail: Optional[str] = None
+        self._tail_seen: Set[str] = set()
+        self._read_lock = anyio.Lock()
+        # The close the socket raises (`websockets` is imported only once a
+        # terminal is attached, not with the SDK).
+        from websockets.exceptions import ConnectionClosed, WebSocketException
+
+        self._closed_error = ConnectionClosed
+        self._socket_error = WebSocketException
+
+    def __repr__(self) -> str:
+        return f"AsyncPtyConnection(sandbox_id={self.handle.sandbox_id!r}, id={self.handle.id!r})"
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()
+
+    def __aiter__(self) -> AsyncIterator[bytes]:
+        return self._chunks()
+
+    async def _chunks(self) -> AsyncIterator[bytes]:
+        while chunk := await self.read():
+            yield chunk
+
+    async def read(self) -> bytes:
+        """The terminal's next output bytes; ``b""`` once the terminal has closed.
+
+        Raises ``ConnectionError`` when the connection is lost (or closed with
+        an error status, such as 1008 for a refused cursor); the reads after
+        that error return ``b""``.
+        """
+        async with self._read_lock:
+            while True:
+                if self._pending:
+                    return self._pending.popleft()
+                if self._tail is not None:
+                    await self._read_tail_page(self._tail)
+                    continue
+                if self._ended:
+                    failure, self._failure = self._failure, None
+                    if failure is not None:
+                        raise failure
+                    return b""
+                try:
+                    message = await self._socket.recv()
+                except self._closed_error as exc:
+                    self._on_close(exc)
+                    continue
+                self._received = True
+                data = message.encode("utf-8") if isinstance(message, str) else bytes(message)
+                if data:
+                    return data
+
+    async def write(self, data: Union[str, bytes], /) -> None:
+        """Send input to the terminal: text as a text message, bytes exactly.
+
+        Raises ``ConnectionError`` once the connection has ended (the terminal
+        closed, the connection was lost, or :meth:`close` was called): the
+        input is not sent. Once the client is closed it raises
+        ``ClientClosedError``.
+        """
+        if isinstance(data, str):
+            payload: Union[str, bytes] = data
+        else:
+            try:
+                payload = bytes(memoryview(data))
+            except TypeError:
+                raise create_error("data must be str or bytes", 400, "BAD_REQUEST", "SDK") from None
+        self._ensure_writable()
+        try:
+            await self._socket.send(payload)
+        except (self._socket_error, OSError) as exc:
+            # The client may have closed the connection while this was sent.
+            self._ensure_writable()
+            raise ConnectionError("the terminal connection has ended; the input was not sent") from exc
+
+    def _ensure_writable(self) -> None:
+        transport = self.handle._transport
+        if transport is not None:
+            transport.ensure_open()
+        if self._closed_locally:
+            raise ConnectionError("the terminal connection was closed; the input was not sent")
+
+    async def resize(self, cols: int, rows: int, /) -> None:
+        """Resize the terminal (:meth:`AsyncProcessHandle.resize`)."""
+        await self.handle.resize(cols, rows)
+
+    async def close(self) -> None:
+        """Disconnect. Idempotent; the process keeps running."""
+        if self._closed_locally:
+            return
+        self._closed_locally = True
+        if self._tail is not None:
+            self._end(None)
+        transport = self.handle._transport
+        if transport is not None:
+            transport.untrack(self)
+        with contextlib.suppress(Exception):
+            await self._socket.close()
+
+    def _end(self, failure: Optional[BaseException]) -> None:
+        self._ended = True
+        self._tail = None
+        self._failure = failure
+
+    def _on_close(self, closed: Exception) -> None:
+        if self._closed_locally:
+            self._end(None)
+            return
+        rcvd = getattr(closed, "rcvd", None)
+        sent = getattr(closed, "sent", None)
+        if rcvd is None or rcvd.code not in _NORMAL_CLOSE_CODES:
+            # No close frame from the sandbox (a dropped connection: 1006),
+            # or an error status: the code the sandbox sent, else ours.
+            code = rcvd.code if rcvd is not None else sent.code if sent is not None else 1006
+            reason = rcvd.reason if rcvd is not None else ""
+            failure = _close_error(int(code), reason)
+            failure.__cause__ = closed
+            self._end(failure)
+            return
+        if self._cursor is None or self._received:
+            self._end(None)
+            return
+        # A process that ended before the connection opened gets no replay
+        # over it: its output after the cursor is read from the log.
+        self._tail = self._cursor
+
+    async def _read_tail_page(self, cursor: str) -> None:
+        """Read one page of the log after ``cursor`` into the pending output.
+
+        A position the sandbox no longer keeps moves on to its first available
+        one, or ends the log when there is none.
+        """
+        self._tail_seen.add(cursor)
+        try:
+            page = await self.handle.logs(cursor=cursor, encoding="base64")
+            chunks = _log_frame_bytes(page.items)
+        except DaytonaError as exc:
+            if self._closed_locally:
+                return
+            if exc.code != codes.CURSOR_EXPIRED:
+                self._end(exc)
+                return
+            resume = exc.first_available_cursor
+            if resume and resume not in self._tail_seen:
+                self._tail = resume
+            else:
+                self._end(None)
+            return
+        if self._closed_locally:
+            return
+        self._pending.extend(chunk for chunk in chunks if chunk)
+        if page.eof or not page.next_cursor or page.next_cursor in self._tail_seen:
+            self._end(None)
+        else:
+            self._tail = page.next_cursor
 
 
 async def wait_or_interrupt(
@@ -974,6 +1261,52 @@ class AsyncPtyService:
             keep_logs=keep_logs,
             tag=tag,
         )
+
+    async def attach(
+        self,
+        command: Optional[str] = None,
+        *,
+        terminal: Optional[TerminalSize] = None,
+        cwd: Optional[str] = None,
+        env: Optional[Mapping[str, str]] = None,
+        name: Optional[str] = None,
+        user: Optional[str] = None,
+        shell: Optional[str] = None,
+        login: Optional[bool] = None,
+        stdin: StdinMode = "open",
+        execution_timeout: Optional[float] = None,
+        keep_logs: KeepLogs = "until_cleanup",
+        tag: Optional[str] = None,
+    ) -> AsyncPtyConnection:
+        """Start a PTY (the options of :meth:`start`) and connect to its terminal.
+
+        The connection delivers the terminal's output from its start,
+        including what it wrote before the connection opened. With
+        ``keep_logs="none"`` the sandbox drops the log when the process ends,
+        so the output of one that ends before the connection opens is not
+        delivered. ``connection.handle`` is the started process. If the
+        connection fails, the SDK attempts to delete the PTY (best effort).
+        """
+        handle = await self.start(
+            command,
+            terminal=terminal,
+            cwd=cwd,
+            env=env,
+            name=name,
+            user=user,
+            shell=shell,
+            login=login,
+            stdin=stdin,
+            execution_timeout=execution_timeout,
+            keep_logs=keep_logs,
+            tag=tag,
+        )
+        try:
+            return await handle._attach_from_start()
+        except BaseException:
+            with anyio.move_on_after(_PTY_CLEANUP_SECONDS, shield=True), contextlib.suppress(Exception):
+                await handle.delete()
+            raise
 
     def connect(self, process: Union[str, ProcessHandleJSON], /) -> AsyncProcessHandle:
         """Reconnect a PTY by id or by ``handle.to_json()``, without a request."""

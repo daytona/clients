@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Iterator, Optional
 
+from typing_extensions import Self
+
 from .. import process as _async
 from .._bridge import SyncBridge
 from ..process import *
@@ -55,6 +57,20 @@ class ProcessHandle:
     @property
     def kind(self) -> Optional[ProcessKind]:
         return self._impl.kind
+
+    def attach(self, *, cursor: Optional[str] = None) -> PtyConnection:
+        """Connect to a PTY's terminal.
+
+        Without ``cursor`` the connection carries live output only; with one
+        (from :meth:`logs` or :meth:`stream_logs`), the output written after
+        it is replayed first. Reading the connection returns ``b""`` once the
+        terminal closes, and raises ``ConnectionError`` when the connection is
+        lost or the sandbox refuses ``cursor``. A refused connection raises
+        the process's own error (``ProcessNotFoundError`` for a process that
+        does not exist), else ``ConnectionError``. Close the connection when
+        done (``with``); closing it does not stop the process.
+        """
+        return PtyConnection(self._bridge.call(lambda: self._impl.attach(cursor=cursor)), self._bridge)
 
     def close_stdin(self) -> None:
         r"""Close the stdin of an exec process (EOF).
@@ -165,6 +181,76 @@ class ProcessHandle:
     def write_stdin(self, data: Union[str, bytes], /) -> None:
         """Write to the stdin of an exec or PTY process created with stdin='open'."""
         return self._bridge.call(lambda: self._impl.write_stdin(data))
+
+
+class PtyConnection:
+    """A live connection to a PTY's terminal.
+
+    Returned by ``handle.attach()`` and ``pty.attach()``, never constructed
+    directly. :meth:`read` returns the terminal's next output bytes, ``b""``
+    once the terminal has closed; iterating the connection (``for chunk
+    in connection``) yields the same chunks until then. A lost connection, or
+    a replay cursor the sandbox refuses, raises ``ConnectionError`` from the
+    read that observes it. :meth:`close` (or leaving ``with``)
+    disconnects without stopping the process; reads then end normally, and
+    :meth:`write` raises ``ConnectionError`` once the connection has ended.
+    """
+
+    _async_type = _async.AsyncPtyConnection
+
+    def __init__(self, _impl: _async.AsyncPtyConnection, _bridge: SyncBridge) -> None:
+        self._impl = _impl
+        self._bridge = _bridge
+
+    def __repr__(self) -> str:
+        return "PtyConnection" + repr(self._impl).removeprefix("AsyncPtyConnection")
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, PtyConnection) and other._impl == self._impl
+
+    def __hash__(self) -> int:
+        return hash(self._impl)
+
+    @property
+    def handle(self) -> ProcessHandle:
+        return ProcessHandle(self._impl.handle, self._bridge)
+
+    def __enter__(self) -> Self:
+        self._bridge.call(self._impl.__aenter__)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._bridge.call(lambda: self._impl.__aexit__(*exc))
+
+    def __iter__(self) -> Iterator[bytes]:
+        return self._bridge.iterate(self._impl.__aiter__())
+
+    def close(self) -> None:
+        """Disconnect. Idempotent; the process keeps running."""
+        return self._bridge.call(lambda: self._impl.close())
+
+    def read(self) -> bytes:
+        """The terminal's next output bytes; ``b""`` once the terminal has closed.
+
+        Raises ``ConnectionError`` when the connection is lost (or closed with
+        an error status, such as 1008 for a refused cursor); the reads after
+        that error return ``b""``.
+        """
+        return self._bridge.call(lambda: self._impl.read())
+
+    def resize(self, cols: int, rows: int, /) -> None:
+        """Resize the terminal (:meth:`ProcessHandle.resize`)."""
+        return self._bridge.call(lambda: self._impl.resize(cols, rows))
+
+    def write(self, data: Union[str, bytes], /) -> None:
+        """Send input to the terminal: text as a text message, bytes exactly.
+
+        Raises ``ConnectionError`` once the connection has ended (the terminal
+        closed, the connection was lost, or :meth:`close` was called): the
+        input is not sent. Once the client is closed it raises
+        ``ClientClosedError``.
+        """
+        return self._bridge.call(lambda: self._impl.write(data))
 
 
 class ProcessService:
@@ -437,6 +523,51 @@ class PtyService:
 
     def __hash__(self) -> int:
         return hash(self._impl)
+
+    def attach(
+        self,
+        command: Optional[str] = None,
+        *,
+        terminal: Optional[TerminalSize] = None,
+        cwd: Optional[str] = None,
+        env: Optional[Mapping[str, str]] = None,
+        name: Optional[str] = None,
+        user: Optional[str] = None,
+        shell: Optional[str] = None,
+        login: Optional[bool] = None,
+        stdin: StdinMode = "open",
+        execution_timeout: Optional[float] = None,
+        keep_logs: KeepLogs = "until_cleanup",
+        tag: Optional[str] = None,
+    ) -> PtyConnection:
+        """Start a PTY (the options of :meth:`start`) and connect to its terminal.
+
+        The connection delivers the terminal's output from its start,
+        including what it wrote before the connection opened. With
+        ``keep_logs="none"`` the sandbox drops the log when the process ends,
+        so the output of one that ends before the connection opens is not
+        delivered. ``connection.handle`` is the started process. If the
+        connection fails, the SDK attempts to delete the PTY (best effort).
+        """
+        return PtyConnection(
+            self._bridge.call(
+                lambda: self._impl.attach(
+                    command,
+                    terminal=terminal,
+                    cwd=cwd,
+                    env=env,
+                    name=name,
+                    user=user,
+                    shell=shell,
+                    login=login,
+                    stdin=stdin,
+                    execution_timeout=execution_timeout,
+                    keep_logs=keep_logs,
+                    tag=tag,
+                )
+            ),
+            self._bridge,
+        )
 
     def connect(self, process: Union[str, ProcessHandleJSON], /) -> ProcessHandle:
         """Reconnect a PTY by id or by ``handle.to_json()``, without a request."""

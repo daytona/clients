@@ -441,8 +441,8 @@ TypeScript: getSessionCommandLogs and getEntrypointLogs each have collected and 
 | v0 call | v2 equivalent | Notes |
 | --- | --- | --- |
 | `sandbox.process.code_run(...)` | `{sandbox}.interpreter.run(code, language=language, isolated=True, env=env, timeout=timeout)` | differs; Select the language explicitly rather than relying on the v0 sandbox language; CodeRunParams.env becomes env; argv has no interpreter equivalent; Returns InterpreterResult rather than ExecuteResponse and execution artifacts |
-| `sandbox.process.connect_pty_session(...)` | `handle = {sandbox}.pty.connect(pty_id)` | differs; connect returns a process handle without opening a WebSocket; Use handle.stream_logs() for output and handle.write_stdin(data) for input; Python v2 has no bundled PTY attach; supply a custom WebSocket adapter if you need a socket |
-| `sandbox.process.create_pty_session(...)` | `handle = {sandbox}.pty.start(name=pty_name, cwd=cwd, env=envs, terminal=TerminalSize(cols=cols, rows=rows))` | differs; v0 id becomes a name alias; the process receives a new generated id; pty_size becomes terminal=TerminalSize(cols=..., rows=...) (import TerminalSize from daytona.v2); omitted, it is 80 by 24; Replace on_data or handle iteration with handle.stream_logs(); On AsyncDaytona this call must be awaited |
+| `sandbox.process.connect_pty_session(...)` | `connection = {sandbox}.pty.connect(pty_id).attach(); handle = connection.handle` | differs; connect returns a process handle without a request; attach() opens the WebSocket; The connection carries live output only; pass attach(cursor=...) to replay from a log cursor; Replace on_data with connection.read() or iteration over connection; On AsyncDaytona attach() must be awaited |
+| `sandbox.process.create_pty_session(...)` | `connection = {sandbox}.pty.attach(name=pty_name, cwd=cwd, env=envs, terminal=TerminalSize(cols=cols, rows=rows)); handle = connection.handle` | differs; v0 id becomes a name alias; the process receives a new generated id; pty_size becomes terminal=TerminalSize(cols=..., rows=...) (import TerminalSize from daytona.v2); omitted, it is 80 by 24; The connection delivers the terminal's output from its start (with keep_logs="none" the sandbox drops the log when the process ends, so the output of one that ends before the connection opens is not delivered); replace on_data or handle iteration with connection.read() or iteration over connection; On AsyncDaytona this call must be awaited |
 | `sandbox.process.create_session(...)` | `session = {sandbox}.process.create_session(name=session_id)` | differs; Returns a Session handle instead of None; request_timeout is removed; The supplied id becomes a name alias; retain session.id; Set shared cwd and env when creating the session; On AsyncDaytona this call must be awaited |
 | `sandbox.process.delete_session(...)` | `{sandbox}.process.connect_session(session_id).delete()` | differs; Ends the shell and removes its command records; request_timeout is removed; Prefer the retained Session handle's delete() |
 | `sandbox.process.exec(...)` | `{sandbox}.process.run(command, cwd=cwd, env=env, execution_timeout=timeout)` | differs; cwd and env become keyword-only; timeout becomes execution_timeout, not the caller wait timeout; Read output or stdout instead of result; Check the returned reason as well as exit_code |
@@ -467,7 +467,7 @@ TypeScript: getSessionCommandLogs and getEntrypointLogs each have collected and 
 | --- | --- | --- |
 | `sandbox.process.codeRun(...)` | `{sandbox}.interpreter.run(code, { language, isolated: true, env, timeoutSeconds: timeout })` | differs; Select the language explicitly rather than relying on the v0 sandbox language; CodeRunParams.env becomes env; argv has no interpreter equivalent; Returns InterpreterResult; timeout becomes timeoutSeconds (still seconds) |
 | `sandbox.process.connectPty(...)` | `const handle = {sandbox}.pty.connect(ptyId); const connection = await handle.attach()` | differs; connect returns a process handle without opening a WebSocket; Replace onData with iteration over connection.readable; Connection options are not accepted by pty.connect |
-| `sandbox.process.createPty(...)` | `const handle = await {sandbox}.pty.start(undefined, { name: ptyName, cwd, env: envs, terminal: { cols, rows } }); const connection = await handle.attach()` | differs; v0 id becomes a name alias; the process receives a new generated id; Terminal dimensions move into terminal; Replace onData with iteration over connection.readable |
+| `sandbox.process.createPty(...)` | `const attached = await {sandbox}.pty.attach(undefined, { name: ptyName, cwd, env: envs, terminal: { cols, rows } }); const handle = attached.handle; const connection = attached.connection` | differs; v0 id becomes a name alias; the process receives a new generated id; Terminal dimensions move into terminal; The connection delivers the terminal's output from its start (with keepLogs: 'none' the sandbox drops the log when the process ends, so the output of one that ends before the connection opens is not delivered); replace onData with iteration over connection.readable |
 | `sandbox.process.createSession(...)` | `const session = await {sandbox}.process.createSession({ name: sessionId })` | differs; Returns a Session handle instead of void; The supplied id becomes a name alias; retain session.id; Set shared cwd and env when creating the session |
 | `sandbox.process.deleteSession(...)` | `{sandbox}.process.connectSession(sessionId).delete()` | differs; Ends the shell and removes its command records; Prefer the retained Session handle's delete() |
 | `sandbox.process.executeCommand(...)` | `{sandbox}.process.run(command, { cwd, env, executionTimeoutSeconds: timeout })` | differs; Move cwd and env into options; timeout becomes executionTimeoutSeconds (still seconds), not the caller wait timeout; Read output or stdout instead of result; Check the returned reason as well as exitCode |
@@ -748,23 +748,23 @@ V2 has no LSP service: no 0.x LSP server call has a v2 equivalent; keep 0.x LSP 
 <a id="pty-handle"></a>
 ## `pty_handle` / `ptyHandle`
 
-Python and TypeScript: retain the returned v2 process handle as handle; TypeScript attachment separately returns connection
+Python and TypeScript: retain the returned v2 process handle as handle; attaching separately returns connection
 
 Python: is_connected is synchronous on both classes; only sync wait accepts on_data; both waits accept timeout (async since 0.234.1); only sync wait_for_connection accepts timeout
 
-Python: v2 attach requires an external WebSocket adapter; TypeScript: exitCode and error are properties, not methods
+TypeScript: exitCode and error are properties, not methods
 
 ### Python
 
 | v0 call | v2 equivalent | Notes |
 | --- | --- | --- |
-| `pty_handle.disconnect(...)` | None | none; v2 process handles have no persistent WebSocket connection to disconnect; Close a custom WebSocket adapter separately; Python attach is not bundled |
-| `pty_handle.is_connected(...)` | None | none; No SDK WebSocket-connected predicate; Track custom adapter state separately from handle.get() process state |
+| `pty_handle.disconnect(...)` | `connection.close()` | differs; Close the connection returned by handle.attach() or pty.attach(); This disconnects without deleting the process |
+| `pty_handle.is_connected(...)` | None | none; No connection predicate; Track the connection's lifecycle (read() returns b"" once the terminal closes) separately from handle.get() process state |
 | `pty_handle.kill(...)` | `handle.delete()` | differs; Deletes the PTY process and retained logs, stopping it first; For signal-only behavior use handle.kill(signal="KILL") |
 | `pty_handle.resize(...)` | `handle.resize(cols, rows)` | differs; Expand PtySize into separate cols and rows arguments; Returns None rather than PtySessionInfo |
 | `pty_handle.send_input(...)` | `handle.write_stdin(data)` | direct |
-| `pty_handle.wait(...)` | `handle.wait()` | differs; Returns WaitResult with reason rather than PtyResult with error; Output consumption is separate through handle.stream_logs(); v0 timeout maps to handle.wait(timeout=timeout), which returns reason timed_out (v0 async raised DaytonaTimeoutError, sync returned exit_code None) |
-| `pty_handle.wait_for_connection(...)` | None | none; No bundled Python WebSocket attachment handshake; Use HTTP handle.write_stdin(data) and handle.stream_logs(), or supply a custom adapter |
+| `pty_handle.wait(...)` | `handle.wait()` | differs; Returns WaitResult with reason rather than PtyResult with error; Consume connection.read() or handle.stream_logs() separately; v0 timeout maps to handle.wait(timeout=timeout), which returns reason timed_out (v0 async raised DaytonaTimeoutError, sync returned exit_code None) |
+| `pty_handle.wait_for_connection(...)` | `connection = handle.attach()` | differs; attach opens and awaits a new WebSocket connection; Keep the connection for reading, writing and closing; on AsyncDaytona attach() must be awaited; attach() takes no timeout: the client's request_timeout (DaytonaConfig) bounds opening the connection, and a refused or failed one raises at once |
 
 ### TypeScript
 

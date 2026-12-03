@@ -22,7 +22,7 @@ from typing import (
     TypeGuard,
     Union,
 )
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import anyio
 import httpx
@@ -50,7 +50,7 @@ from ._core import (
 from ._otel import OpenTelemetrySupport
 from ._shutdown import refuse_during_interpreter_shutdown, refusing_stopped_pools
 from ._transport_errors import bearer, connection_error, stream_failure
-from .errors import ClientClosedError, ClientTimeoutError, ConnectionError, create_error
+from .errors import ClientClosedError, ClientTimeoutError, ConnectionError, DaytonaError, create_error
 from .types import JsonValue, QueryParamScalar, QueryParamValue
 
 # Every client the SDK builds speaks HTTP/1.1, even when the optional ``h2``
@@ -568,16 +568,21 @@ class AsyncResponseStream:
             self._span.finish(status_code=self._response.status_code, error=error)
 
 
+class _AsyncClosable(Protocol):
+    async def close(self) -> None: ...
+
+
 class _StreamOwners:
-    """Root-transport lifetime of exclusive streams, shared by every scope.
+    """Root-transport lifetime of exclusive streams and terminal connections,
+    shared by every scope.
 
     A scoped transport never owns the pool, so closing it closes nothing; the
-    root's close() closes every exclusive stream still open under it and
-    refuses new ones. Loop-confined: no lock is needed.
+    root's close() closes every exclusive stream and terminal connection still
+    open under it and refuses new ones. Loop-confined: no lock is needed.
     """
 
     def __init__(self) -> None:
-        self._streams: set[AsyncResponseStream] = set()
+        self._streams: set[_AsyncClosable] = set()
         self._closed = False
         # Set once the owning client starts closing: wakes every wait pausing
         # to retry a failed read (:meth:`retry_sleep`).
@@ -609,12 +614,12 @@ class _StreamOwners:
         if self._closing:
             raise ClientClosedError()
 
-    def add(self, stream: AsyncResponseStream) -> None:
+    def add(self, stream: _AsyncClosable) -> None:
         if self._closed:
             raise ConnectionError("transport closed while opening a stream")
         self._streams.add(stream)
 
-    def discard(self, stream: AsyncResponseStream) -> None:
+    def discard(self, stream: _AsyncClosable) -> None:
         self._streams.discard(stream)
 
     async def close(self) -> None:
@@ -845,6 +850,54 @@ class AsyncTransport:
                 return None
             return fresh
         return None
+
+    async def open_websocket(
+        self, path: str, *, params: Optional[Mapping[str, str]] = None
+    ) -> WebSocketConnection:
+        """Open a WebSocket on this transport's origin (internal: the terminal attach).
+
+        One deadline, the request timeout, bounds opening it: the bearer, the
+        handshake, a 401 refresh and its retry. The open connection has none.
+        A handshake the server refuses raises its status's typed error (the
+        response body's code and details included, as for a request); any
+        other failure to open it raises ``ConnectionError``.
+        """
+        self._stream_owners.ensure_open()
+        url = _websocket_url(self.base_url, path, params)
+        with refusing_stopped_pools(), _request_deadline(self._request_timeout_seconds):
+            token = await self._request_token()
+            try:
+                return await self._open_websocket_once(url, token)
+            except DaytonaError as exc:
+                retry_token = await self._retry_token_after_401(exc, token)
+                if retry_token is None:
+                    raise
+                return await self._open_websocket_once(url, retry_token)
+
+    async def _open_websocket_once(self, url: str, token: Optional[str]) -> WebSocketConnection:
+        headers = client_identity_headers(self._source)
+        user_agent = headers.pop("User-Agent")
+        if token:
+            headers["Authorization"] = bearer(token)
+        try:
+            return await _websocket_connect(
+                url, headers=headers, user_agent=user_agent, max_size=self._max_response_bytes or None
+            )
+        except Exception as exc:
+            raise _websocket_failure(exc) from exc
+
+    def ensure_open(self) -> None:
+        """Raise ``ClientClosedError`` once the root client is closed."""
+        self._stream_owners.ensure_open()
+
+    def track(self, resource: _AsyncClosable) -> None:
+        """Close ``resource`` with the root client (a terminal connection);
+        ``ClientClosedError`` when the client closed while it was opened."""
+        self._stream_owners.ensure_open()
+        self._stream_owners.add(resource)
+
+    def untrack(self, resource: _AsyncClosable) -> None:
+        self._stream_owners.discard(resource)
 
     async def raw(self, spec: RequestSpec) -> bytes:
         value = await self.send(spec)
@@ -1364,6 +1417,72 @@ def _validated_relative_path(path: str) -> str:
     if parsed.scheme or parsed.netloc:
         raise create_error(_RELATIVE_PATH_ERROR, 400, "BAD_REQUEST", "SDK")
     return path
+
+
+class WebSocketConnection(Protocol):
+    """The part of an open WebSocket the SDK uses (internal)."""
+
+    async def recv(self) -> Union[str, bytes]: ...
+
+    async def send(self, message: Union[str, bytes]) -> None: ...
+
+    async def close(self) -> None: ...
+
+
+# How long closing a WebSocket waits for the server's close frame before it
+# drops the connection.
+_WEBSOCKET_CLOSE_SECONDS: Final = 2.0
+
+
+async def _websocket_connect(
+    url: str, *, headers: Mapping[str, str], user_agent: str, max_size: Optional[int]
+) -> WebSocketConnection:
+    """Open ``url`` with the ``websockets`` client (a hard dependency)."""
+    from websockets.asyncio.client import connect
+
+    class _NoRedirects(connect):
+        # The SDK follows no redirect: a 3xx handshake is a refused
+        # connection, and the bearer never goes to the `Location` host.
+        def process_redirect(self, exc: Exception) -> Exception | str:
+            return exc
+
+    # No client pings, as in the TypeScript and Go SDKs; `max_size` is the
+    # client's cap on a buffered body, applied to each message (None: none).
+    return await _NoRedirects(
+        url,
+        additional_headers=dict(headers),
+        user_agent_header=user_agent,
+        open_timeout=None,
+        ping_interval=None,
+        close_timeout=_WEBSOCKET_CLOSE_SECONDS,
+        max_size=max_size,
+    )
+
+
+def _websocket_failure(error: Exception) -> DaytonaError:
+    """The SDK error for a WebSocket that could not be opened."""
+    from websockets.exceptions import InvalidStatus
+
+    if isinstance(error, InvalidStatus):
+        response = error.response
+        return error_from_response(
+            response.status_code,
+            response.body or b"",
+            content_type=response.headers.get("Content-Type"),
+            retry_after=response.headers.get("Retry-After"),
+        )
+    return ConnectionError("the WebSocket connection could not be opened")
+
+
+def _websocket_url(base_url: Optional[str], path: str, params: Optional[Mapping[str, str]]) -> str:
+    url = _request_url(base_url, path)
+    if params:
+        url = f"{url}?{urlencode(params)}"
+    if url.startswith("https://"):
+        return "wss://" + url[len("https://") :]
+    if url.startswith("http://"):
+        return "ws://" + url[len("http://") :]
+    return url
 
 
 def _request_url(base_url: Optional[str], path: str) -> str:

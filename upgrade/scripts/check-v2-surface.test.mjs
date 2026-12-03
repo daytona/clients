@@ -63,14 +63,14 @@ test('binds typed handles when forms contain local declarations and opaque user 
     } },
     { id: 'connect-pty', v2: { py: '{sandbox}.pty.connect(pty_id)', ts: '{sandbox}.pty.connect(ptyId)' } },
     { id: 'handle', receiver: 'ptyHandle', v2: { py: 'handle.wait()', ts: 'handle.wait()' } },
-    { id: 'connection', receiver: 'ptyHandle', v2: { py: null, ts: 'connection.close()' } },
+    { id: 'connection', receiver: 'ptyHandle', v2: { py: 'connection.close()', ts: 'connection.close()' } },
     { id: 'notes-only', v2: { py: null, ts: null }, notes: { py: ['set_lifecycle'], ts: ['sizeGb'] } },
   ];
   // When: checking expression forms, not prose or user argument types.
   const result = runMapping(suggestions, context);
   // Then: the typed chains bind without spurious user-data diagnostics.
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout, 'v2 surface bound: 4 py forms, 5 ts forms\n');
+  assert.equal(result.stdout, 'v2 surface bound: 5 py forms, 5 ts forms\n');
 });
 
 test('rejects missing service chains when unrelated SDK methods still exist', (context) => {
@@ -95,6 +95,7 @@ test('rejects stale methods, parameters and overloads when the SDK has renamed t
     ['lifecycle-key', 'sandbox', '{sandbox}.update_lifecycle_policy(timeout_secs=ttl)', "{sandbox}.updateLifecyclePolicy({ 'timeoutSecs': ttl })"],
     ['unknown-option', 'client', '{client}.v2.create(unknown_option=True)', '{client}.v2.create({ unknownOption: true })'],
     ['handle-method', 'ptyHandle', 'handle.to_dict()', "handle['missingV2Call']()"],
+    ['connection-method', 'ptyHandle', 'connection.send_input(data)', 'connection.sendInput(data)'],
     ['unknown-receiver', undefined, 'mystery.run()', 'mystery.run()'],
     ['syntax', 'sandbox', '{sandbox}.pause(', '{sandbox}.pause('],
     ['wrong-overload', 'sandbox', null, '{sandbox}.stop(1, 2, 3)'],
