@@ -71,6 +71,13 @@ dev = [
   "h2>=4",
 ]
 
+[dependency-groups]
+# The public type-completeness ratchet (`pyright --verifytypes`, run by
+# scripts/python-type-completeness.py in sdk-ci). Pinned: the score and the
+# gaps it reports depend on the pyright release. Not installed by
+# `uv sync --extra dev`; the ratchet job adds `--group typecheck`.
+typecheck = ["pyright[nodejs]==1.1.414"]
+
 [tool.hatch.build]
 # The publish-time v0 bundle is git-ignored (never committed), and hatch skips
 # VCS-ignored files unless they are declared artifacts: without this, wheel and

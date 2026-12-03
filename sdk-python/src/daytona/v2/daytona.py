@@ -265,19 +265,19 @@ class AsyncDaytona:
         # Remembers a deployment that does not serve sandbox search (list()).
         self._sandbox_search_probe = _SearchProbe()
         #: Images: build, pull, list, promote, delete, follow build logs.
-        self.images = AsyncImagesService(self._api)
+        self.images: AsyncImagesService = AsyncImagesService(self._api)
         #: Memory snapshots (``Sandbox.create_snapshot()`` makes them).
-        self.snapshots = AsyncSnapshotsService(self._api)
+        self.snapshots: AsyncSnapshotsService = AsyncSnapshotsService(self._api)
         #: Volumes that keep files between sandboxes.
-        self.volumes = AsyncVolumesService(self._api)
+        self.volumes: AsyncVolumesService = AsyncVolumesService(self._api)
         #: Project secrets (write-only values).
-        self.secrets = AsyncSecretsService(self._api)
+        self.secrets: AsyncSecretsService = AsyncSecretsService(self._api)
         #: Container-registry credentials (write-only passwords).
-        self.registries = AsyncRegistriesService(self._api)
+        self.registries: AsyncRegistriesService = AsyncRegistriesService(self._api)
         #: Dedicated-Mac reservations, which macOS sandboxes run on.
-        self.reservations = AsyncReservationsService(self._api)
+        self.reservations: AsyncReservationsService = AsyncReservationsService(self._api)
         #: The Mac model registry that ``reservations.create(model=...)`` draws from.
-        self.mac_models = AsyncMacModelsService(self._api)
+        self.mac_models: AsyncMacModelsService = AsyncMacModelsService(self._api)
         # Hub is attached lazily on the first async call so that the asyncio
         # event loop id (needed for per-loop hub isolation) is always the loop
         # the hub will actually run on — not the calling thread's default loop.

@@ -52,13 +52,13 @@ def _start_body(resolution: ComputerUseResolution | None) -> JsonValue:
 class AsyncComputerUseService:
     def __init__(self, _transport: AsyncTransport) -> None:
         self._transport = _transport
-        self.service = AsyncAddonProcessesService(_transport)
-        self.mouse = AsyncMouseService(_transport)
-        self.keyboard = AsyncKeyboardService(_transport)
-        self.screen = AsyncScreenService(_transport)
-        self.display = AsyncDisplayService(_transport)
-        self.a11y = AsyncA11yService(_transport)
-        self.recording = AsyncRecordingService(_transport)
+        self.service: AsyncAddonProcessesService = AsyncAddonProcessesService(_transport)
+        self.mouse: AsyncMouseService = AsyncMouseService(_transport)
+        self.keyboard: AsyncKeyboardService = AsyncKeyboardService(_transport)
+        self.screen: AsyncScreenService = AsyncScreenService(_transport)
+        self.display: AsyncDisplayService = AsyncDisplayService(_transport)
+        self.a11y: AsyncA11yService = AsyncA11yService(_transport)
+        self.recording: AsyncRecordingService = AsyncRecordingService(_transport)
 
     async def status(self) -> ComputerUseStatusResponse:
         return _parse_status(await self._send(RequestSpec("GET", "/computeruse/status")))

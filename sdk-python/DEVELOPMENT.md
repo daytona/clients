@@ -400,6 +400,22 @@ anything else from the repository. A test that reads a file outside
 missing file still fails), outside one they skip that test, naming the file.
 Never build such a path from `Path(__file__).parents[…]` directly.
 
+Public type completeness (`pyright --verifytypes daytona --ignoreexternal`,
+the "Python public type completeness" job in sdk-ci) is held to
+`type-completeness.json`, which lists the symbols with a completeness gap and
+the score:
+
+```bash
+uv sync --locked --extra dev --group typecheck
+PATH="$PWD/.venv/bin:$PATH" python ../scripts/python_type_completeness.py           # check
+PATH="$PWD/.venv/bin:$PATH" python ../scripts/python_type_completeness.py --update  # after fixing gaps
+```
+
+A new gap fails the job: annotate the public symbol (an attribute set in
+`__init__` needs an annotation when it is a public name). A fixed gap the
+baseline still lists fails too, so the list only shrinks; a pyright update
+in `uv.lock` needs `--update` in the same pull request.
+
 ## Streaming response ownership
 
 Build-log discovery, follow and one-shot reads go through
