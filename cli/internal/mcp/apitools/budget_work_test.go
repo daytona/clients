@@ -113,3 +113,48 @@ func TestBudgetCountsOnlyThePagesItemsWhenNextCursorIsNotAString(t *testing.T) {
 	require.Equal(t, []string{"A response item exceeded the output budget; use narrower filters."}, got.Notes)
 	require.NotContains(t, string(got.Body)+got.BodyText, "next_cursor")
 }
+
+func TestBudgetKeepsThePageCursorWhenItTrimsANestedArray(t *testing.T) {
+	// Given: a page whose largest array is nested, in a top-level object, and
+	// whose items carry cursors of their own.
+	child := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"name": {Type: "string"}, "cursor": {Type: "string"},
+	}}
+	item := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"name": {Type: "string"}, "cursor": {Type: "string"},
+	}}
+	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"items":       {Type: "array", Items: item},
+		"related":     {Type: "object", Properties: map[string]*apiindex.Schema{"children": {Type: "array", Items: child}}},
+		"next_cursor": {Type: "string"},
+	}}
+	children := make([]map[string]string, 40)
+	for i := range children {
+		children[i] = map[string]string{"name": strings.Repeat("c", 1000), "cursor": fmt.Sprintf("child-%d", i)}
+	}
+	body, err := json.Marshal(map[string]any{
+		"items":       []map[string]string{{"name": "p", "cursor": "page-1"}},
+		"related":     map[string]any{"children": children},
+		"next_cursor": "page-end",
+	})
+	require.NoError(t, err)
+	// When
+	out := filteredFixture(t, string(body), schema)
+	// Then: the nested array is cut, and the page still continues from the
+	// API's own cursor, never a child's, with no limit advice for the page.
+	var page struct {
+		Items   []budgetPageItem `json:"items"`
+		Related struct {
+			Children []budgetPageItem `json:"children"`
+		} `json:"related"`
+		NextCursor string `json:"next_cursor"`
+	}
+	require.NoError(t, json.Unmarshal(out.Body, &page))
+	require.True(t, fitsResponse(out))
+	require.Len(t, page.Items, 1)
+	require.NotEmpty(t, page.Related.Children)
+	require.Less(t, len(page.Related.Children), 40)
+	require.Equal(t, "page-end", out.NextCursor)
+	require.Equal(t, "page-end", page.NextCursor)
+	require.Equal(t, []string{"A response item exceeded the output budget; use narrower filters."}, out.Notes)
+}

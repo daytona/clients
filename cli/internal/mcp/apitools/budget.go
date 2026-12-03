@@ -248,6 +248,15 @@ func trimResponse(out Response, root *responseNode, target responseArray) Respon
 	kept := len(target.node.array)
 	out.Truncated = true
 	out.OmittedItems += target.total - kept
+	if !isPage(root, target.node) {
+		// An array inside an item pages nothing: the page's own cursor still
+		// continues the listing past this page, so it stays.
+		const note = "A response item exceeded the output budget; use narrower filters."
+		if !slices.Contains(out.Notes, note) {
+			out.Notes = append(slices.Clone(out.Notes), note)
+		}
+		return out
+	}
 	cursor := ""
 	if kept > 0 {
 		last := target.node.array[kept-1]
@@ -281,4 +290,22 @@ func trimResponse(out Response, root *responseNode, target responseArray) Respon
 		root.object["next_cursor"] = &responseNode{kind: '"', scalar: encoded}
 	}
 	return out
+}
+
+// isPage reports whether array is the response's page: the body itself, or a
+// property of the body object, where a list operation's items are (on the
+// last page there is no next_cursor).
+func isPage(root, array *responseNode) bool {
+	if array == root {
+		return true
+	}
+	if root.kind != '{' {
+		return false
+	}
+	for key, child := range root.object {
+		if child == array && key != "next_cursor" {
+			return true
+		}
+	}
+	return false
 }
