@@ -3480,13 +3480,27 @@ async def test_a_refuted_burst_stays_batched_through_its_re_reads(monkeypatch: p
     # `booting`, so every report is refuted and re-read on the back-off. With
     # the default 20 ms collection window, ids read together must fall due
     # together: each back-off step costs at most ceil(500 / 200) requests (a
-    # little slack), with no plain read. Five minutes, scaled 1:50.
+    # little slack), with no plain read. Five minutes, scaled 1:50. The first
+    # reads go out together however long the 500 frames take to handle (on a
+    # slow runner, longer than one window, which would leave a late id alone in
+    # a window of its own): the first window waits for all of them.
     scale = 0.02
     _scaled_rereads(monkeypatch, scale)
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
     hub._final_check_reserve_s = 0
     hub._stale_sweep_tick_s = 0
+    flush = hub._flush_confirm_window
+    windows = 0
+
+    async def first_window_takes_all(key: Tuple[int, str], window: events_module._ConfirmWindow) -> None:
+        nonlocal windows
+        windows += 1
+        if windows == 1:
+            await _until(lambda: len(window.entries) == 500)
+        await flush(key, window)
+
+    hub._flush_confirm_window = first_window_takes_all  # type: ignore[method-assign]
     ws = fc.prepare()
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     api = _Api(lambda _sid: "booting")
