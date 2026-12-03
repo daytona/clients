@@ -234,7 +234,12 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 		}
 		return false, nil
 	case <-limited:
-		o.checkLimited(ctx)
+		// A move since the re-subscribe starts the check over on the new
+		// session: a refusal there answers none of this wait's requests (as
+		// Python and TypeScript look for a move before a LIMIT).
+		if !o.checkMoved() {
+			o.checkLimited(ctx)
+		}
 		return false, nil
 	case result := <-results:
 		o.member.next()

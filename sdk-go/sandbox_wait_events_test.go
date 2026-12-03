@@ -2823,3 +2823,57 @@ func TestWait_aRepeatOfARefutedReportLeavesTheHandleAsTheReadShowedIt(t *testing
 		<-second
 	})
 }
+
+func TestWait_aLimitAfterAMoveRestartsTheFinalCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the final check re-subscribed at 45 s; at 46 s routing moves
+		// the watch to another session, whose entry for the id was refused
+		// with LIMIT at 45.5 s (after the old re-subscribe), and that refusal
+		// wakes the wait before the move does.
+		began := time.Now()
+		var reads []time.Duration
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads = append(reads, time.Since(began))
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		var mu sync.Mutex
+		var limitedAt time.Time
+		signal := make(chan struct{})
+		var moves atomic.Uint64
+		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+		source.sentAt = func() time.Time {
+			if resubscribed := source.resubscribes(); len(resubscribed) > 0 {
+				return resubscribed[len(resubscribed)-1]
+			}
+			return began
+		}
+		source.moves = moves.Load
+		source.limited = func() (time.Time, <-chan struct{}) {
+			mu.Lock()
+			defer mu.Unlock()
+			return limitedAt, signal
+		}
+		source.onResubscribe = func() {
+			if len(source.resubscribes()) != 1 {
+				return
+			}
+			time.AfterFunc(time.Second, func() {
+				moves.Add(1)
+				mu.Lock()
+				limitedAt = time.Now().Add(-500 * time.Millisecond)
+				close(signal)
+				signal = make(chan struct{})
+				mu.Unlock()
+			})
+		}
+		sandbox.client.stateSource = source
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+		// Then: the check starts over on the new session at 46 s (the refusal
+		// predates that re-subscribe) and, with no answer, reads once at the
+		// end of its window (half the 14 s left), not at 46 s.
+		require.NoError(t, err)
+		require.Len(t, source.resubscribes(), 2)
+		require.Equal(t, []time.Duration{53 * time.Second}, reads)
+	})
+}
