@@ -3181,3 +3181,62 @@ func TestWait_atTheDeadlineAPreStepSnapshotDoesNotDecideARestartStep(t *testing.
 	require.True(t, decided)
 	require.NoError(t, err)
 }
+
+func TestWait_aConfirmingReadShowingTheTargetDecidesNothingOnceANewerStateArrived(t *testing.T) {
+	for _, raw := range []string{"booting", "lost"} {
+		t.Run(raw, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: failed@1 starts a read, held on the wire; a newer state
+				// (booting@2, or lost@2) arrives before it answers running.
+				var reads atomic.Int32
+				release := make(chan struct{})
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					reads.Add(1)
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					}
+					writeJSON(t, w, sandboxFixture("sbx"))
+				})
+				source := &broadcastSource{}
+				sandbox.client.stateSource = source
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+				synctest.Wait()
+				source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+				time.Sleep(confirmWindow)
+				synctest.Wait()
+				require.EqualValues(t, 1, reads.Load())
+				state := SandboxStateStarting
+				if raw == "lost" {
+					state = SandboxStateError
+				}
+				source.send(stateObservation{State: state, RawState: raw, Version: 2})
+				synctest.Wait()
+				// When
+				close(release)
+				time.Sleep(time.Second)
+				synctest.Wait()
+				// Then: the old read's answer decides nothing. On booting@2 the
+				// wait goes on; lost@2 is a new report, confirmed by its own
+				// read (which shows running).
+				if raw == "booting" {
+					select {
+					case result := <-done:
+						t.Fatalf("decided by a superseded read: %v", result)
+					default:
+					}
+					require.EqualValues(t, 1, reads.Load())
+					cancel()
+					require.ErrorIs(t, <-done, context.Canceled)
+					return
+				}
+				require.NoError(t, <-done)
+				require.EqualValues(t, 2, reads.Load())
+			})
+		})
+	}
+}

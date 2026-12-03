@@ -272,7 +272,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   except for a restart step a held target or a snapshot answering a
   subscribe sent before its confirmation began (`unconfirmedForStep`,
   applied on every path that takes a frame: `onEvent`, `queuedTargetWins`
-  and `atDeadline`).
+  and `atDeadline`). Any other newer state queued meanwhile
+  (`queuedSupersedes`) means the report no longer stands: the read decides
+  nothing, whether it showed a target or a terminal state, and the queued
+  frames decide next, as Python and TypeScript ignore a read whose
+  confirmation a newer frame dropped.
   A read showing a state the wait goes on through refutes the
   report for that wait (`raw status @ version`, `reportKey`): frames and held
   states repeating it decide nothing, and while it repeats it is re-read on a

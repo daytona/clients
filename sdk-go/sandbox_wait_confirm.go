@@ -587,22 +587,24 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 		// Another wait's read: the handle takes it too, whatever it decides.
 		w.sandbox.observeWait(fresh)
 	}
-	switch {
-	case target:
-		return true, nil
-	case terminal:
-		if o.queuedTargetWins() {
-			return true, nil
-		}
-		if o.queuedSupersedes() {
-			// A newer state arrived while the read was on the wire: the report
-			// it confirmed no longer stands, and the queued frames decide next
-			// (Python and TypeScript cancel the read when that frame arrives).
-			return false, nil
-		}
-		return true, w.terminalError(fresh)
+	if !target && !terminal {
+		return false, nil
 	}
-	return false, nil
+	// The frames queued while the read was on the wire come first: a newer
+	// target wins over the read; any other newer state means the report it
+	// confirmed no longer stands, so its answer decides nothing (Python and
+	// TypeScript drop the confirmation when that frame arrives and ignore
+	// the read), and the queued frames decide next.
+	if o.queuedTargetWins() {
+		return true, nil
+	}
+	if o.queuedSupersedes() {
+		return false, nil
+	}
+	if target {
+		return true, nil
+	}
+	return true, w.terminalError(fresh)
 }
 
 // breaksContract reports whether a read failed because its response broke the
