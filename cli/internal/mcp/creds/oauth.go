@@ -53,14 +53,8 @@ func (a *Authenticator) authenticateOAuth(ctx context.Context, bearer, project s
 		}
 	}
 	resolved := provider.Project()
-	// A refused project resolves no organization; the bearer's own verified
-	// org_id still names the caller's, which shares the server with it.
-	organization := resolved.OrgID
-	if organization == "" {
-		organization = claims.identity().organization
-	}
 	return provider, LogIdentity{Kind: KindOAuth, ID: claims.Subject, ClientID: claims.ClientID,
-		OrgID: organization, ProjectID: resolved.ID}, nil
+		OrgID: resolved.OrgID, ProjectID: resolved.ID}, nil
 }
 
 func (*OAuth) Kind() Kind { return KindOAuth }

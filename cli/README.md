@@ -719,9 +719,12 @@ then receives the body, at most 4 MiB, before the request takes a shared
 slot: at most 16 bodies per caller address (an IPv4 address or IPv6 /64) are
 received at once, with up to 64 more waiting briefly and at most 512 per
 process, and the bodies of requests in progress take at most 96 MiB per
-process and 6 MiB per caller address, until each request ends. One
-organization (the credential's) gets at most half of the process's bodies
-and body memory, so it cannot crowd out the others. A call keeps
+process and 6 MiB per caller address, until each request ends. At most 512
+requests per process are then in progress until their response is written.
+One organization (the one the credential's project belongs to) gets at most
+half of the process's bodies, body memory and requests, so it cannot crowd
+out the others; requests whose project is refused share a caller's
+allowance. A call keeps
 up to five copies of a large argument while it runs, about 500 MiB for a
 full budget. In a Linux container with a memory limit, the server sets Go's
 soft memory limit to that limit less 512 MiB or 15%, whichever is larger (at

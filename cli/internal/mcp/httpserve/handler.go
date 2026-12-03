@@ -42,6 +42,7 @@ type Handler struct {
 	challenge string
 	dispatch  chan struct{}
 	receipts  callerReceipts
+	requests  requestSlots
 	close     sync.Once
 }
 

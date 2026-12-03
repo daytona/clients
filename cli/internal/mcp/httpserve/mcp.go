@@ -62,11 +62,20 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 	}
 	// Receive the body before taking any shared slot: waiting on the client
 	// then holds only its own address's receipts and body share (admission.go).
-	releaseBody, bodyReceived := h.receive(w, request, tenantOf(identity), caller)
+	tenant := tenantOf(identity)
+	releaseBody, bodyReceived := h.receive(w, request, tenant, caller)
 	if !bodyReceived {
 		return
 	}
 	defer releaseBody()
+	// The request holds a slot until its response is written, its tool calls
+	// included (admission.go, requestSlots).
+	if !h.requests.take(tenant) {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "server is busy; retry", http.StatusTooManyRequests)
+		return
+	}
+	defer h.requests.release(tenant)
 	// Bound protocol decoding, before tool-level admission: 64 requests per
 	// process. It never waits on the client.
 	releaseAdmission := sync.OnceFunc(func() { <-h.dispatch })
@@ -214,14 +223,13 @@ func (h *Handler) receive(w http.ResponseWriter, request *http.Request, tenant s
 	return charge.release, true
 }
 
-// tenantOf is the organization a verified credential belongs to, which holds
-// no more than half of the server's receipts and body memory. Credentials
-// that name none, such as a sign-in whose project was refused and whose token
-// carries no org_id, share one tenant: they get only that refusal, and one
-// tenant each would let a caller hold a share per user.
+// tenantOf is the platform organization a verified credential's project
+// resolves to, which holds no more than half of the server's receipts, body
+// memory and requests. A credential whose project is not resolved (a refused
+// sign-in, which gets only that refusal) is in unresolvedTenant.
 func tenantOf(identity creds.LogIdentity) string {
 	if identity.OrgID != "" {
 		return "org:" + identity.OrgID
 	}
-	return "no-organization"
+	return unresolvedTenant
 }

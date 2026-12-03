@@ -438,13 +438,88 @@ func TestOneOrganizationTakesAtMostHalfTheBodyBudget(t *testing.T) {
 	require.Empty(t, receipts.tenants)
 }
 
-func TestTenantIsTheCredentialsOrganization(t *testing.T) {
-	// A credential's organization is its tenant; credentials that name none
-	// share one, so a user cannot hold a second share by being refused.
+func TestTenantIsTheResolvedOrganization(t *testing.T) {
+	// The organization a credential's project resolves to is its tenant; a
+	// credential whose project is not resolved is in the unresolved tenant.
 	require.Equal(t, "org:o1", tenantOf(creds.LogIdentity{Kind: creds.KindOAuth, ID: "user", OrgID: "o1"}))
-	require.Equal(t, tenantOf(creds.LogIdentity{Kind: creds.KindOAuth, ID: "user-1"}),
-		tenantOf(creds.LogIdentity{Kind: creds.KindAPIKey, ID: "key-2"}))
-	require.NotEqual(t, "org:o1", tenantOf(creds.LogIdentity{Kind: creds.KindOAuth, ID: "user"}))
+	require.Equal(t, unresolvedTenant, tenantOf(creds.LogIdentity{Kind: creds.KindOAuth, ID: "user-1"}))
+	require.Equal(t, unresolvedTenant, tenantOf(creds.LogIdentity{Kind: creds.KindAPIKey, ID: "key-2"}))
+}
+
+func TestARefusedSignInAddsOnlyACallersShareToItsOrganizations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: one user's requests fill their organization's half and, from
+		// a refused project, the unresolved tenant's share.
+		var receipts callerReceipts
+		var charges []*bodyCharge
+		for i := range receiptsPerTenant / receiptsPerCaller {
+			caller := netip.AddrFrom4([4]byte{198, 21, 0, byte(i + 1)})
+			for range receiptsPerCaller {
+				charge, admitted := receipts.acquire(t.Context(), "org:o1", caller)
+				require.True(t, admitted)
+				charges = append(charges, charge)
+			}
+		}
+		for range receiptsPerCaller {
+			charge, admitted := receipts.acquire(t.Context(), unresolvedTenant, netip.MustParseAddr("198.21.1.1"))
+			require.True(t, admitted)
+			charges = append(charges, charge)
+		}
+		// When: the unresolved tenant asks again from another address, and
+		// another organization asks.
+		_, unresolvedAdmitted := receipts.acquire(t.Context(), unresolvedTenant, netip.MustParseAddr("198.21.1.2"))
+		other, otherAdmitted := receipts.acquire(t.Context(), "org:o2", netip.MustParseAddr("203.0.113.99"))
+		// Then: the user holds at most half the receipts and a caller's share;
+		// the other organization is admitted.
+		require.False(t, unresolvedAdmitted)
+		require.True(t, otherAdmitted)
+		require.Equal(t, receiptsPerTenant+receiptsPerCaller+1, receipts.waiting)
+		other.release()
+		for _, held := range charges {
+			held.release()
+		}
+		require.Empty(t, receipts.tenants)
+	})
+}
+
+func TestRequestsInProgressAreBoundedPerProcessAndTenant(t *testing.T) {
+	// Given: two organizations hold every request slot.
+	var slots requestSlots
+	for range requestsPerTenant {
+		require.True(t, slots.take("org:o1"))
+		require.True(t, slots.take("org:o2"))
+	}
+	// When / Then: a third organization is refused, and so is each of the
+	// two; the unresolved tenant gets at most a caller's share.
+	require.False(t, slots.take("org:o3"))
+	require.False(t, slots.take("org:o1"))
+	slots.release("org:o2")
+	require.False(t, slots.take("org:o1"))
+	require.True(t, slots.take("org:o3"))
+	slots.release("org:o3")
+	var unresolved requestSlots
+	for range receiptsPerCaller {
+		require.True(t, unresolved.take(unresolvedTenant))
+	}
+	require.False(t, unresolved.take(unresolvedTenant))
+}
+
+func TestRequestIsRefusedWhenEveryRequestSlotIsHeld(t *testing.T) {
+	// Given: the process's request slots are all held.
+	handler := testHandler(t, http.HandlerFunc(keyAPI))
+	handler.requests.total = requestsPerProcess
+	// When
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28"))
+	// Then: refused with a retry, and served once a slot is free.
+	require.Equal(t, http.StatusTooManyRequests, recorder.Code)
+	require.Equal(t, "1", recorder.Header().Get("Retry-After"))
+	handler.requests.total = 0
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28"))
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Zero(t, handler.requests.total)
+	require.Empty(t, handler.requests.tenants)
 }
 
 func TestRequestsThatGiveUpWaitingLeaveTheProcessCount(t *testing.T) {

@@ -20,10 +20,13 @@ import (
 // receipt; past the queue, or after the wait, a request is refused. The process
 // holds at most receiptsPerProcess requests that hold or await a receipt, so
 // clients sending slowly from many addresses keep a bounded number of
-// requests, and their headers, in memory, and one organization (the verified
-// credential's) holds at most half of them, so callers of one organization
-// sending slowly from many addresses cannot have every other organization's
-// requests refused.
+// requests, and their headers, in memory, and one organization (the one its
+// project resolves to) holds at most half of them, so callers of one
+// organization sending slowly from many addresses cannot have every other
+// organization's requests refused. Requests whose organization is not
+// resolved, such as a sign-in whose project was refused, share one tenant
+// with a caller's shares (unresolvedTenant), so a user cannot add a second
+// half to their organization's.
 //
 // The body's bytes are charged as they arrive, against a process budget and
 // its caller's share of it, and its JSON values once it is received
@@ -41,12 +44,61 @@ const (
 	receiptQueue        = 64
 	receiptsPerProcess  = 512
 	receiptsPerTenant   = receiptsPerProcess / 2
+	requestsPerProcess  = 512
+	requestsPerTenant   = requestsPerProcess / 2
 	receiptWait         = 5 * time.Second
 	bodyBytesPerProcess = 96 << 20
 	bodyBytesPerTenant  = bodyBytesPerProcess / 2
 	bodyBytesPerCaller  = 6 << 20
 	bodyBlock           = 32 << 10
 )
+
+// unresolvedTenant holds the requests whose organization is not resolved; it
+// gets a caller's shares, not an organization's half.
+const unresolvedTenant = ""
+
+// tenantShares are the receipts, body bytes and requests in progress tenant
+// may hold at once.
+func tenantShares(tenant string) (receipts int, bodyBytes int64, requests int) {
+	if tenant == unresolvedTenant {
+		return receiptsPerCaller, bodyBytesPerCaller, receiptsPerCaller
+	}
+	return receiptsPerTenant, bodyBytesPerTenant, requestsPerTenant
+}
+
+// requestSlots bounds the requests in progress, from a received body until
+// the response is written, process-wide and per tenant: a receipt ends with
+// its body, before any tool runs, and the call limit is per credential, so
+// many credentials could otherwise keep any number of decoded requests and
+// running calls.
+type requestSlots struct {
+	mu      sync.Mutex
+	total   int
+	tenants map[string]int
+}
+
+func (s *requestSlots) take(tenant string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tenants == nil {
+		s.tenants = make(map[string]int)
+	}
+	if _, _, share := tenantShares(tenant); s.total >= requestsPerProcess || s.tenants[tenant] >= share {
+		return false
+	}
+	s.total++
+	s.tenants[tenant]++
+	return true
+}
+
+func (s *requestSlots) release(tenant string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.total--
+	if s.tenants[tenant]--; s.tenants[tenant] == 0 {
+		delete(s.tenants, tenant)
+	}
+}
 
 // errBodyBudget refuses a body that would take the process or the caller past
 // its share of body memory.
@@ -119,7 +171,8 @@ func (c *callerReceipts) acquire(ctx context.Context, tenant string, caller neti
 		s = &tenantShare{}
 		c.tenants[tenant] = s
 	}
-	if r.waiting >= receiptsPerCaller+receiptQueue || c.waiting >= receiptsPerProcess || s.waiting >= receiptsPerTenant {
+	receiptShare, _, _ := tenantShares(tenant)
+	if r.waiting >= receiptsPerCaller+receiptQueue || c.waiting >= receiptsPerProcess || s.waiting >= receiptShare {
 		if r.waiting == 0 && r.bytes == 0 {
 			delete(c.callers, key)
 		}
@@ -157,7 +210,8 @@ func (c *callerReceipts) acquire(ctx context.Context, tenant string, caller neti
 func (b *bodyCharge) take(n int64) error {
 	b.owner.mu.Lock()
 	defer b.owner.mu.Unlock()
-	if b.owner.bytes+n > bodyBytesPerProcess || b.caller.bytes+n > bodyBytesPerCaller || b.tenant.bytes+n > bodyBytesPerTenant {
+	_, bodyShare, _ := tenantShares(b.tenantKey)
+	if b.owner.bytes+n > bodyBytesPerProcess || b.caller.bytes+n > bodyBytesPerCaller || b.tenant.bytes+n > bodyShare {
 		b.owner.bytes -= b.bytes
 		b.caller.bytes -= b.bytes
 		b.tenant.bytes -= b.bytes
