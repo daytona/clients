@@ -91,3 +91,25 @@ func TestBudgetWorkStaysNearTheResponseSizeWhenMetadataIsLarge(t *testing.T) {
 	require.Equal(t, 20000, got.OmittedItems)
 	require.Less(t, used, uint64(128<<20))
 }
+
+func TestBudgetCountsOnlyThePagesItemsWhenNextCursorIsNotAString(t *testing.T) {
+	// Given: two items each over the budget alone, text that keeps even an
+	// empty page over it, and a next_cursor the API returned as an array,
+	// against its contract.
+	body, err := json.Marshal(map[string]any{
+		"description": strings.Repeat("d", 30000),
+		"items":       []budgetPageItem{{Name: strings.Repeat("x", 25000), Cursor: "1"}, {Name: strings.Repeat("y", 25000), Cursor: "2"}},
+		"next_cursor": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
+	})
+	require.NoError(t, err)
+	out := Response{Status: 200, Body: body, schema: pagedResponseSchema(true)}
+	// When
+	got, err := fitResponse(out)
+	// Then: only the page's items are omitted, and next_cursor is gone.
+	require.NoError(t, err)
+	require.True(t, fitsResponse(got))
+	require.Equal(t, 2, got.OmittedItems)
+	require.Empty(t, got.NextCursor)
+	require.Equal(t, []string{"A response item exceeded the output budget; use narrower filters."}, got.Notes)
+	require.NotContains(t, string(got.Body)+got.BodyText, "next_cursor")
+}

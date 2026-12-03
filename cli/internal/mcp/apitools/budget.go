@@ -188,7 +188,8 @@ type responseArray struct {
 }
 
 // responseArrays lists root's non-empty arrays in post-order with their
-// encoded lengths, and returns root's encoded length.
+// encoded lengths, and returns root's encoded length. Arrays inside root's
+// next_cursor are left out: every candidate replaces or removes it.
 func responseArrays(root *responseNode, schemas schemaSet) ([]responseArray, int) {
 	var arrays []responseArray
 	var walk func(*responseNode, schemaSet, schemaSet) int
@@ -204,6 +205,10 @@ func responseArrays(root *responseNode, schemas schemaSet) ([]responseArray, int
 				childSchemas, _ := active.property(key)
 				possibleChildren, _ := possible.property(key)
 				encoded, _ := json.Marshal(key)
+				if n == root && key == "next_cursor" {
+					size += utf8.RuneCount(encoded) + 2 + utf8.RuneCount(child.appendJSON(nil))
+					continue
+				}
 				size += utf8.RuneCount(encoded) + 2 + walk(child, childSchemas, possibleChildren)
 			}
 			if len(n.object) > 0 {
