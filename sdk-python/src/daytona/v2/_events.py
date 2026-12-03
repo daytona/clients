@@ -997,7 +997,9 @@ class WaitHub:
         # The retry hint behind that pause: each batch resumes up to 10% of
         # it later, so a client's batches do not resume in step.
         self._batch_pause_s: float = 0.0
-        # Set (and replaced) whenever a subscribe frame goes out.
+        # Set (and replaced) whenever a subscribe frame goes out, a
+        # socket's connection closes, or routing moves subscriptions
+        # (_signal_subscribes).
         self._subscribes_sent = asyncio.Event()
         self._subscribe_flush_s: float = _SUBSCRIBE_FLUSH_S
         self._stale_after_min_s: float = _STALE_AFTER_MIN_S
@@ -1294,6 +1296,8 @@ class WaitHub:
                 elif not waiter.read_once:
                     self._stop_reading(waiter)
         destination.wake.set()
+        # A final check waiting for its re-subscribe looks at its new socket.
+        self._signal_subscribes()
         if not destination.permanent_fallback:
             self._ensure_socket_task(destination)
         if destination.ws is not None and moved_ids:
@@ -1547,18 +1551,22 @@ class WaitHub:
     async def _final_check_on(self, waiter: _Waiter, sock: _SocketState, silence: float) -> bool:
         """One final check on ``sock``; True when the id moved to another
         socket before it decided (the caller starts over there)."""
-        # Batched into the next subscribe frame with every other waiter's;
-        # the silence window starts when that frame goes out. A frame that
-        # does not go out within the same window, counted from now (a socket
-        # that dropped and whose reconnect hangs), is no answer either: the
-        # one read runs then.
+        # Batched into the next subscribe frame with every other waiter's
+        # (sent at once when the window is shorter than the flush delay); the
+        # silence window starts when that frame goes out. A frame that does
+        # not go out within the same window, counted from now, on a socket
+        # with no open connection (it dropped and its reconnect hangs), is no
+        # answer either: the one read runs then, or when the connection
+        # closes later with the frame still unsent. While a connection is
+        # open the delay is the client's own pacing: the check waits for the
+        # send.
         queued_at = _clock.monotonic()
-        self._enqueue_subscribe_ids(sock, [waiter.sandbox_id])
         send_by = queued_at + (
             silence
             if waiter.deadline_at is None
             else min(silence, max(0.0, waiter.deadline_at - queued_at) / 2)
         )
+        self._enqueue_subscribe_ids(sock, [waiter.sandbox_id], within=send_by - queued_at)
         resubscribed_at = await self._subscribe_sent(waiter, queued_at, send_by)
         if resubscribed_at == "unsent":
             current = self._find_socket_for_sandbox(waiter.sandbox_id)
@@ -1620,9 +1628,10 @@ class WaitHub:
         self, waiter: _Waiter, since: float, send_by: float
     ) -> Union[float, None, Literal["unsent"]]:
         """When a subscribe of the waiter's id went out on its socket at or
-        after ``since``; ``"unsent"`` when none has by ``send_by``; ``None``
-        once the waiter is decided, its id is read in batches, or its budget
-        runs out first."""
+        after ``since``; ``"unsent"`` when none has by ``send_by`` and the
+        socket has no open connection then (or when its connection closes
+        later, the subscribe still unsent); ``None`` once the waiter is
+        decided, its id is read in batches, or its budget runs out first."""
         while self._waiter_still_pending(waiter) and waiter.read_slot is None:
             sock = self._find_socket_for_sandbox(waiter.sandbox_id)
             if sock is None or sock.reading:
@@ -1633,19 +1642,33 @@ class WaitHub:
             now = _clock.monotonic()
             if waiter.deadline_at is not None and now >= waiter.deadline_at:
                 return None
-            if now >= send_by:
+            if now >= send_by and sock.ws is None:
                 return "unsent"
+            # Woken by a send, a connection's close or a move
+            # (_signal_subscribes), by send_by, or by the budget's end.
             signal = self._subscribes_sent
             notified = asyncio.ensure_future(signal.wait())
-            left = send_by - now if waiter.deadline_at is None else min(waiter.deadline_at, send_by) - now
-            timer = asyncio.ensure_future(_sleep(left))
+            until = send_by if now < send_by else None
+            if waiter.deadline_at is not None:
+                until = waiter.deadline_at if until is None else min(until, waiter.deadline_at)
+            watched: Set[asyncio.Future[object]] = {notified, waiter.future}  # type: ignore[arg-type]
+            timer: Optional[asyncio.Future[None]] = None
+            if until is not None:
+                timer = asyncio.ensure_future(_sleep(until - now))
+                watched.add(timer)  # type: ignore[arg-type]
             try:
-                watched: Set[asyncio.Future[object]] = {notified, timer, waiter.future}  # type: ignore[arg-type]
                 await asyncio.wait(watched, return_when=asyncio.FIRST_COMPLETED)
             finally:
                 notified.cancel()
-                timer.cancel()
+                if timer is not None:
+                    timer.cancel()
         return None
+
+    def _signal_subscribes(self) -> None:
+        """Wake every final check waiting for its re-subscribe to go out: a
+        frame went out, a connection closed, or routing moved ids."""
+        self._subscribes_sent.set()
+        self._subscribes_sent = asyncio.Event()
 
     # ------------------------------------------------------------------
     # Batched reads (client_rules.fallback)
@@ -2358,6 +2381,9 @@ class WaitHub:
             self._invalidate_socket_cache(sock)
             sock.ws = None
             self._clear_pending_subscribe_ids(sock)
+            # A final check whose re-subscribe is still unsent past its window
+            # reads now: no answer can come on a closed connection.
+            self._signal_subscribes()
             if sock.reconcile_task is not None and not sock.reconcile_task.done():
                 sock.reconcile_task.cancel()
             if sock.stale_task is not None and not sock.stale_task.done():
@@ -3281,7 +3307,13 @@ class WaitHub:
                 self._resubscribe_refused_batch(sock)
             )
 
-    def _enqueue_subscribe_ids(self, sock: _SocketState, ids: List[str]) -> None:
+    def _enqueue_subscribe_ids(
+        self, sock: _SocketState, ids: List[str], *, within: Optional[float] = None
+    ) -> None:
+        """Queue subscribes for ``ids``, batched into the next flush. One that
+        must go out ``within`` less than the flush delay flushes at once: a
+        flush still waiting out its delay is brought forward (the pending
+        ids go out together, in the same frame, now)."""
         if not ids:
             return
         for sandbox_id in ids:
@@ -3289,9 +3321,16 @@ class WaitHub:
                 sock.pending_unsubscribe_ids.discard(sandbox_id)
                 sock.unsubscribe_replaced_ids.add(sandbox_id)
             sock.pending_subscribe_ids.add(sandbox_id)
-        if sock.subscribe_flush_task is None or sock.subscribe_flush_task.done():
+        soon = within is not None and 0 < within < self._subscribe_flush_s
+        waiting = sock.subscribe_flush_task is not None and not sock.subscribe_flush_task.done()
+        if waiting and soon:
+            # Still in its delay (the task releases its handle before it
+            # sends): it has read nothing yet.
+            sock.subscribe_flush_task.cancel()  # type: ignore[union-attr]
+            waiting = False
+        if not waiting:
             sock.subscribe_flush_task = asyncio.get_running_loop().create_task(
-                self._flush_pending_subscription_ids(sock)
+                self._flush_pending_subscription_ids(sock, delay=0.0 if soon else None)
             )
 
     def _enqueue_unsubscribe_ids(
@@ -3318,9 +3357,11 @@ class WaitHub:
                 self._flush_pending_subscription_ids(sock)
             )
 
-    async def _flush_pending_subscription_ids(self, sock: _SocketState) -> None:
+    async def _flush_pending_subscription_ids(
+        self, sock: _SocketState, *, delay: Optional[float] = None
+    ) -> None:
         try:
-            await _sleep(self._subscribe_flush_s)
+            await _sleep(self._subscribe_flush_s if delay is None else delay)
             if self._closed:
                 sock.pending_subscribe_ids.clear()
                 sock.pending_unsubscribe_ids.clear()
@@ -3415,6 +3456,7 @@ class WaitHub:
         sock.subscriptions.add(sandbox_id)
         self._ensure_socket_task(sock)
         sock.wake.set()
+        self._signal_subscribes()
         if sock.ws is not None:
             await self._send_subscribe_ids(sock, [sandbox_id])
 
@@ -3487,8 +3529,7 @@ class WaitHub:
                     # Paired with its answer in _answered_subscribe.
                     sock.sent_at.setdefault(sandbox_id, deque()).append(sent)
                     sock.last_sent[sandbox_id] = sent
-                self._subscribes_sent.set()
-                self._subscribes_sent = asyncio.Event()
+                self._signal_subscribes()
 
     async def _take_subscribe_budget(self, sock: _SocketState, count: int) -> None:
         """Wait until the socket's subscribe budget (the server's ids per

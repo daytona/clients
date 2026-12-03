@@ -2022,6 +2022,148 @@ async def test_the_final_check_reads_when_its_re_subscribe_cannot_go_out(
         await hub._close_hub()
 
 
+class _AnsweringWS(FakeWS):
+    """A socket that answers every subscribed id at once with a booting
+    snapshot."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.version = 0
+
+    async def send(self, data: str) -> None:
+        await super().send(data)
+        frame = json.loads(data)
+        if frame.get("type") == "subscribe":
+            self.version += 1
+            for entry in frame["ids"]:
+                self.inject(
+                    {"type": "snapshot", "id": entry["id"], "status": "booting", "version": self.version}
+                )
+
+
+class _HeldWS(FakeWS):
+    """A socket whose writes after the first subscribe never complete."""
+
+    async def send(self, data: str) -> None:
+        if self._sent:
+            await asyncio.Event().wait()
+        await super().send(data)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("budget", [0.05, 0.2, 0.39, 0.5])
+async def test_short_budgets_on_a_healthy_socket_read_nothing(
+    monkeypatch: pytest.MonkeyPatch, budget: float
+) -> None:
+    # The socket answers every subscribe at once; each final check's window
+    # is shorter than the subscribe flush delay. Its re-subscribe goes out at
+    # once and is answered: nothing is read over HTTP. On virtual time.
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    fc.prepare(_AnsweringWS())
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks = [
+                asyncio.create_task(hub.wait(f"ab{index}-region-a", predicate, timeout=budget))
+                for index in range(10)
+            ]
+            await clock.advance(budget + 1.0)
+            assert api.batches == []
+            assert api.single_reads == []
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_busy_subscribe_budget_on_a_healthy_socket_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The socket answers every subscribe at once, but the subscribe budget
+    # (scaled down: 80 ids/s, burst 320) and the stale sweep share it with
+    # 400 waits' final checks, whose re-subscribes then go out after their
+    # windows. The connection is open: the checks wait for the send, and
+    # nothing is read over HTTP. On virtual time.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_SUBSCRIBE_IDS_PER_S", 80)
+    monkeypatch.setattr(events_module, "_SUBSCRIBE_BURST", 320)
+    monkeypatch.setattr(events_module, "_STALE_SWEEP_IDS_PER_S", 15)
+    fc = FakeConnector()
+    fc.prepare(_AnsweringWS())
+    hub = WaitHub(
+        _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
+    )
+    hub._client_ping_after_s = 1000.0
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks = [
+                asyncio.create_task(hub.wait(f"ab{index}-region-a", predicate, timeout=4.0))
+                for index in range(400)
+            ]
+            for _ in range(50):
+                await clock.advance(0.1)
+            assert api.batches == []
+            assert api.single_reads == []
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_connection_that_closes_after_the_window_with_the_re_subscribe_unsent_reads_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The final check queues its re-subscribe at 15 s, but its write is held
+    # (back-pressure), so it is still unsent when its 2.5 s window ends: the
+    # connection is open, so nothing reads then. At 18.5 s the connection
+    # closes and the reconnect hangs: the re-subscribe can no longer go out,
+    # and the one read runs then. On virtual time.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_backoff", lambda _attempt: 0.0)
+    monkeypatch.setattr(events_module, "final_check_schedule", lambda _budget, *_args: (15.0, 2.5))
+    fc = FakeConnector()
+    ws = fc.prepare(_HeldWS())  # no second socket: the reconnect hangs
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._client_ping_after_s = 1000.0
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "running")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=30.0))
+            await clock.advance(0.1)
+            assert len(_subscribed(ws)) == 1
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
+            await clock.advance(14.8)
+            # The window ends at 17.5 s with the re-subscribe still queued.
+            await clock.advance(3.0)
+            assert api.batches == []
+            assert len(_subscribed(ws)) == 1
+            ws.inject_close()
+            await clock.advance(0.2)
+            assert task.done()
+            assert task.result().state == "started"
+            assert len(api.batches) == 1
+            assert api.single_reads == []
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await hub._close_hub()
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("answered_after_restart", [True, False])
 async def test_a_final_check_whose_id_moves_starts_over_on_the_new_socket(
@@ -2046,7 +2188,9 @@ async def test_a_final_check_whose_id_moves_starts_over_on_the_new_socket(
     reads: List[bool] = []
     sent_on: List[str] = []
 
-    def sent_at_once(sock: events_module._SocketState, ids: List[str]) -> None:
+    def sent_at_once(
+        sock: events_module._SocketState, ids: List[str], *, within: Optional[float] = None
+    ) -> None:
         sent_on.append(sock.key)
         for sandbox_id in ids:
             sock.last_sent[sandbox_id] = events_module._clock.monotonic()
