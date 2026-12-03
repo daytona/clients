@@ -20,7 +20,9 @@ import (
 // receipt; past the queue, or after the wait, a request is refused. The process
 // holds at most receiptsPerProcess requests that hold or await a receipt, so
 // clients sending slowly from many addresses keep a bounded number of
-// requests, and their headers, in memory.
+// requests, and their headers, in memory: authenticated callers abusing it can
+// have others refused for the 30 seconds a body may take, where without it
+// they could exhaust the process's memory.
 //
 // The body's bytes are charged as they arrive, against a process budget and
 // its caller's share of it, and its JSON values once it is received

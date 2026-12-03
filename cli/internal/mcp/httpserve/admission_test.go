@@ -345,6 +345,41 @@ func TestReceiptsAreBoundedPerProcess(t *testing.T) {
 	})
 }
 
+func TestRequestsThatGiveUpWaitingLeaveTheProcessCount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: one caller holds all its receipts.
+		var receipts callerReceipts
+		caller := netip.MustParseAddr("198.51.100.8")
+		var held []*bodyCharge
+		for range receiptsPerCaller {
+			charge, admitted := receipts.acquire(t.Context(), caller)
+			require.True(t, admitted)
+			held = append(held, charge)
+		}
+		// When: one more waits until the receipt wait ends, and another is
+		// cancelled while it waits.
+		_, timedOut := receipts.acquire(t.Context(), caller)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancelled := make(chan bool)
+		go func() {
+			_, admitted := receipts.acquire(ctx, caller)
+			cancelled <- admitted
+		}()
+		synctest.Wait()
+		cancel()
+		// Then: neither is admitted, and the process counts only the held
+		// receipts, then none once they are given back.
+		require.False(t, timedOut)
+		require.False(t, <-cancelled)
+		require.Equal(t, receiptsPerCaller, receipts.waiting)
+		for _, charge := range held {
+			charge.release()
+		}
+		require.Zero(t, receipts.waiting)
+		require.Empty(t, receipts.callers)
+	})
+}
+
 func TestBodyMemoryIsBoundedPerCaller(t *testing.T) {
 	// Given: one address holds a nearly 4 MiB body, most of its share.
 	handler := testHandler(t, http.HandlerFunc(keyAPI))

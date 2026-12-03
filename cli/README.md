@@ -684,7 +684,9 @@ ranges, not arbitrary callers.
 `daytona mcp serve` bounds the request bodies it holds and, in a Linux
 container with a memory limit, sets Go's soft memory limit to that limit
 less 512 MiB or 15%, whichever is larger (at most half the limit), unless
-`GOMEMLIMIT` is set; its startup log names the limit. Give it at least 1 GiB.
+`GOMEMLIMIT` is set; its startup log names the limit. Give it at least 1 GiB;
+at 1 GiB a full body budget keeps the garbage collector running continuously,
+which 1.5 GiB avoids.
 
 A request must name an allowed host in its `Host` header: a loopback name or
 address, the `--listen` host, or the host of an explicit `--public-url`.
