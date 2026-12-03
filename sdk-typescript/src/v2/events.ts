@@ -471,11 +471,6 @@ function jittered(value: number): number {
   return value * (1 + RECONCILE_JITTER * (Math.random() * 2 - 1))
 }
 
-/** A ±10% jitter factor for one round of a shared timer. */
-function spreadFactor(): number {
-  return 1 + (Math.random() * 2 - 1) * RECONCILE_JITTER
-}
-
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 const HYPHENATED_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 const SIMPLE_UUID = /^[0-9a-fA-F]{32}$/
@@ -1609,7 +1604,7 @@ export class WaitHub {
         if (sock.ws !== undefined && sock.ws.readyState === WS_OPEN) this.armStaleSweep(sock)
       }
       if (deadline !== undefined) {
-        const [resubscribeAfter, silence] = finalCheckSchedule(deadline - start, this.finalCheckReserveMs, this.pongDeadlineMs, spreadFactor())
+        const [resubscribeAfter, silence] = finalCheckSchedule(deadline - start, this.finalCheckReserveMs, this.pongDeadlineMs, jittered(1))
         if (resubscribeAfter < deadline - start) {
           const t = setTimeout(() => { this.finalCheck(waiter, silence) }, Math.max(0, start + resubscribeAfter - Date.now()))
           unrefTimer(t)

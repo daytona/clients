@@ -295,11 +295,6 @@ def _batch_spread() -> float:
     return 1.0 + random.uniform(0.0, 2 * _RECONCILE_JITTER)
 
 
-def _spread() -> float:
-    """A ±10% jitter factor for one round of a shared timer."""
-    return 1.0 + random.uniform(-_RECONCILE_JITTER, _RECONCILE_JITTER)
-
-
 _BASE58_ALPHABET: Final = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 _BASE58_DIGITS: Final = {char: index for index, char in enumerate(_BASE58_ALPHABET)}
 
@@ -1442,7 +1437,7 @@ class WaitHub:
                     self._ensure_stale_sweep(sock)
             if deadline is not None:
                 resubscribe_after, silence = final_check_schedule(
-                    deadline - start, self._final_check_reserve_s, self._pong_deadline_s, _spread()
+                    deadline - start, self._final_check_reserve_s, self._pong_deadline_s, _jittered(1.0)
                 )
                 if resubscribe_after < deadline - start:
                     waiter.final_check_task = loop.create_task(
