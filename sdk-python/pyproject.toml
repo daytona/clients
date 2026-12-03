@@ -13,7 +13,7 @@ readme = "README.md"
 requires-python = ">=3.10,<4.0"
 # Dependency ranges: each floor is a release the test suite passes on (the
 # python-dependency-ranges CI job installs every floor), or the first release
-# that fixes an advisory the SDK reaches (aiohttp 3.14.4, python-multipart
+# that fixes an advisory the SDK reaches (urllib3 2.8.0, aiohttp 3.14.4, python-multipart
 # 0.0.31). Each ceiling is the next major, or the next minor for a 0.x project
 # whose minors break (httpx, obstore); OpenTelemetry contrib 0.Nb releases and
 # httpx-ws are capped below 1. The SDK installs next to the user's own
@@ -36,7 +36,7 @@ dependencies = [
     "opentelemetry-sdk>=1.28.0,<2.0.0",
     "opentelemetry-exporter-otlp-proto-http>=1.28.0,<2.0.0",
     "opentelemetry-instrumentation-aiohttp-client>=0.49b0,<1",
-    "urllib3>=2.1.0,<3.0.0",
+    "urllib3>=2.8.0,<3.0.0",
     "python-socketio[asyncio-client,client]>=5.0.0,<6.0.0"
 ]
 classifiers = [

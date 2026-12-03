@@ -1103,7 +1103,7 @@ python-multipart = ">=0.0.31,<0.1.0"
 python-socketio = {version = ">=5.0.0,<6.0.0", extras = ["asyncio-client", "client"]}
 toml = ">=0.10.0,<0.11.0"
 typing-extensions = ">=4.6.1,<5"
-urllib3 = ">=2.1.0,<3.0.0"
+urllib3 = ">=2.8.0,<3.0.0"
 wsproto = ">=1.2.0,<2.0.0"
 
 [package.source]
