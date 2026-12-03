@@ -2523,7 +2523,9 @@
             ]
           },
           "name": {
-            "description": "The key's display name.",
+            "description": "The key's display name: at most 128 characters after trimming, with no\ncontrol characters.",
+            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           },
           "org_permissions": {
@@ -2634,7 +2636,8 @@
             ]
           },
           "name": {
-            "description": "The key's display name.",
+            "description": "The key's display name: at most 128 characters after trimming, with no\ncontrol characters. Absent or blank names the key `default`.",
+            "maxLength": 128,
             "type": [
               "string",
               "null"
@@ -2917,7 +2920,7 @@
         "description": "Settings for creating a Linux sandbox from an image.",
         "properties": {
           "cores_max": {
-            "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat. A positive multiple of 0.5; the system or plan cap when omitted.",
+            "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat. A positive multiple of 0.5, up to 64 cores and your organization's\nplan limit. Defaults to 16 cores, or to `cpu` rounded up to a multiple\nof 0.5 when that is larger, within the same limits.",
             "format": "double",
             "type": [
               "number",
@@ -2959,7 +2962,7 @@
             "description": "Provision a Linux desktop. An empty object selects XFCE at 1280\u00d7720.\nRequires desktop creates to be enabled. Boot limits must be at least\n1 core and 2048 MiB for XFCE, or 2 cores and 8192 MiB for GNOME."
           },
           "disk_max_mib": {
-            "description": "Per-sandbox disk limit in MiB. Same semantics as `cores_max`; when\nrestoring a snapshot, it must equal the captured disk size or be absent.",
+            "description": "Per-sandbox disk limit in MiB, up to the most disk a sandbox can have and\nyour organization's plan limit. Defaults to 256 GiB (262144 MiB), or to\n`disk_mib` when that is larger, within the same limits; when restoring a\nsnapshot, it must equal the captured disk size or be absent.",
             "format": "int32",
             "type": [
               "integer",
@@ -3020,7 +3023,7 @@
             ]
           },
           "memory_max_mib": {
-            "description": "Per-sandbox memory limit in MiB; same semantics as `cores_max`.",
+            "description": "Per-sandbox memory limit in MiB. Defaults to the most memory a sandbox\ncan have.",
             "format": "int32",
             "type": [
               "integer",
@@ -3686,7 +3689,7 @@
         "x-daytona-open-enum": true
       },
       "ForkSandboxOperation": {
-        "description": "The result of forking a sandbox.",
+        "description": "The result of forking a sandbox. A Windows child counts toward the organization's Windows sandbox limit.",
         "properties": {
           "forked_from": {
             "description": "The ID of the source sandbox.",
@@ -3697,7 +3700,7 @@
             "type": "string"
           },
           "status": {
-            "description": "The fork's status at acceptance, always `pending`. A memory fork then\nlands `paused` and a disk-only fork lands `stopped`; a fork of a\n`running` source is brought up automatically.",
+            "description": "Always `pending` at acceptance. A successful Windows fork goes directly to `running` with\nits own identity; a Windows child left `stopped` does not start automatically.\nOn Linux and macOS, a child of a running source starts or resumes automatically;\na child of a paused or stopped source stays `paused` if memory was copied, otherwise `stopped`.",
             "example": "pending",
             "type": "string"
           },
@@ -3717,14 +3720,14 @@
       "ForkSandboxRequest": {
         "properties": {
           "memory": {
-            "description": "Whether to include memory (default `true`), allowing the fork to continue running processes. `false` copies only the disk and starts fresh, without pausing the source. A stopped source is always copied disk-only. macOS supports disk-only forks: omitted selects disk-only, and `true` returns `409 NOT_SUPPORTED_FOR_CLASS`.",
+            "description": "Whether to copy memory so the child can continue the source's running processes.\nOn Linux, the default is `true`; `false` copies only the disk, and a stopped source is always copied disk-only.\nOn Windows, omit this field or pass `true` for a live memory fork; `false` is unsupported.\nOn macOS, omit this field or pass `false` for a disk-only fork; `true` is unsupported.",
             "type": [
               "boolean",
               "null"
             ]
           },
           "name": {
-            "description": "Optional name for the fork (defaults to \"<source>-fork\").",
+            "description": "Name for the new sandbox. Defaults to `<source>-fork` if that is a valid name, otherwise a generated name.",
             "type": [
               "string",
               "null"
@@ -7005,6 +7008,14 @@
               "null"
             ]
           },
+          "max_sandbox_disk_mib": {
+            "description": "The disk limit of one Linux sandbox in MiB, or `null` when only the platform maximum applies.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "max_sandbox_memory_mib": {
             "description": "The memory limit of one Linux sandbox in MiB, or `null` when only the platform maximum applies.",
             "format": "int64",
@@ -7605,14 +7616,14 @@
             "description": "The policy new sandboxes in the project are created under: `zdr` when\nthe project or its organization is `zdr`."
           },
           "not_covered": {
-            "description": "Existing resources of the project the effective policy does not cover,\nat most 1000: a policy applies only to sandboxes created after it is\nset. These are the live sandboxes created under the standard policy,\nand every image, snapshot and volume of the project, in every region.\nA sandbox, image or snapshot created in the last few seconds may not\nbe listed yet.",
+            "description": "Existing resources of the project the effective policy does not cover,\nat most 1000: a policy applies only to sandboxes created after it is\nset. These are the live sandboxes created under the standard policy,\nand every image, snapshot and volume of the project, in every region.\nA sandbox, image or snapshot created in the last few seconds may not\nbe listed yet. Only the kinds of resource the caller may read are\nlisted.",
             "items": {
               "$ref": "#/components/schemas/UncoveredResource"
             },
             "type": "array"
           },
           "not_covered_count": {
-            "description": "How many existing resources the effective policy does not cover; more\nthan the length of `not_covered` when the list is cut at 1000.",
+            "description": "How many existing resources the effective policy does not cover, of\nthe kinds the caller may read; more than the length of `not_covered`\nwhen the list is cut at 1000.",
             "format": "int64",
             "type": "integer"
           },
@@ -9206,6 +9217,11 @@
             "description": "The maximum `cores_max` of one sandbox, in cores (1 core = 2 vCPUs).",
             "format": "double",
             "type": "number"
+          },
+          "max_disk_mib": {
+            "description": "The maximum `disk_max_mib` of one sandbox, in MiB.",
+            "format": "int64",
+            "type": "integer"
           },
           "max_memory_mib": {
             "description": "The maximum `memory_max_mib` of one sandbox, in MiB.",
@@ -12499,6 +12515,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -12533,6 +12552,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -12623,6 +12645,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -12969,6 +12994,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -13281,6 +13309,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -13637,6 +13668,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -13763,6 +13797,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -13850,6 +13887,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -13956,6 +13996,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -14038,6 +14081,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "content": {
@@ -14325,6 +14371,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -14400,6 +14449,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -14492,6 +14544,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -14546,6 +14601,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -14583,6 +14641,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -14620,6 +14681,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -14688,6 +14752,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -14760,6 +14827,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "content": {
@@ -15014,6 +15084,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -15078,6 +15151,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -15206,6 +15282,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -15280,6 +15359,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -15363,6 +15445,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -15443,6 +15528,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -15589,6 +15677,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -15642,6 +15733,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -15702,6 +15796,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -15859,6 +15956,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -15924,6 +16024,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -16019,6 +16122,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -16086,6 +16192,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -16206,6 +16315,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -16367,6 +16479,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -16481,6 +16596,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -16601,6 +16719,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -16762,6 +16883,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -16913,6 +17037,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -17066,6 +17193,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -17218,6 +17348,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -17339,6 +17472,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -17499,6 +17635,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -17662,6 +17801,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -17823,6 +17965,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -17962,6 +18107,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -18109,6 +18257,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -18231,6 +18382,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -18352,6 +18506,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -18505,6 +18662,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -18626,6 +18786,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -18772,6 +18935,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -18878,6 +19044,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -19001,6 +19170,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -19123,6 +19295,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -19230,6 +19405,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -19398,6 +19576,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -19550,6 +19731,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -19672,6 +19856,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -19779,6 +19966,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -19838,6 +20028,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -19919,6 +20112,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20098,6 +20294,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20158,6 +20357,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20227,6 +20429,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20309,6 +20514,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20389,6 +20597,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20459,6 +20670,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20565,6 +20779,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20628,6 +20845,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20735,6 +20955,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20788,6 +21011,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20846,6 +21072,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20929,6 +21158,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -20989,6 +21221,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -21079,6 +21314,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -21161,6 +21399,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -21351,6 +21592,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -21472,6 +21716,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -21567,6 +21814,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -21649,6 +21899,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "content": {
@@ -21758,6 +22011,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -21843,6 +22099,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "content": {
@@ -21959,6 +22218,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -22068,6 +22330,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -22149,6 +22414,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "content": {
@@ -22279,6 +22547,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -22394,6 +22665,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -22503,6 +22777,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -22591,6 +22868,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "content": {
@@ -22707,6 +22987,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -22804,6 +23087,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -22889,6 +23175,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "content": {
@@ -22994,6 +23283,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -23098,6 +23390,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -23180,6 +23475,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -23278,6 +23576,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -23362,6 +23663,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -23422,6 +23726,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -23523,6 +23830,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -23627,6 +23937,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -23708,6 +24021,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -23865,6 +24181,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -23925,6 +24244,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -24026,6 +24348,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -24128,6 +24453,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -24209,6 +24537,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "502": {
             "content": {
@@ -24343,6 +24674,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "502": {
             "content": {
               "application/json": {
@@ -24436,6 +24770,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -24510,6 +24847,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "501": {
             "content": {
@@ -24616,6 +24956,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -24714,6 +25057,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -24810,6 +25156,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -24899,6 +25248,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -24971,6 +25323,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -25069,6 +25424,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -25149,6 +25507,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -25305,6 +25666,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -25365,6 +25729,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -25466,6 +25833,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -25534,6 +25904,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -25606,6 +25979,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -25689,6 +26065,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -25707,7 +26086,7 @@
     },
     "/projects/{project_id}/data-policy": {
       "get": {
-        "description": "Returns the project's data policy, the policy new sandboxes are created under, and the existing resources that policy does not cover. The read waits up to two seconds for every region to apply the current policy.",
+        "description": "Returns the project's data policy, the policy new sandboxes are created under, whether every region has applied the last change of the policy, and the existing resources that policy does not cover. The read waits for the regions only while that change is still being recorded, and for at most two seconds.",
         "operationId": "get_project_data_policy",
         "parameters": [
           {
@@ -25765,6 +26144,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "content": {
@@ -25857,7 +26239,7 @@
                 }
               }
             },
-            "description": "The caller cannot change the project, or the request asks for the standard policy, which only Daytona can set (`FORBIDDEN`). Switching a project to zero data retention is not available yet (`FEATURE_NOT_ENABLED`). The organization's plan does not include zero data retention (`ENTITLEMENT_REQUIRED`).",
+            "description": "The caller cannot change the project or cannot read all of its sandboxes, images, snapshots and volumes, or the request asks for the standard policy, which only Daytona can set (`FORBIDDEN`). Switching a project to zero data retention is not available yet (`FEATURE_NOT_ENABLED`). The organization's plan does not include zero data retention (`ENTITLEMENT_REQUIRED`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -25878,6 +26260,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "content": {
@@ -25901,7 +26286,11 @@
         "security": [
           {
             "user_jwt": [
-              "write:projects"
+              "write:projects",
+              "read:sandboxes",
+              "read:images",
+              "read:snapshots",
+              "read:volumes"
             ]
           }
         ],
@@ -25971,6 +26360,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -26054,6 +26446,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -26129,6 +26524,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -26212,6 +26610,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -26292,6 +26693,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -26404,6 +26808,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -26490,6 +26897,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -26570,6 +26980,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -26682,6 +27095,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -26768,6 +27184,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -26805,6 +27224,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "content": {
@@ -26886,6 +27308,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -26958,6 +27383,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -27035,6 +27463,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "502": {
             "content": {
@@ -27241,6 +27672,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -27650,6 +28084,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -27764,6 +28201,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -27957,6 +28397,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -28041,6 +28484,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -28287,6 +28733,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -28962,6 +29411,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -29175,6 +29627,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -29301,6 +29756,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -29383,6 +29841,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -29464,6 +29925,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "502": {
             "content": {
@@ -29568,6 +30032,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -29590,6 +30057,7 @@
     },
     "/sandboxes/{sandbox_id}/fork": {
       "post": {
+        "description": "Forks a persistent Linux, Windows or macOS sandbox. A Windows fork requires `windows_machine_state` and `windows_sandboxes` for the organization, a running source with a persistent disk and no attached volumes, and memory fork support on the source host. The Windows child restores on that host and goes directly to `running`, without a separate resume or start from `paused` or `stopped`.",
         "operationId": "fork_sandbox",
         "parameters": [
           {
@@ -29611,7 +30079,7 @@
               }
             }
           },
-          "description": "Optional body; omit it for a fork with the default name and the default `memory`."
+          "description": "Omit the body to use the default name and the memory setting for the source's class."
         },
         "responses": {
           "202": {
@@ -29647,6 +30115,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The organization is suspended (`ORG_SUSPENDED`), or the project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
           "403": {
             "content": {
               "application/json": {
@@ -29655,7 +30138,7 @@
                 }
               }
             },
-            "description": "The required permission is missing (`FORBIDDEN`). macOS sandboxes are unavailable (`FEATURE_NOT_ENABLED`)",
+            "description": "The required permission is missing (`FORBIDDEN`). The source sandbox is on hold (`SANDBOX_ABUSE_HOLD`). Windows or macOS sandbox creation is not enabled for the organization, or the source or project has zero data retention (`FEATURE_NOT_ENABLED`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -29685,7 +30168,7 @@
                 }
               }
             },
-            "description": "The sandbox class does not support forking, or a macOS fork asked for memory (`NOT_SUPPORTED_FOR_CLASS`). The sandbox state or configuration cannot be forked (`CONFLICT`). The sandbox is still starting, stopping or pausing, or its previous fork is still being recorded; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the fork later (`DISK_NOT_READY`).",
+            "description": "The class or requested fork mode is unsupported, or Windows memory forks are not enabled for the organization or supported for this source (`NOT_SUPPORTED_FOR_CLASS`). The source state or configuration prevents the fork, the source changed state, or another fork is in progress (`CONFLICT`). The sandbox is still starting, stopping or pausing, or its previous fork is still being recorded; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The source's secrets changed during the fork; retry (`SECRETS_TRANSITION_IN_PROGRESS`). The macOS source disk is not ready; retry later (`DISK_NOT_READY`).",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/Retry-After"
@@ -29698,6 +30181,21 @@
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The organization's Windows sandbox limit could not be verified; retry shortly (`BAD_GATEWAY`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -29706,7 +30204,7 @@
                 }
               }
             },
-            "description": "The sandbox cannot be forked now (`SERVICE_UNAVAILABLE`)",
+            "description": "The fork is temporarily unavailable, including when there is no capacity for a child where the Windows source runs (`SERVICE_UNAVAILABLE`)",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/Retry-After"
@@ -29932,6 +30430,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -30037,6 +30538,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -30101,6 +30605,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "502": {
             "content": {
@@ -30201,6 +30708,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -30356,6 +30866,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -30452,6 +30965,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -30558,6 +31074,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -30633,6 +31152,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -30728,6 +31250,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -30849,6 +31374,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -30947,6 +31475,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "503": {
             "content": {
@@ -31079,6 +31610,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -31158,6 +31692,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -31253,6 +31790,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -31459,6 +31999,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -31610,6 +32153,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "502": {
             "content": {
               "application/json": {
@@ -31702,6 +32248,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -31759,6 +32308,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -32080,6 +32632,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -32151,6 +32706,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "502": {
             "content": {
@@ -32248,6 +32806,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "502": {
             "content": {
@@ -32444,6 +33005,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -32565,6 +33129,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "502": {
             "content": {
               "application/json": {
@@ -32659,6 +33226,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "502": {
             "content": {
@@ -33082,6 +33652,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -33296,6 +33869,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -33421,6 +33997,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -33507,6 +34086,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -33552,6 +34134,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "502": {
             "content": {
@@ -33649,6 +34234,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -34004,6 +34592,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "501": {
             "content": {
               "application/json": {
@@ -34143,6 +34734,9 @@
               }
             }
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "502": {
             "content": {
               "application/json": {
@@ -34237,6 +34831,9 @@
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [

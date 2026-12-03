@@ -34,8 +34,8 @@ class ForkSandboxRequest(BaseModel):
     """
     ForkSandboxRequest
     """ # noqa: E501
-    memory: Optional[StrictBool] = Field(default=None, description="Whether to include memory (default `true`), allowing the fork to continue running processes. `false` copies only the disk and starts fresh, without pausing the source. A stopped source is always copied disk-only. macOS supports disk-only forks: omitted selects disk-only, and `true` returns `409 NOT_SUPPORTED_FOR_CLASS`.")
-    name: Optional[StrictStr] = Field(default=None, description="Optional name for the fork (defaults to \"<source>-fork\").")
+    memory: Optional[StrictBool] = Field(default=None, description="Whether to copy memory so the child can continue the source's running processes. On Linux, the default is `true`; `false` copies only the disk, and a stopped source is always copied disk-only. On Windows, omit this field or pass `true` for a live memory fork; `false` is unsupported. On macOS, omit this field or pass `false` for a disk-only fork; `true` is unsupported.")
+    name: Optional[StrictStr] = Field(default=None, description="Name for the new sandbox. Defaults to `<source>-fork` if that is a valid name, otherwise a generated name.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["memory", "name"]
 

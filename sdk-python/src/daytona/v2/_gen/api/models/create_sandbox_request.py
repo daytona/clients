@@ -40,20 +40,20 @@ class CreateSandboxRequest(BaseModel):
     """
     Settings for creating a Linux sandbox from an image.
     """ # noqa: E501
-    cores_max: Optional[Union[StrictFloat, StrictInt]] = Field(default=None, description="Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots at. A positive multiple of 0.5; the system or plan cap when omitted.")
+    cores_max: Optional[Union[StrictFloat, StrictInt]] = Field(default=None, description="Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots at. A positive multiple of 0.5, up to 64 cores and your organization's plan limit. Defaults to 16 cores, or to `cpu` rounded up to a multiple of 0.5 when that is larger, within the same limits.")
     cpu: Optional[Union[StrictFloat, StrictInt]] = Field(default=None, description="Reserved CPU, in cores (1 core = 2 vCPUs).")
     cpu_arch: Optional[StrictStr] = Field(default=None, description="The CPU architecture the sandbox requires. Omit it to use the region default — unless the image was imported from Daytona v0 and `cpu_type` is omitted too, in which case the architecture that image was imported for is used.")
     cpu_type: Optional[StrictStr] = Field(default=None, description="Preferred CPU type.")
     create_timeout_seconds: Optional[StrictInt] = Field(default=None, description="Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.")
     desktop: Optional[DesktopConfig] = None
-    disk_max_mib: Optional[StrictInt] = Field(default=None, description="Per-sandbox disk limit in MiB. Same semantics as `cores_max`; when restoring a snapshot, it must equal the captured disk size or be absent.")
+    disk_max_mib: Optional[StrictInt] = Field(default=None, description="Per-sandbox disk limit in MiB, up to the most disk a sandbox can have and your organization's plan limit. Defaults to 256 GiB (262144 MiB), or to `disk_mib` when that is larger, within the same limits; when restoring a snapshot, it must equal the captured disk size or be absent.")
     disk_mib: Optional[StrictInt] = Field(default=None, description="Writable disk size in MiB.")
     env: Optional[Dict[str, StrictStr]] = Field(default=None, description="Sandbox-specific environment variables (real values, verbatim). Names must be POSIX-ish identifiers (`[A-Za-z_][A-Za-z0-9_]*`). Names the platform reserves for its own use, including every `DAYTONA_*` name other than `DAYTONA_API_URL`, `DAYTONA_OTEL_ENDPOINT` and `DAYTONA_DOCKER_START` (so `DAYTONA_SANDBOX_TOKEN` too), fail the create with 400 naming the key.")
     idempotency_key: Optional[StrictStr] = Field(default=None, description="Key used to replay the same create operation safely.")
     image: Optional[StrictStr] = Field(default=None, description="Image name or `img_…` id. Omit to boot the platform default image.")
     labels: Optional[Dict[str, StrictStr]] = Field(default=None, description="User-defined labels.")
     lifecycle_policy: Optional[UpdateSandboxLifecyclePolicyRequest] = Field(default=None, description="Automatic timeout and idle-expiry behavior.")
-    memory_max_mib: Optional[StrictInt] = Field(default=None, description="Per-sandbox memory limit in MiB; same semantics as `cores_max`.")
+    memory_max_mib: Optional[StrictInt] = Field(default=None, description="Per-sandbox memory limit in MiB. Defaults to the most memory a sandbox can have.")
     memory_mib: Optional[StrictInt] = Field(default=None, description="Reserved memory in MiB.")
     name: Optional[StrictStr] = Field(default=None, description="Sandbox name. A name is generated when omitted.")
     network_policy: Optional[SetSandboxNetworkPolicyRequest] = Field(default=None, description="Outbound network rules applied to the sandbox.")
