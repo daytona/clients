@@ -3709,7 +3709,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@opentelemetry/otlp-exporter-base@npm:0.301.2":
+"@opentelemetry/otlp-exporter-base@npm:0.301.2, @opentelemetry/otlp-exporter-base@npm:^0.301.2":
   version: 0.301.2
   resolution: "@opentelemetry/otlp-exporter-base@npm:0.301.2"
   dependencies:
@@ -3761,7 +3761,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@opentelemetry/resources@npm:3.1.1":
+"@opentelemetry/resources@npm:3.1.1, @opentelemetry/resources@npm:^3.1.1":
   version: 3.1.1
   resolution: "@opentelemetry/resources@npm:3.1.1"
   dependencies:
@@ -6807,6 +6807,8 @@ __metadata:
     "@opentelemetry/api": "npm:^1.10.0"
     "@opentelemetry/exporter-trace-otlp-http": "npm:^0.301.2"
     "@opentelemetry/instrumentation-http": "npm:^0.301.2"
+    "@opentelemetry/otlp-exporter-base": "npm:^0.301.2"
+    "@opentelemetry/resources": "npm:^3.1.1"
     "@opentelemetry/sdk-node": "npm:^0.301.2"
     "@opentelemetry/sdk-trace": "npm:^3.1.1"
     "@opentelemetry/semantic-conventions": "npm:^1.45.0"
