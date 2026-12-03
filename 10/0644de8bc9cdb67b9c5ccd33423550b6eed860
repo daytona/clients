@@ -1,0 +1,19 @@
+cli/cmd/sandbox_exec_shell_test.go
+  s_c8b194d148f642::t_b9a7b7a728f50f 62-64,66-68,70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "100644de8bc9cdb67b9c5ccd33423550b6eed860",
+  "prompts": {},
+  "sessions": {
+    "s_c8b194d148f642": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4262a82ffecaEhn7EA2EpC9d",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
