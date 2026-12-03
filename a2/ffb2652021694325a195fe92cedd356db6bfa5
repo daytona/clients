@@ -1,0 +1,110 @@
+upgrade/typescript/tests/direct-rewrites.test.ts
+  s_85f4942bccc5e9::t_e90d9f3f128258 54
+  s_85f4942bccc5e9::t_ab86947dc82b82 1-53,55-142
+changelog.d/upgrade-rewrite-direct.added.md
+  s_85f4942bccc5e9::t_0e44d484b9aa2a 1-13
+upgrade/typescript/tests/helpers.ts
+  s_85f4942bccc5e9::t_dc2c4979835537 32,35-39
+  s_85f4942bccc5e9::t_bc1ae717256470 40
+upgrade/python/tests/fixtures/rewrite-direct/input/app.py
+  s_85f4942bccc5e9::t_bb8bd2fd063712 1-50
+upgrade/typescript/src/mapping.ts
+  s_85f4942bccc5e9::t_e9ef295ccf582a 7,67-69,71-74,87
+upgrade/typescript/src/run.ts
+  s_85f4942bccc5e9::t_cf092bc3045f9b 19,198-201,318
+upgrade/typescript/src/direct-rewrites.ts
+  s_85f4942bccc5e9::t_4cfa1a19e37b32 1-119
+upgrade/typescript/tests/fake-sdk-v2/package.json
+  s_85f4942bccc5e9::t_9b15d98520e381 1
+upgrade/python/src/daytona_upgrade/project.py
+  s_85f4942bccc5e9::t_afede23c362389 64-65
+upgrade/typescript/src/arguments.ts
+  s_85f4942bccc5e9::t_cf092bc3045f9b 16,29,37-41
+upgrade/python/tests/fixtures/rewrite-direct/expected/async_app.py
+  s_85f4942bccc5e9::t_d2147d824ece22 1-8
+upgrade/python/tests/fixtures/rewrite-direct/input/legacy.py
+  s_85f4942bccc5e9::t_bb8bd2fd063712 1-6
+upgrade/python/tests/fixtures/rewrite-direct/expected/legacy.py
+  s_85f4942bccc5e9::t_d2147d824ece22 1-6
+upgrade/typescript/tests/fixtures/rewrite-direct/input/index.ts
+  s_85f4942bccc5e9::t_099744c5b7dadd 1-36
+upgrade/typescript/tests/fake-sdk-v2/lib/index.d.ts
+  s_85f4942bccc5e9::t_9b15d98520e381 1-7
+upgrade/python/tests/fixtures/rewrite-direct/input/async_app.py
+  s_85f4942bccc5e9::t_bb8bd2fd063712 1-8
+upgrade/python/src/daytona_upgrade/source_transform.py
+  s_85f4942bccc5e9::t_afede23c362389 15,37-39
+upgrade/python/src/daytona_upgrade/direct_rewrites.py
+  s_85f4942bccc5e9::t_47368a342420c9 38-40,265-269
+  s_85f4942bccc5e9::t_740a8d24d27002 17,43-52,274-275
+  s_85f4942bccc5e9::t_fd2e566eaa859b 441-442
+  s_85f4942bccc5e9::t_36baa6531430d6 1-16,18-37,41-42,53-264,270-273,276-440,443-516
+upgrade/python/tests/fixtures/rewrite-direct/input/requirements.txt
+  s_85f4942bccc5e9::t_bb8bd2fd063712 1
+upgrade/typescript/tests/fixtures/rewrite-direct/expected/legacy.ts
+  s_85f4942bccc5e9::t_099744c5b7dadd 1-9
+cli/cmd/upgrade.go
+  s_85f4942bccc5e9::t_a8e0c812332dce 131-132
+upgrade/typescript/tests/fixtures/rewrite-direct/input/legacy.ts
+  s_85f4942bccc5e9::t_099744c5b7dadd 1-9
+upgrade/typescript/tests/fixtures/rewrite-direct/expected/index.ts
+  s_85f4942bccc5e9::t_099744c5b7dadd 1-34
+upgrade/python/src/daytona_upgrade/cli.py
+  s_85f4942bccc5e9::t_afede23c362389 97-101,197-198,269
+upgrade/python/tests/test_fixtures.py
+  s_85f4942bccc5e9::t_b529328f6008f0 44,62-63,84-90,96-97,104
+upgrade/python/tests/fixtures/rewrite-direct/expected/app.py
+  s_85f4942bccc5e9::t_d2147d824ece22 1-48
+upgrade/typescript/tests/fixtures.test.ts
+  s_85f4942bccc5e9::t_dc2c4979835537 12-16,22,34
+upgrade/typescript/README.md
+  s_85f4942bccc5e9::t_7d5a48e947ab6a 232-241
+  s_85f4942bccc5e9::t_a8e0c812332dce 273
+upgrade/python/src/daytona_upgrade/models.py
+  s_85f4942bccc5e9::t_fb4238cbb6eec7 13,31,82-110,147,225-227,231-245,282
+upgrade/typescript/tests/fixtures/rewrite-direct/expected/package.json
+  s_85f4942bccc5e9::t_099744c5b7dadd 1
+upgrade/typescript/src/rewrite-template.ts
+  s_85f4942bccc5e9::t_3d73897a72c707 1-33,35
+  s_85f4942bccc5e9::t_24202299818571 34
+upgrade/typescript/tests/fixtures/rewrite-direct/input/package.json
+  s_85f4942bccc5e9::t_099744c5b7dadd 1
+upgrade/python/tests/fixtures/rewrite-direct/expected/requirements.txt
+  s_85f4942bccc5e9::t_d2147d824ece22 1
+upgrade/typescript/src/model.ts
+  s_85f4942bccc5e9::t_e9ef295ccf582a 6,24-25,27-28,43,56
+upgrade/python/README.md
+  s_85f4942bccc5e9::t_a8e0c812332dce 52,71-77
+  s_85f4942bccc5e9::t_ae0d87a2f2525a 78
+upgrade/python/tests/test_direct_rewrites.py
+  s_85f4942bccc5e9::t_5a190ee68b79b9 1-59,61-191
+  s_85f4942bccc5e9::t_ed61e149406532 60
+.licenserc.yaml
+  s_85f4942bccc5e9::t_9b15d98520e381 74
+upgrade/typescript/tests/fake-sdk-v2/lib/v0/index.d.ts
+  s_85f4942bccc5e9::t_a9d5693d2043eb 1-13
+upgrade/typescript/tests/fake-sdk-v2/lib/v2/Daytona.d.ts
+  s_85f4942bccc5e9::t_e792a2a3abe8bd 1-4
+upgrade/typescript/tests/fake-sdk-v2/lib/v2/Process.d.ts
+  s_85f4942bccc5e9::t_a26ce44e256d5e 1-13
+upgrade/typescript/tests/fake-sdk-v2/lib/v2/Sandbox.d.ts
+  s_85f4942bccc5e9::t_e0519387fa8c42 1-4
+upgrade/typescript/tests/fake-sdk-v2/lib/v2/index.d.ts
+  s_85f4942bccc5e9::t_c849d406578edf 1-2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a2ffb2652021694325a195fe92cedd356db6bfa5",
+  "prompts": {},
+  "sessions": {
+    "s_85f4942bccc5e9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4262d9fffeicBz9kxammFmq0",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
