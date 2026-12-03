@@ -6,6 +6,7 @@ package cmd
 import (
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -76,6 +77,47 @@ func TestSandboxSecretsGetPrintsTheETag(t *testing.T) {
 	require.Equal(t, `"rev-3"`, out["etag"])
 	require.Equal(t, []any{"GITHUB_TOKEN"}, out["secrets"])
 	require.Equal(t, float64(3), out["desired_revision"])
+}
+
+// The table output shows the variable each secret is injected under; JSON
+// passes the response's bindings through.
+func TestSandboxSecretsGetShowsBindings(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"aliased", `{"secrets":["GITHUB_TOKEN","tenant-key"],"desired_revision":3,"bindings":[{"name":"GITHUB_TOKEN","env":"GITHUB_TOKEN"},{"name":"tenant-key","env":"OPENAI_API_KEY"}]}`, "GITHUB_TOKEN:GITHUB_TOKEN,tenant-key:OPENAI_API_KEY"},
+		{"absent", sandboxSecretsBody, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeAPI(t)
+			f.handle(http.MethodGet, "/sandboxes/"+settingsSandboxID, sandboxDetailHandler)
+			f.handle(http.MethodGet, "/sandboxes/"+settingsSandboxID+"/secrets", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("ETag", `"rev-3"`)
+				_, _ = io.WriteString(w, tc.body)
+			})
+			stdout, stderr, code := runReported(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", "k", "-o", "table", "sandbox", "secrets", "get", settingsSandboxID)
+			require.Equal(t, 0, code, stderr)
+			var row string
+			for _, line := range strings.Split(stdout, "\n") {
+				if fields := strings.Fields(line); len(fields) > 0 && strings.EqualFold(fields[0], "bindings") {
+					row = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), fields[0]))
+				}
+			}
+			require.Contains(t, strings.ToLower(stdout), "bindings", stdout)
+			require.Equal(t, tc.want, row, stdout)
+
+			stdout, stderr, code = runReported(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", "k", "-o", "json", "sandbox", "secrets", "get", settingsSandboxID)
+			require.Equal(t, 0, code, stderr)
+			if tc.want == "" {
+				require.NotContains(t, mustJSON(t, stdout), "bindings")
+			} else {
+				require.Equal(t, []any{
+					map[string]any{"name": "GITHUB_TOKEN", "env": "GITHUB_TOKEN"},
+					map[string]any{"name": "tenant-key", "env": "OPENAI_API_KEY"},
+				}, mustJSON(t, stdout)["bindings"])
+			}
+		})
+	}
 }
 
 // Without --if-match, set reads the current ETag and sends it, so a change
