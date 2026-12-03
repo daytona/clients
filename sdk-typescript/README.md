@@ -1636,7 +1636,10 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   still unconfirmed: then the wait ends with that reported state
   (`SandboxTerminalStateError`). The handle keeps the last state it was told.
 - **The final check:** with min(15 s, a quarter of the budget) left (±10%),
-  a bounded wait asks the stream for a fresh snapshot of its sandbox. If
+  a bounded wait whose sandbox's stream is deciding it asks the stream for a
+  fresh snapshot of its sandbox. A wait read in batches then (events off, or
+  no working stream, as below) has no final check: its batched reads already
+  read the sandbox. If
   that sandbox's own answer (a snapshot, or a not-found) does not arrive
   within min(10 s, half the budget then left), counted from when that request
   went out, or the stream refuses the request (`LIMIT`), or the request
@@ -1692,9 +1695,10 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   field the answer carries with a value replaces the handle's, while a field
   it omits or sends as null keeps the handle's (these answers carry no
   labels, lifecycle policy, spot, run timestamps, macOS boot mode or
-  reservation). The error message is the exception: these answers always
-  carry it, so a null clears the handle's, as a stream report without one
-  does. An answer item that breaks the contract fails only its own wait, and
+  reservation). The error message is the exception: an explicit null
+  clears the handle's, as a stream report without one does (the API sends
+  null when no failure is recorded), while an answer that omits the field
+  keeps the handle's. An answer item that breaks the contract fails only its own wait, and
   one that names no sandbox is skipped. A sandbox the answer omits is missing
   (`NotFoundError`; for a delete, done), unless the answer could not cover every
   region or carried an item naming no sandbox (or no known one), or an item

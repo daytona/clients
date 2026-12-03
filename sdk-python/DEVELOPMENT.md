@@ -209,7 +209,8 @@ Reads in `_wait_for_state`:
   `(wire status, version)` goes into `refuted`, frames and held states
   repeating it decide nothing (`repeated_at` makes the final check still
   read), and while it repeats it is read again on the back-off of
-  `_CONFIRM_REREAD_S` then every `_CONFIRM_REREAD_MAX_S`, counted from when
+  `_CONFIRM_REREAD_S` (2 s, 4 s, 8 s, 16 s) then every `_CONFIRM_REREAD_MAX_S`
+  (30 s), counted from when
   the last read's answer arrived (`_Confirm.answered_at`, one instant for
   every sandbox the request read, so they fall due together however long
   their waits take to resume) (each lengthened

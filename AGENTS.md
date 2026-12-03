@@ -1208,7 +1208,10 @@ TypeScript tool).
   later). A wait
   whose target is `destroyed` ends on it with no read. A
   bounded
-  wait re-subscribes once more when min(15 s, budget / 4) of it is left, ±10%
+  wait whose socket is deciding it (a wait read in batches then, events off
+  included, has no final check: Python `_final_check` returns on
+  `sock.reading`, TypeScript `finalCheck` likewise, Go `onTimer` while the
+  wait is a batch member) re-subscribes once more when min(15 s, budget / 4) of it is left, ±10%
   (the final check, batched into the next subscribe frame), and only if the
   id's own answer to it (a snapshot or a per-id NOT_FOUND answering that
   re-subscribe) does not arrive within min(the pong deadline 10 s, half the
