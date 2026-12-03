@@ -389,8 +389,9 @@ func TestWrapDaytonaError_KeepsSentinelMatching(t *testing.T) {
 func TestConvertErrors_TransportFailureKeepsCause(t *testing.T) {
 	cause := &url.Error{Op: "Get", URL: "http://toolbox.test/files", Err: context.DeadlineExceeded}
 	for name, convert := range map[string]func(error, *http.Response) error{
-		"api":     sdkerrors.ConvertAPIError,
-		"toolbox": sdkerrors.ConvertToolboxError,
+		"api":       sdkerrors.ConvertAPIError,
+		"toolbox":   sdkerrors.ConvertToolboxError,
+		"analytics": sdkerrors.ConvertAnalyticsError,
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := convert(cause, nil)

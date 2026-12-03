@@ -775,7 +775,9 @@ class Sandbox(SandboxDto):
                 deleted. Retrying does not help.
             DaytonaRateLimitError: The request was rate limited, for example its access check
                 on a burst of first calls across many Sandboxes. Retry after the delay in the
-                ``Retry-After`` response header (``error.headers``).
+                ``Retry-After`` response header (``error.headers``). The synchronous client has
+                already retried such a response a few times, waiting as ``Retry-After`` asks,
+                before raising this error.
             DaytonaAuthenticationError: The API key or token was not accepted.
         """
         if end is None:

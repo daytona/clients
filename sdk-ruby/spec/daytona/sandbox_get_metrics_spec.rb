@@ -46,5 +46,29 @@ RSpec.describe Daytona::Sandbox do
         expect(stub).to have_been_requested.once
       end
     end
+
+    context 'without an Analytics API' do
+      let(:sandbox) do
+        described_class.new(
+          sandbox_dto: build_sandbox_dto(toolbox_proxy_url: 'https://proxy.example.com/toolbox'),
+          config: build_config,
+          sandbox_api: api,
+          subscription_manager: manager,
+          analytics_api_url_provider: -> { '' }
+        )
+      end
+
+      it 'maps a control-plane error to the Sdk error for its status' do
+        stub = stub_request(:get, %r{\Ahttps://api\.example\.com/sandbox/#{sandbox.id}/telemetry/metrics\?})
+               .to_return(status: 404, body: '{"message":"Sandbox not found"}',
+                          headers: { 'Content-Type' => 'application/json' })
+
+        expect { sandbox.get_metrics }.to raise_error(Daytona::Sdk::NotFoundError) { |error|
+          expect(error.status_code).to eq(404)
+          expect(error.message).to eq('Failed to get sandbox metrics: Sandbox not found')
+        }
+        expect(stub).to have_been_requested.once
+      end
+    end
   end
 end

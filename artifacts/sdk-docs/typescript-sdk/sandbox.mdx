@@ -409,14 +409,11 @@ daemon and does not go through the Analytics API.
 
 **Throws**:
 
-The Sandbox was not found, for example because it has been deleted.
-Retrying does not help.
+- `DaytonaNotFoundError` - If the Sandbox was not found, for example because it has been deleted. Retrying does not help.
 
-The request was rate limited, for example its access check on a
-burst of first calls across many Sandboxes. Retry after the delay in the `retry-after` response
-header (`error.headers`).
+- `DaytonaRateLimitError` - If the request was rate limited, for example its access check on a burst of first calls across many Sandboxes. Retry after the delay in the `retry-after` response header (`error.headers`).
 
-The API key or token was not accepted.
+- `DaytonaAuthenticationError` - If the API key or token was not accepted.
 
 **Example:**
 
