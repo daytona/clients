@@ -17,7 +17,9 @@ class AsyncSecretService:
     host or the dashboard, and keep Daytona client credentials on the trusted host, not in the Sandbox.
     Mount existing organization Secret names through the create-sandbox ``secrets`` field.
     The Sandbox receives opaque placeholders, substituted only in HTTPS request headers to
-    allowed hosts. See ``Secret`` for supported transports and host restrictions.
+    allowed hosts. Secrets created with omitted or empty ``hosts`` permit any HTTPS destination.
+    Set a narrow list of exact provider hostnames for every Secret. See ``Secret`` for supported
+    transports and host restrictions.
     """
 
     def __init__(self, secret_api: SecretApi):

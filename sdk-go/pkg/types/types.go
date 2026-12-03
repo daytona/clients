@@ -119,8 +119,11 @@ type SandboxBaseParams struct {
 	// Secrets maps an environment variable name to the name of an existing
 	// organization secret. The injected env var holds an opaque placeholder,
 	// substituted only in HTTPS request headers to the secret's allowed hosts.
+	// Every referenced secret name must already exist in the organization.
 	// Provision secrets from a trusted host or the dashboard before mounting
-	// their names. See [Secret] for supported transports and host restrictions.
+	// their names. Secrets created with omitted or empty Hosts permit any HTTPS
+	// destination. Set a narrow list of exact provider hostnames for every secret.
+	// See [Secret] for supported transports and host restrictions.
 	Secrets         map[string]string
 	NetworkBlockAll bool
 	// Kvm exposes KVM (/dev/kvm) inside the sandbox via nested virtualization.
@@ -216,12 +219,18 @@ type Volume struct {
 // A Secret stores a write-only plaintext value that is never returned by the
 // API. A sandbox's env var holds the opaque [Secret.Placeholder] token instead.
 // Substitution applies only to HTTPS request headers sent to allowed
-// [Secret.Hosts]. Send the literal placeholder; supported HTTP Basic
-// authentication is the exception to the literal-placeholder requirement.
+// [Secret.Hosts]. Send the literal placeholder. For HTTP Basic authentication,
+// Base64-encode "username:password" with the literal placeholder in either field,
+// then send "Authorization: Basic <encoded credentials>". Standard and URL-safe
+// Base64, with or without padding, are accepted. The proxy decodes the credentials,
+// substitutes placeholders, and re-encodes them using the same Base64 variant.
+//
+// Secrets created with omitted or empty Hosts permit any HTTPS destination.
+// Set a narrow list of exact provider hostnames for every secret.
+// Allowed hosts do not limit API actions or charges.
 //
 // Substitution does not apply to bodies, query strings, SSH, native database
 // or raw TCP traffic, WebSocket messages, local signing, or inbound verification.
-// Prefer exact provider hostnames. Allowed hosts do not limit API actions or charges.
 type Secret struct {
 	ID          string  `json:"id"`
 	Name        string  `json:"name"`
@@ -229,7 +238,8 @@ type Secret struct {
 	// Placeholder is the opaque token injected as the env var value in sandboxes.
 	Placeholder string `json:"placeholder"`
 	// Hosts are the allowed hosts this secret may be sent to. Entries are exact
-	// hostnames or "*." wildcards (without ports).
+	// hostnames or "*." wildcards (without ports); "*" permits any host.
+	// An empty list is unrestricted.
 	Hosts     []string  `json:"hosts"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -249,7 +259,9 @@ type CreateSecretParams struct {
 	// Description is an optional human-readable description.
 	Description *string
 	// Hosts are the allowed hosts this secret may be sent to. Entries are exact
-	// hostnames or "*." wildcards (without ports).
+	// hostnames or "*." wildcards (without ports); "*" permits any host.
+	// Omitted or empty hosts permit any HTTPS destination. Set a narrow list
+	// of exact provider hostnames.
 	Hosts []string
 }
 
@@ -261,7 +273,9 @@ type UpdateSecretParams struct {
 	// Description is an optional human-readable description.
 	Description *string
 	// Hosts are the allowed hosts this secret may be sent to. Entries are exact
-	// hostnames or "*." wildcards (without ports).
+	// hostnames or "*." wildcards (without ports); "*" permits any host.
+	// Nil leaves the hosts unchanged; an empty non-nil slice removes host
+	// restrictions. Set a narrow list of exact provider hostnames.
 	Hosts []string
 }
 

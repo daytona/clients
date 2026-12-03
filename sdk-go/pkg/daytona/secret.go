@@ -19,8 +19,10 @@ import (
 // Daytona client credentials on the trusted host, not in the sandbox.
 // Reference existing secret names through [types.SandboxBaseParams.Secrets].
 // The sandbox receives opaque placeholders, substituted only in HTTPS request
-// headers to allowed hosts. See [types.Secret] for supported transports and
-// host restrictions. Access through [Client.Secret].
+// headers to allowed hosts. Secrets created with omitted or empty Hosts permit
+// any HTTPS destination. Set a narrow list of exact provider hostnames for every
+// secret. See [types.Secret] for supported transports and host restrictions.
+// Access through [Client.Secret].
 //
 // Example:
 //

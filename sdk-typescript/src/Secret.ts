@@ -18,18 +18,23 @@ import { WithInstrumentation } from './utils/otel.decorator'
  * The plaintext `value` is write-only and is never returned by the API. When a Secret is
  * referenced from a Sandbox, the injected environment variable holds the opaque
  * {@link Secret.placeholder} token, not the real value. Substitution applies only to HTTPS
- * request headers sent to allowed {@link Secret.hosts}. Send the literal placeholder;
- * supported HTTP Basic authentication is the exception to the literal-placeholder requirement.
+ * request headers sent to allowed {@link Secret.hosts}. Send the literal placeholder.
+ * For HTTP Basic authentication, Base64-encode `username:password` with the literal placeholder
+ * in either field, then send `Authorization: Basic <encoded credentials>`. Standard and URL-safe
+ * Base64, with or without padding, are accepted. The proxy decodes the credentials, substitutes
+ * placeholders, and re-encodes them using the same Base64 variant.
+ *
+ * Secrets created with omitted or empty `hosts` permit any HTTPS destination. Set a narrow
+ * list of exact provider hostnames for every Secret. Allowed hosts do not limit API actions or charges.
  *
  * Substitution does not apply to bodies, query strings, SSH, native database or raw TCP traffic,
- * WebSocket messages, local signing, or inbound verification. Prefer exact provider hostnames.
- * Allowed hosts do not limit API actions or charges.
+ * WebSocket messages, local signing, or inbound verification.
  *
  * @property {string} id - Unique identifier for the Secret
  * @property {string} name - Name of the Secret (unique within the organization)
  * @property {string} [description] - Optional description of the Secret
  * @property {string} placeholder - Opaque token (`dtn_secret_<id>`) injected as the env var value
- * @property {string[]} hosts - Hosts the Secret value may be sent to (may be empty)
+ * @property {string[]} hosts - Hosts the Secret value may be sent to; an empty list is unrestricted
  * @property {string} createdAt - Date and time when the Secret was created
  * @property {string} updatedAt - Date and time when the Secret was last updated
  */
@@ -46,9 +51,9 @@ export type Secret = SecretModel & { __brand: 'Secret' }
  * unique within the organization.
  * @property {string} value - The plaintext Secret value. Stored encrypted and never returned by the API.
  * @property {string} [description] - Optional description of the Secret
- * @property {string[]} [hosts] - Hosts the Secret value may be sent to. Each entry is a hostname
- * (`api.example.com`) or a `*.` wildcard (`*.example.com`); ports are not supported. Omit to leave
- * the Secret unrestricted.
+ * @property {string[]} [hosts] - Hosts the Secret value may be sent to. Entries are hostnames
+ * (`api.example.com`), `*.` wildcards (`*.example.com`), or `*` (any host); ports are not supported.
+ * Omitted or empty hosts permit any HTTPS destination. Set a narrow list of exact provider hostnames.
  */
 export interface CreateSecretParams {
   name: string
@@ -64,7 +69,7 @@ export interface CreateSecretParams {
  * @property {string} [value] - Replaces the stored Secret value when present
  * @property {string} [description] - Optional description of the Secret
  * @property {string[]} [hosts] - Hosts the Secret value may be sent to. Same constraints as
- * {@link CreateSecretParams.hosts}.
+ * {@link CreateSecretParams.hosts}. Omit to leave unchanged; an empty list removes host restrictions.
  */
 export interface UpdateSecretParams {
   value?: string
@@ -108,8 +113,9 @@ export interface ListSecretsResponse extends Omit<ListSecretsResponseDto, 'items
  * Provision Secrets from a trusted host or the dashboard, and keep Daytona client credentials
  * on the trusted host, not in the Sandbox. Mount existing organization Secret names through
  * the create-sandbox `secrets` field. The Sandbox receives opaque placeholders, substituted
- * only in HTTPS request headers to allowed hosts. See {@link Secret} for supported transports
- * and host restrictions.
+ * only in HTTPS request headers to allowed hosts. Secrets created with omitted or empty `hosts`
+ * permit any HTTPS destination. Set a narrow list of exact provider hostnames for every Secret.
+ * See {@link Secret} for supported transports and host restrictions.
  *
  * @class
  */

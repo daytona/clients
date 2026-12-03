@@ -6,11 +6,16 @@
 module Daytona
   # Organization-scoped Secret metadata. Sandbox environment variables hold opaque placeholders,
   # not the plaintext value. Substitution applies only to HTTPS request headers to allowed hosts.
-  # Send the literal placeholder; supported HTTP Basic authentication is the exception to this requirement.
+  # Send the literal placeholder. For HTTP Basic authentication, Base64-encode `username:password`
+  # with the literal placeholder in either field, then send `Authorization: Basic <encoded credentials>`.
+  # Standard and URL-safe Base64, with or without padding, are accepted. The proxy decodes the
+  # credentials, substitutes placeholders, and re-encodes them using the same Base64 variant.
+  #
+  # Secrets created with omitted or empty +hosts+ permit any HTTPS destination. Set a narrow
+  # list of exact provider hostnames for every Secret. Allowed hosts do not limit API actions or charges.
   #
   # Substitution does not apply to bodies, query strings, SSH, native database or raw TCP traffic,
-  # WebSocket messages, local signing, or inbound verification. Prefer exact provider hostnames.
-  # Allowed hosts do not limit API actions or charges.
+  # WebSocket messages, local signing, or inbound verification.
   class Secret
     # @return [String]
     attr_reader :id
@@ -23,10 +28,12 @@ module Daytona
 
     # @return [String] Opaque placeholder token injected as the env var value in Sandboxes. The
     #   placeholder is substituted only in HTTPS request headers to the secret's allowed hosts.
+    #   Secrets created with omitted or empty +hosts+ permit any HTTPS destination; set a narrow
+    #   list of exact provider hostnames.
     attr_reader :placeholder
 
     # @return [Array<String>] Allowed hosts this secret may be sent to. Accepts exact hostnames
-    #   and +*.+ wildcards (no ports).
+    #   and +*.+ wildcards (no ports); +*+ permits any host. An empty list is unrestricted.
     attr_reader :hosts
 
     # @return [String]

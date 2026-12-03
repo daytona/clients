@@ -11,7 +11,8 @@ import java.util.List;
 /**
  * Parameters for updating an existing organization-scoped Secret.
  *
- * <p>Omitted ({@code null}) fields are left unchanged.
+ * <p>Omitted ({@code null}) value and description fields are left unchanged. Set {@code hosts}
+ * explicitly on every update: omitted or empty hosts remove host restrictions.
  */
 public class UpdateSecretParams {
     private String value;
@@ -49,16 +50,18 @@ public class UpdateSecretParams {
     /**
      * Returns the hosts the Secret value may be sent to.
      *
-     * <p>Same constraints as {@link CreateSecretParams#getHosts()}.
+     * <p>Same constraints as {@link CreateSecretParams#getHosts()}. Set a narrow list of exact
+     * provider hostnames on every update. The Java client sends omitted hosts as an empty list,
+     * so both omitted and empty hosts remove host restrictions.
      *
-     * @return allowed hosts, or {@code null} to leave unchanged
+     * @return allowed hosts, or {@code null} (sent as an empty list when updating)
      */
     public List<String> getHosts() { return hosts; }
 
     /**
      * Sets the hosts the Secret value may be sent to.
      *
-     * @param hosts allowed hosts
+     * @param hosts allowed hosts; omitted or empty hosts remove host restrictions
      */
     public void setHosts(List<String> hosts) { this.hosts = hosts; }
 }
