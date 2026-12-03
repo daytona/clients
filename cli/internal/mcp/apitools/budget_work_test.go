@@ -1,0 +1,73 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package apitools
+
+import (
+	"encoding/json"
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/daytona/clients/cli/gen/mcp/apiindex"
+	"github.com/stretchr/testify/require"
+)
+
+// allocated reports the bytes run allocates. Tests in this package do not run
+// in parallel, so nothing else allocates meanwhile.
+func allocated(run func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	run()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+func TestBudgetWorkStaysNearTheResponseSizeWhenTextOutsideAPageIsLarge(t *testing.T) {
+	// Given: 4 MiB of text beside a page of thousands of small items. Encoding
+	// the text once per candidate prefix made one call take hours.
+	schema := pagedResponseSchema(true)
+	schema.Properties["description"] = &apiindex.Schema{Type: "string"}
+	items := make([]budgetPageItem, 20000)
+	for i := range items {
+		items[i] = budgetPageItem{Name: "item", Cursor: fmt.Sprint(i)}
+	}
+	body, err := json.Marshal(struct {
+		Description string           `json:"description"`
+		Items       []budgetPageItem `json:"items"`
+		Next        string           `json:"next_cursor"`
+	}{strings.Repeat("x", 4<<20), items, "end"})
+	require.NoError(t, err)
+	// When
+	var out Response
+	used := allocated(func() { out = filteredFixture(t, string(body), schema) })
+	// Then: it fits as truncated text, and the work is a small multiple of
+	// the response's size, not one encoding of it per item.
+	require.True(t, fitsResponse(out))
+	require.True(t, out.Truncated)
+	require.True(t, strings.HasPrefix(out.BodyText, `{"description":"xxx`), out.BodyText[:40])
+	require.Less(t, used, uint64(256<<20))
+}
+
+func TestBudgetWorkStaysNearTheResponseSizeWhenManyArraysMustBeEmptied(t *testing.T) {
+	// Given: 4 MiB of text beside thousands of small arrays, each of which
+	// must be emptied before the text fallback.
+	members := []string{`"big":"` + strings.Repeat("x", 4<<20) + `"`}
+	for i := range 20000 {
+		members = append(members, fmt.Sprintf(`"a%05d":[0]`, i))
+	}
+	out := Response{Status: 200, Body: json.RawMessage("{" + strings.Join(members, ",") + "}")}
+	// When
+	var got Response
+	var fitErr error
+	used := allocated(func() { got, fitErr = fitResponse(out) })
+	// Then: it fits as truncated text with one note for the emptied arrays,
+	// and the work is a small multiple of the response's size.
+	require.NoError(t, fitErr)
+	require.True(t, fitsResponse(got))
+	require.Equal(t, 20000, got.OmittedItems)
+	require.Equal(t, []string{"A response item exceeded the output budget; use narrower filters."}, got.Notes)
+	require.Less(t, used, uint64(256<<20))
+}

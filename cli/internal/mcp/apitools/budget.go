@@ -4,17 +4,30 @@
 package apitools
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"unicode/utf8"
 )
 
 const responseCharacterLimit = 20000
 
+// candidateChecks bounds the trimmed responses one fitResponse call encodes
+// and measures. A candidate is encoded only once a lower bound on its length
+// fits, so each is at most a few times the limit long; past the bound, the
+// arrays left are emptied and the response falls back to text.
+const candidateChecks = 256
+
 // fitResponse also runs after callers add lifecycle or timeout notes.
+//
+// It cuts the largest array to the longest prefix that fits, else empties it
+// and goes on to the next largest, then falls back to text. A candidate is
+// encoded only when a lower bound on its length (the metadata, the body
+// outside the array and the kept items) fits, so content outside the arrays,
+// however large, is never encoded once per candidate.
 func fitResponse(out Response) (Response, error) {
 	if fitsResponse(out) {
 		return out, nil
@@ -24,28 +37,35 @@ func fitResponse(out Response) (Response, error) {
 		if err != nil {
 			return Response{}, err
 		}
-		for target := largestResponseArray(root, schemaSet{out.schema}); target.node != nil; target = largestResponseArray(root, schemaSet{out.schema}) {
-			items := target.node.array
-			// A prefix fits only if its own encoding does, and that encoding
-			// grows with every item, so bisection bounds the candidates.
-			longest := sort.Search(len(items), func(keep int) bool {
-				prefix := responseNode{kind: '[', array: items[:keep+1]}
-				return utf8.RuneCount(prefix.appendJSON(nil)) > responseCharacterLimit
-			})
-			// Opaque cursor lengths can make smaller prefixes larger on the
-			// wire. Inspect prefixes in descending order rather than assuming
-			// response size is monotonic.
-			for keep := min(longest, len(items)-1); keep >= 0; keep-- {
-				target.node.array = items[:keep]
-				candidate := trimmedResponse(out, root, target)
-				if fitsResponse(candidate) {
-					return candidate, nil
-				}
+		arrays, size := responseArrays(root, schemaSet{out.schema})
+		// Every candidate replaces next_cursor with an item's cursor or drops it.
+		size -= nextCursorLength(root)
+		// Largest first, the earlier in post-order on a tie. The largest array
+		// lies inside no other, so emptying it leaves the arrays still in the
+		// body as long as they were: one walk serves every step.
+		order := make([]int, len(arrays))
+		for i := range order {
+			order[i] = i
+		}
+		slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(arrays[b].size, arrays[a].size) })
+		gone := make([]bool, len(arrays))
+		checks := candidateChecks
+		for _, i := range order {
+			if gone[i] {
+				continue
 			}
-			// Even an empty largest array did not fit. Keep its omissions and
-			// continue with the next largest array before falling back to text.
-			target.node.array = items[:0]
-			out = trimmedResponse(out, root, target)
+			target := arrays[i]
+			if candidate, ok := fitArray(out, root, target, size, &checks); ok {
+				return candidate, nil
+			}
+			// Even an empty array did not fit. Keep its omissions and continue
+			// with the next largest array before falling back to text.
+			target.node.array = target.node.array[:0]
+			out = trimResponse(out, root, target)
+			for j := target.first; j < i; j++ {
+				gone[j] = true
+			}
+			size -= target.size - 2
 		}
 		// The text fallback is built only from the already-filtered body.
 		delete(root.object, "next_cursor")
@@ -54,6 +74,9 @@ func fitResponse(out Response) (Response, error) {
 	}
 	out.Truncated = true
 	text := []rune(out.BodyText)
+	// Text that fits has at most the limit's characters: each is written as
+	// one or more.
+	text = text[:min(len(text), responseCharacterLimit)]
 	out.BodyText = ""
 	if !fitsResponse(out) {
 		return Response{}, &ResponseError{"RESPONSE_TOO_LARGE", "API response metadata exceeds the output budget; use narrower filters"}
@@ -72,9 +95,80 @@ func fitResponse(out Response) (Response, error) {
 	return out, nil
 }
 
+// fitArray returns the response with the longest prefix of target's items
+// that fits, if one does. size is the body's length without next_cursor.
+func fitArray(out Response, root *responseNode, target responseArray, size int, checks *int) (Response, bool) {
+	// No candidate is shorter than the metadata, the body outside this array
+	// and its kept items as json.Marshal escapes them.
+	floor := envelopeLength(out) + size - target.size
+	if floor+2 > responseCharacterLimit {
+		return Response{}, false
+	}
+	items := target.node.array
+	longest, length := 0, 2
+	for longest < len(items) {
+		grown := length + escapedLength(items[longest].appendJSON(nil))
+		if longest > 0 {
+			grown++
+		}
+		if floor+grown > responseCharacterLimit {
+			break
+		}
+		longest, length = longest+1, grown
+	}
+	// Opaque cursor lengths can make smaller prefixes larger on the wire.
+	// Inspect prefixes in descending order rather than assuming response size
+	// is monotonic, each from the same body.
+	next, hasNext := root.object["next_cursor"]
+	defer func() { target.node.array = items }()
+	for keep := min(longest, len(items)-1); keep >= 0 && *checks > 0; keep-- {
+		*checks--
+		target.node.array = items[:keep]
+		candidate := trimResponse(out, root, target)
+		candidate.Body = root.appendJSON(nil)
+		if fitsResponse(candidate) {
+			return candidate, true
+		}
+		if hasNext {
+			root.object["next_cursor"] = next
+		}
+	}
+	return Response{}, false
+}
+
 func fitsResponse(out Response) bool {
 	raw, err := json.Marshal(out)
 	return err == nil && utf8.RuneCount(raw) <= responseCharacterLimit
+}
+
+// envelopeLength is at most the length of any trimmed candidate's fields
+// other than its body: trimming adds a cursor, counts, the truncation flag
+// and notes, and removes nothing.
+func envelopeLength(out Response) int {
+	out.Body, out.BodyText, out.NextCursor, out.OmittedItems, out.Truncated = nil, "", "", 0, false
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return 0
+	}
+	return utf8.RuneCount(raw)
+}
+
+// nextCursorLength is at least the length of root's next_cursor member, its
+// separator included.
+func nextCursorLength(root *responseNode) int {
+	next := root.object["next_cursor"]
+	if next == nil {
+		return 0
+	}
+	return len(`,"next_cursor":`) + utf8.RuneCount(next.appendJSON(nil))
+}
+
+// escapedLength is b's length as json.Marshal writes it inside a
+// json.RawMessage, which escapes <, >, &, U+2028 and U+2029 as six characters.
+func escapedLength(b []byte) int {
+	escaped := bytes.Count(b, []byte("<")) + bytes.Count(b, []byte(">")) + bytes.Count(b, []byte("&")) +
+		bytes.Count(b, []byte("\u2028")) + bytes.Count(b, []byte("\u2029"))
+	return utf8.RuneCount(b) + 5*escaped
 }
 
 type responseArray struct {
@@ -84,10 +178,15 @@ type responseArray struct {
 	schemas, possible schemaSet
 	size              int
 	total             int
+	// first is the post-order index of the first array inside this one: the
+	// arrays inside it are those from first up to its own index.
+	first int
 }
 
-func largestResponseArray(root *responseNode, schemas schemaSet) responseArray {
-	best := responseArray{}
+// responseArrays lists root's non-empty arrays in post-order with their
+// encoded lengths, and returns root's encoded length.
+func responseArrays(root *responseNode, schemas schemaSet) ([]responseArray, int) {
+	var arrays []responseArray
 	var walk func(*responseNode, schemaSet, schemaSet) int
 	walk = func(n *responseNode, candidates, possibleCandidates schemaSet) int {
 		active := candidates.expand(n, true)
@@ -107,6 +206,7 @@ func largestResponseArray(root *responseNode, schemas schemaSet) responseArray {
 				size--
 			}
 		case '[':
+			first := len(arrays)
 			size = 2
 			var items, possibleItems schemaSet
 			for _, schema := range active {
@@ -124,18 +224,18 @@ func largestResponseArray(root *responseNode, schemas schemaSet) responseArray {
 			}
 			if len(n.array) > 0 {
 				size--
-			}
-			if len(n.array) > 0 && size > best.size {
-				best = responseArray{node: n, schemas: items, possible: possibleItems, size: size, total: len(n.array)}
+				arrays = append(arrays, responseArray{node: n, schemas: items, possible: possibleItems, size: size, total: len(n.array), first: first})
 			}
 		}
 		return size
 	}
-	walk(root, schemas, schemas)
-	return best
+	return arrays, walk(root, schemas, schemas)
 }
 
-func trimmedResponse(out Response, root *responseNode, target responseArray) Response {
+// trimResponse records target's array cut to its current length: the omitted
+// items, the cursor to resume from and a note. It sets root's next_cursor to
+// that cursor or removes it, and leaves the body to the caller.
+func trimResponse(out Response, root *responseNode, target responseArray) Response {
 	kept := len(target.node.array)
 	out.Truncated = true
 	out.OmittedItems += target.total - kept
@@ -164,11 +264,12 @@ func trimmedResponse(out Response, root *responseNode, target responseArray) Res
 		if kept > 0 {
 			note = fmt.Sprintf("Repeat the call with limit set to %d and the same cursor.", kept)
 		}
-		out.Notes = append(append([]string(nil), out.Notes...), note)
+		if !slices.Contains(out.Notes, note) {
+			out.Notes = append(slices.Clone(out.Notes), note)
+		}
 	} else if root.kind == '{' && root.object["next_cursor"] != nil {
 		encoded, _ := json.Marshal(cursor)
 		root.object["next_cursor"] = &responseNode{kind: '"', scalar: encoded}
 	}
-	out.Body = root.appendJSON(nil)
 	return out
 }
