@@ -1398,6 +1398,31 @@ describe('review round 2', () => {
     }
   })
 
+  it('handles the answers to a new socket\'s first subscribe frames while the rest wait for budget', async () => {
+    // 33,000 waits: a new socket's resubscribe sends 32 frames of 1,000 ids
+    // (its burst), then waits ~125 ms for budget for the last one. Every
+    // answer is handled, the first ones before that frame goes out. On fake
+    // timers.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    const api = fakeApi(() => 'booting')
+    const ws = answeringSocket()
+    const h = hub(api, [ws], { clientPingAfterMs: 1_000_000, finalCheckReserveMs: 0, staleSweepTickMs: 0 })
+    try {
+      const ids = Array.from({ length: 33_000 }, (_, index) => `ab${index}-regiona`)
+      for (const id of ids) h.wait(id, started(), { timeout: 60_000, reader: api.instance }).catch(() => undefined)
+      await jest.advanceTimersByTimeAsync(60)
+      const sock = [...(h as unknown as { sockets: Map<string, { answeredAt: Map<string, number> }> }).sockets.values()][0]!
+      expect(ws.subscribed()).toHaveLength(32)
+      expect(sock.answeredAt.size).toBe(32_000)
+      await jest.advanceTimersByTimeAsync(200)
+      expect(ws.subscribed()).toHaveLength(33)
+      expect(sock.answeredAt.size).toBe(33_000)
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
+
   it('keeps reading in batches until a new socket sends its first frame', async () => {
     const api = fakeApi(() => 'booting')
     let mints = 0

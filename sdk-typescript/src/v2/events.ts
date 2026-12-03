@@ -2660,9 +2660,13 @@ export class WaitHub {
     this.armStaleSweep(sock)
 
     try {
-      await this.resubscribeAll(sock)
+      // The frame handlers are installed before the resubscribe, which waits
+      // for the subscribe budget: answers to its first frames are handled
+      // as they arrive, never dropped for want of a handler.
+      const running = this.runWs(sock, ws)
+      void this.resubscribeAll(sock).catch(() => undefined)
       this.scheduleClientPing(sock)
-      await this.runWs(sock, ws)
+      await running
     } finally {
       clearReconcileTimer(sock)
       clearStaleTimer(sock)
