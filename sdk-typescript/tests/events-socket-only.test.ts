@@ -1726,6 +1726,44 @@ describe('review round 5', () => {
     }
   }, 15_000)
 
+  it("does not answer a final check's read with the request on the wire", async () => {
+    // An unheld request carrying the sandbox (a wait for several states) is
+    // answered 500 ms after it went out, before a re-issue could abort it (1 s
+    // after it went out). A plain wait for started, which could ride
+    // otherwise, makes its final check's read while that request is on the
+    // wire: that answer, from before it read, does not end it; it is read in
+    // a request sent after.
+    const api = fakeApi(() => 'running')
+    const sentAt: number[] = []
+    ;(api.instance.get as jest.Mock).mockImplementation(async (_url: string, config: { params: Record<string, unknown>; daytona?: { onSend?: () => void } }) => {
+      config.daytona?.onSend?.()
+      sentAt.push(Date.now())
+      await new Promise((r) => setTimeout(r, 500))
+      const ids = String(config.params['ids']).split(',')
+      return { data: { sandboxes: ids.map((id) => detail(id, 'running')) }, headers: {} }
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    // The second wait is read as a final check reads it: once, unheld.
+    const finalCheck = started()
+    const internals = h as unknown as { readWaiter: (waiter: { predicate: unknown }, once?: boolean) => void }
+    const readWaiter = internals.readWaiter.bind(h)
+    internals.readWaiter = (waiter, once = false): void => { readWaiter(waiter, once || waiter.predicate === finalCheck) }
+    try {
+      const several = targetPredicate(new Set<SandboxState>(['started', 'stopped']), new Set<SandboxState>(['error']))
+      const first = h.wait('same-regiona', several, { timeout: 10_000, reader: api.instance })
+      await until(() => sentAt.length === 1)
+      await new Promise((r) => setTimeout(r, 100))
+      const readAt = Date.now()
+      const second = h.wait('same-regiona', finalCheck, { timeout: 10_000, reader: api.instance })
+      const outcomes = await Promise.all([first, second])
+      expect(outcomes.map((outcome) => outcome.state)).toEqual(['started', 'started'])
+      expect(sentAt).toHaveLength(2)
+      expect(sentAt[1]!).toBeGreaterThan(readAt)
+    } finally {
+      await h.detach()
+    }
+  })
+
   it('does not answer a newcomer that must not ride with the request on the wire', async () => {
     // A held request carrying the sandbox is answered 500 ms after it went
     // out, before a re-issue could abort it (1 s after it went out). A

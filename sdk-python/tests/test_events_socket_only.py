@@ -3314,6 +3314,51 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: s
 
 
 @pytest.mark.anyio
+async def test_a_final_checks_read_is_not_answered_by_the_request_on_the_wire() -> None:
+    # An unheld request carrying the sandbox (a wait for several states) is
+    # answered 0.5 s after it went out, before a re-issue could cancel it (1 s
+    # after it went out). A plain wait for `started`, which could ride
+    # otherwise, makes its final check's read while that request is on the
+    # wire: that answer, from before it read, does not end it; it is read in a
+    # request sent after.
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
+    loop = asyncio.get_running_loop()
+    sent_at: List[float] = []
+
+    class Reader:
+        async def send(self, spec: RequestSpec) -> Dict[str, object]:
+            if spec.on_send is not None:
+                spec.on_send()
+            sent_at.append(loop.time())
+            await asyncio.sleep(0.5)
+            ids = str((spec.params or {})["ids"]).split(",")
+            return {"sandboxes": [_sandbox_detail_payload(sid, "running") for sid in ids]}
+
+    reader = Reader()
+    several = _TargetPredicate(states=frozenset({"started", "stopped"}), terminal_states=frozenset({"error"}))
+    final_check = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    # The second wait is read as a final check reads it: once, unheld.
+    read_waiter = hub._read_waiter
+
+    def read_once(waiter: events_module._Waiter, *, once: bool = False) -> None:
+        read_waiter(waiter, once=once or waiter.predicate is final_check)
+
+    hub._read_waiter = read_once  # type: ignore[method-assign]
+    first = asyncio.create_task(hub.wait("same-region-a", several, timeout=10, reader=reader))  # type: ignore[arg-type]
+    try:
+        await _until(lambda: len(sent_at) == 1)
+        await asyncio.sleep(0.1)
+        read_at = loop.time()
+        second = asyncio.create_task(hub.wait("same-region-a", final_check, timeout=10, reader=reader))  # type: ignore[arg-type]
+        outcomes = await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
+        assert [outcome.state for outcome in outcomes] == ["started", "started"]
+        assert len(sent_at) == 2
+        assert sent_at[1] > read_at
+    finally:
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_a_newcomer_that_must_not_ride_is_not_answered_by_the_request_on_the_wire() -> None:
     # A held request carrying the sandbox is answered 0.5 s after it went out,
     # before a re-issue could cancel it (1 s after it went out). A newcomer

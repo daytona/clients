@@ -353,7 +353,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   read back-off on transient failures. A wait that joins a batch on the wire
   either rides the request (`batchSlot.rides`: the request already carries
   its sandbox, has gone out, its hold ends within the wait's budget, and the
-  wait may take an answer that predates it, `sandboxWait.mayRide`), taking
+  wait may take an answer that predates it, `sandboxWait.mayRide`, which
+  the final check's one read never may: `startReading` joins it with
+  `noRide`), taking
   its answer with no re-issue (`answeredMembers`), or signals
   `batchSlot.joined`; then `readJoinable` cancels the request once 1s has
   passed since it began and the round re-issues it with the newcomer. An

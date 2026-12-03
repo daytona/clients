@@ -1233,8 +1233,11 @@ skipping exist only in the TypeScript tool).
   wait that answer could mislead because it may predate the wait's own
   operation: one confirming held states (`restart()`'s steps) or one with a
   terminal state a lagging read can show (an operation's own failure state,
-  such as `started` for a pause or `stopped` for a joined start); those
-  re-issue as before (Go `sandboxWait.mayRide`); a Go answer also takes the
+  such as `started` for a pause or `stopped` for a joined start), and the
+  final check's one read, which reads the sandbox as it is after its
+  re-subscribe went unanswered; those re-issue as before (Go
+  `sandboxWait.mayRide`, or a final read's `noRide`; Python / TypeScript
+  `read_once` / `readOnce`); a Go answer also takes the
   members it decides out of their batch at once (`batchReader.settle`), as
   Python and TypeScript settle theirs, so no extra round follows it; idle
   batches of one query also merge before their next

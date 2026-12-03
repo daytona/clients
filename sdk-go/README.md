@@ -556,7 +556,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   request's answer, with no re-issue. A step of `Restart`, and a wait that
   fails on a state the sandbox was in before the call (such as `started`
   for a pause or `stopped` for a `Start` joined while another caller was starting the sandbox), never take such an answer, since
-  it may predate their own operation: they re-issue as above. Such
+  it may predate their own operation: they re-issue as above. Nor does the
+  final check's one read, which reads the sandbox as it is after its
+  re-subscribe went unanswered. Such
   a read decides at once. The handle takes the state from it; every other
   field the answer carries with a value replaces the handle's, while a field
   it omits or sends as null keeps the handle's (these answers carry no

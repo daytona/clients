@@ -160,11 +160,14 @@ func (o *waitObserver) startReading(ctx context.Context, once bool) {
 	o.once = once
 	o.unheld.Store(once)
 	w := o.w
+	// The final check's one read never rides a request already on the wire:
+	// it reads the sandbox as it is after its re-subscribe went unanswered,
+	// and an answer to an earlier request may predate that.
 	o.member = w.sandbox.client.batches().join(ctx, w.sandbox.id, func() batchQuery {
 		return w.batchQuery(&o.batchRaw, o.unheld.Load())
 	}, w.deadline, func(state SandboxState) bool {
 		return w.target(state) || slices.Contains(w.terminal, state)
-	}, !w.mayRide())
+	}, !w.mayRide() || once)
 }
 
 func (o *waitObserver) stopReading() {

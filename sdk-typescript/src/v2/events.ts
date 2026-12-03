@@ -900,7 +900,10 @@ function slotCost(slot: BatchSlot, waiter: Waiter): number | undefined {
  * That answer may predate the waiter's own operation, so a waiter it could mislead never rides: one confirming held states (`restart()`, whose steps end where the sandbox began), and one with a terminal state a lagging read can show (an operation's own failure state, such as `started` for a pause, which is also the state before it).
  */
 function ridesRequest(slot: BatchSlot, waiter: Waiter): boolean {
-  if (waiter.confirmHeld || [...waiter.predicate.terminalStates].some((state) => !IRREVERSIBLE.has(state))) return false
+  // The final check's one read never rides either: it reads the sandbox as it
+  // is after its re-subscribe went unanswered, and an answer to an earlier
+  // request may predate that.
+  if (waiter.readOnce || waiter.confirmHeld || [...waiter.predicate.terminalStates].some((state) => !IRREVERSIBLE.has(state))) return false
   if (slot.sentAt === undefined || !slot.asked.has(sandboxIdentity(waiter.sandboxId))) return false
   return waiter.deadlineAtMs === undefined || waiter.deadlineAtMs >= slot.sentAt + slot.holdMs
 }

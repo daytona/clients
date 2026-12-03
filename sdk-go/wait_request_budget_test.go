@@ -668,3 +668,52 @@ func TestWaitANewcomerThatMustNotRideIsNotAnsweredByTheRequestOnTheWire(t *testi
 		require.Greater(t, sentAt[1], 100*time.Millisecond)
 	})
 }
+
+func TestWaitAFinalCheckReadIsNotAnsweredByTheRequestOnTheWire(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: an unheld request carrying sbx (a wait for several states),
+		// answered 500 ms after it went out (before a re-issue could cancel
+		// it, 1 s after it went out).
+		began := time.Now()
+		var mu sync.Mutex
+		var sentAt []time.Duration
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			sentAt = append(sentAt, time.Since(began))
+			mu.Unlock()
+			select {
+			case <-time.After(500 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			done <- sandbox.Wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateStarted, SandboxStateStopped}, Timeout: 10 * time.Second})
+		}()
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		// When: a wait the answer could not mislead otherwise (a plain wait
+		// for started) makes its final check's read while that request is on
+		// the wire.
+		final, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		final.deadline = time.Now().Add(10 * time.Second)
+		require.True(t, final.mayRide())
+		observer := &waitObserver{w: final}
+		observer.finalRead(ctx)
+		defer observer.stopReading()
+		result := <-observer.member.results
+		// Then: the answer from before it read did not answer it: it was read
+		// in a request sent after.
+		require.NoError(t, result.err)
+		mu.Lock()
+		defer mu.Unlock()
+		require.Len(t, sentAt, 2)
+		require.Greater(t, sentAt[1], 100*time.Millisecond)
+		require.NoError(t, <-done)
+	})
+}

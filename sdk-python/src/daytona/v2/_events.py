@@ -1668,8 +1668,10 @@ class WaitHub:
         one confirming held states (``restart()``, whose steps end where the
         sandbox began), and one with a terminal state a lagging read can show
         (an operation's own failure state, such as ``started`` for a pause,
-        which is also the state before it)."""
-        if waiter.confirm_held or not waiter.predicate.terminal_states <= _IRREVERSIBLE:
+        which is also the state before it). Nor does the final check's one
+        read: it reads the sandbox as it is after its re-subscribe went
+        unanswered, and an answer to an earlier request may predate that."""
+        if waiter.read_once or waiter.confirm_held or not waiter.predicate.terminal_states <= _IRREVERSIBLE:
             return False
         if slot.sent_at is None or sandbox_identity(waiter.sandbox_id) not in slot.asked:
             return False
