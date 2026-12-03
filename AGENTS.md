@@ -1083,11 +1083,14 @@ TypeScript tool).
   the contract's subscribe semantics, one socket answers an id's subscribes
   in order and may drop a queued snapshot a newer subscribe superseded, so
   the pairing never takes a snapshot as fresher than it is; a per-id
-  `NOT_FOUND`, ordered with the snapshots, pops that id's entry, while a
-  `LIMIT` or `MALFORMED`, which travels apart from them with no order, pops
-  nothing; that leftover entry, like one a folded snapshot leaves, can cost
-  a later final check of the id one read, its own answer pairing with the
-  older send). Every terminal
+  `NOT_FOUND`, ordered with the snapshots, pops that id's oldest entry; a
+  per-id `LIMIT`, which travels apart from them with no order, means one
+  subscribe of the id gets no answer and drops the newest entry instead
+  (Python `_refused_subscribe`, TypeScript `refusedSubscribe`, Go
+  `entry.refused`), so every entry left is at or before the send its answer
+  answers and refused retries do not pile up; a `MALFORMED` drops nothing;
+  the leftover entry a folded snapshot leaves can cost a later final check
+  of the id one read, its own answer pairing with the older send). Every terminal
   state that is not the wait's target, `destroyed` included, whether a frame
   reports it or the hub held it when the wait registered, is provisional
   until the platform commits it: it is confirmed by ONE read while budget

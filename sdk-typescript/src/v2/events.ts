@@ -861,6 +861,20 @@ interface Waiter {
   detach: (() => void) | undefined
 }
 
+/**
+ * A per-id `LIMIT`: one subscribe of `sandboxId` will get no answer. Which one
+ * is unknown (the refusal carries no order), so the newest outstanding send is
+ * dropped: every entry left is at or before the send its answer really
+ * answers, so an answer can only be judged older than it is, never newer, and
+ * refused retries do not pile up.
+ */
+function refusedSubscribe(sock: SocketState, sandboxId: string): void {
+  const sent = sock.sentAt.get(sandboxId)
+  if (sent === undefined) return
+  sent.pop()
+  if (sent.length === 0) sock.sentAt.delete(sandboxId)
+}
+
 /** Waiters read together: one transport, one query, at most `BATCH_MAX_IDS` ids. */
 interface BatchSlot {
   readonly key: string
@@ -2811,9 +2825,11 @@ export class WaitHub {
           }
           if (typeof sid !== 'string') return
           // Only NOT_FOUND is ordered with the snapshots it stands in for; a
-          // per-id LIMIT or MALFORMED travels apart from them and pops nothing
-          // (answeredSubscribe).
+          // per-id LIMIT or MALFORMED travels apart from them
+          // (answeredSubscribe). A LIMIT means one subscribe of the id gets
+          // no answer: drop the newest send (refusedSubscribe).
           if (code === 'NOT_FOUND') this.answeredSubscribe(sock, sid)
+          else if (code === 'LIMIT') refusedSubscribe(sock, sid)
           if (!sock.subscriptions.has(sid)) return
           const wasKnown = Boolean(frame['was_known'])
           if (code === 'NOT_FOUND') {
@@ -2893,14 +2909,11 @@ export class WaitHub {
    * order is unspecified" in the contract is about snapshots versus live
    * events, which versions order.) The queue is per socket and cleared when
    * the socket closes. Only `NOT_FOUND` among the errors is ordered with the
-   * snapshots, so only it pops. A `LIMIT` or `MALFORMED` refusal, per id or
-   * not, travels apart from the snapshot answers and carries no order (the
-   * server can write subscribe #2's `LIMIT` before subscribe #1's queued
-   * snapshot), so it pops nothing: an extra old entry only delays a
-   * confirmation (or costs a later final check one read, its own answer
-   * pairing with the older send, as after a folded snapshot), while popping
-   * one could pair a snapshot with a newer subscribe. A retried subscribe
-   * appends its own send time.
+   * snapshots, so only it pops the oldest. A per-id `LIMIT` travels apart
+   * from the snapshot answers and carries no order (the server can write
+   * subscribe #2's `LIMIT` before subscribe #1's queued snapshot), so it is
+   * no answer to pop the oldest; it drops the newest send instead
+   * (`refusedSubscribe`). A retried subscribe appends its own send time.
    */
   private answeredSubscribe(sock: SocketState, sandboxId: string): number | undefined {
     const sent = sock.sentAt.get(sandboxId)

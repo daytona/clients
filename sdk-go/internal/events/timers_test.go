@@ -474,7 +474,43 @@ func TestStaleThresholdScalesWithTheWatchsAge(t *testing.T) {
 	require.Equal(t, staleAfter, staleThreshold(now, time.Time{}))
 }
 
-func TestAPerIDLimitPopsNoSubscribeSendTime(t *testing.T) {
+func TestRefusedSubscribesLeaveNoStaleSendTimes(t *testing.T) {
+	// Given: a watch whose first subscribe was answered, then three
+	// re-subscribes each refused with a per-id LIMIT.
+	f := newFixture(t, 0)
+	ch, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"running","version":1}`)
+	receive(t, ch)
+	for range 3 {
+		f.clock.advance(refusedDelay + time.Second)
+		live.Resubscribe()
+		f.clock.advance(flushDelay)
+		nextFrame(t, p, "subscribe")
+		_, limited := live.Limited()
+		send(t, p, `{"type":"error","id":"sbx","code":"LIMIT"}`)
+		select {
+		case <-limited: // closed once the refusal is taken
+		case <-time.After(5 * time.Second):
+			t.Fatal("the LIMIT was not taken")
+		}
+	}
+
+	// When: the next re-subscribe is answered.
+	f.clock.advance(refusedDelay + time.Second)
+	live.Resubscribe()
+	f.clock.advance(flushDelay)
+	nextFrame(t, p, "subscribe")
+	last := f.clock.Now()
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"running","version":1}`)
+
+	// Then: the answer pairs with that re-subscribe, not a refused one.
+	require.Equal(t, last, receive(t, ch).Answered)
+}
+
+func TestAPerIDLimitDropsTheNewestSubscribeSendTime(t *testing.T) {
 	// Given: subscribe #1 went out unanswered, then a re-subscribe (#2).
 	f := newFixture(t, 0)
 	first := f.clock.Now()

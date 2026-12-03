@@ -328,7 +328,8 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   step whose watch registered while a snapshot of the id was on its way
   (`WatchLiveness.Pending`, which hides the held state), and
   only a snapshot whose `Update.Answered` (the send time of the subscribe it
-  answers, `entry.sentAt` in the hub, paired oldest first) is no earlier than
+  answers, `entry.sentAt` in the hub, paired oldest first; a per-id `LIMIT`
+  drops the newest, `entry.refused`) is no earlier than
   the confirmation decides. The final check re-subscribes at min(15s,
   budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one unheld
   batched read (`waitObserver.unheld`: no target, the sandbox as it is now)

@@ -1851,6 +1851,70 @@ async def test_the_final_checks_silence_window_starts_when_the_resubscribe_goes_
 
 
 @pytest.mark.anyio
+async def test_refused_subscribes_leave_no_stale_answer_times_for_a_later_final_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A wait holds the id; its subscribe is answered, then refused with a
+    # per-id LIMIT three times as it is retried, then answered again. A later
+    # bounded wait's final check re-subscribes and that re-subscribe is
+    # answered: it reads nothing, because each refusal dropped one send time
+    # and no stale one pairs with the answer. On virtual time (the wait's own
+    # deadline runs on the loop's clock, so only the reads are checked).
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "final_check_schedule", lambda _budget, *_args: (1.0, 1.0))
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    hub._client_ping_after_s = 1000.0
+    hub._stale_after_min_s = hub._stale_after_s = hub._stale_after_slow_s = 1000.0
+    plain_send = ws.send
+    subscribes = [0]
+
+    async def send(data: str) -> None:
+        await plain_send(data)
+        frame = json.loads(data)
+        if frame.get("type") != "subscribe":
+            return
+        subscribes[0] += 1
+        for entry in frame["ids"]:
+            if 2 <= subscribes[0] <= 4:
+                ws.inject({"type": "error", "id": entry["id"], "code": "LIMIT", "message": "rate"})
+            else:
+                ws.inject({"type": "snapshot", "id": entry["id"], "status": "booting", "version": 1})
+
+    ws.send = send  # type: ignore[method-assign]
+    keeper = _TargetPredicate(states=frozenset({"stopped"}), terminal_states=frozenset())
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    sid = "abc-region-a"
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks.append(asyncio.create_task(hub.wait(sid, keeper, timeout=0)))
+            await clock.advance(0.2)
+            sock = next(iter(hub._sockets.values()))
+            # A re-subscribe (as a reconcile would send), refused, then its
+            # retries every 2 s: refused twice more, then answered.
+            hub._enqueue_subscribe_ids(sock, [sid])
+            await clock.advance(10.0)
+            assert subscribes[0] >= 5
+            later = asyncio.create_task(hub.wait(sid, predicate, timeout=4.0))
+            tasks.append(later)
+            # Its final check re-subscribes at 1 s and would read at 2 s.
+            await clock.advance(3.0)
+            assert subscribes[0] >= 6
+            assert api.batches == [] and api.single_reads == []
+            assert not sock.sent_at.get(sid)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_the_final_check_reads_when_its_re_subscribe_cannot_go_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

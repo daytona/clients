@@ -62,12 +62,13 @@ func (s *session[T]) dispatchState(f frame) {
 // went out. Per the contract's subscribe semantics one socket answers an id's
 // subscribes in order and may drop a superseded queued snapshot, so pairing
 // with the oldest outstanding send never takes a snapshot as fresher than it
-// is. A LIMIT or MALFORMED refusal travels apart from the snapshot answers
-// and carries no order (subscribe #2's LIMIT can arrive before subscribe #1's
-// queued snapshot), so it pops nothing. An extra old entry, from a per-id
-// LIMIT or a folded snapshot, delays a confirmation or costs a later final
-// check of the id one read (its own answer pairs with the older send); a
-// retried subscribe appends its own send time.
+// is. A per-id LIMIT travels apart from the snapshot answers and carries no
+// order (subscribe #2's LIMIT can arrive before subscribe #1's queued
+// snapshot), so it is no answer to pop the oldest; it drops the newest send
+// instead (refused). An extra old entry, from a folded snapshot, delays a
+// confirmation or costs a later final check of the id one read (its own
+// answer pairs with the older send); a retried subscribe appends its own send
+// time.
 func (e *entry[T]) answered() time.Time {
 	if len(e.sentAt) == 0 {
 		return time.Time{}
@@ -75,6 +76,17 @@ func (e *entry[T]) answered() time.Time {
 	at := e.sentAt[0]
 	e.sentAt = e.sentAt[1:]
 	return at
+}
+
+// refused takes a per-id LIMIT: one subscribe of the id will get no answer.
+// Which one is unknown (the refusal carries no order), so the newest
+// outstanding send is dropped: every entry left is at or before the send its
+// answer really answers, so an answer can only be judged older than it is,
+// never newer, and refused retries do not pile up.
+func (e *entry[T]) refused() {
+	if len(e.sentAt) > 0 {
+		e.sentAt = e.sentAt[:len(e.sentAt)-1]
+	}
 }
 
 func (s *session[T]) publish(e *entry[T], update Update) {
@@ -110,19 +122,18 @@ func (s *session[T]) dispatchError(f frame) {
 	if e == nil || len(e.listeners) == 0 {
 		return
 	}
-	if f.Code == "NOT_FOUND" {
-		// Only NOT_FOUND is ordered with the snapshots it stands in for; a
-		// per-id LIMIT or MALFORMED travels apart from them and pops nothing
-		// (answered).
-		e.answered()
-	}
 	switch f.Code {
 	case "LIMIT":
+		// One subscribe of the id gets no answer: drop the newest send
+		// (refused; a LIMIT travels apart from the snapshots, answered).
+		e.refused()
 		e.limit(s.hub.clock.Now())
 		if e.refusedAt.IsZero() {
 			e.refusedAt = s.hub.clock.Now().Add(refusedDelay)
 		}
 	case "NOT_FOUND":
+		// Only NOT_FOUND is ordered with the snapshots it stands in for.
+		e.answered()
 		s.dispatchNotFound(id, f.WasKnown)
 	case "MALFORMED":
 		// An API read decides malformed IDs.

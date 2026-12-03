@@ -1191,6 +1191,56 @@ describe('review round 2', () => {
     }
   })
 
+  it.each(['final check', 'restart step'] as const)('leaves no stale answer times after refused subscribes (%s)', async (kind) => {
+    // A wait holds the id; its subscribes are refused with a per-id LIMIT for
+    // 20 s (retried every 2 s), then answered. Each refusal drops one send
+    // time, so none piles up: a later bounded wait's final check, whose
+    // re-subscribe is answered, reads nothing, and a restart step confirming
+    // a held target settles on its own re-subscribe's answer. On fake timers.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    jest.spyOn(Math, 'random').mockReturnValue(0.5)
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    let refusing = true
+    const plainSend = ws.send.bind(ws)
+    ws.send = (data: string): void => {
+      plainSend(data)
+      const frame = JSON.parse(data) as { type?: string; ids?: Array<{ id: string }> }
+      if (frame.type !== 'subscribe') return
+      setTimeout(() => {
+        for (const { id } of frame.ids ?? []) {
+          ws.inject(refusing ? { type: 'error', id, code: 'LIMIT', message: 'rate' } : { type: 'snapshot', id, status: kind === 'restart step' ? 'running' : 'booting', version: 1 })
+        }
+      }, 1)
+    }
+    const h = hub(api, [ws], { clientPingAfterMs: 1_000_000, staleAfterMinMs: 1_000_000, staleAfterMs: 1_000_000, staleAfterSlowMs: 1_000_000 })
+    try {
+      h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['stopped']), new Set<SandboxState>()), { timeout: 0, reader: api.instance }).catch(() => undefined)
+      await jest.advanceTimersByTimeAsync(20_000)
+      refusing = false
+      await jest.advanceTimersByTimeAsync(5_000)
+      const sock = [...(h as unknown as { sockets: Map<string, { sentAt: Map<string, number[]> }> }).sockets.values()][0]!
+      expect(sock.sentAt.get('abc-regiona') ?? []).toHaveLength(0)
+      let outcome: unknown
+      if (kind === 'final check') {
+        h.wait('abc-regiona', started(), { timeout: 20_000, reader: api.instance }).then((value) => { outcome = value }, (error: unknown) => { outcome = error })
+        await jest.advanceTimersByTimeAsync(21_000)
+        expect(outcome).toBeInstanceOf(RequestTimeoutError)
+        expect(api.batches).toEqual([])
+      } else {
+        h.wait('abc-regiona', started(), { timeout: 60_000, reader: api.instance, confirmHeld: true }).then((value) => { outcome = value }, (error: unknown) => { outcome = error })
+        await jest.advanceTimersByTimeAsync(200)
+        expect(outcome).toMatchObject({ state: 'started' })
+        expect(api.batches).toEqual([])
+      }
+      expect(api.singleReads).toEqual([])
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+      jest.restoreAllMocks()
+    }
+  })
+
   it.each(['mint', 'upgrade'] as const)('reads in the final check when its re-subscribe cannot go out (the %s hangs)', async (hangs) => {
     // The socket drops just before the final check's mark, and the reconnect
     // hangs (its back-off is short, so the waits are not read in batches

@@ -229,7 +229,8 @@ Reads in `_wait_for_state`:
   `confirm_held` (restart), a held target is confirmed by re-subscribing the
   id: only a snapshot answering a subscribe sent since `confirm_since`
   decides (`sent_at` keeps each id's unanswered subscribe times, paired
-  oldest first: `_answered_subscribe`). A target decides at once. The final check
+  oldest first: `_answered_subscribe`; a per-id `LIMIT` drops the newest,
+  `_refused_subscribe`). A target decides at once. The final check
   re-subscribes at min(15 s, budget / 4) left (±10%) and joins one batched
   read only when the id's own answer to it (a snapshot or a per-id
   NOT_FOUND: `answered_at`) does not arrive within min(the pong deadline,
