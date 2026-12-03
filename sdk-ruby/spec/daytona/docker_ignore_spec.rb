@@ -468,6 +468,24 @@ RSpec.describe Daytona::Utils::DockerIgnore do
       expect(listed).to eq([dir])
     end
 
+    it 'leaves out sockets, FIFOs and devices' do
+      write(File.join(dir, 'app.py'), 'app')
+      File.mkfifo(File.join(dir, 'fifo'))
+      dockerignore = load_rules(dir, "*.log\n")
+      base = File.basename(dir)
+
+      expect(archive_names(dockerignore, dir)).to eq([base, "#{base}/.dockerignore", "#{base}/app.py"])
+      expect(archive_names(dockerignore, File.join(dir, 'fifo'))).to eq([])
+    end
+
+    it 'names the source and its entries after the given name' do
+      write(File.join(dir, 'src/app.py'), 'app')
+      dockerignore = load_rules(dir, "*.log\n")
+
+      expect(dockerignore.context_entries(File.join(dir, 'src'), 'src').map(&:last)).to eq(%w[src src/app.py])
+      expect(dockerignore.context_entries(File.join(dir, 'src/app.py'), 'src/app.py').map(&:last)).to eq(['src/app.py'])
+    end
+
     it 'keeps symlinks as links and does not follow them' do
       outside = File.join(dir, 'outside')
       write(File.join(outside, 'secret.txt'), 'secret')

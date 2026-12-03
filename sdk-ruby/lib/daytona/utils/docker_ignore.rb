@@ -285,13 +285,15 @@ module Daytona
       end
 
       # Lists `[local path, name]` for every entry of a source that the rules keep, parents before
-      # children and siblings in name order. Names are relative to the source's parent directory,
-      # as `tar -C <parent> <source name>` stores them. Symlinks are kept as links and never
-      # followed, and a source outside the context root is not filtered at all.
+      # children and siblings in name order. The source is named `name` and the entries below it
+      # `name/...`. Symlinks are kept as links and never followed, entries that are neither a
+      # regular file, a directory nor a symlink (sockets, FIFOs, devices) are left out, and a source
+      # outside the context root is not filtered at all.
       #
       # @param source_path [String] The file or directory to archive
+      # @param name [String] The name of the source in the archive
       # @return [Array<Array(String, String)>]
-      def context_entries(source_path) # rubocop:disable Metrics/MethodLength
+      def context_entries(source_path, name = File.basename(File.expand_path(source_path))) # rubocop:disable Metrics/MethodLength
         source_path = File.expand_path(source_path)
         relative = relative(source_path)
         parent = nil
@@ -305,7 +307,7 @@ module Daytona
           end
         end
         entries = []
-        walk(source_path, File.basename(source_path), relative, parent, [], entries)
+        walk(source_path, name, relative, parent, [], entries)
         entries
       end
 
@@ -316,7 +318,11 @@ module Daytona
       private_constant :PendingDir
 
       def walk(local_path, name, relative, parent, pending, entries) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength, Metrics/ParameterLists, Metrics/PerceivedComplexity
-        is_dir = File.directory?(local_path) && !File.symlink?(local_path)
+        type = File.lstat(local_path).ftype
+        # A socket cannot be archived, and reading a FIFO or a device would block or never end.
+        return unless %w[file directory link].include?(type)
+
+        is_dir = type == 'directory'
         excluded = false
         results = nil
         excluded, results = match(relative, parent) if relative && relative != '.'

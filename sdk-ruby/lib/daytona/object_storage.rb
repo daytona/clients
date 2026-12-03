@@ -181,14 +181,35 @@ module Daytona
     # @param dockerignore [Utils::DockerIgnore] The rules whose exclusions to leave out
     # @return [String] The hash of the uploaded entries
     def upload_filtered(path, organization_id, archive_base_path, dockerignore)
-      entries = dockerignore.context_entries(path)
       archive_base_path = self.class.compute_archive_base_path(path) if archive_base_path.nil?
+      root, name = archive_root(path, archive_base_path)
+      entries = dockerignore.context_entries(path, name)
       path_hash = compute_hash_for_entries_md5(entries, archive_base_path)
       s3_key = "#{organization_id}/#{path_hash}/context.tar"
 
-      upload_entries_as_tar(s3_key, File.dirname(File.expand_path(path)), entries) unless file_exists_in_s3(s3_key)
+      upload_entries_as_tar(s3_key, root, entries) unless file_exists_in_s3(s3_key)
 
       path_hash
+    end
+
+    # The directory to archive from and the name to archive a source under, so that the source is
+    # stored where the Dockerfile refers to it: at `archive_base_path`, as in the other SDKs. When
+    # the source path does not end with that name, or it climbs out with `..`, the source keeps
+    # its own name.
+    #
+    # @param path [String] The path to upload
+    # @param archive_base_path [String] The base path to use for the archive
+    # @return [Array(String, String)] The directory and the name of the source within it
+    def archive_root(path, archive_base_path)
+      name = archive_base_path.sub(%r{\A/+}, '')
+      name = '.' if name.empty?
+      unless name.split('/').include?('..')
+        return ['.', name] if path == name
+        return [path.delete_suffix(name), name] if path.end_with?("/#{name}")
+      end
+
+      expanded = File.expand_path(path)
+      [File.dirname(expanded), File.basename(expanded)]
     end
 
     # Computes the MD5 hash of exactly the entries `upload_entries_as_tar` archives

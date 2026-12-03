@@ -4,6 +4,8 @@
 # frozen_string_literal: true
 
 require 'rubygems/package'
+require 'socket'
+require 'timeout'
 
 RSpec.describe Daytona::ObjectStorage do
   let(:s3_client) { instance_double(Aws::S3::Client) }
@@ -333,6 +335,50 @@ RSpec.describe Daytona::ObjectStorage do
         expect { storage.upload(context, 'org-1', 'env', dockerignore_path: File.join(context, '.dockerignore')) }
           .to raise_error(Daytona::Sdk::Error, /\.dockerignore:2: invalid pattern/)
         expect(Aws::S3::TransferManager).not_to have_received(:new)
+      end
+    end
+
+    it 'archives a nested COPY source where the Dockerfile refers to it' do
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p(File.join(dir, 'src/lib'))
+        File.write(File.join(dir, 'src/app.rb'), 'puts 1')
+        File.write(File.join(dir, 'src/lib/util.rb'), 'puts 2')
+        File.write(File.join(dir, 'src/debug.log'), 'log')
+        File.write(File.join(dir, '.dockerignore'), "*.log\nsrc/*.log\n")
+        File.write(File.join(dir, 'Dockerfile'),
+                   "FROM ruby\nCOPY src/app.rb /app/\nCOPY src/lib /app/lib\nCOPY . /all\n")
+        from_dockerfile = Daytona::Image.from_dockerfile(File.join(dir, 'Dockerfile')).context_list
+        from_commands = Daytona::Image.base('ruby')
+                                      .dockerfile_commands(['COPY src/app.rb /app/'], context_dir: dir).context_list
+
+        archives = (from_dockerfile + from_commands).map do |c|
+          members = upload_capture(c.source_path, c.archive_path, c.dockerignore_path)[1]
+          members.map { |name| name.delete_suffix('/') }
+        end
+
+        expect(archives).to eq(
+          [['src/app.rb'], ['src/lib', 'src/lib/util.rb'],
+           ['.', './.dockerignore', './Dockerfile', './src', './src/app.rb', './src/lib', './src/lib/util.rb'],
+           ['src/app.rb']]
+        )
+      end
+    end
+
+    it 'leaves sockets and FIFOs out without blocking' do
+      Dir.mktmpdir do |dir|
+        context = make_context(dir)
+        File.write(File.join(context, '.dockerignore'), "*.log\n")
+        server = UNIXServer.new(File.join(context, 'sock'))
+        File.mkfifo(File.join(context, 'fifo'))
+
+        _hash, members = Timeout.timeout(10) do
+          upload_capture(context, 'env', File.join(context, '.dockerignore'))
+        end
+
+        expect(members.map { |name| name.delete_suffix('/') })
+          .to eq(%w[env env/.dockerignore env/.venv env/.venv/bin env/.venv/bin/python3 env/src env/src/app.py])
+      ensure
+        server&.close
       end
     end
 
