@@ -128,8 +128,11 @@ func (c *call) directory(ctx context.Context, path string, depth int) (result di
 }
 
 // fitDirectoryOutput keeps the longest prefix of the sorted entries that fits
-// the result budget. The encoding grows with every kept entry, so a binary
-// search finds it in a logarithmic number of encodings.
+// the result budget, and marks a listing that omits entries. Every shorter
+// prefix carries the truncation note, which the whole listing may not, so the
+// whole listing is tried first; among the shorter prefixes the encoding grows
+// with every kept entry, so a binary search finds the longest in a
+// logarithmic number of encodings.
 func fitDirectoryOutput(output directoryOutput) directoryOutput {
 	prefix := func(kept int) directoryOutput {
 		fitted := output
@@ -143,6 +146,9 @@ func fitDirectoryOutput(output directoryOutput) directoryOutput {
 		}
 		return fitted
 	}
-	tooLarge := sort.Search(len(output.Entries)+1, func(kept int) bool { return !withinJSONBudget(prefix(kept)) })
+	if whole := prefix(len(output.Entries)); withinJSONBudget(whole) {
+		return whole
+	}
+	tooLarge := sort.Search(len(output.Entries), func(kept int) bool { return !withinJSONBudget(prefix(kept)) })
 	return prefix(max(tooLarge-1, 0))
 }
