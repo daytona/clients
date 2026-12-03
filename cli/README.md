@@ -783,10 +783,11 @@ token in the URL. Tokens minted without a helper must explicitly name
   bounded to its first and last 16 KiB per call with a cursor to read on.
 - Sandboxes created through MCP default to deletion after 30 minutes idle
   and a four-hour lifetime backstop, capped by the organization's maximum.
-  When the organization refuses a lifetime, the project's lifecycle defaults
-  apply instead, and the tool's result says so. A running process may not
-  count as activity on every deployment; set lifetime and idle limits
-  deliberately.
+  When the organization refuses the default lifetime, the sandbox is created
+  without one (the project's lifetime default applies; the 30-minute idle
+  deletion stays), and the tool's result says so; a lifetime you set and
+  the organization refuses is an error. A running process may not count as
+  activity on every deployment; set lifetime and idle limits deliberately.
 - Signed file links last 15 minutes by default, at most one hour for an
   upload and one day for a download. Signed preview links last one hour by
   default, at most one day. Treat links as credentials: a link remains

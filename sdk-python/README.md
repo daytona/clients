@@ -700,9 +700,11 @@ omission uses the deployment's default, normally one hour.
 seconds up to the deployment's cap and refuses a longer one; omit it, rather
 than pass 0, for the deployment default. Ask for a new endpoint before
 `expires_at` for a longer run: a token cannot refresh itself. The regional
-Sandbox MCP needs a platform release serving `/mcp`; an older release answers
-403 or 404. Resume a paused sandbox with your own credential before handing
-it to the agent, unless it is configured to wake on request.
+proxy must run a platform release that serves `/mcp` and have Sandbox MCP
+enabled; an older or disabled deployment answers 403 or 404, and updating
+this SDK alone cannot enable it. Resume a paused sandbox with your own
+credential before handing it to the agent, unless it is configured to wake
+on request.
 
 ### Secret search
 
