@@ -14,7 +14,7 @@ func (s *session[T]) run() {
 	h := s.hub
 	for {
 		h.mu.Lock()
-		if h.ctx.Err() != nil || s.retired || !s.active() {
+		if h.ctx.Err() != nil || s.retired || s.permanent || !s.active() {
 			s.releaseAll()
 			clear(s.entries)
 			s.running = false
@@ -79,8 +79,11 @@ func (s *session[T]) failed(connection Connection, err error) {
 	}
 	if connection.Permanent {
 		// No socket for this endpoint: its watches close, and their owners
-		// read in batches.
+		// read in batches. It reads for good: a watch routing moves here
+		// later (a learned endpoint) reads in batches too, as no worker will
+		// start for it.
 		s.permanent = true
+		s.setReading(true)
 		s.releaseAll()
 		return
 	}

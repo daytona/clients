@@ -350,9 +350,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   that `mintRefusedDelay` backs off by resets when a socket opens,
   `s.mints` in `socket.go`), when the
   endpoint becomes permanently unavailable or refuses the credentials three
-  times (`releaseAll` closes the existing watches' channels), and for events
-  off or an endpoint already known to be permanently unavailable (`watch`
-  returns a nil channel),
+  times (`releaseAll` closes the existing watches' channels; a permanently
+  unavailable session also reads for good, so a watch routing later moves
+  into it reads in batches, and its worker exits without minting again),
+  and for events off or an endpoint already known to be permanently
+  unavailable (`watch` returns a nil channel),
   the wait joins the client's batched reads (`batch_reads.go`,
   `batchReader`): `GET /sandboxes/batch-wait`, at most 200 ids and an id
   budget of 11,000 bytes per request, each id charged its query-escaped
