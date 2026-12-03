@@ -171,7 +171,9 @@ jobs:
   # The Python SDK and API clients on the oldest (lowest-direct: every direct
   # dependency at its floor) and the newest dependency releases their ranges
   # allow, so neither end of a range is untested. Python 3.14 is left out: the
-  # pydantic floor (2.8) has no wheels there.
+  # pydantic floor (2.8) has no wheels there, and Image.debian_slim() refuses
+  # 3.14 as its default Python version. The test tools stay at their floors
+  # too: pytest-asyncio 1.x needs a newer typing-extensions than its floor.
   python-dependency-ranges:
     name: Python (${{ matrix.python }}, ${{ matrix.resolution }} dependencies)
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -202,7 +204,7 @@ jobs:
             -e ./sdk-python -e ./api-client-python -e ./api-client-python-async \
             -e ./toolbox-api-client-python -e ./toolbox-api-client-python-async \
             -e ./analytics-api-client-python -e ./analytics-api-client-python-async \
-            "pytest>=8" "pytest-asyncio>=0.24" "pytest-timeout>=2"
+            "pytest>=8" "pytest-asyncio>=0.24" "pytest-timeout>=2" packaging
           VIRTUAL_ENV=.venv-deps uv pip list
       - name: Every requirement is at its floor
         if: matrix.resolution == 'lowest-direct'

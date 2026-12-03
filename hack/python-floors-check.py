@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check that the Python SDK and API clients were installed at their dependency floors.
 
-The python-lowest CI job installs the packages with `uv pip install --resolution
+The python-dependency-ranges CI job installs the packages with `uv pip install --resolution
 lowest-direct` and runs this afterwards. Every runtime requirement of the packages
 below must be installed at the highest `>=` floor that any installed distribution
 declares for it: normally our own floor, or a higher one another package requires
@@ -14,7 +14,7 @@ on the floor, and a requirement without a `>=` floor means it has none to test.
 from __future__ import annotations
 
 import sys
-from importlib.metadata import distributions, requires, version
+from importlib.metadata import PackageNotFoundError, distributions, requires, version
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -32,9 +32,10 @@ PACKAGES = (
 
 
 def applies(req: Requirement, extras: frozenset[str]) -> bool:
+    """Whether `req` is active here with the given extras of its owner enabled."""
     if req.marker is None:
         return True
-    return any(req.marker.evaluate({"extra": extra}) for extra in extras or {""})
+    return any(req.marker.evaluate({"extra": extra}) for extra in {"", *extras})
 
 
 def floor_of(req: Requirement) -> Version | None:
@@ -44,15 +45,24 @@ def floor_of(req: Requirement) -> Version | None:
 
 def main() -> int:
     ours = {canonicalize_name(name) for name in PACKAGES}
-    # Our runtime requirements, with our own floor for each.
+    # Our runtime requirements, with our own floor for each, and the extras
+    # they enable on other distributions (python-socketio[client], ...).
     own: dict[str, Version] = {}
+    enabled: dict[str, set[str]] = {}
     failed = False
     for package in PACKAGES:
-        for line in requires(package) or []:
+        try:
+            lines = requires(package) or []
+        except PackageNotFoundError:
+            print(f"{package} is not installed", file=sys.stderr)
+            failed = True
+            continue
+        for line in lines:
             req = Requirement(line)
             if not applies(req, frozenset()):
                 continue
             name = canonicalize_name(req.name)
+            enabled.setdefault(name, set()).update(req.extras)
             if name in ours:
                 continue
             floor = floor_of(req)
@@ -65,10 +75,11 @@ def main() -> int:
     declared: dict[str, tuple[Version, str]] = {name: (floor, "ours") for name, floor in own.items()}
     for dist in distributions():
         requester = canonicalize_name(dist.metadata["Name"])
+        extras = frozenset(enabled.get(requester, ()))
         for line in dist.requires or []:
             req = Requirement(line)
             name = canonicalize_name(req.name)
-            if name not in own or not applies(req, frozenset()):
+            if name not in own or not applies(req, extras):
                 continue
             floor = floor_of(req)
             if floor is not None and floor > declared[name][0]:
