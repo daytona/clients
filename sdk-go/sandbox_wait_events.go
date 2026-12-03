@@ -367,7 +367,7 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	// re-subscribe (a NOT_FOUND decides on its own). Another id's frame or a
 	// pong does not, and a snapshot repeating a refuted report answers
 	// nothing: the read still runs.
-	if o.finalAnswered && !o.repeatedAt.After(o.resubscribedAt) {
+	if o.finalAnswered && o.repeatedAt.Before(o.resubscribedAt) {
 		o.endFinalCheck()
 		return false, nil
 	}

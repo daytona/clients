@@ -3240,3 +3240,30 @@ func TestWait_aConfirmingReadShowingTheTargetDecidesNothingOnceANewerStateArrive
 		})
 	}
 }
+
+func TestWait_aRefutedRepeatAtTheResubscribesInstantIsNoFinalCheckAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the final check re-subscribed at T; a snapshot answered it,
+		// but it repeated a refuted report, received at that same instant T.
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+		})
+		wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		wait.deadline = time.Now().Add(time.Minute)
+		at := time.Now()
+		observer := &waitObserver{
+			w: wait, retry: &waitReadRetry{}, watch: sandboxWatch{events: make(chan stateObservation)},
+			resubscribedAt: at, repeatedAt: at, finalAnswered: true, silence: time.Second,
+		}
+		defer observer.stopReading()
+		time.Sleep(time.Second)
+		// When: the silence window ends.
+		decided, err := observer.onTimer(t.Context())
+		// Then: the repeat answered nothing: the one read goes out.
+		require.False(t, decided)
+		require.NoError(t, err)
+		require.NotNil(t, observer.member)
+		require.True(t, observer.once)
+	})
+}
