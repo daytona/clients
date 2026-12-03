@@ -468,9 +468,11 @@ make asynchronous callback work cancellation-aware when needed.
   ETag, the apply `status` (`pending`/`applied`/`failed`) with its `error`, and
   capture metadata. Writes are full replacement only,
   use caller-supplied `If-Match` (the same ETag rules and errors as the network
-  policy), and never send or return secret values. `secrets` on image, build and
-  macOS creates and on replacement takes names or `{ name, env }` attachments; an `env` alias other
-  than the secret's name needs server support for aliases.
+  policy), and never send or return secret values. Replacement takes names
+  or `{ name, env }` attachments, and so does the `secrets` option of
+  image and build creates, which macOS creates accept too (a snapshot restore
+  takes none; only the runtime reads and replacement above are Linux-only). An `env` alias other than the
+  secret's name needs server support for aliases.
 - **`Sandbox`** — a serializable handle with `fork()`, `wait()` and
   the `process`, `fs`, `git`, `interpreter`, `pty`, `ports`, `volumes`,
   `docker` and `computerUse` namespaces. Sandbox handles do not need explicit
