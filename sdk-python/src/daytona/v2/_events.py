@@ -828,7 +828,7 @@ class _Confirm:
     factor: float = field(default_factory=lambda: _batch_spread())
     # The waits that judged the latest read for themselves: a read belongs
     # to the report, and each wait judges it once against its own targets.
-    judged: List[_Waiter] = field(default_factory=list)
+    judged: Set[_Waiter] = field(default_factory=set)
 
 
 class _CutShort(Exception):
@@ -2727,7 +2727,7 @@ class WaitHub:
             # The failed read is the outcome for every wait on the id now,
             # those that joined while it was on the wire included, and for a
             # wait that joins later (``_report_terminal``).
-            confirm.read, confirm.failed, confirm.judged = None, error, []
+            confirm.read, confirm.failed, confirm.judged = None, error, set()
             self._apply_failure(confirm, self._unjudged(confirm))
             return "done"
         raw = str(detail.get("status") or "")
@@ -2739,7 +2739,7 @@ class WaitHub:
             detail=detail,
             full_read=full_read,
         )
-        confirm.read, confirm.failed, confirm.judged = outcome, None, []
+        confirm.read, confirm.failed, confirm.judged = outcome, None, set()
         refuted = self._apply_read(confirm, self._confirm_waiters(confirm))
         identity = sandbox_identity(sandbox_id)
         if refuted and sock.confirms.get(identity) is confirm:
@@ -2952,16 +2952,14 @@ class WaitHub:
                 )
 
     def _unjudged(self, confirm: _Confirm) -> List[_Waiter]:
-        return [
-            w for w in self._confirm_waiters(confirm) if not any(w is judged for judged in confirm.judged)
-        ]
+        return [w for w in self._confirm_waiters(confirm) if w not in confirm.judged]
 
     def _apply_failure(self, confirm: _Confirm, waiters: List[_Waiter]) -> None:
         """Each wait takes the report's failed latest read."""
         error, report = confirm.failed, confirm.report
         assert error is not None
         for w in waiters:
-            confirm.judged.append(w)
+            confirm.judged.add(w)
             verdict = _evaluate(w.predicate, report.state, w.sandbox_id)
             if _breaks_contract(error):
                 # A response that breaks the contract is that error for every
@@ -2992,7 +2990,7 @@ class WaitHub:
         assert outcome is not None
         refuted = False
         for w in waiters:
-            confirm.judged.append(w)
+            confirm.judged.add(w)
             if not self._observe(w, outcome):
                 continue
             if _evaluate(w.predicate, report.state, w.sandbox_id) != "reject":
