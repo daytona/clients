@@ -1,0 +1,27 @@
+sdk-typescript/src/v2/Sandbox.ts
+  s_4e3f9dcca99e0b::t_7bd4dad96bfd78 1004-1006
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_7bd4dad96bfd78 2653-2655,2769-2772
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_7bd4dad96bfd78 2928-2930,2992-2995
+sdk-python/src/daytona/v2/types.py
+  s_4e3f9dcca99e0b::t_7bd4dad96bfd78 389-390
+sdk-python/src/daytona/v2/sandbox.py
+  s_4e3f9dcca99e0b::t_7bd4dad96bfd78 1190-1192,1202-1204,1726-1728
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dcbb2eafcaf0cb521f4a8d7c9066a529d9a32d8d",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
