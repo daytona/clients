@@ -1227,7 +1227,8 @@ skipping exist only in the TypeScript tool).
   (200 ms doubling to 5 s, at least the retry hint, lengthened the same
   way), and a 429 / 503
   with a retry hint holds every batch of the client back until it has
-  passed, each batch resuming up to 10% of the hint later; one without a
+  passed, each other batch resuming up to 10% of the hint later and the
+  batch that got it up to 20% later (its own back-off lengthening); one without a
   hint holds its batch until the next round (the round's interval from when
   the failed request went out). A wait that
   registers while its query's batch is on the wire joins that batch: once

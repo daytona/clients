@@ -170,8 +170,9 @@ type batchReader struct {
 	mu     sync.Mutex
 	slots  map[batchQuery][]*batchSlot
 	paused time.Time
-	// pauseHint is the retry hint behind paused: each batch resumes up to 10%
-	// of it later, so a client's batches do not resume in step.
+	// pauseHint is the retry hint behind paused: each other batch resumes up
+	// to 10% of it later (the batch that got it, up to 20%, by its own
+	// back-off lengthening), so a client's batches do not resume in step.
 	pauseHint time.Duration
 	random    func() float64
 	// gatherQuiet and gatherMax bound a new batch's first read (tests set
