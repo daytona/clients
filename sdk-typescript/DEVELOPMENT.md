@@ -31,7 +31,20 @@ confirming reads of one window go out one id per sandbox, chunked the same
 way (`flushConfirmWindow`), except that a window holding one sandbox reads
 it with a plain `GET /sandboxes/{id}`. Ordinary `refreshData()` and other
 waits still propagate 404. The private waiter treats `destroying` as progress
-when targeting `destroyed`. `stop()` similarly waits for `stopped`.
+when targeting `destroyed`.
+
+The final check's re-subscribe that has not gone out within its window
+reads once only while its socket has no open connection (`whenSubscribeSent`
+with `isOpen`, woken by `notifySubscribes` on every send, connection close
+and move, its guard armed again when a timer fires before a fractional
+deadline); on an open connection it waits for the send, whose window then
+runs. A window shorter than the flush delay flushes at once
+(`enqueueSubscribeIds(…, withinMs)`). A new connection installs its frame
+handlers (`runWs`) before its resubscribe, which may wait for the subscribe
+budget. A refuted report's re-reads count from the last read's answer
+(`Confirm.answeredAtMs`), and re-reads a late wait restarts after they
+stopped from the later of that answer and the restart (Go counts from the
+last answer plus the step; both keep every step at least as long as stated). `stop()` similarly waits for `stopped`.
 
 All lifecycle methods use `LifecycleWaitOptions` (default 60 seconds, `0`
 unbounded). The v2 client's methods delegate to the handle, including when

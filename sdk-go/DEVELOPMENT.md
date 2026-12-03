@@ -290,7 +290,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   back-off of 2s, 4s, 8s and 16s, then every 30s (`confirmRereadAfter`, then
   `confirmRereadMax`), each step lengthened by 0-20% and never shortened,
   counted from when the latest read's answer arrived (`confirmFetch.answeredAt`,
-  the same for every report one request read), shared through `confirmBook` (keyed by
+  the same for every report one request read; a late wait schedules its
+  re-read at `confirmReport.lastAt` plus its step, where Python and
+  TypeScript count a restarted loop from the later of the answer and the
+  restart: both keep every step at least as long as stated and at most one
+  read per 30 s per stuck id), shared through `confirmBook` (keyed by
   `sandboxIdentity`; one `confirmReport` per report, so an older read on the
   wire never writes into a newer report). The re-reads stop when a read
   decides, when the id's last wait leaves, or when the socket reports a
@@ -344,8 +348,12 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   earlier than the re-subscribe) or the id's own `NOT_FOUND`, does not
   arrive within min(the 10s pong deadline, half
   the budget left) of the re-subscribe going out, or the re-subscribe has
-  not gone out within that window of being queued (`sendBy`, kept across a
-  move before the send: a dropped socket whose reconnect hangs), or that
+  not gone out within that window of being queued while the session has no
+  open connection (`sendBy`, kept across a move before the send, and
+  `checkUnsent` with `WatchLiveness.Open`: a dropped socket whose reconnect
+  hangs; checked at `sendBy` and again when the Reading channel, which the
+  connection's opening and closing close too, wakes the step; on an open
+  connection `sendLate` waits for the send, the client's own pacing), or that
   snapshot repeats a refuted report (`repeatedAt`); only a `LIMIT` for the id meanwhile reads
   at once (`finalCheckSchedule`; `WatchLiveness.SentAt`;
   `WatchLiveness.Limited`, which a reconnect keeps while it clears the

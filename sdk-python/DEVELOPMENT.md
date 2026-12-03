@@ -213,7 +213,8 @@ Reads in `_wait_for_state`:
   (30 s), counted from when
   the last read's answer arrived (`_Confirm.answered_at`, one instant for
   every sandbox the request read, so they fall due together however long
-  their waits take to resume) (each lengthened
+  their waits take to resume; re-reads a late wait restarts after they
+  stopped count from the later of that answer and the restart) (each lengthened
   by 0-20%, never shortened, drawn once per collection window), until the
   stream reports another state (`_drop_confirm`), a read decides or the last
   wait the report is a target or terminal state of leaves
@@ -239,8 +240,13 @@ Reads in `_wait_for_state`:
   read only when the id's own answer to it (a snapshot or a per-id
   NOT_FOUND: `answered_at`) does not arrive within min(the pong deadline,
   half the budget left) of the re-subscribe going out, or when the
-  re-subscribe has not gone out within that window of being queued
-  (`_subscribe_sent`'s `send_by`: a dropped socket whose reconnect hangs),
+  re-subscribe has not gone out within that window of being queued while
+  the socket has no open connection (`_subscribe_sent`'s `send_by` and
+  `sock.ws is None`: a dropped socket whose reconnect hangs; checked at
+  `send_by` and again when `_signal_subscribes` reports a closed connection
+  or a move; on an open connection it waits for the send, the client's own
+  pacing; a window shorter than the flush delay flushes at once,
+  `_enqueue_subscribe_ids(within=…)`),
   or at once when the id is refused with `LIMIT` meanwhile (`final_check_schedule`,
   `_subscribe_sent`, `limited_at`, `_final_check_refused`), on the socket
   that holds the id then; other ids' frames and pongs do not count, and

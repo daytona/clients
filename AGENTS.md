@@ -1180,7 +1180,11 @@ TypeScript tool).
   `confirmFetch.factor`; counted from when the last read's answer arrived,
   the same instant for every sandbox one request read, not from when each
   wait resumed: Python `_Confirm.answered_at`, TypeScript
-  `Confirm.answeredAtMs`, Go `confirmFetch.answeredAt`; Python `_CONFIRM_REREAD_S` /
+  `Confirm.answeredAtMs`, Go `confirmFetch.answeredAt`; re-reads a late wait
+  restarts after they stopped count, in Python and TypeScript, from the later
+  of that answer and the restart, and in Go from the last answer plus the
+  step (`confirmReport.lastAt`), which is never sooner than one step after
+  the answer, the same floor; Python `_CONFIRM_REREAD_S` /
   `_CONFIRM_REREAD_MAX_S`, TypeScript `CONFIRM_REREAD_MS` /
   `CONFIRM_REREAD_MAX_MS`, Go `confirmRereadAfter` / `confirmRereadMax`),
   shared by every wait on the id, because a read may have been answered
@@ -1218,11 +1222,8 @@ TypeScript tool).
   budget left), counted from when the re-subscribe went out (Python
   `_subscribe_sent`, TypeScript `whenSubscribeSent`, Go
   `WatchLiveness.SentAt`), or the re-subscribe does not go out within that
-  same window counted from when it was queued (a socket that dropped and
-  whose reconnect hangs, its next connect not far enough away to read in
-  batches; the window runs from the first queueing, a move before the send
-  keeping it: Python `_subscribe_sent`'s `send_by`, TypeScript
-  `whenSubscribeSent`'s `sendBy`, Go `waitObserver.sendBy`), or that answer is a snapshot repeating a refuted
+  same window counted from when it was queued while the socket has no open
+  connection (the unsent read, below), or that answer is a snapshot repeating a refuted
   report (it counts as no frame), or the id is refused with `LIMIT` meanwhile (it
   then reads at once: Python / TypeScript `limited_at` / `limitedAt`, Go
   `WatchLiveness.Limited`; a reconnect keeps the refusal for the waits that
@@ -1235,7 +1236,30 @@ TypeScript tool).
   Python / TypeScript `_gather_until` / `gatherUntil` for a batch a final
   check opened, Go `batchSlot.gatherUntil` for every new batch), judged by the socket that holds the id then
   (Python `final_check_schedule`, TypeScript
-  `finalCheckSchedule`, Go `finalCheckSchedule`). Another id's frame, a pong
+  `finalCheckSchedule`, Go `finalCheckSchedule`). The unsent read is for a socket
+  with no open connection only (one that dropped and whose reconnect hangs,
+  its next connect not far enough away to read in batches): it is checked
+  when the window ends and again whenever a connection closes later with
+  the re-subscribe still unsent (Python `_subscribe_sent`'s `send_by` and
+  `sock.ws is None`, woken by `_signal_subscribes`; TypeScript
+  `whenSubscribeSent`'s `sendBy` and `isOpen`, woken by `notifySubscribes`,
+  its guard armed again when a timer fires before a fractional deadline; Go
+  `waitObserver.sendBy` and `checkUnsent` with `WatchLiveness.Open`, woken by
+  the Reading channel, which a connection's opening or closing closes too).
+  While a connection is open, the delay is the client's own pacing (the
+  subscribe flush, the token bucket, a busy loop): the check waits for the
+  send, and its window runs from it, so an open, answering socket makes no
+  read (one stuck in write back-pressure is replaced by the liveness ping,
+  and then has no open connection). A final-check re-subscribe whose window
+  is shorter than the 50 ms subscribe flush delay flushes at once (Python
+  `_enqueue_subscribe_ids(within=…)`, TypeScript `enqueueSubscribeIds(…,
+  withinMs)`, Go `Resubscribe(within)`): the pending flush goes out now (ids
+  queued in the rest of those 50 ms go out with the next one). The window
+  runs from the first queueing, and a move before the send keeps it while
+  the new socket sends nothing; once the re-subscribe goes out on the new
+  socket, Python and TypeScript start a new check there, with a new window,
+  while Go keeps the first `sendBy`. Every SDK reads at most once, inside
+  the budget. Another id's frame, a pong
   and a socket opening do not count (Python / TypeScript `answered_at` /
   `answeredAt`, the send time of the latest subscribe an answer paired with;
   Go the watch's `Update.Answered`). When routing moves the id to another

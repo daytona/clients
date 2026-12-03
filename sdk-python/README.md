@@ -1716,9 +1716,15 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   within min(10 s, half the budget then left), counted from when that request
   went out, or the stream refuses the request (`LIMIT`), or the request
   cannot go out within that same time counted from when it was asked for
-  (a stream that dropped and whose reconnect hangs), the sandbox is read
-  once, as it is now, in a batch; other sandboxes' frames and pongs do not count, and
-  neither does a snapshot repeating a refuted report. That read is never
+  while the stream has no open connection (it dropped and its reconnect
+  hangs; checked then, and again when a connection closes later with the
+  request still unsent), the sandbox is read once, as it is now, in a batch;
+  other sandboxes' frames and pongs do not count, and neither does a
+  snapshot repeating a refuted report. While a connection is open, a
+  request the client itself holds back (its subscribe budget) is waited
+  for, and the time for its answer counts from when it goes out: an open,
+  answering stream makes no read. A request that must go out sooner than
+  the client's 50 ms batching delay goes out at once. That read is never
   retried: a transient
   failure leaves the wait to time out with it as the cause, and so does an
   answer that could not cover every region; any other failure ends the wait
