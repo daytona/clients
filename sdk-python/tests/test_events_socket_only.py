@@ -2051,6 +2051,45 @@ class _HeldWS(FakeWS):
 
 
 @pytest.mark.anyio
+async def test_answers_to_a_resubscribe_still_waiting_for_budget_are_handled_as_they_arrive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A new socket resubscribes more ids than its subscribe burst (scaled
+    # down: frames of 2 ids, burst 2, 1 id/s): its second frame waits 2 s for
+    # budget. The answers to the first frame are handled meanwhile, not after
+    # the last frame went out. On virtual time.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_MAX_IDS_PER_FRAME", 2)
+    monkeypatch.setattr(events_module, "_SUBSCRIBE_BURST", 2)
+    monkeypatch.setattr(events_module, "_SUBSCRIBE_IDS_PER_S", 1)
+    fc = FakeConnector()
+    ws = fc.prepare(_AnsweringWS())
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._client_ping_after_s = 1000.0
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    ids = [f"ab{index}-region-a" for index in range(4)]
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks = [asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=30.0)) for sandbox_id in ids]
+            await clock.advance(0.5)
+            first = _subscribed(ws)
+            assert len(first) == 1
+            sock = hub._sockets["region-a"]
+            assert set(first[0]) <= set(sock.answered_at)
+            await clock.advance(2.0)
+            assert len(_subscribed(ws)) == 2
+            assert set(ids) <= set(sock.answered_at)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("budget", [0.05, 0.2, 0.39, 0.5])
 async def test_short_budgets_on_a_healthy_socket_read_nothing(
     monkeypatch: pytest.MonkeyPatch, budget: float

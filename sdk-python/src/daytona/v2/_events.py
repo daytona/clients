@@ -2378,10 +2378,16 @@ class WaitHub:
             sock.reconcile_task = loop.create_task(self._reconcile_loop(sock))
         self._ensure_stale_sweep(sock)
 
+        # Frames are read while the resubscribe waits for the subscribe
+        # budget: the answers to its first frames are handled as they arrive,
+        # not after the last frame went out.
+        resubscribe = asyncio.get_running_loop().create_task(self._resubscribe_all(sock))
         try:
-            await self._resubscribe_all(sock)
             await self._run_ws(sock, ws)
         finally:
+            # Not awaited: a cancellation of this task must not skip the
+            # cleanup below. A send it still makes finds its connection gone.
+            resubscribe.cancel()
             self._invalidate_socket_cache(sock)
             sock.ws = None
             self._clear_pending_subscribe_ids(sock)
