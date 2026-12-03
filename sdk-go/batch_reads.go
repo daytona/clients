@@ -84,6 +84,10 @@ type batchMember struct {
 	// noRide: the member never takes the answer of a request that was on the
 	// wire before it joined (rides).
 	noRide bool
+	// once: the final check's one read. Any answer or failure of a round
+	// takes the member out of its batch (under b.mu), so the batch's next
+	// round never reads it again before its wait looks.
+	once bool
 }
 
 // slotID is one sandbox a batch reads: the spelling its requests carry and
@@ -190,11 +194,11 @@ func (c *Client) batches() *batchReader {
 // ctx lends its values (not its cancellation) to the batch it starts.
 func (b *batchReader) join(
 	ctx context.Context, id string, query func() batchQuery, deadline time.Time,
-	decides func(SandboxState) bool, noRide bool,
+	decides func(SandboxState) bool, noRide, once bool,
 ) *batchMember {
 	member := &batchMember{
 		id: id, query: query, deadline: deadline, results: make(chan batchResult, 1), decides: decides,
-		noRide: noRide,
+		noRide: noRide, once: once,
 	}
 	if err := idTooLong(id); err != nil {
 		// No batch can carry it, and the API refuses the query string: the
@@ -581,6 +585,11 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	}
 	if err != nil {
 		b.failed(rounds, err)
+		for _, member := range members {
+			if member.once {
+				b.remove(member)
+			}
+		}
 		b.mu.Unlock()
 		for _, member := range members {
 			deliver(member, batchResult{err: err})
@@ -669,6 +678,11 @@ func deliverAnswer(result batchAnswer, members []*batchMember) {
 // the minimum interval, then carries only the members still waiting.
 func (b *batchReader) settle(result batchAnswer, members []*batchMember) {
 	for _, member := range members {
+		if member.once {
+			// The final check's one read is had, whatever it showed.
+			b.remove(member)
+			continue
+		}
 		identity := sandboxIdentity(member.id)
 		if _, refused := result.refused[identity]; refused {
 			continue

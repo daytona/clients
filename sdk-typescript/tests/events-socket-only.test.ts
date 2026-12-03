@@ -2330,9 +2330,10 @@ describe('review round 5', () => {
     }
   }, 15_000)
 
-  it('holds again when a final check read becomes the batched reads', () => {
+  it('keeps a final check read one until answered, then holds the batched reads', () => {
     // The final check's one read is unheld; when the socket then stops
-    // deciding, the same waiter's batched reads hold for its target.
+    // deciding, it stays that one read until it is answered, and the
+    // waiter's batched reads that follow hold for its target.
     const api = fakeApi(() => 'booting')
     const h = hub(api, [])
     const placed: unknown[] = []
@@ -2340,7 +2341,10 @@ describe('review round 5', () => {
       place: (waiter: { slot?: { query: unknown } }, query: unknown) => void
       stopReading: (waiter: { slot?: unknown }) => void
       readWaiter: (waiter: unknown, once?: boolean) => void
+      endReadOnce: (waiter: unknown) => void
+      findSocketForSandbox: (id: string) => unknown
     }
+    inner.findSocketForSandbox = () => ({ reading: true })
     inner.place = (waiter, query) => {
       placed.push(query)
       waiter.slot = { query }
@@ -2351,8 +2355,77 @@ describe('review round 5', () => {
     const waiter = { settled: false, readOnce: false, slot: undefined, readQuery: () => ['wait', 'running'] }
     inner.readWaiter(waiter, true)
     inner.readWaiter(waiter)
+    expect(placed).toEqual([undefined])
+    expect(waiter.readOnce).toBe(true)
+    // Its answer ends it; no socket decides, so the batched reads follow.
+    inner.endReadOnce(waiter)
     expect(placed).toEqual([undefined, ['wait', 'running']])
     expect(waiter.readOnce).toBe(false)
+  })
+
+  it.each(['fallbackAnswers', 'socketRecovers', 'noFallback'] as const)("keeps the final check's read through the socket's fallback (%s)", async (mode) => {
+    // The final check's one read is on the wire (unheld). With
+    // fallbackAnswers, no socket can decide any more before its answer
+    // (booting): nothing else is sent while it is on the wire, and the held
+    // batched reads follow it. With socketRecovers, the socket is back before
+    // the answer (running): that answer still ends the wait. With noFallback
+    // the socket decides throughout: the one read is all that is sent.
+    const api = fakeApi(() => 'running')
+    let release!: () => void
+    let released = false
+    const answered = new Promise<void>((resolve) => { release = () => { released = true; resolve() } })
+    // Each request: whether it was held, and whether the first was answered when it went out.
+    const sent: [boolean, boolean][] = []
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: { params: Record<string, unknown>; daytona?: { onSend?: () => void } }) => {
+      if (url !== '/sandboxes/batch-wait') throw new Error(`unexpected ${url}`)
+      config.daytona?.onSend?.()
+      sent.push(['wait' in config.params || 'wait_exact' in config.params, released])
+      let status = 'running'
+      if (sent.length === 1) {
+        await answered
+        if (mode !== 'socketRecovers') status = 'booting'
+      }
+      const ids = String(config.params['ids']).split(',')
+      return { data: { sandboxes: ids.map((id) => detail(id, status)) }, headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, batchMinIntervalMs: 50 })
+    type Sock = { reading: boolean }
+    const inner = h as unknown as {
+      sockets: Map<string, Sock>
+      waiters: Map<string, unknown[]>
+      readWaiter: (waiter: unknown, once?: boolean) => void
+      startSocketReads: (sock: Sock) => void
+      stopSocketReads: (sock: Sock) => void
+    }
+    let settled = false
+    try {
+      const wait = h.wait('abc-regiona', started(), { timeout: 60_000, reader: api.instance })
+      void wait.then(() => { settled = true }, () => { settled = true })
+      await until(() => ws.subscribed().flat().length >= 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      const sock = [...inner.sockets.values()][0]!
+      await until(() => !sock.reading)
+      // The final check reads once.
+      inner.readWaiter(inner.waiters.get('abc-regiona')![0], true)
+      await until(() => sent.length === 1)
+      if (mode !== 'noFallback') inner.startSocketReads(sock)
+      if (mode === 'socketRecovers') inner.stopSocketReads(sock)
+      await new Promise((r) => setTimeout(r, 200))
+      expect(sent).toHaveLength(1)
+      release()
+      if (mode === 'noFallback') {
+        await new Promise((r) => setTimeout(r, 300))
+        expect(settled).toBe(false)
+        expect(sent).toEqual([[false, false]])
+        return
+      }
+      const outcome = await wait
+      expect(outcome.state).toBe('started')
+      expect(sent).toEqual(mode === 'socketRecovers' ? [[false, false]] : [[false, false], [true, true]])
+    } finally {
+      await h.detach()
+    }
   })
 
   type ConfirmFetch = (...args: unknown[]) => Promise<readonly [SandboxDto, boolean]>

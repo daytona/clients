@@ -1157,6 +1157,12 @@ skipping exist only in the TypeScript tool).
   requests (Python `_final_check_on`, TypeScript `finalCheck`, Go
   `checkMoved` / `WatchLiveness.Moves`). A close or a cancellation ready
   together with a result wins over it in every SDK.
+  Once sent, that read stays one until it is answered, whatever the
+  socket does meanwhile (no socket deciding, then the socket back): its
+  answer ends it, and the waits go on with held batched reads only if no
+  socket can decide then (Python / TypeScript `_end_read_once` /
+  `endReadOnce`, Go `endOnce`); it is never read twice (Go's batch drops a
+  `once` member with its round's answer or failure, `batchMember.once`).
   That read is not retried: an answer that omits the id with
   `X-Daytona-Cells-Failed` ends that read without concluding the sandbox is
   missing, leaving the wait to run out with that unread read (503

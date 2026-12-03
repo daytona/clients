@@ -1679,7 +1679,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   that error, never as a missing sandbox (a 404 of the request itself, from
   an API or a proxy that serves no batched reads, is a 501
   `NOT_IMPLEMENTED`, `NotSupportedError`, not a not-found). The final check's one read is the
-  exception: it is never retried (see above).
+  exception: it is never retried (see above), and once sent it is had even
+  if the stream stops deciding, or recovers, before its answer; the batched
+  reads follow it only if no stream can decide then.
 - **A sandbox id too long for any request** (more than 10,997 encoded
   bytes), and **an id of another kind** (a volume, image, snapshot or
   function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body and,

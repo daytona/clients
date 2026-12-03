@@ -2877,3 +2877,81 @@ func TestWait_aLimitAfterAMoveRestartsTheFinalCheck(t *testing.T) {
 		require.Equal(t, []time.Duration{53 * time.Second}, reads)
 	})
 }
+
+func TestWait_theFinalChecksReadOutlivesTheSocketsFallback(t *testing.T) {
+	for _, mode := range []string{"fallbackAnswers", "socketRecovers", "noFallback"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: the final check re-subscribes at 45 s, hears nothing
+				// and reads once at 52.5 s, unheld; that read is answered at
+				// 55 s. At 53 s no socket can decide any more (the batched
+				// reads start), and with socketRecovers the socket is back at
+				// 54 s, before the answer; with noFallback the socket decides
+				// throughout.
+				began := time.Now()
+				release := make(chan struct{})
+				type request struct {
+					at   time.Duration
+					held bool
+				}
+				var mu sync.Mutex
+				var requests []request
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					first := len(requests) == 0
+					requests = append(requests, request{time.Since(began), r.URL.Query().Has("wait") || r.URL.Query().Has("wait_exact")})
+					mu.Unlock()
+					status := "running"
+					if first {
+						select {
+						case <-release:
+						case <-r.Context().Done():
+							return
+						}
+						if mode != "socketRecovers" {
+							status = "booting"
+						}
+					}
+					item := sandboxFixture("sbx")
+					item["status"] = status
+					writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+				})
+				source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+				sandbox.client.stateSource = source
+				if mode != "noFallback" {
+					time.AfterFunc(53*time.Second, func() { source.setReading(true) })
+				}
+				if mode == "socketRecovers" {
+					time.AfterFunc(54*time.Second, func() { source.setReading(false) })
+				}
+				time.AfterFunc(55*time.Second, func() { close(release) })
+				// When
+				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+				// Then: the one read is had in every case, and it is never
+				// sent twice. With the socket back, its answer (running) ends
+				// the wait; with no socket, the wait goes on with a held
+				// batched read after it, which ends it; on a socket that
+				// decides throughout, the wait runs out after that one read.
+				mu.Lock()
+				defer mu.Unlock()
+				if mode == "noFallback" {
+					require.ErrorIs(t, err, ErrRequestTimeout)
+					require.Len(t, requests, 1)
+					require.False(t, requests[0].held)
+					return
+				}
+				require.NoError(t, err)
+				require.NotEmpty(t, requests)
+				require.False(t, requests[0].held)
+				require.GreaterOrEqual(t, requests[0].at, 52*time.Second)
+				if mode == "socketRecovers" {
+					require.Len(t, requests, 1)
+					return
+				}
+				require.Len(t, requests, 2)
+				require.True(t, requests[1].held)
+				require.GreaterOrEqual(t, requests[1].at, 55*time.Second)
+			})
+		})
+	}
+}

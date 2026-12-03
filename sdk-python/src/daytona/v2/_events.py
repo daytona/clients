@@ -1585,16 +1585,10 @@ class WaitHub:
     def _read_waiter(self, waiter: _Waiter, *, once: bool = False) -> None:
         """Read ``waiter`` with the batched reads, until it is decided (or for
         one read with ``once``: the final check's, unheld, of the sandbox as
-        it is now). A waiter already read keeps its batch."""
-        slot = waiter.read_slot
-        if slot is not None or waiter.future.done() or self._closed:
-            if slot is not None and not once and waiter.read_once:
-                # The one read becomes the waiter's batched reads: they hold.
-                waiter.read_once = False
-                query = waiter.read_query()
-                if slot.key[2] != query:
-                    self._stop_reading(waiter)
-                    self._place(waiter, query)
+        it is now). A waiter already read keeps its batch: the final check's
+        one read stays one, whatever the socket does before its answer, and
+        ends with that answer (:meth:`_end_read_once`)."""
+        if waiter.read_slot is not None or waiter.future.done() or self._closed:
             return
         waiter.read_once = once
         self._place(waiter, None if once else waiter.read_query())
@@ -1855,7 +1849,7 @@ class WaitHub:
                         waiter.last_error = error
                         if waiter.read_once:
                             # The final check's one read is not retried.
-                            self._stop_reading(waiter)
+                            self._end_read_once(waiter)
                     hint = retry_after_seconds(error)
                     if status in (429, 503) and hint > 0:
                         # One pause for every batch; each resumes with its own
@@ -1900,7 +1894,7 @@ class WaitHub:
                     # as its cause.
                     waiter.last_error = _unread_error(waiter.sandbox_id)
                     if waiter.read_once:
-                        self._stop_reading(waiter)
+                        self._end_read_once(waiter)
                     continue
                 if detail is None:
                     self._fail_waiter(
@@ -2071,7 +2065,7 @@ class WaitHub:
             return
         waiter.confirm_since = None
         if waiter.read_once:
-            self._stop_reading(waiter)
+            self._end_read_once(waiter)
             return
         query = waiter.read_query()
         if _answered_at_once(query, raw):
@@ -2085,6 +2079,15 @@ class WaitHub:
             # once a stop was seen ``stopping``).
             self._stop_reading(waiter)
             self._place(waiter, query)
+
+    def _end_read_once(self, waiter: _Waiter) -> None:
+        """End the final check's one read once it is answered: the wait goes
+        on with batched reads if no socket can decide now, else on the
+        socket."""
+        self._stop_reading(waiter)
+        sock = self._find_socket_for_sandbox(waiter.sandbox_id)
+        if sock is not None and sock.reading:
+            self._read_waiter(waiter)
 
     def _observe(self, waiter: _Waiter, outcome: WaitOutcome) -> bool:
         """Hand a shared observation to one wait's handle. A handle that

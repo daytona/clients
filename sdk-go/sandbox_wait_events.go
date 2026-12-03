@@ -151,10 +151,10 @@ func (o *waitObserver) followReading(ctx context.Context) {
 
 func (o *waitObserver) startReading(ctx context.Context, once bool) {
 	if o.member != nil {
-		if !once {
-			o.once = false
-			o.unheld.Store(false)
-		}
+		// A member already reads the wait. The final check's one read stays
+		// one, whatever the socket does before its answer: it ends with that
+		// answer (endOnce), and the batched reads follow only if no socket
+		// can decide then.
 		return
 	}
 	o.once = once
@@ -167,7 +167,29 @@ func (o *waitObserver) startReading(ctx context.Context, once bool) {
 		return w.batchQuery(&o.batchRaw, o.unheld.Load())
 	}, w.deadline, func(state SandboxState) bool {
 		return w.target(state) || slices.Contains(w.terminal, state)
-	}, !w.mayRide() || once)
+	}, !w.mayRide() || once, once)
+}
+
+// endOnce ends the final check's one read once it is answered: the wait goes
+// on with batched reads if no socket can decide now, else on the socket.
+func (o *waitObserver) endOnce(ctx context.Context) {
+	o.stopReading()
+	if o.socketCannotDecide() {
+		o.startReading(ctx, false)
+	}
+}
+
+// socketCannotDecide reports whether the wait is read in batches now: its
+// watch ended, or its socket is reading.
+func (o *waitObserver) socketCannotDecide() bool {
+	if o.watch.events == nil {
+		return true
+	}
+	if o.watch.activity.Reading == nil {
+		return false
+	}
+	reading, _ := o.watch.activity.Reading()
+	return reading
 }
 
 func (o *waitObserver) stopReading() {
@@ -444,7 +466,7 @@ func (o *waitObserver) readFailed(ctx context.Context, err error) (bool, error) 
 		// leaves the wait to run out, with it as the cause. Any other failure
 		// ends the wait with that error, never as a not-found.
 		o.retry.lastErr = err
-		o.stopReading()
+		o.endOnce(ctx)
 		return false, nil
 	}
 	if stopped := o.w.check(ctx); stopped != nil {
@@ -473,7 +495,7 @@ func (o *waitObserver) onRead(ctx context.Context, result batchResult) (bool, er
 		// TypeScript.
 		o.retry.lastErr = unreadError(w.sandbox.id)
 		if o.once {
-			o.stopReading()
+			o.endOnce(ctx)
 		}
 		return false, nil
 	}
@@ -506,7 +528,7 @@ func (o *waitObserver) onRead(ctx context.Context, result batchResult) (bool, er
 	}
 	o.confirmSince = time.Time{}
 	if o.once {
-		o.stopReading()
+		o.endOnce(ctx)
 	}
 	return false, nil
 }

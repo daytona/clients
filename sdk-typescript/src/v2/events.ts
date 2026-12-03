@@ -1833,21 +1833,13 @@ export class WaitHub {
 
   /**
    * Read `waiter` with the batched reads until it is decided (or for one read
-   * with `once`: the final check's, unheld, of the sandbox as it is now).
+   * with `once`: the final check's, unheld, of the sandbox as it is now). A
+   * waiter already read keeps its batch: the final check's one read stays
+   * one, whatever the socket does before its answer, and ends with that
+   * answer (`endReadOnce`).
    */
   private readWaiter(waiter: Waiter, once = false): void {
-    if (waiter.slot !== undefined) {
-      if (!once && waiter.readOnce) {
-        // The one read becomes the waiter's batched reads: they hold.
-        waiter.readOnce = false
-        const query = waiter.readQuery()
-        if (JSON.stringify(waiter.slot.query ?? null) !== JSON.stringify(query ?? null)) {
-          this.stopReading(waiter)
-          this.place(waiter, query)
-        }
-      }
-      return
-    }
+    if (waiter.slot !== undefined) return
     if (waiter.settled || this.closed) return
     waiter.readOnce = once
     this.place(waiter, once ? undefined : waiter.readQuery())
@@ -2078,7 +2070,7 @@ export class WaitHub {
             for (const waiter of members) {
               waiter.lastError = failure
               // The final check's one read is not retried.
-              if (waiter.readOnce) this.stopReading(waiter)
+              if (waiter.readOnce) this.endReadOnce(waiter)
             }
             const hint = retryAfterMs(error)
             if ((error.statusCode === 429 || error.statusCode === 503) && hint > 0) {
@@ -2122,7 +2114,7 @@ export class WaitHub {
             // round (the final check's one read ends here). A read that was
             // not had: the wait's timeout carries it as its cause.
             waiter.lastError = unreadError(waiter.sandboxId)
-            if (waiter.readOnce) this.stopReading(waiter)
+            if (waiter.readOnce) this.endReadOnce(waiter)
             continue
           }
           if (detail === undefined) {
@@ -2287,7 +2279,7 @@ export class WaitHub {
     }
     waiter.confirmSince = undefined
     if (waiter.readOnce) {
-      this.stopReading(waiter)
+      this.endReadOnce(waiter)
       return
     }
     let query = waiter.readQuery()
@@ -2302,6 +2294,12 @@ export class WaitHub {
       this.stopReading(waiter)
       this.place(waiter, query)
     }
+  }
+
+  /** End the final check's one read once it is answered: the wait goes on with batched reads if no socket can decide now, else on the socket. */
+  private endReadOnce(waiter: Waiter): void {
+    this.stopReading(waiter)
+    if (this.findSocketForSandbox(waiter.sandboxId)?.reading === true) this.readWaiter(waiter)
   }
 
   private startSocketReads(sock: SocketState): void {

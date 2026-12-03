@@ -3003,9 +3003,10 @@ def test_a_limit_refusal_survives_the_socket_closing() -> None:
 
 
 @pytest.mark.anyio
-async def test_a_final_check_read_that_becomes_the_batched_reads_holds_again() -> None:
+async def test_a_final_check_read_stays_one_until_answered_then_the_batched_reads_hold() -> None:
     # The final check's one read is unheld; when the socket then stops
-    # deciding, the same waiter's batched reads hold for its target.
+    # deciding, it stays that one read until it is answered, and the
+    # waiter's batched reads that follow hold for its target.
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     loop = asyncio.get_running_loop()
@@ -3018,15 +3019,94 @@ async def test_a_final_check_read_that_becomes_the_batched_reads_holds_again() -
         w, "read_slot", events_module._BatchSlot(key=(0, "e", query), reader=None, interval=1.0)
     )  # type: ignore[method-assign,assignment,arg-type]
     hub._stop_reading = lambda w: setattr(w, "read_slot", None)  # type: ignore[method-assign]
+    hub._find_socket_for_sandbox = lambda _sid: types.SimpleNamespace(reading=True)  # type: ignore[method-assign,assignment,return-value]
     try:
         hub._read_waiter(waiter, once=True)
         assert waiter.read_slot is not None and waiter.read_slot.key[2] is None
         hub._read_waiter(waiter)
+        assert waiter.read_slot is not None and waiter.read_slot.key[2] is None
+        assert waiter.read_once
+        # Its answer ends it; no socket decides, so the batched reads follow.
+        hub._end_read_once(waiter)
         assert waiter.read_slot is not None and waiter.read_slot.key[2] == ("wait", "running")
         assert not waiter.read_once
     finally:
         hub._waiters.clear()
         waiter.future.cancel()
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("mode", ["fallback_answers", "socket_recovers", "no_fallback"])
+async def test_the_final_checks_read_outlives_the_sockets_fallback(mode: str) -> None:
+    # The final check's one read is on the wire (unheld). With
+    # fallback_answers, no socket can decide any more before its answer
+    # (booting): nothing else is sent while it is on the wire, and the held
+    # batched reads follow it. With socket_recovers, the socket is back before
+    # the answer (running): that answer still ends the wait. With no_fallback
+    # the socket decides throughout: the one read is all that is sent.
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    hub._batch_min_interval_s = 0.05
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    release = asyncio.Event()
+    # Each request: whether it was held, and whether the first one was
+    # answered when it went out.
+    sent: List[Tuple[bool, bool]] = []
+
+    class Reader:
+        async def send(self, spec: RequestSpec) -> Dict[str, object]:
+            if spec.on_send is not None:
+                spec.on_send()
+            params = spec.params or {}
+            sent.append(("wait" in params or "wait_exact" in params, release.is_set()))
+            ids = str(params["ids"]).split(",")
+            status = "running"
+            if len(sent) == 1:
+                await release.wait()
+                if mode != "socket_recovers":
+                    status = "booting"
+            return {"sandboxes": [_sandbox_detail_payload(sid, status) for sid in ids]}
+
+    reader = Reader()
+    task: Optional[asyncio.Task[WaitOutcome]] = None
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(side_effect=lambda _r: _ticket())
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=60, reader=reader))  # type: ignore[arg-type]
+            await _until(lambda: sum(map(len, _subscribed(ws))) >= 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
+            sock = next(iter(hub._sockets.values()))
+            await _until(lambda: not sock.reading)
+            waiter = hub._waiters["abc-region-a"][0]
+            # The final check reads once.
+            hub._read_waiter(waiter, once=True)
+            await _until(lambda: len(sent) == 1)
+            if mode != "no_fallback":
+                hub._start_socket_reads(sock)
+            if mode == "socket_recovers":
+                hub._stop_socket_reads(sock)
+            await asyncio.sleep(0.2)
+            assert len(sent) == 1
+            release.set()
+            if mode == "no_fallback":
+                await asyncio.sleep(0.3)
+                assert not task.done()
+                assert sent == [(False, False)]
+                return
+            outcome = await asyncio.wait_for(asyncio.shield(task), timeout=5)
+        assert outcome.state == "started"
+        if mode == "socket_recovers":
+            assert sent == [(False, False)]
+        else:
+            assert sent[0] == (False, False)
+            assert sent[1:] == [(True, True)]
+    finally:
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         await hub._close_hub()
 
 
