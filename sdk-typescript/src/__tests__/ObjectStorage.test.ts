@@ -289,6 +289,58 @@ describe('ObjectStorage', () => {
     )
     expect(mockUploadDone).toHaveBeenCalledTimes(1)
   })
+
+  it('uploads the web stream of tar 8 create() and the async iterable of its Pack', async () => {
+    const context = pathe.join(tempDir, 'env')
+    await fs.promises.mkdir(context, { recursive: true })
+    await fs.promises.writeFile(pathe.join(context, 'debug.log'), 'log')
+    await fs.promises.writeFile(pathe.join(context, '.dockerignore'), '*.log\n')
+    const chunk = new Uint8Array([1, 2, 3])
+    const create = jest.fn(
+      () =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(chunk)
+            controller.close()
+          },
+        }),
+    )
+    class Pack {
+      end() {
+        return this
+      }
+      async *[Symbol.asyncIterator]() {
+        yield chunk
+      }
+    }
+    mockDynamicImport.mockImplementation(async (moduleName: string) => {
+      if (moduleName === 'fs') return originalFs
+      if (moduleName === 'stream') return originalStream
+      if (moduleName === 'tar') return { create, Pack }
+      throw new Error(`Unexpected module: ${moduleName}`)
+    })
+    mockUploadDone.mockResolvedValue(undefined)
+    const { DockerIgnore } = await import('../utils/DockerIgnore')
+    const runtime = (await makeStorage()) as unknown as {
+      uploadAsTar: (s3Key: string, sourcePath: string, archiveBasePath: string, dockerignore?: unknown) => Promise<void>
+    }
+    const uploadedBytes = async () => {
+      const body = (uploads[uploads.length - 1].params.params as { Body: NodeJS.ReadableStream }).Body
+      const chunks: Buffer[] = []
+      for await (const part of body) chunks.push(Buffer.from(part as Buffer))
+      return Buffer.concat(chunks)
+    }
+
+    await runtime.uploadAsTar('org/hash/context.tar', context, '.')
+    expect(create).toHaveBeenCalledTimes(1)
+    expect([...(await uploadedBytes())]).toEqual([1, 2, 3])
+
+    const excludeAll = await DockerIgnore.load(fs, pathe.join(context, '.dockerignore'))
+    await runtime.uploadAsTar('org/hash/context.tar', pathe.join(context, 'debug.log'), 'debug.log', excludeAll)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect([...(await uploadedBytes())]).toEqual([1, 2, 3])
+  })
+
   describe('.dockerignore', () => {
     const realTar = jest.requireActual<typeof import('tar')>('tar')
 
@@ -314,19 +366,24 @@ describe('ObjectStorage', () => {
       return Buffer.concat(chunks)
     }
 
+    // Reads the ustar headers directly, so the helper works whichever tar major is installed
     const archiveNames = async (archive: Buffer): Promise<string[]> => {
       const names: string[] = []
-      const parser = new realTar.Parser({
-        onReadEntry: (entry) => {
-          names.push(entry.path)
-          entry.resume()
-        },
-      })
-      await new Promise<void>((resolve, reject) => {
-        parser.on('end', resolve)
-        parser.on('error', reject)
-        parser.end(archive)
-      })
+      const field = (header: Buffer, start: number, end: number) =>
+        header
+          .subarray(start, end)
+          .toString('utf8')
+          .replace(/\0[\s\S]*$/, '')
+      for (let offset = 0; offset + 512 <= archive.length;) {
+        const header = archive.subarray(offset, offset + 512)
+        if (header.every((byte) => byte === 0)) break
+        const prefix = field(header, 345, 500)
+        const size = parseInt(field(header, 124, 136).trim() || '0', 8)
+        if (!['x', 'g'].includes(String.fromCharCode(header[156]))) {
+          names.push(prefix ? `${prefix}/${field(header, 0, 100)}` : field(header, 0, 100))
+        }
+        offset += 512 + Math.ceil(size / 512) * 512
+      }
       return names
     }
 
