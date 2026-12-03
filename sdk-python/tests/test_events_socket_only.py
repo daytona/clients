@@ -4022,7 +4022,7 @@ async def test_braced_and_urn_uuid_spellings_carry_no_region_tag(spelling: str) 
 @pytest.mark.anyio
 @pytest.mark.parametrize(("sandboxes", "spellings", "gap"), [(1, 256, 0.0), (2, 3, 0.0), (1, 8, 0.03)])
 async def test_confirming_reads_count_sandboxes_not_spellings(
-    sandboxes: int, spellings: int, gap: float
+    monkeypatch: pytest.MonkeyPatch, sandboxes: int, spellings: int, gap: float
 ) -> None:
     # Waits on several case spellings of each sandbox see one terminal report
     # per spelling: the confirming read carries each sandbox once (a lone one
@@ -4031,7 +4031,12 @@ async def test_confirming_reads_count_sandboxes_not_spellings(
     # ended: they share the stored read of the sandbox's report, whatever the
     # spelling, instead of starting reads of their own. With a gap, each
     # report arrives longer than a collection window after the one before
-    # (frames handled slowly): still one read in all.
+    # (frames handled slowly): still one read in all. The back-off re-read
+    # (2 s after the read) is out of the test's reach, so a slow runner's
+    # delivery cannot turn it into a second read.
+    monkeypatch.setattr(events_module, "_CONFIRM_REREAD_S", (3600.0,))
+    monkeypatch.setattr(events_module, "_CONFIRM_REREAD_MAX_S", 3600.0)
+
     def spell(sandbox: int, index: int) -> str:
         hex_text = f"{'abcdef' * 5}a{sandbox}"
         return "".join(c.upper() if i < 8 and index & (1 << i) else c for i, c in enumerate(hex_text))
@@ -4072,6 +4077,7 @@ async def test_confirming_reads_count_sandboxes_not_spellings(
         # first reports (none for a sandbox whose report was already read).
         assert sum(len(names) for names in asked) == sandboxes
         assert all(len({events_module.sandbox_identity(n) for n in names}) == len(names) for names in asked)
+        assert [confirm.reads for confirm in sock.confirms.values()] == [1] * sandboxes
     finally:
         for task in tasks:
             task.cancel()

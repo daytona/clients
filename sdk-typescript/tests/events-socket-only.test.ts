@@ -3045,7 +3045,9 @@ describe('review round 5', () => {
     // as a plain read), and its answer reaches every spelling. The reports
     // after the first arrive after its collection window (and its read)
     // ended: they share the stored read of the sandbox's report, whatever the
-    // spelling, instead of starting reads of their own.
+    // spelling, instead of starting reads of their own. The back-off re-read
+    // (2 s after the read) is out of the test's reach, so a slow runner's
+    // delivery cannot turn it into a second read.
     const spell = (sandbox: number, index: number): string =>
       [...`${'abcdef'.repeat(5)}a${sandbox}`].map((c, i) => (i < 8 && index & (1 << i) ? c.toUpperCase() : c)).join('')
     const ids = Array.from({ length: sandboxes }, (_, sandbox) => Array.from({ length: spellings }, (_, index) => spell(sandbox, index))).flat()
@@ -3059,8 +3061,8 @@ describe('review round 5', () => {
       return original(url, config)
     })
     const ws = new FakeWebSocket()
-    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
-    type Sock = { refuted: Map<string, unknown>; confirms: Map<string, { judged: Set<unknown> }> }
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, confirmRereadMs: [3_600_000], confirmRereadMaxMs: 3_600_000 })
+    type Sock = { refuted: Map<string, unknown>; confirms: Map<string, { judged: Set<unknown>; reads: number }> }
     const sock = (): Sock => [...(h as unknown as { sockets: Map<string, Sock> }).sockets.values()][0]!
     try {
       for (const id of ids) h.wait(id, started(), { timeout: 0, reader: api.instance }).catch(() => undefined)
@@ -3079,6 +3081,7 @@ describe('review round 5', () => {
       // first reports (none for a sandbox whose report was already read).
       expect(asked.flat()).toHaveLength(sandboxes)
       for (const names of asked) expect(new Set(names.map(sandboxIdentity)).size).toBe(names.length)
+      expect([...sock().confirms.values()].map((confirm) => confirm.reads)).toEqual(Array(sandboxes).fill(1))
     } finally {
       await h.detach()
     }
