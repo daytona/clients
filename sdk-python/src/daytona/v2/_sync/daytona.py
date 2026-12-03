@@ -11,13 +11,12 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Iterator, Mapping, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Iterator, Mapping, Optional, Sequence, Union
 
 from typing_extensions import Self
 
 from .. import daytona as _async
 from .._bridge import SyncBridge
-from ..daytona import *
 from ..daytona import _UNSET_NETWORK_POLICY
 from ..image import ImageBuilder
 from ..types import (
@@ -42,6 +41,11 @@ from ..types import (
     VolumeMount,
 )
 from . import _runtime as _rt
+
+if not TYPE_CHECKING:
+    # The async module's names stay readable here at run time; type checkers
+    # read only the explicit imports above, from the defining modules.
+    from ..daytona import *
 
 
 class Daytona:

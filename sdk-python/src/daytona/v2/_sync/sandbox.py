@@ -12,14 +12,13 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal, Mapping, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Literal, Mapping, Optional, Sequence, Union
 
 from typing_extensions import Self
 
 from .. import sandbox as _async
 from .._bridge import SyncBridge
 from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCallback
-from ..sandbox import *
 from ..types import (
     Image,
     ImageRef,
@@ -44,6 +43,11 @@ from ..types import (
     SystemMetrics,
 )
 from . import _runtime as _rt
+
+if not TYPE_CHECKING:
+    # The async module's names stay readable here at run time; type checkers
+    # read only the explicit imports above, from the defining modules.
+    from ..sandbox import *
 
 
 class Sandbox:

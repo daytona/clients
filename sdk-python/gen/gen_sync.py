@@ -106,21 +106,35 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Iterator, Literal, Optional, overload
+from typing import TYPE_CHECKING, Iterator, Literal, Optional, overload
 
 from typing_extensions import Self
 
 from .. import {module} as _async
-from ..{module} import *  # noqa: F403 - the async module's public names stay readable here
 {name_imports}from .._bridge import SyncBridge
 from . import _runtime as _rt
+
+if not TYPE_CHECKING:
+    # The async module's names stay readable here at run time; type checkers
+    # read only the explicit imports above, from the defining modules.
+    from ..{module} import *  # noqa: F403
 
 '''
 )
 
 # Names the header above imports itself; never imported again from the async
 # module's namespace.
-_HEADER_NAMES = {"Iterator", "Literal", "Optional", "overload", "Self", "SyncBridge", "_async", "_rt"}
+_HEADER_NAMES = {
+    "TYPE_CHECKING",
+    "Iterator",
+    "Literal",
+    "Optional",
+    "overload",
+    "Self",
+    "SyncBridge",
+    "_async",
+    "_rt",
+}
 
 WRAPPED: set[str] = {name for names in TARGETS.values() for name in names}
 
@@ -857,7 +871,6 @@ def _name_imports(module: str, names: set[str]) -> str:
     lines = [line for line, guarded in plain if not guarded]
     lines += [f"from {source} import {', '.join(entries)}" for source, entries in sorted(runtime.items())]
     if typing_only or any(guarded for _, guarded in plain):
-        lines.insert(0, "from typing import TYPE_CHECKING")
         lines.append("")
         lines.append("if TYPE_CHECKING:")
         lines.extend(f"    {line}" for line, guarded in plain if guarded)
@@ -874,10 +887,10 @@ def render_module(module: str, names: list[str]) -> str:
     # Docstrings are prose: a bare twin name there (``Sandbox``) is not a use.
     code = re.sub(r'r?"""(?:[^"\\]|\\.|"(?!""))*"""', "", body)
     # The async module's names the generated code uses (annotations, default
-    # values), each imported from the module that defines it: the star import
-    # above keeps the module's runtime namespace, but under mypy's
-    # no_implicit_reexport it binds only the names the async module defines,
-    # so a type it imports would read as Any. A candidate the code does not
+    # values), each imported from the module that defines it: under mypy's
+    # no_implicit_reexport a star import (which the header keeps, for run time
+    # only) binds only the names the async module defines, so a type it
+    # imports would read as Any. A candidate the code does not
     # really use (a keyword argument's name) is an unused import that ruff
     # removes below.
     twins = {_twin(w) for w in WRAPPED}

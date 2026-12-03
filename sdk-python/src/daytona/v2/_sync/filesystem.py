@@ -12,13 +12,12 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 from __future__ import annotations
 
 import os
-from typing import Mapping, Optional, Sequence
+from typing import TYPE_CHECKING, Mapping, Optional, Sequence
 
 from typing_extensions import Buffer
 
 from .. import filesystem as _async
 from .._bridge import SyncBridge
-from ..filesystem import *
 from ..filesystem import WatchEventCallback, WatchExitCallback, WatchOverflowCallback
 from ..types import (
     BulkReadResult,
@@ -31,6 +30,11 @@ from ..types import (
     TransferCancelSignal,
     TransferProgressCallback,
 )
+
+if not TYPE_CHECKING:
+    # The async module's names stay readable here at run time; type checkers
+    # read only the explicit imports above, from the defining modules.
+    from ..filesystem import *
 
 
 class FileSystemService:

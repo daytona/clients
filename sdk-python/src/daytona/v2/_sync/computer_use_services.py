@@ -11,11 +11,10 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Optional, Sequence, overload
+from typing import TYPE_CHECKING, Optional, Sequence, overload
 
 from .. import computer_use_services as _async
 from .._bridge import SyncBridge
-from ..computer_use_services import *
 from ..computer_use_types import (
     ComputerUseA11yFindResponse,
     ComputerUseA11yNameMatch,
@@ -39,6 +38,11 @@ from ..computer_use_types import (
     ComputerUseScrollDirection,
     ComputerUseScrollResponse,
 )
+
+if not TYPE_CHECKING:
+    # The async module's names stay readable here at run time; type checkers
+    # read only the explicit imports above, from the defining modules.
+    from ..computer_use_services import *
 
 
 class A11yService:

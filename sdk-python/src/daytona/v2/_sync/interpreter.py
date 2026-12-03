@@ -11,13 +11,17 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Mapping, Optional
+from typing import TYPE_CHECKING, Mapping, Optional
 
 from .. import interpreter as _async
 from .._bridge import SyncBridge
-from ..interpreter import *
 from ..types import InterpreterContextJSON, InterpreterResult
 from . import _runtime as _rt
+
+if not TYPE_CHECKING:
+    # The async module's names stay readable here at run time; type checkers
+    # read only the explicit imports above, from the defining modules.
+    from ..interpreter import *
 
 
 class InterpreterService:
