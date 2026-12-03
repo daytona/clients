@@ -149,9 +149,12 @@ def _members(cls: type) -> Iterator[tuple[str, Callable[..., object], str]]:
                 yield name, function, owner.__module__
 
 
+_ENTRY_POINTS = (v2, daytona)
+
+
 def _entry_point_exports() -> list[dict[str, object]]:
-    """The exports of ``daytona.v2`` and of ``daytona``, one mapping per module."""
-    return [{name: getattr(module, name) for name in module.__all__} for module in (v2, daytona)]
+    """The exports of each module in ``_ENTRY_POINTS``, one mapping per module."""
+    return [{name: getattr(module, name) for name in module.__all__} for module in _ENTRY_POINTS]
 
 
 def _public_exports() -> Iterator[tuple[str, object]]:
@@ -282,12 +285,24 @@ def _unexported_names_on_the_public_surface(
     must be importable from ``daytona`` or ``daytona.v2`` under the name the
     annotation uses. Each entry point is checked on its own: both export a
     ``DaytonaError``, as different classes.
+    The root exports its namespace-client types (``DaytonaV2Client``, ...) as
+    annotation-only stand-ins, so an annotation naming the real client class
+    matches the stand-in that loads it.
     Parameters with a leading underscore (internal constructor inputs) are
     skipped, as are the client classes reachable only through the root
-    (``HIDDEN_CLIENTS``) and the root's v0 client types, which it serves
+    (``HIDDEN_CLIENTS``) and the root's v0 client stand-ins, which it serves
     lazily and keeps out of ``__all__`` (they need the v0 bundle).
     """
+    from daytona import _client
     from daytona.v2._exports import HIDDEN_CLIENTS
+
+    def exported_as(exported: object, value: type) -> bool:
+        return exported is value or (
+            isinstance(exported, _client._AnnotationOnly) and exported._load() is value
+        )
+
+    def served_lazily(name: str, value: type) -> bool:
+        return name in _V0_CLIENT_NAMES and getattr(_client, name, None) is value
 
     exports = list(_entry_point_exports() if entry_points is None else entry_points)
     found: set[str] = set()
@@ -310,8 +325,8 @@ def _unexported_names_on_the_public_surface(
                 and _is_v2_sdk(value.__module__)
                 and not name.startswith("_")
                 and name not in HIDDEN_CLIENTS
-                and name not in _V0_CLIENT_NAMES
-                and not any(entry.get(name) is value for entry in exports)
+                and not served_lazily(name, value)
+                and not any(exported_as(entry.get(name), value) for entry in exports)
             ):
                 found.add(f"{position}: {name}")
         for cls in _classes(resolved):
@@ -356,7 +371,7 @@ def test_public_signatures_name_classes_by_their_exported_names() -> None:
 def _withholding(name: str, *modules: types.ModuleType) -> list[dict[str, object]]:
     """The entry points' exports, without ``name`` in the given modules."""
     entry_points = _entry_point_exports()
-    for module, exports in zip((v2, daytona), entry_points):
+    for module, exports in zip(_ENTRY_POINTS, entry_points):
         if module in modules:
             assert exports.pop(name, None) is not None, f"{module.__name__} does not export {name}"
     return entry_points
@@ -385,16 +400,31 @@ def test_the_exported_names_guard_walks_method_returns() -> None:
     }
 
 
-def test_the_exported_names_guard_skips_the_v0_client_names() -> None:
-    # The root's v0 client types are not in its `__all__`; an annotation
-    # naming them passes, while a withheld export next to them is reported.
+def test_the_exported_names_guard_accepts_the_root_client_types() -> None:
+    # The root exports `DaytonaV2Client` / `AsyncDaytonaV2Client` as stand-ins
+    # for the real classes an annotation resolves to, and serves the v0 ones
+    # lazily outside `__all__`: none is reported unless its export is withheld.
     probe = _probe_class(
         "Probe",
         "daytona._client",
-        {"v0": "DaytonaV0Client", "async_v0": "AsyncDaytonaV0Client", "v2": "DaytonaV2Client"},
+        {
+            "v0": "DaytonaV0Client",
+            "async_v0": "AsyncDaytonaV0Client",
+            "v2": "DaytonaV2Client",
+            "async_v2": "AsyncDaytonaV2Client",
+        },
     )
+    assert _unexported_names_on_the_public_surface([*_entry_point_exports(), {"Probe": probe}]) == set()
     entry_points = [*_withholding("DaytonaV2Client", daytona), {"Probe": probe}]
     assert _unexported_names_on_the_public_surface(entry_points) == {"Probe.v2: DaytonaV2Client"}
+
+
+def test_the_v0_client_exemption_covers_only_the_root_stand_ins() -> None:
+    impostor = type("DaytonaV0Client", (), {"__module__": "daytona.v2.probe"})
+    probe = _probe_class("Probe", "daytona.v2.types", {"client": "object"})
+    probe.client.__annotations__ = {"return": impostor}  # type: ignore[attr-defined]
+    entry_points = [*_entry_point_exports(), {"Probe": probe}]
+    assert _unexported_names_on_the_public_surface(entry_points) == {"Probe.client: DaytonaV0Client"}
 
 
 def test_the_exported_names_guard_checks_each_entry_point_on_its_own() -> None:
