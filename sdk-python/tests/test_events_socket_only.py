@@ -1165,7 +1165,10 @@ async def test_a_reconnect_inside_the_final_checks_window_does_not_skip_its_read
 ) -> None:
     # The socket goes silent after its first snapshot; right after the final
     # check's re-subscribe it is replaced, and the new socket is silent too.
-    # Opening it is no frame: the wait is read once.
+    # Opening it is no frame: the wait is read once. The reconnect and the
+    # read (about 0.25 s after the re-subscribe) race on a slow runner; the
+    # read's answer is held until the new socket has subscribed, so either
+    # order ends the same way, and the 6 s budget leaves it room.
     monkeypatch.setattr(events_module, "_backoff", lambda _attempt: 0.0)
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
@@ -1175,17 +1178,24 @@ async def test_a_reconnect_inside_the_final_checks_window_does_not_skip_its_read
     second = fc.prepare()
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     api = _Api(lambda _sid: "running")
+
+    async def held_batch(request: httpx.Request) -> httpx.Response:
+        await _until(lambda: len(_subscribed(second)) >= 1, timeout=10)
+        api.batches.append(parse_qs(urlsplit(str(request.url)).query))
+        return httpx.Response(200, json={"sandboxes": [_sandbox_detail_payload("abc-region-a", "running")]})
+
     try:
         with respx.mock(assert_all_called=False) as router:
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=held_batch)
             api.install(router, _ticket)
-            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=2.0))
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=6.0))
             await _until(lambda: len(_subscribed(first)) == 1)
             first.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
             # The final check's re-subscribe, then the socket drops.
             await _until(lambda: len(_subscribed(first)) == 2)
             first.inject_close()
             await _until(lambda: len(_subscribed(second)) == 1)
-            outcome = await asyncio.wait_for(task, timeout=5)
+            outcome = await asyncio.wait_for(task, timeout=10)
         assert outcome.state == "started"
         assert len(api.batches) == 1
     finally:

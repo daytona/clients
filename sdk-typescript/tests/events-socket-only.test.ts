@@ -731,15 +731,26 @@ describe('review round', () => {
   })
 
   it('reads once when a reconnect falls inside the final check window', async () => {
+    // The final check re-subscribes, then the socket drops and reconnects
+    // within the check's window: the one read is still had, once. The
+    // reconnect back-off (up to 250 ms) and the read (about 250 ms after the
+    // re-subscribe) race; the read's answer is held until the new socket has
+    // subscribed, so either order ends the same way, whatever the runner's
+    // speed; the 6 s budget leaves the held answer over a second of room.
     const api = fakeApi(() => 'running')
     const first = new FakeWebSocket()
     const second = new FakeWebSocket()
+    const answer = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: unknown) => {
+      await until(() => second.subscribed().length >= 1)
+      return answer(url, config)
+    })
     const h = hub(api, [first, second], { clientPingAfterMs: 60_000, pongDeadlineMs: 300 })
-    const waiting = h.wait('abc-regiona', started(), { timeout: 2_000, reader: api.instance })
+    const waiting = h.wait('abc-regiona', started(), { timeout: 6_000, reader: api.instance })
     await until(() => first.subscribed().length === 1)
     first.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
     // The final check's re-subscribe, then the socket drops.
-    await until(() => first.subscribed().length === 2, 5_000)
+    await until(() => first.subscribed().length === 2, 10_000)
     first.close(1006)
     await until(() => second.subscribed().length >= 1)
     await expect(waiting).resolves.toMatchObject({ state: 'started' })
