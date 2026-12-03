@@ -642,20 +642,21 @@ def test_the_client_constants_follow_the_contract() -> None:
 
 
 @pytest.mark.anyio
-async def test_a_wait_that_starts_while_a_batch_is_held_joins_it() -> None:
+async def test_a_wait_that_starts_while_a_batch_is_held_joins_it(monkeypatch: pytest.MonkeyPatch) -> None:
     # A held batch can stay on the wire for up to 30 s: a wait registered
     # meanwhile joins it, and the request is re-issued with both ids once the
     # minimum interval since it began has passed (the first one is cancelled).
+    # On virtual time, so the interval is measured as the SDK times it.
+    clock = _VirtualTime(monkeypatch)
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False))
     hub._batch_min_interval_s = 0.2
     seen: List[str] = []
     issued: List[float] = []
-    loop = asyncio.get_running_loop()
 
     async def on_batch(request: httpx.Request) -> httpx.Response:
         ids = parse_qs(urlsplit(str(request.url)).query)["ids"][0]
         seen.append(ids)
-        issued.append(loop.time())
+        issued.append(clock.now)
         if ids == "held-region-a":
             await asyncio.sleep(30)
         return httpx.Response(
@@ -668,8 +669,13 @@ async def test_a_wait_that_starts_while_a_batch_is_held_joins_it() -> None:
             router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=on_batch)
             held = asyncio.create_task(hub.wait("held-region-a", predicate, timeout=30))
             await _until(lambda: seen == ["held-region-a"])
-            await asyncio.wait_for(hub.wait("late-region-a", predicate, timeout=30), timeout=2)
-            await asyncio.wait_for(held, timeout=2)
+            await clock.advance(0.05)
+            late = asyncio.create_task(hub.wait("late-region-a", predicate, timeout=30))
+            await clock.advance(0.1)
+            # Not re-issued before the minimum interval since the first went out.
+            assert len(seen) == 1
+            await clock.advance(1)
+            await asyncio.wait_for(asyncio.gather(late, held), timeout=2)
         assert [sorted(ids.split(",")) for ids in seen] == [
             ["held-region-a"],
             ["held-region-a", "late-region-a"],
