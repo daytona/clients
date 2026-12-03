@@ -606,8 +606,8 @@ func TestWithinValuesCountsJSONValuesOutsideStrings(t *testing.T) {
 		{"array at the limit", split(`[1,2,3]`, 3), 4, true},
 		{"array past the limit", split(`[1,2,3]`, 3), 3, false},
 		{"commas and brackets inside strings", split(`{"a":"[,{,],}"}`, 7), 2, true},
-		{"escaped quote keeps the string open", split(`["a\",[,]",1]`, 4), 3, true},
-		{"escape split across blocks", split(`["a\",[,]",1]`, 5), 3, true},
+		{"escape split across blocks", split(`["a\",[,]",1]`, 4), 3, true},
+		{"escaped quote keeps the string open", split(`["a\",[,]",1]`, 5), 3, true},
 		{"after an escaped backslash the string ends", split(`["\\",1,2]`, 4), 3, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
