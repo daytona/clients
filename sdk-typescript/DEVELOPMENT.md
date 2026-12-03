@@ -15,7 +15,11 @@ internal details — see `../AGENTS.md`.
 `Sandbox.delete({ timeoutSeconds })` requests deletion, then waits for
 `destroyed`. A missing sandbox during that wait also means completion (a 404
 of a plain read, an id a complete batched read omits, or the events stream's
-not-found for a sandbox it knew); the handle is updated to `destroyed`. A 404
+not-found for a sandbox it knew); the handle is updated to `destroyed`. A
+not-found from a stream chosen from an earlier API response (a learned
+endpoint) is no answer, whatever `was_known` says: the client forgets that
+endpoint for the region and asks once more on the stream of the sandbox's
+region, and only that stream's not-found counts. A 404
 of the batched-read request itself is a 501 `NotSupportedError`, never
 completion. Ordinary `refreshData()` and other
 waits still propagate 404. The private waiter treats `destroying` as progress
@@ -52,6 +56,13 @@ read state picks the target:
 - `stopped` or `stopping`: `stopped`;
 - `unknown`, `error`, `destroying` or `destroyed`: the first of `started`,
   `paused` and `stopped`.
+
+Two things skip part of that, the same in Python and Go: a create whose
+response already reports `started` returns at once, with no wait and no
+read; and a waiting fork first reads the fork's detail (its metadata), and
+waits only if that read does not already show a target. The wait itself then
+follows the rules of every wait, so a target the events stream reports ends
+it with no further read.
 
 `createFromBuild()` always waits for the image build with its independent
 `buildTimeoutSeconds` budget (omitted or `0` is unbounded), then creates with
