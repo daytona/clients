@@ -31,7 +31,7 @@ func init() { handlers["sandbox_write_file"] = writeFile }
 func writeFile(ctx context.Context, c *call, raw json.RawMessage) Result {
 	var input writeInput
 	if err := decodeArgs(raw, &input); err != nil {
-		return toolError("BAD_REQUEST", err.Error())
+		return c.failure(err)
 	}
 	target, err := parsePath(input.Path, 4096)
 	if err != nil {

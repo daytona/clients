@@ -27,6 +27,8 @@ func TestCallDeadline_whenProgressCanExtendWait(t *testing.T) {
 		{"sandbox_exec", `{"wait_seconds":600,"background":true}`, true, 45 * time.Second},
 		{"sandbox_read_file", `{"wait_seconds":600}`, true, 45 * time.Second},
 		{"sandbox_exec", `{"wait_seconds":-1}`, true, 45 * time.Second},
+		{"sandbox_exec", `{"wait_seconds":120.0}`, true, 135 * time.Second},
+		{"sandbox_process_logs", `{"wait_seconds":9e1}`, true, 105 * time.Second},
 	}
 	for _, tc := range cases {
 		t.Run(tc.tool+"/"+tc.args, func(t *testing.T) {

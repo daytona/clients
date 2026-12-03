@@ -22,9 +22,10 @@ func CallDeadline(tool string, args json.RawMessage, hasProgressToken bool) time
 	}
 	switch tool {
 	case "sandbox_exec", "sandbox_process_logs":
+		// A float64, as the schema check reads it, so 30.0 counts as 30.
 		var input struct {
-			WaitSeconds int  `json:"wait_seconds"`
-			Background  bool `json:"background"`
+			WaitSeconds float64 `json:"wait_seconds"`
+			Background  bool    `json:"background"`
 		}
 		if err := json.Unmarshal(args, &input); err != nil || input.Background {
 			return 45 * time.Second

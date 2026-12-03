@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 )
 
@@ -158,4 +159,38 @@ func TestContractStructuredSchemasValidateResults(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidateInputHandsIntegersWrittenAsDecimalsOnAsIntegers(t *testing.T) {
+	for _, tc := range []struct {
+		tool, input, want string
+	}{
+		{"sandbox_exec", `{"command":"x","wait_seconds":5.0}`, `{"command":"x","wait_seconds":5}`},
+		{"sandbox_read_file", `{"path":"/a","offset":1e1,"limit":2.0E2}`, `{"limit":200,"offset":10,"path":"/a"}`},
+		{"sandbox_list_files", `{"depth":3.000}`, `{"depth":3}`},
+		{"sandbox_process_list", `{"limit":0.1e2}`, `{"limit":10}`},
+	} {
+		t.Run(tc.tool+"/"+tc.input, func(t *testing.T) {
+			// When: JSON Schema counts each of these numbers as an integer.
+			validated, err := validateInput(tc.tool, json.RawMessage(tc.input))
+			// Then: the handler gets it in the form an int field decodes.
+			require.NoError(t, err)
+			require.JSONEq(t, tc.want, string(validated))
+			require.NotContains(t, string(validated), ".")
+		})
+	}
+}
+
+func TestArgumentsThatDoNotDecodeAreTheCallersError(t *testing.T) {
+	// Given: arguments a handler's input struct cannot take.
+	var input struct {
+		WaitSeconds int `json:"wait_seconds"`
+	}
+	// When
+	result := (&call{}).failure(decodeArgs(json.RawMessage(`{"wait_seconds":"5"}`), &input))
+	// Then: reported as a bad request, never as a daemon response.
+	require.Equal(t, "BAD_REQUEST", result.Code)
+	text, ok := result.Tool.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	require.NotContains(t, text.Text, "daemon")
 }

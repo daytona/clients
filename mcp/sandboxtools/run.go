@@ -77,10 +77,11 @@ func Run(ctx context.Context, st *State, env Env, tool string, args json.RawMess
 	if len(raw) == 0 {
 		raw = json.RawMessage(`{}`)
 	}
-	if err := validateInput(tool, raw); err != nil {
+	validated, err := validateInput(tool, raw)
+	if err != nil {
 		return toolError("BAD_REQUEST", clipError(err.Error(), 2000))
 	}
-	return handler(ctx, c, raw)
+	return handler(ctx, c, validated)
 }
 
 var inputSchemas = sync.OnceValues(func() (map[string]*jsonschema.Resolved, error) {
@@ -107,45 +108,56 @@ var errSchemaType = errors.New("tool input schema must be a typed JSON schema")
 // values at most.
 const inputValueLimit = 1 << 14
 
-func validateInput(tool string, raw json.RawMessage) error {
+// validateInput checks the arguments against the tool's input schema and
+// returns them as that check read them, for the handler to decode. The check
+// reads numbers as float64s, and JSON Schema counts 5.0 and 1e1 as integers,
+// which Go decodes into an int field only when written 5 and 10.
+func validateInput(tool string, raw json.RawMessage) (json.RawMessage, error) {
 	if len(raw) > 4<<20 {
-		return &localError{"BAD_REQUEST", "arguments exceed 4 MiB"}
+		return nil, &localError{"BAD_REQUEST", "arguments exceed 4 MiB"}
 	}
 	scanner := newJSONScanner(bytes.NewReader(raw))
 	scanner.maxValues = inputValueLimit
 	if _, err := scanner.value(4 << 20); err != nil {
 		if errors.Is(err, errJSONValueCount) {
-			return &localError{"BAD_REQUEST", fmt.Sprintf("arguments hold more than %d JSON values", inputValueLimit)}
+			message := fmt.Sprintf("arguments hold more than %d JSON values", inputValueLimit)
+			return nil, &localError{"BAD_REQUEST", message}
 		}
-		return fmt.Errorf("arguments: %w", err)
+		return nil, fmt.Errorf("arguments: %w", err)
 	}
 	if err := scanner.finish(); err != nil {
-		return fmt.Errorf("arguments: %w", err)
+		return nil, fmt.Errorf("arguments: %w", err)
 	}
 	var value map[string]any // JSON Schema boundary; handlers decode into owned input structs.
 	if err := json.Unmarshal(raw, &value); err != nil {
-		return fmt.Errorf("arguments must be an object: %w", err)
+		return nil, fmt.Errorf("arguments must be an object: %w", err)
 	}
 	if value == nil {
-		return &localError{"BAD_REQUEST", "arguments must be an object"}
+		return nil, &localError{"BAD_REQUEST", "arguments must be an object"}
 	}
 	schemas, err := inputSchemas()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if schema, ok := schemas[tool]; ok {
 		if validationErr := schema.Validate(value); validationErr != nil {
-			return fmt.Errorf("arguments: %w", validationErr)
+			return nil, fmt.Errorf("arguments: %w", validationErr)
 		}
 	}
-	return nil
+	validated, err := json.Marshal(value)
+	if err != nil {
+		return nil, fmt.Errorf("arguments: %w", err)
+	}
+	return validated, nil
 }
 
+// decodeArgs decodes validated arguments into a handler's input struct; a
+// failure is the caller's, never the daemon's.
 func decodeArgs(raw json.RawMessage, value any) error {
 	decoder := json.NewDecoder(strings.NewReader(string(raw)))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(value); err != nil {
-		return fmt.Errorf("decode arguments: %w", err)
+		return &localError{"BAD_REQUEST", "decode arguments: " + err.Error()}
 	}
 	return nil
 }

@@ -26,7 +26,7 @@ func listProcesses(ctx context.Context, c *call, raw json.RawMessage) (result Re
 	defer func() { result = c.processResult(ctx, result) }()
 	input := processListInput{State: "all", Limit: 20}
 	if err := decodeArgs(raw, &input); err != nil {
-		return toolError("BAD_REQUEST", err.Error())
+		return c.failure(err)
 	}
 	cursor, err := decodeProcessListCursor(input.Cursor)
 	if err != nil {

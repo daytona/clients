@@ -40,7 +40,7 @@ func init() { handlers["sandbox_list_files"] = listFiles }
 func listFiles(ctx context.Context, c *call, raw json.RawMessage) Result {
 	input := listFilesInput{Depth: 1}
 	if err := decodeArgs(raw, &input); err != nil {
-		return toolError("BAD_REQUEST", err.Error())
+		return c.failure(err)
 	}
 	var target guestPath
 	if input.Path != "" {

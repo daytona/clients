@@ -109,6 +109,9 @@ check, which for 4 MiB of tiny values holds about 20 times the bytes, so it
 scans them first with `maxValues` set and refuses more than 16,384 values
 (`errJSONValueCount`). The SDK decodes a request's `_meta` the same way before
 any tool runs, so a server also bounds the values of the whole request body.
+Handlers decode the arguments as the schema check read them, re-encoded: it
+reads numbers as float64s and counts `5.0` and `1e1` as integers, which an int
+field takes only when written `5` and `10`. A decode failure is `BAD_REQUEST`.
 Client structured-result numbers decode as `json.Number` by default.
 Cache scope defaults to public unless overridden, and false-valued boolean
 annotations are emitted.

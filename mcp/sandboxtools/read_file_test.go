@@ -125,6 +125,20 @@ func TestReadFileReplacesEachLateInvalidByteAndNUL(t *testing.T) {
 	require.Equal(t, "5", header["replaced_bytes"])
 }
 
+func TestReadFileAcceptsIntegersWrittenAsDecimals(t *testing.T) {
+	// Given: JSON Schema counts 2.0 and 2e0 as integers.
+	daemon := sandboxtest.New(t)
+	daemon.PutFile("/text", []byte("one\ntwo\nthree\nfour\n"))
+	// When
+	result := sandboxtools.Run(t.Context(), sandboxtools.NewState(sandboxtools.StateConfig{}),
+		sandboxtools.Env{SandboxID: "file-test", Daemon: daemon, OS: sandboxtools.OSLinux, Grant: sandboxtools.Grant{FS: true}},
+		"sandbox_read_file", json.RawMessage(`{"path":"/text","offset":2e0,"limit":2.0}`), nil)
+	defer result.Release()
+	// Then: the read takes them as 2 and 2.
+	_, body := fileReadText(t, result)
+	require.Equal(t, "two\nthree\n", body)
+}
+
 func TestReadFileRejectsInvalidArgumentsBeforeRequests(t *testing.T) {
 	for _, tc := range []struct {
 		name string

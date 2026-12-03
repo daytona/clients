@@ -43,7 +43,7 @@ func init() { handlers["sandbox_edit_file"] = editFile }
 func editFile(ctx context.Context, c *call, raw json.RawMessage) Result {
 	var input editInput
 	if err := decodeArgs(raw, &input); err != nil {
-		return toolError("BAD_REQUEST", err.Error())
+		return c.failure(err)
 	}
 	target, err := parsePath(input.Path, 4096)
 	if err != nil {
