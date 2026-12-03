@@ -4,20 +4,132 @@
 from __future__ import annotations
 
 import asyncio
+import gc
+import socket
 import threading
 import time
+import warnings
+from collections.abc import Awaitable
 from types import SimpleNamespace
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from aiohttp import WSMsgType, web
 
 from daytona.internal import event_dispatcher as event_dispatcher_module
 from daytona.internal.event_dispatcher import AsyncEventDispatcher, SyncEventDispatcher
 
+_ENGINEIO_OPEN = '0{"sid":"engineio-test","upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}'
+
 
 def _dispatcher() -> AsyncEventDispatcher:
     return AsyncEventDispatcher("https://test.daytona.io/api", "test-token")
+
+
+async def _start_socketio_server(
+    handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
+) -> tuple[web.AppRunner, int]:
+    app = web.Application()
+    app.router.add_get("/api/socket.io/", handler)
+    # Handlers still waiting at cleanup are cancelled after this long instead of the default 60 s.
+    runner = web.AppRunner(app, shutdown_timeout=0.5)
+    await runner.setup()
+
+    server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server_socket.bind(("127.0.0.1", 0))
+    server_socket.setblocking(False)
+    port = server_socket.getsockname()[1]
+    site = web.SockSite(runner, server_socket)
+    try:
+        await site.start()
+    except BaseException:
+        server_socket.close()
+        await runner.cleanup()
+        raise
+    return runner, port
+
+
+def _socketio_handler(
+    *,
+    requested: asyncio.Event | None = None,
+    upgrade_gate: asyncio.Event | None = None,
+    open_gate: asyncio.Event | None = None,
+    open_attempted: asyncio.Event | None = None,
+    namespace_connect: asyncio.Event | None = None,
+    answer_namespace: bool = True,
+) -> Callable[[web.Request], Awaitable[web.StreamResponse]]:
+    """An Engine.IO/Socket.IO server just big enough for the dispatcher, with gates for each handshake step."""
+
+    async def handler(request: web.Request) -> web.StreamResponse:
+        if requested is not None:
+            requested.set()
+        if upgrade_gate is not None:
+            await upgrade_gate.wait()
+        websocket = web.WebSocketResponse()
+        _ = await websocket.prepare(request)
+        if open_gate is not None:
+            await open_gate.wait()
+        try:
+            await websocket.send_str(_ENGINEIO_OPEN)
+        except ConnectionError:
+            return websocket  # the client is gone
+        finally:
+            if open_attempted is not None:
+                open_attempted.set()
+        async for message in websocket:
+            if message.type is WSMsgType.TEXT and message.data.startswith("40"):
+                if namespace_connect is not None:
+                    namespace_connect.set()
+                if answer_namespace:
+                    await websocket.send_str('40{"sid":"socketio-test"}')
+            elif message.type is WSMsgType.TEXT and message.data == "2":
+                await websocket.send_str("3")
+        return websocket
+
+    return handler
+
+
+def _dispatcher_for(port: int) -> AsyncEventDispatcher:
+    return AsyncEventDispatcher(f"http://127.0.0.1:{port}/api", "test-token")
+
+
+def _attempt_websocket(dispatcher: AsyncEventDispatcher) -> object:
+    """The WebSocket of the connect attempt in progress, after the upgrade and before Engine.IO publishes it."""
+    return getattr(getattr(dispatcher._sio, "eio", None), "_attempt_ws", None)
+
+
+async def _until(condition: Callable[[], bool], timeout: float = 2.0) -> None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while not condition():
+        assert loop.time() < deadline, "condition not met in time"
+        await asyncio.sleep(0.01)
+
+
+async def _unclosed_resources(scenario: Callable[[], Awaitable[None]]) -> list[str]:
+    """Run the scenario and return aiohttp's "Unclosed ..." ResourceWarnings for what it left unreleased.
+
+    aiohttp warns when an unreleased connection, or in asyncio debug mode an unclosed response, is
+    garbage-collected. The scenario keeps its objects in its own frame, so all of them are collected
+    once it returns.
+    """
+    loop = asyncio.get_running_loop()
+    debug = loop.get_debug()
+    loop.set_debug(True)
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", ResourceWarning)
+            await scenario()
+            _ = gc.collect()
+            _ = gc.collect()
+    finally:
+        loop.set_debug(debug)
+    return [
+        str(warning.message)
+        for warning in caught
+        if issubclass(warning.category, ResourceWarning) and str(warning.message).startswith("Unclosed")
+    ]
 
 
 class FakeSocketIO:
@@ -142,6 +254,123 @@ class TestAsyncEventDispatcherDisconnect:
         assert not task.cancelled()
         assert sio.disconnected
         assert dispatcher._sio is None
+
+
+class TestAsyncEventDispatcherHandshakeCleanup:
+    """Against a local Engine.IO server: wherever close() or a connect timeout lands in the handshake, the
+    event socket's connection is released, and close() does not wait for the server."""
+
+    @pytest.mark.parametrize("open_after_close", [False, True], ids=["open-never-arrives", "open-arrives-after-close"])
+    async def test_close_while_waiting_for_open_releases_the_websocket(self, open_after_close: bool):
+        """Regression: close() after the WebSocket upgrade but before Engine.IO's OPEN packet left open the
+        WebSocket python-engineio had not published yet, and its connection unreleased.
+        """
+        elapsed: list[float] = []
+
+        async def scenario() -> None:
+            open_gate = asyncio.Event()
+            open_attempted = asyncio.Event()
+            runner, port = await _start_socketio_server(
+                _socketio_handler(open_gate=open_gate, open_attempted=open_attempted)
+            )
+            dispatcher = _dispatcher_for(port)
+            try:
+                dispatcher.ensure_connected()
+                await _until(lambda: _attempt_websocket(dispatcher) is not None)
+                loop = asyncio.get_running_loop()
+                started = loop.time()
+                await asyncio.wait_for(dispatcher.disconnect(), timeout=10)
+                elapsed.append(loop.time() - started)
+                if open_after_close:
+                    open_gate.set()
+                    await asyncio.wait_for(open_attempted.wait(), timeout=2)
+            finally:
+                await runner.cleanup()
+
+        assert await _unclosed_resources(scenario) == []
+        assert elapsed[0] < 1.0
+
+    async def test_connect_timeout_while_waiting_for_open_releases_the_websocket(self):
+        """Regression: a connect that timed out waiting for the OPEN packet left the WebSocket open, and close()
+        later found no published WebSocket to close.
+        """
+        elapsed: list[float] = []
+
+        async def scenario() -> None:
+            runner, port = await _start_socketio_server(_socketio_handler(open_gate=asyncio.Event()))
+            dispatcher = _dispatcher_for(port)
+            try:
+                loop = asyncio.get_running_loop()
+                started = loop.time()
+                with pytest.raises(ConnectionError, match="timed out"):
+                    await dispatcher.connect(timeout=0.3)
+                elapsed.append(loop.time() - started)
+                await asyncio.wait_for(dispatcher.disconnect(), timeout=10)
+            finally:
+                await runner.cleanup()
+
+        assert await _unclosed_resources(scenario) == []
+        assert elapsed[0] < 1.0
+
+    async def test_close_before_the_websocket_upgrade_returns_promptly(self):
+        elapsed: list[float] = []
+
+        async def scenario() -> None:
+            requested = asyncio.Event()
+            runner, port = await _start_socketio_server(
+                _socketio_handler(requested=requested, upgrade_gate=asyncio.Event())
+            )
+            dispatcher = _dispatcher_for(port)
+            try:
+                dispatcher.ensure_connected()
+                await asyncio.wait_for(requested.wait(), timeout=2)
+                loop = asyncio.get_running_loop()
+                started = loop.time()
+                await asyncio.wait_for(dispatcher.disconnect(), timeout=10)
+                elapsed.append(loop.time() - started)
+                assert dispatcher._connect_task is not None and dispatcher._connect_task.done()
+            finally:
+                await runner.cleanup()
+
+        assert await _unclosed_resources(scenario) == []
+        assert elapsed[0] < 1.0
+
+    async def test_close_while_waiting_for_the_namespace_returns_promptly(self):
+        """Engine.IO has published the WebSocket; the server never answers the Socket.IO namespace connect."""
+        elapsed: list[float] = []
+
+        async def scenario() -> None:
+            namespace_connect = asyncio.Event()
+            runner, port = await _start_socketio_server(
+                _socketio_handler(namespace_connect=namespace_connect, answer_namespace=False)
+            )
+            dispatcher = _dispatcher_for(port)
+            try:
+                dispatcher.ensure_connected()
+                await asyncio.wait_for(namespace_connect.wait(), timeout=2)
+                assert dispatcher._connect_task is not None and not dispatcher._connect_task.done()
+                loop = asyncio.get_running_loop()
+                started = loop.time()
+                await asyncio.wait_for(dispatcher.disconnect(), timeout=10)
+                elapsed.append(loop.time() - started)
+            finally:
+                await runner.cleanup()
+
+        assert await _unclosed_resources(scenario) == []
+        assert elapsed[0] < 1.0
+
+    async def test_close_after_connecting_releases_the_websocket(self):
+        async def scenario() -> None:
+            runner, port = await _start_socketio_server(_socketio_handler())
+            dispatcher = _dispatcher_for(port)
+            try:
+                await asyncio.wait_for(dispatcher.connect(), timeout=2)
+                assert dispatcher.is_connected
+                await asyncio.wait_for(dispatcher.disconnect(), timeout=10)
+            finally:
+                await runner.cleanup()
+
+        assert await _unclosed_resources(scenario) == []
 
 
 SLIM_STATE_EVENT = {
@@ -306,7 +535,7 @@ async def _settle() -> None:
 @pytest.fixture
 def fake_async_sio(monkeypatch: pytest.MonkeyPatch) -> type[FakeAsyncClient]:
     FakeAsyncClient.instances = []
-    monkeypatch.setattr(event_dispatcher_module.socketio, "AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(event_dispatcher_module, "_TrackedSocketIOClient", FakeAsyncClient)
     return FakeAsyncClient
 
 

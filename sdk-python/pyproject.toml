@@ -18,7 +18,10 @@ requires-python = ">=3.10,<4.0"
 # whose minors break (httpx, obstore); OpenTelemetry contrib 0.Nb releases and
 # httpx-ws are capped below 1. The SDK installs next to the user's own
 # dependencies (and inside the 2.x SDK's v0-sdk extra): do not raise a floor to
-# the latest release.
+# the latest release. python-socketio 5.2.1 is the first release the event
+# dispatcher works with: 5.0.x and 5.1.x have no `auth` connect argument, and
+# 5.2.0 mis-parses packets whose JSON contains a dash. python-engineio 4.1.0 is
+# the lowest release python-socketio 5.2.1 accepts.
 dependencies = [
     "python-dotenv>=1.0.0,<2.0.0",
     "pydantic>=2.8.0,<3.0.0",
@@ -37,7 +40,8 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.28.0,<2.0.0",
     "opentelemetry-instrumentation-aiohttp-client>=0.49b0,<1",
     "urllib3>=2.8.0,<3.0.0",
-    "python-socketio[asyncio-client,client]>=5.0.0,<6.0.0"
+    "python-engineio>=4.1.0,<5.0.0",
+    "python-socketio[asyncio-client,client]>=5.2.1,<6.0.0"
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",

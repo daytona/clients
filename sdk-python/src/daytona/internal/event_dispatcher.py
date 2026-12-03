@@ -9,9 +9,11 @@ import logging
 import threading
 import time
 from collections.abc import Awaitable
-from typing import Any, Callable, cast
+from typing import Any, Callable, cast, final
 from urllib.parse import quote, urlparse
 
+import aiohttp
+import engineio
 import socketio
 
 logger = logging.getLogger(__name__)
@@ -30,6 +32,52 @@ SUBSCRIPTION_REJECTED_EVENT = "daytona:subscription-rejected"
 _ACK_TIMEOUT = 10.0
 
 AckCallback = Callable[..., Any]
+
+
+class _TrackedEngineIOClient(engineio.AsyncClient):
+    """Engine.IO client that closes the WebSocket of a connect attempt that did not complete.
+
+    python-engineio keeps a new WebSocket in a local until the server's OPEN packet arrives, and only then
+    publishes it as ``ws``. An attempt that ends before that (cancelled by ``disconnect()``, timed out, or
+    failed) would leave the WebSocket open and its aiohttp connection unreleased.
+    """
+
+    _attempt_ws: aiohttp.ClientWebSocketResponse | None = None
+
+    def _track_websocket(self, *args: Any, **kwargs: Any) -> aiohttp.ClientWebSocketResponse:
+        websocket = aiohttp.ClientWebSocketResponse(*args, **kwargs)
+        self._attempt_ws = websocket
+        return websocket
+
+    async def _connect_websocket(  # pyright: ignore[reportImplicitOverride]
+        self, url: str, headers: dict[str, str], engineio_path: str
+    ) -> bool:
+        if self.http is None or self.http.closed:  # pyright: ignore[reportUnnecessaryComparison]
+            # The session python-engineio would create (the dispatcher passes no http_session), plus a response
+            # class that records the attempt's WebSocket. Engine.IO still owns and closes it.
+            response_class = cast(type[aiohttp.ClientWebSocketResponse], self._track_websocket)
+            self.http: aiohttp.ClientSession = aiohttp.ClientSession(ws_response_class=response_class)
+        try:
+            return await super()._connect_websocket(url, headers, engineio_path)
+        except BaseException:
+            # After a cancelled receive aiohttp closes at once, without the close handshake. After a handshake
+            # error close() does the handshake, bounded by aiohttp's ws_close timeout and by connect()'s timeout.
+            websocket = self._attempt_ws
+            if websocket is not None and websocket is not self.ws and not websocket.closed:
+                _ = await websocket.close()
+            raise
+        finally:
+            self._attempt_ws = None
+
+
+@final
+class _TrackedSocketIOClient(socketio.AsyncClient):
+    """Socket.IO client whose Engine.IO client closes the WebSocket of an incomplete connect attempt."""
+
+    def _engineio_client_class(  # pyright: ignore[reportImplicitOverride]
+        self,
+    ) -> type[engineio.AsyncClient]:
+        return _TrackedEngineIOClient
 
 
 class AsyncEventDispatcher:
@@ -138,7 +186,7 @@ class AsyncEventDispatcher:
         origin = f"{parsed.scheme}://{parsed.netloc}"
         socketio_path = f"{parsed.path.rstrip('/')}/socket.io/"
 
-        sio = socketio.AsyncClient(
+        sio = _TrackedSocketIOClient(
             reconnection=True,
             reconnection_attempts=0,
             reconnection_delay=1,
