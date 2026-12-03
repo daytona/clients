@@ -249,8 +249,8 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   as the batched reads: a failed-region header, an item with no usable id,
   an unrequested item whose id does not decode, or any unrequested item
   beside a requested id that does not decode); each request runs under a
-  context bounded by the latest deadline among its waits and cancelled when
-  its last wait leaves (`confirmChunk`, `leave`); with no budget left, or when the read fails
+  context bounded by the latest deadline among its waits when it goes out
+  and cancelled when its last wait leaves (`confirmChunk`, `leave`); with no budget left, or when the read fails
   other than with refused credentials, a closed client, the caller's
   cancellation or context deadline, a not-found or a response that breaks
   the contract (`breaksContract`), the report itself is returned (`judge`,

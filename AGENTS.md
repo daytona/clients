@@ -1153,9 +1153,9 @@ TypeScript tool).
   the refuted report and that the report would end or fail is judged by the
   stored read and restarts the re-reads if they had stopped (Python /
   TypeScript `_judge_refuted_repeat` / `judgeRefutedRepeat`, on
-  `_concerns_a_wait` / `concernsAWait`). Likewise, a late wait on a report
-  whose stored read decided every earlier wait, and that the read refutes
-  for it, makes the report refuted from then on and starts its re-reads
+  `_concerns_a_wait` / `concernsAWait`). Likewise, a late wait for which a
+  stored read (one that decided every earlier wait) refutes the report
+  marks it refuted from then on and starts its re-reads
   (Python / TypeScript `_report_terminal` / `reportTerminal`). Go keeps every
   undecided wait's re-read scheduled, `refutedBy`. The re-reads stop once no remaining wait has the report as
   a target or a terminal state (Python / TypeScript `_concerns_a_wait` /
@@ -1229,8 +1229,9 @@ TypeScript tool).
   socket during the check, the check starts over there: a send or an answer
   of the target socket (its own watches') answers none of this wait's
   requests (Python `_final_check_on`, TypeScript `finalCheck`, Go
-  `checkMoved` / `WatchLiveness.Moves`). A close or a cancellation ready
-  together with a result wins over it in every SDK.
+  `checkMoved` / `WatchLiveness.Moves`). A close ready together with a
+  result wins over it in every SDK, and so does a cancellation in Python and
+  Go (TypeScript waits take no cancellation signal).
   Once sent, that read stays one until it is answered, whatever the
   socket does meanwhile (no socket deciding, then the socket back): its
   answer ends it, and the waits go on with held batched reads only if no
@@ -1510,7 +1511,8 @@ TypeScript tool).
   raised create or fork means the request itself failed, except for
   `SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
   carry the idempotency key because a sandbox may exist), caller
-  cancellation, and an unexpected non-SDK error during the wait. The lifecycle methods do not
+  cancellation (Python and Go; TypeScript's create and fork take no
+  cancellation signal), and an unexpected non-SDK error during the wait. The lifecycle methods do not
   pre-check support by class or persistence: the API decides; `fork()` still
   needs the class, because its wait target depends on it. The target comes
   from the source read just before the request (Python `_fork_wait_targets`,

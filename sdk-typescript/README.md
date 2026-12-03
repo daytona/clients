@@ -1565,8 +1565,7 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   can show (`destroyed`, `error`, or `destroying`) throws
   `SandboxTerminalStateError`, and any other state (a read behind the event, or a later
   transition) keeps the wait polling under the same budget. When the read
-  fails, the observed success stands, unless the client was closed or the
-  call cancelled.
+  fails, the observed success stands, unless the client was closed.
 - **A terminal state that is not the target** (`error`, `destroying`,
   `destroyed`, or the state an operation fails on, such as `stopped` for a
   start that joined another caller's), whether the stream reports it live or
@@ -1574,9 +1573,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   commits it. One read of the sandbox, made while budget remains and shared
   by every wait on that sandbox in the client that follows the same stream
   (a sandbox that moves to another stream is confirmed there again; a wait
-  that joins a read already sent and outlives the bound that read went out
-  with gets no answer from it if that bound cuts it short, and reads again
-  under its own budget), confirms it,
+  that joins a read already sent is decided by its answer, unless it
+  outlives the bound that read went out with and that bound cuts it short:
+  then it reads again under its own budget), confirms it,
   and that read decides, for each wait by its own targets: a target ends the
   wait, a terminal state no lag can
   show (or the reported one again) throws `SandboxTerminalStateError` with the
@@ -1778,11 +1777,10 @@ not the API throws `ConflictError` (409). Create one with `persistent: true`
 `fork({ waitSeconds: 60 })` has its own wait budget; fractions are allowed,
 `0` skips waiting, and a value above about 24.8 days waits with no deadline. Once their create or fork request succeeds, these calls
 return the handle however the readiness wait ends, including a failed wait
-read. Caller cancellation still propagates; a cancelled create may already
-have created a sandbox. A raised create or fork means the request itself failed, except for
+read. These calls take no cancellation signal. A raised create or fork means the request itself failed, except for
 `SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
-carry the idempotency key because a sandbox may exist), caller cancellation,
-and an unexpected non-SDK error during the wait. A running persistent Linux source produces a running fork; otherwise
+carry the idempotency key because a sandbox may exist) and an unexpected
+non-SDK error during the wait. A running persistent Linux source produces a running fork; otherwise
 the fork is paused if the source was paused and memory was retained, or
 stopped. macOS forks copy only disk: a running source waits for `started`;
 a paused or stopped source waits for `stopped`, within the same wait budget.

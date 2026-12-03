@@ -28,7 +28,8 @@ request, each id charged 3 more for the `%2C` separator (`idCost`), under
 the API's 12,288-byte query limit: the fallback reads place waits in slots
 within those limits, a sandbox charged once (`slotCost`), and the
 confirming reads of one window go out one id per sandbox, chunked the same
-way (`flushConfirmWindow`). Ordinary `refreshData()` and other
+way (`flushConfirmWindow`), except that a window holding one sandbox reads
+it with a plain `GET /sandboxes/{id}`. Ordinary `refreshData()` and other
 waits still propagate 404. The private waiter treats `destroying` as progress
 when targeting `destroyed`. `stop()` similarly waits for `stopped`.
 
@@ -46,11 +47,10 @@ image or snapshot will succeed without a conflict. Callers must still handle
 
 After a create or fork POST succeeds, the call returns its handle however the
 readiness wait ends, including any `DaytonaError` from a wait read. Non-SDK
-errors and caller cancellation propagate; a cancelled create may already have
-created a sandbox. A raised create or fork means the request itself failed, except for
+errors propagate; the options take no cancellation signal. A raised create or fork means the request itself failed, except for
 `SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
-carry the idempotency key because a sandbox may exist), caller cancellation,
-and an unexpected non-SDK error during the wait.
+carry the idempotency key because a sandbox may exist) and an unexpected
+non-SDK error during the wait.
 Create uses whole-second
 `waitSeconds`; fork permits fractions and uses `0` to skip waiting. Forks
 refresh the source before submission when waiting (`forkWaitStates`, as

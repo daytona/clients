@@ -215,8 +215,8 @@ Reads in `_wait_for_state`:
   wait the report is a target or terminal state of leaves
   (`_concerns_a_wait`, checked before each re-read); a later wait that joins
   on a repeat of the report and that it would end or fail restarts them
-  (`_judge_refuted_repeat`), and a later wait that a stored read refutes the
-  report for makes it refuted and starts them (`_report_terminal`). A refusal of the read's own client (401, 403, closed)
+  (`_judge_refuted_repeat`), and a later wait for which a stored read
+  refutes the report marks it refuted and starts them (`_report_terminal`). A refusal of the read's own client (401, 403, closed)
   fails only the waits reading through that client (`_reader_of`); the
   others read again through theirs. A waiter whose budget runs out while its report is being read raises
   the report (`pending_report`); an ordinary failed read raises it too,
@@ -252,7 +252,11 @@ Reads in `_wait_for_state`:
   number of its waits: `_slot_cost`). Events off
   and a mint refused with 404 or 501 `WORKLOAD_PLANE_ELSEWHERE`
   (`permanent_fallback`) read for as long as the waits last, since no socket
-  comes; the other cases read until a socket decides again; a batched read evaluates the
+  comes; the other cases read until a socket decides again. A socket that
+  refuses the credential three times in a row (`_MAX_CREDENTIAL_REFUSALS`)
+  is the exception: its waits end with `AuthenticationError` (401
+  `UNAUTHORIZED`, source `SDK`, `_fail_socket_waiters`) and are not read in
+  batches. A batched read evaluates the
   state at once, with no confirming read (a target returns, a terminal state
   raises, any other state is read again next round), and the handle takes
   the item's state; every other field the item carries with a non-null value
