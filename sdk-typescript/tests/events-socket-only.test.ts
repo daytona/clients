@@ -1417,6 +1417,53 @@ describe('review round 4', () => {
     await Promise.all([keeper, step])
   })
 
+  it('orders a subscribe sent in the same millisecond as a restart step before the step', async () => {
+    // Two subscribes of the id go out in one millisecond; the first's snapshot
+    // (running) makes the hub hold it. A restart step registers in that same
+    // millisecond on the held target and re-subscribes. The second earlier
+    // subscribe's snapshot then arrives: it was sent before the step, so it
+    // must not confirm it, although the wall clock cannot tell the two apart.
+    // The clock stands still (fake timers, never advanced past the
+    // millisecond until the end).
+    jest.useFakeTimers({ now: 1_000, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    const api = fakeApi(() => 'running')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, subscribeFlushMs: 0 })
+    const inner = h as unknown as { sockets: Map<string, unknown>; sendSubscribeIds: (sock: unknown, ids: string[]) => Promise<void> }
+    const settle = async (): Promise<void> => {
+      for (let pass = 0; pass < 20; pass++) {
+        await jest.advanceTimersByTimeAsync(0)
+        await new Promise((r) => setImmediate(r))
+      }
+    }
+    try {
+      h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['paused']), new Set<SandboxState>()), { timeout: 0 }).catch(() => undefined)
+      await settle()
+      expect(ws.subscribed()).toHaveLength(1)
+      const sock = [...inner.sockets.values()][0]!
+      await inner.sendSubscribeIds(sock, ['abc-regiona'])
+      // The first subscribe's answer: the hub holds running.
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+      await settle()
+      let outcome: string | undefined
+      void h.wait('abc-regiona', started(), { timeout: 0, confirmHeld: true }).then((result) => { outcome = result.state }, () => { outcome = 'failed' })
+      await settle()
+      expect(Date.now()).toBe(1_000)
+      // The second earlier subscribe's answer arrives after the step began.
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+      await settle()
+      expect(outcome).toBeUndefined()
+      // The step's own subscribe went out; its answer decides.
+      expect(ws.subscribed()).toHaveLength(3)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+      await settle()
+      expect(outcome).toBe('started')
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
+
   it('does not let a snapshot already on its way decide a restart step', async () => {
     // The hub holds `running`; another re-subscribe of the id is outstanding
     // (its snapshot hides the held state) when a restart step registers. That

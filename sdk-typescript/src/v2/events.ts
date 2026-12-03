@@ -1082,6 +1082,8 @@ export class WaitHub {
   /** Called whenever a subscribe frame goes out on any socket (a final check's re-subscribe may ride a socket created after it was queued). */
   private readonly subscribeSentListeners = new Set<() => void>()
   private readonly learned: Map<string, string>
+  /** The latest freshness stamp (`stamp()`). */
+  private lastStamp = 0
   private readonly waiters: Map<string, Waiter[]>
   private readonly known: Map<string, true>
   private readonly config: { readonly enabled: boolean; readonly reconcileIntervalMs: number; readonly idleCloseMs: number | undefined }
@@ -1585,7 +1587,7 @@ export class WaitHub {
         if (verdict === 'resolve') {
           // A held target of an operation that ends where it began (restart)
           // may predate it: the snapshot of a fresh subscribe decides.
-          waiter.confirmSince = start
+          waiter.confirmSince = this.stamp()
           this.enqueueSubscribeIds(sock, [sandboxId])
         } else if (verdict === 'reject') {
           // A held terminal state, `destroyed` included, may be provisional
@@ -1597,7 +1599,7 @@ export class WaitHub {
         // A snapshot of a subscribe sent before this step is on its way (the
         // held state is hidden meanwhile): it may predate the operation, so
         // only the snapshot of a fresh subscribe, or a live event, decides.
-        waiter.confirmSince = start
+        waiter.confirmSince = this.stamp()
         this.enqueueSubscribeIds(sock, [sandboxId])
       }
       this.clearIdleClose(sock)
@@ -1758,7 +1760,7 @@ export class WaitHub {
     if (sock === undefined || sock.reading) return
     // Batched into the next subscribe frame with every other waiter's; the
     // silence window starts when that frame goes out.
-    const queuedAt = Date.now()
+    const queuedAt = this.stamp()
     this.enqueueSubscribeIds(sock, [waiter.sandboxId])
     this.whenSubscribeSent(waiter, queuedAt, (resubscribedAt) => {
       // The id moved to another socket before its re-subscribe went out there:
@@ -1807,7 +1809,7 @@ export class WaitHub {
 
   /** A LIMIT for ids whose final check waits for its answer: no snapshot will come, so each such waiter is read once now. */
   private finalCheckRefused(sock: SocketState, sandboxIds: Iterable<string>): void {
-    const now = Date.now()
+    const now = this.stamp()
     for (const sandboxId of sandboxIds) {
       sock.limitedAt.set(sandboxId, now)
       for (const waiter of this.waiters.get(sandboxId) ?? []) waiter.finalLimited?.()
@@ -1819,6 +1821,18 @@ export class WaitHub {
    * socket at or after `since`; never once the waiter is decided, its id is
    * read in batches, or its budget runs out first.
    */
+  /**
+   * A freshness stamp: the wall clock in milliseconds, made strictly
+   * increasing, so a subscribe sent in the same millisecond as a step's
+   * registration still orders before or after it. Every time the freshness
+   * rules compare (subscribe sends, a step's confirmation, a final check's
+   * queueing, LIMITs and refuted repeats) is one of these.
+   */
+  private stamp(): number {
+    this.lastStamp = Math.max(Date.now(), this.lastStamp + 0.001)
+    return this.lastStamp
+  }
+
   private whenSubscribeSent(waiter: Waiter, since: number, then: (sentAt: number) => void): void {
     const check = (): boolean => {
       if (waiter.settled || waiter.slot !== undefined) return true
@@ -2889,7 +2903,7 @@ export class WaitHub {
       // The report a read refuted, repeated (a stale sweep, a final check, a
       // reconnect, another spelling of the sandbox): it decides nothing; its
       // re-reads go on.
-      sock.repeatedAt.set(identity, Date.now())
+      sock.repeatedAt.set(identity, this.stamp())
       if (!replay) this.judgeRefutedRepeat(sock, sandboxId, outcome.rawState, version)
       return
     }
@@ -3582,7 +3596,7 @@ export class WaitHub {
           continue
         }
         // Recorded once the frame is handed to the socket, never before.
-        const sent = Date.now()
+        const sent = this.stamp()
         for (const { id } of live) {
           // Paired with its answer in answeredSubscribe.
           sock.lastSent.set(id, sent)

@@ -135,11 +135,12 @@ func (l *socketLoop[T]) tick(ctx context.Context) (bool, error) {
 		// A silent peer counts as failure even after a successful upgrade.
 		return false, context.DeadlineExceeded
 	}
-	if err := l.send(ctx, batches); err != nil {
-		return false, err
+	stamps, sendErr := l.send(ctx, batches)
+	if sendErr != nil {
+		return false, sendErr
 	}
 	h.mu.Lock()
-	s.markSent(batches, h.clock.Now())
+	s.markSentEach(batches, stamps)
 	h.mu.Unlock()
 	if ping {
 		h.mu.Lock()
@@ -152,20 +153,29 @@ func (l *socketLoop[T]) tick(ctx context.Context) (bool, error) {
 	return false, nil
 }
 
-// send writes the subscription frames of batches.
-func (l *socketLoop[T]) send(ctx context.Context, batches []batch) error {
-	for _, frames := range batches {
-		data, err := subscriptionFrames(frames.kind, frames.ids)
+// send writes the subscription frames of batches, and returns for each id
+// when its frame's write began: a lower bound of its send, so a frame written
+// before a restart step registered never stamps as sent after it, however
+// long the batch's later writes take.
+func (l *socketLoop[T]) send(ctx context.Context, batches []batch) ([][]time.Time, error) {
+	stamps := make([][]time.Time, len(batches))
+	for index, frames := range batches {
+		data, sizes, err := subscriptionFrameSizes(frames.kind, frames.ids)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		for _, payload := range data {
+		stamps[index] = make([]time.Time, 0, len(frames.ids))
+		for frame, payload := range data {
+			began := l.session.hub.clock.Now()
 			if err = writeFrame(ctx, l.conn, payload); err != nil {
-				return err
+				return nil, err
+			}
+			for range sizes[frame] {
+				stamps[index] = append(stamps[index], began)
 			}
 		}
 	}
-	return nil
+	return stamps, nil
 }
 
 func writeFrame(ctx context.Context, conn *websocket.Conn, payload []byte) error {

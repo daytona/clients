@@ -93,12 +93,26 @@ func (s *session[T]) sweep(now time.Time) {
 // before the re-subscribe reached the server. The socket loop dispatches no
 // frame between the write and this call, so no answer is paired early.
 func (s *session[T]) markSent(batches []batch, at time.Time) {
-	for _, b := range batches {
+	stamps := make([][]time.Time, len(batches))
+	for index, b := range batches {
+		stamps[index] = make([]time.Time, len(b.ids))
+		for id := range b.ids {
+			stamps[index][id] = at
+		}
+	}
+	s.markSentEach(batches, stamps)
+}
+
+// markSentEach is markSent with each id's own send time (stamps, aligned with
+// each batch's ids): when its frame's write began.
+func (s *session[T]) markSentEach(batches []batch, stamps [][]time.Time) {
+	for number, b := range batches {
 		if b.kind != "subscribe" {
 			continue
 		}
 		for index, sub := range b.ids {
 			e := s.entries[sub.ID]
+			at := stamps[number][index]
 			switch {
 			case e == nil || len(e.listeners) == 0:
 			case e.run == b.runs[index]:
