@@ -181,3 +181,31 @@ func TestBudgetGivesNoLimitAdviceForAResponseWithoutPages(t *testing.T) {
 	require.Empty(t, out.NextCursor)
 	require.Equal(t, []string{"A response item exceeded the output budget; use narrower filters."}, out.Notes)
 }
+
+func TestBudgetWorkStaysNearTheResponseSizeWhenANestedArrayKeepsALargeCursor(t *testing.T) {
+	// Given: a 4 MiB next_cursor, kept while the largest array, a nested one
+	// of thousands of small items, is trimmed: a bound that left the cursor out
+	// let up to 256 candidates each encode it.
+	child := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{"name": {Type: "string"}}}
+	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"items":       {Type: "array", Items: child},
+		"related":     {Type: "object", Properties: map[string]*apiindex.Schema{"children": {Type: "array", Items: child}}},
+		"next_cursor": {Type: "string"},
+	}}
+	children := make([]map[string]string, 20000)
+	for i := range children {
+		children[i] = map[string]string{"name": "c"}
+	}
+	body, err := json.Marshal(map[string]any{
+		"items":       []map[string]string{{"name": "p"}},
+		"related":     map[string]any{"children": children},
+		"next_cursor": strings.Repeat("n", 4<<20),
+	})
+	require.NoError(t, err)
+	// When
+	var out Response
+	used := allocated(func() { out = filteredFixture(t, string(body), schema) })
+	// Then: it fits, and the work stays a small multiple of the response.
+	require.True(t, fitsResponse(out))
+	require.Less(t, used, uint64(256<<20))
+}

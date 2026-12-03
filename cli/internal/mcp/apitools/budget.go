@@ -38,8 +38,12 @@ func fitResponse(out Response) (Response, error) {
 			return Response{}, err
 		}
 		arrays, size := responseArrays(root, schemaSet{out.schema})
-		// Every candidate replaces next_cursor with an item's cursor or drops it.
-		size -= nextCursorLength(root)
+		pages := pageArrays(out, root)
+		// A page's candidates replace next_cursor with an item's cursor or drop
+		// it; another array's keep it, and the response's next_cursor too,
+		// until a page has been emptied.
+		cursor := nextCursorLength(root)
+		size -= cursor
 		// Largest first, the earlier in post-order on a tie. The largest array
 		// lies inside no other, so emptying it leaves the arrays still in the
 		// body as long as they were: one walk serves every step.
@@ -50,21 +54,30 @@ func fitResponse(out Response) (Response, error) {
 		slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(arrays[b].size, arrays[a].size) })
 		gone := make([]bool, len(arrays))
 		checks := candidateChecks
-		// Measured once: trimming only adds to the metadata (a note), so this
-		// stays a lower bound for every later candidate.
-		envelope := envelopeLength(out)
+		// Measured once: trimming only adds to the metadata (a note), so these
+		// stay lower bounds for every later candidate.
+		envelope, envelopeWithCursor := envelopeLength(out, false), envelopeLength(out, true)
 		for _, i := range order {
 			if gone[i] {
 				continue
 			}
 			target := arrays[i]
-			if candidate, ok := fitArray(out, root, target, envelope+size, &checks); ok {
+			page := pages[target.node]
+			least := envelope + size
+			if !page {
+				least = envelopeWithCursor + size + cursor
+			}
+			if candidate, ok := fitArray(out, root, target, page, least, &checks); ok {
 				return candidate, nil
 			}
 			// Even an empty array did not fit. Keep its omissions and continue
 			// with the next largest array before falling back to text.
 			target.node.array = target.node.array[:0]
-			out = trimResponse(out, root, target)
+			out = trimResponse(out, root, target, page)
+			if page {
+				// An emptied page dropped next_cursor.
+				cursor, envelopeWithCursor = 0, envelope
+			}
 			for j := target.first; j < i; j++ {
 				gone[j] = true
 			}
@@ -99,9 +112,9 @@ func fitResponse(out Response) (Response, error) {
 }
 
 // fitArray returns the response with the longest prefix of target's items
-// that fits, if one does. least is at most the length of the metadata and the
-// body without next_cursor.
-func fitArray(out Response, root *responseNode, target responseArray, least int, checks *int) (Response, bool) {
+// that fits, if one does. least is at most the length of any candidate's
+// metadata and body with target's array empty.
+func fitArray(out Response, root *responseNode, target responseArray, page bool, least int, checks *int) (Response, bool) {
 	// No candidate is shorter than the metadata, the body outside this array
 	// and its kept items as json.Marshal escapes them.
 	floor := least - target.size
@@ -128,7 +141,7 @@ func fitArray(out Response, root *responseNode, target responseArray, least int,
 	for keep := min(longest, len(items)-1); keep >= 0 && *checks > 0; keep-- {
 		*checks--
 		target.node.array = items[:keep]
-		candidate := trimResponse(out, root, target)
+		candidate := trimResponse(out, root, target, page)
 		candidate.Body = root.appendJSON(nil)
 		if fitsResponse(candidate) {
 			return candidate, true
@@ -146,10 +159,13 @@ func fitsResponse(out Response) bool {
 }
 
 // envelopeLength is at most the length of any trimmed candidate's fields
-// other than its body: trimming adds a cursor, counts, the truncation flag
-// and notes, and removes nothing.
-func envelopeLength(out Response) int {
-	out.Body, out.BodyText, out.NextCursor, out.OmittedItems, out.Truncated = nil, "", "", 0, false
+// other than its body: trimming adds counts, the truncation flag and notes,
+// and removes nothing but, when it trims a page, the cursor (withCursor false).
+func envelopeLength(out Response, withCursor bool) int {
+	out.Body, out.BodyText, out.OmittedItems, out.Truncated = nil, "", 0, false
+	if !withCursor {
+		out.NextCursor = ""
+	}
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return 0
@@ -244,11 +260,11 @@ func responseArrays(root *responseNode, schemas schemaSet) ([]responseArray, int
 // trimResponse records target's array cut to its current length: the omitted
 // items, the cursor to resume from and a note. It sets root's next_cursor to
 // that cursor or removes it, and leaves the body to the caller.
-func trimResponse(out Response, root *responseNode, target responseArray) Response {
+func trimResponse(out Response, root *responseNode, target responseArray, page bool) Response {
 	kept := len(target.node.array)
 	out.Truncated = true
 	out.OmittedItems += target.total - kept
-	if !isPage(out, root, target.node) {
+	if !page {
 		// An array inside an item pages nothing: the page's own cursor still
 		// continues the listing past this page, so it stays.
 		const note = "A response item exceeded the output budget; use narrower filters."
@@ -292,24 +308,25 @@ func trimResponse(out Response, root *responseNode, target responseArray) Respon
 	return out
 }
 
-// isPage reports whether array is the response's page: a property of the body
+// pageArrays is the response's page, as a set: the properties of the body
 // object of a response whose schema declares next_cursor (on the last page
 // the body has none). Other responses take no cursor and no limit.
-func isPage(out Response, root, array *responseNode) bool {
+func pageArrays(out Response, root *responseNode) map[*responseNode]bool {
 	if root.kind != '{' {
-		return false
+		return nil
 	}
 	paged := false
 	for _, schema := range (schemaSet{out.schema}).expand(root, true) {
 		paged = paged || schema.Properties["next_cursor"] != nil
 	}
 	if !paged {
-		return false
+		return nil
 	}
+	pages := make(map[*responseNode]bool, len(root.object))
 	for key, child := range root.object {
-		if child == array && key != "next_cursor" {
-			return true
+		if key != "next_cursor" {
+			pages[child] = true
 		}
 	}
-	return false
+	return pages
 }
