@@ -414,7 +414,9 @@ make asynchronous callback work cancellation-aware when needed.
   older API); a `503 SEARCH_UNAVAILABLE` is raised, never a fallback. Use `search()` for
   eventually consistent, all-region filtering by `states`, `sandboxClass`,
   `region`, `labels`, `persistent`, resource/timestamp bounds, `sort`, `order`, and other
-  search options. `states` accepts a public state or array, for example
+  search options. An omitted option (or JavaScript `null`) selects everything; an empty `states`,
+  `sandboxClass` or `region` array, or empty `labels`, is a `BadRequestError`.
+  `states` accepts a public state or array, for example
   `{ states: ['started', 'paused'] }`; `unknown` is not searchable.
   `persistent: true` selects persistent sandboxes; `false` selects ephemeral
   sandboxes, and omitting it (or JavaScript `null`) leaves both kinds.

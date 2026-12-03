@@ -459,6 +459,8 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   the eventually consistent, all-region search API (`GET /sandboxes/search`)
   and carries every filter: `states`, `sandbox_class`, `region`, `labels`, `persistent`,
   `name_prefix` / `id_prefix`, resource/timestamp bounds, `sort`, `order`, ...
+  An omitted filter (or `None`) selects everything; an empty `states`,
+  `sandbox_class` or `region` list, or empty `labels`, is a `BadRequestError`.
   `persistent=True` selects persistent sandboxes; `False` selects ephemeral
   sandboxes, and omitting it (or `None`) leaves both kinds.
   `states` takes the SDK's sandbox states (`states=["started", "paused"]`);

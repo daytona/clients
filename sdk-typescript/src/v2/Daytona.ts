@@ -358,7 +358,10 @@ export class Daytona {
   /**
    * Search sandboxes across every region (`GET /sandboxes/search`).
    *
-   * Every option is optional and they combine as AND. `q` is free text
+   * Every option is optional and they combine as AND; an omitted option is
+   * no filter, while an empty `states` / `sandboxClass` / `region` array or
+   * empty `labels` is refused (`BadRequestError`) rather than read as no
+   * filter. `q` is free text
    * matched word by word: a sandbox matches when any word of `q` is a word of
    * its name or image reference (whole words, no prefix matching), and a `q`
    * shaped like a sandbox id also matches that sandbox. Results follow
