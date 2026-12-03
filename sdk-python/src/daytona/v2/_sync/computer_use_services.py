@@ -46,7 +46,7 @@ class A11yService:
         name_match: ComputerUseA11yNameMatch | None = None,
         states: Sequence[str] | None = None,
         limit: int | None = None,
-    ) -> ComputerUseA11yFindResult:
+    ) -> ComputerUseA11yFindResponse:
         return self._bridge.call(
             lambda: self._impl.find(
                 scope=scope, pid=pid, role=role, name=name, name_match=name_match, states=states, limit=limit
@@ -64,7 +64,7 @@ class A11yService:
 
     def tree(
         self, *, scope: ComputerUseA11yScope, pid: int | None = None, max_depth: int | None = None
-    ) -> ComputerUseA11yTree:
+    ) -> ComputerUseA11yTreeResponse:
         """Read the accessibility tree, at most 256 levels below the root.
 
         ``max_depth`` is how many levels below the root to return: an integer
@@ -92,13 +92,13 @@ class AddonProcessesService:
     def __hash__(self) -> int:
         return hash(self._impl)
 
-    def errors(self, name: str, /) -> ComputerUseProcessErrors:
+    def errors(self, name: str, /) -> ComputerUseProcessErrorsResponse:
         return self._bridge.call(lambda: self._impl.errors(name))
 
-    def logs(self, name: str, /) -> ComputerUseProcessLogs:
+    def logs(self, name: str, /) -> ComputerUseProcessLogsResponse:
         return self._bridge.call(lambda: self._impl.logs(name))
 
-    def restart(self, name: str, /) -> ComputerUseProcessRestartResult:
+    def restart(self, name: str, /) -> ComputerUseProcessRestartResponse:
         return self._bridge.call(lambda: self._impl.restart(name))
 
     @overload
@@ -131,10 +131,10 @@ class DisplayService:
     def __hash__(self) -> int:
         return hash(self._impl)
 
-    def info(self) -> ComputerUseDisplayInfo:
+    def info(self) -> ComputerUseDisplayInfoResponse:
         return self._bridge.call(lambda: self._impl.info())
 
-    def windows(self) -> ComputerUseDisplayWindows:
+    def windows(self) -> ComputerUseDisplayWindowsResponse:
         return self._bridge.call(lambda: self._impl.windows())
 
 
@@ -211,7 +211,7 @@ class MouseService:
 
     def scroll(
         self, *, x: int, y: int, direction: ComputerUseScrollDirection, amount: int | None = None
-    ) -> ComputerUseScrollResult:
+    ) -> ComputerUseScrollResponse:
         return self._bridge.call(lambda: self._impl.scroll(x=x, y=y, direction=direction, amount=amount))
 
 
@@ -265,7 +265,7 @@ class RecordingService:
         """
         return self._bridge.call(lambda: self._impl.get(id))
 
-    def list(self) -> ComputerUseRecordingList:
+    def list(self) -> ComputerUseRecordingsResponse:
         """List the live and retained recordings (one response, not paginated).
 
         Failed recordings stay in the list with ``status`` ``failed``. A
@@ -339,7 +339,7 @@ class ScreenService:
         quality: int | None = None,
         scale: float | None = None,
         show_cursor: bool | None = None,
-    ) -> ComputerUseScreenshot:
+    ) -> ComputerUseScreenshotResponse:
         """Capture the screen, or ``region`` of it.
 
         Setting any of ``format``, ``quality`` or ``scale`` returns a compressed image.

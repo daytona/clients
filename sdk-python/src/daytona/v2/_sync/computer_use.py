@@ -97,7 +97,7 @@ class ComputerUseService:
         """
         return self._bridge.call(lambda: self._impl.restart(resolution=resolution))
 
-    def start(self, *, resolution: ComputerUseResolution | None = None) -> ComputerUseLifecycleResult:
+    def start(self, *, resolution: ComputerUseResolution | None = None) -> ComputerUseLifecycleResponse:
         """Start the desktop.
 
         ``resolution`` selects its size (1024x768, 1280x720 or 1920x1080) and is
@@ -112,5 +112,5 @@ class ComputerUseService:
     def status(self) -> ComputerUseStatusResponse:
         return self._bridge.call(lambda: self._impl.status())
 
-    def stop(self) -> ComputerUseLifecycleResult:
+    def stop(self) -> ComputerUseLifecycleResponse:
         return self._bridge.call(lambda: self._impl.stop())
