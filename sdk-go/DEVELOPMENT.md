@@ -219,7 +219,13 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
 - `Client.stateSource` is a `sandboxStateSource`. Its
   `watch(ctx, sandboxID, region)` returns the observation channel, an
   idempotent release and per-watch `events.WatchLiveness`. A nil channel means
-  unavailable: use API reads. The producer owns closing the channel.
+  unavailable: use API reads. The producer owns closing the channel. The
+  channel carries every observation, in order, as Python's and TypeScript's
+  waits judge every frame: what the consumer has not taken yet is held
+  (`listener.backlog`, moved into the channel by `forward`), never replaced
+  by a newer one, so a busy restart step still takes the stop before the
+  start. A watch the hub ends (a not-found, a permanent endpoint) delivers
+  its backlog before the channel closes; one the consumer releases drops it.
   Liveness includes registration time and a lock-protected snapshot of the
   current socket's last incoming frame, following routing changes. Ping/pong,
   errors and frames for other IDs count even without a state transition.
