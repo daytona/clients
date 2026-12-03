@@ -14,6 +14,7 @@ when that operation fails. The TypeScript twin is
 
 from __future__ import annotations
 
+import time
 from typing import Callable, Optional
 
 import pytest
@@ -368,6 +369,21 @@ async def test_a_macos_operation_that_failed_is_reported_by_the_long_poll(
 
     assert raised.value.raw_state == stale
     assert api.reads()[-1].params.get("wait") == frame
+
+
+async def test_the_first_long_poll_after_a_macos_read_after_a_target_keeps_the_minimum_spacing() -> None:
+    # A macOS resume whose read after the target report still shows `paused`:
+    # polling takes over, and its first long poll waits out the minimum
+    # spacing (a lower bound, so a slow runner only lengthens the gap).
+    stamps: list[float] = []
+    api = _Api(["paused", "running"], on_read=lambda: stamps.append(time.monotonic()), sandbox_class="macos")
+    sandbox = _sandbox(api, _ScriptedHub("running"), state="paused")
+
+    await sandbox.resume(timeout=30)
+
+    assert sandbox.state == "started"
+    assert [read.params.get("wait") for read in api.reads()] == [None, "running"]
+    assert stamps[1] - stamps[0] >= 0.19
 
 
 async def test_a_macos_read_showing_an_irreversible_state_after_a_target_event_raises_at_once() -> None:
