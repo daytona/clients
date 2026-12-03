@@ -352,7 +352,7 @@ alias. An alias other than the secret's name needs server support for aliases.
 `SandboxSecretsInfo.Bindings` (from `GetSecrets` and both replacements) lists
 each attached secret with the environment variable it is injected under
 (`SandboxSecretBinding{Name, Env}`); it is empty when the response carries
-none.
+none, which is also what an API that does not report bindings gives.
 
 ## Errors
 

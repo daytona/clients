@@ -274,7 +274,7 @@ func newSandboxSecretsGetCommand() *cobra.Command {
 		Long: "Show the names of the project secrets attached to a sandbox, the environment variable each is injected under\n" +
 			"(bindings, as name:variable), how far the sandbox has applied them, and the etag `set --if-match` takes.\n" +
 			"Requires read:sandboxes and read:secrets.",
-		Args:  cobra.ExactArgs(1),
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
 			resolved, err := resolveSandboxArg(cmd.Context(), a, args[0])

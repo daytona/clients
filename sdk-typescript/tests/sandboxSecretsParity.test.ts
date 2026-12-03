@@ -291,6 +291,7 @@ describe('sandbox secrets parity', () => {
     expect([info.secrets, info.desiredRevision, info.etag]).toEqual([[], 4, '"sv-4"'])
     expect(info).not.toHaveProperty('httpStatus')
   })
+
   it('replace returns the bindings of the accepted secrets', async () => {
     const api = await startFakeApi([
       {

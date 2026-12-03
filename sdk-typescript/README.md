@@ -468,7 +468,8 @@ make asynchronous callback work cancellation-aware when needed.
   ETag, the apply `status` (`pending`/`applied`/`failed`) with its `error`,
   capture metadata, and `bindings`: each attached secret with the environment
   variable it is injected under (`SandboxSecretBinding`, `name` and `env`; empty
-  when the response carries none). Writes are full replacement only,
+  when the response carries none, which is also what an API that does not
+  report bindings gives). Writes are full replacement only,
   use caller-supplied `If-Match` (the same ETag rules and errors as the network
   policy), and never send or return secret values. Replacement takes names
   or `{ name, env }` attachments, and so does the `secrets` option of
