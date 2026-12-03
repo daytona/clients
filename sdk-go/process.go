@@ -178,6 +178,8 @@ func processListQuery(opts *ListProcessesOptions) (url.Values, error) {
 // KillAll stops tagged processes and their descendants, retaining logs and records.
 // It returns stopped IDs. ErrProcessKillIncomplete is safe to retry;
 // ErrUnsupportedOperation indicates unavailable process containment (including macOS).
+// A session created with the tag is itself a tagged process: KillAll ends its
+// shell along with its commands, and the session cannot run more commands.
 func (s *Processes) KillAll(ctx context.Context, tag string, opts *KillAllProcessesOptions) ([]string, error) {
 	if err := processTag(tag); err != nil {
 		return nil, err

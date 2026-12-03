@@ -443,7 +443,15 @@ class AsyncFileSystemService:
         """Stream a local file into the sandbox without buffering it whole in memory.
 
         ``cancel`` is any object with ``is_set()`` and raises
-        ``TransferCancelledError``, as for :meth:`download_file`.
+        ``TransferCancelledError``, as for :meth:`download_file`. Without
+        ``atomic=True`` the upload writes the destination in place, so a
+        cancelled or failed upload can leave it truncated; use
+        ``atomic=True`` (a temporary file renamed into place) when readers
+        must see either the old file or the whole new one. On a filesystem
+        that cannot rename atomically (such as a volume mount)
+        ``atomic=True`` raises
+        :class:`~daytona.v2.errors.AtomicUploadUnsupportedError`; the SDK
+        never retries non-atomically.
         """
         if not isinstance(local_path, (str, os.PathLike)):
             raise create_error(

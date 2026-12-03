@@ -1202,12 +1202,21 @@ sandbox.interpreter.createContext({ language: 'python' })` deletes the context o
 scope exit, as `ctx.close()` does. If an explicit named context
 vanished, `interpreter.run(..., { context })` / `context.run()` surface the typed
 `SessionNotFoundError`; recreate the context yourself and decide what to rerun.
-`timeoutSeconds` is enforced client-side (omitted or `0` waits unbounded): on
-expiry the SDK interrupts the kernel (like ^C) and waits up to about 10 more
-seconds for the run to stop before returning the interrupted result, so a run
-can take up to about 10 seconds longer than `timeoutSeconds` (up to about 20
-when the sandbox cannot take the interrupt at once and the SDK keeps retrying
-it). `interpreter.run()`, `runCode()` and `context.run()` also take a `signal`
+`timeoutSeconds` is enforced client-side (omitted or `0` waits unbounded) and
+covers the whole run. Time queued behind another run in the same context
+counts: a run whose budget runs out while queued returns a result with
+`process.reason` `'timed_out'` without starting. The setup requests (creating
+an `isolated` run's throwaway context, then submitting the code) are bounded
+by the budget left: one that outlives it throws `ClientTimeoutError`, and an
+isolated run whose context creation used up the budget throws
+`RequestTimeoutError` without running the code (both 408, `REQUEST_TIMEOUT`;
+the throwaway context is deleted, best effort, either way). When the budget
+runs out during the run, the SDK interrupts the kernel (like ^C) and waits up
+to about 10 more seconds for the run to stop before returning the interrupted
+result, so a run can take up to about 10 seconds longer than `timeoutSeconds`
+(up to about 20 when the sandbox cannot take the interrupt at once and the SDK
+keeps retrying it). `interpreter.run()`, `runCode()` and `context.run()` also
+take a `signal`
 (an `AbortSignal`): aborting it closes the request in flight and rejects with
 the cancellation error (499, `REQUEST_CANCELLED`, see
 [Processes](#processes)), without interrupting the kernel, so code that started
@@ -1283,10 +1292,13 @@ is one of `mixed`, the default, `soft`, `hard`, `merge` or `keep`),
 first, in one page; there is no paging.
 
 `pull()` is fast-forward only: when the histories have diverged it fails
-instead of merging. Without `branch` it pulls the branch's configured
-upstream; with `branch` (which must name the checked-out branch, else
-`BadRequestError`) and for `push()` the remote defaults to `origin`. `remote` names a remote configured in the repository (see
-`listRemotes()` / `addRemote()`), not a URL. The SDK sends `username`
+instead of merging. With neither `branch` nor `remote` it pulls the
+checked-out branch's configured upstream; otherwise it pulls the checked-out
+branch from `remote` (default `origin`), and `branch` must name the
+checked-out branch, else `BadRequestError`. `push()` pushes `branch` (default:
+the checked-out branch) to `remote` (default `origin`). `remote` names a
+remote configured in the repository (see `listRemotes()` / `addRemote()`),
+not a URL. The SDK sends `username`
 and `password` as given, but the sandbox uses credentials only as a pair: with
 just one of them the git operation runs without credentials.
 

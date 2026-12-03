@@ -23,9 +23,9 @@ type GitCloneOptions struct {
 	Depth int
 	// InsecureSkipTLS disables certificate checks only for this clone.
 	InsecureSkipTLS bool
-	// Username authenticates to the remote. The sandbox uses credentials only
-	// as a pair: with just one of Username and Password the clone runs without
-	// credentials.
+	// Username authenticates to the remote. The SDK sends a non-empty Username
+	// and Password as given, but the sandbox uses them only as a pair: with just
+	// one of them the clone runs without credentials.
 	Username string
 	// Password authenticates to the remote. For a personal access token, set
 	// Username to "git" and Password to the token.
@@ -38,16 +38,19 @@ type GitCloneOptions struct {
 
 // GitCredentialOptions selects a remote and its authentication.
 type GitCredentialOptions struct {
-	// Username authenticates to the remote. The sandbox uses credentials only
-	// as a pair: with just one of Username and Password the operation runs
-	// without credentials.
+	// Username authenticates to the remote. The SDK sends a non-empty Username
+	// and Password as given, but the sandbox uses them only as a pair: with just
+	// one of them the operation runs without credentials.
 	Username string
 	// Password authenticates to the remote. For a personal access token, set
 	// Username to "git" and Password to the token.
 	Password string
-	// Branch selects a remote branch; empty preserves Git's default behavior.
+	// Branch names the branch: for Pull it must be the checked-out branch
+	// (otherwise ErrBadRequest); for Push, empty pushes the checked-out branch.
 	Branch string
-	// Remote selects a named remote; empty preserves Git's default behavior.
+	// Remote names a remote configured in the repository, not a URL. Empty
+	// means origin, except for a Pull with no Branch, which then pulls the
+	// checked-out branch's configured upstream.
 	Remote string
 	// Timeout replaces the total request deadline; zero defaults to 30 minutes,
 	// NoTimeout disables it. Context cancellation remains effective. Expiry

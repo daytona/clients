@@ -459,7 +459,9 @@ class AsyncProcessHandle:
         Signals are bare names (``TERM``, not ``SIGTERM``; case-insensitive).
         ``escalate_after`` is at most 600 seconds, and ``escalate_to`` needs
         ``escalate_after``; anything else raises ``BadRequestError`` before
-        any request.
+        any request. An interactive shell (a PTY started with no command)
+        ignores ``TERM``: stop one with ``signal="HUP"`` or ``"KILL"``, or pass
+        ``escalate_after`` to follow ``TERM`` with ``KILL``.
         """
         await self._send(
             signal_spec(self.id, signal=signal, escalate_after=escalate_after, escalate_to=escalate_to)
@@ -899,7 +901,9 @@ class AsyncProcessService:
         Returns their process ids once nothing started under the tag is running,
         including detached descendants and survivors of exited processes. The tag
         is reusable after this call. Records and logs are kept. Survivors of
-        deleted or expired records are killed too but not listed.
+        deleted or expired records are killed too but not listed. A session
+        created with the tag is itself a tagged process: this ends its shell
+        along with its commands, and the session cannot run more commands.
 
         ``tag`` is a safe identifier (``[A-Za-z0-9._-]``, 1-128 characters, not
         ``.`` or ``..``). ``timeout`` is how long to wait for them to exit, in
