@@ -68,6 +68,7 @@ from ._timestamps import parse_timestamp
 from ._transfer_cancel import raise_if_transfer_cancelled as _raise_if_transfer_cancelled
 from ._transfer_cancel import transfer_scope
 from ._transport import AsyncTransport
+from ._transport_errors import stream_failure
 from .errors import ConnectionError, DaytonaError, PayloadTooLargeError, TransferCancelledError, create_error
 from .types import (
     BulkReadResult,
@@ -377,10 +378,18 @@ class AsyncFileSystemService:
     async def read_text(self, path: str, /, *, max_response_bytes: Optional[int] = None) -> str:
         """Read a UTF-8 text file (see :meth:`read_bytes` for its bounds).
 
-        Decoding is strict (invalid UTF-8 raises ``UnicodeDecodeError``) and a
-        leading byte-order mark is kept as ``\\ufeff``.
+        Decoding is strict: content that is not valid UTF-8 raises
+        ``BadRequestError`` naming the path, with the decoder's
+        ``UnicodeDecodeError`` as its cause (read it with :meth:`read_bytes`
+        instead). A leading byte-order mark is kept as ``\\ufeff``.
         """
-        return (await self.read_bytes(path, max_response_bytes=max_response_bytes)).decode("utf-8")
+        content = await self.read_bytes(path, max_response_bytes=max_response_bytes)
+        try:
+            return content.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise create_error(
+                f"file {path} is not valid UTF-8; use read_bytes() for its bytes", 400, "BAD_REQUEST", "SDK"
+            ) from error
 
     async def write_bytes(self, path: str, content: Buffer, /, *, atomic: bool = False) -> None:
         """Write a bytes-like buffer to an absolute path, optionally atomically."""
@@ -513,7 +522,11 @@ class AsyncFileSystemService:
 
         Writes to a unique temporary file in the destination directory and
         renames it over ``local_path`` on success; on an error or a
-        cancellation that temporary file is removed. ``on_progress(bytes,
+        cancellation that temporary file is removed. A ``local_path`` that is
+        a directory, or a symbolic link to one, raises ``BadRequestError``
+        before any request; any other link is replaced by the downloaded
+        file, which takes the permissions of the link's target when that is a
+        file. ``on_progress(bytes,
         total)`` reports progress (``total`` from ``Content-Length`` when the
         sandbox sends it); ``cancel`` is any object with ``is_set()`` and
         raises ``TransferCancelledError``: a ``threading.Event`` stops a
@@ -525,10 +538,13 @@ class AsyncFileSystemService:
         sandbox_path(remote_path, "remote_path")
         transfer_options(cancel, on_progress)
         destination_path = Path(local_path)
+        _raise_if_transfer_cancelled(cancel)
+        # Read once, before the request: a directory is refused before any
+        # byte is transferred, and the same read gives the final file mode.
+        final_mode = _download_destination_mode(destination_path)
         bytes_written = 0
         progress_calls = 0
         temporary_path: Path | None = None
-        _raise_if_transfer_cancelled(cancel)
         async with transfer_scope(cancel) as watch:
             stream = await watch.run(
                 self._transport.open_stream(file_download_spec(remote_path, timeout=None)),
@@ -551,7 +567,8 @@ class AsyncFileSystemService:
                             progress_calls += 1
                     _raise_if_length_mismatch(bytes_written, total_bytes)
                     _raise_if_transfer_cancelled(cancel)
-                    await asyncio.to_thread(_preserve_replaced_file_mode, handle.fileno(), destination_path)
+                    if final_mode is not None and hasattr(os, "fchmod"):
+                        await asyncio.to_thread(os.fchmod, handle.fileno(), final_mode)
                 if (
                     on_progress is not None
                     and total_bytes is not None
@@ -959,14 +976,22 @@ class AsyncFileSystemService:
                     if not handle._stopped:
                         reader_error.append(ConnectionError("filesystem watch stream ended before start"))
                     ready.set()
-            except Exception as exc:
+            except Exception as caught:
+                # A body the HTTP client could not finish reading is reported
+                # in the SDK's words, with the client's error as the cause; a
+                # callback's own error is kept as it is.
+                exc = (
+                    caught
+                    if caught in callback_error
+                    else stream_failure(caught, "filesystem watch stream failed")
+                )
                 if not started:
                     # watch_dir() raises this; the watch never started, so the
                     # exit callback does not run (as in the TypeScript SDK).
                     if not handle._stopped:
                         reader_error.append(exc)
                     ready.set()
-                elif not handle._stopped or exc in callback_error:
+                elif not handle._stopped or caught in callback_error:
                     # A failing callback ends the watch with its error, even
                     # when stop() was called while it ran.
                     exit_error = exc
@@ -1176,8 +1201,8 @@ def _open_download_staging_file(destination: Path) -> tuple[Path, BinaryIO]:
 
     `O_CREAT | O_EXCL` never follows a planted symlink; mode `0o600` keeps the
     staging file private to the owner while streaming — the intended final mode
-    (destination's mode or `0o666 & ~umask`) is applied via ``_preserve_replaced_file_mode``
-    immediately before ``os.replace``.
+    (destination's mode or `0o666 & ~umask`, from ``_download_destination_mode``)
+    is applied immediately before ``os.replace``.
     """
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     for _ in range(16):
@@ -1196,25 +1221,31 @@ def _raise_if_length_mismatch(bytes_written: int, total_bytes: int | None) -> No
         raise ConnectionError("download_file() ended before the declared Content-Length was received")
 
 
-def _preserve_replaced_file_mode(staging_fd: int, destination: Path) -> None:
-    """Apply the intended final mode to the staging file before replacement.
+def _download_destination_mode(destination: Path) -> int | None:
+    """The mode ``download_file`` gives the file it renames over ``destination``.
 
-    For an existing regular-file destination: copies its permission bits.
-    For a new destination: applies ``0o666 & ~umask`` (ordinary creation mode).
-    On platforms without ``os.fchmod`` (Windows) the call is skipped.
+    Read through a symbolic link, as the TypeScript and Go SDKs read it. For an
+    existing regular file: its permission bits. For a new destination, or a
+    symbolic link that does not resolve (dangling, a loop, a target the user
+    cannot reach), which the rename replaces: ``0o666 & ~umask`` (ordinary
+    creation mode). For any other kind of file: ``None``, and the staging file
+    keeps ``0o600``. A directory, or a link to one, is refused with
+    ``BadRequestError``: the path names a directory, which a download does not
+    write into.
     """
-    if not hasattr(os, "fchmod"):
-        return
     try:
-        destination_stat = destination.stat(follow_symlinks=False)
-        if not stat.S_ISREG(destination_stat.st_mode):
-            return
-        mode = stat.S_IMODE(destination_stat.st_mode) & 0o777
-    except FileNotFoundError:
+        destination_stat = destination.stat()
+    except OSError as error:
+        if not isinstance(error, FileNotFoundError) and not destination.is_symlink():
+            raise
         mask = os.umask(0)
         os.umask(mask)
-        mode = 0o666 & ~mask
-    os.fchmod(staging_fd, mode)
+        return 0o666 & ~mask
+    if stat.S_ISDIR(destination_stat.st_mode):
+        raise create_error("local_path must not be a directory", 400, "BAD_REQUEST", "SDK")
+    if not stat.S_ISREG(destination_stat.st_mode):
+        return None
+    return stat.S_IMODE(destination_stat.st_mode) & 0o777
 
 
 def _content_length(headers: Mapping[str, str]) -> int | None:

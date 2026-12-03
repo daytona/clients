@@ -742,6 +742,14 @@ TypeScript tool).
     reservations' `region`,
     `createBulk()`'s `count`, `reservations.update()`'s `autoRenew`,
     `ports.expose()`'s `public` and `sandbox.volumes.pull()`'s `requestId`;
+  - the client configuration (root and v2 `DaytonaConfig`, nested
+    `SandboxEventsConfig` included): `null` is unset for every optional
+    field, as Python's `None` (`apiKey: null` leaves `DAYTONA_API_KEY` to
+    apply; `reconcileIntervalSeconds: null` disables the timer, as
+    `reconcile_interval=None` does), except two fields where TypeScript's
+    `null` keeps the default and Python's `None` reads as false:
+    `sharedHub` (Python `shared_hub=None` gives a private hub) and
+    `events.enabled` (Python `enabled=None` turns events off);
   - TypeScript-only: `autoDelete` (create, `get()`, fork) refuses `null`;
     `followBuildLogs()`'s `signal` omits it;
   - TypeScript refuses `null` where Python's `None` omits, for now

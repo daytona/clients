@@ -1115,8 +1115,9 @@ run as the sandbox user; a `FileSearchResult` is a `ListResult` whose
 `FileAccessDeniedError`. `glob()` matches the base name of every entry it
 walks, directories and the root included, with `*` and `?` only (no character
 classes or braces); `list(path, { depth })` accepts a depth of 1 to 32.
-`readText()` decodes strictly as UTF-8 (invalid bytes throw)
-and keeps a leading byte-order mark. Writes take no `mode`; use `chmod()`.
+`readText()` decodes strictly as UTF-8 and keeps a leading byte-order mark;
+content that is not valid UTF-8 throws `BadRequestError` naming the path (the
+decoder's `TypeError` is its `cause`), so read such a file with `readBytes()`. Writes take no `mode`; use `chmod()`.
 
 `move(source, destination, { timeoutSeconds })` moves or renames a file or
 directory. `timeoutSeconds` (`0`, or a value above 2,147,483.647 (about 24.8
@@ -1176,7 +1177,8 @@ options.
 `downloadFile(remotePath, localPath, { onProgress, signal })` stream directly
 between disk and the sandbox instead of buffering the whole file in memory.
 They are Node.js-only and throw `NotSupportedError` in browser builds.
-An existing `localPath` that is not a regular file (a directory, say) and a
+An upload `localPath` that is not a regular file (a directory, say), a download
+`localPath` that is a directory or a symbolic link to one, and a
 `signal` that is not an `AbortSignal` are a `BadRequestError` before the
 transfer starts; a missing or unreadable `localPath` raises the file system's
 own error.
@@ -1542,6 +1544,9 @@ about 24.8 days (the timer maximum), waits without a deadline. Timeout throws `R
 first throws `SandboxTerminalStateError`, with the observed public state as
 `error.state` and the wire status as `error.rawState`. When the server explains
 that state, the explanation is `error.reason` and ends the error message.
+`error.operation` names the call whose wait ended (`'start'`, `'stop'`,
+`'pause'`, `'resume'`, `'restart'`, `'delete'` or `'wait'`), and the message
+reads `pause did not complete: sandbox <id> is started`.
 
 Every wait that reads the server (sandbox waits, `docker.waitUntilReady()`,
 `images.get()` / `snapshots.get()` with `wait: 'ready'` and a positive
@@ -1681,7 +1686,7 @@ message plus an `ErrorOptions` object (`statusCode`, `code`, `source`,
 `traceId`, `cause`, …), so tests can build the errors your code handles. A few
 specialised errors build their own message from what identifies them instead:
 `SandboxTerminalStateError(sandboxId, state, options?)` (`options`:
-`{ rawState?, reason? }`),
+`{ rawState?, reason?, operation? }`),
 `SandboxCreateRequestTimeoutError(idempotencyKey)`,
 `SandboxCreateConnectionError(idempotencyKey, detail)`,
 `DockerWaitTimeoutError(status?)` and `DockerNotReadyError(status)`.

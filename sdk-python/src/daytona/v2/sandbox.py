@@ -1624,7 +1624,10 @@ class AsyncSandbox:
         is raised at once.
         """
         timeout = _validate_timeout(timeout)
-        await self._wait_for_state(_wait_states(until), timeout=timeout)
+        try:
+            await self._wait_for_state(_wait_states(until), timeout=timeout)
+        except SandboxTerminalStateError as error:
+            raise _with_operation(self.id, error, "wait") from error.__cause__
         return self
 
     async def start(self, *, timeout: float = 60) -> None:
@@ -1661,38 +1664,43 @@ class AsyncSandbox:
         ``NO_MAC_AVAILABLE``, ``INSUFFICIENT_BALANCE`` or ``CHARGE_FAILED``.
         """
         timeout = _validate_timeout(timeout)
-        deadline = _wait_deadline(timeout)
-        await self.refresh_data()
-        if self.state in ("stopping", "pausing"):
-            # The in-flight operation must finish before start or resume.
-            if deadline is not None:
-                timeout = deadline - _clock.monotonic()
-                if timeout <= 0:
-                    raise _wait_timed_out()
-            await self._wait_for_state(["started", "paused", "stopped"], timeout=timeout)
-            if deadline is not None:
-                timeout = deadline - _clock.monotonic()
-                if timeout <= 0:
-                    raise _wait_timed_out()
-        if self.state == "started":
-            return
-        terminal_states: Sequence[SandboxState] = DEFAULT_SANDBOX_TERMINAL_STATES
-        if self.state == "paused":
-            await self._lifecycle_mutation(
-                RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/resume")
+        try:
+            deadline = _wait_deadline(timeout)
+            await self.refresh_data()
+            if self.state in ("stopping", "pausing"):
+                # The in-flight operation must finish before start or resume.
+                if deadline is not None:
+                    timeout = deadline - _clock.monotonic()
+                    if timeout <= 0:
+                        raise _wait_timed_out()
+                await self._wait_for_state(["started", "paused", "stopped"], timeout=timeout)
+                if deadline is not None:
+                    timeout = deadline - _clock.monotonic()
+                    if timeout <= 0:
+                        raise _wait_timed_out()
+            if self.state == "started":
+                return
+            terminal_states: Sequence[SandboxState] = DEFAULT_SANDBOX_TERMINAL_STATES
+            if self.state == "paused":
+                await self._lifecycle_mutation(
+                    RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/resume")
+                )
+                terminal_states = _RESUME_TERMINAL_STATES
+            elif self.state == "stopped":
+                await self._lifecycle_mutation(
+                    RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/start")
+                )
+            elif self.state == "starting":
+                # Joining a start or resume another caller sent: when it fails,
+                # the sandbox goes back to stopped or paused.
+                terminal_states = _JOINED_START_TERMINAL_STATES
+            # A macOS start can change the boot mode and the reservation: one read
+            # after the events report fills them in.
+            await self._wait_for_state(
+                ["started"], terminal_states, timeout=timeout, read_after_target=self._is_macos
             )
-            terminal_states = _RESUME_TERMINAL_STATES
-        elif self.state == "stopped":
-            await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/start"))
-        elif self.state == "starting":
-            # Joining a start or resume another caller sent: when it fails,
-            # the sandbox goes back to stopped or paused.
-            terminal_states = _JOINED_START_TERMINAL_STATES
-        # A macOS start can change the boot mode and the reservation: one read
-        # after the events report fills them in.
-        await self._wait_for_state(
-            ["started"], terminal_states, timeout=timeout, read_after_target=self._is_macos
-        )
+        except SandboxTerminalStateError as error:
+            raise _with_operation(self.id, error, "start") from error.__cause__
 
     async def stop(self, *, timeout: float = 60) -> None:
         """Stop the sandbox and wait until it is ``stopped``.
@@ -1708,7 +1716,10 @@ class AsyncSandbox:
         """
         timeout = _validate_timeout(timeout)
         await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/stop"))
-        await self._wait_for_state(["stopped"], timeout=timeout)
+        try:
+            await self._wait_for_state(["stopped"], timeout=timeout)
+        except SandboxTerminalStateError as error:
+            raise _with_operation(self.id, error, "stop") from error.__cause__
 
     async def pause(self, *, timeout: float = 60) -> None:
         """Pause the sandbox with its memory and wait until it is ``paused``.
@@ -1725,7 +1736,10 @@ class AsyncSandbox:
         """
         timeout = _validate_timeout(timeout)
         await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/pause"))
-        await self._wait_for_state(["paused"], _PAUSE_TERMINAL_STATES, timeout=timeout)
+        try:
+            await self._wait_for_state(["paused"], _PAUSE_TERMINAL_STATES, timeout=timeout)
+        except SandboxTerminalStateError as error:
+            raise _with_operation(self.id, error, "pause") from error.__cause__
 
     async def resume(self, *, timeout: float = 60) -> None:
         """Resume a paused sandbox and wait until it is ``started``.
@@ -1755,14 +1769,17 @@ class AsyncSandbox:
         """
         timeout = _validate_timeout(timeout)
         await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/resume"))
-        await self._wait_for_state(
-            ["started"],
-            _RESUME_TERMINAL_STATES,
-            timeout=timeout,
-            # Asked when the events report arrives: a handle built from an id
-            # alone learns its class only from a read during the wait.
-            read_after_target=self._is_macos,
-        )
+        try:
+            await self._wait_for_state(
+                ["started"],
+                _RESUME_TERMINAL_STATES,
+                timeout=timeout,
+                # Asked when the events report arrives: a handle built from an id
+                # alone learns its class only from a read during the wait.
+                read_after_target=self._is_macos,
+            )
+        except SandboxTerminalStateError as error:
+            raise _with_operation(self.id, error, "resume") from error.__cause__
 
     async def restart(self, *, timeout: float = 60) -> None:
         """Restart a running persistent sandbox and wait until it is ``started`` again.
@@ -1817,14 +1834,17 @@ class AsyncSandbox:
         # The events hub may hold a state from before the restart (its
         # `started` above all): a state it held when a step registered counts
         # once a read shows it; a frame received since needs no read.
-        await self._wait_for_state(_RESTART_LEFT_STARTED_STATES, timeout=remaining(), confirm_held=True)
-        if self.state in ("stopping", "stopped"):
-            await self._wait_for_state(_RESTART_START_STATES, timeout=remaining(), confirm_held=True)
-        if self.state != "started":
-            # The start has begun: a return to stopped or paused is its failure.
-            await self._wait_for_state(
-                ["started"], _JOINED_START_TERMINAL_STATES, timeout=remaining(), confirm_held=True
-            )
+        try:
+            await self._wait_for_state(_RESTART_LEFT_STARTED_STATES, timeout=remaining(), confirm_held=True)
+            if self.state in ("stopping", "stopped"):
+                await self._wait_for_state(_RESTART_START_STATES, timeout=remaining(), confirm_held=True)
+            if self.state != "started":
+                # The start has begun: a return to stopped or paused is its failure.
+                await self._wait_for_state(
+                    ["started"], _JOINED_START_TERMINAL_STATES, timeout=remaining(), confirm_held=True
+                )
+        except SandboxTerminalStateError as error:
+            raise _with_operation(self.id, error, "restart") from error.__cause__
 
     async def fork(
         self,
@@ -2008,6 +2028,8 @@ class AsyncSandbox:
         except NotFoundError:
             # A sandbox the API no longer finds is gone: the wire status of `destroyed`.
             self._observe_destroyed()
+        except SandboxTerminalStateError as error:
+            raise _with_operation(self.id, error, "delete") from error.__cause__
 
     async def update_lifecycle_policy(
         self,
@@ -3115,6 +3137,18 @@ def _terminal_error_with_reason(
         return error
     return SandboxTerminalStateError(
         sandbox_id, error.state, raw_state=error.raw_state or raw_state or None, reason=reason
+    )
+
+
+def _with_operation(
+    sandbox_id: str, error: SandboxTerminalStateError, operation: str
+) -> SandboxTerminalStateError:
+    """``error`` naming the lifecycle call whose wait it ended (built anew:
+    the events hub can hand one error to several waits)."""
+    if error.operation is not None:
+        return error
+    return SandboxTerminalStateError(
+        sandbox_id, error.state, raw_state=error.raw_state, reason=error.reason, operation=operation
     )
 
 

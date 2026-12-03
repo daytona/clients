@@ -326,7 +326,7 @@ func TestConfirmEvent_whenTheCallersDeadlineHasPassed_reportsItUnderConfirmTarge
 		t.Run(test.name, func(t *testing.T) {
 			// Given a restart phase whose deadline passed as an event arrived
 			sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
-			w, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+			w, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 			require.NoError(t, err)
 			w.confirmHeld = true
 			w.deadline, w.contextDeadline = time.Now().Add(-time.Millisecond), test.contextDeadline

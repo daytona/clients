@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -189,4 +190,32 @@ func TestStreamCancellationPreservesCauseWhenAlreadyCancelled(t *testing.T) {
 	}
 	// Then cancellation is reachable through the SDK error.
 	require.ErrorIs(t, failure, context.Canceled)
+}
+
+func TestStreamLogs_whenTheBodyIsCutShort_reportsItInTheSDKsWords(t *testing.T) {
+	// Given a log stream that declares more bytes than it sends.
+	sandbox, _ := processTestSandbox(t, map[string]http.HandlerFunc{
+		"GET /processes/p/logs": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Content-Length", "100000")
+			if _, err := io.WriteString(w, "event: log\ndata: {\"cursor\":\"1\",\"channel\":\"stdout\",\"data\":\"x\",\"timestamp\":1}\n\n"); err != nil {
+				t.Error(err)
+			}
+		},
+	})
+	handle, err := sandbox.Process().Connect("p")
+	require.NoError(t, err)
+	// When
+	var failure error
+	for _, streamErr := range handle.StreamLogs(t.Context(), nil) {
+		if streamErr != nil {
+			failure = streamErr
+		}
+	}
+	// Then: the transport's error is wrapped, not the message.
+	require.ErrorIs(t, failure, ErrConnection)
+	require.ErrorIs(t, failure, io.ErrUnexpectedEOF)
+	var sdkError *Error
+	require.ErrorAs(t, failure, &sdkError)
+	require.Equal(t, "process log stream failed before eof", sdkError.Message)
 }

@@ -49,7 +49,7 @@ from ._core import (
 )
 from ._otel import OpenTelemetrySupport
 from ._shutdown import refuse_during_interpreter_shutdown, refusing_stopped_pools
-from ._transport_errors import bearer, connection_error
+from ._transport_errors import bearer, connection_error, stream_failure
 from .errors import ClientClosedError, ClientTimeoutError, ConnectionError, create_error
 from .types import JsonValue, QueryParamScalar, QueryParamValue
 
@@ -852,12 +852,26 @@ class AsyncTransport:
             return value
         return json.dumps(value).encode("utf-8")
 
-    async def stream_bytes(self, spec: RequestSpec) -> AsyncIterator[bytes]:
-        """A streamed body's bytes as they arrive (never a buffered line)."""
+    async def stream_bytes(
+        self, spec: RequestSpec, *, failure_message: Optional[str] = None
+    ) -> AsyncIterator[bytes]:
+        """A streamed body's bytes as they arrive (never a buffered line).
+
+        With ``failure_message``, a body the HTTP client cannot read to its end
+        raises ``ConnectionError(failure_message)`` with the client's error as
+        the cause; a failure to open the stream is raised as it is.
+        """
         stream = await self.open_stream(spec)
         try:
             async for chunk in stream.iter_bytes():
                 yield chunk
+        except ConnectionError as error:
+            if failure_message is None:
+                raise
+            failure = stream_failure(error, failure_message)
+            if failure is error:
+                raise
+            raise failure from error.__cause__
         finally:
             await stream.close()
 

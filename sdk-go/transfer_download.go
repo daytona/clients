@@ -114,10 +114,16 @@ func (f *FileSystem) downloadResponse(ctx context.Context, path string, opts *Do
 // success. Failure leaves an existing destination
 // intact and removes staging. Existing permissions are preserved; new files use
 // mode 0600, avoiding process-global umask changes. Streams have no size cap.
-// Invalid Timeout returns ErrBadRequest before any request.
+// A localPath that is a directory, or a symbolic link to one, and an invalid
+// Timeout return ErrBadRequest before any request; a cancelled ctx is checked
+// first.
 func (f *FileSystem) DownloadFile(ctx context.Context, remotePath, localPath string, opts *DownloadOptions) (
 	failure error,
 ) {
+	mode, exists, err := downloadDestination(ctx, localPath)
+	if err != nil {
+		return err
+	}
 	staging, err := os.CreateTemp(filepath.Dir(localPath), ".daytona-dl-*")
 	if err != nil {
 		return wrapError(err, "create download staging file")
@@ -146,14 +152,10 @@ func (f *FileSystem) DownloadFile(ctx context.Context, remotePath, localPath str
 	if failure != nil {
 		return failure
 	}
-	info, statErr := os.Stat(localPath)
-	switch {
-	case statErr == nil:
-		if modeErr := staging.Chmod(info.Mode().Perm()); modeErr != nil {
+	if exists {
+		if modeErr := staging.Chmod(mode); modeErr != nil {
 			return wrapError(modeErr, "preserve download destination permissions")
 		}
-	case !errors.Is(statErr, os.ErrNotExist):
-		return wrapError(statErr, "stat download destination")
 	}
 	open = false
 	if closeErr := staging.Close(); closeErr != nil {
@@ -167,4 +169,31 @@ func (f *FileSystem) DownloadFile(ctx context.Context, remotePath, localPath str
 	}
 	committed = true
 	return nil
+}
+
+// downloadDestination reads localPath once, through a symbolic link, before
+// any request: a directory, or a link to one, is refused (the path names a
+// directory, which a download does not write into), and an existing
+// destination gives the downloaded file its permissions. exists is false for a
+// missing destination and for a link that does not resolve (dangling, a loop,
+// a target the user cannot reach), which the rename replaces. A cancelled ctx
+// is reported first, as the cancellation.
+func downloadDestination(ctx context.Context, localPath string) (mode os.FileMode, exists bool, err error) {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return 0, false, fileTransferError(ctx, ctxErr)
+	}
+	info, err := os.Stat(localPath)
+	if err == nil && info.IsDir() {
+		return 0, false, badRequest("localPath must not be a directory")
+	}
+	switch {
+	case err == nil:
+		return info.Mode().Perm(), true, nil
+	case errors.Is(err, os.ErrNotExist):
+		return 0, false, nil
+	}
+	if link, linkErr := os.Lstat(localPath); linkErr == nil && link.Mode()&os.ModeSymlink != 0 {
+		return 0, false, nil
+	}
+	return 0, false, wrapError(err, "stat download destination")
 }

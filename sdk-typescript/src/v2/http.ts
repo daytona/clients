@@ -2110,23 +2110,25 @@ function connectionErrorFrom(error: unknown): ConnectionError {
  * One read of an SSE body. A failure of the body itself (a truncated body or a
  * reset socket: undici's "terminated") is a dropped connection, so every SSE
  * consumer sees `ConnectionError` (source `SDK`, the runtime's error as its
- * cause), as the Python transport reports it. An abort and the SDK's own
- * errors pass through unchanged.
+ * cause), as the Python transport reports it, with the stream's own `failure`
+ * message (else the runtime's). An abort and the SDK's own errors pass through
+ * unchanged.
  */
-async function readSseChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<ReadableStreamReadResult<Uint8Array>> {
+async function readSseChunk(reader: ReadableStreamDefaultReader<Uint8Array>, failure: string | undefined): Promise<ReadableStreamReadResult<Uint8Array>> {
   try {
     return await reader.read()
   } catch (error) {
     if (error instanceof DaytonaError || isAbortError(error)) throw error
-    throw new ConnectionError(error instanceof Error ? error.message : String(error), { cause: error })
+    throw new ConnectionError(failure ?? (error instanceof Error ? error.message : String(error)), { cause: error })
   }
 }
 
 /**
  * The messages of an SSE body. With a `bound`, each event is bounded by it
- * as its bytes arrive (see {@link SseBound}).
+ * as its bytes arrive (see {@link SseBound}). `failure` is the message of the
+ * `ConnectionError` a body that cannot be read to its end throws.
  */
-export async function* sseMessages(response: Response, bound?: SseBound): AsyncIterable<SizedSseMessage> {
+export async function* sseMessages(response: Response, bound?: SseBound, failure?: string): AsyncIterable<SizedSseMessage> {
   const body = response.body
   if (!body) return
   const reader = body.getReader()
@@ -2134,7 +2136,7 @@ export async function* sseMessages(response: Response, bound?: SseBound): AsyncI
   let streamDone = false
   try {
     for (;;) {
-      const { value, done } = await readSseChunk(reader)
+      const { value, done } = await readSseChunk(reader, failure)
       if (done) {
         streamDone = true
         break

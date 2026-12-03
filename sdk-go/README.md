@@ -99,6 +99,9 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
     budget is the timeout.
   - Reaching error, destroying or destroyed returns `*SandboxTerminalStateError`; so
     does a return to stopped or paused once the wait has seen the start begin.
+    Its `Operation` names the call (`start`, `stop`, `pause`, `resume`,
+    `restart`, `delete` or `wait`), and the message reads
+    `restart did not complete: sandbox <id> is <state>`.
   - The wait runs out (`ErrRequestTimeout`) when the start after the stop is
     refused, or fails before the wait sees it begin, and the sandbox stays
     stopped (the reason is in `Info().Error`), and when the sandbox stops and
@@ -211,6 +214,10 @@ err = sandbox.FS().DownloadFile(ctx, "/home/daytona/result.txt", "result.txt", n
 ```
 
 `Upload` and `Download` stream from an `io.Reader` / to an `io.Writer`.
+`DownloadFile` onto a local directory, or a symbolic link to one, returns `ErrBadRequest`
+(`localPath must not be a directory`) before any request. `ReadText` of content
+that is not valid UTF-8 returns `ErrBadRequest` naming the path; read such a
+file with `ReadFile`.
 
 **Git.**
 

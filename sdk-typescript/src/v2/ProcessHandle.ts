@@ -26,6 +26,11 @@ import { abortAware, callSignal, throwIfAborted } from './abort.js'
 
 const LOGS_OPTION_KEYS = optionKeys<LogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
 const STREAM_LOGS_OPTION_KEYS = optionKeys<StreamLogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
+// A followed log the server ends without eof, and one that cannot be read to
+// its end. The second names no cursor: a stream cut before its first event has
+// none but the one the caller started from.
+const LOG_STREAM_ENDED = "process log stream ended before eof; resume from the last event's cursor"
+const LOG_STREAM_FAILED = "process log stream failed before eof"
 const WAIT_OPTION_KEYS = optionKeys<WaitProcessOptions>()({ timeoutSeconds: true, signal: true })
 const KILL_OPTION_KEYS = optionKeys<KillOptions>()({ signal: true, escalateAfterSeconds: true, escalateTo: true })
 
@@ -130,7 +135,8 @@ export class ProcessHandle {
     // Every event is bounded by the client's maxResponseBytes as its bytes
     // arrive, so no single event (a huge or never-terminated one) is unbounded.
     const limit = this.transport.maxResponseBytes
-    for await (const message of sseMessages(response, { limit: () => (limit > 0 ? limit : undefined), tooLarge: () => streamEventTooLarge('process log stream', limit) })) {
+    const bound = { limit: () => (limit > 0 ? limit : undefined), tooLarge: () => streamEventTooLarge('process log stream', limit) }
+    for await (const message of sseMessages(response, bound, LOG_STREAM_FAILED)) {
       const event = streamEvent(message)
       if (event === undefined) continue
       yield event
@@ -140,7 +146,7 @@ export class ProcessHandle {
     }
     // The server ends a followed log with eof (or an error event); a body that
     // ends without one was cut short, like a watch stream that ends.
-    throw new ConnectionError("process log stream ended before eof; resume from the last event's cursor")
+    throw new ConnectionError(LOG_STREAM_ENDED)
   }
 
   /** Write to the stdin of an exec or pty process created with stdin='open'. */
