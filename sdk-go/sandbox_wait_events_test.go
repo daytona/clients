@@ -3108,3 +3108,76 @@ func TestWait_aStateAppliedUnderAnotherSpellingDropsTheSharedReport(t *testing.T
 		})
 	}
 }
+
+func TestWait_aRestartStepIsNotDecidedByAPreStepSnapshotQueuedDuringAConfirmingRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a restart step (its confirmation began at registration, a
+		// snapshot of an earlier subscribe being on its way) sees failed@1;
+		// the confirming read takes 2 s and shows failed.
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-time.After(2 * time.Second):
+			case <-r.Context().Done():
+				return
+			}
+			item := sandboxFixture("sbx")
+			item["status"] = "failed"
+			writeJSON(t, w, item)
+		})
+		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now, pending: true}
+		sandbox.client.stateSource = source
+		step, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		step.confirmHeld = true
+		step.deadline = time.Now().Add(time.Minute)
+		began := time.Now()
+		done := make(chan error, 1)
+		go func() { done <- step.run(t.Context()) }()
+		synctest.Wait()
+		source.events <- stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		// When: while the read is on the wire, a snapshot of started@2
+		// answering a subscribe sent before the step arrives.
+		source.events <- stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2, Answered: began.Add(-time.Second)}
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		// Then: it decides nothing for the step; the answer to the step's own
+		// subscribe does.
+		select {
+		case decided := <-done:
+			t.Fatalf("decided by a snapshot from before the step: %v", decided)
+		default:
+		}
+		require.NotEmpty(t, source.resubscribes())
+		source.events <- stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2, Answered: source.resubscribes()[0]}
+		require.NoError(t, <-done)
+	})
+}
+
+func TestWait_atTheDeadlineAPreStepSnapshotDoesNotDecideARestartStep(t *testing.T) {
+	// Given: a restart step whose confirmation began, its deadline passed,
+	// with a snapshot of a subscribe sent before the step queued.
+	sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, sandboxFixture("sbx"))
+	})
+	step, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	step.confirmHeld = true
+	confirmSince := time.Now()
+	step.deadline = confirmSince.Add(-time.Millisecond)
+	events := make(chan stateObservation, 2)
+	events <- stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2, Answered: confirmSince.Add(-time.Second)}
+	observer := &waitObserver{w: step, watch: sandboxWatch{events: events}, confirmSince: confirmSince}
+	// When
+	decided, err := observer.onTimer(t.Context())
+	// Then: it is no target for the step: the step times out.
+	require.True(t, decided)
+	require.ErrorIs(t, err, ErrTimeout)
+	// A snapshot answering the step's own subscribe still decides it.
+	events <- stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2, Answered: confirmSince}
+	observer = &waitObserver{w: step, watch: sandboxWatch{events: events}, confirmSince: confirmSince}
+	decided, err = observer.onTimer(t.Context())
+	require.True(t, decided)
+	require.NoError(t, err)
+}

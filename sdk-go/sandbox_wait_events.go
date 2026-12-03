@@ -615,10 +615,11 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 			// A repeat of a report a read refuted decides nothing for a wait
 			// whose target it is, as in onEvent: it is judged like the report.
 			report = o.standingReport(event, report)
-		case target && (!event.Held || !w.confirmHeld):
+		case target && !o.unconfirmedForStep(event):
 			return o.decide(ctx, event, true, terminal)
 		case target:
-			// A held target restart has not confirmed: it decides nothing.
+			// A held target restart has not confirmed, or a snapshot from
+			// before the step: it decides nothing.
 		case !terminal:
 			// Another state: an earlier report no longer stands.
 			report = nil
@@ -744,6 +745,21 @@ func (o *waitObserver) noteFinalAnswer(event stateObservation) {
 
 // answers reports whether event is a snapshot answering a subscribe sent
 // since the wait's confirmation began.
+// unconfirmedForStep reports whether event cannot decide a confirmHeld step
+// (restart): a held state, or a snapshot answering a subscribe sent before the
+// step's confirmation began. Every path that takes a frame (onEvent, a frame
+// queued during a confirming read, the frames drained at the deadline) applies
+// it.
+func (o *waitObserver) unconfirmedForStep(event stateObservation) bool {
+	if !o.w.confirmHeld {
+		return false
+	}
+	if event.Held {
+		return true
+	}
+	return !o.confirmSince.IsZero() && !event.Answered.IsZero() && event.Answered.Before(o.confirmSince)
+}
+
 func (o *waitObserver) answers(event stateObservation) bool {
 	return !o.confirmSince.IsZero() && !event.Answered.IsZero() && !event.Answered.Before(o.confirmSince)
 }

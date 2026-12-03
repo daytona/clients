@@ -268,7 +268,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   (`confirmFetch.factor`, `confirmBatcher.random`), so reports read
   together at the same step fall due together and are gathered again. A target frame queued while a wait was busy with
   a read, newer than the report, wins over a read that would raise
-  (`queuedTargetWins`; the other queued frames are handled next, `queued`).
+  (`queuedTargetWins`; the other queued frames are handled next, `queued`),
+  except for a restart step a held target or a snapshot answering a
+  subscribe sent before its confirmation began (`unconfirmedForStep`,
+  applied on every path that takes a frame: `onEvent`, `queuedTargetWins`
+  and `atDeadline`).
   A read showing a state the wait goes on through refutes the
   report for that wait (`raw status @ version`, `reportKey`): frames and held
   states repeating it decide nothing, and while it repeats it is re-read on a
