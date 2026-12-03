@@ -2650,8 +2650,9 @@ class WaitHub:
 
         A target state decides. A terminal state that is not a waiter's
         target, ``destroyed`` included, is provisional until the platform
-        commits it: one plain read of the sandbox, shared by every wait on the
-        id, decides (:meth:`_report_terminal`); a frame repeating a report a
+        commits it: one read of the sandbox (batched with others due within
+        the collection window, a plain read when alone), shared by every wait
+        on the id, decides (:meth:`_report_terminal`); a frame repeating a report a
         read refuted decides nothing. With ``confirm_held``, a held target is
         confirmed first: the id is re-subscribed and the snapshot that answers
         that subscribe decides. ``answered`` is when the subscribe a snapshot
@@ -2765,9 +2766,10 @@ class WaitHub:
         self, sock: _SocketState, sandbox_id: str, report: WaitOutcome, version: int
     ) -> None:
         """Confirm a terminal report (a frame's, or a state the hub held) with
-        one plain read of the sandbox, shared by every wait on the id. A
-        report a read already refuted decides nothing; one being read now
-        waits for that read."""
+        one read of the sandbox (batched with others due within the
+        collection window, a plain read when alone), shared by every wait on
+        the id. A report a read already refuted decides nothing; one being
+        read now waits for that read."""
         key = (report.raw_state, version)
         identity = sandbox_identity(sandbox_id)
         current = sock.confirms.get(identity)

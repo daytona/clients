@@ -1187,8 +1187,9 @@ class AsyncSandbox:
         the wait with no read (the handle takes the frame's state and error
         message; its other fields stay as of the last read). A terminal state
         that is not a target, ``destroyed`` included, live or held when the
-        wait registered, is confirmed by the hub with one plain read of the
-        sandbox while budget remains, shared by every wait on the id (a target
+        wait registered, is confirmed by the hub with one read of the sandbox
+        (batched with others due together, a plain read when alone) while
+        budget remains, shared by every wait on the id (a target
         returns, a terminal state no lag can show raises, any other state
         refutes the report and the wait stays on the socket); with no budget
         left, or when that read fails, the reported state raises. Refused
@@ -1198,8 +1199,9 @@ class AsyncSandbox:
         snapshot of a fresh subscribe. A spent budget raises
         :class:`RequestTimeoutError`, and the handle keeps the last state it
         was told. A bounded wait re-subscribes once when min(15 s, budget / 4)
-        (±10%) is left, and is read once, in a batch, if no frame then
-        arrives. When the socket cannot open, or events are off, the hub reads
+        (±10%) is left, and is read once, in a batch, if the id's own answer
+        to that re-subscribe does not arrive in time (or the re-subscribe
+        cannot go out in that time, or the id is refused with ``LIMIT``). When the socket cannot open, or events are off, the hub reads
         the sandbox with the batched reads; a read decides at once, and the
         handle takes its state and error message and every other field it
         carries, keeping the ones it omits.
@@ -1721,8 +1723,9 @@ class AsyncSandbox:
             return left
 
         # The events hub may hold a state from before the restart (its
-        # `started` above all): a state it held when a step registered counts
-        # once a read shows it; a frame received since needs no read.
+        # `started` above all): a target it held when a step registered counts
+        # once the snapshot answering a fresh subscribe shows it; a frame
+        # received since needs no confirmation.
         try:
             await self._wait_for_state(_RESTART_LEFT_STARTED_STATES, timeout=remaining(), confirm_held=True)
             if self.state in ("stopping", "stopped"):

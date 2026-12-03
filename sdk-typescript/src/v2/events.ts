@@ -2925,8 +2925,9 @@ export class WaitHub {
   /**
    * Resolve or reject waiters on a frame. A target state decides. A terminal
    * state that is not a waiter's target, `destroyed` included, is provisional
-   * until the platform commits it: one plain read of the sandbox, shared by
-   * every wait on the id, decides (`reportTerminal`); a frame repeating a
+   * until the platform commits it: one read of the sandbox (batched with
+   * others due within the collection window, a plain read when alone),
+   * shared by every wait on the id, decides (`reportTerminal`); a frame repeating a
    * report a read refuted decides nothing. With `confirmHeld`, a held target
    * is confirmed first: the id is re-subscribed and the snapshot that answers
    * that subscribe decides. `answered` is when the subscribe a snapshot
@@ -2988,8 +2989,10 @@ export class WaitHub {
 
   /**
    * Confirm a terminal report (a frame's, or a state the hub held) with one
-   * plain read of the sandbox, shared by every wait on the id. A report a read
-   * already refuted decides nothing; one being read now waits for that read.
+   * read of the sandbox (batched with others due within the collection
+   * window, a plain read when alone), shared by every wait on the id. A
+   * report a read already refuted decides nothing; one being read now waits
+   * for that read.
    */
   /** Whether `(rawState, version)` repeats the sandbox's report a read refuted on `sock`; if it does, a wait that has not judged the latest read yet judges it now (no new read). */
   private judgeRefutedRepeat(sock: SocketState, sandboxId: string, rawState: string, version: number): boolean {

@@ -1001,8 +1001,9 @@ export class Sandbox {
       return left
     }
     // The events hub may hold a state from before the restart (its `started`
-    // above all): a state it held when a step registered counts once a read
-    // shows it; a frame received since needs no read.
+    // above all): a target it held when a step registered counts once the
+    // snapshot answering a fresh subscribe shows it; a frame received since
+    // needs no confirmation.
     await this.waitForState(RESTART_LEFT_STARTED_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true, operation: 'restart' })
     if (this.state === 'stopping' || this.state === 'stopped') {
       await this.waitForState(RESTART_START_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true, operation: 'restart' })
