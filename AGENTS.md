@@ -1103,7 +1103,13 @@ skipping exist only in the TypeScript tool).
   state terminal for the wait that no lag can show (or the reported state
   itself, shown again) raises with the read's state and reason, and any
   other state refutes the report for that wait; the re-reads go on while
-  some wait finds it refuted. A read that fails decides only the waits the
+  some wait finds it refuted. A wait whose target is the reported state (it
+  joined on a repeat of the refuted report) finds it refuted too while a
+  read does not show it, a failed read included, so it keeps the re-reads
+  going after the waits that refuted it leave, and a late such wait restarts
+  them if they had stopped (Python / TypeScript `_awaits_report` /
+  `awaitsReport`; Go keeps every undecided wait's re-read scheduled,
+  `refutedBy`). A read that fails decides only the waits the
   report is a terminal state of. The refuted `(wire status, version)` is kept per id
   (Python / TypeScript `refuted` per socket, Go `confirmReport`, one per
   report, so a read still on the wire for an older report never writes into

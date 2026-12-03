@@ -2675,11 +2675,30 @@ class WaitHub:
         if sock.refuted.get(identity) != (raw_state, version):
             return False
         current = sock.confirms.get(identity)
-        if current is not None and current.read is not None:
+        if current is not None and (current.read is not None or current.failed is not None):
             if sandbox_id not in current.ids:
                 current.ids.append(sandbox_id)
-            self._apply_read(current, self._unjudged(current))
+            if current.read is not None:
+                self._apply_read(current, self._unjudged(current))
+            else:
+                self._apply_failure(current, self._unjudged(current))
+            if self._awaits_report(current) and (current.task is None or current.task.done()):
+                # A wait whose target is the refuted report depends on its
+                # re-reads: they go on (on the back-off) if they had stopped.
+                current.task = asyncio.get_running_loop().create_task(
+                    self._confirm_reads(sock, sandbox_id, current)
+                )
         return True
+
+    def _awaits_report(self, confirm: _Confirm) -> bool:
+        """Whether a wait still waiting on ``confirm`` has the report's state
+        as its target: the report was refuted, and only a re-read can show
+        the platform committed it (a commit of a status the stream already
+        shows sends no frame), so the back-off goes on for it."""
+        return any(
+            _evaluate(w.predicate, confirm.report.state, w.sandbox_id) == "resolve"
+            for w in self._confirm_waiters(confirm)
+        )
 
     def _report_terminal(
         self, sock: _SocketState, sandbox_id: str, report: WaitOutcome, version: int
@@ -2794,7 +2813,9 @@ class WaitHub:
             # wait that joins later (``_report_terminal``).
             confirm.read, confirm.failed, confirm.judged = None, error, set()
             self._apply_failure(confirm, self._unjudged(confirm))
-            return "done"
+            # A failed read decides nothing for a wait whose target is the
+            # (refuted) report: its re-reads go on.
+            return "refuted" if self._awaits_report(confirm) else "done"
         raw = str(detail.get("status") or "")
         reason = detail.get("error")
         outcome = WaitOutcome(
@@ -3058,11 +3079,17 @@ class WaitHub:
             confirm.judged.add(w)
             if not self._observe(w, outcome):
                 continue
-            if _evaluate(w.predicate, report.state, w.sandbox_id) != "reject":
+            reported = _evaluate(w.predicate, report.state, w.sandbox_id)
+            if reported != "reject":
                 # The report was no terminal state for this wait: only a
-                # target the read shows decides it.
+                # target the read shows decides it. When the report is its
+                # target (a repeat of a refuted report), a read that does not
+                # show it refutes it for this wait too: the re-reads go on, so
+                # a commit with no new frame is still seen.
                 if _evaluate(w.predicate, outcome.state, w.sandbox_id) == "resolve":
                     self._settle(w, outcome, "resolve")
+                elif reported == "resolve":
+                    refuted = True
                 continue
             refuted = self._judge(w, outcome, report) or refuted
         return refuted

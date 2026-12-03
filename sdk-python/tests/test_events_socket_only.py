@@ -4357,6 +4357,68 @@ async def test_a_wait_registering_on_a_refuted_held_target_is_not_decided_by_it(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("reread", ["refutes", "fails"])
+async def test_a_wait_whose_target_is_a_refuted_report_keeps_its_re_reads_after_the_refuting_wait_leaves(
+    monkeypatch: pytest.MonkeyPatch, reread: str
+) -> None:
+    # Wait A (for started) sees deleted@1, and its read shows booting, which
+    # refutes the report. Wait B (for destroyed, no deadline) registers on
+    # the held report and is not decided by it. A leaves. The next re-read
+    # still shows booting (or fails); the platform then commits the report,
+    # which sends no frame. B depends on the re-reads: the one after shows
+    # deleted and ends it. On virtual time.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: 1.0)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    hub._client_ping_after_s = 1000.0
+    committed = [False]
+    api = _Api(lambda _sid: "deleted" if committed[0] else "booting")
+    started = _TargetPredicate(
+        states=frozenset({"started"}), terminal_states=frozenset({"destroyed", "error"})
+    )
+    gone = _TargetPredicate(states=frozenset({"destroyed"}), terminal_states=frozenset({"error"}))
+    sid = "abc-region-a"
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            first = asyncio.create_task(hub.wait(sid, started, timeout=0))
+            tasks.append(first)
+            await clock.advance(0.1)
+            assert len(_subscribed(ws)) == 1
+            ws.inject({"type": "snapshot", "id": sid, "status": "deleted", "version": 1})
+            await clock.advance(0.1)
+            assert api.single_reads == [sid]
+            later = asyncio.create_task(hub.wait(sid, gone, timeout=0))
+            tasks.append(later)
+            await clock.advance(0.1)
+            assert not later.done()
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+            # The 2 s re-read: booting again, or a failure.
+            if reread == "fails":
+                api.single_status = 503
+            await clock.advance(2.5)
+            assert len(api.single_reads) == 2
+            assert not later.done()
+            api.single_status = None
+            committed[0] = True
+            # The 4 s re-read shows the committed report.
+            await clock.advance(5.0)
+            assert later.done()
+            assert later.result().state == "destroyed"
+            assert len(api.single_reads) == 3
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_a_refuted_held_target_moved_by_a_rekey_does_not_decide_a_new_wait() -> None:
     # As above, but before the later wait registers its region learns an
     # endpoint whose socket already exists (another region's): the region's

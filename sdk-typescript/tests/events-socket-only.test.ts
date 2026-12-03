@@ -3322,6 +3322,61 @@ describe('review round 5', () => {
     }
   })
 
+  it.each(['refutes', 'fails'] as const)('keeps the re-reads of a refuted report for a wait whose target it is after the refuting wait leaves (%s)', async (reread) => {
+    // Wait A (for started) sees deleted@1, and its read shows booting, which
+    // refutes the report. Wait B (for destroyed, no deadline) registers on the
+    // held report and is not decided by it. A leaves. The next re-read still
+    // shows booting (or fails); the platform then commits the report, which
+    // sends no frame. B depends on the re-reads: the one after shows deleted
+    // and ends it. On fake timers.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    let committed = false
+    let failing = false
+    const api = fakeApi(() => (committed ? 'deleted' : 'booting'))
+    const answer = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: unknown) => {
+      if (failing && url !== '/sandboxes/batch-wait') {
+        api.singleReads.push(url.split('/').pop() ?? '')
+        throw new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' })
+      }
+      return answer(url, config)
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, clientPingAfterMs: 1_000_000 })
+    const settled: string[] = []
+    try {
+      const first = h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['destroyed', 'error'])), { timeout: 0, reader: api.instance })
+      first.catch(() => undefined)
+      await jest.advanceTimersByTimeAsync(100)
+      expect(ws.subscribed()).toHaveLength(1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'deleted', version: 1 })
+      await jest.advanceTimersByTimeAsync(100)
+      expect(api.singleReads).toEqual(['abc-regiona'])
+      void h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>(['error'])), { timeout: 0, reader: api.instance })
+        .then((outcome) => { settled.push(outcome.state) }, (error: unknown) => { settled.push(String(error)) })
+      await jest.advanceTimersByTimeAsync(100)
+      expect(settled).toEqual([])
+      // A leaves.
+      const waiters = (h as unknown as { waiters: Map<string, Array<{ predicate: { states: Set<string> } }>> }).waiters
+      const leaving = waiters.get('abc-regiona')!.find((w) => w.predicate.states.has('started'))!
+      ;(h as unknown as { failWaiter: (w: unknown, e: Error) => void }).failWaiter(leaving, new Error('left'))
+      failing = reread === 'fails'
+      // The 2-2.4 s re-read: booting again, or a failure.
+      await jest.advanceTimersByTimeAsync(3_000)
+      expect(api.singleReads).toHaveLength(2)
+      expect(settled).toEqual([])
+      failing = false
+      committed = true
+      // The 4-4.8 s re-read shows the committed report.
+      await jest.advanceTimersByTimeAsync(6_000)
+      expect(settled).toEqual(['destroyed'])
+      expect(api.singleReads).toHaveLength(3)
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
+
   it('does not decide a new wait on a refuted held target a rekey moved to another socket', async () => {
     // As above, but before the later wait registers its region learns an
     // endpoint whose socket already exists (another region's): the region's

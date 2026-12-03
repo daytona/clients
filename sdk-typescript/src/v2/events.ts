@@ -2931,9 +2931,13 @@ export class WaitHub {
     const identity = sandboxIdentity(sandboxId)
     if (sock.refuted.get(identity) !== reportKey(rawState, version)) return false
     const current = sock.confirms.get(identity)
-    if (current?.read !== undefined) {
+    if (current !== undefined && (current.read !== undefined || current.failed !== undefined)) {
       if (!current.ids.includes(sandboxId)) current.ids.push(sandboxId)
-      this.applyRead(current, this.unjudged(current))
+      if (current.read !== undefined) this.applyRead(current, this.unjudged(current))
+      else this.applyFailure(current, this.unjudged(current))
+      // A wait whose target is the refuted report depends on its re-reads:
+      // they go on (on the back-off) if they had stopped.
+      if (current.done && !current.cancelled && this.awaitsReport(current)) this.runConfirmReads(sock, sandboxId, current)
     }
     return true
   }
@@ -2973,17 +2977,28 @@ export class WaitHub {
     const confirm: Confirm = { key, version, report, ids: [sandboxId], reads: 0, judged: new Set(), cancelled: false, done: false, factor: batchSpread() }
     sock.confirms.set(identity, confirm)
     this.cover(confirm)
+    this.runConfirmReads(sock, sandboxId, confirm)
+  }
+
+  /** Run a confirmation's reads (the first, then the back-off re-reads) in the background. */
+  private runConfirmReads(sock: SocketState, sandboxId: string, confirm: Confirm): void {
+    confirm.done = false
     void this.confirmReads(sock, sandboxId, confirm)
       .catch((error: unknown) => {
         // Never a floating rejection: the report's remaining waits take it.
         const failure = error instanceof Error ? error : new ConnectionError(String(error), { cause: error })
         for (const w of this.confirmWaiters(confirm)) {
-          if (evaluate(w.predicate, report.state) === 'reject') this.failWaiter(w, failure)
+          if (evaluate(w.predicate, confirm.report.state) === 'reject') this.failWaiter(w, failure)
         }
       })
       .finally(() => {
         confirm.done = true
       })
+  }
+
+  /** Whether a wait still waiting on `confirm` has the report's state as its target: the report was refuted, and only a re-read can show the platform committed it (a commit of a status the stream already shows sends no frame), so the back-off goes on for it. */
+  private awaitsReport(confirm: Confirm): boolean {
+    return this.confirmWaiters(confirm).some((w) => evaluate(w.predicate, confirm.report.state) === 'resolve')
   }
 
   /** Drop every confirmation of a socket, as dropConfirm does one: the reports they were confirming are pending for no wait any more. */
@@ -3077,7 +3092,9 @@ export class WaitHub {
       confirm.failed = error
       confirm.judged = new Set()
       this.applyFailure(confirm, this.unjudged(confirm))
-      return 'done'
+      // A failed read decides nothing for a wait whose target is the
+      // (refuted) report: its re-reads go on.
+      return this.awaitsReport(confirm) ? 'refuted' : 'done'
     }
     if (confirm.cancelled) return 'done'
     const raw = String(detail.status ?? '')
@@ -3285,10 +3302,15 @@ export class WaitHub {
       confirm.judged.add(w)
       try {
         w.observe?.(outcome)
-        if (evaluate(w.predicate, report.state) !== 'reject') {
+        const reported = evaluate(w.predicate, report.state)
+        if (reported !== 'reject') {
           // The report was no terminal state for this wait: only a target the
-          // read shows decides it.
+          // read shows decides it. When the report is its target (a repeat of
+          // a refuted report), a read that does not show it refutes it for
+          // this wait too: the re-reads go on, so a commit with no new frame
+          // is still seen.
           if (evaluate(w.predicate, outcome.state) === 'resolve') this.settle(w, outcome, 'resolve')
+          else if (reported === 'resolve') refuted = true
           continue
         }
         refuted = this.judge(w, outcome, report) || refuted
