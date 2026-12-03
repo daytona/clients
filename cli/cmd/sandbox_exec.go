@@ -86,7 +86,7 @@ func newSandboxExecSubcommand() *cobra.Command {
 			if cmd.Flags().Changed("execution-timeout") && executionTimeout <= 0 {
 				return cerr.Usage("--execution-timeout must be greater than zero")
 			}
-			if cmd.Flags().Changed("login") && !shell {
+			if login && !shell {
 				return cerr.Usage("--login needs --shell: it selects a login shell to run the command line, and without --shell no shell runs")
 			}
 			request := tbgen.CreateProcessRequest{}

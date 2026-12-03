@@ -272,9 +272,9 @@ them (nothing is quoted or escaped), and the sandbox's shell (`bash`, else
 `sh`) runs that line, so pipes, redirects, globs and `$VARIABLES` work. The
 remote shell parses the joined line, so a word must be quoted for it as well
 as for your local shell: `sandbox exec <id> --shell -- 'ls /work | wc -l'`, or
-`--shell -- echo "'a  b'"` to keep two spaces. `--login` (only with `--shell`;
-alone it is a usage error) runs the line in a login shell, which reads the
-login profile first. `--timeout` only stops the CLI waiting; the process
+`--shell -- echo "'a  b'"` to keep two spaces. `--login` runs the line in a
+login shell, which reads the login profile first; it needs `--shell` (without
+it, `--login` is a usage error and `--login=false` changes nothing). `--timeout` only stops the CLI waiting; the process
 continues. `--execution-timeout DURATION` sets the remote execution deadline
 (greater than zero, rounded up to milliseconds). Interrupting the CLI with
 Ctrl-C or SIGTERM instead forwards INT to the process, escalating to KILL

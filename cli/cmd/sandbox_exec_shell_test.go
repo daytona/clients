@@ -39,6 +39,11 @@ func TestExecWithoutShellSendsTheSameArgvRequest(t *testing.T) {
 
 	body = runExecCapturingBody(t, "--shell=false", "--", "echo", "$HOME")
 	assert.Equal(t, `{"argv":["echo","$HOME"],"stdin":"open"}`, body)
+
+	// --login=false asks for nothing, so it is accepted without --shell and
+	// changes nothing.
+	body = runExecCapturingBody(t, "--login=false", "--", "echo", "$HOME")
+	assert.Equal(t, `{"argv":["echo","$HOME"],"stdin":"open"}`, body)
 }
 
 func TestExecShellSendsOneShellCommandLine(t *testing.T) {
@@ -83,7 +88,6 @@ func jsonString(t *testing.T, s string) string {
 func TestExecShellFlagsAreCheckedBeforeAnyRequest(t *testing.T) {
 	for _, args := range [][]string{
 		{"sandbox", "exec", "sbx", "--login", "--", "true"},
-		{"sandbox", "exec", "sbx", "--login=false", "--", "true"},
 		{"sandbox", "exec", "sbx", "--shell=false", "--login", "--", "true"},
 		{"sandbox", "exec", "sbx", "--shell", "--", " "},
 		{"sandbox", "exec", "sbx", "--shell", "--", "", " "},
