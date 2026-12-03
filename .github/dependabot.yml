@@ -252,6 +252,11 @@ updates:
       day: monday
     cooldown:
       default-days: 7
+    # The 0.x npm package publishes the root package.json runtime ranges
+    # (sdk-typescript/scripts/post-build.js), so keep their floors and move only
+    # yarn.lock while the range already allows the new release (see "Dependency
+    # ranges" in AGENTS.md on main).
+    versioning-strategy: increase-if-necessary
     groups:
       npm-prod:
         patterns:
