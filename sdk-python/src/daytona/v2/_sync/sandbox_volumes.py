@@ -15,6 +15,7 @@ from typing import Optional
 
 from .. import sandbox_volumes as _async
 from .._bridge import SyncBridge
+from ..sandbox_volumes import *
 from ..sandbox_volumes import PullVolumeResult
 
 

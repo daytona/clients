@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from .. import docker as _async
 from .._bridge import SyncBridge
+from ..docker import *
 from ..docker import DOCKER_WAIT_DEFAULT_TIMEOUT_SECONDS
 from ..types import DockerStatus
 

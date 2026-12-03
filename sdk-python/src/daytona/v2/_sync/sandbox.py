@@ -19,6 +19,7 @@ from typing_extensions import Self
 from .. import sandbox as _async
 from .._bridge import SyncBridge
 from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCallback
+from ..sandbox import *
 from ..types import (
     Image,
     ImageRef,

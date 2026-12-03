@@ -15,6 +15,7 @@ from typing import Optional, Sequence, overload
 
 from .. import computer_use_services as _async
 from .._bridge import SyncBridge
+from ..computer_use_services import *
 from ..computer_use_types import (
     ComputerUseA11yFindResponse,
     ComputerUseA11yNameMatch,

@@ -18,6 +18,7 @@ from .._bridge import SyncBridge
 from .._context_upload import BuildContext
 from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCallback
 from ..image import ImageBuilder
+from ..services import *
 from ..types import (
     BucketOptions,
     CpuArch,

@@ -18,6 +18,7 @@ from typing_extensions import Self
 
 from .. import process as _async
 from .._bridge import SyncBridge
+from ..process import *
 from ..types import (
     KeepLogs,
     ListResult,

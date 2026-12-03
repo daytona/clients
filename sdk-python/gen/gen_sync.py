@@ -111,6 +111,7 @@ from typing import Iterator, Literal, Optional, overload
 from typing_extensions import Self
 
 from .. import {module} as _async
+from ..{module} import *  # noqa: F403 - the async module's public names stay readable here
 {name_imports}from .._bridge import SyncBridge
 from . import _runtime as _rt
 
@@ -873,9 +874,12 @@ def render_module(module: str, names: list[str]) -> str:
     # Docstrings are prose: a bare twin name there (``Sandbox``) is not a use.
     code = re.sub(r'r?"""(?:[^"\\]|\\.|"(?!""))*"""', "", body)
     # The async module's names the generated code uses (annotations, default
-    # values), each imported from the module that defines it. A candidate the
-    # code does not really use (a keyword argument's name) is an unused
-    # import that ruff removes below.
+    # values), each imported from the module that defines it: the star import
+    # above keeps the module's runtime namespace, but under mypy's
+    # no_implicit_reexport it binds only the names the async module defines,
+    # so a type it imports would read as Any. A candidate the code does not
+    # really use (a keyword argument's name) is an unused import that ruff
+    # removes below.
     twins = {_twin(w) for w in WRAPPED}
     used = {
         n

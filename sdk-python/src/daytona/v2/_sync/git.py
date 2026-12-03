@@ -15,6 +15,7 @@ from typing import Optional, Sequence
 
 from .. import git as _async
 from .._bridge import SyncBridge
+from ..git import *
 from ..types import GitCommit, GitCommitResponse, GitConfigScope, GitRemote, GitStatus, ListResult
 
 

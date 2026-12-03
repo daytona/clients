@@ -15,6 +15,7 @@ from typing import Mapping, Optional
 
 from .. import interpreter as _async
 from .._bridge import SyncBridge
+from ..interpreter import *
 from ..types import InterpreterContextJSON, InterpreterResult
 from . import _runtime as _rt
 

@@ -17,6 +17,7 @@ from typing_extensions import Self
 
 from .. import session as _async
 from .._bridge import SyncBridge
+from ..session import *
 from ..types import KeepLogs, ProcessInfo, ProcessResult, RunKeepLogs, SessionJSON, StdinMode
 
 

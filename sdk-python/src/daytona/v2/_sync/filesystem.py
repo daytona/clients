@@ -18,6 +18,7 @@ from typing_extensions import Buffer
 
 from .. import filesystem as _async
 from .._bridge import SyncBridge
+from ..filesystem import *
 from ..filesystem import WatchEventCallback, WatchExitCallback, WatchOverflowCallback
 from ..types import (
     BulkReadResult,
