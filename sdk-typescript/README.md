@@ -1505,8 +1505,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   random 0–20%, never shortened, counted from the end of the last read), shared and batched the same way as the
   first read: a read can predate the platform's commit, and
   the commit of a status the stream already shows sends nothing new. The
-  re-reads stop when the stream reports another state, a read decides, or
-  the sandbox's last wait ends. With no budget left the read is skipped, and when it fails with an SDK
+  re-reads stop when the stream applies a frame with another wire status
+  or a higher version (`failed@8` after `failed@7` ends them too, and is
+  confirmed afresh), a read decides, or the sandbox's last wait ends. With no budget left the read is skipped, and when it fails with an SDK
   error the wait ends with the reported state (an unexpected error
   that is not an SDK error is thrown as it is; refused credentials end it with
   their own error, a closed client with `ClientClosedError`, a missing

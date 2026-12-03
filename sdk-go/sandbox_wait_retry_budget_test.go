@@ -82,7 +82,7 @@ func TestWaitRetry_whenBudgetExpires_retainsLastReadError(t *testing.T) {
 				// When
 				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 8 * time.Second})
 
-				// Then: even across the final reserve, the wait spends its budget and keeps the last failure.
+				// Then: even across the final check, the wait spends its budget and keeps the last failure.
 				require.ErrorIs(t, err, ErrRequestTimeout)
 				require.Equal(t, 8*time.Second, time.Since(began))
 				var cause *Error

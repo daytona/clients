@@ -473,8 +473,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   shortened, counted from the end of the last read), shared the same way and batched the same way as the first read: a
   read can predate the platform's commit, and the
   commit of a status the stream already shows sends nothing new. The
-  re-reads stop when the stream reports another state, a read decides, or the
-  sandbox's last wait ends. With no budget
+  re-reads stop when the stream applies a frame with another wire status
+  or a higher version (`failed@8` after `failed@7` ends them too, and is
+  confirmed afresh), a read decides, or the sandbox's last wait ends. With no budget
   left the read is skipped, and when it fails the wait ends with the reported
   state either way (refused credentials end it with their own error, a closed
   client with `daytona.ErrClientClosed`, a missing sandbox with
@@ -544,9 +545,11 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   nothing still counts as a failed connect.
 - **With no working stream** (events off, a stream ticket refused with 404,
   or with 501 `WORKLOAD_PLANE_ELSEWHERE`; any other 501 is a failed connect
-  and is retried; or three failed connects in a row, after which the stream
+  and is retried; three failed connects in a row, after which the stream
   is tried again 60–72 s later, or after the server's retry hint when that
-  is longer), that stream's waits (every wait, with events off) are read
+  is longer; or the stream refusing the credential three times in a row,
+  after which the reads surface the authentication failure and the stream
+  is tried again 60–72 s later), that stream's waits (every wait, with events off) are read
   together, while other streams keep their own state and keep deciding
   their waits; up to 200 sandboxes per request (fewer
   for long ids), every 1–2 s, timed from when each request goes out (each
