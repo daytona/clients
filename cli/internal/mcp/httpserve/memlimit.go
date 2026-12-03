@@ -5,6 +5,7 @@ package httpserve
 
 import (
 	"bufio"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -55,7 +56,11 @@ func memoryReserve(limit int64) int64 {
 // tests.
 func setMemoryLimit(root string) (soft, reserve int64, source string) {
 	if os.Getenv("GOMEMLIMIT") != "" {
-		return debug.SetMemoryLimit(-1), 0, MemoryLimitFromEnv
+		soft = debug.SetMemoryLimit(-1)
+		if soft == math.MaxInt64 { // GOMEMLIMIT=off
+			soft = 0
+		}
+		return soft, 0, MemoryLimitFromEnv
 	}
 	limit, ok := cgroupMemoryLimit(root)
 	if !ok {
@@ -69,22 +74,96 @@ func setMemoryLimit(root string) (soft, reserve int64, source string) {
 // cgroupMemoryLimit reads the memory limit in force for the process: the
 // lowest of cgroup v2's memory.max, else cgroup v1's memory.limit_in_bytes,
 // on its own cgroup and every ancestor the mount shows (in a container with
-// its own cgroup namespace, the mount's root is its own cgroup). Outside
-// Linux there is no /proc/self/cgroup, and no limit.
+// its own cgroup namespace, the mount's root is its own cgroup). The mounts
+// come from /proc/self/mountinfo, so a nonstandard mount point is found;
+// without it, the standard /sys/fs/cgroup paths are used.
 func cgroupMemoryLimit(root string) (int64, bool) {
 	unified, v1, found := ownCgroups(filepath.Join(root, "proc/self/cgroup"))
 	if !found {
 		return 0, false
 	}
+	mounts := cgroupMounts(filepath.Join(root, "proc/self/mountinfo"))
 	if unified != "" {
-		if limit, ok := lowestLimit(filepath.Join(root, "sys/fs/cgroup"), unified, "memory.max"); ok {
-			return limit, true
+		for _, mount := range append(mounts.unified, cgroupMount{dir: "/sys/fs/cgroup", root: "/"}) {
+			if limit, ok := lowestLimit(filepath.Join(root, mount.dir), mount.relative(unified), "memory.max"); ok {
+				return limit, true
+			}
 		}
 	}
 	if v1 != "" {
-		return lowestLimit(filepath.Join(root, "sys/fs/cgroup/memory"), v1, "memory.limit_in_bytes")
+		for _, mount := range append(mounts.memory, cgroupMount{dir: "/sys/fs/cgroup/memory", root: "/"}) {
+			if limit, ok := lowestLimit(filepath.Join(root, mount.dir), mount.relative(v1), "memory.limit_in_bytes"); ok {
+				return limit, true
+			}
+		}
 	}
 	return 0, false
+}
+
+// cgroupMount is a cgroup filesystem mounted at dir, showing the hierarchy
+// from root down.
+type cgroupMount struct{ dir, root string }
+
+// relative is the path under the mount of the cgroup at cgroup in the
+// hierarchy. A cgroup outside the mount's root resolves to the mount itself,
+// as in a container whose cgroup namespace makes its own cgroup "/".
+func (m cgroupMount) relative(cgroup string) string {
+	full, mountRoot := path.Clean("/"+cgroup), path.Clean("/"+m.root)
+	switch {
+	case mountRoot == "/":
+		return full
+	case full == mountRoot:
+		return "/"
+	case strings.HasPrefix(full, mountRoot+"/"):
+		return strings.TrimPrefix(full, mountRoot)
+	default:
+		return "/"
+	}
+}
+
+// cgroupMounts lists the cgroup v2 mounts and the cgroup v1 mounts that carry
+// the memory controller, from /proc/self/mountinfo.
+func cgroupMounts(name string) (mounts struct{ unified, memory []cgroupMount }) {
+	file, err := os.Open(name)
+	if err != nil {
+		return mounts
+	}
+	defer file.Close()
+	lines := bufio.NewScanner(file)
+	for lines.Scan() {
+		// ID parent major:minor root mount-point options [optional...] - type source super-options
+		fields := strings.Fields(lines.Text())
+		separator := slices.Index(fields, "-")
+		if separator < 6 || separator+3 > len(fields) {
+			continue
+		}
+		mount := cgroupMount{dir: unescapeMountPath(fields[4]), root: unescapeMountPath(fields[3])}
+		switch fields[separator+1] {
+		case "cgroup2":
+			mounts.unified = append(mounts.unified, mount)
+		case "cgroup":
+			if slices.Contains(strings.Split(fields[separator+3], ","), "memory") {
+				mounts.memory = append(mounts.memory, mount)
+			}
+		}
+	}
+	return mounts
+}
+
+// unescapeMountPath undoes mountinfo's octal escapes (\040 for a space).
+func unescapeMountPath(field string) string {
+	var out strings.Builder
+	for i := 0; i < len(field); i++ {
+		if field[i] == '\\' && i+3 < len(field) {
+			if value, err := strconv.ParseUint(field[i+1:i+4], 8, 8); err == nil {
+				out.WriteByte(byte(value))
+				i += 3
+				continue
+			}
+		}
+		out.WriteByte(field[i])
+	}
+	return out.String()
 }
 
 // lowestLimit reads file in the cgroup at cgroup under mount and in each of

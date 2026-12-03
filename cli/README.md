@@ -681,13 +681,6 @@ Both commands follow the CLI's API URL order: `--api-url`,
 expose a metrics listener publicly. Trust only the actual load balancer
 ranges, not arbitrary callers.
 
-`daytona mcp serve` bounds the request bodies it holds and, in a Linux
-container with a memory limit, sets Go's soft memory limit to that limit
-less 512 MiB or 15%, whichever is larger (at most half the limit), unless
-`GOMEMLIMIT` is set; its startup log names the limit. Give it at least 1 GiB;
-at 1 GiB a full body budget keeps the garbage collector running continuously,
-which 1.5 GiB avoids.
-
 A request must name an allowed host in its `Host` header: a loopback name or
 address, the `--listen` host, or the host of an explicit `--public-url`.
 Clients on other machines therefore need `--public-url` set to the address
@@ -714,12 +707,17 @@ only, so API-key callers stay served.
 the body, so a request without a valid credential makes it read nothing. It
 then receives the body, at most 4 MiB, before the request takes a shared
 slot: at most 16 bodies per caller address (an IPv4 address or IPv6 /64) are
-received at once, with up to 64 more waiting briefly, and the bodies of
-requests in progress take at most 192 MiB per process and 6 MiB per caller
-address, until each request ends. A call keeps about three copies of its
-body while it runs, so give the process about 1 GiB of memory. At most 64
-requests per process are then decoded at a time, and at most 32 tool calls
-run per credential.
+received at once, with up to 64 more waiting briefly and at most 512 per
+process, and the bodies of requests in progress take at most 96 MiB per
+process and 6 MiB per caller address, until each request ends. A call keeps
+up to five copies of a large argument while it runs, about 500 MiB for a
+full budget. In a Linux container with a memory limit, the server sets Go's
+soft memory limit to that limit less 512 MiB or 15%, whichever is larger (at
+most half the limit), unless `GOMEMLIMIT` is set; its startup log names the
+limit. Give it at least 1 GiB; at 1 GiB a full body budget keeps the garbage
+collector running continuously, which 1.5 GiB avoids. At most 64 requests
+per process are then decoded at a time, and at most 32 tool calls run per
+credential.
 
 **Migrating 0.x setup:** `daytona mcp start` is a deprecated alias for
 `daytona mcp`, with a one-line stderr notice. Replace it with arguments

@@ -229,7 +229,7 @@ const requestValueLimit = 1 << 14
 // about 350 bytes per counted value for nested one-key objects (measured), so
 // a small body of many values would otherwise hold far more than its charge.
 // At 128 bytes, such a body holds at most about two and a half times its
-// charge, less than the three copies a call keeps of its body's bytes, and a
+// charge, less than the five copies a call keeps of a large argument, and a
 // caller's share still holds one body of 4 MiB and 16,384 values.
 const bodyBytesPerValue = 128
 

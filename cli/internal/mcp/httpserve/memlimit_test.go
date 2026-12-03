@@ -149,3 +149,59 @@ func TestSetMemoryLimit(t *testing.T) {
 		}
 	})
 }
+
+func TestCgroupMemoryLimitFindsMountsInMountinfo(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  int64
+		ok    bool
+	}{
+		{"v2 at a nonstandard mount point", map[string]string{
+			"proc/self/cgroup":          "0::/app\n",
+			"proc/self/mountinfo":       "30 25 0:26 / /run/cg\\040two rw,nosuid shared:4 - cgroup2 cgroup2 rw,nsdelegate\n",
+			"run/cg two/app/memory.max": "805306368\n",
+		}, 768 << 20, true},
+		{"v1 memory combined with cpu at a nonstandard mount point", map[string]string{
+			"proc/self/cgroup":                               "4:cpu,memory:/docker/abc\n",
+			"proc/self/mountinfo":                            "31 25 0:27 / /cg/cpu,memory rw shared:5 - cgroup cgroup rw,cpu,memory\n",
+			"cg/cpu,memory/docker/abc/memory.limit_in_bytes": "1073741824\n",
+		}, 1 << 30, true},
+		{"v2 mount rooted at the process's own cgroup", map[string]string{
+			"proc/self/cgroup":               "0::/kubepods/pod1/proxy\n",
+			"proc/self/mountinfo":            "32 25 0:28 /kubepods/pod1 /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n",
+			"sys/fs/cgroup/proxy/memory.max": "536870912\n",
+			"sys/fs/cgroup/memory.max":       "1073741824\n",
+		}, 512 << 20, true},
+		{"mountinfo without cgroups falls back to the standard path", map[string]string{
+			"proc/self/cgroup":         "0::/\n",
+			"proc/self/mountinfo":      "20 1 8:1 / / rw - ext4 /dev/sda1 rw\n",
+			"sys/fs/cgroup/memory.max": "268435456\n",
+		}, 256 << 20, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			root := cgroupRoot(t, tc.files)
+			// When
+			limit, ok := cgroupMemoryLimit(root)
+			// Then
+			if limit != tc.want || ok != tc.ok {
+				t.Fatalf("cgroupMemoryLimit = %d, %v; want %d, %v", limit, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+func TestSetMemoryLimitReportsGOMEMLIMITOffAsNone(t *testing.T) {
+	previous := debug.SetMemoryLimit(-1)
+	t.Cleanup(func() { debug.SetMemoryLimit(previous) })
+	// Given: GOMEMLIMIT=off, which the runtime applies as no limit.
+	t.Setenv("GOMEMLIMIT", "off")
+	debug.SetMemoryLimit(math.MaxInt64)
+	// When
+	soft, _, source := setMemoryLimit(cgroupRoot(t, map[string]string{}))
+	// Then
+	if soft != 0 || source != MemoryLimitFromEnv {
+		t.Fatalf("got %d from %q", soft, source)
+	}
+}
