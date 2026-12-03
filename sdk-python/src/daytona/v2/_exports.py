@@ -242,6 +242,7 @@ ROOT_EXPORTS = [
     "NetworkPolicyInfo",
     "NetworkPolicyInput",
     "SandboxSecretAttachment",
+    "SandboxSecretBinding",
     "SandboxSecretsInfo",
     "NotFoundError",
     "NotSupportedError",

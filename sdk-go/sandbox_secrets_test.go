@@ -38,21 +38,72 @@ func TestSandboxSecretsGet(t *testing.T) {
 	require.Equal(t, "apply detail", info.Error)
 }
 
-// The contract's bindings field is read past (not exposed yet): a response
-// that carries it decodes as before.
-func TestSandboxSecretsGetWithBindings(t *testing.T) {
+func TestSandboxSecretsGetBindings(t *testing.T) {
 	// Given
 	body := sandboxSecretsFixture()
-	body["bindings"] = []map[string]any{{"name": "SERVICE_KEY", "env": "SERVICE_KEY"}}
+	body["secrets"] = []string{"SERVICE_KEY", "tenant-key"}
+	body["bindings"] = []map[string]any{
+		{"name": "SERVICE_KEY", "env": "SERVICE_KEY"},
+		{"name": "tenant-key", "env": "OPENAI_API_KEY", "later": 1},
+	}
 	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx/secrets": policyResponse(t, body)})
 	sandbox := newMutatorSandbox(t, fake)
 	// When
 	info, err := sandbox.GetSecrets(t.Context())
 	// Then
 	require.NoError(t, err)
-	require.Equal(t, []string{"SERVICE_KEY"}, info.Secrets)
-	require.Equal(t, int64(7), info.DesiredRevision)
-	require.Equal(t, "apply detail", info.Error)
+	require.Equal(t, []SandboxSecretBinding{
+		{Name: "SERVICE_KEY", Env: "SERVICE_KEY"},
+		{Name: "tenant-key", Env: "OPENAI_API_KEY"},
+	}, info.Bindings)
+}
+
+func TestSandboxSecretsWithoutBindings(t *testing.T) {
+	for name, value := range map[string]any{"absent": nil, "null": nil, "empty": []any{}} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			body := sandboxSecretsFixture()
+			if name != "absent" {
+				body["bindings"] = value
+			}
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx/secrets": policyResponse(t, body)})
+			sandbox := newMutatorSandbox(t, fake)
+			// When
+			info, err := sandbox.GetSecrets(t.Context())
+			// Then
+			require.NoError(t, err)
+			require.Empty(t, info.Bindings)
+			require.Equal(t, []string{"SERVICE_KEY"}, info.Secrets)
+		})
+	}
+}
+
+func TestSandboxSecretsRejectsMalformedBindings(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value   any
+		message string
+	}{
+		"not a list":   {map[string]any{"name": "A", "env": "A"}, "response field bindings has an invalid type"},
+		"string item":  {[]any{"A"}, "response field bindings[0] has an invalid type"},
+		"null item":    {[]any{nil}, "response field bindings[0] is required"},
+		"missing name": {[]any{map[string]any{"name": "A", "env": "A"}, map[string]any{"env": "A"}}, "response field bindings[1].name is required"},
+		"missing env":  {[]any{map[string]any{"name": "A"}}, "response field bindings[0].env is required"},
+		"null env":     {[]any{map[string]any{"name": "A", "env": nil}}, "response field bindings[0].env is required"},
+		"number name":  {[]any{map[string]any{"name": 1, "env": "A"}}, "response field bindings[0].name has an invalid type"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			body := sandboxSecretsFixture()
+			body["bindings"] = tc.value
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx/secrets": policyResponse(t, body)})
+			sandbox := newMutatorSandbox(t, fake)
+			// When
+			_, err := sandbox.GetSecrets(t.Context())
+			// Then
+			require.ErrorIs(t, err, ErrBadRequest)
+			require.ErrorContains(t, err, tc.message)
+		})
+	}
 }
 
 func TestSandboxSecretsReplace(t *testing.T) {
@@ -185,4 +236,19 @@ func TestReplaceSecretAttachmentsRejectsInvalidInputsBeforeRequest(t *testing.T)
 			require.Empty(t, fake.requests())
 		})
 	}
+}
+
+func TestReplaceSecretAttachmentsReturnsBindings(t *testing.T) {
+	// Given
+	body := sandboxSecretsFixture()
+	body["secrets"] = []string{"tenant-key"}
+	body["bindings"] = []map[string]any{{"name": "tenant-key", "env": "OPENAI_API_KEY"}}
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"PUT /sandboxes/sbx/secrets": policyResponse(t, body)})
+	sandbox := newMutatorSandbox(t, fake)
+	// When
+	info, err := sandbox.ReplaceSecretAttachments(t.Context(),
+		[]SandboxSecretAttachment{{Name: "tenant-key", Env: "OPENAI_API_KEY"}}, &IfMatchOptions{IfMatch: `"secrets-7"`})
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, []SandboxSecretBinding{{Name: "tenant-key", Env: "OPENAI_API_KEY"}}, info.Bindings)
 }

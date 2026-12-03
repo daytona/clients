@@ -6,6 +6,7 @@ package cmd
 import (
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -76,6 +77,68 @@ func TestSandboxSecretsGetPrintsTheETag(t *testing.T) {
 	require.Equal(t, `"rev-3"`, out["etag"])
 	require.Equal(t, []any{"GITHUB_TOKEN"}, out["secrets"])
 	require.Equal(t, float64(3), out["desired_revision"])
+}
+
+// The table output shows the variable each secret is injected under; JSON
+// passes the response's bindings through.
+func TestSandboxSecretsGetShowsBindings(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"aliased", `{"secrets":["GITHUB_TOKEN","tenant-key"],"desired_revision":3,"bindings":[{"name":"GITHUB_TOKEN","env":"GITHUB_TOKEN"},{"name":"tenant-key","env":"OPENAI_API_KEY"}]}`, "GITHUB_TOKEN:GITHUB_TOKEN,tenant-key:OPENAI_API_KEY"},
+		{"absent", sandboxSecretsBody, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeAPI(t)
+			f.handle(http.MethodGet, "/sandboxes/"+settingsSandboxID, sandboxDetailHandler)
+			f.handle(http.MethodGet, "/sandboxes/"+settingsSandboxID+"/secrets", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("ETag", `"rev-3"`)
+				_, _ = io.WriteString(w, tc.body)
+			})
+			stdout, stderr, code := runReported(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", "k", "-o", "table", "sandbox", "secrets", "get", settingsSandboxID)
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, tc.want, bindingsRow(t, stdout), stdout)
+
+			stdout, stderr, code = runReported(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", "k", "-o", "json", "sandbox", "secrets", "get", settingsSandboxID)
+			require.Equal(t, 0, code, stderr)
+			if tc.want == "" {
+				require.NotContains(t, mustJSON(t, stdout), "bindings")
+			} else {
+				require.Equal(t, []any{
+					map[string]any{"name": "GITHUB_TOKEN", "env": "GITHUB_TOKEN"},
+					map[string]any{"name": "tenant-key", "env": "OPENAI_API_KEY"},
+				}, mustJSON(t, stdout)["bindings"])
+			}
+		})
+	}
+}
+
+// bindingsRow returns the value of the bindings row of a secrets table and
+// fails when the table has no such row.
+func bindingsRow(t *testing.T, stdout string) string {
+	t.Helper()
+	for _, line := range strings.Split(stdout, "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && strings.EqualFold(fields[0], "bindings") {
+			return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), fields[0]))
+		}
+	}
+	require.Failf(t, "no bindings row", "%s", stdout)
+	return ""
+}
+
+// set prints the accepted secrets with the same table as get.
+func TestSandboxSecretsSetShowsBindings(t *testing.T) {
+	f := newFakeAPI(t)
+	f.handle(http.MethodGet, "/sandboxes/"+settingsSandboxID, sandboxDetailHandler)
+	f.handle(http.MethodPut, "/sandboxes/"+settingsSandboxID+"/secrets", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("ETag", `"rev-4"`)
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{"secrets":["tenant-key"],"desired_revision":4,"status":"pending","bindings":[{"name":"tenant-key","env":"OPENAI_API_KEY"}]}`)
+	})
+	stdout, stderr, code := runReported(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", "k", "-o", "table",
+		"sandbox", "secrets", "set", settingsSandboxID, "--secret", "tenant-key", "--if-match", `"rev-3"`)
+	require.Equal(t, 0, code, stderr)
+	require.Equal(t, "tenant-key:OPENAI_API_KEY", bindingsRow(t, stdout), stdout)
 }
 
 // Without --if-match, set reads the current ETag and sends it, so a change
