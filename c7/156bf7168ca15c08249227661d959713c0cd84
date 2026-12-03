@@ -1,0 +1,28 @@
+sdk-ruby/lib/daytona/utils/docker_ignore.rb
+  s_bee6014c32d9d5::t_99810ec6ae2174 288-291,294,296,310,321-325
+sdk-ruby/spec/daytona/object_storage_spec.rb
+  s_bee6014c32d9d5::t_a6e24427be1c5d 350-351,354-355
+  s_bee6014c32d9d5::t_99810ec6ae2174 7-8,341-349,352-353,356-382
+  s_bee6014c32d9d5::t_5be27f68c710fb 383-384
+sdk-ruby/spec/daytona/docker_ignore_spec.rb
+  s_bee6014c32d9d5::t_99810ec6ae2174 471-488
+sdk-ruby/lib/daytona/object_storage.rb
+  s_bee6014c32d9d5::t_99810ec6ae2174 185-186,190,195-212
+  s_bee6014c32d9d5::t_d8cb83102ee139 213-214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7156bf7168ca15c08249227661d959713c0cd84",
+  "prompts": {},
+  "sessions": {
+    "s_bee6014c32d9d5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4264250ffes5kUAH53FgWNjJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
