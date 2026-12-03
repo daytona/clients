@@ -137,10 +137,11 @@ func TestReplaceSecretAttachments(t *testing.T) {
 		{"aliases and inheritance", []SandboxSecretAttachment{
 			{Name: "SERVICE_KEY", Env: "APP_TOKEN"},
 			{Name: "PLAIN"},
+			{Name: "EMPTY_ENV", Env: ""},
 			{Name: "SERVICE_KEY", Env: "SECOND_TOKEN"},
 			{Name: ""},
 		}, `{"secrets":[{"name":"SERVICE_KEY","env":"APP_TOKEN"},{"name":"PLAIN"},
-			{"name":"SERVICE_KEY","env":"SECOND_TOKEN"},{"name":""}]}`},
+			{"name":"EMPTY_ENV"},{"name":"SERVICE_KEY","env":"SECOND_TOKEN"},{"name":""}]}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fake := newFakeServer(t, map[string]http.HandlerFunc{

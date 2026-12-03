@@ -331,11 +331,18 @@ export interface NetworkPolicyInfo {
   readonly error?: string
 }
 
-/** A project secret to attach, optionally under an environment variable alias. */
+/**
+ * A project secret to attach, optionally under an environment variable alias.
+ * An alias other than `name` needs server support for aliases.
+ */
 export interface SandboxSecretAttachment {
   readonly name: string
-  /** Omit on replacement to preserve the current alias. */
-  readonly env?: string
+  /**
+   * The environment variable to expose the secret as. Omitted, `null` or `''`
+   * sends no alias: create uses `name`, and replacement keeps an already
+   * attached secret's current alias.
+   */
+  readonly env?: string | null
 }
 
 export interface SandboxSecretsInfo {

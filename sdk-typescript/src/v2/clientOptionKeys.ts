@@ -163,8 +163,8 @@ export function assertCreateNestedOptions(options: CreateValueOptions): void {
     if (readOnly !== undefined && typeof readOnly !== 'boolean') throw badRequest('volumes[].readOnly must be a boolean')
   }
   // Only create rejects empty names; the shared serializer checks attachment shapes.
-  for (const secret of arrayOf(options.secrets, 'secrets must be an array of secret names') ?? []) {
-    if (secret === '' || (isRecord(secret) && secret.name === '')) throw badRequest('secrets must be an array of secret names')
+  for (const secret of arrayOf(options.secrets, 'sandbox secrets must be an array of names or attachments') ?? []) {
+    if (secret === '' || (isRecord(secret) && secret.name === '')) throw badRequest('sandbox secret names must not be empty')
   }
   if (options.env !== undefined) {
     if (!isPlainStringRecord(options.env)) throw badRequest('env must be a plain object of string to string')

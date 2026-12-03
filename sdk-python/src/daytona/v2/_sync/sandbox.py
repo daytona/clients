@@ -356,7 +356,7 @@ class Sandbox:
         """Replace the full set of project secrets attached to this sandbox (``PUT /sandboxes/{id}/secrets``).
 
         ``secrets`` accepts project secret names or :class:`SandboxSecretAttachment`
-        objects. An omitted or ``None`` ``env`` preserves an existing attachment's alias.
+        objects. An omitted, ``None`` or empty ``env`` preserves an existing attachment's alias.
         Send ``[]`` to detach all secrets. ``if_match`` is the ``etag`` of the last read;
         a stale one raises :class:`PreconditionFailedError`. The change
         applies asynchronously: poll :meth:`get_secrets` until ``status`` is ``applied``. Running

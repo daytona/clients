@@ -47,7 +47,8 @@ def serialize_sandbox_secrets_input(
         if env is not None and not isinstance(env, str):
             raise create_error("sandbox secret attachment env must be a string", 400, "BAD_REQUEST", "SDK")
         attachment: JsonObject = {"name": name}
-        if env is not None:
+        # An empty alias is no alias, as in Go, whose empty Env is omitted.
+        if env:
             if has_surrogate(env):
                 raise create_error(
                     "sandbox secret attachment env must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK"

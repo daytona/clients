@@ -381,7 +381,7 @@ const fake = {
     const env = { ...options.env }
     for (const attachment of options.secrets ?? []) {
       const name = typeof attachment === 'string' ? attachment : attachment.name
-      const alias = typeof attachment === 'string' ? name : attachment.env ?? name
+      const alias = typeof attachment === 'string' ? name : attachment.env || name
       // The API rejects a create that attaches a secret the project lacks.
       if (!secrets.has(name)) throw new Error(`secret ${name} not found`)
       env[alias] = scenario.leakSecrets ? (secrets.get(name) ?? '') : 'DAYTONA_SECRET_PLACEHOLDER'
@@ -401,7 +401,7 @@ const fake = {
     const env = { ...options.env }
     for (const attachment of options.secrets ?? []) {
       const name = typeof attachment === 'string' ? attachment : attachment.name
-      const alias = typeof attachment === 'string' ? name : attachment.env ?? name
+      const alias = typeof attachment === 'string' ? name : attachment.env || name
       if (!secrets.has(name)) throw new Error(`secret ${name} not found`)
       env[alias] = scenario.leakSecrets ? (secrets.get(name) ?? '') : 'DAYTONA_SECRET_PLACEHOLDER'
     }

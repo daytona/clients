@@ -185,6 +185,7 @@ func TestCreateSecretAttachments(t *testing.T) {
 			attachments := []SandboxSecretAttachment{
 				{Name: "SERVICE_KEY", Env: "APP_TOKEN"},
 				{Name: "PLAIN"},
+				{Name: "EMPTY_ENV", Env: ""},
 				{Name: "SERVICE_KEY", Env: "SECOND_TOKEN"},
 			}
 			original := slices.Clone(attachments)
@@ -196,7 +197,7 @@ func TestCreateSecretAttachments(t *testing.T) {
 			require.Len(t, requests, 1)
 			require.JSONEq(t, `{"image":"base","wait_seconds":0,"secrets":[
 				{"name":"SERVICE_KEY","env":"APP_TOKEN"},{"name":"PLAIN"},
-				{"name":"SERVICE_KEY","env":"SECOND_TOKEN"}]}`, string(requests[0].Body))
+				{"name":"EMPTY_ENV"},{"name":"SERVICE_KEY","env":"SECOND_TOKEN"}]}`, string(requests[0].Body))
 			require.Equal(t, original, attachments)
 		})
 	}

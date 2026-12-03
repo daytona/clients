@@ -529,8 +529,9 @@ class NetworkPolicyInfo:
 class SandboxSecretAttachment(TypedDict):
     """Attach a project secret by name, optionally under an environment variable alias.
 
-    Omitting ``env`` or passing ``None`` leaves the alias to the server. On
-    replacement, an already attached secret keeps its current alias.
+    Omitting ``env``, or passing ``None`` or ``""``, sends no alias: create uses
+    ``name``, and replacement keeps an already attached secret's current alias.
+    An alias other than ``name`` needs server support for aliases.
     """
 
     name: str

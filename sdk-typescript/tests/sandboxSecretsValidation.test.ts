@@ -64,7 +64,7 @@ describe('sandbox secret validation parity', () => {
     const plainObject = JSON.parse('{"NAME":"value"}')
     try {
       await expect(lazySandbox(client, 'sbx').replaceSecrets(plainObject, { ifMatch: '"sv-1"' })).rejects.toBeInstanceOf(BadRequestError)
-      await expect(lazySandbox(client, 'sbx').replaceSecrets(plainObject, { ifMatch: '"sv-1"' })).rejects.toThrow('sandbox secrets must be an array of secret names or attachment objects')
+      await expect(lazySandbox(client, 'sbx').replaceSecrets(plainObject, { ifMatch: '"sv-1"' })).rejects.toThrow('sandbox secrets must be an array of names or attachments')
     } finally {
       await api.close()
     }

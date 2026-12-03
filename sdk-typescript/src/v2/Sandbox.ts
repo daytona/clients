@@ -1174,8 +1174,8 @@ export class Sandbox {
 
   /**
    * Replace the full set of project secrets attached to this sandbox (`PUT /sandboxes/{id}/secrets`).
-   * `secrets` accepts project secret names or attachments with environment aliases. An omitted `env`
-   * preserves an existing alias. `ifMatch` is the
+   * `secrets` accepts project secret names or attachments with environment aliases. An omitted, `null`
+   * or empty `env` preserves an existing alias. `ifMatch` is the
    * `etag` of the last read; a stale one throws `PreconditionFailedError`. The change applies
    * asynchronously: poll `getSecrets` until `status` is `applied`. Running processes keep their
    * environment; processes started afterwards see the new names.

@@ -100,14 +100,14 @@ func createSecrets(opts *CreateOptions) (JSONValue, error) {
 	case opts.Secrets != nil:
 		for _, secret := range opts.Secrets {
 			if secret == "" {
-				return nil, badRequest("secrets must contain non-empty secret names")
+				return nil, badRequest("sandbox secret names must not be empty")
 			}
 		}
 		return sandboxSecretsJSON(opts.Secrets)
 	case opts.SecretAttachments != nil:
 		for _, attachment := range opts.SecretAttachments {
 			if attachment.Name == "" {
-				return nil, badRequest("secrets must contain non-empty secret names")
+				return nil, badRequest("sandbox secret names must not be empty")
 			}
 		}
 		return sandboxSecretsJSON(opts.SecretAttachments)
