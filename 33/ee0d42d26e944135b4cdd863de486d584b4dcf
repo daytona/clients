@@ -1,0 +1,23 @@
+.github/workflows/pr_checks.yaml
+  s_4e3f9dcca99e0b::t_1d4968d4719dfd 188,208
+hack/python-floors-check.py
+  s_4e3f9dcca99e0b::t_354c974fbbfd06 20,74-90,92-93
+sdk-python/pyproject.toml
+  s_4e3f9dcca99e0b::t_e5c04c7a4fd508 17-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "33ee0d42d26e944135b4cdd863de486d584b4dcf",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
