@@ -91,3 +91,23 @@ func WithExtraOptions(options string) func(*PipInstall) {
 		opts.ExtraOptions = options
 	}
 }
+
+// FromDockerfilePath holds optional parameters for [daytona.FromDockerfilePath].
+type FromDockerfilePath struct {
+	StrictContext bool // Reject COPY sources that resolve outside the build context
+}
+
+// WithStrictContext rejects a COPY source that resolves outside the Dockerfile's directory
+// instead of reading it.
+//
+// Sources that legitimately live elsewhere belong in [daytona.DockerImage.AddLocalFile] or
+// [daytona.DockerImage.AddLocalDir].
+//
+// Example:
+//
+//	image, err := daytona.FromDockerfilePath("./Dockerfile", options.WithStrictContext())
+func WithStrictContext() func(*FromDockerfilePath) {
+	return func(opts *FromDockerfilePath) {
+		opts.StrictContext = true
+	}
+}

@@ -153,13 +153,39 @@ func NewObjectStorage(config objectStorageConfig) *objectStorage {
 //
 // Returns the content hash (used as identifier) or an error.
 func (objStorage *objectStorage) Upload(ctx context.Context, path, organizationID, archiveBasePath string) (string, error) {
+	return objStorage.uploadContext(ctx, path, organizationID, archiveBasePath, "")
+}
+
+// uploadContext uploads a build context source like [objectStorage.Upload]. Entries excluded by
+// the .dockerignore at dockerignorePath are left out of both the archive and its hash; without a
+// .dockerignore, or with one that has no rules, both are exactly what Upload produces.
+func (objStorage *objectStorage) uploadContext(
+	ctx context.Context, path, organizationID, archiveBasePath, dockerignorePath string,
+) (string, error) {
 	// Check if path exists
 	if _, err := objStorage.statPath(path); err != nil {
 		return "", errors.NewDaytonaError(fmt.Sprintf("Path does not exist: %s", path), 0, nil)
 	}
 
-	// Compute hash for the path
-	pathHash, err := objStorage.computeHashForPath(path, archiveBasePath)
+	ignore, err := loadDockerignore(dockerignorePath)
+	if err != nil {
+		return "", err
+	}
+
+	var entries []contextEntry
+	var pathHash string
+	if ignore == nil {
+		pathHash, err = objStorage.computeHashForPath(path, archiveBasePath)
+	} else {
+		entries, err = ignore.contextEntries(path, archiveBasePath)
+		if err != nil {
+			return "", errors.WrapDaytonaError(err, fmt.Sprintf("Failed to list build context: %v", err), 0, nil)
+		}
+		pathHash, err = hashContextEntries(entries, archiveBasePath)
+		if err != nil {
+			return "", errors.WrapDaytonaError(err, fmt.Sprintf("Failed to hash build context: %v", err), 0, nil)
+		}
+	}
 	if err != nil {
 		return "", err
 	}
@@ -178,7 +204,14 @@ func (objStorage *objectStorage) Upload(ctx context.Context, path, organizationI
 	}
 
 	// Upload to S3
-	if err := objStorage.uploadAsTar(ctx, s3Key, path, archiveBasePath); err != nil {
+	if ignore == nil {
+		err = objStorage.uploadAsTar(ctx, s3Key, path, archiveBasePath)
+	} else {
+		err = objStorage.uploadTarStream(ctx, s3Key, func(w io.Writer) error {
+			return writeContextEntries(w, entries)
+		})
+	}
+	if err != nil {
 		return "", err
 	}
 
@@ -290,10 +323,17 @@ func (objStorage *objectStorage) uploadAsTar(ctx context.Context, s3Key, sourceP
 		return errors.WrapDaytonaError(err, fmt.Sprintf("Failed to stat path: %v", err), 0, nil)
 	}
 
+	return objStorage.uploadTarStream(ctx, s3Key, func(w io.Writer) error {
+		return writeTarArchive(w, absPath, fileInfo, archiveBasePath)
+	})
+}
+
+// uploadTarStream streams the tar archive that writeArchive produces into a multipart upload.
+func (objStorage *objectStorage) uploadTarStream(ctx context.Context, s3Key string, writeArchive func(io.Writer) error) error {
 	reader, writer := io.Pipe()
 	tarErrCh := make(chan error, 1)
 	go func() {
-		tarErr := writeTarArchive(writer, absPath, fileInfo, archiveBasePath)
+		tarErr := writeArchive(writer)
 		tarErrCh <- tarErr
 		_ = writer.CloseWithError(tarErr)
 	}()
@@ -411,6 +451,52 @@ func writeTarArchive(w io.Writer, absPath string, fileInfo os.FileInfo, archiveB
 	}
 
 	return nil
+}
+
+// writeContextEntries writes the entries of a filtered build context into w as a tar stream.
+// Entries are named and described as writeTarArchive names and describes them, except that a
+// symlink is stored as a link rather than with the contents of its target.
+func writeContextEntries(w io.Writer, entries []contextEntry) error {
+	tarWriter := tar.NewWriter(w)
+	for _, entry := range entries {
+		if err := writeContextEntry(tarWriter, entry); err != nil {
+			return err
+		}
+	}
+	if err := tarWriter.Close(); err != nil {
+		return fmt.Errorf("failed to close tar writer: %w", err)
+	}
+	return nil
+}
+
+func writeContextEntry(tarWriter *tar.Writer, entry contextEntry) error {
+	link := ""
+	if entry.info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(entry.localPath)
+		if err != nil {
+			return err
+		}
+		link = target
+	}
+	header, err := tar.FileInfoHeader(entry.info, link)
+	if err != nil {
+		return err
+	}
+	header.Name = filepath.ToSlash(entry.archivePath)
+	if err := tarWriter.WriteHeader(header); err != nil {
+		return err
+	}
+	if !entry.info.Mode().IsRegular() {
+		return nil
+	}
+
+	f, err := os.Open(entry.localPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = io.Copy(tarWriter, f)
+	return err
 }
 
 // PushAccessCredentials holds temporary credentials for uploading to object storage.
