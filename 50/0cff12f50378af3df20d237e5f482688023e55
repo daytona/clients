@@ -1,0 +1,19 @@
+sdk-python/tests/test_public_surface_generated.py
+  s_618fd6f116d8af::t_aa286a536ab555 286-288
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "500cff12f50378af3df20d237e5f482688023e55",
+  "prompts": {},
+  "sessions": {
+    "s_618fd6f116d8af": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3eb8303ffeybEV1niaw0eB1g",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
