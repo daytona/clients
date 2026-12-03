@@ -94,6 +94,10 @@ func (p *Profile) API(ctx context.Context) (*api.Client, error) {
 	SetIdentity(ctx, fresh)
 	fresh.HTTP.Transport = profileTransport{profile: p, next: fresh.HTTP.Transport, retryForbidden: c.RetryForbidden}
 	p.current = token
+	// A call served from cached sandbox access sends no API request, so the
+	// credential is recorded for this request's redaction here, not only when
+	// the transport sends it.
+	ObserveToken(ctx, token)
 	return fresh, nil
 }
 

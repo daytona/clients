@@ -6,10 +6,12 @@ package creds
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daytona/clients/cli/internal/api"
 	"github.com/stretchr/testify/require"
@@ -83,6 +85,31 @@ func TestRedactionIncludesProfileRefreshCredential(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, calls)
 	require.Equal(t, "[redacted] [redacted]", RedactTokens(ctx, "original-credential renewed-credential"))
+}
+
+func TestRedactionIncludesTheProfileCredentialWhenSandboxAccessIsCached(t *testing.T) {
+	// Given: one request has minted access to a sandbox with a static key.
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sandboxes/s1":
+			_, _ = w.Write([]byte(`{"id":"s1","class":"linux","status":"running","toolbox_proxy_url":"https://proxy.example.test"}`))
+		case "/sandboxes/s1/access-token":
+			_, _ = fmt.Fprintf(w, `{"access_token":"sandbox-credential","expires_at":%q}`, time.Now().Add(time.Hour).Format(time.RFC3339))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	profile := NewProfile(profileApp(t, upstream.URL))
+	_, err := profile.Sandbox(WithTokenRedaction(t.Context(), ""), "s1")
+	require.NoError(t, err)
+	// When: a later request is served from the cached access, with no API
+	// request.
+	ctx := WithTokenRedaction(t.Context(), "")
+	_, err = profile.Sandbox(ctx, "s1")
+	// Then: a file holding the key is still scrubbed from its result.
+	require.NoError(t, err)
+	require.Equal(t, "key=[redacted]", RedactTokens(ctx, "key=static-key"))
 }
 
 func TestRedactionMatchesJSONEscapedCredentials(t *testing.T) {
