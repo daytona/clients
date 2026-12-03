@@ -1086,7 +1086,9 @@ skipping exist only in the TypeScript tool).
   `confirmBook`, keyed by `sandboxIdentity`; the read goes through one wait's
   client, and a refusal of that client itself (401, 403, closed) fails only
   that client's waits, the others reading again through theirs; in Go every
-  wait on the report is a member of its read, `confirmFetch.members`, which
+  wait on the report while its read is pending is a member of that read,
+  `confirmFetch.members` (a wait arriving after it finished takes its stored
+  result instead, `stepShared` / `takeShared`), and the read
   runs under the client's context, bounded by the latest deadline among
   its members when it is sent and cancelled when the last one leaves; a
   read cut short by that bound with a member that joined later still
