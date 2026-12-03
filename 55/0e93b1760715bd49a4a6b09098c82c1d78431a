@@ -1,0 +1,20 @@
+sdk-python/tests/test_wait_target_revalidation.py
+  s_4e3f9dcca99e0b::t_0f4def665ccd06 17,374-386
+  s_4e3f9dcca99e0b::t_1485176d041223 387-388
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "550e93b1760715bd49a4a6b09098c82c1d78431a",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
