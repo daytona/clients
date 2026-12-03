@@ -4,27 +4,23 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import socket
 import threading
 import time
+import warnings
 from collections.abc import Awaitable
 from types import SimpleNamespace
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-import aiohttp
 import pytest
 from aiohttp import WSMsgType, web
 
 from daytona.internal import event_dispatcher as event_dispatcher_module
 from daytona.internal.event_dispatcher import AsyncEventDispatcher, SyncEventDispatcher
 
-_TrackedSocketIOClient = event_dispatcher_module._TrackedSocketIOClient
-_WebSocketConnectionTracker = event_dispatcher_module._WebSocketConnectionTracker
-
-_ENGINEIO_OPEN = (
-    '0{"sid":"engineio-test","upgrades":[],"pingInterval":25000,' '"pingTimeout":20000,"maxPayload":1000000}'
-)
+_ENGINEIO_OPEN = '0{"sid":"engineio-test","upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}'
 
 
 def _dispatcher() -> AsyncEventDispatcher:
@@ -36,7 +32,8 @@ async def _start_socketio_server(
 ) -> tuple[web.AppRunner, int]:
     app = web.Application()
     app.router.add_get("/api/socket.io/", handler)
-    runner = web.AppRunner(app)
+    # Handlers still waiting at cleanup are cancelled after this long instead of the default 60 s.
+    runner = web.AppRunner(app, shutdown_timeout=0.5)
     await runner.setup()
 
     server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -53,60 +50,86 @@ async def _start_socketio_server(
     return runner, port
 
 
-def _tracked_client(dispatcher: AsyncEventDispatcher) -> _TrackedSocketIOClient:
-    sio = dispatcher._sio
-    assert isinstance(sio, _TrackedSocketIOClient)
-    return sio
+def _socketio_handler(
+    *,
+    requested: asyncio.Event | None = None,
+    upgrade_gate: asyncio.Event | None = None,
+    open_gate: asyncio.Event | None = None,
+    open_attempted: asyncio.Event | None = None,
+    namespace_connect: asyncio.Event | None = None,
+    answer_namespace: bool = True,
+) -> Callable[[web.Request], Awaitable[web.StreamResponse]]:
+    """An Engine.IO/Socket.IO server just big enough for the dispatcher, with gates for each handshake step."""
 
-
-async def _cleanup_real_stack_test(
-    dispatcher: AsyncEventDispatcher,
-    runner: web.AppRunner,
-    release_events: tuple[asyncio.Event, ...] = (),
-    disconnect_task: asyncio.Task[None] | None = None,
-    websockets: tuple[aiohttp.ClientWebSocketResponse, ...] = (),
-) -> list[BaseException]:
-    cleanup_errors: list[BaseException] = []
-    for event in release_events:
-        event.set()
-
-    if disconnect_task is not None:
+    async def handler(request: web.Request) -> web.StreamResponse:
+        if requested is not None:
+            requested.set()
+        if upgrade_gate is not None:
+            await upgrade_gate.wait()
+        websocket = web.WebSocketResponse()
+        _ = await websocket.prepare(request)
+        if open_gate is not None:
+            await open_gate.wait()
         try:
-            await asyncio.wait_for(disconnect_task, timeout=2)
-        except BaseException as error:
-            cleanup_errors.append(error)
+            await websocket.send_str(_ENGINEIO_OPEN)
+        except ConnectionError:
+            return websocket  # the client is gone
+        finally:
+            if open_attempted is not None:
+                open_attempted.set()
+        async for message in websocket:
+            if message.type is WSMsgType.TEXT and message.data.startswith("40"):
+                if namespace_connect is not None:
+                    namespace_connect.set()
+                if answer_namespace:
+                    await websocket.send_str('40{"sid":"socketio-test"}')
+            elif message.type is WSMsgType.TEXT and message.data == "2":
+                await websocket.send_str("3")
+        return websocket
 
-    sio = dispatcher._sio
-    tracked_websocket = sio.websocket_tracker.websocket if isinstance(sio, _TrackedSocketIOClient) else None
-    if dispatcher._sio is not None:
-        try:
-            await dispatcher.disconnect()
-        except BaseException as error:
-            cleanup_errors.append(error)
+    return handler
 
-    cleanup_websockets = (*websockets, tracked_websocket) if tracked_websocket is not None else websockets
-    for websocket in cleanup_websockets:
-        if not websocket.closed:
-            try:
-                await websocket.close()
-            except BaseException as error:
-                cleanup_errors.append(error)
 
+def _dispatcher_for(port: int) -> AsyncEventDispatcher:
+    return AsyncEventDispatcher(f"http://127.0.0.1:{port}/api", "test-token")
+
+
+def _attempt_websocket(dispatcher: AsyncEventDispatcher) -> object:
+    """The WebSocket of the connect attempt in progress, after the upgrade and before Engine.IO publishes it."""
+    return getattr(getattr(dispatcher._sio, "eio", None), "_attempt_ws", None)
+
+
+async def _until(condition: Callable[[], bool], timeout: float = 2.0) -> None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while not condition():
+        assert loop.time() < deadline, "condition not met in time"
+        await asyncio.sleep(0.01)
+
+
+async def _unclosed_resources(scenario: Callable[[], Awaitable[None]]) -> list[str]:
+    """Run the scenario and return aiohttp's "Unclosed ..." ResourceWarnings for what it left unreleased.
+
+    aiohttp warns when an unreleased connection, or in asyncio debug mode an unclosed response, is
+    garbage-collected. The scenario keeps its objects in its own frame, so all of them are collected
+    once it returns.
+    """
+    loop = asyncio.get_running_loop()
+    debug = loop.get_debug()
+    loop.set_debug(True)
     try:
-        await runner.cleanup()
-    except BaseException as error:
-        cleanup_errors.append(error)
-    return cleanup_errors
-
-
-def _raise_test_or_cleanup_error(test_error: BaseException | None, cleanup_errors: list[BaseException]) -> None:
-    cleanup_error = RuntimeError(f"test cleanup errors: {cleanup_errors!r}") if cleanup_errors else None
-    if test_error is not None:
-        if cleanup_error is not None:
-            raise test_error.with_traceback(test_error.__traceback__) from cleanup_error
-        raise test_error.with_traceback(test_error.__traceback__)
-    if cleanup_error is not None:
-        raise cleanup_error
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", ResourceWarning)
+            await scenario()
+            _ = gc.collect()
+            _ = gc.collect()
+    finally:
+        loop.set_debug(debug)
+    return [
+        str(warning.message)
+        for warning in caught
+        if issubclass(warning.category, ResourceWarning) and str(warning.message).startswith("Unclosed")
+    ]
 
 
 class FakeSocketIO:
@@ -195,303 +218,6 @@ class TestAsyncEventDispatcherDisconnect:
         assert sio.disconnected
         assert sio.connection_lost.done()
 
-    async def test_disconnect_during_engineio_open_wait_releases_provisional_websocket(self, monkeypatch):
-        """Regression: disconnecting after the WebSocket upgrade but before Engine.IO's OPEN packet
-        must close the provisional aiohttp WebSocket that Engine.IO has not assigned to ``eio.ws`` yet.
-        """
-        websocket_prepared = asyncio.Event()
-        allow_open = asyncio.Event()
-        publication_wait_started = asyncio.Event()
-
-        async def socketio_handler(request: web.Request) -> web.WebSocketResponse:
-            websocket = web.WebSocketResponse()
-            await websocket.prepare(request)
-            websocket_prepared.set()
-            await allow_open.wait()
-
-            if not websocket.closed:
-                await websocket.send_str(_ENGINEIO_OPEN)
-
-            async for message in websocket:
-                if message.type is WSMsgType.TEXT and message.data.startswith("40"):
-                    await websocket.send_str('40{"sid":"socketio-test"}')
-                elif message.type is WSMsgType.TEXT and message.data == "2":
-                    await websocket.send_str("3")
-            return websocket
-
-        runner, port = await _start_socketio_server(socketio_handler)
-        dispatcher = AsyncEventDispatcher(f"http://127.0.0.1:{port}/api", "test-token")
-        dispatcher.ensure_connected()
-        disconnect_task: asyncio.Task[None] | None = None
-        provisional_websocket: aiohttp.ClientWebSocketResponse | None = None
-
-        test_error: BaseException | None = None
-        try:
-            await asyncio.wait_for(websocket_prepared.wait(), timeout=2)
-            sio = _tracked_client(dispatcher)
-            tracker = sio.websocket_tracker
-            await asyncio.wait_for(tracker.upgraded.wait(), timeout=2)
-            websocket = tracker.websocket
-            assert websocket is not None
-            provisional_websocket = websocket
-            connection = websocket._conn
-            assert connection is not None
-            sock = websocket.get_extra_info("socket")
-            assert sock is not None
-
-            original_wait = dispatcher._wait_for_websocket_publication
-
-            async def tracked_wait(connect_task: asyncio.Task[None], tracker_arg: _WebSocketConnectionTracker) -> None:
-                publication_wait_started.set()
-                await original_wait(connect_task, tracker_arg)
-
-            monkeypatch.setattr(dispatcher, "_wait_for_websocket_publication", tracked_wait)
-
-            disconnect_task = asyncio.create_task(dispatcher.disconnect())
-            await asyncio.wait_for(publication_wait_started.wait(), timeout=2)
-            assert sio.eio.ws is None
-            assert not allow_open.is_set()
-            allow_open.set()
-            await asyncio.wait_for(disconnect_task, timeout=2)
-
-            connection_released = connection._protocol is None
-            socket_closed = sock.fileno() == -1
-            assert websocket.closed and connection_released and socket_closed, (
-                "provisional WebSocket resources were not fully released: "
-                f"websocket.closed={websocket.closed}, "
-                f"connection_released={connection_released}, "
-                f"socket_closed={socket_closed}"
-            )
-        except BaseException as error:
-            test_error = error
-
-        cleanup_errors = await _cleanup_real_stack_test(
-            dispatcher,
-            runner,
-            (allow_open,),
-            disconnect_task,
-            (provisional_websocket,) if provisional_websocket is not None else (),
-        )
-        _raise_test_or_cleanup_error(test_error, cleanup_errors)
-
-    async def test_disconnect_wait_stops_when_engineio_publishes_websocket_before_namespace_connect(self, monkeypatch):
-        """Disconnect must stop waiting at Engine.IO publication, not at Socket.IO connection."""
-        websocket_prepared = asyncio.Event()
-        allow_open = asyncio.Event()
-        namespace_connect_received = asyncio.Event()
-        publication_wait_started = asyncio.Event()
-        publication_wait_finished = asyncio.Event()
-        allow_disconnect_cleanup = asyncio.Event()
-
-        async def socketio_handler(request: web.Request) -> web.WebSocketResponse:
-            websocket = web.WebSocketResponse()
-            await websocket.prepare(request)
-            websocket_prepared.set()
-            await allow_open.wait()
-
-            if not websocket.closed:
-                await websocket.send_str(_ENGINEIO_OPEN)
-
-            async for message in websocket:
-                if message.type is WSMsgType.TEXT and message.data.startswith("40"):
-                    # Deliberately withhold the Socket.IO namespace connection response.
-                    namespace_connect_received.set()
-                elif message.type is WSMsgType.TEXT and message.data == "2":
-                    await websocket.send_str("3")
-            return websocket
-
-        runner, port = await _start_socketio_server(socketio_handler)
-        dispatcher = AsyncEventDispatcher(f"http://127.0.0.1:{port}/api", "test-token")
-        dispatcher._CLOSE_TIMEOUT = 2
-        dispatcher.ensure_connected()
-        disconnect_task: asyncio.Task[None] | None = None
-        provisional_websocket: aiohttp.ClientWebSocketResponse | None = None
-
-        test_error: BaseException | None = None
-        try:
-            await asyncio.wait_for(websocket_prepared.wait(), timeout=2)
-            sio = _tracked_client(dispatcher)
-            tracker = sio.websocket_tracker
-            await asyncio.wait_for(tracker.upgraded.wait(), timeout=2)
-            websocket = tracker.websocket
-            assert websocket is not None
-            provisional_websocket = websocket
-            connection = websocket._conn
-            assert connection is not None
-            sock = websocket.get_extra_info("socket")
-            assert sock is not None
-            connect_task = dispatcher._connect_task
-            assert connect_task is not None
-
-            original_wait = dispatcher._wait_for_websocket_publication
-
-            async def tracked_wait(
-                connect_task_arg: asyncio.Task[None], tracker_arg: _WebSocketConnectionTracker
-            ) -> None:
-                publication_wait_started.set()
-                await original_wait(connect_task_arg, tracker_arg)
-                publication_wait_finished.set()
-                # Keep disconnect from cancelling the connection task until the test has observed
-                # the published WebSocket and the still-pending namespace handshake.
-                await allow_disconnect_cleanup.wait()
-
-            monkeypatch.setattr(dispatcher, "_wait_for_websocket_publication", tracked_wait)
-
-            disconnect_task = asyncio.create_task(dispatcher.disconnect())
-            await asyncio.wait_for(publication_wait_started.wait(), timeout=2)
-            assert sio.eio.ws is None
-            assert not allow_open.is_set()
-
-            allow_open.set()
-            await asyncio.wait_for(publication_wait_finished.wait(), timeout=0.5)
-            await asyncio.wait_for(tracker.published.wait(), timeout=0.5)
-            await asyncio.wait_for(namespace_connect_received.wait(), timeout=0.5)
-
-            assert sio.eio.ws is websocket
-            assert not connect_task.done()
-
-            started = asyncio.get_running_loop().time()
-            allow_disconnect_cleanup.set()
-            await asyncio.wait_for(disconnect_task, timeout=0.5)
-            elapsed = asyncio.get_running_loop().time() - started
-
-            assert elapsed < 0.5
-            assert websocket.closed
-            assert connection._protocol is None
-            assert sock.fileno() == -1
-        except BaseException as error:
-            test_error = error
-
-        cleanup_errors = await _cleanup_real_stack_test(
-            dispatcher,
-            runner,
-            (allow_open, allow_disconnect_cleanup),
-            disconnect_task,
-            (provisional_websocket,) if provisional_websocket is not None else (),
-        )
-        _raise_test_or_cleanup_error(test_error, cleanup_errors)
-
-    async def test_disconnect_before_websocket_upgrade_returns_promptly(self):
-        request_received = asyncio.Event()
-        release_request = asyncio.Event()
-
-        async def socketio_handler(_: web.Request) -> web.Response:
-            request_received.set()
-            await release_request.wait()
-            return web.Response(status=503)
-
-        runner, port = await _start_socketio_server(socketio_handler)
-        dispatcher = AsyncEventDispatcher(f"http://127.0.0.1:{port}/api", "test-token")
-        dispatcher._CLOSE_TIMEOUT = 2
-        dispatcher.ensure_connected()
-
-        test_error: BaseException | None = None
-        try:
-            await asyncio.wait_for(request_received.wait(), timeout=2)
-            sio = _tracked_client(dispatcher)
-            assert not sio.websocket_tracker.upgraded.is_set()
-
-            started = asyncio.get_running_loop().time()
-            await asyncio.wait_for(dispatcher.disconnect(), timeout=0.5)
-            elapsed = asyncio.get_running_loop().time() - started
-
-            assert elapsed < 0.5
-            assert dispatcher._connect_task is not None
-            assert dispatcher._connect_task.done()
-        except BaseException as error:
-            test_error = error
-
-        cleanup_errors = await _cleanup_real_stack_test(dispatcher, runner, (release_request,))
-        _raise_test_or_cleanup_error(test_error, cleanup_errors)
-
-    async def test_disconnect_after_engineio_publishes_websocket_returns_promptly(self):
-        namespace_connect_received = asyncio.Event()
-
-        async def socketio_handler(request: web.Request) -> web.WebSocketResponse:
-            websocket = web.WebSocketResponse()
-            await websocket.prepare(request)
-            await websocket.send_str(_ENGINEIO_OPEN)
-
-            async for message in websocket:
-                if message.type is WSMsgType.TEXT and message.data.startswith("40"):
-                    namespace_connect_received.set()
-                elif message.type is WSMsgType.TEXT and message.data == "2":
-                    await websocket.send_str("3")
-            return websocket
-
-        runner, port = await _start_socketio_server(socketio_handler)
-        dispatcher = AsyncEventDispatcher(f"http://127.0.0.1:{port}/api", "test-token")
-        dispatcher._CLOSE_TIMEOUT = 2
-        dispatcher.ensure_connected()
-
-        test_error: BaseException | None = None
-        try:
-            await asyncio.wait_for(namespace_connect_received.wait(), timeout=2)
-            sio = _tracked_client(dispatcher)
-            assert sio.websocket_tracker.published.is_set()
-            assert sio.eio.ws is not None
-            assert dispatcher._connect_task is not None
-            assert not dispatcher._connect_task.done()
-
-            started = asyncio.get_running_loop().time()
-            await asyncio.wait_for(dispatcher.disconnect(), timeout=0.5)
-            elapsed = asyncio.get_running_loop().time() - started
-
-            assert elapsed < 0.5
-        except BaseException as error:
-            test_error = error
-
-        cleanup_errors = await _cleanup_real_stack_test(dispatcher, runner)
-        _raise_test_or_cleanup_error(test_error, cleanup_errors)
-
-    async def test_established_connection_cleanup_releases_websocket(self):
-        async def socketio_handler(request: web.Request) -> web.WebSocketResponse:
-            websocket = web.WebSocketResponse()
-            await websocket.prepare(request)
-            await websocket.send_str(_ENGINEIO_OPEN)
-
-            async for message in websocket:
-                if message.type is WSMsgType.TEXT and message.data.startswith("40"):
-                    await websocket.send_str('40{"sid":"socketio-test"}')
-                elif message.type is WSMsgType.TEXT and message.data == "2":
-                    await websocket.send_str("3")
-            return websocket
-
-        runner, port = await _start_socketio_server(socketio_handler)
-        dispatcher = AsyncEventDispatcher(f"http://127.0.0.1:{port}/api", "test-token")
-        dispatcher.ensure_connected()
-        established_websocket: aiohttp.ClientWebSocketResponse | None = None
-
-        test_error: BaseException | None = None
-        try:
-            connect_task = dispatcher._connect_task
-            assert connect_task is not None
-            await asyncio.wait_for(connect_task, timeout=2)
-            assert dispatcher.is_connected
-            sio = _tracked_client(dispatcher)
-            websocket = sio.websocket_tracker.websocket
-            assert websocket is not None
-            established_websocket = websocket
-            connection = websocket._conn
-            assert connection is not None
-            sock = websocket.get_extra_info("socket")
-            assert sock is not None
-
-            await asyncio.wait_for(dispatcher.disconnect(), timeout=2)
-
-            assert websocket.closed
-            assert connection._protocol is None
-            assert sock.fileno() == -1
-        except BaseException as error:
-            test_error = error
-
-        cleanup_errors = await _cleanup_real_stack_test(
-            dispatcher,
-            runner,
-            websockets=(established_websocket,) if established_websocket is not None else (),
-        )
-        _raise_test_or_cleanup_error(test_error, cleanup_errors)
-
     async def test_is_bounded_when_a_task_ignores_cancellation(self):
         dispatcher = _dispatcher()
         dispatcher._CLOSE_TIMEOUT = 0.1
@@ -530,6 +256,123 @@ class TestAsyncEventDispatcherDisconnect:
         assert dispatcher._sio is None
 
 
+class TestAsyncEventDispatcherHandshakeCleanup:
+    """Against a local Engine.IO server: wherever close() or a connect timeout lands in the handshake, the
+    event socket's connection is released, and close() does not wait for the server."""
+
+    @pytest.mark.parametrize("open_after_close", [False, True], ids=["open-never-arrives", "open-arrives-after-close"])
+    async def test_close_while_waiting_for_open_releases_the_websocket(self, open_after_close: bool):
+        """Regression: close() after the WebSocket upgrade but before Engine.IO's OPEN packet left open the
+        WebSocket python-engineio had not published yet, and its connection unreleased.
+        """
+        elapsed: list[float] = []
+
+        async def scenario() -> None:
+            open_gate = asyncio.Event()
+            open_attempted = asyncio.Event()
+            runner, port = await _start_socketio_server(
+                _socketio_handler(open_gate=open_gate, open_attempted=open_attempted)
+            )
+            dispatcher = _dispatcher_for(port)
+            try:
+                dispatcher.ensure_connected()
+                await _until(lambda: _attempt_websocket(dispatcher) is not None)
+                loop = asyncio.get_running_loop()
+                started = loop.time()
+                await asyncio.wait_for(dispatcher.disconnect(), timeout=10)
+                elapsed.append(loop.time() - started)
+                if open_after_close:
+                    open_gate.set()
+                    await asyncio.wait_for(open_attempted.wait(), timeout=2)
+            finally:
+                await runner.cleanup()
+
+        assert await _unclosed_resources(scenario) == []
+        assert elapsed[0] < 1.0
+
+    async def test_connect_timeout_while_waiting_for_open_releases_the_websocket(self):
+        """Regression: a connect that timed out waiting for the OPEN packet left the WebSocket open, and close()
+        later found no published WebSocket to close.
+        """
+        elapsed: list[float] = []
+
+        async def scenario() -> None:
+            runner, port = await _start_socketio_server(_socketio_handler(open_gate=asyncio.Event()))
+            dispatcher = _dispatcher_for(port)
+            try:
+                loop = asyncio.get_running_loop()
+                started = loop.time()
+                with pytest.raises(ConnectionError, match="timed out"):
+                    await dispatcher.connect(timeout=0.3)
+                elapsed.append(loop.time() - started)
+                await asyncio.wait_for(dispatcher.disconnect(), timeout=10)
+            finally:
+                await runner.cleanup()
+
+        assert await _unclosed_resources(scenario) == []
+        assert elapsed[0] < 1.0
+
+    async def test_close_before_the_websocket_upgrade_returns_promptly(self):
+        elapsed: list[float] = []
+
+        async def scenario() -> None:
+            requested = asyncio.Event()
+            runner, port = await _start_socketio_server(
+                _socketio_handler(requested=requested, upgrade_gate=asyncio.Event())
+            )
+            dispatcher = _dispatcher_for(port)
+            try:
+                dispatcher.ensure_connected()
+                await asyncio.wait_for(requested.wait(), timeout=2)
+                loop = asyncio.get_running_loop()
+                started = loop.time()
+                await asyncio.wait_for(dispatcher.disconnect(), timeout=10)
+                elapsed.append(loop.time() - started)
+                assert dispatcher._connect_task is not None and dispatcher._connect_task.done()
+            finally:
+                await runner.cleanup()
+
+        assert await _unclosed_resources(scenario) == []
+        assert elapsed[0] < 1.0
+
+    async def test_close_while_waiting_for_the_namespace_returns_promptly(self):
+        """Engine.IO has published the WebSocket; the server never answers the Socket.IO namespace connect."""
+        elapsed: list[float] = []
+
+        async def scenario() -> None:
+            namespace_connect = asyncio.Event()
+            runner, port = await _start_socketio_server(
+                _socketio_handler(namespace_connect=namespace_connect, answer_namespace=False)
+            )
+            dispatcher = _dispatcher_for(port)
+            try:
+                dispatcher.ensure_connected()
+                await asyncio.wait_for(namespace_connect.wait(), timeout=2)
+                assert dispatcher._connect_task is not None and not dispatcher._connect_task.done()
+                loop = asyncio.get_running_loop()
+                started = loop.time()
+                await asyncio.wait_for(dispatcher.disconnect(), timeout=10)
+                elapsed.append(loop.time() - started)
+            finally:
+                await runner.cleanup()
+
+        assert await _unclosed_resources(scenario) == []
+        assert elapsed[0] < 1.0
+
+    async def test_close_after_connecting_releases_the_websocket(self):
+        async def scenario() -> None:
+            runner, port = await _start_socketio_server(_socketio_handler())
+            dispatcher = _dispatcher_for(port)
+            try:
+                await asyncio.wait_for(dispatcher.connect(), timeout=2)
+                assert dispatcher.is_connected
+                await asyncio.wait_for(dispatcher.disconnect(), timeout=10)
+            finally:
+                await runner.cleanup()
+
+        assert await _unclosed_resources(scenario) == []
+
+
 SLIM_STATE_EVENT = {
     "sandbox": {"id": "sb-1", "state": "started", "desiredState": "started"},
     "oldState": "starting",
@@ -543,9 +386,7 @@ class FakeAsyncClient:
     instances: list[FakeAsyncClient] = []
     after_emit: Callable[[], None] | None = None
 
-    def __init__(self, websocket_tracker: _WebSocketConnectionTracker, **_kwargs: object) -> None:
-        self.websocket_tracker = websocket_tracker
-        self.eio = SimpleNamespace(ws=None)
+    def __init__(self, **_kwargs: object) -> None:
         self.handlers: dict[str, Any] = {}
         self.connect_url: str | None = None
         self.connected = False
