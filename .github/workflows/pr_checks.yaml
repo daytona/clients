@@ -107,7 +107,7 @@ jobs:
           node --test hack/check-request-media-types.test.mjs
           out="$(node hack/check-request-media-types.mjs)"
           echo "$out"
-          grep -q '^Request media types declared in ' <<<"$out" || { echo "::error::the request media type check did not run"; exit 1; }
+          grep -q '^Request media types declared in .*openapi-specs/toolbox\.json' <<<"$out" || { echo "::error::the request media type check did not run on the vendored specs"; exit 1; }
       - name: Generate clients and docs
         run: |
           source "$(poetry env info --path)/bin/activate"

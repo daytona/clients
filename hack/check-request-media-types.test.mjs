@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -166,6 +166,30 @@ test('the CLI runs when invoked directly or through a symlink', () => {
       assert.equal(passed.status, 0, `${script}: ${passed.stderr}`)
       assert.equal(passed.stdout, `Request media types declared in ${good}\n`)
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the CLI fails when there are no specs to check', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'media-types-'))
+  try {
+    const noDir = spawnSync(process.execPath, [CLI], { cwd: dir, encoding: 'utf8' })
+    assert.equal(noDir.status, 1, noDir.stderr)
+    assert.match(noDir.stderr, /^No OpenAPI specs to check/)
+    assert.equal(noDir.stdout, '')
+
+    mkdirSync(join(dir, 'openapi-specs'))
+    writeFileSync(join(dir, 'openapi-specs', 'README.md'), 'not a spec')
+    const emptyDir = spawnSync(process.execPath, [CLI], { cwd: dir, encoding: 'utf8' })
+    assert.equal(emptyDir.status, 1, emptyDir.stderr)
+    assert.match(emptyDir.stderr, /^No OpenAPI specs to check/)
+    assert.equal(emptyDir.stdout, '')
+
+    writeFileSync(join(dir, 'openapi-specs', 'api.json'), JSON.stringify(swagger2({ paths: {} })))
+    const withSpec = spawnSync(process.execPath, [CLI], { cwd: dir, encoding: 'utf8' })
+    assert.equal(withSpec.status, 0, withSpec.stderr)
+    assert.equal(withSpec.stdout, `Request media types declared in ${join('openapi-specs', 'api.json')}\n`)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
