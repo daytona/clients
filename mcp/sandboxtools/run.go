@@ -190,22 +190,26 @@ func exactInteger(text string) (int64, bool) {
 		mantissa, exponent = text[:i], text[i+1:]
 	}
 	whole, fraction, _ := strings.Cut(mantissa, ".")
-	digits := whole + fraction
 	nonZero := func(r rune) bool { return r != '0' }
+	digits := whole + fraction
 	first := strings.IndexFunc(digits, nonZero)
 	if first < 0 {
 		return 0, true
 	}
-	last := strings.LastIndexFunc(digits, nonZero)
+	significant := digits[first : strings.LastIndexFunc(digits, nonZero)+1]
 	shift, err := strconv.ParseInt(exponent, 10, 64)
-	// The decimal point sits before digits[len(whole)+shift]. The value is an
-	// integer when every nonzero digit is before it, and fits in an int64 only
-	// when at most 19 digits precede it from the first nonzero one.
-	if err != nil || shift <= int64(last-len(whole)) || shift > int64(19+first-len(whole)) {
+	if err != nil {
 		return 0, false
 	}
-	point := len(whole) + int(shift)
-	integer := digits[first:min(point, len(digits))] + strings.Repeat("0", max(point-len(digits), 0))
-	value, err := strconv.ParseInt(sign+integer, 10, 64)
+	// The integer's digits, from the first nonzero one, are those before the
+	// decimal point once the exponent has moved it. It is an integer when
+	// every significant digit is among them, and fits in an int64 only with
+	// at most 19 of them.
+	length := int64(len(whole)-first) + shift
+	if length < int64(len(significant)) || length > 19 {
+		return 0, false
+	}
+	zeros := strings.Repeat("0", 19)[:length-int64(len(significant))]
+	value, err := strconv.ParseInt(sign+significant+zeros, 10, 64)
 	return value, err == nil
 }
