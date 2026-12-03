@@ -6844,7 +6844,7 @@ __metadata:
     prettier: "npm:^3.10.1"
     shell-quote: "npm:^1.12.0"
     socket.io-client: "npm:^4.8.4"
-    tar: "npm:^7.5.23"
+    tar: "npm:^7.5.23 || ^8.0.2"
     tinyglobby: "npm:^0.2.16"
     ts-jest: "npm:29.4.15"
     ts-node: "npm:10.9.2"
@@ -13900,7 +13900,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:^7.5.23":
+"tar@npm:^7.5.23 || ^8.0.2":
   version: 7.5.23
   resolution: "tar@npm:7.5.23"
   dependencies:

@@ -301,15 +301,22 @@ export class ObjectStorage {
       )
     }
 
-    const pass = new stream.PassThrough()
-    tarStream.pipe(pass)
+    // tar 7 returns a Node.js stream; tar 8 returns a web ReadableStream from create() and an async
+    // iterable of chunks from Pack
+    let body
+    if (typeof tarStream.pipe === 'function') {
+      body = new stream.PassThrough()
+      tarStream.pipe(body)
+    } else {
+      body = stream.Readable.from(tarStream, { objectMode: false })
+    }
 
     const uploader = new Upload({
       client: this.s3Client,
       params: {
         Bucket: this.bucketName,
         Key: s3Key,
-        Body: pass,
+        Body: body,
       },
     })
 

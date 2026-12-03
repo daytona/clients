@@ -289,6 +289,58 @@ describe('ObjectStorage', () => {
     )
     expect(mockUploadDone).toHaveBeenCalledTimes(1)
   })
+
+  it('uploads the web stream of tar 8 create() and the async iterable of its Pack', async () => {
+    const context = pathe.join(tempDir, 'env')
+    await fs.promises.mkdir(context, { recursive: true })
+    await fs.promises.writeFile(pathe.join(context, 'debug.log'), 'log')
+    await fs.promises.writeFile(pathe.join(context, '.dockerignore'), '*.log\n')
+    const chunk = new Uint8Array([1, 2, 3])
+    const create = jest.fn(
+      () =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(chunk)
+            controller.close()
+          },
+        }),
+    )
+    class Pack {
+      end() {
+        return this
+      }
+      async *[Symbol.asyncIterator]() {
+        yield chunk
+      }
+    }
+    mockDynamicImport.mockImplementation(async (moduleName: string) => {
+      if (moduleName === 'fs') return originalFs
+      if (moduleName === 'stream') return originalStream
+      if (moduleName === 'tar') return { create, Pack }
+      throw new Error(`Unexpected module: ${moduleName}`)
+    })
+    mockUploadDone.mockResolvedValue(undefined)
+    const { DockerIgnore } = await import('../utils/DockerIgnore')
+    const runtime = (await makeStorage()) as unknown as {
+      uploadAsTar: (s3Key: string, sourcePath: string, archiveBasePath: string, dockerignore?: unknown) => Promise<void>
+    }
+    const uploadedBytes = async () => {
+      const body = (uploads[uploads.length - 1].params.params as { Body: NodeJS.ReadableStream }).Body
+      const chunks: Buffer[] = []
+      for await (const part of body) chunks.push(Buffer.from(part as Buffer))
+      return Buffer.concat(chunks)
+    }
+
+    await runtime.uploadAsTar('org/hash/context.tar', context, '.')
+    expect(create).toHaveBeenCalledTimes(1)
+    expect([...(await uploadedBytes())]).toEqual([1, 2, 3])
+
+    const excludeAll = await DockerIgnore.load(fs, pathe.join(context, '.dockerignore'))
+    await runtime.uploadAsTar('org/hash/context.tar', pathe.join(context, 'debug.log'), 'debug.log', excludeAll)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect([...(await uploadedBytes())]).toEqual([1, 2, 3])
+  })
+
   describe('.dockerignore', () => {
     const realTar = jest.requireActual<typeof import('tar')>('tar')
 
