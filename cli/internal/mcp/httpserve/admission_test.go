@@ -306,9 +306,9 @@ func TestBodyMemoryIsBoundedPerProcess(t *testing.T) {
 }
 
 func TestFillingTheBodyBudgetTakesManyAddresses(t *testing.T) {
-	// A caller's share holds one body of the largest size, and the process
-	// budget takes 32 callers' shares.
-	require.GreaterOrEqual(t, bodyBytesPerCaller, 4<<20)
+	// A caller's share holds one body of the largest size and value count, and
+	// the process budget takes 32 callers' shares.
+	require.GreaterOrEqual(t, bodyBytesPerCaller, 4<<20+requestValueLimit*bodyBytesPerValue)
 	require.GreaterOrEqual(t, bodyBytesPerProcess/bodyBytesPerCaller, 32)
 }
 
@@ -612,9 +612,11 @@ func TestWithinValuesCountsJSONValuesOutsideStrings(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// When / Then
-			require.Equal(t, tc.within, tc.body.withinValues(tc.limit))
+			require.Equal(t, tc.within, tc.body.values(tc.limit) <= tc.limit)
 		})
 	}
+	// Each value counts once: the array, 1, [2], 2, the object and 3.
+	require.Equal(t, 6, (&blockBody{blocks: [][]byte{[]byte(`[1,[2],{"a":3}]`)}}).values(100))
 }
 
 func TestBodyWithMoreValuesThanToolCallsUseIsRefusedBeforeDecoding(t *testing.T) {
@@ -631,6 +633,70 @@ func TestBodyWithMoreValuesThanToolCallsUseIsRefusedBeforeDecoding(t *testing.T)
 	// Then: refused as too large, and the body's bytes are returned.
 	require.Equal(t, http.StatusRequestEntityTooLarge, recorder.Code)
 	require.Contains(t, recorder.Body.String(), "JSON values")
+	require.Zero(t, handler.receipts.bytes)
+	require.Empty(t, handler.receipts.callers)
+}
+
+func TestValueDenseCallsAreChargedByTheirValues(t *testing.T) {
+	// Given: one address starts eight calls whose bodies are 24 KiB of empty
+	// arrays in _meta, about 16,000 values, which the SDK keeps decoded while
+	// the API holds the calls.
+	block := make(chan struct{})
+	releaseCalls := sync.OnceFunc(func() { close(block) })
+	defer releaseCalls()
+	entered := make(chan struct{}, 8)
+	handler := testHandler(t, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/api-keys/current" {
+			keyAPI(w, request)
+			return
+		}
+		entered <- struct{}{}
+		<-block
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"items":[],"total":0}`)
+	}))
+	arrays := "[" + strings.TrimSuffix(strings.Repeat("[],", 8000), ",") + "]"
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+		`"io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"t","version":"1"},"junk":` + arrays + `},` +
+		`"name":"sandbox_list","arguments":{}}}`
+	charge := int64(len(body)) + int64((&blockBody{blocks: [][]byte{[]byte(body)}}).values(requestValueLimit))*bodyBytesPerValue
+	statuses := make(chan int, 8)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			request := protocolRequest("https://mcp.example/mcp", "tools/call", "2026-07-28").WithContext(t.Context())
+			request.Body, request.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
+			request.RemoteAddr = "203.0.113.70:12345"
+			request.Header.Set("Mcp-Name", "sandbox_list")
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			statuses <- recorder.Code
+		})
+	}
+	admitted := int(bodyBytesPerCaller / charge)
+	refused := 0
+	for range admitted {
+		select {
+		case <-entered:
+		case <-time.After(20 * time.Second):
+			t.Fatal("calls within the share did not reach the API")
+		}
+	}
+	for range 8 - admitted {
+		select {
+		case status := <-statuses:
+			require.Equal(t, http.StatusTooManyRequests, status)
+			refused++
+		case <-time.After(20 * time.Second):
+			t.Fatal("calls past the share were not refused")
+		}
+	}
+	// When
+	releaseCalls()
+	wg.Wait()
+	// Then: the address ran what its share holds, and everything was returned.
+	require.Equal(t, 8-admitted, refused)
+	require.Less(t, admitted, 8)
 	require.Zero(t, handler.receipts.bytes)
 	require.Empty(t, handler.receipts.callers)
 }

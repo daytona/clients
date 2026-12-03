@@ -198,9 +198,16 @@ func (h *Handler) receive(w http.ResponseWriter, request *http.Request, caller n
 		}
 		return nil, false
 	}
-	if !body.withinValues(requestValueLimit) {
+	values := body.values(requestValueLimit)
+	if values > requestValueLimit {
 		charge.release()
 		http.Error(w, fmt.Sprintf("request body holds more than %d JSON values", requestValueLimit), http.StatusRequestEntityTooLarge)
+		return nil, false
+	}
+	if err := charge.take(int64(values) * bodyBytesPerValue); err != nil {
+		charge.release()
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "server is busy; retry", http.StatusTooManyRequests)
 		return nil, false
 	}
 	request.Body, request.ContentLength = body, body.size

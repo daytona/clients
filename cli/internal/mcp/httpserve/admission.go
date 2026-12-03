@@ -20,9 +20,11 @@ import (
 // receipt; past the queue, or after the wait, a request is refused.
 //
 // The body's bytes are charged as they arrive, against a process budget and
-// its caller's share of it, and stay charged until the request ends: a call
-// keeps about three copies of its body until it returns (measured), so this
-// bounds the memory requests hold whatever the number of callers. A caller's
+// its caller's share of it, and its JSON values once it is received
+// (bodyBytesPerValue); the charge stays until the request ends: a call keeps
+// about three copies of its body's bytes until it returns (measured), so this
+// bounds the memory requests hold whatever their shape and the number of
+// callers. A caller's
 // share holds one body of the largest size and many small ones, and filling
 // the process budget takes 32 caller addresses.
 const (
@@ -204,15 +206,23 @@ func readBody(body io.Reader, declared int64, charge *bodyCharge) (*blockBody, e
 // requestValueLimit bounds the JSON values a request body may hold. The MCP
 // SDK decodes a tool call's arguments into maps and slices, and copies them to
 // validate them: 4 MiB of tiny values holds about 90 MiB, where 4 MiB of one
-// string holds about 17 MiB, so the body budgets alone would not bound a
-// call's memory. A tool call holds a few hundred values at most.
+// string holds about 17 MiB. A tool call holds a few hundred values at most.
 const requestValueLimit = 1 << 14
 
-// withinValues reports whether the body holds at most limit JSON values,
-// counted from above for valid JSON: one for the text, one per opening
-// bracket and one per comma outside strings. Invalid JSON is left to the
-// decoder, which refuses it before it allocates.
-func (b *blockBody) withinValues(limit int) bool {
+// bodyBytesPerValue is charged for each JSON value a body holds, beside its
+// bytes: the SDK keeps a request's decoded _meta until the call ends, up to
+// about 200 bytes per counted value (measured), so a small body of many values
+// would otherwise hold far more than its charge. At 128 bytes, such a body
+// holds at most about one and a half times its charge, less than a call keeps
+// of its bytes, and a caller's share still holds one body of 4 MiB and 16,384
+// values.
+const bodyBytesPerValue = 128
+
+// values counts the JSON values the body holds, from above for valid JSON: one
+// for the text, one per opening bracket and one per comma outside strings. It
+// stops once the count passes limit. Invalid JSON is left to the decoder,
+// which refuses it before it allocates.
+func (b *blockBody) values(limit int) int {
 	count, quoted, escaped := 1, false, false
 	for _, block := range b.blocks {
 		for _, c := range block {
@@ -232,12 +242,12 @@ func (b *blockBody) withinValues(limit int) bool {
 				quoted = true
 			case '{', '[', ',':
 				if count++; count > limit {
-					return false
+					return count
 				}
 			}
 		}
 	}
-	return true
+	return count
 }
 
 // fill reads until block is full or body fails; io.EOF is the body's end.
