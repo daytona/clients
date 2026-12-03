@@ -371,6 +371,12 @@ export interface SandboxSecretAttachment {
   readonly env?: string | null
 }
 
+/** An attached secret and the environment variable it is injected under. */
+export interface SandboxSecretBinding {
+  readonly name: string
+  readonly env: string
+}
+
 export interface SandboxSecretsInfo {
   readonly secrets: readonly string[]
   readonly desiredRevision: number
@@ -380,6 +386,11 @@ export interface SandboxSecretsInfo {
   readonly error?: string
   readonly captureStatus?: string
   readonly captureUnresolvedCount?: number
+  /**
+   * Each attached secret and the variable it is injected under, in the order
+   * of `secrets`; empty when the response carries none.
+   */
+  readonly bindings: readonly SandboxSecretBinding[]
 }
 
 /**

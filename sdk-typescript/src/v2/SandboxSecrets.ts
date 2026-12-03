@@ -4,7 +4,7 @@
  */
 
 import type { AxiosResponse } from 'axios'
-import type { SandboxSecretAttachment, SandboxSecretsInfo } from './types.js'
+import type { SandboxSecretAttachment, SandboxSecretBinding, SandboxSecretsInfo } from './types.js'
 import { badRequest, optionKeys, snapshotOptions } from './options.js'
 import { deepFrozen } from './frozen.js'
 import { hasLoneSurrogate } from './pyText.js'
@@ -53,6 +53,20 @@ export function parseSandboxSecretsResponse(response: AxiosResponse<unknown>): S
     error: optionalString(data.error),
     captureStatus: optionalString(data.capture_status),
     captureUnresolvedCount: optionalInteger(data.capture_unresolved_count, 'capture_unresolved_count'),
+    bindings: bindingsValue(data.bindings),
+  })
+}
+
+// Optional in the contract: absent (or null, as for the other optional
+// fields) reads as no bindings.
+function bindingsValue(value: unknown): SandboxSecretBinding[] {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value)) throw badRequest('bindings must be an array of objects')
+  return value.map((item: unknown, index) => {
+    if (!isRecord(item)) throw badRequest(`bindings[${index}] must be an object`)
+    if (typeof item.name !== 'string') throw badRequest(`bindings[${index}].name must be a string`)
+    if (typeof item.env !== 'string') throw badRequest(`bindings[${index}].env must be a string`)
+    return { name: item.name, env: item.env }
   })
 }
 

@@ -103,15 +103,12 @@ describe('sandbox secrets parity', () => {
   it('decodes absent optional fields as undefined', async () => {
     const info = await getWith({ secrets: [], desired_revision: 0 })
 
-    expect(info).toEqual({ secrets: [], desiredRevision: 0, etag: '"sv-3"', appliedRevision: undefined, status: undefined, error: undefined, captureStatus: undefined, captureUnresolvedCount: undefined })
+    expect(info).toEqual({ secrets: [], desiredRevision: 0, etag: '"sv-3"', appliedRevision: undefined, status: undefined, error: undefined, captureStatus: undefined, captureUnresolvedCount: undefined, bindings: [] })
   })
 
   it('decodes every contract response property', async () => {
     const contract = JSON.parse(readFileSync(join(__dirname, '..', '..', 'contract', 'api-openapi.json'), 'utf8'))
     const properties = Object.keys(contract.components.schemas.SandboxSecrets.properties).sort()
-    // Contract properties the SDK reads past without exposing yet; the
-    // response still decodes when they are present.
-    const notYetDecoded = ['bindings']
     const camel = (name: string): string => name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
     const fullBody = secretsBody({
       applied_revision: 2,
@@ -119,15 +116,54 @@ describe('sandbox secrets parity', () => {
       error: 'x',
       capture_status: 'partial',
       capture_unresolved_count: 1,
-      bindings: [{ name: 'TOKEN', env: 'TOKEN' }],
+      bindings: [{ name: 'TOKEN', env: 'API_TOKEN' }],
     })
 
     expect(Object.keys(fullBody).sort()).toEqual(properties)
-    expect(properties).toEqual(expect.arrayContaining(notYetDecoded))
     const info = await getWith(fullBody)
     const decoded = Object.keys(info).filter((key) => key !== 'etag').sort()
-    expect(decoded).toEqual(properties.filter((name) => !notYetDecoded.includes(name)).map(camel).sort())
+    expect(decoded).toEqual(properties.map(camel).sort())
     for (const key of decoded) expect(info[key as keyof SandboxSecretsInfo]).toBeDefined()
+    expect(info.bindings).toEqual([{ name: 'TOKEN', env: 'API_TOKEN' }])
+    expect(Object.keys(info.bindings[0]!).sort()).toEqual(Object.keys(contract.components.schemas.SandboxSecretBinding.properties).sort())
+  })
+
+  it('decodes each binding with the variable its secret is injected under', async () => {
+    const bindings = [
+      { name: 'TOKEN', env: 'TOKEN' },
+      { name: 'tenant-key', env: 'OPENAI_API_KEY', later: 1 },
+    ]
+    const info = await getWith(secretsBody({ secrets: ['TOKEN', 'tenant-key'], bindings } as Partial<SandboxSecretsWire>))
+
+    expect(info.bindings).toEqual([
+      { name: 'TOKEN', env: 'TOKEN' },
+      { name: 'tenant-key', env: 'OPENAI_API_KEY' },
+    ])
+    expect(Object.isFrozen(info.bindings)).toBe(true)
+    expect(Object.isFrozen(info.bindings[1])).toBe(true)
+  })
+
+  it.each([
+    ['null', null],
+    ['empty', []],
+  ])('decodes %s bindings as none attached', async (_label, bindings) => {
+    const info = await getWith({ ...secretsBody(), bindings } as unknown as SandboxSecretsWire)
+
+    expect(info.bindings).toEqual([])
+  })
+
+  it.each([
+    ['not an array', { name: 'TOKEN', env: 'TOKEN' }, 'bindings must be an array of objects'],
+    ['a string item', ['TOKEN'], 'bindings[0] must be an object'],
+    ['an item without name', [{ name: 'TOKEN', env: 'TOKEN' }, { env: 'TOKEN' }], 'bindings[1].name must be a string'],
+    ['an item without env', [{ name: 'TOKEN' }], 'bindings[0].env must be a string'],
+    ['a null env', [{ name: 'TOKEN', env: null }], 'bindings[0].env must be a string'],
+    ['a number name', [{ name: 1, env: 'TOKEN' }], 'bindings[0].name must be a string'],
+  ])('refuses bindings that are %s', async (_label, bindings, message) => {
+    const error = await getWith({ ...secretsBody(), bindings } as unknown as SandboxSecretsWire).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error).toMatchObject({ message, code: 'BAD_REQUEST', source: 'SDK' })
   })
 
   it('get maps a missing sandbox to NotFoundError without retrying', async () => {
@@ -254,5 +290,24 @@ describe('sandbox secrets parity', () => {
     expect(jsonBody(request)).toEqual({ secrets: [] })
     expect([info.secrets, info.desiredRevision, info.etag]).toEqual([[], 4, '"sv-4"'])
     expect(info).not.toHaveProperty('httpStatus')
+  })
+  it('replace returns the bindings of the accepted secrets', async () => {
+    const api = await startFakeApi([
+      {
+        status: 202,
+        headers: { ETag: '"sv-4"' },
+        body: secretsBody({ secrets: ['tenant-key'], desired_revision: 4, bindings: [{ name: 'tenant-key', env: 'OPENAI_API_KEY' }] }),
+      },
+    ])
+    const client = withApiUrl(api.url, () => new Daytona({ apiKey: 'key' }))
+    let info: SandboxSecretsInfo
+    try {
+      info = await lazySandbox(client, 'sbx').replaceSecrets([{ name: 'tenant-key', env: 'OPENAI_API_KEY' }], { ifMatch: '"sv-3"' })
+    } finally {
+      await api.close()
+    }
+
+    expect(jsonBody(api.requests[0]!)).toEqual({ secrets: [{ name: 'tenant-key', env: 'OPENAI_API_KEY' }] })
+    expect(info.bindings).toEqual([{ name: 'tenant-key', env: 'OPENAI_API_KEY' }])
   })
 })

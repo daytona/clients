@@ -27,6 +27,7 @@ from daytona.v2 import (
     NotFoundError,
     PreconditionFailedError,
     PreconditionRequiredError,
+    SandboxSecretBinding,
     SandboxSecretsInfo,
 )
 from daytona.v2.daytona import AsyncDaytona
@@ -111,11 +112,61 @@ async def test_get_decodes_absent_optional_fields_as_none() -> None:
     info = await _get({"secrets": [], "desired_revision": 0})
 
     assert info == SandboxSecretsInfo(secrets=(), desired_revision=0, etag='"sv-3"')
+    assert info.bindings == ()
 
 
-# Contract properties the SDK reads past without exposing yet; the response
-# still decodes when they are present.
-NOT_YET_DECODED = frozenset({"bindings"})
+async def test_get_decodes_each_binding_with_the_variable_its_secret_is_injected_under() -> None:
+    info = await _get(
+        _secrets_body(
+            secrets=["TOKEN", "tenant-key"],
+            bindings=[
+                {"name": "TOKEN", "env": "TOKEN"},
+                {"name": "tenant-key", "env": "OPENAI_API_KEY", "later": 1},
+            ],
+        )
+    )
+
+    assert info.bindings == (
+        SandboxSecretBinding(name="TOKEN", env="TOKEN"),
+        SandboxSecretBinding(name="tenant-key", env="OPENAI_API_KEY"),
+    )
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        info.bindings[0].env = "OTHER"  # type: ignore[misc]
+
+
+@pytest.mark.parametrize("bindings", [None, []], ids=["null", "empty"])
+async def test_get_decodes_null_or_empty_bindings_as_none_attached(bindings: JsonField) -> None:
+    info = await _get(_secrets_body(bindings=bindings))
+
+    assert info.bindings == ()
+
+
+@pytest.mark.parametrize(
+    ("bindings", "message"),
+    [
+        ({"name": "TOKEN", "env": "TOKEN"}, "bindings must be an array of objects"),
+        (["TOKEN"], "bindings[0] must be an object"),
+        ([{"name": "TOKEN", "env": "TOKEN"}, {"env": "TOKEN"}], "bindings[1].name must be a string"),
+        ([{"name": "TOKEN"}], "bindings[0].env must be a string"),
+        ([{"name": "TOKEN", "env": None}], "bindings[0].env must be a string"),
+        ([{"name": 1, "env": "TOKEN"}], "bindings[0].name must be a string"),
+    ],
+    ids=[
+        "not an array",
+        "a string item",
+        "an item without name",
+        "an item without env",
+        "a null env",
+        "a number name",
+    ],
+)
+async def test_get_refuses_malformed_bindings(bindings: JsonField, message: str) -> None:
+    with pytest.raises(BadRequestError) as caught:
+        await _get(_secrets_body(bindings=bindings))
+
+    assert caught.value.source == "SDK"
+    assert caught.value.code == "BAD_REQUEST"
+    assert str(caught.value) == message
 
 
 async def test_every_contract_response_property_is_decoded() -> None:
@@ -127,20 +178,23 @@ async def test_every_contract_response_property_is_decoded() -> None:
         error="x",
         capture_status="partial",
         capture_unresolved_count=1,
-        bindings=[{"name": "TOKEN", "env": "TOKEN"}],
+        bindings=[{"name": "TOKEN", "env": "API_TOKEN"}],
     )
     assert set(full_body) == set(schema["properties"])
-    assert NOT_YET_DECODED <= set(schema["properties"])
-    exposed = set(schema["properties"]) - NOT_YET_DECODED
 
     info = await _get(full_body)
 
-    decoded = {name: getattr(info, name) for name in exposed}
+    decoded = {name: getattr(info, name) for name in schema["properties"]}
     assert all(value is not None for value in decoded.values()), decoded
+    assert info.bindings == (SandboxSecretBinding(name="TOKEN", env="API_TOKEN"),)
     # Same drift check as the TS suite: the SDK type carries exactly the
     # contract's properties plus its own response metadata, no more.
     sdk_fields = {field.name for field in dataclasses.fields(info)} - {"etag"}
-    assert sdk_fields == exposed
+    assert sdk_fields == set(schema["properties"])
+    binding_schema = json.loads(contract.read_text())["components"]["schemas"]["SandboxSecretBinding"]
+    assert {field.name for field in dataclasses.fields(SandboxSecretBinding)} == set(
+        binding_schema["properties"]
+    )
 
 
 def _envelope(code: str, message: str, trace_id: str) -> dict[str, JsonField]:
@@ -254,3 +308,20 @@ async def test_detach_all_sends_an_explicit_empty_array_with_if_match() -> None:
     assert json_body(request) == {"secrets": []}
     assert (info.secrets, info.desired_revision, info.etag) == ((), 4, '"sv-4"')
     assert not hasattr(info, "http_status")
+
+
+async def test_replace_returns_the_bindings_of_the_accepted_secrets() -> None:
+    accepted = _secrets_body(
+        secrets=["tenant-key"], desired_revision=4, bindings=[{"name": "tenant-key", "env": "OPENAI_API_KEY"}]
+    )
+    with FakeApi([PlannedResponse(202, accepted, headers={"ETag": '"sv-4"'})]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            info = await lazy_sandbox(client, "sbx").replace_secrets(
+                secrets=[{"name": "tenant-key", "env": "OPENAI_API_KEY"}], if_match='"sv-3"'
+            )
+        finally:
+            await client.close()
+
+    assert json_body(api.requests[0]) == {"secrets": [{"name": "tenant-key", "env": "OPENAI_API_KEY"}]}
+    assert info.bindings == (SandboxSecretBinding(name="tenant-key", env="OPENAI_API_KEY"),)

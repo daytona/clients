@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"strconv"
 	"unicode/utf8"
 )
 
@@ -40,6 +41,18 @@ type SandboxSecretsInfo struct {
 	CaptureStatus string
 	// CaptureUnresolvedCount is nil unless an unresolved count was reported.
 	CaptureUnresolvedCount *int32
+	// Bindings pairs each attached secret with the environment variable it is
+	// injected under, in the order of Secrets; empty when the response carries none.
+	Bindings []SandboxSecretBinding
+}
+
+// SandboxSecretBinding is an attached secret and the environment variable it
+// is injected under.
+type SandboxSecretBinding struct {
+	// Name is the project secret's name.
+	Name string
+	// Env is the environment variable the secret is injected under.
+	Env string
 }
 
 // GetSecrets reads attached secret names, revision ETag and apply state.
@@ -184,5 +197,35 @@ func (s *Sandbox) secretsRequest(ctx context.Context, request apiRequest) (*Sand
 		value := int32(n)
 		result.CaptureUnresolvedCount = &value
 	}
+	result.Bindings, err = sandboxSecretBindings(object)
+	if err != nil {
+		return nil, err
+	}
 	return result, nil
+}
+
+// sandboxSecretBindings reads the optional bindings list; absent or null is nil.
+func sandboxSecretBindings(object jsonObject) ([]SandboxSecretBinding, error) {
+	rows, err := field[[]JSONValue](object, "bindings", false)
+	if err != nil || rows == nil {
+		return nil, err
+	}
+	bindings := make([]SandboxSecretBinding, len(rows))
+	for index, raw := range rows {
+		name := "bindings[" + strconv.Itoa(index) + "]"
+		row, rowErr := field[jsonObject](jsonObject{name: raw}, name, true)
+		if rowErr != nil {
+			return nil, rowErr
+		}
+		member := func(key string) (string, error) {
+			return field[string](jsonObject{name + "." + key: row[key]}, name+"."+key, true)
+		}
+		if bindings[index].Name, err = member("name"); err != nil {
+			return nil, err
+		}
+		if bindings[index].Env, err = member("env"); err != nil {
+			return nil, err
+		}
+	}
+	return bindings, nil
 }
