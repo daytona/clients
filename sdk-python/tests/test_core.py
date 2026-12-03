@@ -6630,6 +6630,9 @@ async def test_daytona_create_wait_remainder_long_polls_and_returns_a_queued_san
     # Each held read "takes" its full hold; after two slices the 57 s remainder is spent.
     now = [0.0]
     monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: now[0])
+    # The clock moves only inside a read, so no round lengthening (which a
+    # held read's renewal waits from its answer) could ever pass.
+    monkeypatch.setattr("daytona.v2._events._batch_spread", lambda: 1.0)
     send = api.send
 
     async def holding_send(spec: RequestSpec) -> object:
