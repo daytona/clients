@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import math
 import os
@@ -354,12 +355,14 @@ def _decoded_identity(sandbox_id: str) -> Optional[str]:
     return raw.hex() if raw is not None else None
 
 
+@functools.lru_cache(maxsize=4096)
 def sandbox_identity(sandbox_id: str) -> str:
     """The sandbox a sandbox id names, whatever its spelling: the API accepts a
     UUID (32 hex digits, hyphenated, braced or as a lower-case ``urn:uuid:``),
     and base58 of its 16 bytes with or without the ``sbx_`` prefix and the
     region tag, and answers with its canonical spelling. Two ids of one
-    sandbox have one identity; an id that decodes to none is its own."""
+    sandbox have one identity; an id that decodes to none is its own. Cached,
+    since every frame and read of a sandbox looks it up."""
     decoded = _decoded_identity(sandbox_id)
     return decoded if decoded is not None else sandbox_id
 
