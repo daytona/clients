@@ -1149,7 +1149,10 @@ TypeScript tool).
   going after the waits that refuted it leave, and a late such wait restarts
   them if they had stopped (Python / TypeScript `_awaits_report` /
   `awaitsReport`; Go keeps every undecided wait's re-read scheduled,
-  `refutedBy`). A read that fails decides only the waits the
+  `refutedBy`). The re-reads stop once no remaining wait has the report as
+  a target or a terminal state (Python / TypeScript `_concerns_a_wait` /
+  `concernsAWait`, checked before each re-read; Go never reads for such a
+  wait): the stream decides the others. A read that fails decides only the waits the
   report is a terminal state of. The refuted `(wire status, version)` is kept per id
   (Python / TypeScript `refuted` per socket, Go `confirmReport`, one per
   report, so a read still on the wire for an older report never writes into

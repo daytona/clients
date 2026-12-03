@@ -2718,6 +2718,14 @@ class WaitHub:
             for w in self._confirm_waiters(confirm)
         )
 
+    def _concerns_a_wait(self, confirm: _Confirm) -> bool:
+        """Whether the report is a target or a terminal state of a wait still
+        waiting on ``confirm``: only such a wait needs its re-reads."""
+        return any(
+            _evaluate(w.predicate, confirm.report.state, w.sandbox_id) != "keep"
+            for w in self._confirm_waiters(confirm)
+        )
+
     def _report_terminal(
         self, sock: _SocketState, sandbox_id: str, report: WaitOutcome, version: int
     ) -> None:
@@ -2781,12 +2789,16 @@ class WaitHub:
         once per collection window, ``_Confirm.factor``): the platform may
         commit the report after a read refuted it, and that commit sends no
         new frame. They stop when the report changes (``_drop_confirm``), a
-        read decides, or the id's last wait leaves."""
+        read decides, or the last wait the report concerns leaves."""
         retry_at_once = False
         while True:
             if confirm.reads > 0 and not retry_at_once:
                 await _sleep(_confirm_reread_after(confirm.reads) * confirm.factor)
                 if sock.confirms.get(sandbox_identity(sandbox_id)) is not confirm:
+                    return
+                if not self._concerns_a_wait(confirm):
+                    # Only waits the report is neither a target nor a
+                    # terminal state of remain: the stream decides them.
                     return
             waiters = self._confirm_waiters(confirm)
             if not waiters:

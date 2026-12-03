@@ -203,8 +203,9 @@ Reads in `_wait_for_state`:
   read), and while it repeats it is read again on the back-off of
   `_CONFIRM_REREAD_S` then every `_CONFIRM_REREAD_MAX_S` (each lengthened
   by 0-20%, never shortened, drawn once per collection window), until the
-  stream reports another state (`_drop_confirm`), a read decides or the id's
-  last wait leaves. A refusal of the read's own client (401, 403, closed)
+  stream reports another state (`_drop_confirm`), a read decides or the last
+  wait the report is a target or terminal state of leaves
+  (`_concerns_a_wait`, checked before each re-read). A refusal of the read's own client (401, 403, closed)
   fails only the waits reading through that client (`_reader_of`); the
   others read again through theirs. A waiter whose budget runs out while its report is being read raises
   the report (`pending_report`); an ordinary failed read raises it too,

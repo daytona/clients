@@ -3036,6 +3036,11 @@ export class WaitHub {
     return this.confirmWaiters(confirm).some((w) => evaluate(w.predicate, confirm.report.state) === 'resolve')
   }
 
+  /** Whether the report is a target or a terminal state of a wait still waiting on `confirm`: only such a wait needs its re-reads. */
+  private concernsAWait(confirm: Confirm): boolean {
+    return this.confirmWaiters(confirm).some((w) => evaluate(w.predicate, confirm.report.state) !== 'keep')
+  }
+
   /** Drop every confirmation of a socket, as dropConfirm does one: the reports they were confirming are pending for no wait any more. */
   private dropConfirms(sock: SocketState): void {
     for (const sandboxId of [...sock.confirms.keys()]) this.dropConfirm(sock, sandboxId)
@@ -3074,8 +3079,8 @@ export class WaitHub {
    * (2 s, 4 s, 8 s, 16 s, then every 30 s, each lengthened by a random 0-20%
    * and never shortened, the lengthening drawn once per collection window): the platform may commit the
    * report after a read refuted it, and that commit sends no new frame. They
-   * stop when the report changes (`dropConfirm`), a read decides, or the id's
-   * last wait leaves.
+   * stop when the report changes (`dropConfirm`), a read decides, or the last
+   * wait the report concerns leaves.
    */
   private async confirmReads(sock: SocketState, sandboxId: string, confirm: Confirm): Promise<void> {
     let retryAtOnce = false
@@ -3088,6 +3093,9 @@ export class WaitHub {
         })
         confirm.timer = undefined
         if (confirm.cancelled || this.closed || sock.confirms.get(sandboxIdentity(sandboxId)) !== confirm) return
+        // Only waits the report is neither a target nor a terminal state of
+        // remain: the stream decides them.
+        if (!this.concernsAWait(confirm)) return
       }
       const waiters = this.confirmWaiters(confirm)
       if (waiters.length === 0) return

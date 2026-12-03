@@ -522,7 +522,8 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   commit of a status the stream already shows sends nothing new. The
   re-reads stop when the stream applies a frame with another wire status
   or a higher version (`failed@8` after `failed@7` ends them too, and is
-  confirmed afresh), a read decides, or the sandbox's last wait ends. With no budget
+  confirmed afresh), a read decides, or the last wait the report would end
+  or fail ends (the stream decides the others). With no budget
   left the read is skipped, and when it fails the wait ends with the reported
   state either way (refused credentials end it with their own error, a closed
   client with `daytona.ErrClientClosed`, a missing sandbox with
