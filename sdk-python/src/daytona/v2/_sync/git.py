@@ -11,11 +11,11 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Sequence
 
 from .. import git as _async
 from .._bridge import SyncBridge
-from ..git import *
+from ..types import GitCommit, GitCommitResponse, GitConfigScope, GitRemote, GitStatus, ListResult
 
 
 class GitService:

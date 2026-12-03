@@ -11,11 +11,11 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Mapping, Optional
 
 from .. import interpreter as _async
 from .._bridge import SyncBridge
-from ..interpreter import *
+from ..types import InterpreterContextJSON, InterpreterResult
 from . import _runtime as _rt
 
 

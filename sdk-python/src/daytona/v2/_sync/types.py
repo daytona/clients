@@ -17,7 +17,7 @@ from typing_extensions import Self
 
 from .. import types as _async
 from .._bridge import SyncBridge
-from ..types import *
+from ..types import InterpreterContextJSON, InterpreterResult
 
 
 class InterpreterContext:

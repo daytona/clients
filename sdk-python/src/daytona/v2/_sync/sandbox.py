@@ -11,13 +11,37 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from datetime import datetime
+from typing import Literal, Mapping, Optional, Sequence, Union
 
 from typing_extensions import Self
 
 from .. import sandbox as _async
 from .._bridge import SyncBridge
-from ..sandbox import *
+from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCallback
+from ..types import (
+    Image,
+    ImageRef,
+    InterpreterContextJSON,
+    InterpreterResult,
+    LifecycleAction,
+    MacBootMode,
+    NetworkPolicyInfo,
+    NetworkPolicyInput,
+    ProcessResult,
+    RunKeepLogs,
+    SandboxAccessToken,
+    SandboxHandleJSON,
+    SandboxLifecycle,
+    SandboxSecretAttachment,
+    SandboxSecretsInfo,
+    SandboxState,
+    SandboxWaitState,
+    Snapshot,
+    SnapshotRef,
+    StdinMode,
+    SystemMetrics,
+)
 from . import _runtime as _rt
 
 

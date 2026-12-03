@@ -15,7 +15,7 @@ from typing import Iterator, Optional
 
 from .. import ports as _async
 from .._bridge import SyncBridge
-from ..ports import *
+from ..types import ListResult, PreviewEndpoint, PreviewLink, SignedPreviewLink
 
 
 class PortsService:

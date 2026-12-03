@@ -11,11 +11,34 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Iterator, Literal, Optional
+from typing import Iterator, Literal, Optional, Sequence, Tuple, Union
 
 from .. import services as _async
 from .._bridge import SyncBridge
-from ..services import *
+from .._context_upload import BuildContext
+from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCallback
+from ..image import ImageBuilder
+from ..types import (
+    BucketOptions,
+    CpuArch,
+    Image,
+    ListResult,
+    MacCatalog,
+    MacModel,
+    MacReservation,
+    MacReservationBatch,
+    Registry,
+    SearchOrder,
+    SearchResult,
+    SearchTimestamp,
+    Secret,
+    SecretSearchSort,
+    SetRegistryKind,
+    Snapshot,
+    Volume,
+    VolumeSearchSort,
+    VolumeSearchStatus,
+)
 
 
 class ImagesService:

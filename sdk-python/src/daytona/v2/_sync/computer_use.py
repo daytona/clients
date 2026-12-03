@@ -13,7 +13,12 @@ from __future__ import annotations
 
 from .. import computer_use as _async
 from .._bridge import SyncBridge
-from ..computer_use import *
+from ..computer_use_types import (
+    ComputerUseLifecycleResponse,
+    ComputerUseResolution,
+    ComputerUseRestartResponse,
+    ComputerUseStatusResponse,
+)
 
 
 class ComputerUseService:

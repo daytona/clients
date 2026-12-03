@@ -11,14 +11,35 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Iterator, Optional
+from typing import Iterator, Mapping, Optional, Sequence, Union
 
 from typing_extensions import Self
 
 from .. import daytona as _async
 from .._bridge import SyncBridge
-from ..daytona import *
 from ..daytona import _UNSET_NETWORK_POLICY
+from ..image import ImageBuilder
+from ..types import (
+    AuditActionList,
+    DaytonaConfig,
+    LifecyclePolicyOptions,
+    ListResult,
+    MacosResources,
+    NetworkPolicyInput,
+    OrganizationLimits,
+    PortMapping,
+    ProjectApiKey,
+    ProjectBudget,
+    Resources,
+    SandboxClass,
+    SandboxSecretAttachment,
+    SearchOrder,
+    SearchResult,
+    SearchSandboxState,
+    SearchSort,
+    SearchTimestamp,
+    VolumeMount,
+)
 from . import _runtime as _rt
 
 
@@ -27,7 +48,7 @@ class Daytona:
 
     _async_type = _async.AsyncDaytona
 
-    def __init__(self, config: Optional[_async.DaytonaConfig] = None) -> None:
+    def __init__(self, config: Optional[DaytonaConfig] = None) -> None:
         self._bridge = SyncBridge(name="Daytona", on_exit=self.close)
         self._impl = _async.AsyncDaytona(config, _source="sdk-python")
 
