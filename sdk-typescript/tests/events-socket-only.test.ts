@@ -785,6 +785,23 @@ describe('review round', () => {
     expect([sandbox.sshGatewayHost, sandbox.sshGatewayPort]).toEqual(['ssh.old.example', 22])
   })
 
+  it.each([['an empty host', { ssh_gateway_host: '' }, [undefined, 22]], ['port 0', { ssh_gateway_port: 0 }, ['ssh.old.example', undefined]]] as const)('clears the SSH gateway a batch item carries as none (%s)', async (_name, carried, expected) => {
+    // A batch item that carries the field with an empty value (a blank host,
+    // port 0) clears the handle's, as Python and Go take it; an omitted one
+    // keeps it.
+    const api = fakeApi(() => 'running')
+    const h = hub(api, [], {}, { enabled: false })
+    const { createSandbox } = await import('./helpers/sandbox')
+    const full = { ...detail('abc-regiona', 'booting'), ssh_gateway_host: 'ssh.old.example', ssh_gateway_port: 22 }
+    ;(api.instance.get as jest.Mock).mockImplementation(async () => ({
+      data: { sandboxes: [{ ...detail('abc-regiona', 'running'), ...carried }] },
+      headers: {},
+    }))
+    const sandbox = createSandbox(full, api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+    await sandbox.wait({ timeoutSeconds: 10 })
+    expect([sandbox.sshGatewayHost, sandbox.sshGatewayPort]).toEqual(expected)
+  })
+
   it('backs a refused mint off with its retry hint as the floor', async () => {
     const mints: number[] = []
     const api = fakeApi(() => 'booting')

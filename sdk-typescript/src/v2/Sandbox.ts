@@ -643,6 +643,11 @@ export class Sandbox {
       if (value !== undefined) merged[key] = value
     }
     if (sandbox.labels !== undefined && sandbox.labels !== null) merged['labels'] = fresh.labels
+    // A carried SSH gateway replaces the handle's even when it reads as none
+    // (a blank host, port 0), as Python and Go take it: decided by the wire
+    // field's presence, then the normalised value.
+    if (sandbox.ssh_gateway_host !== undefined && sandbox.ssh_gateway_host !== null) merged['sshGatewayHost'] = fresh.sshGatewayHost
+    if (sandbox.ssh_gateway_port !== undefined && sandbox.ssh_gateway_port !== null) merged['sshGatewayPort'] = fresh.sshGatewayPort
     merged['state'] = fresh.state
     merged['rawState'] = fresh.rawState
     // The API sends `error` on every item, null when no failure is recorded,
