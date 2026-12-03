@@ -327,7 +327,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   known id ends it (`ErrNotFound`; for `Delete`, done). A session reads in batches until a new socket's first frame.
   While a session reads (three failed connects, or any next connect more
   than `readWhileConnectAway` (1s) away for a retry hint or the back-off:
-  `Reading` reports true and the watch keeps its channel), when the
+  `Reading` reports true and the watch keeps its channel; the failed-connect
+  count, the credential refusals and the back-off attempt reset on a
+  socket's first frame, not when it opens, while the refused-mint count
+  that `mintRefusedDelay` backs off by resets when a socket opens,
+  `s.mints` in `socket.go`), when the
   endpoint becomes permanently unavailable or refuses the credentials three
   times (`releaseAll` closes the existing watches' channels), and for events
   off or an endpoint already known to be permanently unavailable (`watch`
