@@ -22,6 +22,7 @@ import { DaytonaError, KernelUnavailableError, createDaytonaError } from './erro
 import { interpreterCode, interpreterLanguage, secondsToMs } from './ProcessWire.js'
 import { envelopeList, interpreterSessionFromWire, malformedResponse } from './toolboxModels.js'
 import { assertInternal, INTERNAL } from './internal.js'
+import { identityText, inspectAsString } from '../diagnostics.js'
 import type { Internal } from './internal.js'
 import { assertKnownOptions, badRequest, optionKeys } from './options.js'
 import { deepFrozen } from './frozen.js'
@@ -439,6 +440,14 @@ export class InterpreterContext {
   }
 
   /**
+   * The context's identity, `InterpreterContext(sandboxId='…', contextId='…', language='…')`;
+   * `util.inspect()` shows the same.
+   */
+  public toString(): string {
+    return identityText('InterpreterContext', { sandboxId: this.sandboxId, contextId: this.contextId, language: this.language })
+  }
+
+  /**
    * Execute code inside this interpreter context. Environment variables are
    * set when the context is created. If the context vanished, the typed
    * SESSION_NOT_FOUND error surfaces unchanged so the caller can recreate the
@@ -492,6 +501,7 @@ export class InterpreterContext {
     await this.close()
   }
 }
+inspectAsString(InterpreterContext.prototype)
 
 /** Sandbox interpreter namespace (`sandbox.interpreter`): run code in language kernels. */
 export class InterpreterService {

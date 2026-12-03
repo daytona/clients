@@ -9,7 +9,7 @@ import { pathSegment, usablePathId } from './pathSegment.js'
 import type { ResponseFields } from './responseFields.js'
 import { hasLoneSurrogate, isBlank } from './pyText.js'
 import type { AxiosInstance, AxiosRequestConfig } from 'axios'
-import { concealFields, credentialSafeDiagnostics } from '../diagnostics.js'
+import { concealFields, identityText, inspectAsString } from '../diagnostics.js'
 import { INTERNAL, assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
 import { followBuildLogs, readBuildLogs } from './BuildLogs.js'
@@ -458,7 +458,6 @@ export class Sandbox {
       : serializedScopedToolboxUrl ?? scopedToolboxUrl(sandboxToolboxUrl, this.id, undefined)
     if (this.toolboxProxyUrl) this.toolboxTransport = this.createToolboxTransport(this.toolboxProxyUrl)
     concealFields(this, ['apiKey'])
-    credentialSafeDiagnostics(this, () => ({ type: 'Sandbox', id: this.id }))
   }
 
   private createToolboxTransport(toolboxUrl: string): HttpTransport {
@@ -583,6 +582,15 @@ export class Sandbox {
    */
   public toJSON(): SandboxHandleJSON {
     return sandboxHandleJSON(this.id, this.observed)
+  }
+
+  /**
+   * The handle's identity, `Sandbox(id='…', state='…')` with the last
+   * observed state; `util.inspect()` and `console.log` show the same. It
+   * never includes a credential.
+   */
+  public toString(): string {
+    return identityText('Sandbox', { id: this.id, state: this.state })
   }
 
   /** Refresh sandbox metadata from the API. */
@@ -1459,6 +1467,7 @@ export class Sandbox {
     return followBuildLogs(this.createApiTransport(), `/sandboxes/${strictUriEncode(this.id)}/build-logs-url`, options)
   }
 }
+inspectAsString(Sandbox.prototype)
 
 
 function readSignedFileUrl(payload: api.SignedFileUrlResponse | unknown): SignedFileUrl {

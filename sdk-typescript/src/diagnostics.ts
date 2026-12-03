@@ -16,6 +16,31 @@ export function credentialSafeInspection<T extends object, V extends object>(tar
 }
 
 /**
+ * A handle's identity as text, in the shape of the Python SDK's `repr()`:
+ * `Sandbox(id='sbx-1', state='started')`. Only the fields given are shown, so
+ * a credential the handle holds never is.
+ */
+export function identityText(type: string, fields: Readonly<Record<string, string | undefined>>): string {
+  const shown = Object.entries(fields).map(([name, value]) =>
+    `${name}=${value === undefined ? 'undefined' : `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`}`)
+  return `${type}(${shown.join(', ')})`
+}
+
+/**
+ * Node's `util.inspect()` (and so `console.log`) shows instances of
+ * `prototype`'s class as their `toString()`. Defined once on the prototype,
+ * so building a handle costs nothing extra; the registered symbol needs no
+ * Node import (browser-safe) and is shared by the ESM and CJS builds.
+ */
+export function inspectAsString(prototype: { toString(): string }): void {
+  Object.defineProperty(prototype, Symbol.for('nodejs.util.inspect.custom'), {
+    value: function inspect(this: { toString(): string }): string {
+      return this === prototype ? Object.prototype.toString.call(this) : this.toString()
+    },
+  })
+}
+
+/**
  * Turn `target`'s `fields` into non-enumerable own properties (a missing one
  * is defined as `undefined`), so object spread, `Object.keys` / `entries`,
  * `JSON.stringify` and deep-clone or error-reporting walkers skip them. A later
