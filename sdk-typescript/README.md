@@ -379,14 +379,32 @@ make asynchronous callback work cancellation-aware when needed.
 
 - **`daytona.v2` client** — sandbox lifecycle (`create`, `get`, `list`, `iter`,
   `start`, `stop`, `pause`, `resume`, `restart`, `delete`) plus platform
-  services: `images`, `snapshots`, `volumes`, `secrets`, `reservations`,
-  `macModels`.
+  services: `images`, `snapshots`, `volumes`, `secrets`, `registries`,
+  `reservations`, `macModels`.
 - **Bucket volumes** — to mount an S3 bucket you own, create a bucket volume
-  for it in the dashboard or with `daytona volume create NAME --type bucket
-  --bucket BUCKET_NAME --access-key-secret ACCESS_KEY_SECRET
-  --secret-key-secret SECRET_KEY_SECRET` (the last two name project secrets
-  holding the bucket's keys), then attach it when creating a sandbox through
-  the `volumes` option.
+  for it with `volumes.create({ name, bucket: { name: 'corp-data',
+  accessKeySecret: 'AWS_KEY', secretKeySecret: 'AWS_SECRET' } })` (two project
+  secrets holding the bucket's keys) or, for an AWS bucket, `bucket: { name,
+  roleArn }` (an IAM role the platform assumes), then attach it when creating
+  a sandbox through the `volumes` option. `bucket` also takes `endpoint`,
+  `region`, `prefix` and `pathStyle`; a role ARN with the secret names, one
+  secret name alone, or `sizeGib` with a bucket throws `BadRequestError`
+  before any request. The dashboard and `daytona volume create NAME --type
+  bucket --bucket BUCKET_NAME --access-key-secret ACCESS_KEY_SECRET
+  --secret-key-secret SECRET_KEY_SECRET` (both values name project secrets;
+  `--role-arn ROLE_ARN` replaces the two for an AWS bucket) create the same
+  volume.
+- **Registry credentials** — `registries.set(host, { username, kind,
+  password, description })` stores a private registry's credentials for image
+  pulls and builds; `list()`, `iter()` and `get(host)` return metadata only,
+  and `delete(host)` removes one. Passwords are write-only and never returned.
+  `set()` replaces the whole credential in one request, so it takes everything
+  each time: `kind` is required (`basic`, `ghcr`, `gcr`, `ecr`, or `ecr_role`,
+  whose username is an IAM role ARN and which needs no password), and an
+  omitted `description` leaves the credential without one. Daytona Cloud does
+  not serve the single-credential read yet: until it does, `get(host)` throws
+  `NotFoundError` even for a credential that exists, so find one with
+  `list()` or `iter()` instead.
 - **Sandbox search** — `list({ cursor, limit })` returns one page without
   filters; `iter({ cursor, limit })` traverses those pages. Where the
   deployment serves search, lists (sandboxes, images and snapshots) read it
@@ -909,6 +927,30 @@ that drops long, quiet connections costs one round, which the wait retries,
 not the whole wait. The request that starts the
 process is never retried: when it fails, the process may already be running.
 
+`run()`, `session.run()`, `ProcessHandle.wait()` and `logs()` take a `signal`
+(an `AbortSignal`). Aborting it ends the call: the request in flight is closed,
+nothing more is sent, and the call rejects with the SDK's cancellation error,
+a `DaytonaError` with `statusCode` 499, `code` `'REQUEST_CANCELLED'` and
+`source` `'SDK'`, whose `cause` is the signal's reason (a cancelled file
+transfer throws `TransferCancelledError`, which carries the same status, code
+and source). A signal that is already aborted sends no
+request, so the command never starts. `streamLogs()` also takes a `signal`;
+aborting it ends the stream with the runtime's `AbortError`, as `fetch` does.
+Aborting stops
+the SDK, not the process: one that started keeps running in the sandbox until
+it exits or its `executionTimeoutSeconds` stops it. To be able to stop it,
+`start()` it and `kill()` the handle (`start()` takes no `signal`, so check
+for an abort that arrived while it ran):
+
+```ts
+const controller = new AbortController()
+const handle = await sandbox.process.start('npm test', { executionTimeoutSeconds: 600 })
+const stop = (): void => void handle.kill().catch(() => undefined)
+if (controller.signal.aborted) stop()
+else controller.signal.addEventListener('abort', stop, { once: true })
+const result = await handle.wait({ signal: controller.signal })
+```
+
 `process.start()` (and `session.start()`) sends `keepLogs: 'on_exit_ttl'`
 unless you pass another value: the sandbox keeps the record and log for a while
 after the process exits; `'until_cleanup'` keeps them until the process is
@@ -953,7 +995,16 @@ shell, login, stdin, executionTimeoutSeconds, keepLogs })` starts an interactive
 terminal (80×24 when `terminal` is omitted; `cols` and `rows` are 1 to 65535, and a Windows sandbox refuses more than 32767;
 `TERM` is `xterm-256color` unless `env` sets it; `stdin` defaults to `'open'`,
 `keepLogs` to `'until_cleanup'`); `pty.attach()` takes the same options and also
-connects to it. `pty.list()` is the PTY-only view of
+connects to it, delivering the terminal's output from its start (what it wrote
+before the connection opened included; with `keepLogs: 'none'` the sandbox
+drops the log when the process ends, so the output of one that ends before the
+connection opens is not delivered). `handle.attach()` connects to a running
+PTY with live output only; `handle.attach({ cursor })` first replays the output
+after a log cursor (from `logs()` or `streamLogs()`). The connection's
+`readable` ends when the terminal closes and throws `ConnectionError` when the
+connection is lost or the cursor is refused; a refused connection rejects with
+the process's own error where there is one (`ProcessNotFoundError` for a
+process that does not exist). `pty.list()` is the PTY-only view of
 `process.list({ kind: 'pty' })`, and `pty.delete(id)` kills then cleans up that
 PTY record.
 
@@ -1072,8 +1123,9 @@ run as the sandbox user; a `FileSearchResult` is a `ListResult` whose
 `FileAccessDeniedError`. `glob()` matches the base name of every entry it
 walks, directories and the root included, with `*` and `?` only (no character
 classes or braces); `list(path, { depth })` accepts a depth of 1 to 32.
-`readText()` decodes strictly as UTF-8 (invalid bytes throw)
-and keeps a leading byte-order mark. Writes take no `mode`; use `chmod()`.
+`readText()` decodes strictly as UTF-8 and keeps a leading byte-order mark;
+content that is not valid UTF-8 throws `BadRequestError` naming the path (the
+decoder's `TypeError` is its `cause`), so read such a file with `readBytes()`. Writes take no `mode`; use `chmod()`.
 
 `move(source, destination, { timeoutSeconds })` moves or renames a file or
 directory. `timeoutSeconds` (`0`, or a value above 2,147,483.647 (about 24.8
@@ -1133,7 +1185,8 @@ options.
 `downloadFile(remotePath, localPath, { onProgress, signal })` stream directly
 between disk and the sandbox instead of buffering the whole file in memory.
 They are Node.js-only and throw `NotSupportedError` in browser builds.
-An existing `localPath` that is not a regular file (a directory, say) and a
+An upload `localPath` that is not a regular file (a directory, say), a download
+`localPath` that is a directory or a symbolic link to one, and a
 `signal` that is not an `AbortSignal` are a `BadRequestError` before the
 transfer starts; a missing or unreadable `localPath` raises the file system's
 own error.
@@ -1159,12 +1212,30 @@ sandbox.interpreter.createContext({ language: 'python' })` deletes the context o
 scope exit, as `ctx.close()` does. If an explicit named context
 vanished, `interpreter.run(..., { context })` / `context.run()` surface the typed
 `SessionNotFoundError`; recreate the context yourself and decide what to rerun.
-`timeoutSeconds` is enforced client-side (omitted or `0` waits unbounded): on
-expiry the SDK interrupts the kernel (like ^C) and waits up to about 10 more
-seconds for the run to stop before returning the interrupted result, so a run
-can take up to about 10 seconds longer than `timeoutSeconds` (up to about 20
-when the sandbox cannot take the interrupt at once and the SDK keeps retrying
-it). Results are split into
+`timeoutSeconds` is enforced client-side (omitted or `0` waits unbounded) and
+covers the whole run. Time queued behind another run in the same context
+counts: a run whose budget runs out while queued returns a result with
+`process.reason` `'timed_out'` without starting. The setup requests (creating
+an `isolated` run's throwaway context, then submitting the code) are bounded
+by the budget left: one that outlives it throws `ClientTimeoutError`, and an
+isolated run whose context creation used up the budget throws
+`RequestTimeoutError` without running the code (both 408, `REQUEST_TIMEOUT`;
+the throwaway context is deleted, best effort, either way). When the budget
+runs out during the run, the SDK interrupts the kernel (like ^C) and waits up
+to about 10 more seconds for the run to stop before returning the interrupted
+result, so a run can take up to about 10 seconds longer than `timeoutSeconds`
+(up to about 20 when the sandbox cannot take the interrupt at once and the SDK
+keeps retrying it). `interpreter.run()`, `runCode()` and `context.run()` also
+take a `signal`
+(an `AbortSignal`): aborting it closes the request in flight and rejects with
+the cancellation error (499, `REQUEST_CANCELLED`, see
+[Processes](#processes)), without interrupting the kernel, so code that started
+keeps running there. A run waiting behind another in the same context leaves
+the queue without starting; an isolated run still tries to delete its context
+before it rejects (as after any failed run, a failed delete is not reported,
+so the context can remain); and once `timeoutSeconds` has expired, the SDK's interrupt request
+finishes before the call rejects. Use `timeoutSeconds` to have the SDK
+interrupt the code. Results are split into
 `results[]`, `logs{stdout,stderr}`, `error`, and `process`. That rich result
 shape comes from the interpreter run path itself; reconnecting a serialized
 code-process handle later does not recreate it.
@@ -1231,14 +1302,22 @@ is one of `mixed`, the default, `soft`, `hard`, `merge` or `keep`),
 first, in one page; there is no paging.
 
 `pull()` is fast-forward only: when the histories have diverged it fails
-instead of merging. Without `branch` it pulls the branch's configured
-upstream; with `branch` (which must name the checked-out branch, else
-`BadRequestError`) and for `push()` the remote defaults to `origin`. `remote` names a remote configured in the repository (see
-`listRemotes()` / `addRemote()`), not a URL. The SDK sends `username`
+instead of merging. With neither `branch` nor `remote` it pulls the
+checked-out branch's configured upstream; otherwise it pulls the checked-out
+branch from `remote` (default `origin`), and `branch` must name the
+checked-out branch, else `BadRequestError`. `push()` pushes `branch` (default:
+the checked-out branch) to `remote` (default `origin`). `remote` names a
+remote configured in the repository (see `listRemotes()` / `addRemote()`),
+not a URL. The SDK sends `username`
 and `password` as given, but the sandbox uses credentials only as a pair: with
 just one of them the git operation runs without credentials.
 
-A timeout ends the SDK's wait, not the operation in the sandbox: a clone that
+`clone()`, `pull()` and `push()` also take a `signal` (an `AbortSignal`):
+aborting it closes the request and rejects with the cancellation error (499,
+`REQUEST_CANCELLED`, see [Processes](#processes)), and an already aborted
+signal sends no request.
+
+A timeout or an abort ends the SDK's wait, not the operation in the sandbox: a clone that
 times out can keep running and leave its destination directory behind, and a
 retry into the same path then fails because the destination is not empty.
 Clone into a new path, or remove the old one first.
@@ -1468,6 +1547,9 @@ about 24.8 days (the timer maximum), waits without a deadline. Timeout throws `R
 first throws `SandboxTerminalStateError`, with the observed public state as
 `error.state` and the wire status as `error.rawState`. When the server explains
 that state, the explanation is `error.reason` and ends the error message.
+`error.operation` names the call whose wait ended (`'start'`, `'stop'`,
+`'pause'`, `'resume'`, `'restart'`, `'delete'` or `'wait'`), and the message
+reads `pause did not complete: sandbox <id> is started`.
 
 #### How waits work
 
@@ -1745,12 +1827,20 @@ vocabularies: a code this release does not know is kept as sent and the error
 is the class for its HTTP status; the `codes` namespace lists the known codes
 per source (`codes.API_ERROR_CODES`, `codes.CODE_STATUS`,
 `codes.isKnownErrorCode`, …). The SDK never follows an HTTP redirect: a 3xx
-response throws `DaytonaError` with its `statusCode` (source `SDK`). The standard errors' constructors take the
+response throws `DaytonaError` with its `statusCode` (source `SDK`). A
+command, code run, process wait or log read, or git remote call cancelled
+through its `signal` throws `DaytonaError` with `statusCode` 499 and
+`code` `'REQUEST_CANCELLED'` (source `SDK`, the signal's reason as `cause`);
+for a file transfer it is `TransferCancelledError`, which carries the same
+code, so `error.code === 'REQUEST_CANCELLED'` matches both. Two calls that
+also take a `signal` end differently: `streamLogs()` with the runtime's
+`AbortError`, and `followBuildLogs()` with `BuildLogInterruptedError` (code
+`BUILD_LOG_CANCELED`). The standard errors' constructors take the
 message plus an `ErrorOptions` object (`statusCode`, `code`, `source`,
 `traceId`, `cause`, …), so tests can build the errors your code handles. A few
 specialised errors build their own message from what identifies them instead:
 `SandboxTerminalStateError(sandboxId, state, options?)` (`options`:
-`{ rawState?, reason? }`),
+`{ rawState?, reason?, operation? }`),
 `SandboxCreateRequestTimeoutError(idempotencyKey)`,
 `SandboxCreateConnectionError(idempotencyKey, detail)`,
 `DockerWaitTimeoutError(status?)` and `DockerNotReadyError(status)`.

@@ -802,7 +802,7 @@ func TestWaitObserver_anAnsweredSnapshotOfAnotherStateDropsTheReport(t *testing.
 	sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
 		t.Fatal("no read expected")
 	})
-	w, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	w, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 	require.NoError(t, err)
 	o := &waitObserver{w: w, retry: &waitReadRetry{}}
 	report := stateObservation{State: SandboxStateError, RawState: "failed", Version: 2}
@@ -825,7 +825,7 @@ func TestWaitObserver_anOlderTerminalReportNeverStopsANewerOnesReReads(t *testin
 	sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
 		t.Fatal("no read expected")
 	})
-	w, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	w, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 	require.NoError(t, err)
 	o := &waitObserver{w: w, retry: &waitReadRetry{}}
 	newer := stateObservation{State: SandboxStateError, RawState: "lost", Version: 8}
@@ -1201,9 +1201,9 @@ func TestConfirmRead_aCancellationReadyWithTheBatchResultWins(t *testing.T) {
 			})
 			other, err := sandbox.client.lifecycleSandbox("sbxtwo")
 			require.NoError(t, err)
-			first, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+			first, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 			require.NoError(t, err)
-			second, err := other.newWait([]SandboxState{SandboxStateStarted})
+			second, err := other.newWait("wait", []SandboxState{SandboxStateStarted})
 			require.NoError(t, err)
 			results := make(chan error, 1)
 			go func() {
@@ -1272,9 +1272,9 @@ func TestConfirmRead_runningOutOfTheCallersDeadlineIsTheCallersError(t *testing.
 		})
 		other, err := sandbox.client.lifecycleSandbox("sbxtwo")
 		require.NoError(t, err)
-		first, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		first, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
-		second, err := other.newWait([]SandboxState{SandboxStateStarted})
+		second, err := other.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
 		first.deadline, first.contextDeadline = time.Now().Add(time.Second), true
 		results := make(chan error, 1)
@@ -1944,9 +1944,9 @@ func TestConfirmRead_aWaitThatJoinsAReadWhoseLastMemberLeftInTheWindowIsAnswered
 			item["status"] = "booting"
 			writeJSON(t, w, item)
 		})
-		first, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		first, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
-		second, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		second, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
 		batcher := sandbox.client.confirmBatches()
 		fetch := first.startConfirm()
@@ -2276,7 +2276,7 @@ func TestWait_atTheDeadlineARepeatedReportIsJudgedByItsStoredRead(t *testing.T) 
 			defer stop()
 			second, err := sandbox.client.lifecycleSandbox("sbx")
 			require.NoError(t, err)
-			wait, err := second.newWait([]SandboxState{SandboxStateStarted})
+			wait, err := second.newWait("wait", []SandboxState{SandboxStateStarted})
 			require.NoError(t, err)
 			// The stored read ended before this wait's deadline.
 			time.Sleep(20 * time.Millisecond)
@@ -2311,7 +2311,7 @@ func TestWait_aStoredReadPastTheBudgetDecidesByItsStateOrTheReport(t *testing.T)
 			sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
 				t.Error("no read is made")
 			})
-			wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+			wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 			require.NoError(t, err)
 			deadline := time.Now().Add(-time.Millisecond)
 			wait.deadline = deadline
@@ -2338,7 +2338,7 @@ func TestConfirmRead_aReadyReadIsNotTakenPastTheWaitsBudget(t *testing.T) {
 			sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 				writeJSON(t, w, sandboxFixture("sbx"))
 			})
-			wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+			wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 			require.NoError(t, err)
 			wait.deadline = time.Now().Add(10 * time.Millisecond)
 			fetch := wait.startConfirm()
@@ -2365,7 +2365,7 @@ func TestConfirmRead_closeWaitsForTheConfirmingRequest(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 			finished.Store(true)
 		})
-		wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
 		fetch := wait.startConfirm()
 		<-entered
@@ -2393,7 +2393,7 @@ func TestConfirmRead_aReadStartedOnAClosedClientEndsAtOnce(t *testing.T) {
 	sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
 		t.Error("no request is sent")
 	})
-	wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 	require.NoError(t, err)
 	require.NoError(t, sandbox.client.Close())
 	// When
@@ -2439,7 +2439,7 @@ func TestWait_atTheDeadlineAFrameDeliveredBeforeItIsTakenFirst(t *testing.T) {
 			sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
 				t.Error("no read is made")
 			})
-			wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+			wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 			require.NoError(t, err)
 			wait.deadline = time.Now().Add(-time.Millisecond)
 			events := make(chan stateObservation, len(test.frames))
@@ -2616,9 +2616,9 @@ func TestWait_aLateWaitJudgesANewerSharedReadItHasNotJudged(t *testing.T) {
 				client := sandbox.client
 				other, err := client.lifecycleSandbox("sbx")
 				require.NoError(t, err)
-				a, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+				a, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 				require.NoError(t, err)
-				b, err := other.newWait([]SandboxState{SandboxStateStarted})
+				b, err := other.newWait("wait", []SandboxState{SandboxStateStarted})
 				require.NoError(t, err)
 				start := time.Now()
 				a.deadline = start.Add(3 * time.Second)
@@ -2765,7 +2765,7 @@ func TestWait_atTheDeadlineARepeatOfARefutedReportIsNoTarget(t *testing.T) {
 	// report queued.
 	other, err := sandbox.client.lifecycleSandbox("sbx")
 	require.NoError(t, err)
-	wait, err := other.newWait([]SandboxState{SandboxStateDestroyed})
+	wait, err := other.newWait("wait", []SandboxState{SandboxStateDestroyed})
 	require.NoError(t, err)
 	time.Sleep(20 * time.Millisecond)
 	wait.deadline = time.Now().Add(-time.Millisecond)
@@ -2967,7 +2967,7 @@ func TestWait_aRestartStepIsNotDecidedByASnapshotAlreadyOnItsWay(t *testing.T) {
 		})
 		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now, pending: true}
 		sandbox.client.stateSource = source
-		step, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		step, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
 		step.confirmHeld = true
 		step.deadline = time.Now().Add(time.Minute)
@@ -3006,7 +3006,7 @@ func TestWait_aFinalCheckAnswerTakenBeforeItsSendSignalStillCounts(t *testing.T)
 			item["status"] = "booting"
 			writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
 		})
-		wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
 		wait.deadline = time.Now().Add(10 * time.Second)
 		var sent time.Time
@@ -3126,7 +3126,7 @@ func TestWait_aRestartStepIsNotDecidedByAPreStepSnapshotQueuedDuringAConfirmingR
 		})
 		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now, pending: true}
 		sandbox.client.stateSource = source
-		step, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		step, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
 		step.confirmHeld = true
 		step.deadline = time.Now().Add(time.Minute)
@@ -3161,7 +3161,7 @@ func TestWait_atTheDeadlineAPreStepSnapshotDoesNotDecideARestartStep(t *testing.
 	sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(t, w, sandboxFixture("sbx"))
 	})
-	step, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	step, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 	require.NoError(t, err)
 	step.confirmHeld = true
 	confirmSince := time.Now()
@@ -3248,7 +3248,7 @@ func TestWait_aRefutedRepeatAtTheResubscribesInstantIsNoFinalCheckAnswer(t *test
 		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
 		})
-		wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
 		wait.deadline = time.Now().Add(time.Minute)
 		at := time.Now()

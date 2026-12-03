@@ -152,6 +152,11 @@ def _started_process_kind(reported: ProcessReportedKind, requested: ProcessKind)
 # returned with a ``timed_out`` result is bounded instead of chasing the tail.
 # Same value as the TS SDK's TIMED_OUT_LOG_PAGE_LIMIT.
 TIMED_OUT_LOG_PAGE_LIMIT = 8
+# A followed log the server ends without eof, and one the HTTP client could
+# not finish reading. The second names no cursor: a stream cut before its
+# first event has none but the one the caller started from.
+_LOG_STREAM_ENDED = "process log stream ended before eof; resume from the last event's cursor"
+_LOG_STREAM_FAILED = "process log stream failed before eof"
 
 
 async def _all_logs(handle: AsyncProcessHandle, *, max_pages: Optional[int] = None) -> List[LogFrame]:
@@ -409,9 +414,13 @@ class AsyncProcessHandle:
         # Every event is bounded by the client's max_response_bytes as its bytes
         # arrive, so no single event (a huge or never-terminated one) is unbounded.
         event_limit = transport.max_response_bytes
+        # A body the HTTP client cannot finish reading is reported in the
+        # SDK's words, with the client's error as the cause; a stream that
+        # cannot be opened raises the transport's own error.
         async for event, data, message_id, _size in parse_sse_events_bounded(
             transport.stream_bytes(
-                logs_spec(self.id, cursor=cursor, limit=limit, encoding=encoding, follow=True)
+                logs_spec(self.id, cursor=cursor, limit=limit, encoding=encoding, follow=True),
+                failure_message=_LOG_STREAM_FAILED,
             ),
             limit=lambda _completed: event_limit or None,
             too_large=lambda _completed: stream_event_too_large("process log stream", event_limit),
@@ -424,7 +433,7 @@ class AsyncProcessHandle:
                     return
         # The server ends a followed log with eof (or an error event); a body
         # that ends without one was cut short, like a watch stream that ends.
-        raise ConnectionError("process log stream ended before eof; resume from the last event's cursor")
+        raise ConnectionError(_LOG_STREAM_ENDED)
 
     async def write_stdin(self, data: Union[str, bytes], /) -> None:
         """Write to the stdin of an exec or PTY process created with stdin='open'."""
@@ -459,7 +468,9 @@ class AsyncProcessHandle:
         Signals are bare names (``TERM``, not ``SIGTERM``; case-insensitive).
         ``escalate_after`` is at most 600 seconds, and ``escalate_to`` needs
         ``escalate_after``; anything else raises ``BadRequestError`` before
-        any request.
+        any request. An interactive shell (a PTY started with no command)
+        ignores ``TERM``: stop one with ``signal="HUP"`` or ``"KILL"``, or pass
+        ``escalate_after`` to follow ``TERM`` with ``KILL``.
         """
         await self._send(
             signal_spec(self.id, signal=signal, escalate_after=escalate_after, escalate_to=escalate_to)
@@ -899,7 +910,9 @@ class AsyncProcessService:
         Returns their process ids once nothing started under the tag is running,
         including detached descendants and survivors of exited processes. The tag
         is reusable after this call. Records and logs are kept. Survivors of
-        deleted or expired records are killed too but not listed.
+        deleted or expired records are killed too but not listed. A session
+        created with the tag is itself a tagged process: this ends its shell
+        along with its commands, and the session cannot run more commands.
 
         ``tag`` is a safe identifier (``[A-Za-z0-9._-]``, 1-128 characters, not
         ``.`` or ``..``). ``timeout`` is how long to wait for them to exit, in

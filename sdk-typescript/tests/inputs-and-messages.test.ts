@@ -7,7 +7,7 @@
 // any request, and the messages of the shared checks match the Python and Go
 // SDKs. The Python twin is tests/test_inputs_and_messages.py.
 
-import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AuthenticationError, BadRequestError, ImageBuilder, PayloadTooLargeError, ReservationsService, SecretsService } from '../src/v2/index'
@@ -89,6 +89,72 @@ describe('transfer inputs (#575)', () => {
     const { fs, requests } = fileSystem()
     await refused(() => fs.uploadFile(dir, '/tmp/dest'), 'localPath must be a regular file')
     for (const request of requests) expect(request).not.toHaveBeenCalled()
+  })
+
+  // #570: a directory destination used to stream the whole file, then fail the
+  // final rename with an error naming the staging file.
+  it('refuses to download onto a local directory before any request', async () => {
+    const { fs, requests } = fileSystem()
+    await refused(() => fs.downloadFile('/tmp/src', dir), 'localPath must not be a directory')
+    for (const request of requests) expect(request).not.toHaveBeenCalled()
+  })
+
+  // The path names a directory through the link: refused like a directory,
+  // as in the Python and Go SDKs, never replaced by a file.
+  it('refuses to download onto a symbolic link to a directory before any request', async () => {
+    const target = join(dir, 'target')
+    mkdirSync(target)
+    const link = join(dir, 'link')
+    symlinkSync(target, link)
+    const { fs, requests } = fileSystem()
+    await refused(() => fs.downloadFile('/tmp/src', link), 'localPath must not be a directory')
+    for (const request of requests) expect(request).not.toHaveBeenCalled()
+    expect(lstatSync(link).isSymbolicLink()).toBe(true)
+  })
+
+  // A link to a file is replaced by the download with the target's permissions,
+  // and a link that does not resolve (a loop) is replaced too, as in Python and Go.
+  it.each(['file', 'loop'] as const)('replaces a symbolic link (%s) with the downloaded file', async (kind) => {
+    const link = join(dir, 'link')
+    const target = join(dir, 'target')
+    if (kind === 'file') {
+      writeFileSync(target, 'old')
+      chmodSync(target, 0o640)
+      symlinkSync(target, link)
+    } else {
+      symlinkSync(link, link)
+    }
+    const transport = new HttpTransport('https://toolbox.invalid', 'token')
+    jest.spyOn(transport, 'fetch').mockResolvedValue(new Response('data', { headers: { 'Content-Length': '4' } }))
+    await new FileSystemService(INTERNAL, transport).downloadFile('/tmp/src', link)
+    expect(lstatSync(link).isSymbolicLink()).toBe(false)
+    expect(readFileSync(link, 'utf8')).toBe('data')
+    if (kind === 'file') {
+      expect(statSync(link).mode & 0o777).toBe(0o640)
+      expect(readFileSync(target, 'utf8')).toBe('old')
+    }
+  })
+
+  it('reports a cancelled download onto a directory as cancelled', async () => {
+    const { fs, requests } = fileSystem()
+    const controller = new AbortController()
+    controller.abort()
+    await expect(fs.downloadFile('/tmp/src', dir, { signal: controller.signal })).rejects.toMatchObject({ name: 'TransferCancelledError' })
+    for (const request of requests) expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('file reads (#570)', () => {
+  afterEach(() => { jest.restoreAllMocks() })
+
+  it('throws BadRequestError naming the path for text that is not UTF-8, with the decoder error as its cause', async () => {
+    const transport = new HttpTransport('https://toolbox.invalid', 'token')
+    jest.spyOn(transport, 'get').mockResolvedValue(new Uint8Array([0x61, 0xff]).buffer as never)
+    const fs = new FileSystemService(INTERNAL, transport)
+    const error: unknown = await fs.readText('/tmp/data.bin').then(() => undefined, (caught: unknown) => caught)
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error).toMatchObject({ message: 'file /tmp/data.bin is not valid UTF-8; use readBytes() for its bytes', statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+    expect((error as { cause?: unknown }).cause).toMatchObject({ name: 'TypeError' })
   })
 })
 

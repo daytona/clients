@@ -158,3 +158,33 @@ func TestFileWatch_whenExitCallbackCallsStop_noDeadlock(t *testing.T) {
 	// Then
 	require.NoError(t, watch.Wait(t.Context()))
 }
+
+func TestFileWatch_whenTheBodyIsCutShort_reportsItInTheSDKsWords(t *testing.T) {
+	// Given a watch stream that declares more bytes than it sends.
+	frames := "event: start\ndata: {}\n\nevent: fs\ndata: " + fileEventFixture + "\n\n"
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /files/watch": func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Content-Length", "100000")
+		if _, err := io.WriteString(w, frames); err != nil {
+			t.Error(err)
+		}
+	}})
+	fs := newFileTestService(t, fake.Server)
+	watch, err := fs.Watch(t.Context(), "/", nil)
+	require.NoError(t, err)
+	defer watch.Stop()
+	// When
+	var waitErr error
+	for _, eventErr := range watch.Events(t.Context()) {
+		if eventErr != nil {
+			waitErr = eventErr
+			break
+		}
+	}
+	// Then: the transport's error is wrapped, not the message.
+	require.ErrorIs(t, waitErr, ErrConnection)
+	require.ErrorIs(t, waitErr, io.ErrUnexpectedEOF)
+	var sdkError *Error
+	require.ErrorAs(t, waitErr, &sdkError)
+	require.Equal(t, "filesystem watch stream failed", sdkError.Message)
+}

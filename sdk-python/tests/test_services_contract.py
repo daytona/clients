@@ -400,7 +400,7 @@ def test_sdk_built_classes_take_only_private_constructor_parameters() -> None:
     from daytona.v2.ports import AsyncPortsService
     from daytona.v2.sandbox import AsyncSandbox
     from daytona.v2.sandbox_volumes import AsyncSandboxVolumesService
-    from daytona.v2.services import AsyncReservationsService, AsyncSnapshotsService
+    from daytona.v2.services import AsyncRegistriesService, AsyncReservationsService, AsyncSnapshotsService
 
     classes: list[type] = [
         AsyncSandbox,
@@ -408,6 +408,7 @@ def test_sdk_built_classes_take_only_private_constructor_parameters() -> None:
         AsyncSnapshotsService,
         AsyncVolumesService,
         AsyncSecretsService,
+        AsyncRegistriesService,
         AsyncReservationsService,
         AsyncMacModelsService,
         AsyncPortsService,

@@ -602,13 +602,13 @@ func TestWaitANewcomerOnASandboxTheHeldRequestCarriesRidesIt(t *testing.T) {
 
 func TestWaitANewcomerTheCarriedAnswerCouldMisleadNeverRides(t *testing.T) {
 	sandbox := virtualBatchSandbox(t, nil)
-	plain, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	plain, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 	require.NoError(t, err)
 	plain.terminal = []SandboxState{SandboxStateError, SandboxStateDestroying, SandboxStateDestroyed}
-	restart, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	restart, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 	require.NoError(t, err)
 	restart.confirmHeld = true
-	joined, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	joined, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 	require.NoError(t, err)
 	joined.terminal = []SandboxState{SandboxStateError, SandboxStateStopped, SandboxStatePaused}
 	// Given: a held request on the wire carrying the sandbox.
@@ -651,7 +651,7 @@ func TestWaitANewcomerThatMustNotRideIsNotAnsweredByTheRequestOnTheWire(t *testi
 		// When: a wait that must not ride (a joined start: stopped is a
 		// terminal state a lagging read can show) joins the batch while that
 		// request is on the wire.
-		joined, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		joined, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
 		joined.terminal = append(joined.terminal, SandboxStateStopped, SandboxStatePaused)
 		joined.deadline = time.Now().Add(10 * time.Second)
@@ -699,7 +699,7 @@ func TestWaitAFinalCheckReadIsNotAnsweredByTheRequestOnTheWire(t *testing.T) {
 		// When: a wait the answer could not mislead otherwise (a plain wait
 		// for started) makes its final check's read while that request is on
 		// the wire.
-		final, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		final, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
 		final.deadline = time.Now().Add(10 * time.Second)
 		require.True(t, final.mayRide())

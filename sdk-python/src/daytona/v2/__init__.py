@@ -177,6 +177,7 @@ from ._sync import (
     VolumesService,
     SandboxVolumesService,
     SecretsService,
+    RegistriesService,
     ReservationsService,
     MacModelsService,
 )
@@ -306,11 +307,13 @@ from .process import AsyncProcessHandle, AsyncProcessService, AsyncPtyService
 from .session import AsyncSession
 from .sandbox import AsyncSandbox
 from .sandbox_volumes import PullVolumeResult, PullVolumeStatus, AsyncSandboxVolumesService
+from .registry import AsyncRegistriesService
 from .secret import AsyncSecretsService
 from .services import AsyncImagesService, AsyncMacModelsService, AsyncReservationsService
 from .snapshot import AsyncSnapshotsService
 from .volume import AsyncVolumesService
 from .types import (
+    BucketOptions,
     BulkReadError,
     BulkReadResult,
     BulkWriteFile,
@@ -361,6 +364,9 @@ from .types import (
     SearchSort,
     SearchTimestamp,
     SearchTotalRelation,
+    Registry,
+    RegistryKind,
+    SetRegistryKind,
     SignedPreviewLink,
     TerminalSize,
     SandboxClass,
@@ -718,6 +724,12 @@ __all__ = [
     "AsyncScreenService",
     "Secret",
     "AsyncSecretsService",
+    "AsyncRegistriesService",
+    "RegistriesService",
+    "Registry",
+    "RegistryKind",
+    "SetRegistryKind",
+    "BucketOptions",
     "ServiceUnavailableError",
     "SessionEndedError",
     "SessionNotFoundError",

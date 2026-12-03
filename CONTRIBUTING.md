@@ -41,7 +41,7 @@ You need Python 3.10+ with [uv](https://docs.astral.sh/uv/), Node.js 22.4+ and G
 version in `cli/go.mod`). Regenerating the wire types also needs a Java runtime.
 
 ```bash
-(cd sdk-python && uv venv && uv pip install -e ".[dev]" && .venv/bin/python -m pytest -x -q)
+(cd sdk-python && uv sync --locked --extra dev && .venv/bin/python -m pytest -x -q)
 (cd sdk-typescript && npm install && npm run typecheck && npm test && npm run lint && npm run build)
 (cd cli && go vet ./... && go test ./...)
 ```

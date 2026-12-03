@@ -39,7 +39,7 @@ const START_OPTION_KEYS = optionKeys<ProcessStartOptions>()({
 })
 const RUN_OPTION_KEYS = optionKeys<RunOptions>()({
   name: true, tag: true, cwd: true, env: true, user: true, shell: true, login: true, stdin: true,
-  executionTimeoutSeconds: true, keepLogs: true, timeoutSeconds: true,
+  executionTimeoutSeconds: true, keepLogs: true, timeoutSeconds: true, signal: true,
 })
 const CREATE_SESSION_OPTION_KEYS = optionKeys<CreateSessionOptions>()({ tag: true, cwd: true, env: true, shell: true, login: true, name: true })
 const LIST_OPTION_KEYS = optionKeys<ProcessListOptions>()({ state: true, kind: true, sessionId: true, name: true, pid: true, tag: true })
@@ -155,12 +155,15 @@ export class ProcessService {
    *   to write to, so `'open'` is refused; use {@link start} for that.
    * @param options.keepLogs `'on_exit_ttl'` (default) or `'until_cleanup'`;
    *   the output is read back from the log, so `'none'` is refused.
+   * @param options.signal Aborting it cancels the request in flight and
+   *   rejects with the cancellation error (`REQUEST_CANCELLED`, 499); the
+   *   process keeps running.
    * @returns Output, stdout, stderr, logs and the exit result.
    */
   public async run(command: ProcessCommand, options: RunOptions = {}): Promise<ProcessResult> {
     assertKnownOptions('RunOptions', options, RUN_OPTION_KEYS)
-    const { timeoutSeconds, keepLogs, ...start } = options
-    return runProcess(this.binding(), { ...start, ...commandSpec(command), kind: 'exec' }, { timeoutSeconds, keepLogs })
+    const { timeoutSeconds, keepLogs, signal, ...start } = options
+    return runProcess(this.binding(), { ...start, ...commandSpec(command), kind: 'exec' }, { timeoutSeconds, keepLogs, signal, what: 'process run' })
   }
 
   /**
@@ -232,7 +235,9 @@ export class ProcessService {
    * processes that already exited, keeping their records and logs. Returns
    * the ids of the tagged processes it stopped once none of them is running;
    * the tag can be used again right away. Processes whose records were
-   * deleted or expired are stopped too but not listed.
+   * deleted or expired are stopped too but not listed. A session created with
+   * the tag is itself a tagged process: this ends its shell along with its
+   * commands, and the session cannot run more commands.
    *
    * @param options.tag A safe identifier (`[A-Za-z0-9._-]`, 1-128
    *   characters, not `.` or `..`).
@@ -293,11 +298,18 @@ export class PtyService {
     })
   }
 
-  /** Start a PTY and connect to its terminal; if the connection fails, the SDK attempts to delete the PTY (best effort). */
+  /**
+   * Start a PTY and connect to its terminal. The connection delivers the
+   * terminal's output from its start, including what it wrote before the
+   * connection opened. With `keepLogs: 'none'` the sandbox drops the log when
+   * the process ends, so the output of one that ends before the connection
+   * opens is not delivered. If the connection fails, the SDK attempts to
+   * delete the PTY (best effort).
+   */
   public async attach(command?: string, options: PtyStartOptions = {}): Promise<Readonly<{ handle: ProcessHandle; connection: PtyDuplex }>> {
     const handle = await this.start(command, options)
     try {
-      return Object.freeze({ handle, connection: await handle.attach() })
+      return Object.freeze({ handle, connection: await handle.attachFromStart() })
     } catch (error) {
       await handle.delete().catch(() => undefined)
       throw error

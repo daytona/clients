@@ -61,15 +61,20 @@ func (s *PTY) Start(ctx context.Context, command string, opts *PTYOptions) (*Pro
 	return s.sandbox.Process().start(ctx, body, 0)
 }
 
-// Create starts a terminal and attaches to it. The context bounds the returned
-// connection's lifetime. If an accepted create record is malformed or attaching fails, Create attempts to delete the
+// Create starts a terminal and attaches to it. The connection delivers the
+// terminal's output from its start, including what it wrote before the
+// connection opened. With KeepLogs ProcessKeepLogsNone the sandbox drops the
+// log when the process ends, so the output of one that ends before the
+// connection opens is not delivered. The context bounds the returned
+// connection's lifetime.
+// If an accepted create record is malformed or attaching fails, Create attempts to delete the
 // process with a separate, at-most-five-second cleanup budget and returns the
 // original error.
 func (s *PTY) Create(ctx context.Context, command string, opts *PTYOptions) (*PTYConnection, error) {
 	handle, err := s.Start(ctx, command, opts)
 	var connection *PTYConnection
 	if err == nil {
-		connection, err = handle.Attach(ctx)
+		connection, err = handle.attachFromStart(ctx)
 	}
 	if err != nil && handle != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -79,8 +84,9 @@ func (s *PTY) Create(ctx context.Context, command string, opts *PTYOptions) (*PT
 	return connection, err
 }
 
-// Connect attaches to an existing terminal by process ID or live alias.
-// The context bounds the returned connection's lifetime.
+// Connect attaches to an existing terminal by process ID or live alias, with
+// live output only; to replay earlier output, use ProcessHandle.Attach with
+// PTYAttachOptions.Cursor. The context bounds the returned connection's lifetime.
 func (s *PTY) Connect(ctx context.Context, id string) (*PTYConnection, error) {
 	handle, err := s.sandbox.Process().Connect(id)
 	if err != nil {

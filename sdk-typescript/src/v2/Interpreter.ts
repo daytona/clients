@@ -27,11 +27,12 @@ import { assertKnownOptions, badRequest, optionKeys } from './options.js'
 import { deepFrozen } from './frozen.js'
 import { pathSegment } from './pathSegment.js'
 import { nestedDeeperThan } from './jsonDepth.js'
+import { abortAware, callSignal, cancelledError, throwIfAborted } from './abort.js'
 
 const RUN_OPTION_KEYS = optionKeys<InterpreterRunOptions>()({
-  language: true, context: true, isolated: true, cwd: true, env: true, timeoutSeconds: true,
+  language: true, context: true, isolated: true, cwd: true, env: true, timeoutSeconds: true, signal: true,
 })
-const CONTEXT_RUN_OPTION_KEYS = optionKeys<InterpreterContextRunOptions>()({ cwd: true, timeoutSeconds: true })
+const CONTEXT_RUN_OPTION_KEYS = optionKeys<InterpreterContextRunOptions>()({ cwd: true, timeoutSeconds: true, signal: true })
 const CONTEXT_OPTION_KEYS = optionKeys<InterpreterContextOptions>()({ language: true, contextId: true, cwd: true, env: true })
 /** `/sessions` also lists the legacy shell kernel, which is not an interpreter context. */
 const SHELL_SESSION_KERNEL = 'shell'
@@ -45,6 +46,7 @@ type QueueWaiter = {
   active: boolean
   start: () => void
   timer?: ReturnType<typeof setTimeout>
+  onAbort?: () => void
 }
 
 class ContextExecutionQueue {
@@ -75,27 +77,41 @@ class ContextExecutionQueue {
     if (index >= 0) this.waiters.splice(index, 1)
   }
 
-  private async acquire(deadline: number | undefined): Promise<boolean> {
+  private async acquire(deadline: number | undefined, signal: AbortSignal | undefined): Promise<boolean> {
     if (!this.running && this.waiters.length === 0) {
       this.running = true
       return true
     }
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const waiter: QueueWaiter = {
         active: true,
         start: () => {
           if (!waiter.active) return
           waiter.active = false
           if (waiter.timer) clearTimeout(waiter.timer)
+          if (waiter.onAbort) signal?.removeEventListener('abort', waiter.onAbort)
           this.running = true
           resolve(true)
         },
       }
       this.waiters.push(waiter)
+      if (signal !== undefined) {
+        // An aborted run leaves the queue without ever running.
+        waiter.onAbort = () => {
+          if (!waiter.active) return
+          waiter.active = false
+          if (waiter.timer) clearTimeout(waiter.timer)
+          this.removeWaiter(waiter)
+          this.maybeEvict()
+          reject(cancelledError(signal, 'interpreter run'))
+        }
+        signal.addEventListener('abort', waiter.onAbort, { once: true })
+      }
       if (deadline === undefined) return
       const remaining = deadline - Date.now()
       if (remaining <= 0) {
         waiter.active = false
+        if (waiter.onAbort) signal?.removeEventListener('abort', waiter.onAbort)
         this.removeWaiter(waiter)
         this.maybeEvict()
         resolve(false)
@@ -104,6 +120,7 @@ class ContextExecutionQueue {
       waiter.timer = setTimeout(() => {
         if (!waiter.active) return
         waiter.active = false
+        if (waiter.onAbort) signal?.removeEventListener('abort', waiter.onAbort)
         this.removeWaiter(waiter)
         this.maybeEvict()
         resolve(false)
@@ -125,10 +142,10 @@ class ContextExecutionQueue {
     }
   }
 
-  public async run<T>(timeout: number | undefined, task: InterpreterTask<T>, onTimeout: () => T): Promise<T> {
+  public async run<T>(timeout: number | undefined, task: InterpreterTask<T>, onTimeout: () => T, signal?: AbortSignal): Promise<T> {
     const deadline = queueDeadline(timeout)
     if (deadline !== undefined && Date.now() >= deadline) return onTimeout()
-    const acquired = await this.acquire(deadline)
+    const acquired = await this.acquire(deadline, signal)
     if (!acquired) return onTimeout()
     try {
       const remaining = deadline === undefined ? undefined : Math.max(0, deadline - Date.now())
@@ -162,6 +179,11 @@ function setupConfig(timeoutMs: number | undefined, remainingMs: number | undefi
   if (timeoutMs === 0) return { timeout: 0 }
   if (remainingMs === undefined) return undefined
   return { timeout: Math.max(1, remainingMs) }
+}
+
+/** A setup request's config with the caller's signal; unchanged without one. */
+function withSignal(config: { readonly timeout: number } | undefined, signal: AbortSignal | undefined): { readonly timeout?: number; readonly signal?: AbortSignal } | undefined {
+  return signal === undefined ? config : { ...config, signal }
 }
 
 function isSessionNotFoundError(error: unknown): error is DaytonaError {
@@ -203,20 +225,21 @@ function remainingBudgetMs(timeoutMs: number | undefined, startedAt: number): nu
   return timeoutMs - (Date.now() - startedAt)
 }
 
-function waitMs(handle: ProcessHandle, timeoutMs: number | undefined): Promise<WaitResult> {
-  return handle.wait(timeoutMs === undefined ? {} : { timeoutSeconds: timeoutMs / 1000 })
+function waitMs(handle: ProcessHandle, timeoutMs: number | undefined, signal: AbortSignal | undefined): Promise<WaitResult> {
+  return handle.wait(timeoutMs === undefined ? { signal } : { timeoutSeconds: timeoutMs / 1000, signal })
 }
 
 async function waitOrInterrupt(
   handle: ProcessHandle,
   timeout: number | undefined,
   callerDeadline: number | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<WaitResult> {
   // A caller budget that startProcess already exhausted must EXPIRE here, not
   // become `timeoutMs=0` (= wait until terminal) in the request.
   const result: WaitResult = callerDeadline !== undefined && timeout !== undefined && timeout <= 0
     ? { reason: 'timed_out' }
-    : await waitMs(handle, timeout)
+    : await waitMs(handle, timeout, signal)
   // A `timed_out` result with an exit code is the code's own deadline (the
   // process has ended): nothing to interrupt, as in the Python SDK.
   if (result.reason !== 'timed_out' || result.exitCode !== undefined) return result
@@ -226,29 +249,31 @@ async function waitOrInterrupt(
   const interruptDeadline = Date.now() + INTERRUPT_GRACE_MS
   let interrupted = false
   while (!interrupted && Date.now() < interruptDeadline) {
+    throwIfAborted(signal, 'interpreter run')
     try {
       await handle.kill({ signal: 'INT' })
       interrupted = true
     } catch (error) {
       if (error instanceof DaytonaError && error.code === 'PROCESS_TERMINAL') {
-        return await waitMs(handle, INTERRUPT_GRACE_MS)
+        return await waitMs(handle, INTERRUPT_GRACE_MS, signal)
       }
       if (!(error instanceof DaytonaError && error.code === 'UNSUPPORTED_OPERATION')) throw error
-      const wait = await waitMs(handle, INTERRUPT_RETRY_MS)
+      const wait = await waitMs(handle, INTERRUPT_RETRY_MS, signal)
       if (wait.reason !== 'timed_out') return wait
     }
   }
   if (!interrupted) return result
-  return await waitMs(handle, INTERRUPT_GRACE_MS)
+  return await waitMs(handle, INTERRUPT_GRACE_MS, signal)
 }
 
 async function collectResult(
   handle: ProcessHandle,
   timeout: number | undefined,
   callerDeadline: number | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<InterpreterResult> {
-  const result = await waitOrInterrupt(handle, timeout, callerDeadline)
-  const logs = await collectAllLogs(handle, result.reason === 'timed_out' ? { maxPages: TIMED_OUT_LOG_PAGE_LIMIT } : {})
+  const result = await waitOrInterrupt(handle, timeout, callerDeadline, signal)
+  const logs = await collectAllLogs(handle, result.reason === 'timed_out' ? { maxPages: TIMED_OUT_LOG_PAGE_LIMIT, signal } : { signal })
   if (result.reason === 'failed') {
     throw setupFailure(handle.id, logs.filter((frame) => frame.channel === 'setup').map((frame) => frame.data).join(''))
   }
@@ -352,10 +377,11 @@ function stringMime(data: Record<string, unknown>, mime: string): string | undef
 }
 
 /** Run a context with a caller budget the service already holds in milliseconds (`0` = unbounded). */
-function runContext(context: InterpreterContext, code: string, cwd: string | undefined, timeoutMs: number | undefined): Promise<InterpreterResult> {
+function runContext(context: InterpreterContext, code: string, cwd: string | undefined, timeoutMs: number | undefined, signal: AbortSignal | undefined): Promise<InterpreterResult> {
   return context.run(code, {
     ...(cwd === undefined ? {} : { cwd }),
     ...(timeoutMs === undefined ? {} : { timeoutSeconds: timeoutMs / 1000 }),
+    ...(signal === undefined ? {} : { signal }),
   })
 }
 
@@ -424,11 +450,18 @@ export class InterpreterContext {
   public async run(code: string, options: InterpreterContextRunOptions = {}): Promise<InterpreterResult> {
     assertKnownOptions('InterpreterContextRunOptions', options, CONTEXT_RUN_OPTION_KEYS)
     interpreterCode(code)
-    return this.#runMs(code, options.cwd, secondsToMs('timeoutSeconds', options.timeoutSeconds))
+    const timeoutMs = secondsToMs('timeoutSeconds', options.timeoutSeconds)
+    const signal = callSignal(options.signal)
+    throwIfAborted(signal, 'interpreter run')
+    try {
+      return await this.#runMs(code, options.cwd, timeoutMs, signal)
+    } catch (error) {
+      throw abortAware(error, signal, 'interpreter run')
+    }
   }
 
   /** Run with a caller budget in milliseconds (`0` = unbounded). */
-  async #runMs(code: string, cwd: string | undefined, timeoutMs: number | undefined): Promise<InterpreterResult> {
+  async #runMs(code: string, cwd: string | undefined, timeoutMs: number | undefined, signal: AbortSignal | undefined): Promise<InterpreterResult> {
     return this.#executionQueue.run(
       timeoutMs,
       async (remainingTimeout) => {
@@ -440,11 +473,12 @@ export class InterpreterContext {
           sessionId: this.contextId,
           cwd,
           keepLogs: 'on_exit_ttl',
-        }, setupConfig(timeoutMs, remainingTimeout))
+        }, withSignal(setupConfig(timeoutMs, remainingTimeout), signal))
         const timeoutAfterStart = deadline === undefined ? undefined : Math.max(0, deadline - Date.now())
-        return collectResult(handle, timeoutAfterStart, deadline)
+        return collectResult(handle, timeoutAfterStart, deadline, signal)
       },
       timedOutInterpreterResult,
+      signal,
     )
   }
 
@@ -628,16 +662,26 @@ export class InterpreterService {
     interpreterCode(code)
     if (options.language !== undefined) interpreterLanguage(options.language)
     const timeoutMs = secondsToMs('timeoutSeconds', options.timeoutSeconds)
+    const signal = callSignal(options.signal)
     if (options.isolated && options.context !== undefined) {
       throw badRequest('isolated runs cannot also target an explicit interpreter context')
     }
+    throwIfAborted(signal, 'interpreter run')
+    try {
+      return await this.runChecked(code, options, timeoutMs, signal)
+    } catch (error) {
+      throw abortAware(error, signal, 'interpreter run')
+    }
+  }
+
+  private async runChecked(code: string, options: InterpreterRunOptions, timeoutMs: number | undefined, signal: AbortSignal | undefined): Promise<InterpreterResult> {
     if (options.context !== undefined) {
       const context = this.connectContext(options.context, options.language)
       checkContextLanguage(options.language, context.language)
       if (options.env !== undefined) {
         throw badRequest('env is only supported when creating a context or running without an explicit context')
       }
-      return runContext(context, code, options.cwd, timeoutMs)
+      return runContext(context, code, options.cwd, timeoutMs, signal)
     }
     const language = options.language ?? 'python'
     if (options.isolated) {
@@ -654,13 +698,13 @@ export class InterpreterService {
           kernel: language,
           cwd: options.cwd,
           env: options.env,
-        }, setupConfig(timeoutMs, timeoutMs)), sessionId)
+        }, withSignal(setupConfig(timeoutMs, timeoutMs), signal)), sessionId)
         cleanupId = created.id
         const remaining = remainingBudgetMs(timeoutMs, startedAt)
         if (timeoutMs !== undefined && timeoutMs > 0 && remaining !== undefined && remaining <= 0) {
           throw createDaytonaError('interpreter run timed out while creating its isolated context', 408, 'REQUEST_TIMEOUT', 'SDK')
         }
-        return await runContext(this.bindContext(created.id, language), code, options.cwd, remaining)
+        return await runContext(this.bindContext(created.id, language), code, options.cwd, remaining, signal)
       } finally {
         await this.deleteContextBestEffort(cleanupId, this.queueFor(cleanupId))
       }
@@ -676,11 +720,12 @@ export class InterpreterService {
           cwd: options.cwd,
           env: options.env,
           keepLogs: 'on_exit_ttl',
-        }, setupConfig(timeoutMs, remainingTimeout))
+        }, withSignal(setupConfig(timeoutMs, remainingTimeout), signal))
         const timeoutAfterStart = deadline === undefined ? undefined : Math.max(0, deadline - Date.now())
-        return collectResult(handle, timeoutAfterStart, deadline)
+        return collectResult(handle, timeoutAfterStart, deadline, signal)
       },
       timedOutInterpreterResult,
+      signal,
     )
   }
 }

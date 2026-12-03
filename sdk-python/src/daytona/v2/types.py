@@ -676,6 +676,53 @@ class Volume:
     used_bytes_at: Optional[datetime] = None
 
 
+@dataclass(frozen=True, kw_only=True)
+class BucketOptions:
+    """An existing S3-compatible bucket for ``volumes.create(bucket=...)``.
+
+    The platform reaches the bucket either with two project secret names,
+    ``access_key_secret`` and ``secret_key_secret`` (the secrets holding the
+    access key and the secret key), or, for an AWS bucket, with ``role_arn``
+    alone: an IAM role the platform assumes with your organization ID as its
+    external ID. ``endpoint`` omitted means AWS; ``region`` is the bucket's S3
+    region (not a Daytona region), the default bucket region when omitted;
+    ``prefix`` scopes the volume to a key prefix; ``path_style`` selects
+    path-style addressing (``False`` when omitted).
+    """
+
+    name: str
+    endpoint: Optional[str] = None
+    region: Optional[str] = None
+    prefix: Optional[str] = None
+    path_style: Optional[bool] = None
+    access_key_secret: Optional[str] = None
+    secret_key_secret: Optional[str] = None
+    role_arn: Optional[str] = None
+
+
+RegistryKind = Literal["basic", "ghcr", "gcr", "ecr", "ecr_role", "unknown"]
+"""How a registry credential authenticates; ``unknown`` for a kind this
+release does not know (the wire string is on ``raw_kind``)."""
+
+SetRegistryKind = Literal["basic", "ghcr", "gcr", "ecr", "ecr_role"]
+"""The kinds ``registries.set()`` takes; for ``ecr_role`` the username is the
+IAM role ARN the platform assumes, and no password is needed."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Registry:
+    """A project registry credential's metadata; the password is write-only and never returned."""
+
+    #: The normalized registry host (Docker Hub aliases read ``index.docker.io``).
+    host: str
+    kind: RegistryKind
+    raw_kind: str
+    username: str
+    created_at: datetime
+    updated_at: datetime
+    description: Optional[str] = None
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Secret:
     """A project secret's metadata; the value is write-only and never returned."""
@@ -1527,7 +1574,15 @@ class AsyncInterpreterContext:
         reached a kernel raises
         :class:`~daytona.v2.errors.KernelUnavailableError`, as
         :meth:`AsyncInterpreterService.run` describes. ``timeout`` is the
-        caller wait budget in seconds; ``0`` waits unbounded.
+        caller wait budget in seconds; ``0`` waits unbounded. A run whose
+        budget runs out while queued behind another run in this context
+        returns a result with ``process.reason == "timed_out"`` without
+        starting; a code submission that outlives the budget left raises
+        :class:`~daytona.v2.errors.ClientTimeoutError` (408,
+        ``REQUEST_TIMEOUT``); a run whose budget runs out while it runs is
+        interrupted, and the SDK waits up to about 10 more seconds (up to
+        about 20 when the interrupt has to be retried) for it to stop, as
+        :meth:`AsyncInterpreterService.run` describes.
         """
         return await self._require_binding().runner(code, cwd, timeout)
 

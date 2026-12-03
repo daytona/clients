@@ -31,7 +31,7 @@ func (s *Sandbox) Start(ctx context.Context, opts *LifecycleWaitOptions) error {
 	if err != nil {
 		return err
 	}
-	w, err := s.newWait([]SandboxState{SandboxStateStarted})
+	w, err := s.newWait("start", []SandboxState{SandboxStateStarted})
 	if err != nil {
 		return err
 	}

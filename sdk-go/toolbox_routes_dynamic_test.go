@@ -99,14 +99,14 @@ var routeAnchors = map[string][]sdkRoute{
 	"computer_use_screen.go|spec.Path += \"/region\"":                                                                         toolboxRouteUses("GET", "/computeruse/screenshot/region"),
 	"computer_use_screen.go|spec.Path += \"/compressed\"": toolboxRouteUses("GET",
 		"/computeruse/screenshot/compressed", "/computeruse/screenshot/region/compressed"),
-	"computer_use_process.go|s.read(ctx, name, \"status\")":                         nil,
-	"computer_use_process.go|s.read(ctx, name, \"restart\")":                        nil,
-	"computer_use_process.go|s.read(ctx, name, \"logs\")":                           nil,
-	"computer_use_process.go|s.read(ctx, name, \"errors\")":                         nil,
-	"computer_use_process.go|spec.Method = http.MethodPost":                         toolboxRouteUses("POST", "/computeruse/process/{param}/restart"),
-	"computer_use_process.go|operation == \"restart\"":                              nil,
-	"sandbox_wait.go|path: \"/sandboxes/\" + segment":                               nil,
-	"pty_connection.go|relativeURL(base, \"/processes/\"+segment+\"/attach\", nil)": toolboxRouteUses("GET", "/processes/{param}/attach"),
+	"computer_use_process.go|s.read(ctx, name, \"status\")":                           nil,
+	"computer_use_process.go|s.read(ctx, name, \"restart\")":                          nil,
+	"computer_use_process.go|s.read(ctx, name, \"logs\")":                             nil,
+	"computer_use_process.go|s.read(ctx, name, \"errors\")":                           nil,
+	"computer_use_process.go|spec.Method = http.MethodPost":                           toolboxRouteUses("POST", "/computeruse/process/{param}/restart"),
+	"computer_use_process.go|operation == \"restart\"":                                nil,
+	"sandbox_wait.go|path: \"/sandboxes/\" + segment":                                 nil,
+	"pty_connection.go|relativeURL(base, \"/processes/\"+segment+\"/attach\", query)": toolboxRouteUses("GET", "/processes/{param}/attach"),
 }
 
 func apiRouteUses(method string, paths ...string) []sdkRoute {

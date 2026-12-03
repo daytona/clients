@@ -109,6 +109,7 @@ from .sandbox import (
 from .services import (
     AsyncImagesService,
     AsyncMacModelsService,
+    AsyncRegistriesService,
     AsyncReservationsService,
     AsyncSecretsService,
     AsyncSnapshotsService,
@@ -269,6 +270,8 @@ class AsyncDaytona:
         self.volumes = AsyncVolumesService(self._api)
         #: Project secrets (write-only values).
         self.secrets = AsyncSecretsService(self._api)
+        #: Container-registry credentials (write-only passwords).
+        self.registries = AsyncRegistriesService(self._api)
         #: Dedicated-Mac reservations, which macOS sandboxes run on.
         self.reservations = AsyncReservationsService(self._api)
         #: The Mac model registry that ``reservations.create(model=...)`` draws from.

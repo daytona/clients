@@ -16,6 +16,7 @@ import { Sandbox } from './Sandbox.js'
 import type { SandboxConnectOptionsFromCreate } from './Sandbox.js'
 import { ImagesService } from './Images.js'
 import { SecretsService } from './Secret.js'
+import { RegistriesService } from './Registries.js'
 import { ReservationsService } from './Reservations.js'
 import { MacModelsService } from './MacModels.js'
 import { SnapshotsService } from './Snapshots.js'
@@ -42,6 +43,8 @@ export class Daytona {
   public readonly snapshots: SnapshotsService
   public readonly volumes: VolumesService
   public readonly secrets: SecretsService
+  /** Container-registry credentials (write-only passwords). */
+  public readonly registries: RegistriesService
   public readonly reservations: ReservationsService
   /** The Mac model registry that `reservations.create({ model })` draws from. */
   public readonly macModels: MacModelsService
@@ -82,6 +85,7 @@ export class Daytona {
     this.snapshots = new SnapshotsService(INTERNAL, this.api)
     this.volumes = new VolumesService(INTERNAL, this.api)
     this.secrets = new SecretsService(INTERNAL, this.api)
+    this.registries = new RegistriesService(INTERNAL, this.api)
     this.reservations = new ReservationsService(INTERNAL, this.api)
     this.macModels = new MacModelsService(INTERNAL, this.api)
     this.hubShared = connection.sharedHub

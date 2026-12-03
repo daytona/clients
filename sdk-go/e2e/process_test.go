@@ -7,6 +7,7 @@ package e2e_test
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +106,40 @@ func TestProcessLive(t *testing.T) {
 		// Then the terminal ran the command and can be stopped independently of disconnect.
 		require.Contains(t, output.String(), "pty-42")
 		require.NoError(t, connection.Handle().Delete(ctx))
+	})
+	t.Run("pty output from the start", func(t *testing.T) {
+		// Given a command that writes and exits before its connection can open.
+		connection, createErr := sandbox.PTY().Create(ctx, "echo pty-early; exit 3", nil)
+		require.NoError(t, createErr)
+		defer func() { require.NoError(t, connection.Close()) }()
+		// When reading the connection to its end.
+		output, readErr := io.ReadAll(connection)
+		// Then the output written before the connection opened arrives.
+		require.NoError(t, readErr)
+		require.Contains(t, string(output), "pty-early")
+		require.NoError(t, connection.Handle().Delete(ctx))
+	})
+	t.Run("pty without logs", func(t *testing.T) {
+		// Given a command that ends at once, with logs dropped when it ends.
+		connection, createErr := sandbox.PTY().Create(ctx, "true", &daytona.PTYOptions{KeepLogs: daytona.ProcessKeepLogsNone})
+		// Then the terminal still connects and ends normally.
+		require.NoError(t, createErr)
+		defer func() { require.NoError(t, connection.Close()) }()
+		_, readErr := io.ReadAll(connection)
+		require.NoError(t, readErr)
+	})
+	t.Run("pty refused cursor", func(t *testing.T) {
+		// Given a running terminal.
+		handle, startErr := sandbox.PTY().Start(ctx, "sleep 30", nil)
+		require.NoError(t, startErr)
+		defer func() { require.NoError(t, sandbox.PTY().Delete(ctx, handle.ID())) }()
+		// When attaching with a cursor the sandbox does not accept.
+		connection, attachErr := handle.Attach(ctx, &daytona.PTYAttachOptions{Cursor: "not-a-cursor"})
+		require.NoError(t, attachErr)
+		defer func() { require.NoError(t, connection.Close()) }()
+		_, readErr := io.ReadAll(connection)
+		// Then the connection ends with a connection error, not a normal end.
+		require.ErrorIs(t, readErr, daytona.ErrConnection)
 	})
 	t.Run("session state", func(t *testing.T) {
 		// Given a persistent shell with state established by an earlier command.

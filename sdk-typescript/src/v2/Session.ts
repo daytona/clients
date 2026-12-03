@@ -62,11 +62,20 @@ export interface SessionRunOptions extends Omit<SessionStartOptions, 'keepLogs' 
   readonly keepLogs?: RunKeepLogs
   /** Caller wait budget in seconds; omitted or 0 waits unbounded. Expiry does not stop the command. */
   readonly timeoutSeconds?: number
+  /**
+   * Aborting it ends the call: the in-flight request is cancelled, nothing
+   * more is sent, and the call rejects with the cancellation error
+   * (`REQUEST_CANCELLED`, 499, with the signal's reason as `cause`). An
+   * already aborted signal sends no request. The command keeps running in the
+   * session: `start()` it instead and `kill({ signal: 'INT' })` its handle to
+   * interrupt it.
+   */
+  readonly signal?: AbortSignal
 }
 
 const SESSION_START_OPTION_KEYS = optionKeys<SessionStartOptions>()({ stdin: true, executionTimeoutSeconds: true, name: true, keepLogs: true })
 const SESSION_RUN_OPTION_KEYS = optionKeys<SessionRunOptions>()({
-  stdin: true, executionTimeoutSeconds: true, name: true, keepLogs: true, timeoutSeconds: true,
+  stdin: true, executionTimeoutSeconds: true, name: true, keepLogs: true, timeoutSeconds: true, signal: true,
 })
 
 /** A shell session's serialized identity (`session.toJSON()`), the same shape the Python SDK writes. */
@@ -106,8 +115,8 @@ export class Session {
   /** Run in this shell, wait, and collect output using the process run path. */
   public async run(command: string, options: SessionRunOptions = {}): Promise<ProcessResult> {
     assertKnownOptions('SessionRunOptions', options, SESSION_RUN_OPTION_KEYS)
-    const { timeoutSeconds, keepLogs, ...start } = options
-    return runProcess(this.binding, { ...start, cmd: shellCommand(command), kind: 'exec', sessionId: this.id }, { timeoutSeconds, keepLogs })
+    const { timeoutSeconds, keepLogs, signal, ...start } = options
+    return runProcess(this.binding, { ...start, cmd: shellCommand(command), kind: 'exec', sessionId: this.id }, { timeoutSeconds, keepLogs, signal, what: 'session run' })
   }
 
   /** Queue a command and return its handle without waiting for completion. */

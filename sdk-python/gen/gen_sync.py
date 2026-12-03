@@ -76,6 +76,7 @@ TARGETS: dict[str, list[str]] = {
         "AsyncSnapshotsService",
         "AsyncVolumesService",
         "AsyncSecretsService",
+        "AsyncRegistriesService",
         "AsyncReservationsService",
         "AsyncMacModelsService",
     ],

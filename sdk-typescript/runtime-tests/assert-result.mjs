@@ -4,13 +4,14 @@
  */
 
 // Checks one runtime's result object (runtime-checks.mjs) read from stdin:
-// every check passed, and the v0 namespace is in the state the tarball was
+// every check passed (with imageBuildOk, and v0ImageOk for a v0-bundled
+// package, when RUNTIME_TEST_EXPECT_IMAGE_BUILD=1), and the v0 namespace is in the state the tarball was
 // built for (RUNTIME_TEST_EXPECT_V0: `bundled` or `unbundled`).
 //   printf '%s' "$json" | node assert-result.mjs
 
 import { readFileSync } from 'node:fs'
 
-const CHECKS = ['listOk', 'notFoundOk', 'toolboxListOk', 'toolboxWatchOk', 'capOk']
+const CHECKS = ['listOk', 'notFoundOk', 'toolboxListOk', 'toolboxWatchOk', 'bulkReadOk', 'capOk']
 const expectV0 = process.env.RUNTIME_TEST_EXPECT_V0
 
 const raw = readFileSync(0, 'utf8').trim()
@@ -27,7 +28,11 @@ if (result === null || typeof result !== 'object' || Array.isArray(result)) {
 }
 
 const failures = []
-for (const key of CHECKS) {
+// Runtimes that call make_context_dir (lib.sh) also run the local-file image build.
+// With the v0 bundle, they also run v0's Image.fromDockerfile.
+const imageChecks = expectV0 === 'bundled' ? ['imageBuildOk', 'v0ImageOk'] : ['imageBuildOk']
+const checks = process.env.RUNTIME_TEST_EXPECT_IMAGE_BUILD === '1' ? [...CHECKS, ...imageChecks] : CHECKS
+for (const key of checks) {
   if (result[key] !== true) failures.push(`${key} (${result[key.replace(/Ok$/, 'Error')] ?? 'no detail'})`)
 }
 if (!expectV0) failures.push('RUNTIME_TEST_EXPECT_V0 is not set (run via run-all.sh)')

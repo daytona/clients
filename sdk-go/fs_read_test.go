@@ -62,7 +62,7 @@ func TestReadText_whenStrictUTF8(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, tc.body, text)
 			} else {
-				require.ErrorIs(t, err, ErrBadRequest)
+				requireBadRequestMessage(t, err, "file /a is not valid UTF-8; use ReadFile() for its bytes")
 			}
 		})
 	}

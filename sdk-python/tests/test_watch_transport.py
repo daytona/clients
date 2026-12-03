@@ -15,8 +15,10 @@ import threading
 import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.metadata import version
 from typing import Optional
 
+import httpx
 import pytest
 
 from daytona.v2._core import RequestSpec
@@ -216,7 +218,9 @@ async def test_watch_ends_with_typed_error_when_server_sends_error_after_start(b
         # Then
         assert isinstance(error, FileAccessDeniedError)
         assert (error.code, str(error), error.source) == (
-            "FILE_ACCESS_DENIED", "access denied", "DAYTONA_DAEMON"
+            "FILE_ACCESS_DENIED",
+            "access denied",
+            "DAYTONA_DAEMON",
         )
         assert handle.exit_error is error
         assert exits == [error]
@@ -237,7 +241,9 @@ async def test_watch_start_fails_with_typed_error_when_server_sends_error_before
         # Then
         error = caught.value
         assert (error.code, str(error), error.source) == (
-            "FILE_ACCESS_DENIED", "access denied", "DAYTONA_DAEMON"
+            "FILE_ACCESS_DENIED",
+            "access denied",
+            "DAYTONA_DAEMON",
         )
         assert exits == []
     finally:
@@ -246,7 +252,9 @@ async def test_watch_start_fails_with_typed_error_when_server_sends_error_before
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("phase", ["before", "after"])
-async def test_watch_reports_malformed_response_when_error_message_is_not_string(base: str, phase: str) -> None:
+async def test_watch_reports_malformed_response_when_error_message_is_not_string(
+    base: str, phase: str
+) -> None:
     # Given
     transport = AsyncTransport(f"{base}/error-{phase}-malformed")
     try:
@@ -332,7 +340,8 @@ async def test_concurrent_closes_of_one_response_stream_share_one_release(base: 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     ("case", "message"),
-    [("eof", "filesystem watch stream ended unexpectedly"), ("truncated", None)],
+    # The HTTP client's own text ("peer closed connection ...") is the cause, never the message.
+    [("eof", "filesystem watch stream ended unexpectedly"), ("truncated", "filesystem watch stream failed")],
 )
 async def test_a_watch_whose_stream_drops_ends_with_a_connection_error(
     base: str, case: str, message: Optional[str]
@@ -346,8 +355,42 @@ async def test_a_watch_whose_stream_drops_ends_with_a_connection_error(
 
     assert isinstance(error, ConnectionError)
     assert error.source == "SDK"
-    if message is not None:
-        assert str(error) == message
+    assert str(error) == message
+    if case == "truncated":
+        assert isinstance(error.__cause__, httpx.HTTPError)
+
+
+@pytest.mark.anyio
+async def test_a_log_stream_that_cannot_be_opened_keeps_the_transports_error() -> None:
+    # Only a body cut short is reported as a dropped stream: a refused
+    # connection never opened one, so it has no cursor to resume from.
+    from daytona.v2.process import AsyncProcessService
+
+    transport = AsyncTransport(_refused_url())
+    try:
+        with pytest.raises(ConnectionError) as caught:
+            async for _event in AsyncProcessService("sbx", transport).connect("p").stream_logs():
+                pass
+    finally:
+        await transport.close()
+    assert "process log stream" not in str(caught.value)
+    assert isinstance(caught.value.__cause__, httpx.ConnectError)
+
+
+@pytest.mark.anyio
+async def test_a_log_stream_cut_short_raises_a_connection_error_in_the_sdks_words(base: str) -> None:
+    from daytona.v2.process import AsyncProcessService
+
+    transport = AsyncTransport(f"{base}/truncated")
+    try:
+        with pytest.raises(ConnectionError) as caught:
+            async for _event in AsyncProcessService("sbx", transport).connect("p").stream_logs():
+                pass
+    finally:
+        await transport.close()
+    assert str(caught.value) == "process log stream failed before eof"
+    assert caught.value.source == "SDK"
+    assert isinstance(caught.value.__cause__, httpx.HTTPError)
 
 
 def _refused_url() -> str:
@@ -945,8 +988,24 @@ async def test_endless_heartbeats_before_start_are_refused_at_the_budget(base: s
     assert exits == []
 
 
+def _httpcore_before(release: tuple[int, ...]) -> bool:
+    parts = version("httpcore").split(".")[: len(release)]
+    return tuple(int(part) for part in parts) < release
+
+
 @pytest.mark.anyio
-@pytest.mark.parametrize("client_close", ["completes", "fails"])
+@pytest.mark.parametrize(
+    "client_close",
+    [
+        "completes",
+        # Freeing the connection when the client's close fails needs httpcore
+        # 1.0.3 or later; the SDK still allows older releases (httpx>=0.24).
+        pytest.param(
+            "fails",
+            marks=pytest.mark.skipif(_httpcore_before((1, 0, 3)), reason="needs httpcore 1.0.3 or later"),
+        ),
+    ],
+)
 async def test_an_owned_stream_whose_release_times_out_still_frees_its_connection(
     base: str, monkeypatch: pytest.MonkeyPatch, client_close: str
 ) -> None:

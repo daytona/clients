@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Sandbox, Image, Snapshot, ImagesService, SnapshotsService, VolumesService, SecretsService, ReservationsService, MacModelsService, PortsService, DockerService, SandboxVolumesService } from '../src/v2/index'
+import { Sandbox, Image, Snapshot, ImagesService, SnapshotsService, VolumesService, SecretsService, RegistriesService, ReservationsService, MacModelsService, PortsService, DockerService, SandboxVolumesService } from '../src/v2/index'
 
-it.each([Sandbox, Image, Snapshot, ImagesService, SnapshotsService, VolumesService, SecretsService, ReservationsService, MacModelsService, PortsService, DockerService, SandboxVolumesService])('refuses external construction of %s', (constructor) => {
+it.each([Sandbox, Image, Snapshot, ImagesService, SnapshotsService, VolumesService, SecretsService, RegistriesService, ReservationsService, MacModelsService, PortsService, DockerService, SandboxVolumesService])('refuses external construction of %s', (constructor) => {
   // Given no access to the package-internal construction token.
   const token = Symbol('external')
   // When a JavaScript caller attempts construction.

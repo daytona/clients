@@ -1183,7 +1183,7 @@ func TestSocketOnly_aBatchResultAfterTheDeadlineDoesNotEndTheWait(t *testing.T) 
 	fake := newFakeServer(t, nil)
 	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 	require.NoError(t, err)
-	w, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+	w, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 	require.NoError(t, err)
 	w.deadline = time.Now().Add(-time.Millisecond)
 	observer := &waitObserver{w: w, retry: &waitReadRetry{}}

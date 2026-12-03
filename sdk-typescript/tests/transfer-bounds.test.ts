@@ -17,6 +17,7 @@ import { join } from 'node:path'
 import { Daytona } from '../src/v2/Daytona'
 import { BadRequestError, ClientTimeoutError, FileNotFoundError, NotFoundError, PayloadTooLargeError } from '../src/v2/errors/DaytonaError'
 import { HttpTransport, createPlatformTokenProvider, forceFetchAdapterForTests, transferRequest } from '../src/v2/http'
+import { forceDenoForTests } from '../src/v2/boundedAdapter'
 import { attachHub, detachHub, eventsHubConfig } from '../src/v2/events'
 import { BodyBuffer, MAX_PREALLOCATION } from '../src/v2/bodyBuffer'
 import { readFetchText } from '../src/v2/errors/DaytonaError'
@@ -797,5 +798,40 @@ describe('transferRequest', () => {
     // Marked as a transfer some other way, the adapter refuses it too.
     await expect(transport.http.get('/files/download', { responseType: 'stream', daytona: { transfer: true } } as never)).rejects.toMatchObject({ statusCode: 500, source: 'SDK' })
     expect(hits).toBe(0)
+  })
+})
+
+describe('Deno connection reuse', () => {
+  let seen: Array<{ method: string | undefined; url: string | undefined; connection: string | undefined }> = []
+  beforeEach(() => {
+    seen = []
+    route = (request, response) => {
+      seen.push({ method: request.method, url: request.url, connection: request.headers.connection })
+      body('{}', { contentType: 'application/json' })(request, response)
+    }
+  })
+  afterEach(() => forceDenoForTests(undefined))
+
+  async function sendAll(): Promise<void> {
+    const transport = new HttpTransport(base, 't', 5_000)
+    await transport.postRaw('/files/bulk-download', { paths: ['/a'] }, transferRequest({ responseType: 'arraybuffer' }))
+    await transport.get('/files/download', transferRequest({ responseType: 'arraybuffer' }))
+    await transport.post('/files/search', { pattern: 'x' })
+  }
+
+  it('closes the connection of a transfer that sends a body on Deno, and only that one', async () => {
+    forceDenoForTests(true)
+    await sendAll()
+    expect(seen.map((request) => [request.method, request.url?.split('?')[0], request.connection])).toEqual([
+      ['POST', '/files/bulk-download', 'close'],
+      ['GET', '/files/download', 'keep-alive'],
+      ['POST', '/files/search', 'keep-alive'],
+    ])
+  })
+
+  it('keeps every connection alive elsewhere', async () => {
+    forceDenoForTests(false)
+    await sendAll()
+    expect(seen.map((request) => request.connection)).toEqual(['keep-alive', 'keep-alive', 'keep-alive'])
   })
 })

@@ -56,7 +56,7 @@ func (s *Sandbox) Wait(ctx context.Context, opts *WaitOptions) error {
 	if err != nil {
 		return err
 	}
-	w, err := s.newWait(states)
+	w, err := s.newWait("wait", states)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (s *Sandbox) Wait(ctx context.Context, opts *WaitOptions) error {
 	return w.run(ctx)
 }
 
-func (s *Sandbox) newWait(states []SandboxState) (*sandboxWait, error) {
+func (s *Sandbox) newWait(operation string, states []SandboxState) (*sandboxWait, error) {
 	if len(states) == 0 {
 		return nil, badRequest("wait requires at least one target state")
 	}
@@ -98,7 +98,8 @@ func (s *Sandbox) newWait(states []SandboxState) (*sandboxWait, error) {
 		terminal = append(terminal, SandboxStateDestroying)
 	}
 	return &sandboxWait{
-		sandbox: s, path: "/sandboxes/" + segment, states: slices.Clone(states), terminal: terminal,
+		sandbox: s, operation: operation, path: "/sandboxes/" + segment,
+		states: slices.Clone(states), terminal: terminal,
 	}, nil
 }
 

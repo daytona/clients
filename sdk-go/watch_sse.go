@@ -157,7 +157,7 @@ func fileWatchReadError(ctxErr error, readErr error) error {
 	}
 	var sdkError *Error
 	if errors.As(readErr, &sdkError) {
-		return readErr
+		return streamReadFailure(readErr, "filesystem watch stream failed")
 	}
 	return &Error{Source: "SDK", Message: "filesystem watch stream failed", Err: readErr, category: ErrConnection}
 }

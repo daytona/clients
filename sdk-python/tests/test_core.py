@@ -8301,7 +8301,11 @@ async def test_sandbox_wait_for_destroyed_holds_an_exact_long_poll_and_names_a_f
     assert exc_info.value.state == "error"
     assert exc_info.value.raw_state == "failed"
     assert exc_info.value.reason == "sandbox deletion did not finish"
-    assert str(exc_info.value) == "sandbox sbx reached terminal state error: sandbox deletion did not finish"
+    assert exc_info.value.operation == call
+    assert (
+        str(exc_info.value)
+        == f"{call} did not complete: sandbox sbx is error: sandbox deletion did not finish"
+    )
     assert sandbox.error == "sandbox deletion did not finish"
 
 
@@ -8366,6 +8370,9 @@ async def test_sandbox_wait_names_a_reason_only_from_a_read_of_the_reported_stat
     assert (exc_info.value.state, exc_info.value.raw_state) == ("error", reported)
     assert exc_info.value.reason == expected_reason
     assert api.specs == []
+    assert exc_info.value.operation == "wait"
+    message = "wait did not complete: sandbox sbx is error"
+    assert str(exc_info.value) == (message if expected_reason is None else f"{message}: {expected_reason}")
 
 
 @pytest.mark.anyio
@@ -8398,6 +8405,64 @@ def test_sandbox_terminal_state_error_without_a_reason_keeps_its_message() -> No
     error = SandboxTerminalStateError("sbx", "error", reason="")
     assert str(error) == "sandbox sbx reached terminal state error"
     assert error.reason is None
+    assert error.operation is None
+
+
+def test_sandbox_terminal_state_error_names_its_operation() -> None:
+    error = SandboxTerminalStateError("sbx", "started", raw_state="running", reason="", operation="pause")
+    assert str(error) == "pause did not complete: sandbox sbx is started"
+    assert (error.operation, error.state, error.raw_state, error.reason) == (
+        "pause",
+        "started",
+        "running",
+        None,
+    )
+    assert (error.status_code, error.code, error.source) == (409, "CONFLICT", "SDK")
+
+
+# #580: every lifecycle call names itself in the terminal-state error its wait
+# raises, whatever error the events hub handed the wait.
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("call", "responses"),
+    [
+        ("start", [_sandbox_detail_payload("sbx", "stopped"), {}]),
+        # A stop still settling, and a start another caller sent (joined).
+        ("start", [_sandbox_detail_payload("sbx", "stopping")]),
+        ("start", [_sandbox_detail_payload("sbx", "starting")]),
+        ("stop", [{}]),
+        ("pause", [{}]),
+        ("resume", [{}]),
+        ("restart", [{}]),
+        ("delete", [{}]),
+        ("wait", []),
+    ],
+)
+async def test_every_lifecycle_call_names_itself_in_a_terminal_state_error(
+    call: str, responses: list[object]
+) -> None:
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    failed = _sandbox_detail_payload("sbx", "failed")
+    failed["error"] = "the host failed"
+    api = RecordingTransport(responses)
+    bind_api(client, api)
+    sandbox = lazy_sandbox(client, "sbx")
+    # The hub's confirming read shows failed with its reason, then the wait
+    # raises the report.
+    sandbox._hub = _ReadThenRejectingHub(failed, "failed")  # type: ignore[assignment]
+
+    with pytest.raises(SandboxTerminalStateError) as exc_info:
+        await getattr(sandbox, call)(timeout=10)
+
+    error = exc_info.value
+    assert (error.operation, error.state, error.raw_state, error.reason) == (
+        call,
+        "error",
+        "failed",
+        "the host failed",
+    )
+    assert str(error) == f"{call} did not complete: sandbox sbx is error: the host failed"
+    assert (error.status_code, error.code, error.source) == (409, "CONFLICT", "SDK")
 
 
 @pytest.mark.anyio
@@ -9412,7 +9477,8 @@ def test_transport_decodes_json_bytes_errors_streams_and_request_helpers():
     assert transport.put("/helper").json() == {"method": "PUT"}
     assert transport.patch("/helper").json() == {"method": "PATCH"}
     assert transport.delete("/helper").json() == {"method": "DELETE"}
-    assert requests[0].url.query == b"q=a+b"
+    # httpx < 0.28 encodes the space as %20, later releases as +; both decode the same.
+    assert requests[0].url.params["q"] == "a b"
     transport.close()
 
 
@@ -9961,7 +10027,7 @@ class RecordingTransport:
 
     max_response_bytes = 0  # the client's cap (0 = no limit)
 
-    async def stream_bytes(self, spec: RequestSpec):
+    async def stream_bytes(self, spec: RequestSpec, *, failure_message: str | None = None):
         """The bytes of stream_lines, one LF per line."""
         async for line in self.stream_lines(spec):
             yield (line + "\n").encode()
@@ -10045,6 +10111,7 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
 
     from daytona.v2._gen.api import BuildLogDoneReason as BuildLogDoneReasonEnum
     from daytona.v2._gen.api import BuildLogGapReason as BuildLogGapReasonEnum
+    from daytona.v2._gen.api import RegistryKind as RegistryKindEnum
     from daytona.v2._gen.toolbox import ComputerUseDesktopFailureCode as ComputerUseDesktopFailureCodeEnum
     from daytona.v2._gen.toolbox import ComputerUseDesktopState as ComputerUseDesktopStateEnum
     from daytona.v2._gen.toolbox import DockerOwner as DockerOwnerEnum
@@ -10066,6 +10133,8 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
         ProcessReportedKind,
         ProcessState,
         ProcessStdinMode,
+        RegistryKind,
+        SetRegistryKind,
     )
 
     def literal_values(alias: object) -> set[str]:
@@ -10096,6 +10165,8 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
     assert literal_values(BuildLogGapReason) == enum_values(BuildLogGapReasonEnum)
     assert literal_values(ComputerUseDesktopState) == enum_values(ComputerUseDesktopStateEnum)
     assert literal_values(ComputerUseDesktopFailureCode) == enum_values(ComputerUseDesktopFailureCodeEnum)
+    assert literal_values(RegistryKind) == enum_values(RegistryKindEnum)
+    assert literal_values(SetRegistryKind) == enum_values(RegistryKindEnum)
 
 
 def test_unknown_fields_from_a_newer_server_are_tolerated() -> None:

@@ -291,6 +291,11 @@ export function inBrowser(): boolean {
       typeof (globalThis as { importScripts?: unknown }).importScripts === 'function')
 }
 
+/** What an aborted signal's waits reject with: its reason, or an `AbortError`. */
+function abortReasonOf(signal: AbortSignalLike): Error {
+  return signal.reason instanceof Error ? signal.reason : new DOMException('aborted', 'AbortError')
+}
+
 /**
  * Resolve with `promise`, or reject with the signal's reason as soon as it
  * aborts — WITHOUT cancelling the underlying work (it may be a token exchange
@@ -300,11 +305,11 @@ function abortableWait<T>(promise: Promise<T>, signal?: AbortSignalLike): Promis
   if (!signal) return promise
   if (signal.aborted) {
     promise.catch(() => undefined)
-    return Promise.reject(signal.reason instanceof Error ? signal.reason : new DOMException('aborted', 'AbortError'))
+    return Promise.reject(abortReasonOf(signal))
   }
   return new Promise<T>((resolve, reject) => {
     const onAbort = (): void => {
-      reject(signal.reason instanceof Error ? signal.reason : new DOMException('aborted', 'AbortError'))
+      reject(abortReasonOf(signal))
     }
     signal.addEventListener?.('abort', onAbort, { once: true })
     promise.then(
@@ -1629,12 +1634,18 @@ export class HttpTransport {
         ? requestConfig
         // Keep the caller's request meta (route template, sandbox id, retry flag).
         : { ...requestConfig, daytona: { ...(requestConfig as DaytonaAxiosRequestConfig | undefined)?.daytona, deadlineAt } } as DaytonaAxiosRequestConfig
-    const token = await withinDeadline(auth.bearer(), credentialDeadline())
+    // The caller's signal also ends a wait for the credential (the mint
+    // itself, shared by concurrent calls, is not cancelled), and an aborted
+    // signal starts no credential work.
+    const signal = config?.signal as AbortSignalLike | undefined
+    if (signal?.aborted) throw abortReasonOf(signal)
+    const token = await abortableWait(withinDeadline(auth.bearer(), credentialDeadline()), signal)
     try {
       return await run(bounded(withBearer(config, token)))
     } catch (error) {
       if (!(error instanceof DaytonaError) || error.statusCode !== 401) throw error
-      const fresh = await withinDeadline(auth.onUnauthorized(token), credentialDeadline())
+      if (signal?.aborted) throw abortReasonOf(signal)
+      const fresh = await abortableWait(withinDeadline(auth.onUnauthorized(token), credentialDeadline()), signal)
       if (fresh === undefined || fresh === token) throw error
       return run(bounded(withBearer(config, fresh)))
     }
@@ -2099,23 +2110,25 @@ function connectionErrorFrom(error: unknown): ConnectionError {
  * One read of an SSE body. A failure of the body itself (a truncated body or a
  * reset socket: undici's "terminated") is a dropped connection, so every SSE
  * consumer sees `ConnectionError` (source `SDK`, the runtime's error as its
- * cause), as the Python transport reports it. An abort and the SDK's own
- * errors pass through unchanged.
+ * cause), as the Python transport reports it, with the stream's own `failure`
+ * message (else the runtime's). An abort and the SDK's own errors pass through
+ * unchanged.
  */
-async function readSseChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<ReadableStreamReadResult<Uint8Array>> {
+async function readSseChunk(reader: ReadableStreamDefaultReader<Uint8Array>, failure: string | undefined): Promise<ReadableStreamReadResult<Uint8Array>> {
   try {
     return await reader.read()
   } catch (error) {
     if (error instanceof DaytonaError || isAbortError(error)) throw error
-    throw new ConnectionError(error instanceof Error ? error.message : String(error), { cause: error })
+    throw new ConnectionError(failure ?? (error instanceof Error ? error.message : String(error)), { cause: error })
   }
 }
 
 /**
  * The messages of an SSE body. With a `bound`, each event is bounded by it
- * as its bytes arrive (see {@link SseBound}).
+ * as its bytes arrive (see {@link SseBound}). `failure` is the message of the
+ * `ConnectionError` a body that cannot be read to its end throws.
  */
-export async function* sseMessages(response: Response, bound?: SseBound): AsyncIterable<SizedSseMessage> {
+export async function* sseMessages(response: Response, bound?: SseBound, failure?: string): AsyncIterable<SizedSseMessage> {
   const body = response.body
   if (!body) return
   const reader = body.getReader()
@@ -2123,7 +2136,7 @@ export async function* sseMessages(response: Response, bound?: SseBound): AsyncI
   let streamDone = false
   try {
     for (;;) {
-      const { value, done } = await readSseChunk(reader)
+      const { value, done } = await readSseChunk(reader, failure)
       if (done) {
         streamDone = true
         break

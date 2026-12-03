@@ -239,6 +239,11 @@ class SandboxTerminalStateError(ConflictError):
     ``pause()`` that fails reports ``started``, and a ``resume()`` that
     cannot finish reports ``stopped``. Either way, the operation did not
     complete.
+    ``operation`` names the call whose wait ended (``"start"``, ``"stop"``,
+    ``"pause"``, ``"resume"``, ``"restart"``, ``"delete"`` or ``"wait"``),
+    and the message reads ``pause did not complete: sandbox <id> is
+    started``; it is ``None`` on an error built without one, whose message
+    reads ``sandbox <id> reached terminal state <state>``.
     ``reason`` is the server's explanation of that state, when it gave one
     (for example why a deletion did not finish); the message ends with it.
     """
@@ -250,8 +255,12 @@ class SandboxTerminalStateError(ConflictError):
         *,
         raw_state: Optional[str] = None,
         reason: Optional[str] = None,
+        operation: Optional[str] = None,
     ) -> None:
-        message = f"sandbox {sandbox_id} reached terminal state {state}"
+        if operation:
+            message = f"{operation} did not complete: sandbox {sandbox_id} is {state}"
+        else:
+            message = f"sandbox {sandbox_id} reached terminal state {state}"
         if reason:
             message = f"{message}: {reason}"
         super().__init__(
@@ -263,6 +272,7 @@ class SandboxTerminalStateError(ConflictError):
         self.state: SandboxState = state
         self.raw_state: Optional[str] = raw_state
         self.reason: Optional[str] = reason or None
+        self.operation: Optional[str] = operation or None
 
 
 class PreconditionFailedError(DaytonaError):

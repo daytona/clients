@@ -28,7 +28,7 @@ func TestStart_whenReadConsumesBudget_sendsNoAction(t *testing.T) {
 					detail["status"] = state
 					writeJSON(t, w, detail)
 				})
-				wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+				wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 				require.NoError(t, err)
 				wait.deadline = time.Now().Add(-time.Second)
 				sandbox.info.State = sandboxState(state)

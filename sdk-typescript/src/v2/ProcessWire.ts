@@ -432,6 +432,22 @@ export function streamEvent(message: SseMessage): StreamLogEvent | undefined {
   }
 }
 
+// Canonical padded base64 (RFC 4648 section 3.5): the bits a padded group leaves
+// unused are zero, so the last symbol before `==` has a value divisible by 16
+// (A, Q, g, w) and the one before `=` a value divisible by 4.
+const STANDARD_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$/
+
+/** A log frame's `base64` payload as bytes; anything but standard padded base64 is a malformed response. */
+export function logFrameBytes(data: string): Uint8Array {
+  if (!STANDARD_BASE64.test(data)) throw malformedResponse('process log page: frame data must be standard padded base64')
+  const maybeBuffer = (globalThis as { Buffer?: { from(input: string, encoding: 'base64'): Uint8Array } }).Buffer
+  if (maybeBuffer) {
+    const decoded = maybeBuffer.from(data, 'base64')
+    return new Uint8Array(decoded.buffer, decoded.byteOffset, decoded.byteLength)
+  }
+  return Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
+}
+
 export function base64Encode(data: Uint8Array): string {
   const maybeBuffer = (globalThis as { Buffer?: { from(input: Uint8Array): { toString(encoding: 'base64'): string } } }).Buffer
   if (maybeBuffer) return maybeBuffer.from(data).toString('base64')

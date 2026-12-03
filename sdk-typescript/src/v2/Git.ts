@@ -14,6 +14,7 @@ import { gitCommitFromWire, gitCommitResponseFromWire, gitRemoteFromWire, gitSta
 import { MAX_TIMER_DELAY_MS } from './options.js'
 import { deepFrozen } from './frozen.js'
 import { pathSequence } from './filesystemInputs.js'
+import { abortAware, callSignal, throwIfAborted } from './abort.js'
 
 export interface CloneOptions {
   /** Where to clone to, inside the sandbox. */
@@ -23,10 +24,23 @@ export interface CloneOptions {
   /** Shallow clone with this many commits. */
   readonly depth?: number
   readonly insecureSkipTls?: boolean
+  /**
+   * The SDK sends `username` and `password` as given, but the sandbox uses
+   * them only as a pair: with just one of them the clone runs without
+   * credentials.
+   */
   readonly username?: string
+  /** Used only together with `username`. */
   readonly password?: string
-  /** Request budget in seconds; default 1800. */
+  /** Request budget in seconds; default 1800, `0` for no limit. */
   readonly timeoutSeconds?: number
+  /**
+   * Aborting it ends the call: the request is cancelled and the call rejects
+   * with the cancellation error (`REQUEST_CANCELLED`, 499, with the signal's
+   * reason as `cause`); an already aborted signal sends no request. A clone the sandbox already
+   * started may still finish there.
+   */
+  readonly signal?: AbortSignal
 }
 
 export interface CommitOptions {
@@ -41,12 +55,26 @@ export interface InitOptions {
 }
 
 export interface CredentialOptions {
+  /**
+   * The SDK sends `username` and `password` as given, but the sandbox uses
+   * them only as a pair: with just one of them the operation runs without
+   * credentials.
+   */
   readonly username?: string
+  /** Used only together with `username`. */
   readonly password?: string
   readonly branch?: string
+  /** A remote configured in the repository (see `listRemotes()`), not a URL. */
   readonly remote?: string
-  /** Request budget in seconds; default 1800. */
+  /** Request budget in seconds; default 1800, `0` for no limit. */
   readonly timeoutSeconds?: number
+  /**
+   * Aborting it ends the call: the request is cancelled and the call rejects
+   * with the cancellation error (`REQUEST_CANCELLED`, 499, with the signal's
+   * reason as `cause`); an already aborted signal sends no request. A pull or push the sandbox already
+   * started may still finish there.
+   */
+  readonly signal?: AbortSignal
 }
 
 export interface PushOptions extends CredentialOptions {
@@ -62,6 +90,7 @@ export interface GitConfigOptions {
 }
 
 export interface ResetOptions {
+  /** One of `mixed` (Git's default), `soft`, `hard`, `merge` or `keep`. */
   readonly mode?: string
   readonly target?: string
   readonly files?: readonly string[]
@@ -84,13 +113,13 @@ export interface RestoreOptions {
 }
 
 const CLONE_OPTION_KEYS = optionKeys<CloneOptions>()({
-  path: true, branch: true, commitId: true, depth: true, insecureSkipTls: true, username: true, password: true, timeoutSeconds: true,
+  path: true, branch: true, commitId: true, depth: true, insecureSkipTls: true, username: true, password: true, timeoutSeconds: true, signal: true,
 })
 const COMMIT_OPTION_KEYS = optionKeys<CommitOptions>()({ author: true, email: true, allowEmpty: true })
 const INIT_OPTION_KEYS = optionKeys<InitOptions>()({ bare: true, initialBranch: true })
-const CREDENTIAL_OPTION_KEYS = optionKeys<CredentialOptions>()({ username: true, password: true, branch: true, remote: true, timeoutSeconds: true })
+const CREDENTIAL_OPTION_KEYS = optionKeys<CredentialOptions>()({ username: true, password: true, branch: true, remote: true, timeoutSeconds: true, signal: true })
 const PUSH_OPTION_KEYS = optionKeys<PushOptions>()({
-  username: true, password: true, branch: true, remote: true, timeoutSeconds: true, setUpstream: true,
+  username: true, password: true, branch: true, remote: true, timeoutSeconds: true, setUpstream: true, signal: true,
 })
 const GIT_CONFIG_OPTION_KEYS = optionKeys<GitConfigOptions>()({ path: true, scope: true })
 const RESET_OPTION_KEYS = optionKeys<ResetOptions>()({ mode: true, target: true, files: true })
@@ -110,7 +139,14 @@ export class GitService {
     this.transport = transport
   }
 
-  /** Clone a repository, optionally shallow and with per-call TLS relaxation. */
+  /**
+   * Clone a repository, optionally shallow and with per-call TLS relaxation.
+   *
+   * A timeout or an abort ends the SDK's wait, not the clone: a clone that
+   * times out can keep running and leave `path` behind, and a retry into the
+   * same path then fails because it is not empty. Clone into a new path, or
+   * remove the old one first.
+   */
   public async clone(url: string, options: CloneOptions): Promise<void> {
     assertKnownOptions('CloneOptions', options, CLONE_OPTION_KEYS)
     const depth = validateCloneDepth(options.depth)
@@ -125,7 +161,9 @@ export class GitService {
       username: options.username,
       password: options.password,
     }
-    await this.transport.post<void>('/git/clone', body, timeoutConfig(options.timeoutSeconds))
+    const signal = remoteSignal(options.signal, 'git clone')
+    await this.transport.post<void>('/git/clone', body, timeoutConfig(options.timeoutSeconds, signal))
+      .catch((error: unknown) => { throw abortAware(error, signal, 'git clone') })
   }
 
   public async init(path: string, options: InitOptions = {}): Promise<void> {
@@ -201,7 +239,16 @@ export class GitService {
     return gitCommitResponseFromWire(await this.transport.post<toolbox.CommitResponse>('/git/commit', body))
   }
 
-  /** Pull from the configured or named remote. */
+  /**
+   * Pull from the configured or named remote.
+   *
+   * Fast-forward only: when the histories have diverged it fails instead of
+   * merging. With neither `branch` nor `remote` it pulls the checked-out
+   * branch's configured upstream; otherwise it pulls the checked-out branch
+   * from `remote` (default `origin`), and `branch`, when given, must name the
+   * checked-out branch (else `BadRequestError`). A timeout or an abort ends
+   * the SDK's wait, not the pull in the sandbox.
+   */
   public async pull(path: string, options: CredentialOptions = {}): Promise<void> {
     assertKnownOptions('CredentialOptions', options, CREDENTIAL_OPTION_KEYS)
     const body: toolbox.RepoRequest = {
@@ -211,10 +258,16 @@ export class GitService {
       branch: options.branch,
       remote: options.remote,
     }
-    await this.transport.post<void>('/git/pull', body, timeoutConfig(options.timeoutSeconds))
+    const signal = remoteSignal(options.signal, 'git pull')
+    await this.transport.post<void>('/git/pull', body, timeoutConfig(options.timeoutSeconds, signal))
+      .catch((error: unknown) => { throw abortAware(error, signal, 'git pull') })
   }
 
-  /** Push to the configured or named remote. */
+  /**
+   * Push to the configured or named remote: `branch` (default: the
+   * checked-out branch) goes to `remote` (default `origin`). A timeout or an
+   * abort ends the SDK's wait, not the push in the sandbox.
+   */
   public async push(path: string, options: PushOptions = {}): Promise<void> {
     assertKnownOptions('PushOptions', options, PUSH_OPTION_KEYS)
     const body: toolbox.RepoRequest = {
@@ -225,7 +278,9 @@ export class GitService {
       remote: options.remote,
       setUpstream: optionalBoolean(options.setUpstream, 'setUpstream') === true ? true : undefined,
     }
-    await this.transport.post<void>('/git/push', body, timeoutConfig(options.timeoutSeconds))
+    const signal = remoteSignal(options.signal, 'git push')
+    await this.transport.post<void>('/git/push', body, timeoutConfig(options.timeoutSeconds, signal))
+      .catch((error: unknown) => { throw abortAware(error, signal, 'git push') })
   }
 
   /** The config value, or undefined when the key is not set. */
@@ -287,7 +342,7 @@ export class GitService {
     await this.transport.post<void>('/git/checkout', body)
   }
 
-  /** List commits, newest first. */
+  /** List commits, newest first: the whole log in one page, with no paging. */
   public async history(path: string): Promise<ListResult<GitCommit>> {
     const data = await this.transport.get<toolbox.CommitInfo[] | ListResult<toolbox.CommitInfo>>('/git/history', { params: { path } })
     return listItems(data, 'items', 'git history response', gitCommitFromWire)
@@ -316,9 +371,16 @@ function validateCloneDepth(depth: number | undefined): number | undefined {
   return depth
 }
 
-/** The request budget of a remote git operation, in axios milliseconds. */
-function timeoutConfig(timeoutSeconds: number | undefined): { readonly timeout: number } {
-  if (timeoutSeconds === undefined) return { timeout: GIT_REMOTE_TIMEOUT_SECONDS * 1000 }
+/** A remote call's `signal`, checked; an already aborted one throws before any request. */
+function remoteSignal(signal: unknown, what: string): AbortSignal | undefined {
+  const checked = callSignal(signal)
+  throwIfAborted(checked, what)
+  return checked
+}
+
+/** The request budget of a remote git operation, in axios milliseconds, with the caller's signal. */
+function timeoutConfig(timeoutSeconds: number | undefined, signal: AbortSignal | undefined): { readonly timeout: number; readonly signal?: AbortSignal } {
+  if (timeoutSeconds === undefined) return { timeout: GIT_REMOTE_TIMEOUT_SECONDS * 1000, signal }
   if (typeof timeoutSeconds !== 'number' || !Number.isFinite(timeoutSeconds) || timeoutSeconds < 0) {
     throw new BadRequestError('timeoutSeconds must be a non-negative finite number of seconds', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   }
@@ -326,5 +388,5 @@ function timeoutConfig(timeoutSeconds: number | undefined): { readonly timeout: 
   // SDK's own: 0, or a value above the longest timer, is no limit, as for
   // every 2.x timeout.
   const timeoutMs = Math.ceil(timeoutSeconds * 1000)
-  return { timeout: timeoutMs > MAX_TIMER_DELAY_MS ? 0 : timeoutMs }
+  return { timeout: timeoutMs > MAX_TIMER_DELAY_MS ? 0 : timeoutMs, signal }
 }
