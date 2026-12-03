@@ -1552,9 +1552,15 @@ export class WaitHub {
     } else {
       const [key, region] = this.socketKeyFor(sandboxId, regionHint)
       const sock = this.ensureSocket(key, region)
-      const held = sock.subscriptions.has(sandboxId) && !sock.snapshotPending.has(sandboxId)
+      let held = sock.subscriptions.has(sandboxId) && !sock.snapshotPending.has(sandboxId)
         ? sock.states.get(sandboxId)
         : undefined
+      if (held !== undefined && this.judgeRefutedRepeat(sock, sandboxId, sock.rawStates.get(sandboxId) ?? '', sock.versions.get(sandboxId) ?? -1)) {
+        // A held repeat of a report a read refuted decides nothing, not even
+        // for a wait whose target it is: the stored read judges the new wait
+        // instead, as for a frame repeating it.
+        held = undefined
+      }
       if (held !== undefined) {
         const verdict = evaluate(predicate, held)
         const outcome = withReason({ state: held, rawState: sock.rawStates.get(sandboxId) ?? '', held: true }, sock.reasons.get(sandboxId))
@@ -2847,14 +2853,9 @@ export class WaitHub {
     if (sock.refuted.get(identity) === reportKey(outcome.rawState, version)) {
       // The report a read refuted, repeated (a stale sweep, a final check, a
       // reconnect, another spelling of the sandbox): it decides nothing; its
-      // re-reads go on. A wait that has not judged the latest read yet judges
-      // it now.
+      // re-reads go on.
       sock.repeatedAt.set(identity, Date.now())
-      const current = sock.confirms.get(identity)
-      if (current?.read !== undefined && !replay) {
-        if (!current.ids.includes(sandboxId)) current.ids.push(sandboxId)
-        this.applyRead(current, this.unjudged(current))
-      }
+      if (!replay) this.judgeRefutedRepeat(sock, sandboxId, outcome.rawState, version)
       return
     }
     sock.repeatedAt.delete(identity)
@@ -2903,6 +2904,18 @@ export class WaitHub {
    * plain read of the sandbox, shared by every wait on the id. A report a read
    * already refuted decides nothing; one being read now waits for that read.
    */
+  /** Whether `(rawState, version)` repeats the sandbox's report a read refuted on `sock`; if it does, a wait that has not judged the latest read yet judges it now (no new read). */
+  private judgeRefutedRepeat(sock: SocketState, sandboxId: string, rawState: string, version: number): boolean {
+    const identity = sandboxIdentity(sandboxId)
+    if (sock.refuted.get(identity) !== reportKey(rawState, version)) return false
+    const current = sock.confirms.get(identity)
+    if (current?.read !== undefined) {
+      if (!current.ids.includes(sandboxId)) current.ids.push(sandboxId)
+      this.applyRead(current, this.unjudged(current))
+    }
+    return true
+  }
+
   private reportTerminal(sock: SocketState, sandboxId: string, report: WaitOutcome, version: number): void {
     const key = reportKey(report.rawState, version)
     const identity = sandboxIdentity(sandboxId)

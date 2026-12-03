@@ -1542,7 +1542,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   wait as it is (`start()` / `resume()` of a macOS sandbox still reads it once for
   its boot mode and reservation, as above), except in the steps of `restart()`:
   there a held target counts only once a fresh snapshot from the stream
-  confirms it, since it may be from before the restart.
+  confirms it, since it may be from before the restart. A held state that
+  repeats a report a confirming read refuted decides nothing, for any wait:
+  the new wait is judged by that read instead.
 - **A spent budget** throws `RequestTimeoutError`, except while a terminal report is
   still unconfirmed: then the wait ends with that reported state
   (`SandboxTerminalStateError`). The handle keeps the last state it was told.

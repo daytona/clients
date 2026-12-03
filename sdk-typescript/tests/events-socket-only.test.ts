@@ -20,6 +20,7 @@ import type { AxiosInstance } from 'axios'
 import { CLIENT_RULES, CONFIRM_RULES, WaitHub, regionOf, defaultWsFactory, fallbackRetryPauseMs, mintRefusedPauseMs, finalCheckSchedule, frameChunks, otherKind, sandboxIdentity, targetPredicate } from '../src/v2/events'
 import type { EventsHubConfig, WaitOutcome } from '../src/v2/events'
 import { waitForSandboxState } from '../src/v2/sandboxWait'
+import { createSandbox as makeSandbox } from './helpers/sandbox'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
 import { AuthenticationError, BadRequestError, ClientClosedError, ClientTimeoutError, NotFoundError, NotSupportedError, RateLimitError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError, createDaytonaError } from '../src/v2/errors/DaytonaError'
 import type { SandboxDto, SandboxState } from '../src/v2/types'
@@ -3193,6 +3194,48 @@ describe('review round 5', () => {
       expect(asked.flat()).toHaveLength(sandboxes)
       for (const names of asked) expect(new Set(names.map(sandboxIdentity)).size).toBe(names.length)
       expect([...sock().confirms.values()].map((confirm) => confirm.reads)).toEqual(Array(sandboxes).fill(1))
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it.each(['hub', 'wait', 'delete'] as const)('does not decide a wait registering on a refuted held target (%s)', async (kind) => {
+    // An unbounded wait for started sees deleted@9; its confirming read shows
+    // booting, which refutes the report, and the socket keeps deleted@9
+    // held. A later wait for destroyed (the hub's, a public wait() or
+    // delete()) registers on that held state: a repeat of a refuted report
+    // decides nothing, not even for a wait whose target it is. It judges the
+    // stored read (booting) and keeps waiting, with no new read.
+    const api = fakeApi(() => 'booting')
+    const deletes: string[] = []
+    ;(api.instance as unknown as { delete: jest.Mock }).delete = jest.fn(async (url: string) => {
+      deletes.push(url)
+      return { data: {}, headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const settled: string[] = []
+    const track = (name: string, promise: Promise<unknown>): void => {
+      void promise.then(() => settled.push(name), () => settled.push(name))
+    }
+    try {
+      track('first', h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance }))
+      await until(() => ws.subscribed().flat().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'deleted', version: 9 })
+      const sock = [...(h as unknown as { sockets: Map<string, { refuted: Map<string, unknown> }> }).sockets.values()][0]!
+      await until(() => sock.refuted.size === 1)
+      expect(api.singleReads).toEqual(['abc-regiona'])
+      const other = makeSandbox(detail('abc-regiona', 'booting'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+      if (kind === 'hub') track('second', h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>(['error'])), { timeout: 0, reader: api.instance }))
+      else if (kind === 'wait') track('second', other.wait({ until: 'destroyed', timeoutSeconds: 0 }))
+      else {
+        track('second', other.delete({ timeoutSeconds: 0 }))
+        await until(() => deletes.length === 1)
+      }
+      for (let pass = 0; pass < 50; pass++) await new Promise((r) => setImmediate(r))
+      expect(settled).toEqual([])
+      expect(other.state).not.toBe('destroyed')
+      expect(api.singleReads).toEqual(['abc-regiona'])
     } finally {
       await h.detach()
     }

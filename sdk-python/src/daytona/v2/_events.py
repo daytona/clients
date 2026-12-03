@@ -1391,6 +1391,13 @@ class WaitHub:
                 if sandbox_id in sock.subscriptions and sandbox_id not in sock.snapshot_pending
                 else None
             )
+            if held is not None and self._judge_refuted_repeat(
+                sock, sandbox_id, sock.raw_states.get(sandbox_id, ""), sock.versions.get(sandbox_id, -1)
+            ):
+                # A held repeat of a report a read refuted decides nothing,
+                # not even for a wait whose target it is: the stored read
+                # judges the new wait instead, as for a frame repeating it.
+                held = None
             if held is not None:
                 verdict = _evaluate(predicate, held, sandbox_id)
                 outcome = WaitOutcome(
@@ -2574,14 +2581,10 @@ class WaitHub:
         if sock.refuted.get(identity) == (outcome.raw_state, version):
             # The report a read refuted, repeated (a stale sweep, a final
             # check, a reconnect, another spelling of the sandbox): it decides
-            # nothing; its re-reads go on. A wait that has not judged the
-            # latest read yet judges it now.
+            # nothing; its re-reads go on.
             sock.repeated_at[identity] = _clock.monotonic()
-            current = sock.confirms.get(identity)
-            if current is not None and current.read is not None and not replay:
-                if sandbox_id not in current.ids:
-                    current.ids.append(sandbox_id)
-                self._apply_read(current, self._unjudged(current))
+            if not replay:
+                self._judge_refuted_repeat(sock, sandbox_id, outcome.raw_state, version)
             return
         sock.repeated_at.pop(identity, None)
         current = sock.confirms.get(identity)
@@ -2629,6 +2632,22 @@ class WaitHub:
     # ------------------------------------------------------------------
     # Confirming reads (client_rules.confirm)
     # ------------------------------------------------------------------
+
+    def _judge_refuted_repeat(
+        self, sock: _SocketState, sandbox_id: str, raw_state: str, version: int
+    ) -> bool:
+        """Whether ``(raw_state, version)`` repeats the sandbox's report a
+        read refuted on ``sock``. If it does, a wait that has not judged the
+        latest read yet judges it now (no new read)."""
+        identity = sandbox_identity(sandbox_id)
+        if sock.refuted.get(identity) != (raw_state, version):
+            return False
+        current = sock.confirms.get(identity)
+        if current is not None and current.read is not None:
+            if sandbox_id not in current.ids:
+                current.ids.append(sandbox_id)
+            self._apply_read(current, self._unjudged(current))
+        return True
 
     def _report_terminal(
         self, sock: _SocketState, sandbox_id: str, report: WaitOutcome, version: int

@@ -1027,7 +1027,10 @@ skipping exist only in the TypeScript tool).
   the user-facing statement of these rules is each SDK README's "How waits
   work", which the other docs point to): a target state the socket reports
   ends the wait. A target the hub already held when the wait registered ends
-  it too, except under restart's `confirm_held` / `confirmHeld`, where it is
+  it too, unless it repeats a report a read refuted (then it decides nothing,
+  and the new wait judges that stored read: Python `_judge_refuted_repeat`,
+  TypeScript `judgeRefutedRepeat`, Go `repeatsRefuted`), and except under
+  restart's `confirm_held` / `confirmHeld`, where it is
   confirmed by re-subscribing the id: only the snapshot that answers a
   subscribe sent since then decides (each id keeps the send times of its
   unanswered subscribes, per socket and cleared when it closes, Python

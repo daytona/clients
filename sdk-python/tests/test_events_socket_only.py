@@ -4217,6 +4217,64 @@ async def test_braced_and_urn_uuid_spellings_carry_no_region_tag(spelling: str) 
         await hub._close_hub()
 
 
+async def _loop_passes(count: int = 200) -> None:
+    for _ in range(count):
+        await asyncio.sleep(0)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("kind", ["hub", "wait", "delete"])
+async def test_a_wait_registering_on_a_refuted_held_target_is_not_decided_by_it(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    # An unbounded wait for started sees deleted@9; its confirming read shows
+    # booting, which refutes the report, and the socket keeps deleted@9
+    # held. A later wait for destroyed (the hub's, a public wait() or
+    # delete()) registers on that held state: a repeat of a refuted report
+    # decides nothing, not even for a wait whose target it is. It judges the
+    # stored read (booting) and keeps waiting, with no new read.
+    fc = FakeConnector()
+    client = _client(monkeypatch, fc)
+    ws = fc.prepare()
+    api = _Api(lambda _sid: "booting")
+    sid = "abc-region-a"
+    tasks: List[asyncio.Task[object]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            deleted = router.delete(url__regex=r"/sandboxes/[^/]+$").mock(
+                return_value=httpx.Response(202, json={})
+            )
+            sandbox = lazy_sandbox(client, sid)
+            tasks.append(asyncio.create_task(sandbox.wait(until="started", timeout=0)))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": sid, "status": "deleted", "version": 9})
+            hub = client._hub
+            assert hub is not None
+            await _until(lambda: bool(next(iter(hub._sockets.values())).refuted))
+            assert api.single_reads == [sid]
+            other = lazy_sandbox(client, sid)
+            if kind == "hub":
+                predicate = _TargetPredicate(
+                    states=frozenset({"destroyed"}), terminal_states=frozenset({"error"})
+                )
+                tasks.append(asyncio.create_task(hub.wait(sid, predicate, timeout=0)))
+            elif kind == "wait":
+                tasks.append(asyncio.create_task(other.wait(until="destroyed", timeout=0)))
+            else:
+                tasks.append(asyncio.create_task(other.delete(timeout=0)))
+                await _until(lambda: deleted.called)
+            await _loop_passes()
+            assert not tasks[0].done() and not tasks[1].done()
+            assert other.state != "destroyed"
+            assert api.single_reads == [sid]
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await client.close()
+
+
 @pytest.mark.anyio
 async def test_an_older_frame_under_another_spelling_keeps_the_confirmation() -> None:
     # Waits on two spellings of one sandbox. failed@2 under the first starts

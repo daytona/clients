@@ -512,7 +512,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   wait as it is (`Start` / `Resume` of a macOS sandbox still reads it once for
   its boot mode and reservation, as above), except in the steps of `Restart`:
   there a held target counts only once a fresh snapshot from the stream
-  confirms it, since it may be from before the restart.
+  confirms it, since it may be from before the restart. A held state that
+  repeats a report a confirming read refuted decides nothing, for any wait:
+  the new wait is judged by that read instead.
 - **A spent budget** returns `daytona.ErrRequestTimeout`, except while a terminal report is
   still unconfirmed: then the wait ends with that reported state
   (`*daytona.SandboxTerminalStateError`). The handle keeps the last state it was told.
