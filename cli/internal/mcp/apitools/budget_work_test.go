@@ -158,3 +158,26 @@ func TestBudgetKeepsThePageCursorWhenItTrimsANestedArray(t *testing.T) {
 	require.Equal(t, "page-end", page.NextCursor)
 	require.Equal(t, []string{"A response item exceeded the output budget; use narrower filters."}, out.Notes)
 }
+
+func TestBudgetGivesNoLimitAdviceForAResponseWithoutPages(t *testing.T) {
+	// Given: a response whose schema declares no next_cursor, like a catalog,
+	// with a top-level array too large to keep whole.
+	item := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{"name": {Type: "string"}}}
+	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
+		"regions": {Type: "array", Items: item},
+	}}
+	regions := make([]map[string]string, 40)
+	for i := range regions {
+		regions[i] = map[string]string{"name": strings.Repeat("r", 1000)}
+	}
+	body, err := json.Marshal(map[string]any{"regions": regions})
+	require.NoError(t, err)
+	// When
+	out := filteredFixture(t, string(body), schema)
+	// Then: the array is cut with the generic note; the operation takes no
+	// limit or cursor, so none is advised.
+	require.True(t, fitsResponse(out))
+	require.Positive(t, out.OmittedItems)
+	require.Empty(t, out.NextCursor)
+	require.Equal(t, []string{"A response item exceeded the output budget; use narrower filters."}, out.Notes)
+}

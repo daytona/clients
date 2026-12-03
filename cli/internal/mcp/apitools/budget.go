@@ -248,7 +248,7 @@ func trimResponse(out Response, root *responseNode, target responseArray) Respon
 	kept := len(target.node.array)
 	out.Truncated = true
 	out.OmittedItems += target.total - kept
-	if !isPage(root, target.node) {
+	if !isPage(out, root, target.node) {
 		// An array inside an item pages nothing: the page's own cursor still
 		// continues the listing past this page, so it stays.
 		const note = "A response item exceeded the output budget; use narrower filters."
@@ -292,14 +292,18 @@ func trimResponse(out Response, root *responseNode, target responseArray) Respon
 	return out
 }
 
-// isPage reports whether array is the response's page: the body itself, or a
-// property of the body object, where a list operation's items are (on the
-// last page there is no next_cursor).
-func isPage(root, array *responseNode) bool {
-	if array == root {
-		return true
-	}
+// isPage reports whether array is the response's page: a property of the body
+// object of a response whose schema declares next_cursor (on the last page
+// the body has none). Other responses take no cursor and no limit.
+func isPage(out Response, root, array *responseNode) bool {
 	if root.kind != '{' {
+		return false
+	}
+	paged := false
+	for _, schema := range (schemaSet{out.schema}).expand(root, true) {
+		paged = paged || schema.Properties["next_cursor"] != nil
+	}
+	if !paged {
 		return false
 	}
 	for key, child := range root.object {
