@@ -2594,9 +2594,7 @@ describe('a terminal state the hub reports, on the real hub', () => {
     const fc = makeFakeConnector()
     const ws = fc.prepare()
     const api = mockAxios()
-    // A short subscribe flush, so the re-subscribe goes out well inside the
-    // 50 ms window it has (one it could not send would read too).
-    const hub = makeHub(fc, { api, timings: { pongDeadlineMs: 50, subscribeFlushMs: 5 } })
+    const hub = makeHub(fc, { api, timings: { pongDeadlineMs: 50 } })
     try {
       const outcome = await hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 400 })
       expect(outcome.state).toBe('started')

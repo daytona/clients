@@ -727,6 +727,11 @@ function eventsDisabledEnv(): boolean {
   return ['0', 'false', 'off'].includes(ambientText(val).toLowerCase())
 }
 
+/** Whether the socket has an open connection now. */
+function isOpen(sock: SocketState): boolean {
+  return sock.ws !== undefined && sock.ws.readyState === WS_OPEN
+}
+
 function unrefTimer(t: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>): void {
   if (typeof t === 'object' && typeof (t as NodeJS.Timeout).unref === 'function') {
     ;(t as NodeJS.Timeout).unref()
@@ -1435,6 +1440,8 @@ export class WaitHub {
       }
     }
     destination.wake?.()
+    // A final check waiting for its re-subscribe looks at its new socket.
+    this.notifySubscribes()
     if (destination.ws !== undefined && destination.ws.readyState === WS_OPEN && movedIds.length > 0) {
       void this.sendSubscribeIds(destination, movedIds)
     }
@@ -1783,13 +1790,17 @@ export class WaitHub {
     if (waiter.settled || waiter.slot !== undefined) return
     const sock = this.findSocketForSandbox(waiter.sandboxId)
     if (sock === undefined || sock.reading) return
-    // Batched into the next subscribe frame with every other waiter's; the
-    // silence window starts when that frame goes out. A frame that does not
-    // go out within the same window, counted from now (a socket that dropped
-    // and whose reconnect hangs), is no answer either: the one read runs then.
+    // Batched into the next subscribe frame with every other waiter's (sent
+    // at once when the window is shorter than the flush delay); the silence
+    // window starts when that frame goes out. A frame that does not go out
+    // within the same window, counted from now, on a socket with no open
+    // connection (it dropped and its reconnect hangs), is no answer either:
+    // the one read runs then, or when the connection closes later with the
+    // frame still unsent. While a connection is open the delay is the
+    // client's own pacing: the check waits for the send.
     const queuedAt = this.stamp()
-    this.enqueueSubscribeIds(sock, [waiter.sandboxId])
     const sendWithinMs = waiter.deadlineAtMs === undefined ? silenceMs : Math.min(silenceMs, Math.max(0, waiter.deadlineAtMs - queuedAt) / 2)
+    this.enqueueSubscribeIds(sock, [waiter.sandboxId], sendWithinMs)
     const unsent = (): void => {
       if (waiter.settled || waiter.slot !== undefined) return
       const current = this.findSocketForSandbox(waiter.sandboxId)
@@ -1864,9 +1875,10 @@ export class WaitHub {
 
   /**
    * Call `then` with when a subscribe of the waiter's id went out on its
-   * socket at or after `since`, or `unsent` when none has by `sendBy`; neither
-   * once the waiter is decided, its id is read in batches, or its budget runs
-   * out first.
+   * socket at or after `since`, or `unsent` when none has by `sendBy` and the
+   * socket has no open connection then (or when its connection closes later,
+   * the subscribe still unsent); neither once the waiter is decided, its id
+   * is read in batches, or its budget runs out first.
    */
   private whenSubscribeSent(waiter: Waiter, since: number, sendBy: number, unsent: () => void, then: (sentAt: number) => void): void {
     const check = (): boolean => {
@@ -1879,11 +1891,17 @@ export class WaitHub {
         then(sent)
         return true
       }
+      if (Date.now() >= sendBy && !isOpen(sock)) {
+        unsent()
+        return true
+      }
       return false
     }
     if (check()) return
+    let guard: ReturnType<typeof setTimeout> | undefined
     // Listens on the hub, not one socket: a reconnect or a learned endpoint
-    // can move the id to a socket created after this call.
+    // can move the id to a socket created after this call. Woken by a send,
+    // a connection's close or a move (notifySubscribes), and by `guard`.
     const stop = (): void => {
       this.subscribeSentListeners.delete(notify)
       if (waiter.stopSubscribeWatch === stop) waiter.stopSubscribeWatch = undefined
@@ -1896,33 +1914,36 @@ export class WaitHub {
     const notify = (): void => {
       if (check()) stop()
     }
-    // Ends the listening at `sendBy` (then `unsent`), or with the waiter's
-    // budget if that comes first (or when the waiter settles:
-    // clearWaiterTimers calls stopSubscribeWatch). Timers can fire before a
-    // fractional target (Node truncates the delay): one that does is armed
-    // again.
+    // Wakes at `sendBy`, or with the waiter's budget if that comes first (or
+    // the listening ends when the waiter settles: clearWaiterTimers calls
+    // stopSubscribeWatch). Timers can fire before a fractional target (Node
+    // truncates the delay): one that does is armed again. Past `sendBy` on
+    // an open connection, a send, the connection's close, a move or the
+    // waiter's own timeout ends the listening.
     const arm = (): void => {
+      guard = undefined
       const delayMs = Math.ceil(Math.min(sendBy, waiter.deadlineAtMs ?? Infinity) - Date.now())
+      if (delayMs <= 0) return
       const t = setTimeout(() => {
+        if (waiter.finalCheckTimer === t) waiter.finalCheckTimer = undefined
         if (check()) {
           stop()
           return
         }
-        if (Date.now() < Math.min(sendBy, waiter.deadlineAtMs ?? Infinity)) {
-          arm()
-          return
-        }
-        stop()
-        if (Date.now() >= sendBy) unsent()
-      }, Math.max(0, delayMs))
+        arm()
+      }, delayMs)
       unrefTimer(t)
       guard = t
       waiter.finalCheckTimer = t
     }
-    let guard: ReturnType<typeof setTimeout> | undefined
     arm()
     waiter.stopSubscribeWatch = stop
     this.subscribeSentListeners.add(notify)
+  }
+
+  /** Wake every final check waiting for its re-subscribe to go out: a frame went out, a connection closed, or routing moved ids. */
+  private notifySubscribes(): void {
+    for (const notify of [...this.subscribeSentListeners]) notify()
   }
 
   // ------------------------------------------------------------------
@@ -2649,6 +2670,9 @@ export class WaitHub {
       this.invalidateSocketCache(sock)
       sock.ws = undefined
       this.clearPendingSubscribeFlush(sock)
+      // A final check whose re-subscribe is still unsent past its window
+      // reads now: no answer can come on a closed connection.
+      this.notifySubscribes()
       try {
         ws.close()
       } catch {
@@ -3501,13 +3525,24 @@ export class WaitHub {
     if (sock.refusedRetryIds.size > 0) this.scheduleRefusedRetry(sock)
   }
 
-  private enqueueSubscribeIds(sock: SocketState, ids: readonly string[]): void {
+  /**
+   * Queue subscribes for `ids`, batched into the next flush. One that must go
+   * out within `withinMs`, less than the flush delay, flushes at once: a
+   * flush still waiting out its delay is brought forward (the pending ids go
+   * out together, in the same frame, now).
+   */
+  private enqueueSubscribeIds(sock: SocketState, ids: readonly string[], withinMs?: number): void {
     if (ids.length === 0) return
     for (const id of ids) {
       if (sock.pendingUnsubscribeIds.delete(id)) sock.unsubscribeReplacedIds.add(id)
       sock.pendingSubscribeIds.add(id)
     }
-    this.scheduleSubscribeFlush(sock)
+    const soon = withinMs !== undefined && withinMs > 0 && withinMs < this.subscribeFlushMs
+    if (soon && sock.subscribeFlushTimer !== undefined) {
+      clearTimeout(sock.subscribeFlushTimer)
+      sock.subscribeFlushTimer = undefined
+    }
+    this.scheduleSubscribeFlush(sock, soon ? 0 : this.subscribeFlushMs)
   }
 
   /**
@@ -3530,12 +3565,12 @@ export class WaitHub {
     this.scheduleSubscribeFlush(sock)
   }
 
-  private scheduleSubscribeFlush(sock: SocketState): void {
+  private scheduleSubscribeFlush(sock: SocketState, delayMs: number = this.subscribeFlushMs): void {
     if (sock.subscribeFlushTimer !== undefined) return
     const t = setTimeout(() => {
       sock.subscribeFlushTimer = undefined
       void this.flushPendingSubscriptions(sock)
-    }, this.subscribeFlushMs)
+    }, delayMs)
     unrefTimer(t)
     sock.subscribeFlushTimer = t
   }
@@ -3693,7 +3728,7 @@ export class WaitHub {
           if (list === undefined) sock.sentAt.set(id, [sent])
           else list.push(sent)
         }
-        for (const notify of [...this.subscribeSentListeners]) notify()
+        this.notifySubscribes()
       }
     })
   }

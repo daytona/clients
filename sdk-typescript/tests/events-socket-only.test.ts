@@ -163,6 +163,24 @@ async function until(condition: () => boolean, timeoutMs = 5_000): Promise<void>
   }
 }
 
+/** A socket that answers every subscribed id at once with a booting snapshot. */
+function answeringSocket(): FakeWebSocket {
+  const ws = new FakeWebSocket()
+  let version = 0
+  const plainSend = ws.send.bind(ws)
+  ws.send = (data: string): void => {
+    plainSend(data)
+    const frame = JSON.parse(data) as { type?: string; ids?: Array<{ id: string }> }
+    if (frame.type !== 'subscribe') return
+    version += 1
+    const answered = version
+    setTimeout(() => {
+      for (const { id } of frame.ids ?? []) ws.inject({ type: 'snapshot', id, status: 'booting', version: answered })
+    }, 0)
+  }
+  return ws
+}
+
 /** Answer every subscribed id with a snapshot of `status(id)`. */
 function answerSubscribes(ws: FakeWebSocket, status: (id: string) => string): () => void {
   let answered = 0
@@ -1307,6 +1325,69 @@ describe('review round 2', () => {
       await jest.advanceTimersByTimeAsync(2_900)
       ws.close(1001)
       await jest.advanceTimersByTimeAsync(budget)
+      expect(outcome).toMatchObject({ state: 'started' })
+      expect(api.batches).toHaveLength(1)
+      expect(api.singleReads).toEqual([])
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+      jest.restoreAllMocks()
+    }
+  })
+
+  it.each([50, 200, 390, 500])('reads nothing on a healthy socket with a %i ms budget', async (budget) => {
+    // The socket answers every subscribe at once; each final check's window
+    // is shorter than the subscribe flush delay, so its re-subscribe goes out
+    // at once and is answered. Default flush delay and stale sweep. On fake
+    // timers.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    const api = fakeApi(() => 'booting')
+    const ws = answeringSocket()
+    const h = hub(api, [ws], { subscribeFlushMs: undefined, staleSweepTickMs: undefined })
+    try {
+      const all = Array.from({ length: 10 }, (_, index) => h.wait(`ab${index}-regiona`, started(), { timeout: budget, reader: api.instance }).catch((error: unknown) => error))
+      await jest.advanceTimersByTimeAsync(budget + 1_000)
+      for (const result of await Promise.all(all)) expect(result).toBeInstanceOf(RequestTimeoutError)
+      expect(api.batches).toEqual([])
+      expect(api.singleReads).toEqual([])
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
+
+  it('reads nothing while an open connection holds back the re-subscribe, and once when it then closes', async () => {
+    // The final check queues its re-subscribe at 15 s, behind a send that
+    // waits for the subscribe budget (more ids than the burst), so it is
+    // still unsent when its 2.5 s window ends: the connection is open, so
+    // nothing reads then. At 19 s the connection closes and the reconnect
+    // hangs: the re-subscribe can no longer go out, and the one read runs
+    // then. On fake timers, with the mark's jitter fixed.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    jest.spyOn(Math, 'random').mockReturnValue(0.5)
+    const api = fakeApi(() => 'running')
+    const ws = new FakeWebSocket()
+    const stuck = new FakeWebSocket()
+    stuck.readyState = 0 // never opens
+    const h = hub(api, [ws, stuck], { clientPingAfterMs: 1_000_000 })
+    let outcome: unknown
+    try {
+      h.wait('abc-regiona', started(), { timeout: 20_000, reader: api.instance }).then((value) => { outcome = value }, (error: unknown) => { outcome = error })
+      await jest.advanceTimersByTimeAsync(100)
+      expect(ws.subscribed()).toHaveLength(1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      // Spend the socket's subscribe budget: the next send waits ~1 s per
+      // 8,000 ids beyond it.
+      const sock = [...(h as unknown as { sockets: Map<string, { subscribeTokens: number; subscribeTokensAt: number }> }).sockets.values()][0]!
+      await jest.advanceTimersByTimeAsync(14_890)
+      sock.subscribeTokens = -40_000
+      sock.subscribeTokensAt = Date.now()
+      await jest.advanceTimersByTimeAsync(3_000)
+      expect(ws.subscribed()).toHaveLength(1)
+      expect(api.batches).toEqual([])
+      await jest.advanceTimersByTimeAsync(1_000)
+      ws.close(1001)
+      await jest.advanceTimersByTimeAsync(10)
       expect(outcome).toMatchObject({ state: 'started' })
       expect(api.batches).toHaveLength(1)
       expect(api.singleReads).toEqual([])
