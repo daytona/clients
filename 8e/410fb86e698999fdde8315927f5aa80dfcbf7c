@@ -1,0 +1,49 @@
+sdk-python/src/daytona/v2/_sync/interpreter.py
+  s_53922531801f39::t_84a9e1fce108ba 18
+sdk-python/src/daytona/v2/_sync/types.py
+  s_53922531801f39::t_84a9e1fce108ba 20
+sdk-python/gen/gen_sync.py
+  s_53922531801f39::t_84a9e1fce108ba 114,877-882
+sdk-python/src/daytona/v2/_sync/ports.py
+  s_53922531801f39::t_84a9e1fce108ba 18
+sdk-python/src/daytona/v2/_sync/session.py
+  s_53922531801f39::t_84a9e1fce108ba 20
+sdk-python/src/daytona/v2/_sync/filesystem.py
+  s_53922531801f39::t_84a9e1fce108ba 21
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_53922531801f39::t_84a9e1fce108ba 22
+sdk-python/src/daytona/v2/_sync/computer_use.py
+  s_53922531801f39::t_84a9e1fce108ba 16
+sdk-python/src/daytona/v2/_sync/git.py
+  s_53922531801f39::t_84a9e1fce108ba 18
+sdk-python/src/daytona/v2/_sync/docker.py
+  s_53922531801f39::t_84a9e1fce108ba 16
+sdk-python/src/daytona/v2/_sync/computer_use_services.py
+  s_53922531801f39::t_84a9e1fce108ba 18
+sdk-python/src/daytona/v2/_sync/process.py
+  s_53922531801f39::t_84a9e1fce108ba 21
+sdk-python/tests/test_sync_surface.py
+  s_53922531801f39::t_8415b25418d663 257-270
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_53922531801f39::t_84a9e1fce108ba 20
+sdk-python/src/daytona/v2/_sync/services.py
+  s_53922531801f39::t_84a9e1fce108ba 21
+sdk-python/src/daytona/v2/_sync/sandbox_volumes.py
+  s_53922531801f39::t_84a9e1fce108ba 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e410fb86e698999fdde8315927f5aa80dfcbf7c",
+  "prompts": {},
+  "sessions": {
+    "s_53922531801f39": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3a072f6ffeEyW0bRhnKUl2Yb",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
