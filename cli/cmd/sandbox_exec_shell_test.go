@@ -59,11 +59,15 @@ func TestExecShellLoginSelectsALoginShell(t *testing.T) {
 	assert.JSONEq(t, `{"shellCommand":"echo $PATH","login":false,"stdin":"open"}`, body)
 }
 
-// exec --shell builds the command line exactly as session run does.
+// exec --shell builds the command line exactly as session run does: the
+// words joined with single spaces, nothing quoted, escaped or dropped (an
+// empty word leaves two spaces).
 func TestExecShellJoinsWordsLikeSessionRun(t *testing.T) {
-	words := []string{"printf", "%s\\n", `"$X"`, "", "a  b", "*.go"}
-	want, err := shellCommandLine(words)
+	words := []string{"printf", "%s\\n", `"$X"`, "", "a  b", "*.go", `it's`}
+	const want = `printf %s\n "$X"  a  b *.go it's`
+	got, err := shellCommandLine(words)
 	require.NoError(t, err)
+	require.Equal(t, want, got)
 
 	execBody := runExecCapturingBody(t, append([]string{"--shell", "--"}, words...)...)
 	assert.JSONEq(t, `{"shellCommand":`+jsonString(t, want)+`,"stdin":"open"}`, execBody)
