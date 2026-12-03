@@ -239,6 +239,29 @@ def arguments(call: ast.Call, method: Function) -> None:
             raise Unresolved(f"missing arguments {', '.join(sorted(required - supplied - keywords))} for {method.name}")
 
 
+PTY_CONNECTION = "daytona.v2.process.AsyncPtyConnection"
+
+
+def produced_symbol(surface: Surface, tree: ast.Module, roots: dict[str, Bound]) -> str | None:
+    """The type a producer form's last statement yields, its statements bound in order."""
+    locals_ = dict(roots)
+    produced: str | None = None
+    for stmt in tree.body:
+        if not isinstance(stmt, (ast.Expr, ast.Assign)):
+            produced = None
+            continue
+        try:
+            bound = surface.expression(stmt.value, locals_)
+        except Unresolved:
+            return None
+        if isinstance(stmt, ast.Assign):
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    locals_[target.id] = bound
+        produced = bound.symbol
+    return produced
+
+
 def check(mapping: Mapping, surface: Surface) -> Result:
     roots = {"client": Bound("daytona._client.Daytona"), "sandbox": Bound("daytona.v2.sandbox.AsyncSandbox")}
     problems: list[str] = []
@@ -252,16 +275,19 @@ def check(mapping: Mapping, surface: Surface) -> Result:
             for producer in receiver.producers:
                 for row in mapping.entries:
                     if row.id == producer:
-                        stmt = form_tree(row.form).body[-1]
-                        if isinstance(stmt, (ast.Expr, ast.Assign)):
-                            try:
-                                candidates.append(surface.expression(stmt.value, roots).symbol)
-                            except Unresolved:
-                                continue
+                        produced = produced_symbol(surface, form_tree(row.form), roots)
+                        if produced is not None:
+                            candidates.append(produced)
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                     base = node.func.value
-                    if isinstance(base, ast.Name) and base.id not in locals_ and len(set(candidates)) == 1:
+                    if not isinstance(base, ast.Name) or base.id in locals_:
+                        continue
+                    # As in the TypeScript check: a v0 PTY handle became a v2
+                    # process handle plus the connection attaching returns.
+                    if entry.receiver == "ptyHandle" and base.id == "connection" and PTY_CONNECTION in surface.classes:
+                        locals_[base.id] = Bound(PTY_CONNECTION)
+                    elif len(set(candidates)) == 1:
                         locals_[base.id] = Bound(candidates[0])
             for stmt in tree.body:
                 for node in ast.walk(stmt):

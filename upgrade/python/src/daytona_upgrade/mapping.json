@@ -1053,9 +1053,9 @@
         "sandbox.process.connect_pty_session"
       ],
       "notes": [
-        "Python and TypeScript: retain the returned v2 process handle as handle; TypeScript attachment separately returns connection",
+        "Python and TypeScript: retain the returned v2 process handle as handle; attaching separately returns connection",
         "Python: is_connected is synchronous on both classes; only sync wait accepts on_data; both waits accept timeout (async since 0.234.1); only sync wait_for_connection accepts timeout",
-        "Python: v2 attach requires an external WebSocket adapter; TypeScript: exitCode and error are properties, not methods"
+        "TypeScript: exitCode and error are properties, not methods"
       ]
     }
   },
@@ -1981,15 +1981,16 @@
         "ts": "connectPty"
       },
       "v2": {
-        "py": "handle = {sandbox}.pty.connect(pty_id)",
+        "py": "connection = {sandbox}.pty.connect(pty_id).attach(); handle = connection.handle",
         "ts": "const handle = {sandbox}.pty.connect(ptyId); const connection = await handle.attach()"
       },
       "category": "differs",
       "notes": {
         "py": [
-          "connect returns a process handle without opening a WebSocket",
-          "Use handle.stream_logs() for output and handle.write_stdin(data) for input",
-          "Python v2 has no bundled PTY attach; supply a custom WebSocket adapter if you need a socket"
+          "connect returns a process handle without a request; attach() opens the WebSocket",
+          "The connection carries live output only; pass attach(cursor=...) to replay from a log cursor",
+          "Replace on_data with connection.read() or iteration over connection",
+          "On AsyncDaytona attach() must be awaited"
         ],
         "ts": [
           "connect returns a process handle without opening a WebSocket",
@@ -2008,21 +2009,21 @@
         "ts": "createPty"
       },
       "v2": {
-        "py": "handle = {sandbox}.pty.start(name=pty_name, cwd=cwd, env=envs, terminal=TerminalSize(cols=cols, rows=rows))",
-        "ts": "const handle = await {sandbox}.pty.start(undefined, { name: ptyName, cwd, env: envs, terminal: { cols, rows } }); const connection = await handle.attach()"
+        "py": "connection = {sandbox}.pty.attach(name=pty_name, cwd=cwd, env=envs, terminal=TerminalSize(cols=cols, rows=rows)); handle = connection.handle",
+        "ts": "const attached = await {sandbox}.pty.attach(undefined, { name: ptyName, cwd, env: envs, terminal: { cols, rows } }); const handle = attached.handle; const connection = attached.connection"
       },
       "category": "differs",
       "notes": {
         "py": [
           "v0 id becomes a name alias; the process receives a new generated id",
           "pty_size becomes terminal=TerminalSize(cols=..., rows=...) (import TerminalSize from daytona.v2); omitted, it is 80 by 24",
-          "Replace on_data or handle iteration with handle.stream_logs()",
+          "The connection delivers the terminal's output from its start; replace on_data or handle iteration with connection.read() or iteration over connection",
           "On AsyncDaytona this call must be awaited"
         ],
         "ts": [
           "v0 id becomes a name alias; the process receives a new generated id",
           "Terminal dimensions move into terminal",
-          "Replace onData with iteration over connection.readable"
+          "The connection delivers the terminal's output from its start; replace onData with iteration over connection.readable"
         ]
       },
       "anchor": "sandbox-process",
@@ -2751,14 +2752,14 @@
         "ts": "disconnect"
       },
       "v2": {
-        "py": null,
+        "py": "connection.close()",
         "ts": "connection.close()"
       },
       "category": "differs",
       "notes": {
         "py": [
-          "v2 process handles have no persistent WebSocket connection to disconnect",
-          "Close a custom WebSocket adapter separately; Python attach is not bundled"
+          "Close the connection returned by handle.attach() or pty.attach()",
+          "This disconnects without deleting the process"
         ],
         "ts": [
           "Close the duplex connection returned by handle.attach()",
@@ -2782,8 +2783,8 @@
       "category": "none",
       "notes": {
         "py": [
-          "No SDK WebSocket-connected predicate",
-          "Track custom adapter state separately from handle.get() process state"
+          "No connection predicate",
+          "Track the connection's lifecycle (read() returns b\"\" once the terminal closes) separately from handle.get() process state"
         ],
         "ts": [
           "No duplex connected predicate",
@@ -2876,7 +2877,7 @@
       "notes": {
         "py": [
           "Returns WaitResult with reason rather than PtyResult with error",
-          "Output consumption is separate through handle.stream_logs()",
+          "Consume connection.read() or handle.stream_logs() separately",
           "v0 timeout maps to handle.wait(timeout=timeout), which returns reason timed_out (v0 async raised DaytonaTimeoutError, sync returned exit_code None)"
         ],
         "ts": [
@@ -2895,14 +2896,14 @@
         "ts": "waitForConnection"
       },
       "v2": {
-        "py": null,
+        "py": "connection = handle.attach()",
         "ts": "const connection = await handle.attach()"
       },
       "category": "differs",
       "notes": {
         "py": [
-          "No bundled Python WebSocket attachment handshake",
-          "Use HTTP handle.write_stdin(data) and handle.stream_logs(), or supply a custom adapter"
+          "attach opens and awaits a new WebSocket connection",
+          "Keep the connection for reading, writing and closing; on AsyncDaytona attach() must be awaited"
         ],
         "ts": [
           "attach opens and awaits a new WebSocket connection",
