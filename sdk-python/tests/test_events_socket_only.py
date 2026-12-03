@@ -42,6 +42,7 @@ from daytona.v2.errors import (
     AuthenticationError,
     BadRequestError,
     ClientClosedError,
+    ForbiddenError,
     NotFoundError,
     NotSupportedError,
     RequestTimeoutError,
@@ -3256,9 +3257,10 @@ async def test_a_wait_that_joins_a_confirming_read_that_then_fails_takes_that_fa
 
 
 @pytest.mark.anyio
-async def test_a_report_whose_reads_all_were_refused_is_read_again_for_a_later_wait() -> None:
-    # Wait A's confirming read is refused by its own client (401): A fails and
-    # no wait is left. Wait B registers later and the stream repeats the
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_report_whose_reads_all_were_refused_is_read_again_for_a_later_wait(status: int) -> None:
+    # Wait A's confirming read is refused by its own client (401 or 403): A
+    # fails and no wait is left. Wait B registers later and the stream repeats the
     # report: it is read again (through B's client), not left unread.
     fc = FakeConnector()
     ws = fc.prepare()
@@ -3270,7 +3272,9 @@ async def test_a_report_whose_reads_all_were_refused_is_read_again_for_a_later_w
         nonlocal reads
         reads += 1
         if reads == 1:
-            raise AuthenticationError("no", status_code=401, code="UNAUTHORIZED", source="DAYTONA_API")
+            if status == 401:
+                raise AuthenticationError("no", status_code=401, code="UNAUTHORIZED", source="DAYTONA_API")
+            raise ForbiddenError("no", status_code=403, code="FORBIDDEN", source="DAYTONA_API")
         return {"status": "running"}, True
 
     hub._confirm_fetch = fetch  # type: ignore[method-assign,assignment]
@@ -3283,7 +3287,7 @@ async def test_a_report_whose_reads_all_were_refused_is_read_again_for_a_later_w
             first = asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=0))
             await _until(lambda: len(_subscribed(ws)) > 0)
             ws.inject(frame)
-            with pytest.raises(AuthenticationError):
+            with pytest.raises(AuthenticationError if status == 401 else ForbiddenError):
                 await asyncio.wait_for(first, timeout=2)
             later = asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=0))
             await _until(lambda: len(hub._waiters.get(sandbox_id, [])) == 1)

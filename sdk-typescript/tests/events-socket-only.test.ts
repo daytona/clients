@@ -22,7 +22,7 @@ import type { EventsHubConfig, WaitOutcome } from '../src/v2/events'
 import { waitForSandboxState } from '../src/v2/sandboxWait'
 import { createSandbox as makeSandbox } from './helpers/sandbox'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
-import { AuthenticationError, BadRequestError, ClientClosedError, ClientTimeoutError, NotFoundError, NotSupportedError, RateLimitError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError, createDaytonaError } from '../src/v2/errors/DaytonaError'
+import { AuthenticationError, BadRequestError, ClientClosedError, ClientTimeoutError, ForbiddenError, NotFoundError, NotSupportedError, RateLimitError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError, createDaytonaError } from '../src/v2/errors/DaytonaError'
 import type { SandboxDto, SandboxState } from '../src/v2/types'
 
 const API_URL = 'https://api.test'
@@ -2518,14 +2518,19 @@ describe('review round 5', () => {
     }
   })
 
-  it('reads a report again for a later wait once every read was refused', async () => {
+  it.each([401, 403] as const)('reads a report again for a later wait once every read was refused (%d)', async (status) => {
+    // Wait A's confirming read is refused by its own client: A fails and no
+    // wait is left. A later wait is read again, not left unread.
     const api = fakeApi(() => 'booting')
     const ws = new FakeWebSocket()
     const h = hub(api, [ws], { finalCheckReserveMs: 0 })
     let reads = 0
+    const refusal = status === 401
+      ? new AuthenticationError('no', { statusCode: 401, code: 'UNAUTHORIZED', source: 'DAYTONA_API' })
+      : new ForbiddenError('no', { statusCode: 403, code: 'FORBIDDEN', source: 'DAYTONA_API' })
     fakeConfirms(h, async () => {
       reads++
-      if (reads === 1) throw new AuthenticationError('no', { statusCode: 401, code: 'UNAUTHORIZED', source: 'DAYTONA_API' })
+      if (reads === 1) throw refusal
       return [detail('abc-regiona', 'running'), true] as const
     })
     const frame = { type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 1 }
@@ -2533,7 +2538,7 @@ describe('review round 5', () => {
       const first = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
       await until(() => ws.subscribed().length > 0)
       ws.inject(frame)
-      await expect(first).rejects.toBeInstanceOf(AuthenticationError)
+      await expect(first).rejects.toBe(refusal)
       const later = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
       await new Promise((r) => setTimeout(r, 20))
       ws.inject(frame)
