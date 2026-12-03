@@ -237,9 +237,13 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   held, `destroyed` included (`sandbox_wait_confirm.go`: `confirmTerminal`, one read shared
   through the client's `confirmBook` by every wait on the id, which decides;
   `confirm_batch.go`: reads that fall due within `confirmWindow` (20ms) for
-  ids of one endpoint go out as one unheld batch-wait, at most `batchMaxIDs`
-  ids and `batchMaxIDBytes` per request, through the batch reader's `read`,
-  and a lone one stays a plain `GET /sandboxes/{id}`; an omitted id is not
+  ids of one endpoint go out as one unheld batch-wait, one id per sandbox
+  whatever the spellings of its reads (`groupByIdentity`: a newer report's
+  read can share a window with an older one's), at most `batchMaxIDs` (200)
+  sandboxes and `batchMaxIDBytes` (11,000) URL-encoded id bytes per request
+  (`idCost`, under the API's 12,288-byte query limit), through the batch
+  reader's `read`, and a lone sandbox stays a plain `GET /sandboxes/{id}`
+  (`readConfirmSolo`, its answer shared by each of its reads); an omitted id is not
   found, unknown when the answer is partial (`parseBatchItems`, the same rule
   as the batched reads: a failed-region header, an item with no usable id,
   an unrequested item whose id does not decode, or any unrequested item
@@ -341,7 +345,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `dispatch.go`; the move starts the check over); otherwise one with
   `was_known=false`, for an id the hub has seen no snapshot or event of
   (`remember`), moves the wait to the batched reads, and only one for a
-  known id ends it (`ErrNotFound`; for `Delete`, done). A session reads in batches until a new socket's first frame.
+  known id ends it (`ErrNotFound`; for `Delete`, done). A session that reads
+  in batches after a failure reads until a new socket's first frame; a
+  permanently unavailable one reads for good (below).
   While a session reads (three failed connects, or any next connect more
   than `readWhileConnectAway` (1s) away for a retry hint or the back-off:
   `Reading` reports true and the watch keeps its channel; the failed-connect

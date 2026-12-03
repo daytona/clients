@@ -187,8 +187,12 @@ Reads in `_wait_for_state`:
   shared by every waiter on the id, judged per waiter by `_judge`) decides;
   reads that fall due within `_CONFIRM_WINDOW_S` (20 ms) for ids of one
   socket and transport go out as one unheld batch-wait (`_confirm_fetch`,
-  `_flush_confirm_window`, `_confirm_batch`, through `_batch_request`), and
-  a lone one stays a plain `GET /sandboxes/{id}`. A request is bounded when
+  `_flush_confirm_window`, `_confirm_batch`, through `_batch_request`), one
+  id per sandbox whatever the spellings of its waits, split into requests of
+  at most `_BATCH_MAX_IDS` (200) ids and `_BATCH_MAX_ID_BYTES` (11,000)
+  URL-encoded id bytes, each id charged 3 more for the `%2C` separator, which
+  keeps the query under the API's 12,288-byte limit; a lone sandbox stays a
+  plain `GET /sandboxes/{id}`. A request is bounded when
   the window flushes by the latest budget among the waits on its ids then
   (`_confirm_bound`); one cut short by that bound while a wait that joined
   after it went out still waits is no read for that wait (`_CutShort`), and
@@ -229,10 +233,15 @@ Reads in `_wait_for_state`:
 - When no socket can decide (events off, a mint refused with 404 or with 501
   `WORKLOAD_PLANE_ELSEWHERE` (any other 501 is a failed connect), three failed connects, any pause
   before the next connect longer than the batch minimum interval
-  (`_pause_before_connect`: a retry hint, the reconnect back-off), and until
-  a new socket's first frame), the hub reads its waiters in batches
-  (`_run_batch`, `GET /sandboxes/batch-wait`, slots keyed by reader
-  transport, socket endpoint and read query); a batched read evaluates the
+  (`_pause_before_connect`: a retry hint, the reconnect back-off), and from
+  a reconnect until the new socket's first frame), the hub reads its waiters
+  in batches (`_run_batch`, `GET /sandboxes/batch-wait`, slots keyed by reader
+  transport, socket endpoint and read query, each slot holding at most
+  `_BATCH_MAX_IDS` sandboxes and `_BATCH_MAX_ID_BYTES` id bytes, a sandbox
+  charged once whatever the number of its waits: `_slot_cost`). Events off
+  and a mint refused with 404 or 501 `WORKLOAD_PLANE_ELSEWHERE`
+  (`permanent_fallback`) read for as long as the waits last, since no socket
+  comes; the other cases read until a socket decides again; a batched read evaluates the
   state at once, with no confirming read (a target returns, a terminal state
   raises, any other state is read again next round), and the handle takes
   the item's state; every other field the item carries with a non-null value

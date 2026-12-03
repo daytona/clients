@@ -21,7 +21,13 @@ endpoint) is no answer, whatever `was_known` says: the client forgets that
 endpoint for the region and asks once more on the stream of the sandbox's
 region, and only that stream's not-found counts. A 404
 of the batched-read request itself is a 501 `NotSupportedError`, never
-completion. Ordinary `refreshData()` and other
+completion. Batched reads (`events.ts`) carry at most `BATCH_MAX_IDS` (200)
+sandboxes and `BATCH_MAX_ID_BYTES` (11,000) URL-encoded id bytes per
+request, each id charged 3 more for the `%2C` separator (`idCost`), under
+the API's 12,288-byte query limit: the fallback reads place waits in slots
+within those limits, a sandbox charged once (`slotCost`), and the
+confirming reads of one window go out one id per sandbox, chunked the same
+way (`flushConfirmWindow`). Ordinary `refreshData()` and other
 waits still propagate 404. The private waiter treats `destroying` as progress
 when targeting `destroyed`. `stop()` similarly waits for `stopped`.
 
