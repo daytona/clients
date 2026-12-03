@@ -451,8 +451,12 @@ func TestStaleThresholdScalesWithTheWatchsAge(t *testing.T) {
 }
 
 func TestRefusedSubscribesLeaveNoStaleSendTimes(t *testing.T) {
-	// Given: a watch whose first subscribe was answered, then three
-	// re-subscribes each refused with a per-id LIMIT.
+	// Given: a watch whose first subscribe was answered, then a re-subscribe
+	// refused with a per-id LIMIT, and the hub's own retries of the refused
+	// id refused twice more. Each step sends exactly one subscribe: the
+	// first re-subscribe goes out before the stale sweep is due, and each
+	// retry goes out on its own when the refusal's delay has passed (the
+	// sweep skips a refused id, and the test asks for nothing else).
 	f := newFixture(t, 0)
 	ch, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
 	defer release()
@@ -460,30 +464,43 @@ func TestRefusedSubscribesLeaveNoStaleSendTimes(t *testing.T) {
 	nextFrame(t, p, "subscribe")
 	send(t, p, `{"type":"snapshot","id":"sbx","status":"running","version":1}`)
 	receive(t, ch)
-	for range 3 {
-		f.clock.advance(refusedDelay + time.Second)
-		live.Resubscribe()
-		f.clock.advance(flushDelay)
-		nextFrame(t, p, "subscribe")
-		_, limited := live.Limited()
+	refuse := func() {
+		t.Helper()
 		send(t, p, `{"type":"error","id":"sbx","code":"LIMIT"}`)
-		select {
-		case <-limited: // closed once the refusal is taken
-		case <-time.After(5 * time.Second):
-			t.Fatal("the LIMIT was not taken")
-		}
+		// The refusal is taken once its retry is scheduled, as of now (the
+		// clock moves only after that).
+		due := f.clock.Now().Add(refusedDelay)
+		require.Eventually(t, func() bool {
+			f.hub.mu.Lock()
+			defer f.hub.mu.Unlock()
+			e := f.hub.regions[endpointKey{value: "a"}].entries["sbx"]
+			return e != nil && e.refusedAt.Equal(due)
+		}, 5*time.Second, time.Millisecond)
 	}
-
-	// When: the next re-subscribe is answered.
-	f.clock.advance(refusedDelay + time.Second)
 	live.Resubscribe()
 	f.clock.advance(flushDelay)
+	nextFrame(t, p, "subscribe")
+	refuse()
+	for range 2 {
+		f.clock.advance(refusedDelay)
+		nextFrame(t, p, "subscribe")
+		refuse()
+	}
+
+	// When: the next retry is answered.
+	f.clock.advance(refusedDelay)
 	nextFrame(t, p, "subscribe")
 	last := f.clock.Now()
 	send(t, p, `{"type":"snapshot","id":"sbx","status":"running","version":1}`)
 
-	// Then: the answer pairs with that re-subscribe, not a refused one.
+	// Then: the answer pairs with that retry, not a refused subscribe, and
+	// no other subscribe went out.
 	require.Equal(t, last, receive(t, ch).Answered)
+	select {
+	case extra := <-p.frames:
+		require.NotEqual(t, "subscribe", extra.Type, "an extra subscribe went out")
+	default:
+	}
 }
 
 func TestAPerIDLimitDropsTheNewestSubscribeSendTime(t *testing.T) {
