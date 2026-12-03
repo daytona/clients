@@ -50,7 +50,7 @@ class MsaDiscount(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["ends_at", "id", "multiplier", "overwrite_cents_per_unit", "pricing_group_values", "product_names", "product_tags", "starts_at", "status", "type"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

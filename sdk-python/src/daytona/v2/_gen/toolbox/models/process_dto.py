@@ -76,7 +76,7 @@ class ProcessDto(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["argv", "code", "createdAt", "cwd", "exitCode", "exitedAt", "id", "keepLogs", "kind", "language", "login", "name", "pid", "reason", "resolvedShell", "sessionId", "shell", "shellCommand", "signal", "startedAt", "state", "stdin", "system", "tag", "terminal", "timeoutMs", "user", "firstAvailableCursor", "lastCursor", "logs", "truncatedHead"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

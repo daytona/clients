@@ -44,7 +44,7 @@ class CreateProjectApiKeyRequest(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["expires_at", "name", "project_permissions", "service_account_id", "sync_to_v0"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

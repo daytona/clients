@@ -265,19 +265,19 @@ class AsyncDaytona:
         # Remembers a deployment that does not serve sandbox search (list()).
         self._sandbox_search_probe = _SearchProbe()
         #: Images: build, pull, list, promote, delete, follow build logs.
-        self.images = AsyncImagesService(self._api)
+        self.images: AsyncImagesService = AsyncImagesService(self._api)
         #: Memory snapshots (``Sandbox.create_snapshot()`` makes them).
-        self.snapshots = AsyncSnapshotsService(self._api)
+        self.snapshots: AsyncSnapshotsService = AsyncSnapshotsService(self._api)
         #: Volumes that keep files between sandboxes.
-        self.volumes = AsyncVolumesService(self._api)
+        self.volumes: AsyncVolumesService = AsyncVolumesService(self._api)
         #: Project secrets (write-only values).
-        self.secrets = AsyncSecretsService(self._api)
+        self.secrets: AsyncSecretsService = AsyncSecretsService(self._api)
         #: Container-registry credentials (write-only passwords).
-        self.registries = AsyncRegistriesService(self._api)
+        self.registries: AsyncRegistriesService = AsyncRegistriesService(self._api)
         #: Dedicated-Mac reservations, which macOS sandboxes run on.
-        self.reservations = AsyncReservationsService(self._api)
+        self.reservations: AsyncReservationsService = AsyncReservationsService(self._api)
         #: The Mac model registry that ``reservations.create(model=...)`` draws from.
-        self.mac_models = AsyncMacModelsService(self._api)
+        self.mac_models: AsyncMacModelsService = AsyncMacModelsService(self._api)
         # Hub is attached lazily on the first async call so that the asyncio
         # event loop id (needed for per-loop hub isolation) is always the loop
         # the hub will actually run on — not the calling thread's default loop.
@@ -1191,8 +1191,15 @@ class AsyncDaytona:
     ) -> SearchResult[AsyncSandbox]:
         """Search sandboxes across every region (``GET /sandboxes/search``), one page.
 
-        Every parameter is optional and they combine as AND. ``q`` is free text
-        over name and image (or an exact id); ``name_prefix``/``id_prefix`` match
+        Every parameter is optional and they combine as AND; ``None`` omits a
+        filter, while an empty ``states`` / ``sandbox_class`` / ``region`` list
+        or empty ``labels`` is refused (:class:`BadRequestError`) rather than
+        read as "no filter". ``q`` is free text
+        matched word by word: a sandbox matches when any word of ``q`` is a
+        word of its name or image reference (whole words, no prefix matching),
+        and a ``q`` shaped like a sandbox id also matches that sandbox. Results
+        follow ``sort`` / ``order`` only, never relevance.
+        ``name_prefix``/``id_prefix`` match
         the start of the name or id; ``states``, ``sandbox_class`` and
         ``region`` accept a single value or a list (any-of). A ``region`` that
         contains other regions (a geo group, or ``earth``) matches every

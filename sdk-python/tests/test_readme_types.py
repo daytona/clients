@@ -100,3 +100,39 @@ def test_volume_surfaces_type_check_for_users(tmp_path: Path, monkeypatch: pytes
         "pull: SandboxVolumesService = d.v2.get('sbx').volumes\n",
     )
     assert status == 0, output
+
+
+def test_sync_calls_keep_their_types_under_strict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The generated sync twins name the async modules' types; under
+    no_implicit_reexport they must import each from where it is defined, or
+    every sync result reads as Any and a typo type-checks."""
+    output, _ = _mypy(
+        tmp_path,
+        monkeypatch,
+        "from daytona import Daytona\n"
+        "d = Daytona()\n"
+        "sb = d.v2.get('sbx')\n"
+        "reveal_type(sb.process.run('true'))\n"
+        "reveal_type(sb.exec('true'))\n"
+        "reveal_type(sb.process.start('sleep 1'))\n"
+        "reveal_type(sb.process.create_session())\n"
+        "reveal_type(sb.fs.list('/'))\n"
+        "reveal_type(sb.git.status('/repo'))\n"
+        "reveal_type(sb.run_code('1'))\n"
+        "reveal_type(d.v2.list())\n"
+        "reveal_type(d.v2.images)\n"
+        "print(sb.process.run('true').exit_codee)\n",
+    )
+    revealed = re.findall(r'Revealed type is "([^"]+)"', output)
+    assert revealed == [
+        "daytona.v2.types.ProcessResult",
+        "daytona.v2.types.ProcessResult",
+        "daytona.v2._sync.process.ProcessHandle",
+        "daytona.v2._sync.session.Session",
+        "daytona.v2.types.ListResult[daytona.v2.types.FileInfo]",
+        "daytona.v2.types.GitStatus",
+        "daytona.v2.types.InterpreterResult",
+        "daytona.v2.types.ListResult[daytona.v2._sync.sandbox.Sandbox]",
+        "daytona.v2._sync.services.ImagesService",
+    ], output
+    assert '"ProcessResult" has no attribute "exit_codee"' in output, output

@@ -42,7 +42,7 @@ class UpdatePersistentLifecycleDefaults(BaseModel):
     wake_on_request: Optional[StrictBool] = Field(default=None, description="Whether an incoming request may wake a stopped sandbox.")
     __properties: ClassVar[List[str]] = ["idle_timeout_seconds", "on_idle_timeout", "on_timeout", "timeout_seconds", "wake_on_request"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

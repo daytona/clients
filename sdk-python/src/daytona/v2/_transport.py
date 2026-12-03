@@ -229,7 +229,7 @@ class SyncTransport:
         client: Optional[httpx.Client] = None,
         max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
     ) -> None:
-        self.base_url = base_url.rstrip("/") if base_url else None
+        self.base_url: Optional[str] = base_url.rstrip("/") if base_url else None
         self.token = token
         self._max_response_bytes = max_response_bytes
         self._source = source
@@ -655,7 +655,7 @@ class AsyncTransport:
         max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
         _stream_owners: _StreamOwners | None = None,
     ) -> None:
-        self.base_url = base_url.rstrip("/") if base_url else None
+        self.base_url: Optional[str] = base_url.rstrip("/") if base_url else None
         self.token = token
         # The cap on a buffered response body (0: none); see _body_limit.
         self._max_response_bytes = max_response_bytes

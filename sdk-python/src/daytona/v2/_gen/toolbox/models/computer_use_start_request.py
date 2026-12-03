@@ -40,7 +40,7 @@ class ComputerUseStartRequest(BaseModel):
     resolution: Optional[ComputerUseResolution] = Field(default=None, description="The desktop resolution. Omitted = the resolution last selected in this sandbox, or 1280x720 on Linux and 1024x768 on Windows if none was. One of 1024x768, 1280x720 or 1920x1080. Unsupported on macOS.")
     __properties: ClassVar[List[str]] = ["environment", "resolution"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

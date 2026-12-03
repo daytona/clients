@@ -88,7 +88,7 @@ class BuildContextUpload(BaseModel):
     __properties: ClassVar[List[str]] = ["bytes", "dockerfile", "expires_at", "id", "part_size", "parts", "region_id", "sha256", "state", "upload_expires_at", "urls_expire_at"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset([])
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

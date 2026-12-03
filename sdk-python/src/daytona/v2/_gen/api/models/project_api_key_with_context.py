@@ -55,7 +55,7 @@ class ProjectApiKeyWithContext(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["created_at", "created_by", "expires_at", "id", "imported_from", "key_prefix", "key_suffix", "last_used_at", "name", "project_id", "project_permissions", "revoked_at", "service_account_id", "service_account_name", "sync_to_v0", "context"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

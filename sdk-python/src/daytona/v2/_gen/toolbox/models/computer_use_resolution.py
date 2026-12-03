@@ -39,7 +39,7 @@ class ComputerUseResolution(BaseModel):
     width: Annotated[int, Field(strict=True, ge=0)] = Field(description="Width in pixels.")
     __properties: ClassVar[List[str]] = ["height", "width"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -42,7 +42,7 @@ class CreateVolumeRequest(BaseModel):
     type: Optional[VolumeType] = Field(default=None, description="The volume type. Defaults to `disk`.")
     __properties: ClassVar[List[str]] = ["bucket", "name", "size_gib", "type"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

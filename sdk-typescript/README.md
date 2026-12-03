@@ -414,7 +414,9 @@ make asynchronous callback work cancellation-aware when needed.
   older API); a `503 SEARCH_UNAVAILABLE` is raised, never a fallback. Use `search()` for
   eventually consistent, all-region filtering by `states`, `sandboxClass`,
   `region`, `labels`, `persistent`, resource/timestamp bounds, `sort`, `order`, and other
-  search options. `states` accepts a public state or array, for example
+  search options. An omitted option (or JavaScript `null`) selects everything; an empty `states`,
+  `sandboxClass` or `region` array, or empty `labels`, is a `BadRequestError`.
+  `states` accepts a public state or array, for example
   `{ states: ['started', 'paused'] }`; `unknown` is not searchable.
   `persistent: true` selects persistent sandboxes; `false` selects ephemeral
   sandboxes, and omitting it (or JavaScript `null`) leaves both kinds.
@@ -423,9 +425,12 @@ make asynchronous callback work cancellation-aware when needed.
   a `BadRequestError`. Timestamp filters are half-open:
   `createdStartAt` / `createdEndAt`, `updatedStartAt` / `updatedEndAt`, and
   `lastActivityStartAt` / `lastActivityEndAt`; each start is inclusive and
-  each end is exclusive. The query text matches sandbox names and image
-  references (or one sandbox exactly, by its id), and results come in `sort` order (creation time by default),
-  not by relevance. Search, and `findByName()` with it, can lag a create,
+  each end is exclusive. The query text `q` is matched word by word: a
+  sandbox matches when any word of `q` is a word of its name or image
+  reference (whole words, no prefix matching: use `namePrefix` /
+  `imageRefPrefix`), and a `q` shaped like a sandbox id also matches that
+  sandbox. Results come in `sort` / `order` order (creation time, newest
+  first, by default), not by relevance. Search, and `findByName()` with it, can lag a create,
   delete or label change by a few seconds: a sandbox just deleted can still
   appear, and one just labelled can still miss a label filter.
   `searchIter(options)` takes the same options and walks every page of the

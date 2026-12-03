@@ -135,7 +135,12 @@ The window limits new retries; an admitted request keeps its normal request time
 
 `Search` / `SearchAll` accept `SearchSandboxesOptions.Persistent`: a pointer to
 `true` selects persistent sandboxes, a pointer to `false` selects ephemeral
-sandboxes, and `nil` omits the filter.
+sandboxes, and `nil` omits the filter. `SearchSandboxesOptions.Q` is matched
+word by word: a sandbox matches when any word of `Q` is a word of its name or
+image reference (whole words, no prefix matching: use `NamePrefix` /
+`ImageRefPrefix`), and a `Q` shaped like a sandbox ID also matches that
+sandbox. Results come in `Sort` / `Order` order (creation time, newest first,
+by default), not by relevance.
 
 ### Wake on request
 

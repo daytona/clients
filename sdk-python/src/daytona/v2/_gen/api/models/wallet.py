@@ -47,7 +47,7 @@ class Wallet(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["automatic_top_up", "balance_cents", "billing_type", "currency", "free_credits_balance_cents", "paid_credits_balance_cents", "total_amount_due_this_month_cents", "total_spent_this_month_cents"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

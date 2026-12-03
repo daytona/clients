@@ -44,7 +44,7 @@ class CreateImageRequest(BaseModel):
     source: Optional[PublicImageSource] = Field(default=None, description="A registry image or an existing project image. Mutually exclusive with `dockerfile`; exactly one source is required.")
     __properties: ClassVar[List[str]] = ["context_upload_id", "cpu_arch", "dockerfile", "idle_expiry_seconds", "name", "region_id", "source"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

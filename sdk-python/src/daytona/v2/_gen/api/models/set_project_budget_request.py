@@ -38,7 +38,7 @@ class SetProjectBudgetRequest(BaseModel):
     monthly_limit_cents: Annotated[int, Field(le=100000000000, strict=True, ge=100)] = Field(description="The monthly budget, in US cents: an integer from `100` ($1.00) to `100000000000` ($1 billion).")
     __properties: ClassVar[List[str]] = ["monthly_limit_cents"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

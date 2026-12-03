@@ -77,7 +77,7 @@ class BuildContextUploadPart(BaseModel):
     __properties: ClassVar[List[str]] = ["bytes", "part_number", "url"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["url", ])
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

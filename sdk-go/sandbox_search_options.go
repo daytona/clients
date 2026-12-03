@@ -10,7 +10,11 @@ import "time"
 // explicit empty ones are invalid. Memory/disk bounds are MiB, CPU bounds cores.
 // Zero timestamps omit bounds; starts are inclusive and ends exclusive.
 type SearchSandboxesOptions struct {
-	// Q is free text or an exact ID.
+	// Q is free text, matched word by word: a sandbox matches when any word of
+	// Q is a word of its name or image reference (whole words, no prefix
+	// matching: use NamePrefix or ImageRefPrefix). A Q shaped like a sandbox
+	// ID also matches that sandbox. Results follow Sort and Order (newest
+	// first by default), not relevance.
 	Q string
 	// NamePrefix filters by name prefix.
 	NamePrefix string

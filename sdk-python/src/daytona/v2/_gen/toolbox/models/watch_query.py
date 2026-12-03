@@ -39,7 +39,7 @@ class WatchQuery(BaseModel):
     recursive: Optional[StrictBool] = Field(default=None, description="Whether nested subdirectories should be watched too.")
     __properties: ClassVar[List[str]] = ["follow", "path", "recursive"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -884,7 +884,13 @@ export type SearchTimestamp = Date | string
  * timestamp ends are exclusive.
  */
 export interface SandboxSearchFilters {
-  /** Free text over name and image; also an exact match when it is a sandbox id. */
+  /**
+   * Free text, matched word by word: a sandbox matches when any word of `q` is
+   * a word of its name or image reference (whole words, no prefix matching:
+   * use `namePrefix` / `imageRefPrefix`). A `q` shaped like a sandbox id also
+   * matches that sandbox. Results follow `sort` / `order` (newest first by
+   * default), not relevance.
+   */
   readonly q?: string
   /** SDK lifecycle states; `creating` and `error` each match multiple server states. */
   readonly states?: Exclude<SandboxState, 'unknown'> | readonly Exclude<SandboxState, 'unknown'>[]

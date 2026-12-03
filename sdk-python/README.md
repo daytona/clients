@@ -459,6 +459,8 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   the eventually consistent, all-region search API (`GET /sandboxes/search`)
   and carries every filter: `states`, `sandbox_class`, `region`, `labels`, `persistent`,
   `name_prefix` / `id_prefix`, resource/timestamp bounds, `sort`, `order`, ...
+  An omitted filter (or `None`) selects everything; an empty `states`,
+  `sandbox_class` or `region` list, or empty `labels`, is a `BadRequestError`.
   `persistent=True` selects persistent sandboxes; `False` selects ephemeral
   sandboxes, and omitting it (or `None`) leaves both kinds.
   `states` takes the SDK's sandbox states (`states=["started", "paused"]`);
@@ -467,9 +469,12 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   it, and an unknown region is a `BadRequestError`. Timestamp filters are `created_start_at` /
   `created_end_at`, `updated_start_at` / `updated_end_at`, and
   `last_activity_start_at` / `last_activity_end_at`; starts are inclusive and
-  ends are exclusive. The query text matches sandbox names and image
-  references (or one sandbox exactly, by its id), and results come in `sort` order (creation time by default),
-  not by relevance. Search, and `find_by_name()` with it, can lag a create,
+  ends are exclusive. The query text `q` is matched word by word: a sandbox
+  matches when any word of `q` is a word of its name or image reference
+  (whole words, no prefix matching: use `name_prefix` / `image_ref_prefix`),
+  and a `q` shaped like a sandbox id also matches that sandbox. Results come
+  in `sort` / `order` order (creation time, newest first, by default), not by
+  relevance. Search, and `find_by_name()` with it, can lag a create,
   delete or label change by a few seconds: a sandbox just deleted can still
   appear, and one just labelled can still miss a label filter.
   `d.v2.search_iter(...)` takes the same filters and walks every page of the

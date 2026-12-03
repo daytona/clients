@@ -64,7 +64,7 @@ class Image(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["anonymous", "bytes", "class", "created_at", "default", "deprecated", "disk_mib", "error", "expires_at", "format_outdated", "format_version", "id", "imported_from", "layer_count", "name", "origin", "platform", "region_id", "region_ids", "retention", "source", "status", "updated_at"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

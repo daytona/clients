@@ -39,7 +39,7 @@ class UpdateOrganizationRegionRequest(BaseModel):
     toolbox_proxy_url: Optional[StrictStr] = Field(default=None, description="The base URL of the region's proxy. Must be an `https://` URL.")
     __properties: ClassVar[List[str]] = ["name", "preview_domain", "toolbox_proxy_url"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

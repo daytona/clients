@@ -52,7 +52,7 @@ class Config(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["analytics", "analytics_url", "api_url", "billing_enabled", "build_sha", "built_at", "docs_url", "oidc", "ssh_gateway", "toolbox_url", "version"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

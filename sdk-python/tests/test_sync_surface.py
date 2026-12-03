@@ -254,6 +254,20 @@ def test_generator_has_no_per_method_knowledge_beyond_two_shared_rules() -> None
     assert leaked == [], f"generator mentions specific SDK methods: {leaked}"
 
 
+@pytest.mark.parametrize("module", sorted(TARGETS_BY_MODULE))
+def test_a_sync_module_keeps_every_public_name_of_its_async_module(module: str) -> None:
+    """The explicit annotation imports (for mypy's no_implicit_reexport) add
+    to the async module's names a sync module carries; they never replace
+    them: each public name stays readable, as the same object."""
+    import importlib
+
+    async_module = importlib.import_module(f"daytona.v2.{module}")
+    twin_module = importlib.import_module(f"daytona.v2._sync.{module}")
+    public = [name for name in vars(async_module) if not name.startswith("_")]
+    assert public
+    assert [name for name in public if vars(twin_module).get(name) is not vars(async_module)[name]] == []
+
+
 def test_every_cross_module_twin_construction_has_a_runtime_import() -> None:
     """mypy does NOT catch a TYPE_CHECKING-only name used at runtime, so the
     function-local import the generator emits before a foreign-twin

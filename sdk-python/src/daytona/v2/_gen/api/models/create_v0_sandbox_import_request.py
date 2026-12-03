@@ -37,7 +37,7 @@ class CreateV0SandboxImportRequest(BaseModel):
     force: Optional[StrictBool] = Field(default=None, description="Whether to create another import when a live import already exists; default `false`.")
     __properties: ClassVar[List[str]] = ["force"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

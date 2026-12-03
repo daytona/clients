@@ -22,7 +22,7 @@ from daytona.v2._gen.api.models.image_source_value_one_of1 import ImageSourceVal
 from daytona.v2._gen.api.models.image_source_value_one_of2 import ImageSourceValueOneOf2
 from daytona.v2._gen.api.models.image_source_value_one_of3 import ImageSourceValueOneOf3
 from pydantic import StrictStr, Field, model_validator
-from typing import Any, Union, List, Set, Optional, Dict
+from typing import Any, ClassVar, Union, List, Set, Optional, Dict
 from typing_extensions import Literal, Self
 
 IMAGESOURCEVALUE_ONE_OF_SCHEMAS = ["ImageSourceValueOneOf", "ImageSourceValueOneOf1", "ImageSourceValueOneOf2", "ImageSourceValueOneOf3"]
@@ -42,7 +42,7 @@ class ImageSourceValue(BaseModel):
     actual_instance: Optional[Union[ImageSourceValueOneOf, ImageSourceValueOneOf1, ImageSourceValueOneOf2, ImageSourceValueOneOf3]] = None
     one_of_schemas: Set[str] = { "ImageSourceValueOneOf", "ImageSourceValueOneOf1", "ImageSourceValueOneOf2", "ImageSourceValueOneOf3" }
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         validate_assignment=True,
         protected_namespaces=(),
     )

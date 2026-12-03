@@ -24,6 +24,7 @@ import { deepFrozen } from './frozen.js'
 import { pathSegment } from './pathSegment.js'
 import { queryText } from './pageParams.js'
 import { abortAware, callSignal, throwIfAborted } from './abort.js'
+import { identityText, inspectAsString } from '../diagnostics.js'
 
 const LOGS_OPTION_KEYS = optionKeys<LogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
 const STREAM_LOGS_OPTION_KEYS = optionKeys<StreamLogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
@@ -95,6 +96,11 @@ export class ProcessHandle {
     return this.kind === undefined
       ? { sandboxId: this.sandboxId, processId: this.id }
       : { sandboxId: this.sandboxId, processId: this.id, kind: this.kind }
+  }
+
+  /** The handle's identity, `ProcessHandle(sandboxId='…', id='…', kind='…')`; `util.inspect()` shows the same. */
+  public toString(): string {
+    return identityText('ProcessHandle', { sandboxId: this.sandboxId, id: this.id, kind: this.kind })
   }
 
   /** Fetch current process metadata. */
@@ -392,6 +398,7 @@ export class ProcessHandle {
     return done ? { chunks } : { chunks, next: page.nextCursor }
   }
 }
+inspectAsString(ProcessHandle.prototype)
 
 /**
  * For a `CURSOR_EXPIRED` refusal, the first position the log still has

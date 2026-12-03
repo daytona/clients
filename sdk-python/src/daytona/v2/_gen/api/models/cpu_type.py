@@ -45,7 +45,7 @@ class CpuType(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["available", "cpu_arch", "exact_region_ids", "fallback_region_ids", "id", "name", "tier"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

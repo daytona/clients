@@ -47,7 +47,7 @@ class CreateSandboxFromSnapshotRequest(BaseModel):
     wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds to wait before returning. Defaults to 3; `0` returns immediately.")
     __properties: ClassVar[List[str]] = ["create_timeout_seconds", "idempotency_key", "labels", "lifecycle_policy", "name", "ports", "region_id", "snapshot", "wait_seconds"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

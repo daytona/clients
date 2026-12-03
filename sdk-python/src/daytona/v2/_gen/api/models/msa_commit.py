@@ -54,7 +54,7 @@ class MsaCommit(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["committed_cents", "currency", "expires_at", "expiring_soon", "id", "low_balance", "name", "product_name", "remaining_cents", "scheduled_cents", "starts_at", "status", "type", "used_cents"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

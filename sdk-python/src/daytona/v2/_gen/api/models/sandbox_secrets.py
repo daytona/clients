@@ -46,7 +46,7 @@ class SandboxSecrets(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["applied_revision", "bindings", "capture_status", "capture_unresolved_count", "desired_revision", "error", "secrets", "status"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

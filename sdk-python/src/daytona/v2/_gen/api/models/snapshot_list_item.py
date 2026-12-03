@@ -54,7 +54,7 @@ class SnapshotListItem(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["bytes", "class", "created_at", "error", "id", "kind", "memory_bytes", "name", "region_id", "region_ids", "sandbox_id", "status", "updated_at", "cursor"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),
