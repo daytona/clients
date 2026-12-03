@@ -64,8 +64,10 @@ func (s *session[T]) dispatchState(f frame) {
 // with the oldest outstanding send never takes a snapshot as fresher than it
 // is. A LIMIT or MALFORMED refusal travels apart from the snapshot answers
 // and carries no order (subscribe #2's LIMIT can arrive before subscribe #1's
-// queued snapshot), so it pops nothing: an extra old entry only delays a
-// confirmation, and a retried subscribe appends its own send time.
+// queued snapshot), so it pops nothing. An extra old entry, from a per-id
+// LIMIT or a folded snapshot, delays a confirmation or costs a later final
+// check of the id one read (its own answer pairs with the older send); a
+// retried subscribe appends its own send time.
 func (e *entry[T]) answered() time.Time {
 	if len(e.sentAt) == 0 {
 		return time.Time{}
