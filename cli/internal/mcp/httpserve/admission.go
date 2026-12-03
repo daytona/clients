@@ -20,9 +20,10 @@ import (
 // receipt; past the queue, or after the wait, a request is refused. The process
 // holds at most receiptsPerProcess requests that hold or await a receipt, so
 // clients sending slowly from many addresses keep a bounded number of
-// requests, and their headers, in memory: authenticated callers abusing it can
-// have others refused for the 30 seconds a body may take, where without it
-// they could exhaust the process's memory.
+// requests, and their headers, in memory, and one organization (the verified
+// credential's) holds at most half of them, so callers of one organization
+// sending slowly from many addresses cannot have every other organization's
+// requests refused.
 //
 // The body's bytes are charged as they arrive, against a process budget and
 // its caller's share of it, and its JSON values once it is received
@@ -32,14 +33,17 @@ import (
 // _meta), so a full process budget holds at most about 500 MiB, whatever the
 // bodies' shape and the number of callers, which leaves a 1 GiB container
 // room for the rest of the process and the collector (setMemoryLimit). A
-// caller's share holds one body of the largest size and many small ones, and
-// filling the process budget takes 16 caller addresses.
+// caller's share holds one body of the largest size and many small ones, an
+// organization's half of the process budget, and filling the process budget
+// takes 16 caller addresses of at least two organizations.
 const (
 	receiptsPerCaller   = 16
 	receiptQueue        = 64
 	receiptsPerProcess  = 512
+	receiptsPerTenant   = receiptsPerProcess / 2
 	receiptWait         = 5 * time.Second
 	bodyBytesPerProcess = 96 << 20
+	bodyBytesPerTenant  = bodyBytesPerProcess / 2
 	bodyBytesPerCaller  = 6 << 20
 	bodyBlock           = 32 << 10
 )
@@ -54,8 +58,16 @@ var errBodyBudget = errors.New("request body memory is exhausted")
 type callerReceipts struct {
 	mu      sync.Mutex
 	callers map[netip.Prefix]*receipts
+	tenants map[string]*tenantShare
 	bytes   int64 // body bytes charged process-wide
 	waiting int   // requests holding or awaiting a receipt, process-wide
+}
+
+// tenantShare exists while a request of its organization holds or awaits a
+// receipt, or holds body bytes.
+type tenantShare struct {
+	waiting int   // requests holding or awaiting a receipt
+	bytes   int64 // body bytes its requests hold
 }
 
 // receipts exists while a request of its caller holds or awaits a receipt, or
@@ -68,15 +80,19 @@ type receipts struct {
 
 // bodyCharge is one request's receipt and the body bytes it holds.
 type bodyCharge struct {
-	owner   *callerReceipts
-	key     netip.Prefix
-	caller  *receipts
-	bytes   int64
-	receipt sync.Once
-	done    sync.Once
+	owner     *callerReceipts
+	key       netip.Prefix
+	caller    *receipts
+	tenantKey string
+	tenant    *tenantShare
+	bytes     int64
+	receipt   sync.Once
+	done      sync.Once
 }
 
-func (c *callerReceipts) acquire(ctx context.Context, caller netip.Addr) (*bodyCharge, bool) {
+// acquire takes a receipt for a request of tenant (the organization of its
+// verified credential) from caller.
+func (c *callerReceipts) acquire(ctx context.Context, tenant string, caller netip.Addr) (*bodyCharge, bool) {
 	var key netip.Prefix
 	if caller.IsValid() {
 		address := caller.Unmap()
@@ -95,17 +111,29 @@ func (c *callerReceipts) acquire(ctx context.Context, caller netip.Addr) (*bodyC
 		r = &receipts{held: make(chan struct{}, receiptsPerCaller)}
 		c.callers[key] = r
 	}
-	if r.waiting >= receiptsPerCaller+receiptQueue || c.waiting >= receiptsPerProcess {
+	if c.tenants == nil {
+		c.tenants = make(map[string]*tenantShare)
+	}
+	s := c.tenants[tenant]
+	if s == nil {
+		s = &tenantShare{}
+		c.tenants[tenant] = s
+	}
+	if r.waiting >= receiptsPerCaller+receiptQueue || c.waiting >= receiptsPerProcess || s.waiting >= receiptsPerTenant {
 		if r.waiting == 0 && r.bytes == 0 {
 			delete(c.callers, key)
+		}
+		if s.waiting == 0 && s.bytes == 0 {
+			delete(c.tenants, tenant)
 		}
 		c.mu.Unlock()
 		return nil, false
 	}
 	r.waiting++
 	c.waiting++
+	s.waiting++
 	c.mu.Unlock()
-	charge := &bodyCharge{owner: c, key: key, caller: r}
+	charge := &bodyCharge{owner: c, key: key, caller: r, tenantKey: tenant, tenant: s}
 	timer := time.NewTimer(receiptWait)
 	defer timer.Stop()
 	select {
@@ -118,7 +146,7 @@ func (c *callerReceipts) acquire(ctx context.Context, caller netip.Addr) (*bodyC
 	case <-timer.C:
 	case <-ctx.Done():
 	}
-	charge.leave(func(r *receipts) { r.waiting--; c.waiting-- })
+	charge.leave(func(r *receipts) { r.waiting--; c.waiting--; s.waiting-- })
 	return nil, false
 }
 
@@ -129,14 +157,16 @@ func (c *callerReceipts) acquire(ctx context.Context, caller netip.Addr) (*bodyC
 func (b *bodyCharge) take(n int64) error {
 	b.owner.mu.Lock()
 	defer b.owner.mu.Unlock()
-	if b.owner.bytes+n > bodyBytesPerProcess || b.caller.bytes+n > bodyBytesPerCaller {
+	if b.owner.bytes+n > bodyBytesPerProcess || b.caller.bytes+n > bodyBytesPerCaller || b.tenant.bytes+n > bodyBytesPerTenant {
 		b.owner.bytes -= b.bytes
 		b.caller.bytes -= b.bytes
+		b.tenant.bytes -= b.bytes
 		b.bytes = 0
 		return errBodyBudget
 	}
 	b.owner.bytes += n
 	b.caller.bytes += n
+	b.tenant.bytes += n
 	b.bytes += n
 	return nil
 }
@@ -147,6 +177,7 @@ func (b *bodyCharge) refund(n int64) {
 	defer b.owner.mu.Unlock()
 	b.owner.bytes -= n
 	b.caller.bytes -= n
+	b.tenant.bytes -= n
 	b.bytes -= n
 }
 
@@ -154,7 +185,7 @@ func (b *bodyCharge) refund(n int64) {
 func (b *bodyCharge) endReceipt() {
 	b.receipt.Do(func() {
 		<-b.caller.held
-		b.leave(func(r *receipts) { r.waiting--; b.owner.waiting-- })
+		b.leave(func(r *receipts) { r.waiting--; b.owner.waiting--; b.tenant.waiting-- })
 	})
 }
 
@@ -166,20 +197,24 @@ func (b *bodyCharge) release() {
 		b.leave(func(r *receipts) {
 			b.owner.bytes -= b.bytes
 			r.bytes -= b.bytes
+			b.tenant.bytes -= b.bytes
 			b.bytes = 0
 		})
 	})
 }
 
-// leave applies change to the caller's entry and drops the entry once no
-// request holds or awaits anything of it. An entry already dropped may have
-// been replaced by a newer one for the same caller, which stays.
+// leave applies change to the caller's entry and drops the caller's and the
+// organization's entries once no request holds or awaits anything of them. An
+// entry already dropped may have been replaced by a newer one, which stays.
 func (b *bodyCharge) leave(change func(*receipts)) {
 	b.owner.mu.Lock()
 	defer b.owner.mu.Unlock()
 	change(b.caller)
 	if b.caller.waiting == 0 && b.caller.bytes == 0 && b.owner.callers[b.key] == b.caller {
 		delete(b.owner.callers, b.key)
+	}
+	if b.tenant.waiting == 0 && b.tenant.bytes == 0 && b.owner.tenants[b.tenantKey] == b.tenant {
+		delete(b.owner.tenants, b.tenantKey)
 	}
 }
 

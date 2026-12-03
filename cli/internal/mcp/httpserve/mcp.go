@@ -62,7 +62,7 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 	}
 	// Receive the body before taking any shared slot: waiting on the client
 	// then holds only its own address's receipts and body share (admission.go).
-	releaseBody, bodyReceived := h.receive(w, request, caller)
+	releaseBody, bodyReceived := h.receive(w, request, tenantOf(identity), caller)
 	if !bodyReceived {
 		return
 	}
@@ -175,8 +175,8 @@ func (h *Handler) reject(w http.ResponseWriter, failure *creds.AuthenticationErr
 // release refunds the body's bytes when the request ends. It answers the
 // request itself and reports false when the body cannot be received. Memory
 // follows the bytes that arrive, never a declared Content-Length.
-func (h *Handler) receive(w http.ResponseWriter, request *http.Request, caller netip.Addr) (release func(), received bool) {
-	charge, admitted := h.receipts.acquire(request.Context(), caller)
+func (h *Handler) receive(w http.ResponseWriter, request *http.Request, tenant string, caller netip.Addr) (release func(), received bool) {
+	charge, admitted := h.receipts.acquire(request.Context(), tenant, caller)
 	if !admitted {
 		w.Header().Set("Retry-After", "1")
 		http.Error(w, "server is busy; retry", http.StatusTooManyRequests)
@@ -212,4 +212,14 @@ func (h *Handler) receive(w http.ResponseWriter, request *http.Request, caller n
 	}
 	request.Body, request.ContentLength = body, body.size
 	return charge.release, true
+}
+
+// tenantOf is the organization a verified credential belongs to, which shares
+// the server's receipts and body memory with no more than half of them; a
+// credential without one is its own tenant.
+func tenantOf(identity creds.LogIdentity) string {
+	if identity.OrgID != "" {
+		return "org:" + identity.OrgID
+	}
+	return string(identity.Kind) + ":" + identity.ID
 }

@@ -6,6 +6,7 @@ package httpserve
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -242,26 +243,40 @@ func (*stalledBody) Close() error { return nil }
 // are held or refused.
 func stallBodies(t *testing.T, handler *Handler, callers []string, count int, finish <-chan struct{}) (<-chan int, *sync.WaitGroup) {
 	t.Helper()
-	sent := make(chan struct{}, len(callers)*count)
-	statuses := make(chan int, len(callers)*count)
-	var wg sync.WaitGroup
+	var repeated []string
 	for _, caller := range callers {
 		for range count {
-			wg.Go(func() {
-				request := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28").WithContext(t.Context())
-				request.Body = &stalledBody{remaining: (4 << 20) - 1, sent: sent, finish: finish}
-				request.ContentLength = -1
-				request.RemoteAddr = caller + ":12345"
-				recorder := httptest.NewRecorder()
-				handler.ServeHTTP(recorder, request)
-				statuses <- recorder.Code
-				sent <- struct{}{} // A refused request counts as settled too.
-			})
+			repeated = append(repeated, caller)
 		}
+	}
+	return stallBodiesOf(t, handler, repeated, func(int) string { return "" }, finish)
+}
+
+// stallBodiesOf sends one stalled body from each caller, the ith with
+// bearer(i) when that is not empty.
+func stallBodiesOf(t *testing.T, handler *Handler, callers []string, bearer func(int) string, finish <-chan struct{}) (<-chan int, *sync.WaitGroup) {
+	t.Helper()
+	sent := make(chan struct{}, len(callers))
+	statuses := make(chan int, len(callers))
+	var wg sync.WaitGroup
+	for i, caller := range callers {
+		wg.Go(func() {
+			request := protocolRequest("https://mcp.example/mcp", "tools/list", "2026-07-28").WithContext(t.Context())
+			if key := bearer(i); key != "" {
+				request.Header.Set("Authorization", "Bearer "+key)
+			}
+			request.Body = &stalledBody{remaining: (4 << 20) - 1, sent: sent, finish: finish}
+			request.ContentLength = -1
+			request.RemoteAddr = caller + ":12345"
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			statuses <- recorder.Code
+			sent <- struct{}{} // A refused request counts as settled too.
+		})
 	}
 	timeout := time.NewTimer(30 * time.Second)
 	defer timeout.Stop()
-	for range len(callers) * count {
+	for range len(callers) {
 		select {
 		case <-sent:
 		case <-timeout.C:
@@ -272,9 +287,9 @@ func stallBodies(t *testing.T, handler *Handler, callers []string, count int, fi
 }
 
 func TestBodyMemoryIsBoundedPerProcess(t *testing.T) {
-	// Given: more caller addresses than the process budget holds each send a
-	// nearly 4 MiB body and stall.
-	handler := testHandler(t, http.HandlerFunc(keyAPI))
+	// Given: more caller addresses of two organizations than the process
+	// budget holds each send a nearly 4 MiB body and stall.
+	handler := testHandler(t, http.HandlerFunc(twoOrganizationsKeyAPI))
 	finish := make(chan struct{})
 	release := sync.OnceFunc(func() { close(finish) })
 	defer release()
@@ -283,7 +298,7 @@ func TestBodyMemoryIsBoundedPerProcess(t *testing.T) {
 	for i := range held + 8 {
 		callers = append(callers, "10.1."+strconv.Itoa(i/250)+"."+strconv.Itoa(i%250+1))
 	}
-	statuses, wg := stallBodies(t, handler, callers, 1, finish)
+	statuses, wg := stallBodiesOf(t, handler, callers, func(i int) string { return otherOrganizationKey[:len(otherOrganizationKey)*(i%2)] }, finish)
 	// When
 	handler.receipts.mu.Lock()
 	charged := handler.receipts.bytes
@@ -303,6 +318,20 @@ func TestBodyMemoryIsBoundedPerProcess(t *testing.T) {
 	require.GreaterOrEqual(t, refused, 8)
 	require.Zero(t, handler.receipts.bytes)
 	require.Empty(t, handler.receipts.callers)
+	require.Empty(t, handler.receipts.tenants)
+}
+
+// otherOrganizationKey is a bearer that twoOrganizationsKeyAPI places in a
+// second organization; any other bearer is keyAPI's.
+var otherOrganizationKey = strings.Join([]string{"dtn", "other"}, "_")
+
+func twoOrganizationsKeyAPI(w http.ResponseWriter, request *http.Request) {
+	if request.Header.Get("Authorization") != "Bearer "+otherOrganizationKey {
+		keyAPI(w, request)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	fmt.Fprint(w, `{"id":"55555555-5555-4555-8555-555555555555","project_id":"66666666-6666-4666-8666-666666666666","project_permissions":["*"],"context":{"org_id":"44444444-4444-4444-8444-444444444444","project_name":"other"}}`)
 }
 
 func TestFillingTheBodyBudgetTakesManyAddresses(t *testing.T) {
@@ -314,27 +343,28 @@ func TestFillingTheBodyBudgetTakesManyAddresses(t *testing.T) {
 
 func TestReceiptsAreBoundedPerProcess(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given: callers on many addresses hold every receipt the process has.
+		// Given: callers of two organizations on many addresses hold every
+		// receipt the process has.
 		var receipts callerReceipts
 		var charges []*bodyCharge
 		for i := range receiptsPerProcess / receiptsPerCaller {
 			caller := netip.AddrFrom4([4]byte{198, 18, byte(i / 250), byte(i%250 + 1)})
 			for range receiptsPerCaller {
-				charge, admitted := receipts.acquire(t.Context(), caller)
+				charge, admitted := receipts.acquire(t.Context(), []string{"org-a", "org-b"}[i%2], caller)
 				require.True(t, admitted)
 				charges = append(charges, charge)
 			}
 		}
 		// When: a caller on another address asks for one.
 		start := time.Now()
-		_, admitted := receipts.acquire(t.Context(), netip.MustParseAddr("203.0.113.99"))
+		_, admitted := receipts.acquire(t.Context(), "org", netip.MustParseAddr("203.0.113.99"))
 		// Then: it is refused at once and keeps nothing; once a receipt is
 		// given back, it is admitted.
 		require.False(t, admitted)
 		require.Zero(t, time.Since(start))
 		require.NotContains(t, receipts.callers, netip.MustParsePrefix("203.0.113.99/32"))
 		charges[0].release()
-		charge, admitted := receipts.acquire(t.Context(), netip.MustParseAddr("203.0.113.99"))
+		charge, admitted := receipts.acquire(t.Context(), "org", netip.MustParseAddr("203.0.113.99"))
 		require.True(t, admitted)
 		charge.release()
 		for _, held := range charges[1:] {
@@ -342,7 +372,69 @@ func TestReceiptsAreBoundedPerProcess(t *testing.T) {
 		}
 		require.Zero(t, receipts.waiting)
 		require.Empty(t, receipts.callers)
+		require.Empty(t, receipts.tenants)
 	})
+}
+
+func TestOneOrganizationTakesAtMostHalfTheReceipts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: one organization's callers on many addresses hold its share.
+		var receipts callerReceipts
+		var charges []*bodyCharge
+		for i := range receiptsPerTenant / receiptsPerCaller {
+			caller := netip.AddrFrom4([4]byte{198, 19, byte(i / 250), byte(i%250 + 1)})
+			for range receiptsPerCaller {
+				charge, admitted := receipts.acquire(t.Context(), "org-a", caller)
+				require.True(t, admitted)
+				charges = append(charges, charge)
+			}
+		}
+		// When: the organization asks from a new address, and another
+		// organization asks.
+		start := time.Now()
+		_, sameAdmitted := receipts.acquire(t.Context(), "org-a", netip.MustParseAddr("203.0.113.98"))
+		other, otherAdmitted := receipts.acquire(t.Context(), "org-b", netip.MustParseAddr("203.0.113.99"))
+		// Then: the organization is refused at once, the other admitted, and
+		// every entry is gone once the requests end.
+		require.False(t, sameAdmitted)
+		require.Zero(t, time.Since(start))
+		require.True(t, otherAdmitted)
+		other.release()
+		for _, held := range charges {
+			held.release()
+		}
+		require.Zero(t, receipts.waiting)
+		require.Empty(t, receipts.callers)
+		require.Empty(t, receipts.tenants)
+	})
+}
+
+func TestOneOrganizationTakesAtMostHalfTheBodyBudget(t *testing.T) {
+	// Given: one organization's callers on many addresses fill its share.
+	var receipts callerReceipts
+	var charges []*bodyCharge
+	for i := range bodyBytesPerTenant / bodyBytesPerCaller {
+		charge, admitted := receipts.acquire(t.Context(), "org-a", netip.AddrFrom4([4]byte{198, 20, 0, byte(i + 1)}))
+		require.True(t, admitted)
+		require.NoError(t, charge.take(bodyBytesPerCaller))
+		charges = append(charges, charge)
+	}
+	// When: another of its callers, and a caller of another organization,
+	// each send a block.
+	same, admitted := receipts.acquire(t.Context(), "org-a", netip.MustParseAddr("203.0.113.98"))
+	require.True(t, admitted)
+	other, admitted := receipts.acquire(t.Context(), "org-b", netip.MustParseAddr("203.0.113.99"))
+	require.True(t, admitted)
+	// Then: the organization is refused, the other is not, and every byte
+	// returns.
+	require.ErrorIs(t, same.take(bodyBlock), errBodyBudget)
+	require.NoError(t, other.take(bodyBytesPerCaller))
+	for _, charge := range append(charges, same, other) {
+		charge.release()
+	}
+	require.Zero(t, receipts.bytes)
+	require.Empty(t, receipts.callers)
+	require.Empty(t, receipts.tenants)
 }
 
 func TestRequestsThatGiveUpWaitingLeaveTheProcessCount(t *testing.T) {
@@ -352,17 +444,17 @@ func TestRequestsThatGiveUpWaitingLeaveTheProcessCount(t *testing.T) {
 		caller := netip.MustParseAddr("198.51.100.8")
 		var held []*bodyCharge
 		for range receiptsPerCaller {
-			charge, admitted := receipts.acquire(t.Context(), caller)
+			charge, admitted := receipts.acquire(t.Context(), "org", caller)
 			require.True(t, admitted)
 			held = append(held, charge)
 		}
 		// When: one more waits until the receipt wait ends, and another is
 		// cancelled while it waits.
-		_, timedOut := receipts.acquire(t.Context(), caller)
+		_, timedOut := receipts.acquire(t.Context(), "org", caller)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancelled := make(chan bool)
 		go func() {
-			_, admitted := receipts.acquire(ctx, caller)
+			_, admitted := receipts.acquire(ctx, "org", caller)
 			cancelled <- admitted
 		}()
 		synctest.Wait()
@@ -529,19 +621,19 @@ func TestReceiptQueueIsBoundedPerCaller(t *testing.T) {
 		var receipts callerReceipts
 		caller := netip.MustParseAddr("198.51.100.7")
 		for range receiptsPerCaller {
-			charge, admitted := receipts.acquire(t.Context(), caller)
+			charge, admitted := receipts.acquire(t.Context(), "org", caller)
 			require.True(t, admitted)
 			defer charge.release()
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		for range receiptQueue {
-			go receipts.acquire(ctx, caller)
+			go receipts.acquire(ctx, "org", caller)
 		}
 		synctest.Wait()
 		// When: one more request arrives.
 		start := time.Now()
-		_, admitted := receipts.acquire(t.Context(), caller)
+		_, admitted := receipts.acquire(t.Context(), "org", caller)
 		// Then: it is refused at once, without waiting.
 		require.False(t, admitted)
 		require.Zero(t, time.Since(start))
@@ -557,7 +649,7 @@ func TestReceiptIsNotTakenForACancelledRequest(t *testing.T) {
 	cancel()
 	// When.
 	for range 100 {
-		_, admitted := receipts.acquire(ctx, netip.MustParseAddr("198.51.100.7"))
+		_, admitted := receipts.acquire(ctx, "org", netip.MustParseAddr("198.51.100.7"))
 		// Then: it is refused, and keeps nothing.
 		require.False(t, admitted)
 	}
@@ -568,10 +660,10 @@ func TestRefusedBodyReturnsItsBytesAtOnce(t *testing.T) {
 	// Given: two bodies of one caller that together fill its share.
 	var receipts callerReceipts
 	caller := netip.MustParseAddr("203.0.113.9")
-	first, admitted := receipts.acquire(t.Context(), caller)
+	first, admitted := receipts.acquire(t.Context(), "org", caller)
 	require.True(t, admitted)
 	defer first.release()
-	second, admitted := receipts.acquire(t.Context(), caller)
+	second, admitted := receipts.acquire(t.Context(), "org", caller)
 	require.True(t, admitted)
 	defer second.release()
 	require.NoError(t, first.take(bodyBytesPerCaller/2))
@@ -599,7 +691,7 @@ func TestReadBodyChargesWhatItKeeps(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given
 			var receipts callerReceipts
-			charge, admitted := receipts.acquire(t.Context(), netip.MustParseAddr("192.0.2.40"))
+			charge, admitted := receipts.acquire(t.Context(), "org", netip.MustParseAddr("192.0.2.40"))
 			require.True(t, admitted)
 			// When
 			body, err := readBody(tc.body, tc.declared, charge)
@@ -624,7 +716,7 @@ func TestReadBodyRefusesACutBody(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// Given
 			var receipts callerReceipts
-			charge, admitted := receipts.acquire(t.Context(), netip.MustParseAddr("192.0.2.41"))
+			charge, admitted := receipts.acquire(t.Context(), "org", netip.MustParseAddr("192.0.2.41"))
 			require.True(t, admitted)
 			declared := int64(-1)
 			if name == "declared longer than sent" {
@@ -646,10 +738,10 @@ func TestEndedRequestKeepsANewerRequestsCallerEntry(t *testing.T) {
 	// holds a receipt in a new entry.
 	var receipts callerReceipts
 	caller := netip.MustParseAddr("192.0.2.50")
-	ended, admitted := receipts.acquire(t.Context(), caller)
+	ended, admitted := receipts.acquire(t.Context(), "org", caller)
 	require.True(t, admitted)
 	ended.endReceipt()
-	newer, admitted := receipts.acquire(t.Context(), caller)
+	newer, admitted := receipts.acquire(t.Context(), "org", caller)
 	require.True(t, admitted)
 	defer newer.release()
 	entry := receipts.callers[netip.MustParsePrefix("192.0.2.50/32")]
