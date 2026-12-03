@@ -103,11 +103,11 @@ class _ByteStream(Protocol):
     async def close(self) -> None: ...
 
 
-WatchEventCallback = Callable[[FilesystemEvent], "None | Awaitable[None]"]
+WatchEventCallback = Callable[[FilesystemEvent], Optional[Awaitable[None]]]
 """``watch_dir()`` event callback; may be a coroutine function."""
-WatchOverflowCallback = Callable[[], "None | Awaitable[None]"]
+WatchOverflowCallback = Callable[[], Optional[Awaitable[None]]]
 """``watch_dir()`` overflow callback: the sandbox dropped events; may be a coroutine function."""
-WatchExitCallback = Callable[[Optional[Exception]], "None | Awaitable[None]"]
+WatchExitCallback = Callable[[Optional[Exception]], Optional[Awaitable[None]]]
 """``watch_dir()`` exit callback: ``None`` after ``stop()``, else the error that ended the watch."""
 
 

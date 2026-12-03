@@ -11,7 +11,7 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Iterator, Optional
+from typing import Iterator, Optional
 
 from typing_extensions import Self
 
@@ -20,18 +20,6 @@ from .._bridge import SyncBridge
 from ..daytona import *
 from ..daytona import _UNSET_NETWORK_POLICY
 from . import _runtime as _rt
-
-if TYPE_CHECKING:
-    from .sandbox import Sandbox
-    from .services import (
-        ImagesService,
-        MacModelsService,
-        RegistriesService,
-        ReservationsService,
-        SecretsService,
-        SnapshotsService,
-        VolumesService,
-    )
 
 
 class Daytona:
@@ -54,44 +42,30 @@ class Daytona:
 
     @property
     def images(self) -> ImagesService:
-        from .services import ImagesService
-
         return ImagesService(self._impl.images, self._bridge)
 
     @property
     def snapshots(self) -> SnapshotsService:
-        from .services import SnapshotsService
-
         return SnapshotsService(self._impl.snapshots, self._bridge)
 
     @property
     def volumes(self) -> VolumesService:
-        from .services import VolumesService
-
         return VolumesService(self._impl.volumes, self._bridge)
 
     @property
     def secrets(self) -> SecretsService:
-        from .services import SecretsService
-
         return SecretsService(self._impl.secrets, self._bridge)
 
     @property
     def registries(self) -> RegistriesService:
-        from .services import RegistriesService
-
         return RegistriesService(self._impl.registries, self._bridge)
 
     @property
     def reservations(self) -> ReservationsService:
-        from .services import ReservationsService
-
         return ReservationsService(self._impl.reservations, self._bridge)
 
     @property
     def mac_models(self) -> MacModelsService:
-        from .services import MacModelsService
-
         return MacModelsService(self._impl.mac_models, self._bridge)
 
     def __enter__(self) -> Self:
@@ -222,8 +196,6 @@ class Daytona:
         ``403`` ``FEATURE_NOT_ENABLED`` (raised as
         :class:`FeatureNotEnabledError`).
         """
-        from .sandbox import Sandbox
-
         return Sandbox(
             self._bridge.call(
                 lambda: self._impl.create(
@@ -311,8 +283,6 @@ class Daytona:
         build and the create: a Dockerfile-built image boots only in its own
         region, so it is built where the sandbox will run.
         """
-        from .sandbox import Sandbox
-
         return Sandbox(
             self._bridge.call(
                 lambda: self._impl.create_from_build(
@@ -369,8 +339,6 @@ class Daytona:
         ``403`` ``FEATURE_NOT_ENABLED`` (raised as
         :class:`FeatureNotEnabledError`).
         """
-        from .sandbox import Sandbox
-
         return Sandbox(
             self._bridge.call(
                 lambda: self._impl.create_from_snapshot(
@@ -460,8 +428,6 @@ class Daytona:
         creating the client. An API that does not serve the region answers
         :class:`ConflictError`; the SDK does not reroute.
         """
-        from .sandbox import Sandbox
-
         return Sandbox(
             self._bridge.call(
                 lambda: self._impl.create_macos(
@@ -522,8 +488,6 @@ class Daytona:
         is the API's 400). ``"local"``, a blank value or omitting it applies no
         region filter: every region is searched, as before.
         """
-        from .sandbox import Sandbox
-
         return _rt.wrap_tuple(
             self._bridge.call(lambda: self._impl.find_by_name(name, region=region)), self._bridge, Sandbox
         )
@@ -548,8 +512,6 @@ class Daytona:
         non-empty printable ASCII with no surrounding whitespace, never
         stripped; ``None`` omits either.
         """
-        from .sandbox import Sandbox
-
         return Sandbox(
             self._bridge.call(
                 lambda: self._impl.get(sandbox_id, toolbox_url=toolbox_url, access_token=access_token)
@@ -591,8 +553,6 @@ class Daytona:
         ``iter(cursor=error.page_cursor)`` resumes with that page, after the
         items already yielded (``None``: the walk's first page).
         """
-        from .sandbox import Sandbox
-
         return _rt.wrap_iter(
             self._bridge.iterate(self._impl.iter(cursor=cursor, limit=limit)), self._bridge, Sandbox
         )
@@ -606,8 +566,6 @@ class Daytona:
         the index catches up (:meth:`get` reads it at once). Walk further pages with
         :meth:`iter` or the returned cursor. Filtering is :meth:`search`'s job.
         """
-        from .sandbox import Sandbox
-
         return _rt.wrap_page(
             self._bridge.call(lambda: self._impl.list(cursor=cursor, limit=limit)), self._bridge, Sandbox
         )  # type: ignore[return-value]
@@ -706,8 +664,6 @@ class Daytona:
         callers may fall back to :meth:`list`, which reads the plain list
         route on a deployment without search.
         """
-        from .sandbox import Sandbox
-
         return _rt.wrap_page(
             self._bridge.call(
                 lambda: self._impl.search(
@@ -788,8 +744,6 @@ class Daytona:
         the same filters resumes with that page. A next cursor already seen
         ends the walk. Search is eventually consistent (see :meth:`search`).
         """
-        from .sandbox import Sandbox
-
         return _rt.wrap_iter(
             self._bridge.iterate(
                 self._impl.search_iter(
@@ -834,3 +788,15 @@ class Daytona:
     def stop(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
         """Stop a sandbox by handle or id and wait until it is stopped; see :meth:`Sandbox.stop`."""
         return self._bridge.call(lambda: self._impl.stop(_rt.unwrap(sandbox), timeout=timeout))
+
+
+from .sandbox import Sandbox
+from .services import (
+    ImagesService,
+    MacModelsService,
+    RegistriesService,
+    ReservationsService,
+    SecretsService,
+    SnapshotsService,
+    VolumesService,
+)

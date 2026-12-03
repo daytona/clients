@@ -65,20 +65,43 @@ func newSandboxCommand() *cobra.Command {
 func newSandboxExecSubcommand() *cobra.Command {
 	var cwd string
 	var envPairs []string
-	var tty bool
+	var tty, shell, login bool
 	var user, name, tag string
 	var executionTimeout time.Duration
 	cmd := &cobra.Command{
 		Use:   "exec <sandbox-id> -- <command> [args...]",
 		Short: "Run a command inside a sandbox",
-		Long:  "Starts a sandbox process, streams its bytes, and exits with the process exit code (127 if the command cannot start). Interrupting the CLI signals the process with INT, escalating to KILL after 1s. --timeout only limits the client wait; --execution-timeout limits remote execution.\n\nExamples:\n  daytona sandbox exec sbx-123 -- python -V\n  printf hi | daytona sandbox exec sbx-123 -- cat\n  daytona sandbox exec sbx-123 --tty -- bash",
-		Args:  cobra.ArbitraryArgs,
+		Long: "Starts a sandbox process, streams its bytes, and exits with the process exit code (127 if the command cannot start). Interrupting the CLI signals the process with INT, escalating to KILL after 1s. --timeout only limits the client wait; --execution-timeout limits remote execution.\n\n" +
+			"Without --shell the words after -- are the program and its arguments, run directly with no shell. With --shell they are\n" +
+			"joined with spaces into one shell command line, as session run does (nothing is quoted or escaped), and the sandbox's\n" +
+			"shell (bash, else sh) runs it, so pipes, redirects, globs and $VARIABLES work; quote a word once more to keep it\n" +
+			"from that shell. --login (only with --shell) runs it in a login shell, which reads the login profile first.\n\n" +
+			"Examples:\n  daytona sandbox exec sbx-123 -- python -V\n  printf hi | daytona sandbox exec sbx-123 -- cat\n  daytona sandbox exec sbx-123 --tty -- bash\n" +
+			"  daytona sandbox exec sbx-123 --shell -- 'ls /work | wc -l'\n  daytona sandbox exec sbx-123 --shell --login -- 'echo $PATH'",
+		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) < 2 {
 				return cerr.Usage("sandbox exec needs a sandbox id and a command after --")
 			}
 			if cmd.Flags().Changed("execution-timeout") && executionTimeout <= 0 {
 				return cerr.Usage("--execution-timeout must be greater than zero")
+			}
+			if login && !shell {
+				return cerr.Usage("--login needs --shell: it selects a login shell to run the command line, and without --shell no shell runs")
+			}
+			request := tbgen.CreateProcessRequest{}
+			if shell {
+				command, err := shellCommandLine(args[1:])
+				if err != nil {
+					return err
+				}
+				request.ShellCommand = &command
+				if cmd.Flags().Changed("login") {
+					request.Login = &login
+				}
+			} else {
+				argv := args[1:]
+				request.Argv = &argv
 			}
 			if cmd.Flags().Changed("tag") {
 				if err := checkProcessTag(tag); err != nil {
@@ -111,8 +134,6 @@ func newSandboxExecSubcommand() *cobra.Command {
 			if err != nil {
 				return timeoutForDeadline(execCtx, timeout, err)
 			}
-			argv := args[1:]
-			request := tbgen.CreateProcessRequest{Argv: &argv}
 			if executionTimeout > 0 {
 				ms := executionTimeout.Milliseconds()
 				if executionTimeout%time.Millisecond != 0 {
@@ -166,6 +187,8 @@ func newSandboxExecSubcommand() *cobra.Command {
 	cmd.Flags().StringArrayVar(&envPairs, "env", nil, "environment variable to set (KEY=VALUE, repeatable)")
 	cmd.Flags().BoolVar(&tty, "tty", false, "run the command in a PTY sized to this terminal and attach interactively (1-65535 columns and rows; a Windows sandbox refuses more than 32767)")
 	cmd.Flags().StringVar(&user, "user", "", "sandbox OS user to run the command as")
+	cmd.Flags().BoolVar(&shell, "shell", false, "run the words after -- as one shell command line, joined with spaces as session run does, in the sandbox's shell (bash, else sh)")
+	cmd.Flags().BoolVar(&login, "login", false, "with --shell: run the command line in a login shell")
 	cmd.Flags().StringVar(&name, "name", "", "live name of the process while it runs ([A-Za-z0-9._-], 1-128 characters, not . or ..); other process commands accept it in place of the id")
 	cmd.Flags().StringVar(&tag, "tag", "", "tag the process ([A-Za-z0-9._-], 1-128 characters) so `sandbox process list --tag` finds it and `sandbox process kill-all --tag` kills it with everything it started")
 	cmd.Flags().DurationVar(&executionTimeout, "execution-timeout", 0, "server-side execution deadline (positive Go duration, rounded up to milliseconds)")

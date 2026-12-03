@@ -21,7 +21,7 @@ import threading
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
-from types import ModuleType
+from types import ModuleType, TracebackType
 from typing import TYPE_CHECKING, Callable, Final, Optional, Union
 from urllib.parse import urlsplit
 
@@ -41,8 +41,6 @@ from .v2.errors import create_error
 from .v2.types import SandboxEventsConfig
 
 if TYPE_CHECKING:
-    from types import TracebackType
-
     # The namespace-client types, for annotations (the TypeScript root exports
     # `DaytonaV2Client` / `DaytonaV0Client` too). At runtime they are
     # annotation-only stand-ins (below): they cannot build a client.
@@ -587,7 +585,7 @@ class Daytona(_Root):
             return self._v2
 
     @property
-    def v0(self) -> _DaytonaV0:
+    def v0(self) -> DaytonaV0Client:
         """The v0 client (the bundled 0.x ``Daytona``), built on first access.
 
         Needs the ``v0-sdk`` extra (``pip install "daytona[v0-sdk]"``); raises
@@ -665,7 +663,7 @@ class AsyncDaytona(_Root):
             return self._v2
 
     @property
-    def v0(self) -> _AsyncDaytonaV0:
+    def v0(self) -> AsyncDaytonaV0Client:
         """The v0 client (the bundled 0.x ``AsyncDaytona``), built on first access.
 
         Needs the ``v0-sdk`` extra (``pip install "daytona[v0-sdk]"``); raises
