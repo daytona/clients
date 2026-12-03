@@ -117,6 +117,12 @@ func (w *sandboxWait) observe(ctx context.Context, watch sandboxWatch, retry *wa
 	book := w.sandbox.client.confirmations()
 	book.acquire(w.sandbox.id)
 	defer book.release(w.sandbox.id)
+	if w.confirmHeld && watch.events != nil && watch.activity.Pending {
+		// A snapshot of a subscribe sent before this step is on its way (the
+		// held state is hidden meanwhile): it may predate the operation, so
+		// only the snapshot of a fresh subscribe, or a live event, decides.
+		o.confirm()
+	}
 	if remaining := waitRemaining(w.deadline); remaining > 0 && watch.events != nil {
 		resubscribeAfter, silence := finalCheckSchedule(remaining, watch.activity.Jitter)
 		o.finalAt, o.silence = time.Now().Add(resubscribeAfter), silence

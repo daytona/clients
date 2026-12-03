@@ -1031,7 +1031,10 @@ skipping exist only in the TypeScript tool).
   and the new wait judges that stored read: Python `_judge_refuted_repeat`,
   TypeScript `judgeRefutedRepeat`, Go `repeatsRefuted`), and except under
   restart's `confirm_held` / `confirmHeld`, where it is
-  confirmed by re-subscribing the id: only the snapshot that answers a
+  confirmed by re-subscribing the id (as is a step that registers while a
+  snapshot of the id is on its way, which hides the held state: Python /
+  TypeScript `snapshot_pending` / `snapshotPending`, Go
+  `WatchLiveness.Pending`): only the snapshot that answers a
   subscribe sent since then decides (each id keeps the send times of its
   unanswered subscribes, per socket and cleared when it closes, Python
   `sent_at`, TypeScript `sentAt`, Go `entry.sentAt`, paired oldest first: per

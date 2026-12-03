@@ -47,6 +47,10 @@ type WatchLiveness struct {
 	// watch's current socket (zero when it has not been), and a channel
 	// closed at the next refusal: the id then gets no snapshot.
 	Limited func() (time.Time, <-chan struct{})
+	// Pending reports that a snapshot of the id was on its way when the watch
+	// registered (the held state is hidden meanwhile): it answers a subscribe
+	// sent before the watch.
+	Pending bool
 	// Moves counts the times routing moved the watch to another session: a
 	// subscribe or snapshot of the session it left (or one the target sent
 	// for its own watches before the move) answers none of its requests.

@@ -232,6 +232,7 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 	}
 	w := &listener[T]{out: make(chan T, 1), session: s}
 	activity := h.liveness(w, id)
+	activity.Pending = e.pending
 	e.listeners[w] = struct{}{}
 	s.idleAt = time.Time{}
 	if e.cached != nil && !e.pending {

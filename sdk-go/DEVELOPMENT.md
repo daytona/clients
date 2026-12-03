@@ -302,7 +302,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   confirmed (`confirmTerminal`, which ignores a report older than the one it
   holds, so an older frame never stops a newer report's re-reads). At the
   final check a snapshot repeating a refuted report counts as no frame
-  (`repeatedAt`). Under `confirmHeld` a held target re-subscribes, and
+  (`repeatedAt`). Under `confirmHeld` a held target re-subscribes, as does a
+  step whose watch registered while a snapshot of the id was on its way
+  (`WatchLiveness.Pending`, which hides the held state), and
   only a snapshot whose `Update.Answered` (the send time of the subscribe it
   answers, `entry.sentAt` in the hub, paired oldest first) is no earlier than
   the confirmation decides. The final check re-subscribes at min(15s,

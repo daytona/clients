@@ -1392,6 +1392,46 @@ describe('review round 4', () => {
     await Promise.all([keeper, step])
   })
 
+  it('does not let a snapshot already on its way decide a restart step', async () => {
+    // The hub holds `running`; another re-subscribe of the id is outstanding
+    // (its snapshot hides the held state) when a restart step registers. That
+    // subscribe's snapshot predates the step and must not confirm it: the
+    // step re-subscribes, and only the answer to that decides. On fake
+    // timers, so the send times are distinct whatever the runner's speed.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    const api = fakeApi(() => 'running')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    const inner = h as unknown as { sockets: Map<string, { snapshotPending: Map<string, unknown> }>; sendSubscribeIds: (sock: unknown, ids: string[]) => Promise<void> }
+    try {
+      const keeper = h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['paused']), new Set<SandboxState>()), { timeout: 0 })
+      keeper.catch(() => undefined)
+      await jest.advanceTimersByTimeAsync(100)
+      expect(ws.subscribed()).toHaveLength(1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+      await jest.advanceTimersByTimeAsync(100)
+      const sock = [...inner.sockets.values()][0]!
+      await inner.sendSubscribeIds(sock, ['abc-regiona'])
+      expect(sock.snapshotPending.has('abc-regiona')).toBe(true)
+      await jest.advanceTimersByTimeAsync(100)
+      let outcome: string | undefined
+      void h.wait('abc-regiona', started(), { timeout: 0, confirmHeld: true }).then((result) => { outcome = result.state }, () => { outcome = 'failed' })
+      await jest.advanceTimersByTimeAsync(100)
+      // The earlier subscribe's snapshot arrives after the step began.
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+      await jest.advanceTimersByTimeAsync(100)
+      expect(outcome).toBeUndefined()
+      // The step re-subscribed; the answer to that decides.
+      expect(ws.subscribed()).toHaveLength(3)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+      await jest.advanceTimersByTimeAsync(100)
+      expect(outcome).toBe('started')
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
+
   it.each([30, 2])('reads waits in batches while the next connect is far away (Retry-After %s)', async (retryAfter) => {
     // The mint answers 503 with a retry hint: the next connect is more than
     // the batch minimum interval away, so the wait is read in batches within

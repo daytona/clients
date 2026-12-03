@@ -1417,6 +1417,13 @@ class WaitHub:
                     # provisional even when a fresh snapshot repeats it: one
                     # read decides (none for a report a read already refuted).
                     self._report_terminal(sock, sandbox_id, outcome, sock.versions.get(sandbox_id, -1))
+            elif confirm_held and sandbox_id in sock.subscriptions and sandbox_id in sock.snapshot_pending:
+                # A snapshot of a subscribe sent before this step is on its
+                # way (the held state is hidden meanwhile): it may predate
+                # the operation, so only the snapshot of a fresh subscribe, or
+                # a live event, decides.
+                waiter.confirm_since = start
+                self._enqueue_subscribe_ids(sock, [sandbox_id])
             # The newest waiter's start: a fresh wait (a start() next to an old
             # background wait, say) gets the young schedule, not the old wait's.
             sock.waited_since[sandbox_id] = start

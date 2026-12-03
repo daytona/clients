@@ -38,6 +38,8 @@ type waitTestSource struct {
 	// limited, when set, is the watch's Limited; moves, its Moves.
 	limited func() (time.Time, <-chan struct{})
 	moves   func() uint64
+	// pending is the watch's Pending: a snapshot was on its way at registration.
+	pending bool
 	// reading is what the watch's Reading reports; changes is closed when
 	// setReading flips it.
 	reading bool
@@ -118,6 +120,7 @@ func (s *waitTestSource) watch(
 	if s.moves != nil {
 		activity.Moves = s.moves
 	}
+	activity.Pending = s.pending
 	activity.Reading = func() (bool, <-chan struct{}) {
 		s.mu.Lock()
 		defer s.mu.Unlock()

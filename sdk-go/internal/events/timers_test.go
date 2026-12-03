@@ -405,6 +405,33 @@ func TestAHeldReplayCarriesNoAnsweredTime(t *testing.T) {
 	require.True(t, held.Answered.IsZero())
 }
 
+func TestAWatchKnowsASnapshotWasOnItsWay(t *testing.T) {
+	f := newFixture(t, 0)
+	first, release, activity := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	pending := func() bool {
+		_, other, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+		defer other()
+		return live.Pending
+	}
+	// Given the first subscribe is out, unanswered: a new watch knows its
+	// snapshot is on its way.
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	require.True(t, pending())
+
+	// When it is answered, nothing is on its way any more.
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"running","version":1}`)
+	receive(t, first)
+	require.False(t, pending())
+
+	// Then a re-subscribe of the id puts one on its way again.
+	activity.Resubscribe()
+	f.clock.advance(flushDelay)
+	nextFrame(t, p, "subscribe")
+	require.True(t, pending())
+}
+
 func TestStaleThresholdScalesWithTheWatchsAge(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	for _, test := range []struct {

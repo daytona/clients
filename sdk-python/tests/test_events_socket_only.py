@@ -2150,6 +2150,54 @@ async def test_a_per_id_limit_does_not_let_an_older_snapshot_confirm_a_newer_sub
 
 
 @pytest.mark.anyio
+async def test_a_restart_step_is_not_decided_by_a_snapshot_already_on_its_way(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The hub holds `running`; another re-subscribe of the id is outstanding
+    # (its snapshot hides the held state) when a restart step registers. That
+    # subscribe's snapshot predates the step and must not confirm it: the
+    # step re-subscribes, and only the answer to that decides. On virtual
+    # time, so the send times are distinct whatever the runner's speed.
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    ws = fc.prepare()
+    keeper = _TargetPredicate(states=frozenset({"paused"}), terminal_states=frozenset())
+    started = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(return_value=_ticket())
+            tasks.append(asyncio.create_task(hub.wait("abc-region-a", keeper, timeout=0)))
+            await clock.advance(0.1)
+            assert len(_subscribed(ws)) == 1
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
+            await clock.advance(0.1)
+            sock = next(iter(hub._sockets.values()))
+            await hub._send_subscribe_ids(sock, ["abc-region-a"])
+            assert "abc-region-a" in sock.snapshot_pending
+            await clock.advance(0.1)
+            step = asyncio.create_task(hub.wait("abc-region-a", started, timeout=0, confirm_held=True))
+            tasks.append(step)
+            await clock.advance(0.1)
+            # The earlier subscribe's snapshot arrives after the step began.
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
+            await clock.advance(0.1)
+            assert not step.done()
+            # The step re-subscribed; the answer to that decides.
+            assert len(_subscribed(ws)) == 3
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
+            await clock.advance(0.1)
+            assert step.done() and step.result().state == "started"
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("retry_after", [30, 2])
 async def test_waits_read_in_batches_while_the_next_connect_is_far_away(retry_after: int) -> None:
     # The mint answers 503 with a retry hint: the next connect is more than

@@ -2955,3 +2955,42 @@ func TestWait_theFinalChecksReadOutlivesTheSocketsFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestWait_aRestartStepIsNotDecidedByASnapshotAlreadyOnItsWay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a snapshot of a subscribe sent before the step is on its way
+		// when the step registers (the held state is hidden meanwhile).
+		var reads atomic.Int32
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads.Add(1)
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now, pending: true}
+		sandbox.client.stateSource = source
+		step, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		step.confirmHeld = true
+		step.deadline = time.Now().Add(time.Minute)
+		began := time.Now()
+		done := make(chan error, 1)
+		go func() { done <- step.run(t.Context()) }()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		// When: that snapshot arrives, answering a subscribe sent before the
+		// step began.
+		source.events <- stateObservation{State: SandboxStateStarted, RawState: "running", Version: 1, Answered: began.Add(-time.Second)}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		// Then: it decides nothing; the step re-subscribed, and the snapshot
+		// answering that decides.
+		select {
+		case decided := <-done:
+			t.Fatalf("decided by a snapshot from before the step: %v", decided)
+		default:
+		}
+		require.Len(t, source.resubscribes(), 1)
+		source.events <- stateObservation{State: SandboxStateStarted, RawState: "running", Version: 1, Answered: source.resubscribes()[0]}
+		require.NoError(t, <-done)
+		require.Zero(t, reads.Load())
+	})
+}

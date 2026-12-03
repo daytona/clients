@@ -1579,6 +1579,12 @@ export class WaitHub {
           // a report a read already refuted).
           this.reportTerminal(sock, sandboxId, outcome, sock.versions.get(sandboxId) ?? -1)
         }
+      } else if (confirmHeld && sock.subscriptions.has(sandboxId) && sock.snapshotPending.has(sandboxId)) {
+        // A snapshot of a subscribe sent before this step is on its way (the
+        // held state is hidden meanwhile): it may predate the operation, so
+        // only the snapshot of a fresh subscribe, or a live event, decides.
+        waiter.confirmSince = start
+        this.enqueueSubscribeIds(sock, [sandboxId])
       }
       this.clearIdleClose(sock)
       setLoopHold(sock.ws, true)
