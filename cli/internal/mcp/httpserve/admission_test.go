@@ -307,9 +307,42 @@ func TestBodyMemoryIsBoundedPerProcess(t *testing.T) {
 
 func TestFillingTheBodyBudgetTakesManyAddresses(t *testing.T) {
 	// A caller's share holds one body of the largest size and value count, and
-	// the process budget takes 32 callers' shares.
+	// the process budget takes 16 callers' shares.
 	require.GreaterOrEqual(t, bodyBytesPerCaller, 4<<20+requestValueLimit*bodyBytesPerValue)
-	require.GreaterOrEqual(t, bodyBytesPerProcess/bodyBytesPerCaller, 32)
+	require.GreaterOrEqual(t, bodyBytesPerProcess/bodyBytesPerCaller, 16)
+}
+
+func TestReceiptsAreBoundedPerProcess(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: callers on many addresses hold every receipt the process has.
+		var receipts callerReceipts
+		var charges []*bodyCharge
+		for i := range receiptsPerProcess / receiptsPerCaller {
+			caller := netip.AddrFrom4([4]byte{198, 18, byte(i / 250), byte(i%250 + 1)})
+			for range receiptsPerCaller {
+				charge, admitted := receipts.acquire(t.Context(), caller)
+				require.True(t, admitted)
+				charges = append(charges, charge)
+			}
+		}
+		// When: a caller on another address asks for one.
+		start := time.Now()
+		_, admitted := receipts.acquire(t.Context(), netip.MustParseAddr("203.0.113.99"))
+		// Then: it is refused at once and keeps nothing; once a receipt is
+		// given back, it is admitted.
+		require.False(t, admitted)
+		require.Zero(t, time.Since(start))
+		require.NotContains(t, receipts.callers, netip.MustParsePrefix("203.0.113.99/32"))
+		charges[0].release()
+		charge, admitted := receipts.acquire(t.Context(), netip.MustParseAddr("203.0.113.99"))
+		require.True(t, admitted)
+		charge.release()
+		for _, held := range charges[1:] {
+			held.release()
+		}
+		require.Zero(t, receipts.waiting)
+		require.Empty(t, receipts.callers)
+	})
 }
 
 func TestBodyMemoryIsBoundedPerCaller(t *testing.T) {

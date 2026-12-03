@@ -93,6 +93,9 @@ func newMCPServeCommand() *cobra.Command {
 				return err
 			}
 			defer handler.Close()
+			soft, reserve, source := httpserve.SetMemoryLimit()
+			config.Logger.InfoContext(cmd.Context(), "Go soft memory limit",
+				slog.Int64("bytes", soft), slog.Int64("reserve", reserve), slog.String("source", source))
 			return handler.Run(cmd.Context(), httpserve.ListenConfig{HTTP: listen, Metrics: metrics})
 		},
 	}

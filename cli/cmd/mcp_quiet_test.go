@@ -41,11 +41,17 @@ func TestMCPServeHonorsQuietFlag(t *testing.T) {
 			if quiet {
 				require.Empty(t, stderr.String())
 			} else {
-				var entry struct {
-					Level string `json:"level"`
+				decoder := json.NewDecoder(&stderr)
+				entries := 0
+				for decoder.More() {
+					var entry struct {
+						Level string `json:"level"`
+					}
+					require.NoError(t, decoder.Decode(&entry))
+					require.Equal(t, "INFO", entry.Level)
+					entries++
 				}
-				require.NoError(t, json.Unmarshal(stderr.Bytes(), &entry))
-				require.Equal(t, "INFO", entry.Level)
+				require.NotZero(t, entries)
 			}
 		})
 	}

@@ -681,6 +681,11 @@ Both commands follow the CLI's API URL order: `--api-url`,
 expose a metrics listener publicly. Trust only the actual load balancer
 ranges, not arbitrary callers.
 
+`daytona mcp serve` bounds the request bodies it holds and, in a Linux
+container with a memory limit, sets Go's soft memory limit to that limit
+less 512 MiB or 15%, whichever is larger (at most half the limit), unless
+`GOMEMLIMIT` is set; its startup log names the limit. Give it at least 1 GiB.
+
 A request must name an allowed host in its `Host` header: a loopback name or
 address, the `--listen` host, or the host of an explicit `--public-url`.
 Clients on other machines therefore need `--public-url` set to the address

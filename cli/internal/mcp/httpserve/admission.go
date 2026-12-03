@@ -17,21 +17,27 @@ import (
 // request takes any shared slot, under one of its caller address's receipts:
 // a client that sends slowly holds only receipts of its own address, whatever
 // number of credentials it uses. A burst of complete bodies waits briefly for a
-// receipt; past the queue, or after the wait, a request is refused.
+// receipt; past the queue, or after the wait, a request is refused. The process
+// holds at most receiptsPerProcess requests that hold or await a receipt, so
+// clients sending slowly from many addresses keep a bounded number of
+// requests, and their headers, in memory.
 //
 // The body's bytes are charged as they arrive, against a process budget and
 // its caller's share of it, and its JSON values once it is received
-// (bodyBytesPerValue); the charge stays until the request ends: a call keeps
-// about three copies of its body's bytes until it returns (measured), so this
-// bounds the memory requests hold whatever their shape and the number of
-// callers. A caller's
-// share holds one body of the largest size and many small ones, and filling
-// the process budget takes 32 caller addresses.
+// (bodyBytesPerValue); the charge stays until the request ends. A call keeps
+// up to five copies of a large argument until it returns (measured: about
+// 20 MiB for a 4 MiB sandbox_exec command, two copies for a long string in
+// _meta), so a full process budget holds at most about 500 MiB, whatever the
+// bodies' shape and the number of callers, which leaves a 1 GiB container
+// room for the rest of the process and the collector (setMemoryLimit). A
+// caller's share holds one body of the largest size and many small ones, and
+// filling the process budget takes 16 caller addresses.
 const (
 	receiptsPerCaller   = 16
 	receiptQueue        = 64
+	receiptsPerProcess  = 512
 	receiptWait         = 5 * time.Second
-	bodyBytesPerProcess = 192 << 20
+	bodyBytesPerProcess = 96 << 20
 	bodyBytesPerCaller  = 6 << 20
 	bodyBlock           = 32 << 10
 )
@@ -47,6 +53,7 @@ type callerReceipts struct {
 	mu      sync.Mutex
 	callers map[netip.Prefix]*receipts
 	bytes   int64 // body bytes charged process-wide
+	waiting int   // requests holding or awaiting a receipt, process-wide
 }
 
 // receipts exists while a request of its caller holds or awaits a receipt, or
@@ -86,11 +93,15 @@ func (c *callerReceipts) acquire(ctx context.Context, caller netip.Addr) (*bodyC
 		r = &receipts{held: make(chan struct{}, receiptsPerCaller)}
 		c.callers[key] = r
 	}
-	if r.waiting >= receiptsPerCaller+receiptQueue {
+	if r.waiting >= receiptsPerCaller+receiptQueue || c.waiting >= receiptsPerProcess {
+		if r.waiting == 0 && r.bytes == 0 {
+			delete(c.callers, key)
+		}
 		c.mu.Unlock()
 		return nil, false
 	}
 	r.waiting++
+	c.waiting++
 	c.mu.Unlock()
 	charge := &bodyCharge{owner: c, key: key, caller: r}
 	timer := time.NewTimer(receiptWait)
@@ -105,7 +116,7 @@ func (c *callerReceipts) acquire(ctx context.Context, caller netip.Addr) (*bodyC
 	case <-timer.C:
 	case <-ctx.Done():
 	}
-	charge.leave(func(r *receipts) { r.waiting-- })
+	charge.leave(func(r *receipts) { r.waiting--; c.waiting-- })
 	return nil, false
 }
 
@@ -141,7 +152,7 @@ func (b *bodyCharge) refund(n int64) {
 func (b *bodyCharge) endReceipt() {
 	b.receipt.Do(func() {
 		<-b.caller.held
-		b.leave(func(r *receipts) { r.waiting-- })
+		b.leave(func(r *receipts) { r.waiting--; b.owner.waiting-- })
 	})
 }
 
@@ -205,8 +216,10 @@ func readBody(body io.Reader, declared int64, charge *bodyCharge) (*blockBody, e
 
 // requestValueLimit bounds the JSON values a request body may hold. The MCP
 // SDK decodes a tool call's arguments into maps and slices, and copies them to
-// validate them: 4 MiB of tiny values holds about 90 MiB, where 4 MiB of one
-// string holds about 17 MiB. A tool call holds a few hundred values at most.
+// validate them: 4 MiB of tiny values held about 90 MiB before this limit
+// refused such a body, where a 4 MiB string keeps about 8 MiB in _meta and
+// about 20 MiB as a sandbox_exec command (measured). A tool call holds a few
+// hundred values at most.
 const requestValueLimit = 1 << 14
 
 // bodyBytesPerValue is charged for each JSON value a body holds, beside its
