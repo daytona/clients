@@ -146,6 +146,7 @@ async def test_get_decodes_null_or_empty_bindings_as_none_attached(bindings: Jso
     [
         ({"name": "TOKEN", "env": "TOKEN"}, "bindings must be an array of objects"),
         (["TOKEN"], "bindings[0] must be an object"),
+        ([None], "bindings[0] must be an object"),
         ([{"name": "TOKEN", "env": "TOKEN"}, {"env": "TOKEN"}], "bindings[1].name must be a string"),
         ([{"name": "TOKEN"}], "bindings[0].env must be a string"),
         ([{"name": "TOKEN", "env": None}], "bindings[0].env must be a string"),
@@ -154,6 +155,7 @@ async def test_get_decodes_null_or_empty_bindings_as_none_attached(bindings: Jso
     ids=[
         "not an array",
         "a string item",
+        "a null item",
         "an item without name",
         "an item without env",
         "a null env",

@@ -155,6 +155,7 @@ describe('sandbox secrets parity', () => {
   it.each([
     ['not an array', { name: 'TOKEN', env: 'TOKEN' }, 'bindings must be an array of objects'],
     ['a string item', ['TOKEN'], 'bindings[0] must be an object'],
+    ['a null item', [null], 'bindings[0] must be an object'],
     ['an item without name', [{ name: 'TOKEN', env: 'TOKEN' }, { env: 'TOKEN' }], 'bindings[1].name must be a string'],
     ['an item without env', [{ name: 'TOKEN' }], 'bindings[0].env must be a string'],
     ['a null env', [{ name: 'TOKEN', env: null }], 'bindings[0].env must be a string'],

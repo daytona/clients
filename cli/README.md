@@ -745,9 +745,10 @@ never prompts:
   since that read is refused (412) instead of overwritten. Without
   `--if-match` the command reads the current etag just before writing, so it
   replaces whatever is current. The change applies asynchronously: `get` shows
-  `status` and the desired and applied revisions. `get` and `set` also
-  show the environment variable each attached secret is injected under
-  (`bindings`, as `name:variable`; the `bindings` field in JSON output).
+  `status` and the desired and applied revisions. `sandbox secrets get`
+  and `sandbox secrets set` also show the environment variable each attached
+  secret is injected under (`bindings`, as `name:variable`; the `bindings`
+  field in JSON output).
 - `sandbox access-token <id>` mints a scoped, short-lived token for one
   sandbox (`--operations`, `--ports`, each comma-separated or `none`;
   `--ttl`) and prints it: treat the output as a secret.
