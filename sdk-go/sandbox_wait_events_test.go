@@ -1164,8 +1164,11 @@ func TestWait_aCloseOrCancellationReadyWithAResultWins(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			for range 20 {
 				synctest.Test(t, func(t *testing.T) {
-					// Given: the frame and the caller's cancellation are both
-					// ready when the wait looks.
+					// Given: the caller cancels, then the frame arrives: the
+					// wait may wake on either, and may find both ready (in a
+					// synctest bubble its goroutine runs in parallel, so the
+					// cancellation comes first to make every order end the
+					// same way).
 					sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 						writeJSON(t, w, sandboxFixture("sbx"))
 					})
@@ -1175,8 +1178,8 @@ func TestWait_aCloseOrCancellationReadyWithAResultWins(t *testing.T) {
 					done := make(chan error, 1)
 					go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: time.Minute}) }()
 					synctest.Wait()
-					events <- test.frame
 					cancel()
+					events <- test.frame
 					// Then: the cancellation wins, whatever the wait took first.
 					require.ErrorIs(t, <-done, context.Canceled)
 				})
