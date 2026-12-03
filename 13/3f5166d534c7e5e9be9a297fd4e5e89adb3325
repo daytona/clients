@@ -1,0 +1,19 @@
+changelog.d/v0-pin-0-234-3.changed.md
+  s_5b7cf2144c1ebf::t_9661262493f045 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "133f5166d534c7e5e9be9a297fd4e5e89adb3325",
+  "prompts": {},
+  "sessions": {
+    "s_5b7cf2144c1ebf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4f7c34dffet8Ay2124rGGPlK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
