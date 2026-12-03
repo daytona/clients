@@ -48,6 +48,7 @@ import (
 	"fmt"
 	"net/http"
 
+	analyticsclient "github.com/daytona/clients/analytics-api-client-go"
 	apiclient "github.com/daytona/clients/api-client-go"
 	toolbox "github.com/daytona/clients/toolbox-api-client-go"
 )
@@ -176,10 +177,7 @@ var (
 	ErrBadRequest = &DaytonaError{StatusCode: http.StatusBadRequest}
 	// ErrAuthentication matches HTTP 401: a Daytona service did not accept the
 	// request's credentials. Usually the API key or token is missing, invalid
-	// or expired. A 401 can also have other causes: when the deployment runs a
-	// dedicated Analytics API, the one behind Sandbox.GetMetrics also answers
-	// 401 for a deleted sandbox or a rate-limited access check (see that
-	// method).
+	// or expired.
 	ErrAuthentication      = &DaytonaError{StatusCode: http.StatusUnauthorized}
 	ErrForbidden           = &DaytonaError{StatusCode: http.StatusForbidden}
 	ErrNotFound            = &DaytonaError{StatusCode: http.StatusNotFound}
@@ -318,6 +316,22 @@ func ConvertToolboxError(err error, httpResp *http.Response) error {
 	return fromGenericError(err, httpResp,
 		func(e error) ([]byte, bool) {
 			var g *toolbox.GenericOpenAPIError
+			if stderrors.As(e, &g) {
+				return g.Body(), true
+			}
+			return nil, false
+		})
+}
+
+// ConvertAnalyticsError converts an error returned by the generated
+// analytics-api-client-go into a `*DaytonaError`.
+func ConvertAnalyticsError(err error, httpResp *http.Response) error {
+	if err == nil {
+		return nil
+	}
+	return fromGenericError(err, httpResp,
+		func(e error) ([]byte, bool) {
+			var g *analyticsclient.GenericOpenAPIError
 			if stderrors.As(e, &g) {
 				return g.Body(), true
 			}

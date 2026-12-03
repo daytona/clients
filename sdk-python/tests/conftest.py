@@ -181,9 +181,13 @@ class RecordingHttpServer:
         self.requests: list[RecordedRequest] = []
         self.status: int = 200
         self.response_body: bytes = b"{}"
+        self.response_headers: dict[str, str] = {}
         recorder = self
 
         class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                self.do_POST()
+
             def do_POST(self) -> None:  # noqa: N802
                 length = int(self.headers.get("Content-Length") or 0)
                 recorder.requests.append(
@@ -196,6 +200,8 @@ class RecordingHttpServer:
                 )
                 self.send_response(recorder.status)
                 self.send_header("Content-Type", "application/json")
+                for key, value in recorder.response_headers.items():
+                    self.send_header(key, value)
                 self.send_header("Content-Length", str(len(recorder.response_body)))
                 self.end_headers()
                 _ = self.wfile.write(recorder.response_body)

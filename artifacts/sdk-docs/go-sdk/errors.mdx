@@ -52,6 +52,7 @@ if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netEr
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func ConvertAPIError\(err error, httpResp \*http.Response\) error](<#ConvertAPIError>)
+- [func ConvertAnalyticsError\(err error, httpResp \*http.Response\) error](<#ConvertAnalyticsError>)
 - [func ConvertToolboxError\(err error, httpResp \*http.Response\) error](<#ConvertToolboxError>)
 - [type DaytonaAuthenticationError](<#DaytonaAuthenticationError>)
   - [func NewDaytonaAuthenticationError\(message string, headers http.Header\) \*DaytonaAuthenticationError](<#NewDaytonaAuthenticationError>)
@@ -114,10 +115,7 @@ var (
     ErrBadRequest = &DaytonaError{StatusCode: http.StatusBadRequest}
     // ErrAuthentication matches HTTP 401: a Daytona service did not accept the
     // request's credentials. Usually the API key or token is missing, invalid
-    // or expired. A 401 can also have other causes: when the deployment runs a
-    // dedicated Analytics API, the one behind Sandbox.GetMetrics also answers
-    // 401 for a deleted sandbox or a rate-limited access check (see that
-    // method).
+    // or expired.
     ErrAuthentication      = &DaytonaError{StatusCode: http.StatusUnauthorized}
     ErrForbidden           = &DaytonaError{StatusCode: http.StatusForbidden}
     ErrNotFound            = &DaytonaError{StatusCode: http.StatusNotFound}
@@ -187,6 +185,15 @@ func ConvertAPIError(err error, httpResp *http.Response) error
 ```
 
 ConvertAPIError converts an error returned by the generated api\-client\-go \(and an optional \`\*http.Response\`\) into a \`\*DaytonaError\`.
+
+<a name="ConvertAnalyticsError"></a>
+## func ConvertAnalyticsError
+
+```go
+func ConvertAnalyticsError(err error, httpResp *http.Response) error
+```
+
+ConvertAnalyticsError converts an error returned by the generated analytics\-api\-client\-go into a \`\*DaytonaError\`.
 
 <a name="ConvertToolboxError"></a>
 ## func ConvertToolboxError

@@ -9,7 +9,9 @@ module Daytona
   module Sdk # rubocop:disable Metrics/ModuleLength
     # ApiError classes raised by the generated OpenAPI clients. Kept here so
     # the error module can resolve them without depending on `sdk.rb`.
-    API_ERROR_CLASSES = [DaytonaApiClient::ApiError, DaytonaToolboxApiClient::ApiError].freeze
+    API_ERROR_CLASSES = [
+      DaytonaApiClient::ApiError, DaytonaToolboxApiClient::ApiError, DaytonaAnalyticsApiClient::ApiError
+    ].freeze
 
     # Wire-format `source` values set by the translation layer when a
     # Daytona service stamps them on the wire envelope. `nil` source means
@@ -68,10 +70,7 @@ module Daytona
     class BadRequestError < Error; end
 
     # HTTP 401 — a Daytona service did not accept the request's credentials.
-    # Usually the API key or token is missing, invalid or expired. A 401 can also
-    # have other causes: when the deployment runs a dedicated Analytics API, the one
-    # behind Sandbox#get_metrics also answers 401 for a deleted Sandbox or a
-    # rate-limited access check (see that method).
+    # Usually the API key or token is missing, invalid or expired.
     class AuthenticationError < Error; end
 
     # HTTP 403 — caller is authenticated but not allowed.

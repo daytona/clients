@@ -405,7 +405,10 @@ Samples are returned ordered ascending by timestamp.
 
 **Throws**:
 
-- `DaytonaException` - if the request fails
+- `DaytonaNotFoundException` - if the sandbox was not found, for example because it has been deleted; retrying does not help
+- `DaytonaRateLimitException` - if the request was rate limited, for example its access check on a burst of first calls across many sandboxes; retry after the delay in the `retry-after` header (`DaytonaException#getHeaders()`)
+- `DaytonaAuthenticationException` - if the API key or token was not accepted
+- `DaytonaException` - if the request fails for another reason
 
 #### getWorkDir()
 ```java

@@ -527,11 +527,11 @@ module Daytona
     # For the current usage of a running Sandbox, use #get_metrics_latest, which reads
     # the live sample from the Sandbox daemon and does not go through the Analytics API.
     #
-    # An HTTP 401 from the Analytics API does not always mean that the API key is
-    # invalid: it also answers 401 when the Sandbox has been deleted (retrying does not
-    # help) and when its access check was rate limited, for example on a burst of first
-    # calls across many Sandboxes (a short retry with backoff succeeds). A 401 after an
-    # earlier successful call for the same Sandbox can mean that the Sandbox is gone.
+    # Raises Sdk::NotFoundError when the Sandbox was not found, for example because it
+    # has been deleted (retrying does not help); Sdk::RateLimitError when the request was
+    # rate limited, for example its access check on a burst of first calls across many
+    # Sandboxes (retry after the delay in the Retry-After header, error.headers); and
+    # Sdk::AuthenticationError when the API key or token was not accepted.
     #
     # @param start_time [Time, nil] Start of the range. Defaults to the Sandbox creation time.
     # @param end_time [Time, nil] End of the range. Defaults to the current time.
@@ -539,7 +539,7 @@ module Daytona
     #
     # @example
     #   sandbox.get_metrics.each { |m| puts "#{m.timestamp}: #{m.cpu_used_pct}%" }
-    def get_metrics(start_time = nil, end_time = nil)
+    def get_metrics(start_time = nil, end_time = nil) # rubocop:disable Metrics/MethodLength
       from, to = metrics_range(start_time, end_time)
       analytics_api_url = fetch_analytics_api_url
       if analytics_api_url && !analytics_api_url.empty?
@@ -547,6 +547,8 @@ module Daytona
       else
         pivot_sandbox_metrics(fetch_proxy_metrics(from, to))
       end
+    rescue *Sdk::API_ERROR_CLASSES => e
+      raise Sdk.wrap_error(e, 'Failed to get sandbox metrics')
     rescue StandardError => e
       raise Sdk::Error, "Failed to get sandbox metrics: #{e.message}"
     end

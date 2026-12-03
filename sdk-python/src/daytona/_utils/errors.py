@@ -14,6 +14,8 @@ import httpx
 import urllib3.exceptions
 from pydantic import ValidationError
 
+from daytona_analytics_api_client.exceptions import OpenApiException as OpenApiExceptionAnalytics
+from daytona_analytics_api_client_async.exceptions import OpenApiException as OpenApiExceptionAnalyticsAsync
 from daytona_api_client.exceptions import OpenApiException
 from daytona_api_client_async.exceptions import OpenApiException as OpenApiExceptionAsync
 from daytona_toolbox_api_client.exceptions import OpenApiException as OpenApiExceptionToolbox
@@ -39,7 +41,12 @@ SESSION_IS_CLOSED_ERROR_MESSAGE = "Session is closed"
 
 F = TypeVar("F", bound=Callable[..., object])
 OpenApiDaytonaException = (
-    OpenApiException | OpenApiExceptionAsync | OpenApiExceptionToolbox | OpenApiExceptionToolboxAsync
+    OpenApiException
+    | OpenApiExceptionAsync
+    | OpenApiExceptionToolbox
+    | OpenApiExceptionToolboxAsync
+    | OpenApiExceptionAnalytics
+    | OpenApiExceptionAnalyticsAsync
 )
 
 OPENAPI_EXCEPTIONS = (
@@ -47,6 +54,8 @@ OPENAPI_EXCEPTIONS = (
     OpenApiExceptionAsync,
     OpenApiExceptionToolbox,
     OpenApiExceptionToolboxAsync,
+    OpenApiExceptionAnalytics,
+    OpenApiExceptionAnalyticsAsync,
 )
 
 # Order matters: subclasses before their bases. NewConnectionError must precede

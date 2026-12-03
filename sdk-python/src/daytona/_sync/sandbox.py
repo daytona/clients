@@ -771,12 +771,14 @@ class Sandbox(SandboxDto):
             list[SandboxMetrics]: Time-ordered usage samples over the requested range.
 
         Raises:
-            DaytonaAuthenticationError: The service answered HTTP 401. From the Analytics API,
-                this does not always mean that the API key is invalid: it also answers 401 when
-                the Sandbox has been deleted (retrying does not help) and when its access check
-                was rate limited, for example on a burst of first calls across many Sandboxes
-                (a short retry with backoff succeeds). A 401 after an earlier successful call
-                for the same Sandbox can mean that the Sandbox is gone.
+            DaytonaNotFoundError: The Sandbox was not found, for example because it has been
+                deleted. Retrying does not help.
+            DaytonaRateLimitError: The request was rate limited, for example its access check
+                on a burst of first calls across many Sandboxes. Retry after the delay in the
+                ``Retry-After`` response header (``error.headers``). The synchronous client has
+                already retried such a response a few times, waiting as ``Retry-After`` asks,
+                before raising this error.
+            DaytonaAuthenticationError: The API key or token was not accepted.
         """
         if end is None:
             end = datetime.now(timezone.utc)

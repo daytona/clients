@@ -12,10 +12,13 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from daytona.common.errors import (
+    DaytonaAuthenticationError,
     DaytonaBadRequestError,
     DaytonaConflictError,
     DaytonaError,
+    DaytonaNotFoundError,
     DaytonaQueueTimeoutError,
+    DaytonaRateLimitError,
     DaytonaSpotEvictedError,
     DaytonaTimeoutError,
     DaytonaValidationError,
@@ -546,6 +549,61 @@ class TestAsyncSandboxOperations:
                 await sandbox.update_env({"A": "1"})
 
         assert recording_http_server.requests[0].headers["content-type"] == "application/json"
+
+
+class TestAsyncSandboxGetMetricsErrors:
+    """`get_metrics()` maps Analytics API failures to the same error classes as the other APIs."""
+
+    @pytest.mark.parametrize(
+        ("status", "body", "headers", "error_class"),
+        [
+            (404, b'{"message":"Sandbox not found"}', {}, DaytonaNotFoundError),
+            (429, b'{"message":"Daytona API rate limit exceeded"}', {"Retry-After": "0"}, DaytonaRateLimitError),
+            (401, b'{"message":"Unauthorized"}', {}, DaytonaAuthenticationError),
+        ],
+    )
+    async def test_analytics_api_errors_are_classified(
+        self,
+        mock_async_toolbox_api_client,
+        mock_async_sandbox_api,
+        recording_http_server,
+        status,
+        body,
+        headers,
+        error_class,
+    ):
+        from daytona._async.sandbox import AsyncSandbox
+
+        recording_http_server.status = status
+        recording_http_server.response_body = body
+        recording_http_server.response_headers = headers
+        mock_async_sandbox_api.api_client = MagicMock()
+        mock_async_sandbox_api.api_client.default_headers = {"Authorization": "Bearer test-key"}
+
+        async def analytics_api_url() -> str:
+            return recording_http_server.url
+
+        sandbox = AsyncSandbox(
+            make_sandbox_dto(),
+            mock_async_toolbox_api_client,
+            mock_async_sandbox_api,
+            "python",
+            subscription_manager=_polling_only_manager(),
+            analytics_api_url_provider=analytics_api_url,
+        )
+
+        with pytest.raises(error_class) as exc_info:
+            await sandbox.get_metrics()
+
+        error = exc_info.value
+        assert error.status_code == status
+        assert str(error) == f"Failed to get sandbox metrics: {json.loads(body)['message']}"
+        for key, value in headers.items():
+            assert error.headers[key] == value
+        [request] = recording_http_server.requests
+        assert request.method == "GET"
+        assert request.path.startswith("/organization/test-org-id/sandbox/test-sandbox-id/telemetry/metrics?")
+        assert request.headers["authorization"] == "Bearer test-key"
 
 
 class TestAsyncSandboxWaitForStart:
