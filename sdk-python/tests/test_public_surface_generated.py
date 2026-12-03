@@ -283,8 +283,9 @@ def _unexported_names_on_the_public_surface(
     Every SDK class reachable from the entry points is visited, and each SDK
     class named in its public method, property and dataclass field annotations
     must be importable from ``daytona`` or ``daytona.v2`` under the name the
-    annotation uses. Each entry point is checked on its own: both export a
-    ``DaytonaError``, as different classes.
+    annotation uses: a name passes when either entry point exports exactly
+    that class under it. The two exports are looked up separately, not merged,
+    because both export a ``DaytonaError`` as different classes.
     The root exports its namespace-client types (``DaytonaV2Client``, ...) as
     annotation-only stand-ins, so an annotation naming the real client class
     matches the stand-in that loads it.
