@@ -1787,10 +1787,11 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   `UNAUTHORIZED`), and they are not read in batches.
 - **A sandbox id too long for any request** (more than 10,997 encoded
   bytes), and **an id of another kind** (a volume, image, snapshot or
-  function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body and,
-  after a `-`, a region tag), are refused with `BadRequestError`, as a read of them
-  would be, by every wait and lifecycle call before any request: such an id
-  never shares a batched read with other waits.
+  function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body,
+  optionally followed by `-` and a region tag), are refused with
+  `BadRequestError`, whether or not a region tag follows, by every wait and
+  lifecycle call before any request: such an id never shares a batched read
+  with other waits.
 - **`create*()` and `fork()`** return the handle when their wait ends with an SDK error (a terminal
   state, a spent budget or a failed read), instead of failing; wait on the handle (for
   example `wait(until="started")`) to get the error. Cancellation and an unexpected error that is not a

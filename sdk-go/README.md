@@ -653,10 +653,11 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   reads follow it only if no stream can decide then.
 - **A sandbox id too long for any request** (more than 10,997 encoded
   bytes), and **an id of another kind** (a volume, image, snapshot or
-  function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body and,
-  after a `-`, a region tag), are refused with `daytona.ErrBadRequest`, as a read of them
-  would be, by every wait and lifecycle call before any request: such an id
-  never shares a batched read with other waits.
+  function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body,
+  optionally followed by `-` and a region tag), are refused with
+  `daytona.ErrBadRequest`, whether or not a region tag follows, by every wait and
+  lifecycle call before any request: such an id never shares a batched read
+  with other waits.
 - **`Create*` and `Fork`** return the handle when their wait ends with an SDK error (a terminal
   state, a spent budget or a failed read), instead of failing; wait on the handle (for
   example `Sandbox.Wait`) to get the error. The caller's cancellation or context deadline is

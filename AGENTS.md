@@ -1367,8 +1367,10 @@ TypeScript tool).
   another kind (`vol_`, `img_`, `snap_` or `fn_` plus base58 of a UUID, with
   or without a region tag, a separator needing a non-empty tag after it:
   Python `other_kind`, TypeScript `otherKind`, Go `otherKind`), are refused
-  with the `BadRequestError` a read of them would give by every wait and
-  lifecycle call before any request (Python / TypeScript
+  with a `BadRequestError` (400 `BAD_REQUEST`, source `SDK`), whether or not
+  a region tag follows, by every wait and lifecycle call before any request
+  (the API refuses a read of the untagged form with 400 and treats a tagged
+  one as a sandbox it does not find) (Python / TypeScript
   `refuse_unreadable_id` / `refuseUnreadableId` at each lifecycle method and
   in the hub's `wait`; Go `newWait`, `NoWait` included). The API refuses a whole
   batch-wait with 400 when one token is an id of another kind, and such an
