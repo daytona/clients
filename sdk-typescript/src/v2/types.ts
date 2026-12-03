@@ -316,10 +316,24 @@ export interface PortMapping {
   readonly proto?: 'tcp' | 'udp'
 }
 
+/**
+ * The HTTP or HTTPS forward proxy a network policy sends web egress through.
+ * `url` is `http://` or `https://`, a host and an optional port.
+ * `credentialsSecret` names a project secret whose value is
+ * `username:password`, sent to the proxy as basic proxy authorization; it
+ * needs an `https` URL. Omitted or `null` uses the proxy without credentials.
+ */
+export interface OutboundProxyInput {
+  readonly url: string
+  readonly credentialsSecret?: string | null
+}
+
 export interface NetworkPolicyInput {
   readonly blockAll?: boolean | null
   readonly allowCidrs?: readonly string[]
   readonly allowDomains?: readonly string[] | null
+  /** Sends web egress through a forward proxy; macOS sandboxes refuse it. `null` sends an explicit "not proxied". */
+  readonly outboundProxy?: OutboundProxyInput | null
 }
 
 export interface VolumeMount {
@@ -339,11 +353,23 @@ export interface VolumeMount {
   readonly readOnly?: boolean
 }
 
+/**
+ * The forward proxy a policy sends egress through, as the API reports it:
+ * `url` is normalized (`<scheme>://<host>:<port>`), and `credentialsSecret`
+ * is absent when the proxy is used without credentials.
+ */
+export interface OutboundProxy {
+  readonly url: string
+  readonly credentialsSecret?: string
+}
+
 export interface NetworkPolicy {
   readonly version: number
   readonly blockAll: boolean
   readonly allowCidrs: readonly string[]
   readonly allowDomains?: readonly string[]
+  /** Absent when egress is not proxied. */
+  readonly outboundProxy?: OutboundProxy
 }
 
 export interface NetworkPolicyInfo {

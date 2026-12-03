@@ -820,6 +820,16 @@ never prompts:
   blocks all outbound traffic and DNS lookups to user-specified domains.
   `--allow-cidr` without `--block-all` or `--allow-domain` is a
   usage error, because the resulting policy would be open.
+- `sandbox create --outbound-proxy URL [--outbound-proxy-credentials-secret NAME]`
+  (and `sandbox network-policy set` with the same flags) sends the sandbox's
+  web egress through an HTTP or HTTPS forward proxy, alone or beside the allow
+  lists. The secret holds the proxy's `username:password`, is sent to the
+  proxy and never enters the sandbox, and needs an `https://` proxy URL.
+  `network-policy get` shows the proxy in the policy's `outbound_proxy`, with
+  the URL normalized; a `set` without `--outbound-proxy` leaves the sandbox
+  unproxied. Linux only: `create-macos` has no such flag, and the API refuses
+  a proxy for a macOS sandbox. The flag replaces any `outbound_proxy` in a
+  `--file` body.
 
 ### Durations
 

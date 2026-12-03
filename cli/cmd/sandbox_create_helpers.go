@@ -187,13 +187,19 @@ func bootSourceSet(value any) bool {
 // API answers with NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL.
 func setNetworkPolicy(cmd *cobra.Command, body input.Body, flags sandboxCreateFlags) error {
 	changed := cmd.Flags().Changed
-	if !changed("allow-domain") && !changed("allow-cidr") && !changed("block-all") {
+	proxyChanged := changed(outboundProxyFlag) || changed(outboundProxySecretFlag)
+	if !changed("allow-domain") && !changed("allow-cidr") && !changed("block-all") && !proxyChanged {
 		return nil
 	}
 	if changed("allow-domain") && changed("block-all") && !flags.blockAll {
 		return cerr.Usage("--allow-domain implies --block-all; --block-all=false is rejected (NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL)")
 	}
 	policy := workload.NestedBody(body, "network_policy")
+	if proxyChanged {
+		if err := setOutboundProxy(cmd, policy, flags.proxyURL, flags.proxySecret); err != nil {
+			return err
+		}
+	}
 	if changed("allow-domain") {
 		policy.Set("allow_domains", flags.allowDomains)
 	}

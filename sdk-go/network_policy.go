@@ -3,7 +3,10 @@
 
 package daytona
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // NetworkPolicySpec is a network-policy request, without a read-side version.
 // A domain allow-list implies blocking all other egress unless BlockAll is set.
@@ -17,6 +20,29 @@ type NetworkPolicySpec struct {
 	// to a nil slice sends null; a pointer to an empty slice sends [].
 	// A non-null domain list cannot be combined with BlockAll=false.
 	AllowDomains *[]string
+	// OutboundProxy sends web egress through an HTTP or HTTPS forward proxy;
+	// nil leaves egress unproxied. macOS sandboxes refuse it.
+	OutboundProxy *OutboundProxySpec
+}
+
+// OutboundProxySpec is the forward proxy a network-policy request sends web
+// egress through.
+type OutboundProxySpec struct {
+	// URL is http:// or https://, a host and an optional port.
+	URL string
+	// CredentialsSecret names a project secret whose value is
+	// username:password, sent to the proxy as basic proxy authorization. It
+	// needs an https URL; empty uses the proxy without credentials.
+	CredentialsSecret string
+}
+
+// OutboundProxy is the forward proxy a policy sends egress through, as the API
+// reports it.
+type OutboundProxy struct {
+	// URL is normalized: <scheme>://<host>:<port>.
+	URL string
+	// CredentialsSecret is empty when the proxy is used without credentials.
+	CredentialsSecret string
 }
 
 // NetworkPolicy is a versioned policy reported by the API.
@@ -29,6 +55,8 @@ type NetworkPolicy struct {
 	AllowCIDRs []string
 	// AllowDomains is nil when the domain allow-list is absent.
 	AllowDomains []string
+	// OutboundProxy is nil when egress is not proxied.
+	OutboundProxy *OutboundProxy
 }
 
 // NetworkPolicyInfo contains desired and applied policy state. Updates apply
@@ -60,9 +88,15 @@ type IfMatchOptions struct {
 }
 
 type networkPolicyWire struct {
-	BlockAll     *bool     `json:"block_all,omitempty"`
-	AllowCIDRs   *[]string `json:"allow_cidrs,omitempty"`
-	AllowDomains *[]string `json:"allow_domains,omitempty"`
+	BlockAll      *bool              `json:"block_all,omitempty"`
+	AllowCIDRs    *[]string          `json:"allow_cidrs,omitempty"`
+	AllowDomains  *[]string          `json:"allow_domains,omitempty"`
+	OutboundProxy *outboundProxyWire `json:"outbound_proxy,omitempty"`
+}
+
+type outboundProxyWire struct {
+	URL               string `json:"url"`
+	CredentialsSecret string `json:"credentials_secret,omitempty"`
 }
 
 func networkPolicyBody(spec NetworkPolicySpec) (networkPolicyWire, error) {
@@ -84,7 +118,20 @@ func networkPolicyBody(spec NetworkPolicySpec) (networkPolicyWire, error) {
 		domains := slices.Clone(*spec.AllowDomains)
 		body.AllowDomains = &domains
 	}
+	if proxy := spec.OutboundProxy; proxy != nil {
+		// The API sends credentials to the proxy only over TLS.
+		if proxy.CredentialsSecret != "" && !hasHTTPSScheme(proxy.URL) {
+			return networkPolicyWire{}, badRequest(
+				"network policy OutboundProxy.URL must use https when CredentialsSecret is set")
+		}
+		body.OutboundProxy = &outboundProxyWire{URL: proxy.URL, CredentialsSecret: proxy.CredentialsSecret}
+	}
 	return body, nil
+}
+
+func hasHTTPSScheme(url string) bool {
+	const scheme = "https://"
+	return len(url) >= len(scheme) && strings.EqualFold(url[:len(scheme)], scheme)
 }
 
 func sandboxIfMatch(opts *IfMatchOptions) error {

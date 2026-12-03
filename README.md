@@ -94,8 +94,10 @@ options structs, `time.Duration`, `errors.Is`); see
   with domains present they omit `block_all` unless the caller sets it, and an
   explicit false is rejected locally as
   `NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`; they also keep the read-side
-  `version: 2` field out of write input. The API rejects unsupported sandbox
-  configurations.
+  `version` field out of write input. An optional outbound proxy
+  (`outbound_proxy` / `outboundProxy`, Go `OutboundProxy`) sends web egress
+  through an HTTP or HTTPS forward proxy, set on create and update and read
+  back on the policy. The API rejects unsupported sandbox configurations.
 - **Runtime-managed sandbox secret attachments use the same compare-and-swap shape.**
   Both SDKs expose them on the sandbox handle: Python `sandbox.get_secrets()` /
   `sandbox.replace_secrets(secrets=..., if_match=...)`, TypeScript

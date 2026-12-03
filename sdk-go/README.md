@@ -350,6 +350,24 @@ values instead, and `sandbox.ReplaceSecretAttachments` replaces them later
 with the same `IfMatch` rule as `ReplaceSecrets`. An empty `Env` sends no
 alias. An alias other than the secret's name needs server support for aliases.
 
+**Outbound proxy.** `NetworkPolicySpec.OutboundProxy` sends a sandbox's web
+egress through an HTTP or HTTPS forward proxy, on create
+(`CreateOptions.NetworkPolicy`) and with `sandbox.UpdateNetworkPolicy`.
+`CredentialsSecret` names a project secret holding `username:password`, sent
+to the proxy and never into the sandbox; it needs an `https` URL, which the
+SDK checks before sending. `GetNetworkPolicy` reports it as
+`NetworkPolicy.OutboundProxy` with the normalized URL, nil when egress is not
+proxied. macOS sandboxes refuse it (`ErrBadRequest`), and where the feature is
+not available the API answers `ErrServiceUnavailable`.
+
+```go
+info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
+	OutboundProxy: &daytona.OutboundProxySpec{
+		URL: "https://proxy.example.com:8443", CredentialsSecret: "PROXY_CREDENTIALS",
+	},
+}, &daytona.IfMatchOptions{IfMatch: current.ETag})
+```
+
 ## Errors
 
 Every error an SDK call returns is, or wraps, a `*daytona.Error`. Match a
