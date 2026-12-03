@@ -182,3 +182,31 @@ func TestMovingAWatchSignalsItsReadingChange(t *testing.T) {
 		})
 	}
 }
+
+func TestMovingAWatchIntoAWatchedTargetWakesItsRefusalWaitAndKeepsTheTargetsRefusal(t *testing.T) {
+	// Given: the moving watch waits for a refusal of its id, and its session
+	// refused the id later than the target did.
+	f := newFixture(t, 0)
+	f.hub.mu.Lock()
+	source := f.hub.session(endpointKey{value: "a"}, "a")
+	target := f.hub.session(endpointKey{value: "endpoint", learned: true}, "a")
+	moving := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }, session: source}
+	staying := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }, session: target}
+	targetRefused := f.clock.Now().Add(-time.Minute)
+	signal := make(chan struct{})
+	source.entries["sbx"] = &entry[Update]{
+		region: "a", listeners: map[*listener[Update]]struct{}{moving: {}}, version: -1,
+		limitedAt: f.clock.Now(), limitSignal: signal,
+	}
+	target.entries["sbx"] = &entry[Update]{
+		region: "a", listeners: map[*listener[Update]]struct{}{staying: {}}, version: -1, limitedAt: targetRefused,
+	}
+	// When
+	source.move("sbx", target)
+	got := target.entries["sbx"].limitedAt
+	f.hub.mu.Unlock()
+	// Then: the moved watch's wait wakes (it starts its check over on the
+	// target), and the target's own refusal time stands.
+	expectClosed(t, signal)
+	require.Equal(t, targetRefused, got)
+}

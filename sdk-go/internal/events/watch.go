@@ -34,10 +34,14 @@ type WatchLiveness struct {
 	SentAt func() (time.Time, <-chan struct{})
 	// Limited is when the watched id was last refused with LIMIT (zero when
 	// it has not been), and a channel closed at the next refusal: the id then
-	// gets no snapshot. The time survives a reconnect and a move to another
-	// session (a refusal a waiter has not handled yet still counts), so it
-	// may come from an earlier socket: a caller compares it with when its own
-	// request went out (the final check, with its re-subscribe's send).
+	// gets no snapshot. The time survives a reconnect (a refusal a waiter has
+	// not handled yet still counts), so it may come from an earlier socket: a
+	// caller compares it with when its own request went out (the final check,
+	// with its re-subscribe's send). A move to another session (Moves) starts
+	// the caller's check over there, with a request sent after the move, so a
+	// refusal from before it never counts: moved into a watch the target
+	// already holds, the watch reads the target's refusal time, and the
+	// channel it waited on is closed so it looks again.
 	Limited func() (time.Time, <-chan struct{})
 	// Pending reports that a snapshot of the id was on its way when the watch
 	// registered (the held state is hidden meanwhile): it answers a subscribe

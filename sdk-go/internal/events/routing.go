@@ -92,8 +92,15 @@ func (s *session[T]) move(id string, target *session[T]) {
 		s.entries[id] = &entry[T]{sent: true}
 	}
 	if held := target.entries[id]; held != nil && len(held.listeners) > 0 {
-		// Its watches now follow held: wake any waiting on e's next send.
+		// Its watches now follow held: wake any waiting on e's next send or
+		// refusal. Their final check starts over on the target, after the
+		// move, so the old session's refusal (e.limitedAt) answers none of
+		// its requests, nor any of held's own watches: held's stands.
 		e.signalSent()
+		if e.limitSignal != nil {
+			close(e.limitSignal)
+			e.limitSignal = nil
+		}
 		for w := range e.listeners {
 			held.listeners[w] = struct{}{}
 			w.session = target
