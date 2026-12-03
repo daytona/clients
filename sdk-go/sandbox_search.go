@@ -18,7 +18,8 @@ import (
 // when search is unavailable. ErrSearchNotConfigured and ErrSearchUnavailable
 // distinguish those deployment conditions. Results come in the order of
 // opts.Sort and opts.Order (creation time, newest first, by default), never by
-// relevance; opts.Q matches whole words of the name or image reference.
+// relevance; opts.Q matches whole words of the name or image reference, and a
+// Q shaped like a sandbox ID also matches that sandbox.
 func (c *Client) Search(ctx context.Context, opts *SearchSandboxesOptions) (*SearchPage[*Sandbox], error) {
 	if err := c.ensureOpen(); err != nil {
 		return nil, err
