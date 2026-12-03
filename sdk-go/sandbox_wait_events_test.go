@@ -221,7 +221,7 @@ func TestWait_whenEventsSilent_reSubscribesOnceAtTheFinalCheckThenReadsOnce(t *t
 					detail["status"] = "booting"
 					writeJSON(t, w, detail)
 				})
-				source := &waitTestSource{events: make(chan stateObservation), lastFrame: func() time.Time { return began }}
+				source := &waitTestSource{events: make(chan stateObservation)}
 				sandbox.client.stateSource = source
 				// When
 				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: test.budget})
@@ -298,7 +298,7 @@ func TestWait_whenTheSocketStaysSilentAfterTheFinalCheck_readsOnceInsideTheBudge
 					reads = append(reads, time.Since(began))
 					writeJSON(t, w, sandboxFixture("sbx"))
 				})
-				source := &waitTestSource{events: make(chan stateObservation), lastFrame: func() time.Time { return began }}
+				source := &waitTestSource{events: make(chan stateObservation)}
 				sandbox.client.stateSource = source
 				// When
 				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: test.budget})
@@ -319,14 +319,13 @@ func TestWait_whenTheFinalChecksReadFails_endsOnlyWhenTheFailureIsNotTransient(t
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Given: a silent socket, and a final check whose one read fails.
-				began := time.Now()
 				reads := 0
 				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 					reads++
 					w.WriteHeader(status)
 				})
 				sandbox.client.stateSource = &waitTestSource{
-					events: make(chan stateObservation), lastFrame: func() time.Time { return began },
+					events: make(chan stateObservation),
 				}
 				// When
 				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second})
@@ -372,10 +371,7 @@ func (s *broadcastSource) watch(context.Context, string, string) (<-chan stateOb
 	channel := make(chan stateObservation, 64)
 	s.watches = append(s.watches, channel)
 	return channel, func() {}, events.WatchLiveness{
-		RegisteredAt: time.Now(), Jitter: func(d time.Duration) time.Duration { return d },
-		Frame: func() events.FrameStamp {
-			return events.FrameStamp{LastFrameAt: time.Now(), LastReceivedAt: time.Now()}
-		},
+		Jitter: func(d time.Duration) time.Duration { return d },
 	}
 }
 
@@ -597,7 +593,7 @@ func TestWaitTestSource_aResubscribeHookMayUseTheSource(t *testing.T) {
 		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(t, w, sandboxFixture("sbx"))
 		})
-		source := &waitTestSource{events: make(chan stateObservation), lastFrame: time.Now}
+		source := &waitTestSource{events: make(chan stateObservation)}
 		source.onResubscribe = func() { source.setReading(true) }
 		sandbox.client.stateSource = source
 		// When / Then: no deadlock; the batched read decides.
@@ -916,7 +912,7 @@ func TestWait_theFinalCheckReadsUnlessItsOwnIDAnswersTheResubscribe(t *testing.T
 			reads = append(reads, time.Since(began))
 			writeJSON(t, w, sandboxFixture("sbx"))
 		})
-		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+		source := &waitTestSource{events: make(chan stateObservation, 4)}
 		sandbox.client.stateSource = source
 		// When
 		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
@@ -934,7 +930,7 @@ func TestWait_theFinalCheckSkipsItsReadWhenItsOwnIDAnswers(t *testing.T) {
 			reads++
 			writeJSON(t, w, sandboxFixture("sbx"))
 		})
-		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+		source := &waitTestSource{events: make(chan stateObservation, 4)}
 		source.answer = func() []stateObservation {
 			return []stateObservation{{State: SandboxStateStarting, RawState: "booting", Version: 1}}
 		}
@@ -958,7 +954,7 @@ func TestWait_aLimitForTheResubscribedIDReadsAtOnce(t *testing.T) {
 		var mu sync.Mutex
 		var limitedAt time.Time
 		signal := make(chan struct{})
-		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+		source := &waitTestSource{events: make(chan stateObservation, 4)}
 		source.onResubscribe = func() {
 			time.AfterFunc(time.Second, func() {
 				mu.Lock()
@@ -1098,7 +1094,7 @@ func TestWait_aCloseThatBeganWinsOverAWaitThatEndedWithIt(t *testing.T) {
 			writeJSON(t, w, sandboxFixture("sbx"))
 		})
 		events := make(chan stateObservation, 1)
-		source := &waitTestSource{events: events, lastFrame: time.Now}
+		source := &waitTestSource{events: events}
 		sandbox.client.stateSource = source
 		done := make(chan error, 1)
 		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute}) }()
@@ -1122,7 +1118,7 @@ func TestWait_aFinalCheckAnswerFromBeforeAMoveDoesNotCount(t *testing.T) {
 			writeJSON(t, w, sandboxFixture("sbx"))
 		})
 		var moves atomic.Uint64
-		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+		source := &waitTestSource{events: make(chan stateObservation, 4)}
 		source.sentAt = func() time.Time {
 			if resubscribed := source.resubscribes(); len(resubscribed) > 0 {
 				return resubscribed[len(resubscribed)-1]
@@ -1173,7 +1169,7 @@ func TestWait_aCloseOrCancellationReadyWithAResultWins(t *testing.T) {
 						writeJSON(t, w, sandboxFixture("sbx"))
 					})
 					events := make(chan stateObservation, 1)
-					sandbox.client.stateSource = &waitTestSource{events: events, lastFrame: time.Now}
+					sandbox.client.stateSource = &waitTestSource{events: events}
 					ctx, cancel := context.WithCancel(t.Context())
 					done := make(chan error, 1)
 					go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: time.Minute}) }()
@@ -1307,7 +1303,7 @@ func TestWait_theFinalChecksReadIsUnheld(t *testing.T) {
 			item["status"] = "booting"
 			writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
 		})
-		sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation, 1), lastFrame: time.Now}
+		sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation, 1)}
 		// When
 		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
 		// Then: its one read asks for the sandbox as it is now, with no hold
@@ -1343,7 +1339,7 @@ func TestWait_aMoveDiscardsOnlyTheFinalCheckAnswerNotTheReportedState(t *testing
 					writeJSON(t, w, sandboxFixture("sbx"))
 				})
 				var moves atomic.Uint64
-				source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+				source := &waitTestSource{events: make(chan stateObservation, 4)}
 				source.sentAt = func() time.Time {
 					if resubscribed := source.resubscribes(); len(resubscribed) > 0 {
 						return resubscribed[len(resubscribed)-1]
@@ -1642,7 +1638,7 @@ type readingSource struct{}
 
 func (readingSource) watch(context.Context, string, string) (<-chan stateObservation, func(), events.WatchLiveness) {
 	return make(chan stateObservation), func() {}, events.WatchLiveness{
-		RegisteredAt: time.Now(), Jitter: func(d time.Duration) time.Duration { return d },
+		Jitter:  func(d time.Duration) time.Duration { return d },
 		Reading: func() (bool, <-chan struct{}) { return true, make(chan struct{}) },
 	}
 }
@@ -1668,10 +1664,7 @@ func (s *idSource) watch(_ context.Context, id, _ string) (<-chan stateObservati
 		jitter = func(d time.Duration) time.Duration { return d }
 	}
 	return channel, func() {}, events.WatchLiveness{
-		RegisteredAt: time.Now(), Jitter: jitter,
-		Frame: func() events.FrameStamp {
-			return events.FrameStamp{LastFrameAt: time.Now(), LastReceivedAt: time.Now()}
-		},
+		Jitter: jitter,
 	}
 }
 
@@ -2921,7 +2914,7 @@ func TestWait_aLimitAfterAMoveRestartsTheFinalCheck(t *testing.T) {
 		var limitedAt time.Time
 		signal := make(chan struct{})
 		var moves atomic.Uint64
-		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+		source := &waitTestSource{events: make(chan stateObservation, 4)}
 		source.sentAt = func() time.Time {
 			if resubscribed := source.resubscribes(); len(resubscribed) > 0 {
 				return resubscribed[len(resubscribed)-1]
@@ -2997,7 +2990,7 @@ func TestWait_theFinalChecksReadOutlivesTheSocketsFallback(t *testing.T) {
 					item["status"] = status
 					writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
 				})
-				source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+				source := &waitTestSource{events: make(chan stateObservation, 4)}
 				sandbox.client.stateSource = source
 				if mode != "noFallback" {
 					time.AfterFunc(53*time.Second, func() { source.setReading(true) })
@@ -3046,7 +3039,7 @@ func TestWait_aRestartStepIsNotDecidedByASnapshotAlreadyOnItsWay(t *testing.T) {
 			reads.Add(1)
 			writeJSON(t, w, sandboxFixture("sbx"))
 		})
-		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now, pending: true}
+		source := &waitTestSource{events: make(chan stateObservation, 4), pending: true}
 		sandbox.client.stateSource = source
 		step, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
@@ -3205,7 +3198,7 @@ func TestWait_aRestartStepIsNotDecidedByAPreStepSnapshotQueuedDuringAConfirmingR
 			item["status"] = "failed"
 			writeJSON(t, w, item)
 		})
-		source := &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now, pending: true}
+		source := &waitTestSource{events: make(chan stateObservation, 4), pending: true}
 		sandbox.client.stateSource = source
 		step, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
@@ -3390,7 +3383,7 @@ func TestWait_aTerminalStateErrorNamesTheOperationOnEveryWaitPath(t *testing.T) 
 				case "batched read":
 					sandbox.client.stateSource = noopStateSource{}
 				case "final check":
-					sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation, 4), lastFrame: time.Now}
+					sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation, 4)}
 				default:
 					source := &broadcastSource{}
 					sandbox.client.stateSource = source

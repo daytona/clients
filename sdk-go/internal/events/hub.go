@@ -173,7 +173,9 @@ type session[T any] struct {
 	refusals   int
 	attempt    int
 	mints      int
-	frame      FrameStamp
+	// lastFrameAt is when the socket last heard a frame, or opened (it paces
+	// the liveness ping).
+	lastFrameAt time.Time
 	// reading is set while no socket can decide the session's watches (after
 	// three failed connects, a refused mint, or permanently); changed is
 	// closed and replaced whenever it flips.
@@ -350,12 +352,7 @@ func (s *session[T]) releaseAll() {
 // session when routing moves it.
 func (h *Hub[T]) liveness(w *listener[T], id string) WatchLiveness {
 	return WatchLiveness{
-		RegisteredAt: h.clock.Now(), Jitter: h.jitter,
-		Frame: func() FrameStamp {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			return w.session.frame
-		},
+		Jitter: h.jitter,
 		Resubscribe: func() {
 			h.mu.Lock()
 			defer h.mu.Unlock()

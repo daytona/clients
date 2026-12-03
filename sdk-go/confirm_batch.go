@@ -383,7 +383,7 @@ func readConfirmChunk(ctx context.Context, client *Client, endpoint string, fetc
 		}
 	}
 	// Its result decides only the waits still waiting for it.
-	answer, _, err := client.batches().read(ctx, batchQuery{endpoint: endpoint}, members, ids, nil)
+	answer, err := client.batches().read(ctx, batchQuery{endpoint: endpoint}, members, ids, nil)
 	if ctx.Err() != nil && client.ctx.Err() == nil {
 		// The request's own bound or cancellation: no read was had.
 		for _, fetch := range fetches {

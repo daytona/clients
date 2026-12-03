@@ -512,9 +512,6 @@ class WaitOutcome:
     state: SandboxState
     raw_state: str
     reason: Optional[str] = None
-    # Resolved from the state the hub already held when the wait registered,
-    # not from a frame received since.
-    held: bool = False
     # The sandbox as a read returned it (unlike a frame, which carries only
     # the state and the error message): a batched read's item, or with
     # ``full_read`` the plain read that confirmed a terminal report.
@@ -1423,9 +1420,7 @@ class WaitHub:
                 held = None
             if held is not None:
                 verdict = _evaluate(predicate, held, sandbox_id)
-                outcome = WaitOutcome(
-                    held, sock.raw_states.get(sandbox_id, ""), sock.reasons.get(sandbox_id), held=True
-                )
+                outcome = WaitOutcome(held, sock.raw_states.get(sandbox_id, ""), sock.reasons.get(sandbox_id))
                 if verdict == "resolve" and not confirm_held:
                     _remove_waiter(self._waiters, waiter)
                     return outcome

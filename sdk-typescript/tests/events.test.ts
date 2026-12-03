@@ -376,11 +376,11 @@ describe('WaitHub: snapshot then live', () => {
     ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'stopped', version: 1, error: 'the guest stopped' })
     await expect(first).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped' })
     // Resolved from the state the hub held when the wait registered.
-    await expect(hub.wait(SANDBOX_ID, stopped, { timeout: 5000 })).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped', held: true })
+    await expect(hub.wait(SANDBOX_ID, stopped, { timeout: 5000 })).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped' })
     // A frame without an error message clears it.
     ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 2, error: null })
     await drain()
-    await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })).resolves.toEqual({ state: 'started', rawState: 'running', held: true })
+    await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })).resolves.toEqual({ state: 'started', rawState: 'running' })
     await hub.detach()
   })
 

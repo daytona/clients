@@ -77,7 +77,7 @@ func TestLivenessKeepsASocketWhoseFrameAnswersThePing(t *testing.T) {
 	require.Eventually(t, func() bool {
 		f.hub.mu.Lock()
 		defer f.hub.mu.Unlock()
-		return !f.hub.regions[endpointKey{value: "a"}].frame.LastReceivedAt.IsZero()
+		return f.hub.regions[endpointKey{value: "a"}].lastFrameAt.Equal(f.clock.Now())
 	}, 5*time.Second, time.Millisecond)
 	f.clock.advance(pongDeadline)
 

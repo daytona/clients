@@ -152,8 +152,7 @@ func (s *heldStateSource) watch(context.Context, string, string) (<-chan stateOb
 		channel <- frame
 	}
 	return channel, func() {}, events.WatchLiveness{
-		RegisteredAt: time.Now(), Jitter: func(d time.Duration) time.Duration { return d },
-		Frame: func() events.FrameStamp { return events.FrameStamp{} },
+		Jitter: func(d time.Duration) time.Duration { return d },
 		Resubscribe: func() {
 			s.mu.Lock()
 			defer s.mu.Unlock()

@@ -99,30 +99,6 @@ func TestLimitRetriesRefusedIDWhenRetryTimerExpires(t *testing.T) {
 	}
 }
 
-func TestANewSocketReportsNoFrameUntilItsFirst(t *testing.T) {
-	// Given: the first socket received a snapshot.
-	f := newFixture(t, 0)
-	ch, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
-	defer release()
-	p := receive(t, f.accepted)
-	nextFrame(t, p, "subscribe")
-	send(t, p, `{"type":"snapshot","id":"sbx","status":"running","version":5}`)
-	receive(t, ch)
-	require.False(t, live.Frame().LastReceivedAt.IsZero())
-
-	// When: it closes and the next socket opens, silent so far.
-	require.NoError(t, p.conn.Close(websocket.StatusGoingAway, "restart"))
-	awaitTimer(t, f.clock, f.clock.Now().Add(125*time.Millisecond))
-	f.clock.advance(125 * time.Millisecond)
-	reconnected := receive(t, f.accepted)
-	nextFrame(t, reconnected, "subscribe")
-
-	// Then: it reports no received frame until its own first one.
-	require.True(t, live.Frame().LastReceivedAt.IsZero())
-	send(t, reconnected, `{"type":"snapshot","id":"sbx","status":"running","version":5}`)
-	require.Eventually(t, func() bool { return !live.Frame().LastReceivedAt.IsZero() }, 5*time.Second, time.Millisecond)
-}
-
 func TestReconnectResnapshotsKnownIDsWhenSocketCloses(t *testing.T) {
 	// Given
 	f := newFixture(t, 0)

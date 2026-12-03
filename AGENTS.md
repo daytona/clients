@@ -1487,8 +1487,8 @@ TypeScript tool).
   steps (left `started`, start begun, `started`) run with Python
   `confirm_held`, TypeScript `confirmHeld`, Go `sandboxWait.confirmHeld`: a
   target frame received during a step ends it; a target the hub held when a
-  step registered (Python `WaitOutcome.held`, TypeScript `held`, Go
-  `stateObservation.Held`) is confirmed by re-subscribing, since a restart
+  step registered (Python and TypeScript read the hub's held state when the
+  step registers, Go `stateObservation.Held`) is confirmed by re-subscribing, since a restart
   ends in the state it began in, and a snapshot answering a subscribe sent
   before the step confirms nothing; a terminal state, live or held,
   `destroyed` included, gets the shared confirming read as for any wait. `error` / `destroying` /

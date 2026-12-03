@@ -50,9 +50,7 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 		reconcile: now.Add(h.jitter(h.config.ReconcileInterval)),
 	}
 	h.mu.Lock()
-	// A new socket has received nothing yet: its first frame sets
-	// LastReceivedAt (the previous socket's frames are not its own).
-	s.frame = FrameStamp{LastFrameAt: now, connection: conn}
+	s.lastFrameAt = now
 	s.flushAt = now // Reconnect resubscribes every live ID immediately.
 	s.mints = 0
 	// The subscribe budget is per socket: a new one starts with the full burst.
@@ -78,8 +76,7 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 				return message.err
 			}
 			h.mu.Lock()
-			s.frame.LastFrameAt, loop.pingAt = h.clock.Now(), time.Time{}
-			s.frame.LastReceivedAt = s.frame.LastFrameAt
+			s.lastFrameAt, loop.pingAt = h.clock.Now(), time.Time{}
 			s.failures, s.refusals, s.attempt = 0, 0, 0
 			// The socket's first frame: it decides for its watches again.
 			s.setReading(false)
@@ -124,7 +121,7 @@ func (l *socketLoop[T]) tick(ctx context.Context) (bool, error) {
 	// No frame of any kind within the pong deadline of the liveness ping: the
 	// socket is dead. Its watches stay, and the next socket resubscribes them.
 	expired := !l.pingAt.IsZero() && !now.Before(l.pingAt.Add(pongDeadline))
-	ping := s.active() && l.pingAt.IsZero() && !now.Before(s.frame.LastFrameAt.Add(pingAfter))
+	ping := s.active() && l.pingAt.IsZero() && !now.Before(s.lastFrameAt.Add(pingAfter))
 	l.schedule(now)
 	batches := s.pending(now)
 	h.mu.Unlock()
@@ -205,7 +202,7 @@ func (l *socketLoop[T]) nextDeadline() time.Time {
 		consider(l.sweepAt)
 		consider(l.reconcile)
 		if l.pingAt.IsZero() {
-			consider(s.frame.LastFrameAt.Add(pingAfter))
+			consider(s.lastFrameAt.Add(pingAfter))
 		}
 		for _, e := range s.entries {
 			consider(e.refusedAt)

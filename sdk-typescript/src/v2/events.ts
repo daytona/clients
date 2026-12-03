@@ -810,8 +810,6 @@ export interface WaitOutcome {
   readonly rawState: string
   /** The sandbox's error message as of this observation; absent when it has none. */
   readonly reason?: string
-  /** Resolved from the state the hub already held when the wait registered, not a frame received since. */
-  readonly held?: boolean
   /** The sandbox as a read returned it (unlike a frame, which carries only the state and the error message): a batched read's item, or with `fullRead` the plain read that confirmed a terminal report. */
   readonly detail?: SandboxDto
   readonly fullRead?: boolean
@@ -1598,7 +1596,7 @@ export class WaitHub {
       }
       if (held !== undefined) {
         const verdict = evaluate(predicate, held)
-        const outcome = withReason({ state: held, rawState: sock.rawStates.get(sandboxId) ?? '', held: true }, sock.reasons.get(sandboxId))
+        const outcome = withReason({ state: held, rawState: sock.rawStates.get(sandboxId) ?? '' }, sock.reasons.get(sandboxId))
         if (verdict === 'resolve' && !confirmHeld) {
           this.dropWaiter(waiter)
           return outcome

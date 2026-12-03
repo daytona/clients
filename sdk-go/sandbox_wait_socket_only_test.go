@@ -1021,17 +1021,9 @@ func TestSocketOnly_aReconnectInsideTheFinalChecksWindowDoesNotSkipItsRead(t *te
 					reads.Add(1)
 					writeJSON(t, w, sandboxFixture("sbx"))
 				})
-				var opened atomic.Pointer[time.Time]
 				var moves atomic.Uint64
 				var sent atomic.Pointer[time.Time]
 				source := &waitTestSource{events: make(chan stateObservation, 4)}
-				source.frameStamp = func() events.FrameStamp {
-					stamp := events.FrameStamp{LastFrameAt: began, LastReceivedAt: began}
-					if at := opened.Load(); at != nil {
-						stamp.LastFrameAt = *at
-					}
-					return stamp
-				}
 				source.sentAt = func() time.Time {
 					if at := sent.Load(); at != nil {
 						return *at
@@ -1047,7 +1039,6 @@ func TestSocketOnly_aReconnectInsideTheFinalChecksWindowDoesNotSkipItsRead(t *te
 					}
 					time.AfterFunc(10*time.Millisecond, func() {
 						reopened := time.Now()
-						opened.Store(&reopened)
 						// The new socket subscribes the id again.
 						sent.Store(&reopened)
 						if test.move {
@@ -1096,7 +1087,7 @@ func TestSocketOnly_theFinalChecksReadStopsAfterOnePartialAnswer(t *testing.T) {
 			w.Header().Set("X-Daytona-Cells-Failed", "b")
 			writeJSON(t, w, map[string]any{"sandboxes": []any{}})
 		})
-		sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation), lastFrame: func() time.Time { return time.Time{} }}
+		sandbox.client.stateSource = &waitTestSource{events: make(chan stateObservation)}
 		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
 		require.ErrorIs(t, err, ErrRequestTimeout)
 		require.Equal(t, 1, reads)
@@ -1153,7 +1144,7 @@ func TestSocketOnly_theFinalChecksSilenceWindowStartsWhenTheResubscribeGoesOut(t
 			writeJSON(t, w, sandboxFixture("sbx"))
 		})
 		var sent atomic.Pointer[time.Time]
-		source := &waitTestSource{events: make(chan stateObservation), lastFrame: func() time.Time { return began }}
+		source := &waitTestSource{events: make(chan stateObservation)}
 		source.onResubscribe = func() {
 			go func() {
 				time.Sleep(3 * time.Second)
@@ -1190,7 +1181,7 @@ func TestSocketOnly_theFinalCheckReadsWhenItsResubscribeCannotGoOut(t *testing.T
 			queries = append(queries, r.URL.Query())
 			writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
 		})
-		source := &waitTestSource{events: make(chan stateObservation), lastFrame: func() time.Time { return began }}
+		source := &waitTestSource{events: make(chan stateObservation)}
 		source.sentAt = func() time.Time { return began }
 		sandbox.client.stateSource = source
 		// When

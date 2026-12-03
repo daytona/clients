@@ -78,17 +78,17 @@ export class ReadRetry {
    * Sleep until the next read is due (and not before `notBefore`, a wait's
    * own poll spacing), never past `deadline`. Sleeps in timer-sized steps
    * until the clock reads that time: a timer may fire a little early, and a
-   * hint may be longer than one timer. `signal` and the client's closed
-   * signal end the pause early and clear its timer.
+   * hint may be longer than one timer. The client's closed signal ends the
+   * pause early and clears its timer.
    */
-  async pause(deadline: number | undefined, notBefore?: number, signal?: AbortSignal): Promise<void> {
+  async pause(deadline: number | undefined, notBefore?: number): Promise<void> {
     if (this.nextReadAt === undefined) return
     const due = Math.max(this.nextReadAt, notBefore ?? -Infinity)
     const until = deadline === undefined ? due : Math.min(due, deadline)
-    const signals = [signal, this.closed].filter((each): each is AbortSignal => each !== undefined)
-    for (let left = until - Date.now(); left > 0 && !signals.some((each) => each.aborted); left = until - Date.now()) {
+    const closed = this.closed
+    for (let left = until - Date.now(); left > 0 && closed?.aborted !== true; left = until - Date.now()) {
       const step = Math.min(Math.ceil(left), MAX_TIMER_DELAY_MS)
-      await (signals.length === 0 ? sleep(step) : abortableSleep(step, signals))
+      await (closed === undefined ? sleep(step) : abortableSleep(step, [closed]))
     }
   }
 }

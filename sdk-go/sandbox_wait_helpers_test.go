@@ -18,20 +18,17 @@ import (
 )
 
 type waitTestSource struct {
-	events    chan stateObservation
-	released  atomic.Int32
-	region    string
-	lastFrame func() time.Time
-	jitter    func(time.Duration) time.Duration
-	mu        sync.Mutex
+	events   chan stateObservation
+	released atomic.Int32
+	region   string
+	jitter   func(time.Duration) time.Duration
+	mu       sync.Mutex
 	// resubscribed records when each re-subscribe was asked for.
 	resubscribed []time.Time
 	// answer, when set, gives the frames a re-subscribe gets (events must be
 	// buffered): the first answers it, the rest follow.
 	answer func() []stateObservation
-	// frameStamp, when set, replaces lastFrame's stamp; onResubscribe runs on
-	// each re-subscribe.
-	frameStamp    func() events.FrameStamp
+	// onResubscribe runs on each re-subscribe.
 	onResubscribe func()
 	// sentAt, when set, reports when the latest subscribe went out.
 	sentAt func() time.Time
@@ -70,18 +67,7 @@ func (s *waitTestSource) watch(
 	s.region = region
 	var once sync.Once
 	activity := events.WatchLiveness{
-		RegisteredAt: time.Now(), Jitter: func(d time.Duration) time.Duration { return d },
-		Frame: func() events.FrameStamp {
-			if s.frameStamp != nil {
-				return s.frameStamp()
-			}
-			if s.lastFrame == nil {
-				return events.FrameStamp{}
-			}
-			// One sample, so the two stamps agree.
-			at := s.lastFrame()
-			return events.FrameStamp{LastFrameAt: at, LastReceivedAt: at}
-		},
+		Jitter: func(d time.Duration) time.Duration { return d },
 		Resubscribe: func() {
 			// Record under the lock; run the hook and deliver the answer
 			// after it, so a hook may flip modes or inspect the source.

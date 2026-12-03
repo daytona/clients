@@ -586,7 +586,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	slot.wired.Store(nil)
 	b.mu.Unlock()
 
-	result, _, reissued, err := b.readJoinable(readCtx, cancel, slot, &sent, rounds.spread, query, members, ids)
+	result, reissued, err := b.readJoinable(readCtx, cancel, slot, &sent, rounds.spread, query, members, ids)
 	cancel()
 
 	b.mu.Lock()
@@ -636,7 +636,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 func (b *batchReader) readJoinable(
 	ctx context.Context, cancel context.CancelFunc, slot *batchSlot, sent *atomic.Pointer[time.Time],
 	spread float64, query batchQuery, members []*batchMember, ids []string,
-) (result batchAnswer, elapsed time.Duration, reissued bool, err error) {
+) (result batchAnswer, reissued bool, err error) {
 	var joined atomic.Bool
 	done := make(chan struct{})
 	// wire is closed when the request goes out (its credential resolved):
@@ -665,7 +665,7 @@ func (b *batchReader) readJoinable(
 		}
 	})
 	var once sync.Once
-	result, elapsed, err = b.read(ctx, query, members, ids, func() {
+	result, err = b.read(ctx, query, members, ids, func() {
 		now := time.Now()
 		sent.Store(&now)
 		slot.wired.Store(&now)
@@ -673,7 +673,7 @@ func (b *batchReader) readJoinable(
 	})
 	close(done)
 	watcher.Wait()
-	return result, elapsed, joined.Load(), err
+	return result, joined.Load(), err
 }
 
 // deliverAnswer hands each member its part of a batch-wait answer.
@@ -846,7 +846,7 @@ func (slot *batchSlot) spellings(members []*batchMember) []string {
 // read is one batch-wait request of ids (nil: each member's own id, once).
 func (b *batchReader) read(
 	ctx context.Context, query batchQuery, members []*batchMember, ids []string, onSend func(),
-) (batchAnswer, time.Duration, error) {
+) (batchAnswer, error) {
 	if ids == nil {
 		seen := make(map[string]bool, len(members))
 		for _, member := range members {
@@ -871,33 +871,31 @@ func (b *batchReader) read(
 	}
 	var raw JSONValue
 	var headers http.Header
-	started := time.Now()
 	request := apiRequest{
 		Path: "/sandboxes/batch-wait", Query: values, Result: &raw, Timeout: timeout, ResponseHeaders: &headers,
 		OnSend: onSend,
 	}
 	err := b.client.api().do(ctx, request)
-	elapsed := time.Since(started)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			// The request itself answered 404: the API (or a proxy in front of
 			// it) serves no batched reads. That is a failed read of every
 			// sandbox in the batch, never a missing sandbox.
-			return batchAnswer{}, elapsed, batchRouteMissing(err)
+			return batchAnswer{}, batchRouteMissing(err)
 		}
-		return batchAnswer{}, elapsed, err
+		return batchAnswer{}, err
 	}
 	object, err := parseObject(raw, "sandbox batch")
 	if err != nil {
-		return batchAnswer{}, elapsed, err
+		return batchAnswer{}, err
 	}
 	items, err := field[[]json.RawMessage](object, "sandboxes", true)
 	if err != nil {
-		return batchAnswer{}, elapsed, err
+		return batchAnswer{}, err
 	}
 	answer := parseBatchItems(items, ids)
 	answer.partial = answer.partial || headers.Get(batchCellsFailedHeader) != ""
-	return answer, elapsed, nil
+	return answer, nil
 }
 
 // parseBatchItems maps a batch-wait answer's items to the requested ids.
