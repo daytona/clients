@@ -62,8 +62,11 @@ type waitObserver struct {
 	finalAt        time.Time
 	resubscribedAt time.Time
 	// queuedAt is when the final check queued its re-subscribe, until it goes
-	// out (resubscribedAt is then when it did).
+	// out (resubscribedAt is then when it did). sendBy is when, still not
+	// out (a socket that dropped and whose reconnect hangs), it is no answer
+	// either: the one read runs then.
 	queuedAt time.Time
+	sendBy   time.Time
 	// silence is how long the socket may stay quiet after the final check's
 	// re-subscribe before the one read.
 	silence time.Duration
@@ -226,7 +229,8 @@ func (o *waitObserver) nextTimer() time.Duration {
 		switch {
 		case !o.queuedAt.IsZero():
 			// Waiting for the re-subscribe to go out (the flush delay, the
-			// subscribe budget): o.sent wakes the step.
+			// subscribe budget): o.sent wakes the step, or sendBy reads.
+			consider(o.sendBy)
 		case o.resubscribedAt.IsZero():
 			consider(o.finalAt)
 		default:
@@ -349,6 +353,12 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	if !o.queuedAt.IsZero() {
+		if time.Now().Before(o.sendBy) || o.checkMoved() {
+			return false, nil
+		}
+		// The re-subscribe could not go out in its window: read once.
+		o.queuedAt, o.sendBy, o.sent = time.Time{}, time.Time{}, nil
+		o.finalRead(ctx)
 		return false, nil
 	}
 	if o.resubscribedAt.IsZero() {
@@ -404,6 +414,14 @@ func (o *waitObserver) checkLimited(ctx context.Context) {
 // into the session's next subscribe frame; its silence window starts once
 // that frame goes out (checkResubscribeSent).
 func (o *waitObserver) queueFinalResubscribe() {
+	if o.queuedAt.IsZero() {
+		// The send window runs from the first queueing: a move before the
+		// frame went out (checkMoved) keeps it.
+		o.sendBy = time.Now().Add(o.silence)
+		if !o.w.deadline.IsZero() {
+			o.sendBy = time.Now().Add(min(o.silence, max(0, time.Until(o.w.deadline))/2))
+		}
+	}
 	o.queuedAt = time.Now()
 	if o.watch.activity.Moves != nil {
 		o.finalMoves = o.watch.activity.Moves()
@@ -412,7 +430,7 @@ func (o *waitObserver) queueFinalResubscribe() {
 		o.watch.activity.Resubscribe()
 	}
 	if o.watch.activity.SentAt == nil {
-		o.queuedAt, o.resubscribedAt = time.Time{}, time.Now()
+		o.queuedAt, o.sendBy, o.resubscribedAt = time.Time{}, time.Time{}, time.Now()
 		o.finalAnswered = false
 		o.armLimited(o.resubscribedAt)
 		return
@@ -465,7 +483,7 @@ func (o *waitObserver) checkResubscribeSent() {
 		o.sent = next
 		return
 	}
-	o.queuedAt, o.resubscribedAt, o.sent = time.Time{}, sent, nil
+	o.queuedAt, o.sendBy, o.resubscribedAt, o.sent = time.Time{}, time.Time{}, sent, nil
 	o.finalAnswered = false
 	if !o.w.deadline.IsZero() {
 		o.silence = min(o.silence, max(0, o.w.deadline.Sub(sent))/2)

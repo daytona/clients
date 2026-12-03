@@ -233,8 +233,10 @@ Reads in `_wait_for_state`:
   re-subscribes at min(15 s, budget / 4) left (±10%) and joins one batched
   read only when the id's own answer to it (a snapshot or a per-id
   NOT_FOUND: `answered_at`) does not arrive within min(the pong deadline,
-  half the budget left) of the re-subscribe going out, or at once when the
-  id is refused with `LIMIT` meanwhile (`final_check_schedule`,
+  half the budget left) of the re-subscribe going out, or when the
+  re-subscribe has not gone out within that window of being queued
+  (`_subscribe_sent`'s `send_by`: a dropped socket whose reconnect hangs),
+  or at once when the id is refused with `LIMIT` meanwhile (`final_check_schedule`,
   `_subscribe_sent`, `limited_at`, `_final_check_refused`), on the socket
   that holds the id then; other ids' frames and pongs do not count, and
   neither does a snapshot that repeats a refuted report (`repeated_at` at or

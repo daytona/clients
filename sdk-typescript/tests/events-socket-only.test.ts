@@ -1152,26 +1152,89 @@ describe('review round 2', () => {
   })
 
   it('starts the final check silence window when the re-subscribe goes out', async () => {
+    // The re-subscribe is held back (here by a slow send) for less than the
+    // silence window counted from when it was queued: no read happens until
+    // the frame has gone out and the socket then stayed silent for the window
+    // (min of 2.5 s and half the budget left when it went out). On fake
+    // timers, with the mark's jitter fixed (a 20 s wait marks at 15 s).
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    jest.spyOn(Math, 'random').mockReturnValue(0.5)
     const api = fakeApi(() => 'running')
     const ws = new FakeWebSocket()
-    const h = hub(api, [ws], { clientPingAfterMs: 60_000, pongDeadlineMs: 100 })
-    const waiting = h.wait('abc-regiona', started(), { timeout: 4_000, reader: api.instance })
-    await until(() => ws.subscribed().length === 1)
-    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
-    // The next send (the final check's re-subscribe, ~3 s in) is held back by the
-    // transport; the hub only learns it went out when ws.send returns.
-    const sockets = (h as unknown as { sockets: Map<string, { sendChain: Promise<void> }> }).sockets
-    const sock = [...sockets.values()][0]!
-    const release = new Promise<void>((resolve) => { setTimeout(resolve, 3_400) })
-    sock.sendChain = sock.sendChain.then(() => release)
-    await new Promise((r) => setTimeout(r, 3_350))
-    expect(api.batches).toEqual([])
-    await release
-    await until(() => ws.subscribed().length >= 2)
-    expect(api.batches).toEqual([])
-    await expect(waiting).resolves.toMatchObject({ state: 'started' })
-    expect(api.batches).toHaveLength(1)
-  }, 10_000)
+    const h = hub(api, [ws], { clientPingAfterMs: 1_000_000 })
+    let outcome: unknown
+    try {
+      h.wait('abc-regiona', started(), { timeout: 20_000, reader: api.instance }).then((value) => { outcome = value }, (error: unknown) => { outcome = error })
+      await jest.advanceTimersByTimeAsync(100)
+      expect(ws.subscribed()).toHaveLength(1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      // The hub only learns a send went out when ws.send returns: hold every
+      // send from 14.9 s to 16.5 s.
+      await jest.advanceTimersByTimeAsync(14_800)
+      const sockets = (h as unknown as { sockets: Map<string, { sendChain: Promise<void> }> }).sockets
+      const sock = [...sockets.values()][0]!
+      sock.sendChain = sock.sendChain.then(() => new Promise<void>((resolve) => { setTimeout(resolve, 1_600) }))
+      await jest.advanceTimersByTimeAsync(1_500)
+      expect(api.batches).toEqual([])
+      await jest.advanceTimersByTimeAsync(100)
+      // Sent at 16.5 s: the window is min(2.5, (20 - 16.5) / 2) = 1.75 s.
+      await jest.advanceTimersByTimeAsync(1_600)
+      expect(api.batches).toEqual([])
+      expect(outcome).toBeUndefined()
+      await jest.advanceTimersByTimeAsync(200)
+      expect(outcome).toMatchObject({ state: 'started' })
+      expect(api.batches).toHaveLength(1)
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+      jest.restoreAllMocks()
+    }
+  })
+
+  it.each(['mint', 'upgrade'] as const)('reads in the final check when its re-subscribe cannot go out (the %s hangs)', async (hangs) => {
+    // The socket drops just before the final check's mark, and the reconnect
+    // hangs (its back-off is short, so the waits are not read in batches
+    // meanwhile): the re-subscribe never goes out. Once the silence window
+    // (2.5 s) has passed since it was queued, the one read runs anyway,
+    // inside the budget, unheld. On fake timers, with the mark's jitter fixed
+    // (a 20 s wait marks at 15 s).
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    jest.spyOn(Math, 'random').mockReturnValue(0.5)
+    let mints = 0
+    const api = fakeApi(() => 'running')
+    const answer = (api.instance.post as jest.Mock).getMockImplementation()!
+    ;(api.instance.post as jest.Mock).mockImplementation(async (url: string, ...rest: unknown[]) => {
+      if (/\/ticket$/.test(url) && ++mints > 1 && hangs === 'mint') return new Promise(() => undefined)
+      return answer(url, ...rest)
+    })
+    const ws = new FakeWebSocket()
+    const stuck = new FakeWebSocket()
+    stuck.readyState = 0 // never opens
+    const h = hub(api, [ws, stuck], { clientPingAfterMs: 1_000_000 })
+    let outcome: unknown
+    try {
+      h.wait('abc-regiona', started(), { timeout: 20_000, reader: api.instance }).then((value) => { outcome = value }, (error: unknown) => { outcome = error })
+      await jest.advanceTimersByTimeAsync(100)
+      expect(ws.subscribed()).toHaveLength(1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      await jest.advanceTimersByTimeAsync(14_800)
+      ws.close(1001)
+      // The mark at 15 s queues the re-subscribe; nothing reads before the
+      // window has passed.
+      await jest.advanceTimersByTimeAsync(2_500)
+      expect(api.batches).toEqual([])
+      await jest.advanceTimersByTimeAsync(200)
+      expect(outcome).toMatchObject({ state: 'started' })
+      expect(api.batches).toHaveLength(1)
+      expect(api.batches[0]).not.toHaveProperty('wait')
+      expect(api.batches[0]).not.toHaveProperty('wait_exact')
+      expect(api.singleReads).toEqual([])
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+      jest.restoreAllMocks()
+    }
+  })
 
   it('keeps reading in batches until a new socket sends its first frame', async () => {
     const api = fakeApi(() => 'booting')
@@ -1636,7 +1699,7 @@ describe('review round 4', () => {
   interface FinalCheckInternals {
     readonly waiters: Map<string, OpaqueWaiter[]>
     readonly subscribeSentListeners: Set<() => void>
-    whenSubscribeSent(waiter: OpaqueWaiter, since: number, then: (sentAt: number) => void): void
+    whenSubscribeSent(waiter: OpaqueWaiter, since: number, sendBy: number, unsent: () => void, then: (sentAt: number) => void): void
   }
 
   it('stops waiting for the final check re-subscribe when the waiter settles', async () => {
@@ -1648,7 +1711,7 @@ describe('review round 4', () => {
     await until(() => ws.subscribed().length === 1)
     const waiter = internals.waiters.get('abc-regiona')![0]!
     // A re-subscribe that has not gone out yet (a send time in the future).
-    internals.whenSubscribeSent(waiter, Date.now() + 60_000, () => {})
+    internals.whenSubscribeSent(waiter, Date.now() + 60_000, Date.now() + 120_000, () => {}, () => {})
     expect(internals.subscribeSentListeners.size).toBe(1)
     ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 1 })
     await waiting
@@ -1669,7 +1732,7 @@ describe('review round 4', () => {
     await new Promise((r) => setTimeout(r, 10))
     const waiter = internals.waiters.get('abc-regiona')![0]!
     let sentAt: number | undefined
-    internals.whenSubscribeSent(waiter, Date.now(), (at) => { sentAt = at })
+    internals.whenSubscribeSent(waiter, Date.now(), Date.now() + 10_000, () => undefined, (at) => { sentAt = at })
     // A changed endpoint moves the id to a new socket, which subscribes it.
     h.learn('abc-regiona', 'endpoint-y')
     await until(() => second.subscribed().length === 1)

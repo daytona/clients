@@ -1538,10 +1538,23 @@ class WaitHub:
         """One final check on ``sock``; True when the id moved to another
         socket before it decided (the caller starts over there)."""
         # Batched into the next subscribe frame with every other waiter's;
-        # the silence window starts when that frame goes out.
+        # the silence window starts when that frame goes out. A frame that
+        # does not go out within the same window, counted from now (a socket
+        # that dropped and whose reconnect hangs), is no answer either: the
+        # one read runs then.
         queued_at = _clock.monotonic()
         self._enqueue_subscribe_ids(sock, [waiter.sandbox_id])
-        resubscribed_at = await self._subscribe_sent(waiter, queued_at)
+        send_by = queued_at + (
+            silence
+            if waiter.deadline_at is None
+            else min(silence, max(0.0, waiter.deadline_at - queued_at) / 2)
+        )
+        resubscribed_at = await self._subscribe_sent(waiter, queued_at, send_by)
+        if resubscribed_at == "unsent":
+            current = self._find_socket_for_sandbox(waiter.sandbox_id)
+            if current is not None and not current.reading:
+                self._read_waiter(waiter, once=True)
+            return False
         if resubscribed_at is None:
             return False
         if self._find_socket_for_sandbox(waiter.sandbox_id) is not sock:
@@ -1555,12 +1568,13 @@ class WaitHub:
         waiter.final_limited = limited
         if sock.limited_at.get(waiter.sandbox_id, float("-inf")) >= resubscribed_at:
             limited.set()
+        refused = asyncio.ensure_future(limited.wait())
+        timer = asyncio.ensure_future(_sleep(max(0.0, resubscribed_at + silence - _clock.monotonic())))
         try:
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(
-                    limited.wait(), timeout=max(0.0, resubscribed_at + silence - _clock.monotonic())
-                )
+            await asyncio.wait({refused, timer}, return_when=asyncio.FIRST_COMPLETED)
         finally:
+            refused.cancel()
+            timer.cancel()
             waiter.final_limited = None
         if not self._waiter_still_pending(waiter) or waiter.read_slot is not None:
             return False
@@ -1592,10 +1606,13 @@ class WaitHub:
                 if waiter.final_limited is not None:
                     waiter.final_limited.set()
 
-    async def _subscribe_sent(self, waiter: _Waiter, since: float) -> Optional[float]:
+    async def _subscribe_sent(
+        self, waiter: _Waiter, since: float, send_by: float
+    ) -> Union[float, None, Literal["unsent"]]:
         """When a subscribe of the waiter's id went out on its socket at or
-        after ``since``; ``None`` once the waiter is decided, its id is read
-        in batches, or its budget runs out first."""
+        after ``since``; ``"unsent"`` when none has by ``send_by``; ``None``
+        once the waiter is decided, its id is read in batches, or its budget
+        runs out first."""
         while self._waiter_still_pending(waiter) and waiter.read_slot is None:
             sock = self._find_socket_for_sandbox(waiter.sandbox_id)
             if sock is None or sock.reading:
@@ -1603,16 +1620,21 @@ class WaitHub:
             sent = sock.last_sent.get(waiter.sandbox_id)
             if sent is not None and sent >= since:
                 return sent
-            if waiter.deadline_at is not None and _clock.monotonic() >= waiter.deadline_at:
+            now = _clock.monotonic()
+            if waiter.deadline_at is not None and now >= waiter.deadline_at:
                 return None
+            if now >= send_by:
+                return "unsent"
             signal = self._subscribes_sent
             notified = asyncio.ensure_future(signal.wait())
+            left = send_by - now if waiter.deadline_at is None else min(waiter.deadline_at, send_by) - now
+            timer = asyncio.ensure_future(_sleep(left))
             try:
-                left = None if waiter.deadline_at is None else waiter.deadline_at - _clock.monotonic()
-                watched: Set[asyncio.Future[object]] = {notified, waiter.future}  # type: ignore[arg-type]
-                await asyncio.wait(watched, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+                watched: Set[asyncio.Future[object]] = {notified, timer, waiter.future}  # type: ignore[arg-type]
+                await asyncio.wait(watched, return_when=asyncio.FIRST_COMPLETED)
             finally:
                 notified.cancel()
+                timer.cancel()
         return None
 
     # ------------------------------------------------------------------

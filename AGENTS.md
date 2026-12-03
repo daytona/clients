@@ -1209,7 +1209,12 @@ TypeScript tool).
   re-subscribe) does not arrive within min(the pong deadline 10 s, half the
   budget left), counted from when the re-subscribe went out (Python
   `_subscribe_sent`, TypeScript `whenSubscribeSent`, Go
-  `WatchLiveness.SentAt`), or that answer is a snapshot repeating a refuted
+  `WatchLiveness.SentAt`), or the re-subscribe does not go out within that
+  same window counted from when it was queued (a socket that dropped and
+  whose reconnect hangs, its next connect not far enough away to read in
+  batches; the window runs from the first queueing, a move before the send
+  keeping it: Python `_subscribe_sent`'s `send_by`, TypeScript
+  `whenSubscribeSent`'s `sendBy`, Go `waitObserver.sendBy`), or that answer is a snapshot repeating a refuted
   report (it counts as no frame), or the id is refused with `LIMIT` meanwhile (it
   then reads at once: Python / TypeScript `limited_at` / `limitedAt`, Go
   `WatchLiveness.Limited`; a reconnect keeps the refusal for the waits that

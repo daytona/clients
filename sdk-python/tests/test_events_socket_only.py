@@ -1806,14 +1806,19 @@ class _GatedWS(FakeWS):
 
 
 @pytest.mark.anyio
-async def test_the_final_checks_silence_window_starts_when_the_resubscribe_goes_out() -> None:
-    # The re-subscribe is held back (here by a slow send) past the silence
-    # window counted from when it was queued: no read happens until the frame
-    # has gone out and the socket then stayed silent.
+async def test_the_final_checks_silence_window_starts_when_the_resubscribe_goes_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The re-subscribe is held back (here by a slow send) for less than the
+    # silence window counted from when it was queued: no read happens until
+    # the frame has gone out and the socket then stayed silent for the window
+    # (min of 2.5 s and half the budget left when it went out). On virtual
+    # time.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "final_check_schedule", lambda _budget, *_args: (15.0, 2.5))
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
-    hub._pong_deadline_s = 0.1
-    hub._client_ping_after_s = 60.0
+    hub._client_ping_after_s = 1000.0
     ws = _GatedWS()
     fc.prepare(ws)
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
@@ -1821,20 +1826,70 @@ async def test_the_final_checks_silence_window_starts_when_the_resubscribe_goes_
     try:
         with respx.mock(assert_all_called=False) as router:
             api.install(router, _ticket)
-            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=4.0))
-            await _until(lambda: len(_subscribed(ws)) == 1)
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=20.0))
+            await clock.advance(0.1)
+            assert len(_subscribed(ws)) == 1
             ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
             ws.gate.clear()
-            # The final check queues its re-subscribe at ~3 s; the send waits.
-            await asyncio.sleep(3.4)
+            # The mark queues the re-subscribe at 15 s; the send waits 1.5 s.
+            await clock.advance(16.4)
             assert api.batches == []
             ws.gate.set()
-            await _until(lambda: len(_subscribed(ws)) >= 2)
+            await clock.advance(0.1)
+            assert len(_subscribed(ws)) >= 2
+            # Sent at 16.5 s: the window is min(2.5, (20 - 16.5) / 2) = 1.75 s.
+            await clock.advance(1.6)
             assert api.batches == []
-            outcome = await asyncio.wait_for(task, timeout=2)
-        assert outcome.state == "started"
+            await clock.advance(0.2)
+            assert task.done()
+            assert task.result().state == "started"
         assert len(api.batches) == 1
     finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_the_final_check_reads_when_its_re_subscribe_cannot_go_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The socket drops just before the final check's mark, and the reconnect
+    # hangs (its back-off is short, so the waits are not read in batches
+    # meanwhile): the re-subscribe never goes out. Once the silence window
+    # (here 2.5 s) has passed since it was queued, the one read runs anyway,
+    # inside the budget, unheld. On virtual time.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_backoff", lambda _attempt: 0.0)
+    monkeypatch.setattr(events_module, "final_check_schedule", lambda _budget, *_args: (15.0, 2.5))
+    fc = FakeConnector()
+    ws = fc.prepare()  # no second socket: the reconnect hangs
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._client_ping_after_s = 1000.0
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "running")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=20.0))
+            await clock.advance(0.1)
+            assert len(_subscribed(ws)) == 1
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
+            await clock.advance(14.8)
+            ws.inject_close()
+            # The mark at 15 s queues the re-subscribe; nothing reads before
+            # the window has passed.
+            await clock.advance(2.5)
+            assert api.batches == []
+            await clock.advance(0.2)
+            assert task.done()
+            assert task.result().state == "started"
+            assert len(api.batches) == 1
+            assert "wait" not in api.batches[0] and "wait_exact" not in api.batches[0]
+            assert api.single_reads == []
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
         await hub._close_hub()
 
 

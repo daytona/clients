@@ -615,7 +615,8 @@ describe('WaitHub: NOT_FOUND', () => {
 describe('WaitHub: timeout', () => {
   test('deadline fires RequestTimeoutError', async () => {
     const fc = makeFakeConnector()
-    const hub = makeHub(fc)
+    // No final check: its read would decide the wait.
+    const hub = makeHub(fc, { timings: { finalCheckReserveMs: 0 } })
     fc.prepare()
     await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 50 })).rejects.toBeInstanceOf(RequestTimeoutError)
   })
@@ -1655,7 +1656,8 @@ describe('WaitHub: NOT_FOUND on a learned destination evicts and retries', () =>
 
   test('a late NOT_FOUND does not re-subscribe an id whose waiter already left', async () => {
     const fc = makeFakeConnector()
-    const hub = makeHub(fc)
+    // No final check: its read would decide the 50 ms wait.
+    const hub = makeHub(fc, { timings: { finalCheckReserveMs: 0 } })
     hub.learn(SANDBOX_ID, 'destination-1')
     const wsDestination = fc.prepare()
     const timedOut = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 50 })
@@ -2427,7 +2429,8 @@ describe('WaitHub: idle close', () => {
       await gate
       return original?.(...args)
     })
-    const hub = makeHub(fc, { api })
+    // No final check: its read would decide the 30 ms wait.
+    const hub = makeHub(fc, { api, timings: { finalCheckReserveMs: 0 } })
     const ws = fc.prepare()
     const calls: string[] = []
     trackLoopHandle(ws as unknown as WebSocket, { ref: () => calls.push('ref'), unref: () => calls.push('unref') })
@@ -2441,7 +2444,8 @@ describe('WaitHub: idle close', () => {
   test('a socket stays open past the client ping armed for a waiter that timed out', async () => {
     const fc = makeFakeConnector()
     const api = mockAxios()
-    const hub = makeHub(fc, { api, idleCloseMs: 0, timings: { clientPingAfterMs: 150 } })
+    // No final check: its read would decide the 100 ms wait.
+    const hub = makeHub(fc, { api, idleCloseMs: 0, timings: { clientPingAfterMs: 150, finalCheckReserveMs: 0 } })
     const ws = fc.prepare()
     const first = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 100 })
     await drain()
@@ -2590,7 +2594,9 @@ describe('a terminal state the hub reports, on the real hub', () => {
     const fc = makeFakeConnector()
     const ws = fc.prepare()
     const api = mockAxios()
-    const hub = makeHub(fc, { api, timings: { pongDeadlineMs: 50 } })
+    // A short subscribe flush, so the re-subscribe goes out well inside the
+    // 50 ms window it has (one it could not send would read too).
+    const hub = makeHub(fc, { api, timings: { pongDeadlineMs: 50, subscribeFlushMs: 5 } })
     try {
       const outcome = await hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 400 })
       expect(outcome.state).toBe('started')

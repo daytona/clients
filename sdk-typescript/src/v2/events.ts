@@ -1764,10 +1764,19 @@ export class WaitHub {
     const sock = this.findSocketForSandbox(waiter.sandboxId)
     if (sock === undefined || sock.reading) return
     // Batched into the next subscribe frame with every other waiter's; the
-    // silence window starts when that frame goes out.
+    // silence window starts when that frame goes out. A frame that does not
+    // go out within the same window, counted from now (a socket that dropped
+    // and whose reconnect hangs), is no answer either: the one read runs then.
     const queuedAt = this.stamp()
     this.enqueueSubscribeIds(sock, [waiter.sandboxId])
-    this.whenSubscribeSent(waiter, queuedAt, (resubscribedAt) => {
+    const sendWithinMs = waiter.deadlineAtMs === undefined ? silenceMs : Math.min(silenceMs, Math.max(0, waiter.deadlineAtMs - queuedAt) / 2)
+    const unsent = (): void => {
+      if (waiter.settled || waiter.slot !== undefined) return
+      const current = this.findSocketForSandbox(waiter.sandboxId)
+      if (current === undefined || current.reading) return
+      this.readWaiter(waiter, true)
+    }
+    this.whenSubscribeSent(waiter, queuedAt, queuedAt + sendWithinMs, unsent, (resubscribedAt) => {
       // The id moved to another socket before its re-subscribe went out there:
       // a send or an answer of that socket (its own watches') answers none of
       // this wait's requests. The check starts over on that socket.
@@ -1822,11 +1831,6 @@ export class WaitHub {
   }
 
   /**
-   * Call `then` with when a subscribe of the waiter's id went out on its
-   * socket at or after `since`; never once the waiter is decided, its id is
-   * read in batches, or its budget runs out first.
-   */
-  /**
    * A freshness stamp: the wall clock in milliseconds, made strictly
    * increasing, so a subscribe sent in the same millisecond as a step's
    * registration still orders before or after it. Every time the freshness
@@ -1838,7 +1842,13 @@ export class WaitHub {
     return this.lastStamp
   }
 
-  private whenSubscribeSent(waiter: Waiter, since: number, then: (sentAt: number) => void): void {
+  /**
+   * Call `then` with when a subscribe of the waiter's id went out on its
+   * socket at or after `since`, or `unsent` when none has by `sendBy`; neither
+   * once the waiter is decided, its id is read in batches, or its budget runs
+   * out first.
+   */
+  private whenSubscribeSent(waiter: Waiter, since: number, sendBy: number, unsent: () => void, then: (sentAt: number) => void): void {
     const check = (): boolean => {
       if (waiter.settled || waiter.slot !== undefined) return true
       const sock = this.findSocketForSandbox(waiter.sandboxId)
@@ -1863,9 +1873,17 @@ export class WaitHub {
     const notify = (): void => {
       if (check()) stop()
     }
-    // Ends the listening with the waiter's budget (or, without one, when the
-    // waiter settles: clearWaiterTimers calls stopSubscribeWatch).
-    const guard = setTimeout(() => { stop() }, waiter.deadlineAtMs === undefined ? MAX_TIMER_DELAY_MS : Math.max(0, waiter.deadlineAtMs - Date.now()))
+    // Ends the listening at `sendBy` (then `unsent`), or with the waiter's
+    // budget if that comes first (or when the waiter settles:
+    // clearWaiterTimers calls stopSubscribeWatch).
+    const guard = setTimeout(() => {
+      if (check()) {
+        stop()
+        return
+      }
+      stop()
+      if (Date.now() >= sendBy) unsent()
+    }, Math.max(0, Math.min(sendBy, waiter.deadlineAtMs ?? Infinity) - Date.now()))
     unrefTimer(guard)
     waiter.finalCheckTimer = guard
     waiter.stopSubscribeWatch = stop

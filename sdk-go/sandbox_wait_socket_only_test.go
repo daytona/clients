@@ -1177,6 +1177,33 @@ func TestSocketOnly_theFinalChecksSilenceWindowStartsWhenTheResubscribeGoesOut(t
 	})
 }
 
+func TestSocketOnly_theFinalCheckReadsWhenItsResubscribeCannotGoOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a silent socket that dropped and whose reconnect hangs, so
+		// the final check's re-subscribe never goes out (and the session is
+		// not reading in batches: its next connect is not far away).
+		began := time.Now()
+		var reads []time.Duration
+		var queries []url.Values
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			reads = append(reads, time.Since(began))
+			queries = append(queries, r.URL.Query())
+			writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+		})
+		source := &waitTestSource{events: make(chan stateObservation), lastFrame: func() time.Time { return began }}
+		source.sentAt = func() time.Time { return began }
+		sandbox.client.stateSource = source
+		// When
+		err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+		// Then: queued at 45 s; not out within min(10 s, half of the 15 s
+		// left then), it reads once at 52.5 s, unheld, inside the budget.
+		require.NoError(t, err)
+		require.Equal(t, []time.Duration{52500 * time.Millisecond}, reads)
+		require.Empty(t, queries[0].Get("wait"))
+		require.Empty(t, queries[0].Get("wait_exact"))
+	})
+}
+
 func TestSocketOnly_aBatchResultAfterTheDeadlineDoesNotEndTheWait(t *testing.T) {
 	// Given: a wait whose budget is spent, and a batched read's answer showing
 	// the target that the observer takes only now.

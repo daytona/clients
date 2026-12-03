@@ -335,8 +335,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   only if the id's own answer to it, a snapshot (`Update.Answered` no
   earlier than the re-subscribe) or the id's own `NOT_FOUND`, does not
   arrive within min(the 10s pong deadline, half
-  the budget left) of the re-subscribe going out, or that snapshot repeats a
-  refuted report (`repeatedAt`); only a `LIMIT` for the id meanwhile reads
+  the budget left) of the re-subscribe going out, or the re-subscribe has
+  not gone out within that window of being queued (`sendBy`, kept across a
+  move before the send: a dropped socket whose reconnect hangs), or that
+  snapshot repeats a refuted report (`repeatedAt`); only a `LIMIT` for the id meanwhile reads
   at once (`finalCheckSchedule`; `WatchLiveness.SentAt`;
   `WatchLiveness.Limited`, which a reconnect keeps while it clears the
   socket's per-id cooldown; `finalAnswered`). Other ids' frames and pongs do
