@@ -1,0 +1,14 @@
+.github/dependabot.yml
+  h_e7759ddd73fa65 255-259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "451608aedbf8639ab1e9d26547377a9d5da6df94",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
