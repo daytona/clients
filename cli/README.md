@@ -748,7 +748,7 @@ never prompts:
   `status` and the desired and applied revisions. `sandbox secrets get`
   and `sandbox secrets set` also show the environment variable each attached
   secret is injected under (`bindings`, as `name:variable`; the `bindings`
-  field in JSON output).
+  field in JSON/YAML output).
 - `sandbox access-token <id>` mints a scoped, short-lived token for one
   sandbox (`--operations`, `--ports`, each comma-separated or `none`;
   `--ttl`) and prints it: treat the output as a secret.
