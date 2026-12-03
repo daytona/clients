@@ -20,6 +20,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/daytona/clients/cli/internal/mcp/creds"
 	"github.com/stretchr/testify/require"
 )
 
@@ -435,6 +436,15 @@ func TestOneOrganizationTakesAtMostHalfTheBodyBudget(t *testing.T) {
 	require.Zero(t, receipts.bytes)
 	require.Empty(t, receipts.callers)
 	require.Empty(t, receipts.tenants)
+}
+
+func TestTenantIsTheCredentialsOrganization(t *testing.T) {
+	// A credential's organization is its tenant; credentials that name none
+	// share one, so a user cannot hold a second share by being refused.
+	require.Equal(t, "org:o1", tenantOf(creds.LogIdentity{Kind: creds.KindOAuth, ID: "user", OrgID: "o1"}))
+	require.Equal(t, tenantOf(creds.LogIdentity{Kind: creds.KindOAuth, ID: "user-1"}),
+		tenantOf(creds.LogIdentity{Kind: creds.KindAPIKey, ID: "key-2"}))
+	require.NotEqual(t, "org:o1", tenantOf(creds.LogIdentity{Kind: creds.KindOAuth, ID: "user"}))
 }
 
 func TestRequestsThatGiveUpWaitingLeaveTheProcessCount(t *testing.T) {

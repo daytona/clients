@@ -48,3 +48,17 @@ func TestHostedOAuthRechecksProjectForAnotherSourceBearer(t *testing.T) {
 	require.Equal(t, int32(2), r.exchangeCalls.Load())
 	require.Equal(t, int32(2), r.projectCalls.Load())
 }
+
+func TestHostedOAuthRefusedProjectKeepsTheBearersOrganization(t *testing.T) {
+	// Given: a sign-in whose project the API refuses.
+	r := newOAuthRig(t)
+	r.projectStatus.Store(403)
+	// When
+	_, identity, err := r.a.Authenticate(t.Context(), AuthenticationRequest{Bearer: r.clientToken(nil)})
+	// Then: it is authenticated (the refusal comes with each call), and its
+	// identity still names the bearer's verified organization, which the
+	// server's per-organization shares count it against.
+	require.NoError(t, err)
+	require.Equal(t, "org-one", identity.OrgID)
+	require.Empty(t, identity.ProjectID)
+}

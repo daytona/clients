@@ -214,12 +214,14 @@ func (h *Handler) receive(w http.ResponseWriter, request *http.Request, tenant s
 	return charge.release, true
 }
 
-// tenantOf is the organization a verified credential belongs to, which shares
-// the server's receipts and body memory with no more than half of them; a
-// credential without one is its own tenant.
+// tenantOf is the organization a verified credential belongs to, which holds
+// no more than half of the server's receipts and body memory. Credentials
+// that name none, such as a sign-in whose project was refused and whose token
+// carries no org_id, share one tenant: they get only that refusal, and one
+// tenant each would let a caller hold a share per user.
 func tenantOf(identity creds.LogIdentity) string {
 	if identity.OrgID != "" {
 		return "org:" + identity.OrgID
 	}
-	return string(identity.Kind) + ":" + identity.ID
+	return "no-organization"
 }
