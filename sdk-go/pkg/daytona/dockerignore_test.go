@@ -295,6 +295,9 @@ var dockerignoreInvalidPatterns = []string{
 	"b{2,1}*",
 	"*{2}",
 	"\\1a",
+	"!/",
+	"!/..",
+	"//!",
 	"[[:constructor:]]",
 	"[[:^constructor:]]",
 	"[[:toString:]]",
@@ -365,6 +368,14 @@ func TestDockerignoreBackslashIsAnEscapeOutsideWindows(t *testing.T) {
 	require.NoError(t, os.WriteFile(dockerignorePath, []byte("build\\out\n"), 0o644))
 	_, err := loadDockerignore(dockerignorePath)
 	require.Error(t, err)
+}
+
+func TestDockerignoreReadsAnExclusionExposedByCleaningLikeDocker(t *testing.T) {
+	// Docker cleans each pattern twice, the second time with its "!", so "/!keep" re-includes keep.
+	ignore := loadTestDockerignore(t, t.TempDir(), "*\n/!keep\n/ /\n")
+	assert.False(t, ignore.excludes("keep"))
+	assert.True(t, ignore.excludes("other"))
+	require.Len(t, ignore.patterns, 2)
 }
 
 func TestDockerignoreNeverExcludesContextRoot(t *testing.T) {

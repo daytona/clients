@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"crypto/md5"
+	stderrors "errors"
 	"fmt"
 	"hash"
 	"io"
@@ -171,13 +172,13 @@ func parseDockerignore(content, source string) ([]*dockerignorePattern, error) {
 				line = line[1:]
 			}
 		}
+		if exclusion {
+			line = "!" + line
+		}
 
-		var pattern *dockerignorePattern
-		var err error
-		if exclusion && line == "" {
-			err = fmt.Errorf(`illegal exclusion pattern: "!"`)
-		} else {
-			pattern, err = compileDockerignorePattern(line, exclusion)
+		pattern, err := newDockerignorePattern(line)
+		if pattern == nil && err == nil {
+			continue
 		}
 		if err != nil {
 			message := fmt.Sprintf("%s:%d: invalid pattern %q: %v", source, lineNumber+1, strings.TrimSpace(rawLine), err)
@@ -186,6 +187,25 @@ func parseDockerignore(content, source string) ([]*dockerignorePattern, error) {
 		patterns = append(patterns, pattern)
 	}
 	return patterns, nil
+}
+
+// newDockerignorePattern reads one pattern of the ignore file the way Docker's matcher does. It
+// cleans the pattern again, "!" included, and reads the "!" anew, so "!/" becomes the illegal "!"
+// and "/!a" re-includes "a". It returns nil for a pattern that is left empty.
+func newDockerignorePattern(line string) (*dockerignorePattern, error) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return nil, nil
+	}
+	line = path.Clean(line)
+	exclusion := line[0] == '!'
+	if exclusion {
+		if len(line) == 1 {
+			return nil, stderrors.New(`illegal exclusion pattern: "!"`)
+		}
+		line = line[1:]
+	}
+	return compileDockerignorePattern(line, exclusion)
 }
 
 // dockerIgnore holds the .dockerignore rules of one build context.
