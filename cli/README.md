@@ -109,6 +109,7 @@ daytona sandbox list
 daytona sandbox search python --status running
 daytona sandbox search --created-start-at 2026-10-01T00:00:00Z --created-end-at 2026-11-01T00:00:00Z
 daytona sandbox exec <id> -- python -c 'print("hello")'
+daytona sandbox exec <id> --shell -- 'cd /work && make 2>&1 | tail'   # one shell command line
 daytona sandbox session create <id> --cwd /work   # a persistent shell: cd and exports carry over
 daytona sandbox session run <id> <session-id> -- 'cd app && export MODE=dev'
 daytona sandbox docker status <id> --wait
@@ -269,7 +270,16 @@ name, and `image capture` without `--name`, make an anonymous image, kept for
 for the longest the platform allows (7 days by default).
 
 `sandbox exec <id> -- COMMAND [ARGS...]` copies stdout and stderr as raw bytes,
-including binary output. `--timeout` only stops the CLI waiting; the process
+including binary output. The words after `--` are the program and its
+arguments, run directly with no shell. With `--shell` they are instead joined
+with single spaces into one shell command line, exactly as `session run` joins
+them (nothing is quoted or escaped), and the sandbox's shell (`bash`, else
+`sh`) runs that line, so pipes, redirects, globs and `$VARIABLES` work. The
+remote shell parses the joined line, so a word must be quoted for it as well
+as for your local shell: `sandbox exec <id> --shell -- 'ls /work | wc -l'`, or
+`--shell -- echo "'a  b'"` to keep two spaces. `--login` runs the line in a
+login shell, which reads the login profile first; it needs `--shell` (without
+it, `--login` is a usage error and `--login=false` changes nothing). `--timeout` only stops the CLI waiting; the process
 continues. `--execution-timeout DURATION` sets the remote execution deadline
 (greater than zero, rounded up to milliseconds). Interrupting the CLI with
 Ctrl-C or SIGTERM instead forwards INT to the process, escalating to KILL
@@ -950,7 +960,10 @@ never prompts:
   since that read is refused (412) instead of overwritten. Without
   `--if-match` the command reads the current etag just before writing, so it
   replaces whatever is current. The change applies asynchronously: `get` shows
-  `status` and the desired and applied revisions.
+  `status` and the desired and applied revisions. `sandbox secrets get`
+  and `sandbox secrets set` also show the environment variable each attached
+  secret is injected under (`bindings`, as `name:variable`; the `bindings`
+  field in JSON/YAML output).
 - `sandbox access-token <id>` mints a scoped, short-lived token for one
   sandbox (`--operations`, `--ports`, each comma-separated or `none`;
   `--ttl`) and prints it: treat the output as a secret.

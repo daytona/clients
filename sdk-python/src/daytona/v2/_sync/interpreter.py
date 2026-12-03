@@ -11,15 +11,12 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import Optional
 
 from .. import interpreter as _async
 from .._bridge import SyncBridge
 from ..interpreter import *
 from . import _runtime as _rt
-
-if TYPE_CHECKING:
-    from .types import InterpreterContext
 
 
 class InterpreterService:
@@ -49,8 +46,6 @@ class InterpreterService:
         that differs from the context's language raises
         :class:`~daytona.v2.errors.BadRequestError`.
         """
-        from .types import InterpreterContext
-
         return InterpreterContext(
             self._bridge.call_sync(
                 lambda: self._impl.connect_context(_rt.unwrap(context), language=language)
@@ -77,8 +72,6 @@ class InterpreterService:
         :meth:`run` for what the first use of a language installs). ``cwd``
         and ``env`` apply to every run in the context.
         """
-        from .types import InterpreterContext
-
         return InterpreterContext(
             self._bridge.call(
                 lambda: self._impl.create_context(language=language, context_id=context_id, cwd=cwd, env=env)
@@ -90,8 +83,6 @@ class InterpreterService:
         return self._bridge.call(lambda: self._impl.delete_context(_rt.unwrap(context)))
 
     def list_contexts(self) -> list[InterpreterContext]:
-        from .types import InterpreterContext
-
         return _rt.wrap_list(
             self._bridge.call(lambda: self._impl.list_contexts()), self._bridge, InterpreterContext
         )
@@ -187,3 +178,6 @@ class InterpreterService:
                 env=env,
             )
         )
+
+
+from .types import InterpreterContext

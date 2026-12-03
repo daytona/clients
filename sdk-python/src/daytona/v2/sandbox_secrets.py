@@ -9,7 +9,7 @@ import httpx
 
 from ._core import finite_number, has_surrogate, parse_json_response
 from .errors import create_error
-from .types import JsonObject, JsonValue, SandboxSecretAttachment, SandboxSecretsInfo
+from .types import JsonObject, JsonValue, SandboxSecretAttachment, SandboxSecretBinding, SandboxSecretsInfo
 
 _INPUT_FIELD: Final[str] = "secrets"
 
@@ -75,7 +75,28 @@ def parse_sandbox_secrets_response(response: httpx.Response) -> SandboxSecretsIn
             payload.get("capture_unresolved_count"),
             field_name="capture_unresolved_count",
         ),
+        bindings=_bindings(payload.get("bindings")),
     )
+
+
+def _bindings(value: JsonValue) -> tuple[SandboxSecretBinding, ...]:
+    # Optional in the contract: absent (or null, as for the other optional
+    # fields) reads as no bindings.
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise create_error("bindings must be an array of objects", 400, "BAD_REQUEST", "SDK")
+    bindings: list[SandboxSecretBinding] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            raise create_error(f"bindings[{index}] must be an object", 400, "BAD_REQUEST", "SDK")
+        name, env = item.get("name"), item.get("env")
+        if not isinstance(name, str):
+            raise create_error(f"bindings[{index}].name must be a string", 400, "BAD_REQUEST", "SDK")
+        if not isinstance(env, str):
+            raise create_error(f"bindings[{index}].env must be a string", 400, "BAD_REQUEST", "SDK")
+        bindings.append(SandboxSecretBinding(name=name, env=env))
+    return tuple(bindings)
 
 
 def _expect_response_object(value: JsonValue) -> JsonObject:

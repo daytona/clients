@@ -42,7 +42,7 @@ from .git import GitService
 from .interpreter import InterpreterService
 from .mcp import SandboxMcpService
 from .ports import PortsService
-from .process import ProcessHandle, ProcessService, PtyService
+from .process import ProcessHandle, ProcessService, PtyConnection, PtyService
 from .sandbox import Sandbox
 from .sandbox_volumes import SandboxVolumesService
 from .services import (
@@ -63,6 +63,7 @@ _rt.REGISTRY.update(
         _m_daytona.AsyncDaytona: Daytona,
         _m_sandbox.AsyncSandbox: Sandbox,
         _m_process.AsyncProcessHandle: ProcessHandle,
+        _m_process.AsyncPtyConnection: PtyConnection,
         _m_process.AsyncProcessService: ProcessService,
         _m_process.AsyncPtyService: PtyService,
         _m_session.AsyncSession: Session,
@@ -111,6 +112,7 @@ __all__ = [
     "PortsService",
     "ProcessHandle",
     "ProcessService",
+    "PtyConnection",
     "PtyService",
     "RecordingService",
     "RegistriesService",

@@ -11,22 +11,9 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from .. import computer_use as _async
 from .._bridge import SyncBridge
 from ..computer_use import *
-
-if TYPE_CHECKING:
-    from .computer_use_services import (
-        A11yService,
-        AddonProcessesService,
-        DisplayService,
-        KeyboardService,
-        MouseService,
-        RecordingService,
-        ScreenService,
-    )
 
 
 class ComputerUseService:
@@ -49,44 +36,30 @@ class ComputerUseService:
 
     @property
     def service(self) -> AddonProcessesService:
-        from .computer_use_services import AddonProcessesService
-
         return AddonProcessesService(self._impl.service, self._bridge)
 
     @property
     def mouse(self) -> MouseService:
-        from .computer_use_services import MouseService
-
         return MouseService(self._impl.mouse, self._bridge)
 
     @property
     def keyboard(self) -> KeyboardService:
-        from .computer_use_services import KeyboardService
-
         return KeyboardService(self._impl.keyboard, self._bridge)
 
     @property
     def screen(self) -> ScreenService:
-        from .computer_use_services import ScreenService
-
         return ScreenService(self._impl.screen, self._bridge)
 
     @property
     def display(self) -> DisplayService:
-        from .computer_use_services import DisplayService
-
         return DisplayService(self._impl.display, self._bridge)
 
     @property
     def a11y(self) -> A11yService:
-        from .computer_use_services import A11yService
-
         return A11yService(self._impl.a11y, self._bridge)
 
     @property
     def recording(self) -> RecordingService:
-        from .computer_use_services import RecordingService
-
         return RecordingService(self._impl.recording, self._bridge)
 
     def restart(self, *, resolution: ComputerUseResolution | None = None) -> ComputerUseRestartResponse:
@@ -97,7 +70,7 @@ class ComputerUseService:
         """
         return self._bridge.call(lambda: self._impl.restart(resolution=resolution))
 
-    def start(self, *, resolution: ComputerUseResolution | None = None) -> ComputerUseLifecycleResult:
+    def start(self, *, resolution: ComputerUseResolution | None = None) -> ComputerUseLifecycleResponse:
         """Start the desktop.
 
         ``resolution`` selects its size (1024x768, 1280x720 or 1920x1080) and is
@@ -112,5 +85,16 @@ class ComputerUseService:
     def status(self) -> ComputerUseStatusResponse:
         return self._bridge.call(lambda: self._impl.status())
 
-    def stop(self) -> ComputerUseLifecycleResult:
+    def stop(self) -> ComputerUseLifecycleResponse:
         return self._bridge.call(lambda: self._impl.stop())
+
+
+from .computer_use_services import (
+    A11yService,
+    AddonProcessesService,
+    DisplayService,
+    KeyboardService,
+    MouseService,
+    RecordingService,
+    ScreenService,
+)

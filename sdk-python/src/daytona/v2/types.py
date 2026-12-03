@@ -539,6 +539,14 @@ class SandboxSecretAttachment(TypedDict):
 
 
 @dataclass(frozen=True, kw_only=True)
+class SandboxSecretBinding:
+    """An attached secret and the environment variable it is injected under."""
+
+    name: str
+    env: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class SandboxSecretsInfo:
     secrets: tuple[str, ...]
     desired_revision: int
@@ -548,6 +556,9 @@ class SandboxSecretsInfo:
     error: Optional[str] = None
     capture_status: Optional[str] = None
     capture_unresolved_count: Optional[int] = None
+    # Each attached secret and the variable it is injected under, in the order
+    # of ``secrets``; empty when the response carries none.
+    bindings: tuple[SandboxSecretBinding, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)

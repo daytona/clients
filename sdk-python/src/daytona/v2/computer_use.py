@@ -21,7 +21,7 @@ from .computer_use_services import (
     AsyncScreenService,
 )
 from .computer_use_types import (
-    ComputerUseLifecycleResult,
+    ComputerUseLifecycleResponse,
     ComputerUseResolution,
     ComputerUseRestartResponse,
     ComputerUseStatusResponse,
@@ -63,7 +63,7 @@ class AsyncComputerUseService:
     async def status(self) -> ComputerUseStatusResponse:
         return _parse_status(await self._send(RequestSpec("GET", "/computeruse/status")))
 
-    async def start(self, *, resolution: ComputerUseResolution | None = None) -> ComputerUseLifecycleResult:
+    async def start(self, *, resolution: ComputerUseResolution | None = None) -> ComputerUseLifecycleResponse:
         """Start the desktop.
 
         ``resolution`` selects its size (1024x768, 1280x720 or 1920x1080) and is
@@ -79,7 +79,7 @@ class AsyncComputerUseService:
             )
         )
 
-    async def stop(self) -> ComputerUseLifecycleResult:
+    async def stop(self) -> ComputerUseLifecycleResponse:
         return parse_computer_use_lifecycle(
             expect_computer_use_lifecycle_response(await self._send(RequestSpec("POST", "/computeruse/stop")))
         )

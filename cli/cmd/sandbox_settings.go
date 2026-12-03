@@ -243,8 +243,15 @@ func newSandboxSecretsSubcommand() *cobra.Command {
 func sandboxSecretsKV(raw json.RawMessage, etag string) [][2]string {
 	var v gen.SandboxSecrets
 	_ = json.Unmarshal(raw, &v)
+	bindings := []string{}
+	if v.Bindings != nil {
+		for _, binding := range *v.Bindings {
+			bindings = append(bindings, binding.Name+":"+binding.Env)
+		}
+	}
 	return [][2]string{
 		{"secrets", strings.Join(v.Secrets, ",")},
+		{"bindings", strings.Join(bindings, ",")},
 		{"status", formatPtr(v.Status)},
 		{"desired_revision", strconv.FormatInt(v.DesiredRevision, 10)},
 		{"applied_revision", formatInt64Ptr(v.AppliedRevision)},
@@ -264,8 +271,10 @@ func newSandboxSecretsGetCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <sandbox>",
 		Short: "Show the secrets attached to a sandbox and whether they are applied",
-		Long:  "Show the names of the project secrets attached to a sandbox, how far the sandbox has applied them, and the etag `set --if-match` takes. Requires read:sandboxes and read:secrets.",
-		Args:  cobra.ExactArgs(1),
+		Long: "Show the names of the project secrets attached to a sandbox, the environment variable each is injected under\n" +
+			"(bindings, as name:variable), how far the sandbox has applied them, and the etag `set --if-match` takes.\n" +
+			"Requires read:sandboxes and read:secrets.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
 			resolved, err := resolveSandboxArg(cmd.Context(), a, args[0])

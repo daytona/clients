@@ -515,7 +515,11 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   over `GET|PUT /sandboxes/{id}/secrets`.
   Responses expose desired secret names, desired/applied revisions, the quoted
   ETag, the apply `status` (`pending`/`applied`/`failed`) with its `error`, and
-  capture metadata. Writes are full replacement only,
+  capture metadata. `SandboxSecretsInfo.bindings` lists each attached secret
+  with the environment variable it is injected under, as a tuple of
+  `SandboxSecretBinding` (a frozen model exported from `daytona.v2`, with `name`
+  and `env`), in the order of `secrets`; it is empty when none is reported,
+  which is also what an API that does not report bindings gives. Writes are full replacement only,
   use caller-supplied `If-Match` (the same ETag rules and errors as the network
   policy), and never send or return secret values. Replacement takes names
   or `{"name": ..., "env": ...}` attachments, and so does the `secrets` option of
@@ -1238,6 +1242,41 @@ starts an interactive terminal (80×24 when `terminal` is omitted; `cols` and
 `rows` are 1 to 65535; a Windows sandbox refuses more than 32767) with `TERM=xterm-256color` unless `env` sets `TERM`; it also
 takes `cwd`, `env`, `name`, `tag`, `user`, `shell`, `login`, `stdin` (default
 `"open"`), `execution_timeout` and `keep_logs` (default `"until_cleanup"`).
+`pty.attach()` takes the same arguments and also connects to the terminal,
+returning a `PtyConnection` (`AsyncPtyConnection` on `AsyncDaytona`, whose
+methods are awaited; `connection.handle` is the started process) that
+delivers the terminal's output from its start (what it wrote before the
+connection opened included; with `keep_logs="none"` the sandbox drops the log
+when the process ends, so the output of one that ends before the connection
+opens is not delivered). `handle.attach()` connects to a running PTY with live
+output only; `handle.attach(cursor=...)` first replays the output after a log
+cursor (from `logs()` or `stream_logs()`). `connection.read()` returns the next
+output bytes and `b""` once the terminal closes (`for chunk in connection`
+iterates them), `write()` sends text or bytes, `resize(cols, rows)` resizes
+the terminal, and `close()` (or leaving `with` / `async with`) disconnects without stopping
+the process. A read raises `ConnectionError` when the connection is lost or
+the cursor is refused; a `write()` after the connection has ended (the
+terminal closed, the connection was lost or `close()` was called) raises
+`ConnectionError` without sending, and once the client is closed
+`ClientClosedError`. A refused connection raises the process's own error
+where there is one (`ProcessNotFoundError` for a process that does not exist).
+
+```python
+with sandbox.pty.attach() as terminal:
+    terminal.write("echo hello; exit\n")
+    for chunk in terminal:
+        print(chunk.decode(errors="replace"), end="")
+```
+
+On `AsyncDaytona`:
+
+```python
+async with await sandbox.pty.attach() as terminal:
+    await terminal.write("echo hello; exit\n")
+    async for chunk in terminal:
+        print(chunk.decode(errors="replace"), end="")
+```
+
 `pty.list()` is the PTY-only view of `process.list(kind="pty")`, and
 `pty.delete(id)` kills then cleans up that PTY record.
 
@@ -1352,9 +1391,11 @@ walks, directories and the root included, with `*` and `?` only (no
 character classes or braces); `list(path, depth=...)` accepts a depth of 1 to
 32. `read_text()`
 decodes strictly as UTF-8 and keeps a leading byte-order mark; content that is
-not valid UTF-8 raises `BadRequestError` naming the path (the decoder's
-`UnicodeDecodeError` is its `__cause__`), so read such a file with
-`read_bytes()`.
+not valid UTF-8 raises `TextDecodeError` naming the path, so read such a file
+with `read_bytes()`. `TextDecodeError` is a `BadRequestError` and also a
+`UnicodeDecodeError` (so `except UnicodeDecodeError` and `except ValueError`
+catch it) with the decoder's `encoding`, `object`, `start`, `end` and `reason`;
+the decoder's own error is its `__cause__`.
 
 `move(source, destination, timeout=None)` moves or renames a file or
 directory. `timeout=` **(seconds; `0`, or a value above 2,147,483.647 (about
@@ -1825,7 +1866,9 @@ names as in the TypeScript SDK: `BadRequestError`, `AuthenticationError`
 client's own request timeout), `ConnectionError`, … They expose
 `status_code`, `code`, `source` and `trace_id`, and have code-specific
 subclasses (`ProcessNotFoundError`, `SandboxTerminalStateError`, …) so you can
-catch as narrowly as you need. A call into a sandbox that is not running (a
+catch as narrowly as you need. One subclass is Python's own:
+`TextDecodeError`, the `BadRequestError` of `fs.read_text()` on invalid UTF-8,
+which is also a `UnicodeDecodeError`. A call into a sandbox that is not running (a
 stopped one), through `sandbox.process`, `sandbox.fs`, `sandbox.git` or the
 other in-sandbox namespaces, raises `SandboxNotRunningError` (409,
 `SANDBOX_NOT_RUNNING`), a `ConflictError`, not `NotFoundError`; its preview

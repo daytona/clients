@@ -4,15 +4,12 @@
 from __future__ import annotations
 
 import copyreg
-from typing import TYPE_CHECKING, Dict, Optional, Type
+from typing import Dict, Optional, Type
 
 from typing_extensions import TypedDict, Unpack
 
 from .. import _errors as _shared
 from . import _codes as codes
-
-if TYPE_CHECKING:
-    from .types import DockerStatus, SandboxState
 
 
 def _docker_status_label(status: DockerStatus) -> str:
@@ -169,6 +166,78 @@ class ClientClosedError(DaytonaError):
 
 class BadRequestError(DaytonaError, _shared.DaytonaBadRequestError):
     """HTTP 400."""
+
+
+class _UnicodeDecodeErrorBase(UnicodeDecodeError):
+    """``UnicodeDecodeError`` without its five-argument constructor (internal).
+
+    ``DaytonaError.__init__`` passes only the message up the chain;
+    ``TextDecodeError`` sets the decoder fields itself.
+    """
+
+    def __init__(self, *args: object) -> None:
+        BaseException.__init__(self, *args)
+
+
+_DECODE_FIELDS = ("encoding", "object", "start", "end", "reason")
+
+
+class TextDecodeError(BadRequestError, _UnicodeDecodeErrorBase):
+    """Content read as text is not valid in its encoding (400, ``BAD_REQUEST``, source ``SDK``).
+
+    Raised by ``fs.read_text()`` for a file that is not valid UTF-8. It is a
+    ``BadRequestError`` and also a ``UnicodeDecodeError`` (so a
+    ``UnicodeError`` and a ``ValueError``), so ``except UnicodeDecodeError``
+    and ``except ValueError`` catch it as they caught the decoder's own
+    error. ``encoding``, ``object``, ``start``, ``end`` and ``reason`` are the
+    decoder's; its ``UnicodeDecodeError`` is also the ``__cause__``. The
+    message is the SDK's (``str()`` names the path, not the byte offset).
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        encoding: str = "utf-8",
+        object: bytes = b"",
+        start: int = 0,
+        end: int = 0,
+        reason: str = "",
+        status_code: Optional[int] = None,
+        code: Optional[str] = None,
+        source: Optional[str] = None,
+        **fields: Unpack[_ErrorFields],
+    ) -> None:
+        super().__init__(
+            message,
+            status_code=status_code if status_code is not None else 400,
+            code=code if code is not None else "BAD_REQUEST",
+            source=source if source is not None else "SDK",
+            **fields,
+        )
+        self.encoding = encoding
+        self.object = object
+        self.start = start
+        self.end = end
+        self.reason = reason
+
+    def __str__(self) -> str:
+        # UnicodeDecodeError's own __str__ renders the decoder fields; every
+        # DaytonaError reads as its message.
+        return BaseException.__str__(self)
+
+    def _state(self) -> dict[str, object]:
+        # The decoder fields live in UnicodeDecodeError's C slots, outside
+        # __dict__. Unlike other chains, a plain UnicodeDecodeError cause rides
+        # along: it holds no request or credential, but its ``object`` is the
+        # whole decoded content (the file, up to max_response_bytes), shared
+        # with this error's own ``object`` (pickle stores it once).
+        state = super()._state()
+        for name in _DECODE_FIELDS:
+            state[name] = getattr(self, name)
+        if type(self.__cause__) is UnicodeDecodeError:
+            state["__cause__"] = self.__cause__
+        return state
 
 
 class AuthenticationError(DaytonaError, _shared.DaytonaAuthenticationError):
@@ -1121,3 +1190,11 @@ def _attach_interrupt_error(cancelled: BaseException, error: DaytonaError) -> No
 def _interrupt_error_of(exc: BaseException) -> Optional[DaytonaError]:
     error = getattr(exc, _INTERRUPT_ERROR_ATTR, None)
     return error if isinstance(error, DaytonaError) else None
+
+
+# Annotation names, imported at runtime so typing.get_type_hints() resolves
+# them. At the end of the module because .types imports create_error from here.
+# This relies on .errors being imported before .types, which the package does
+# through ._core: importing .types first would run this line against a
+# partially initialised .types, before it defines SandboxState.
+from .types import DockerStatus, SandboxState

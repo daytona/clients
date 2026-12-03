@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 # ruff: noqa: I001, RUF022
 
 from . import codes
-from .mcp import AsyncSandboxMcpService, McpEndpoint
 from .build_logs import (
     BuildLogChunkEvent,
     BuildLogDoneEvent,
@@ -166,6 +165,7 @@ from ._sync import (
     PortsService,
     DockerService,
     PtyService,
+    PtyConnection,
     ComputerUseService,
     A11yService,
     AddonProcessesService,
@@ -285,6 +285,7 @@ from .errors import (
     SandboxNotRunningError,
     SandboxWakingError,
     SandboxStartFailedError,
+    TextDecodeError,
     TransferCancelledError,
     AuthenticationError,
     UnprocessableEntityError,
@@ -305,9 +306,10 @@ from .docker import AsyncDockerService
 from .git import AsyncGitService
 from .interpreter import AsyncInterpreterService
 from .ports import PREVIEW_WARNING_SKIP_HEADER, PREVIEW_WARNING_SKIP_HEADER_VALUE, AsyncPortsService
-from .process import AsyncProcessHandle, AsyncProcessService, AsyncPtyService
+from .process import AsyncProcessHandle, AsyncProcessService, AsyncPtyConnection, AsyncPtyService
 from .session import AsyncSession
 from .sandbox import AsyncSandbox
+from .mcp import AsyncSandboxMcpService, McpEndpoint  # after .sandbox, which loads ._core
 from .sandbox_volumes import PullVolumeResult, PullVolumeStatus, AsyncSandboxVolumesService
 from .registry import AsyncRegistriesService
 from .secret import AsyncSecretsService
@@ -358,6 +360,7 @@ from .types import (
     SandboxAccessToken,
     SandboxLifecycle,
     SandboxSecretAttachment,
+    SandboxSecretBinding,
     SandboxSecretsInfo,
     SandboxSearchFilters,
     SearchOrder,
@@ -641,6 +644,7 @@ __all__ = [
     "NetworkPolicyInfo",
     "NetworkPolicyInput",
     "SandboxSecretAttachment",
+    "SandboxSecretBinding",
     "SandboxSecretsInfo",
     "NotFoundError",
     "NotSupportedError",
@@ -679,6 +683,7 @@ __all__ = [
     "ProjectBudgetExceededError",
     "ProtectedProcessError",
     "AsyncPtyService",
+    "AsyncPtyConnection",
     "RateLimitError",
     "AsyncRecordingService",
     "RequestTimeoutError",
@@ -702,6 +707,7 @@ __all__ = [
     "WatchHandle",
     "PortsService",
     "PtyService",
+    "PtyConnection",
     "ComputerUseService",
     "A11yService",
     "AddonProcessesService",
@@ -754,6 +760,7 @@ __all__ = [
     "StdinUnavailableError",
     "SystemMetrics",
     "TerminalSize",
+    "TextDecodeError",
     "TransferCancelledError",
     "TransferCancelSignal",
     "TransferProgressCallback",

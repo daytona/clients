@@ -250,6 +250,7 @@ export type {
   NetworkPolicy,
   NetworkPolicyInfo,
   SandboxSecretAttachment,
+  SandboxSecretBinding,
   SandboxSecretsInfo,
   CpuArch,
   AuditActionList,

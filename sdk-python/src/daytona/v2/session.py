@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import warnings
 from types import TracebackType
-from typing import TYPE_CHECKING, Mapping, Optional
+from typing import Mapping, Optional
 
 from typing_extensions import Self
 
@@ -13,9 +13,6 @@ from ._core import process_command, refuse_dot_segment
 from ._transport import AsyncTransport
 from .errors import DaytonaError, ProcessNotFoundError, SessionNotFoundError, create_error
 from .types import KeepLogs, ProcessInfo, ProcessResult, RunKeepLogs, SessionJSON, StdinMode
-
-if TYPE_CHECKING:
-    from .process import AsyncProcessHandle, AsyncProcessService
 
 
 def _require_id(value: object, field: str) -> str:
@@ -168,3 +165,9 @@ class AsyncSession:
             self._handle._require_transport(),
             _session_id=self.id,
         )
+
+
+# Annotation names, imported at runtime so typing.get_type_hints() resolves
+# them. At the end of the module because .process imports AsyncSession from
+# here, also at the end of its module.
+from .process import AsyncProcessHandle, AsyncProcessService

@@ -55,6 +55,9 @@ _CASES: list[Callable[[], errors.DaytonaError]] = [
     ),
     lambda: BuildLogInterruptedError("interrupted", cursor="c-9"),
     lambda: BridgeError("misuse"),
+    lambda: errors.TextDecodeError(
+        "file /a is not valid UTF-8", object=b"a\xff", start=1, end=2, reason="invalid start byte"
+    ),
 ]
 
 
@@ -174,3 +177,62 @@ def test_pickle_leaves_the_chain_out_like_builtin_exceptions() -> None:
     restored = pickle.loads(pickle.dumps(_raised_from(_Unpicklable("holds a credential"))))
     assert restored.__cause__ is None
     assert restored.idempotency_key == "key-1"
+
+
+def _decode_error() -> errors.TextDecodeError:
+    try:
+        b"ok\xc3".decode("utf-8")
+    except UnicodeDecodeError as cause:
+        try:
+            raise errors.TextDecodeError(
+                "file /a is not valid UTF-8",
+                encoding=cause.encoding,
+                object=cause.object,
+                start=cause.start,
+                end=cause.end,
+                reason=cause.reason,
+            ) from cause
+        except errors.TextDecodeError as error:
+            return error
+    raise AssertionError("decoded")
+
+
+def _decode_fields(error: UnicodeDecodeError) -> tuple[object, ...]:
+    return (error.encoding, error.object, error.start, error.end, error.reason)
+
+
+@pytest.mark.parametrize(
+    "copier",
+    [copy.copy, copy.deepcopy, lambda e: pickle.loads(pickle.dumps(e))],
+    ids=["copy", "deepcopy", "pickle"],
+)
+def test_text_decode_error_keeps_the_decoder_fields_and_cause(
+    copier: Callable[[errors.TextDecodeError], errors.TextDecodeError],
+) -> None:
+    original = _decode_error()
+    restored = copier(original)
+    assert type(restored) is errors.TextDecodeError
+    assert isinstance(restored, errors.BadRequestError) and isinstance(restored, UnicodeDecodeError)
+    assert str(restored) == "file /a is not valid UTF-8"
+    assert repr(restored) == "TextDecodeError('file /a is not valid UTF-8')"
+    assert (restored.status_code, restored.code, restored.source) == (400, "BAD_REQUEST", "SDK")
+    assert _decode_fields(restored) == ("utf-8", b"ok\xc3", 2, 3, "unexpected end of data")
+    cause = restored.__cause__
+    assert isinstance(cause, UnicodeDecodeError) and type(cause) is UnicodeDecodeError
+    assert _decode_fields(cause) == _decode_fields(original)
+    assert restored.__suppress_context__
+
+
+def test_text_decode_error_leaves_out_a_cause_of_another_class() -> None:
+    class _HoldsAHandle(UnicodeDecodeError):
+        def __reduce__(self) -> tuple[object, ...]:
+            raise TypeError("not picklable")
+
+    try:
+        raise errors.TextDecodeError("not text") from _HoldsAHandle(
+            "utf-8", b"\xff", 0, 1, "invalid start byte"
+        )
+    except errors.TextDecodeError as error:
+        restored = pickle.loads(pickle.dumps(error))
+    assert restored.__cause__ is None
+    assert restored.reason == ""

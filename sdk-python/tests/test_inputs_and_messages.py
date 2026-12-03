@@ -17,9 +17,19 @@ import pytest
 from network_policy_test_server import FakeApi, PlannedResponse
 
 from daytona import AsyncDaytona as RootAsyncDaytona
+from daytona import DaytonaBadRequestError as RootBadRequestError
 from daytona import DaytonaConfig as RootDaytonaConfig
-from daytona.v2 import AuthenticationError, BadRequestError, PayloadTooLargeError, TransferCancelledError
+from daytona.v2 import (
+    AuthenticationError,
+    BadRequestError,
+    DaytonaError,
+    PayloadTooLargeError,
+    TextDecodeError,
+    TransferCancelledError,
+)
+from daytona.v2._bridge import SyncBridge
 from daytona.v2._core import RequestSpec, _wire_statuses, expect_branch_list
+from daytona.v2._sync.filesystem import FileSystemService
 from daytona.v2.computer_use_core import (
     expect_computer_use_point,
     expect_computer_use_process_logs_response,
@@ -236,18 +246,60 @@ async def test_a_cancelled_download_onto_a_directory_raises_the_cancellation(tmp
     assert transport.calls == []
 
 
-async def test_read_text_of_invalid_utf8_names_the_path_with_the_decoder_error_as_cause() -> None:
-    class _Bytes(_Recorder):
-        async def raw(self, spec: RequestSpec) -> bytes:
-            self.specs.append(spec)
-            return b"a\xff"
+class _InvalidUtf8(_Recorder):
+    async def raw(self, spec: RequestSpec) -> bytes:
+        self.specs.append(spec)
+        return b"a\xff"
 
-    fs = AsyncFileSystemService(_Bytes())  # type: ignore[arg-type]
+
+async def test_read_text_of_invalid_utf8_names_the_path_with_the_decoder_error_as_cause() -> None:
+    fs = AsyncFileSystemService(_InvalidUtf8())  # type: ignore[arg-type]
     with pytest.raises(BadRequestError) as caught:
         await fs.read_text("/tmp/data.bin")
+    assert type(caught.value) is TextDecodeError
     assert str(caught.value) == "file /tmp/data.bin is not valid UTF-8; use read_bytes() for its bytes"
     assert (caught.value.status_code, caught.value.code, caught.value.source) == (400, "BAD_REQUEST", "SDK")
     assert isinstance(caught.value.__cause__, UnicodeDecodeError)
+    assert caught.value.__suppress_context__
+
+
+@pytest.mark.parametrize(
+    "caught_as", [UnicodeDecodeError, UnicodeError, ValueError, DaytonaError, RootBadRequestError]
+)
+async def test_read_text_of_invalid_utf8_is_still_the_decoder_error(caught_as: type[Exception]) -> None:
+    fs = AsyncFileSystemService(_InvalidUtf8())  # type: ignore[arg-type]
+    with pytest.raises(caught_as) as caught:
+        await fs.read_text("/tmp/data.bin")
+    error = caught.value
+    assert isinstance(error, TextDecodeError)
+    expected = error.__cause__
+    assert isinstance(expected, UnicodeDecodeError)
+    assert (error.encoding, error.object, error.start, error.end, error.reason) == (
+        "utf-8",
+        b"a\xff",
+        1,
+        2,
+        "invalid start byte",
+    )
+    assert (error.encoding, error.object, error.start, error.end, error.reason) == (
+        expected.encoding,
+        expected.object,
+        expected.start,
+        expected.end,
+        expected.reason,
+    )
+
+
+def test_the_sync_read_text_raises_the_same_error() -> None:
+    bridge = SyncBridge()
+    try:
+        fs = FileSystemService(AsyncFileSystemService(_InvalidUtf8()), bridge)  # type: ignore[arg-type]
+        with pytest.raises(UnicodeDecodeError) as caught:
+            fs.read_text("/tmp/data.bin")
+    finally:
+        bridge.close()
+    assert isinstance(caught.value, BadRequestError)
+    assert caught.value.reason == "invalid start byte"
 
 
 # --- #575: screenshot region ---------------------------------------------------

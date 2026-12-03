@@ -7,12 +7,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Mapping
+from typing import Mapping, Optional, Protocol, Sequence
 
+from ._transport import AsyncTransport
 from .errors import create_error
-
-if TYPE_CHECKING:
-    from .sandbox import AsyncSandbox
+from .types import SandboxAccessToken
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -33,10 +32,25 @@ class McpEndpoint:
         object.__setattr__(self, "headers", dict(self.headers))
 
 
+class _McpSandbox(Protocol):
+    """What the service uses of its AsyncSandbox, which builds it; named
+    here because .sandbox imports this module before it defines that class."""
+
+    def _require_toolbox(self) -> AsyncTransport: ...
+
+    async def create_access_token(
+        self,
+        *,
+        operations: Optional[Sequence[str]] = None,
+        ports: Optional[Sequence[int]] = None,
+        ttl_seconds: Optional[int] = None,
+    ) -> SandboxAccessToken: ...
+
+
 class AsyncSandboxMcpService:
     """Create sandbox-scoped MCP connections for an agent framework."""
 
-    def __init__(self, _sandbox: AsyncSandbox) -> None:
+    def __init__(self, _sandbox: _McpSandbox) -> None:
         self._sandbox = _sandbox
 
     async def endpoint(self, *, ttl_seconds: int | None = None) -> McpEndpoint:

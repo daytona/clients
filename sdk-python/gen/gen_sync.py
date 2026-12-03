@@ -62,7 +62,7 @@ if __name__ == "__main__":
 TARGETS: dict[str, list[str]] = {
     "daytona": ["AsyncDaytona"],
     "sandbox": ["AsyncSandbox"],
-    "process": ["AsyncProcessHandle", "AsyncProcessService", "AsyncPtyService"],
+    "process": ["AsyncProcessHandle", "AsyncPtyConnection", "AsyncProcessService", "AsyncPtyService"],
     "session": ["AsyncSession"],
     "filesystem": ["AsyncFileSystemService", "AsyncWatchHandle"],
     "git": ["AsyncGitService"],
@@ -107,7 +107,7 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Iterator, Literal, Optional, overload
+from typing import Iterator, Literal, Optional, overload
 
 from typing_extensions import Self
 
@@ -115,7 +115,7 @@ from .. import {module} as _async
 from ..{module} import *  # noqa: F403 - annotation namespace of the async module
 {private_imports}from .._bridge import SyncBridge
 from . import _runtime as _rt
-{twin_imports}
+
 '''
 )
 
@@ -264,7 +264,7 @@ def _members(cls: type) -> list[Method]:
     if not any(k[0] == module for k in _SOURCE_ANNOTATIONS):
         _index_source(module)
     for name, raw in vars(cls).items():
-        if not _is_public_name(name) and name not in ("__aenter__", "__aexit__"):
+        if not _is_public_name(name) and name not in ("__aenter__", "__aexit__", "__aiter__"):
             continue
         if isinstance(raw, property):
             out.append(Method(name, "property", inspect.Signature(), raw.__doc__, _ret_of(raw.fget)))
@@ -518,6 +518,13 @@ def _emit_class(module: str, cls: type) -> str:
             lines.append("")
             continue
         ret = _sync_src_type(m.src_returns) if m.src_returns is not None else _sync_type_str(m.returns)
+        if m.name == "__aiter__":
+            # `async for x in obj` becomes `for x in obj`: the twin drains the
+            # async iterator on the bridge loop.
+            lines.append(f"    def __iter__(self) -> {ret}:")
+            lines.append("        return self._bridge.iterate(self._impl.__aiter__())")
+            lines.append("")
+            continue
         if m.kind == "property":
             # A property on an async class is computed state the loop mutates
             # (a watch's exit_error / overflow_count): read it ON the loop, so
@@ -750,9 +757,11 @@ def render_module(module: str, names: list[str]) -> str:
         }
     )
     private_imports = f"from ..{module} import {', '.join(privates)}\n" if privates else ""
-    # Sync twins from OTHER modules that this module names. Imported under
-    # TYPE_CHECKING for annotations; constructed at runtime through a lazy
-    # resolver so the package stays cycle-free.
+    # Sync twins from OTHER modules that this module names. Imported at the
+    # end of the module, after its own classes exist, so twin modules can name
+    # each other and typing.get_type_hints() resolves the annotations. Method
+    # bodies use the same module globals: the package is loaded before any
+    # method runs.
     # Docstrings are prose: a bare twin name there (``Sandbox``) is not a use.
     code = re.sub(r'r?"""(?:[^"\\]|\\.|"(?!""))*"""', "", body)
     others = sorted(
@@ -763,72 +772,13 @@ def render_module(module: str, names: list[str]) -> str:
         by_module: dict[str, list[str]] = {}
         for n in others:
             by_module.setdefault(_module_of(n), []).append(n)
-        lines = ["", "if TYPE_CHECKING:"]
+        lines = ["", ""]
         for m, ns in sorted(by_module.items()):
-            lines.append(f"    from .{m} import {', '.join(_twin(n) for n in ns)}")
-        twin_imports = "\n".join(lines) + "\n"
-        body = _localize_foreign_twins(body, others)
+            lines.append(f"from .{m} import {', '.join(_twin(n) for n in ns)}")
+        twin_imports = "\n".join(lines)
     return (
-        HEADER.format(module=module, private_imports=private_imports, twin_imports=twin_imports) + body + "\n"
+        HEADER.format(module=module, private_imports=private_imports) + body + twin_imports + "\n"
     )
-
-
-def _localize_foreign_twins(body: str, others: list[str]) -> str:
-    """Every method body that constructs a twin from another module gets a
-    function-local import of it, placed right before the `return`.
-
-    Runs at call time, when every twin module is loaded, so the package has
-    no import cycle; the name stays real, so mypy types the construction.
-    """
-    import re
-
-    out: list[str] = []
-    pending: list[str] = []  # a multi-line `return (...)` is scanned as one unit
-    for line in body.split("\n"):
-        stripped = line.lstrip()
-        if stripped.startswith("return "):
-            # gather the whole statement (balanced parentheses) to find twins used as values
-            depth = line.count("(") - line.count(")")
-            statement = line
-            pending = []
-            if depth > 0:
-                pending = [line]
-                out.append("__PENDING__")
-                continue
-            used = sorted(n for n in others if re.search(rf"(?<![\w.\"]){_twin(n)}(?![\w])", statement))
-            if used:
-                indent = line[: len(line) - len(stripped)]
-                by_module: dict[str, list[str]] = {}
-                for n in used:
-                    by_module.setdefault(_module_of(n), []).append(n)
-                for m, ns in sorted(by_module.items()):
-                    out.append(f"{indent}from .{m} import {', '.join(_twin(n) for n in ns)}")
-                out.append("")  # ruff wants a blank line after a local import block
-            out.append(line)
-            continue
-        if pending:
-            pending.append(line)
-            depth = sum(l.count("(") - l.count(")") for l in pending)
-            if depth <= 0:
-                statement = "\n".join(pending)
-                used = sorted(n for n in others if re.search(rf"(?<![\w.\"]){_twin(n)}(?![\w])", statement))
-                first = pending[0]
-                indent = first[: len(first) - len(first.lstrip())]
-                imports: list[str] = []
-                if used:
-                    by_module = {}
-                    for n in used:
-                        by_module.setdefault(_module_of(n), []).append(n)
-                    for m, ns in sorted(by_module.items()):
-                        imports.append(f"{indent}from .{m} import {', '.join(_twin(n) for n in ns)}")
-                    imports.append("")
-                # replace the placeholder with imports + the whole statement
-                idx = len(out) - 1 - out[::-1].index("__PENDING__")
-                out[idx : idx + 1] = imports + pending
-                pending = []
-            continue
-        out.append(line)
-    return "\n".join(out)
 
 
 def render_init() -> str:
