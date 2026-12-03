@@ -221,3 +221,18 @@ def test_text_decode_error_keeps_the_decoder_fields_and_cause(
     assert isinstance(cause, UnicodeDecodeError) and type(cause) is UnicodeDecodeError
     assert _decode_fields(cause) == _decode_fields(original)
     assert restored.__suppress_context__
+
+
+def test_text_decode_error_leaves_out_a_cause_of_another_class() -> None:
+    class _HoldsAHandle(UnicodeDecodeError):
+        def __reduce__(self) -> tuple[object, ...]:
+            raise TypeError("not picklable")
+
+    try:
+        raise errors.TextDecodeError("not text") from _HoldsAHandle(
+            "utf-8", b"\xff", 0, 1, "invalid start byte"
+        )
+    except errors.TextDecodeError as error:
+        restored = pickle.loads(pickle.dumps(error))
+    assert restored.__cause__ is None
+    assert restored.reason == ""

@@ -1796,7 +1796,9 @@ names as in the TypeScript SDK: `BadRequestError`, `AuthenticationError`
 client's own request timeout), `ConnectionError`, … They expose
 `status_code`, `code`, `source` and `trace_id`, and have code-specific
 subclasses (`ProcessNotFoundError`, `SandboxTerminalStateError`, …) so you can
-catch as narrowly as you need. A call into a sandbox that is not running (a
+catch as narrowly as you need. One subclass is Python's own:
+`TextDecodeError`, the `BadRequestError` of `fs.read_text()` on invalid UTF-8,
+which is also a `UnicodeDecodeError`. A call into a sandbox that is not running (a
 stopped one), through `sandbox.process`, `sandbox.fs`, `sandbox.git` or the
 other in-sandbox namespaces, raises `SandboxNotRunningError` (409,
 `SANDBOX_NOT_RUNNING`), a `ConflictError`, not `NotFoundError`; its preview

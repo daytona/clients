@@ -7,5 +7,6 @@ catch it again, as they did before text reads raised `BadRequestError`. It
 carries the decoder's `encoding`, `object`, `start`, `end` and `reason`, keeps
 the decoder's error as `__cause__`, and survives `pickle` and `copy` with
 those fields and that cause. `except BadRequestError` keeps working, and
-`str()` is unchanged. TypeScript and Go are unchanged: they never raised a
-decoder error type that callers could catch by class.
+`str()` is unchanged. TypeScript is unchanged: its decoder threw a plain
+`TypeError`, which an SDK error class cannot also be, and which carried no
+decoder fields. Go's `ReadText` already returned `ErrBadRequest`.

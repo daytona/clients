@@ -231,12 +231,14 @@ class TextDecodeError(BadRequestError, _UnicodeDecodeErrorBase):
 
     def _state(self) -> dict[str, object]:
         # The decoder fields live in UnicodeDecodeError's C slots, outside
-        # __dict__; the decoder error itself (bytes and positions only, no
-        # request or credential) rides along, unlike other chains.
+        # __dict__. Unlike other chains, a plain UnicodeDecodeError cause rides
+        # along: it holds no request or credential, but its ``object`` is the
+        # whole decoded content (the file, up to max_response_bytes), shared
+        # with this error's own ``object`` (pickle stores it once).
         state = super()._state()
         for name in _DECODE_FIELDS:
             state[name] = getattr(self, name)
-        if isinstance(self.__cause__, UnicodeDecodeError):
+        if type(self.__cause__) is UnicodeDecodeError:
             state["__cause__"] = self.__cause__
         return state
 
