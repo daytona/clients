@@ -11,23 +11,29 @@ authors = [
 description = "Python SDK for Daytona"
 readme = "README.md"
 requires-python = ">=3.10,<4.0"
+# Dependency ranges: each floor is the oldest release the test suite passes on
+# (the python-lowest CI job), or the first release that fixes an advisory the
+# SDK reaches (aiohttp 3.14.4, python-multipart 0.0.31). Each ceiling is the
+# next major, or the next minor for a 0.x project. The SDK installs next to the
+# user's own dependencies (and inside the 2.x SDK's v0-sdk extra): do not
+# raise a floor to the latest release.
 dependencies = [
     "python-dotenv>=1.0.0,<2.0.0",
     "pydantic>=2.8.0,<3.0.0",
-    "Deprecated>=1.2.18,<2.0.0",
-    "httpx>=0.28.0,<0.29.0",
+    "Deprecated>=1.2.13,<4.0.0",
+    "httpx>=0.25.1,<0.30.0",
     "httpx-ws>=0.7.0,<1.0.0",
-    "aiohttp>=3.14.1,<4.0.0",
+    "aiohttp>=3.14.4,<4.0.0",
     "wsproto>=1.2.0,<2.0.0",
-    "aiofiles>=24.1.0,<25.2.0",
+    "aiofiles>=24.1.0,<26.0.0",
     "toml>=0.10.0,<0.11.0",
-    "obstore>=0.8.0,<0.12.0",
+    "obstore>=0.8.0,<0.13.0",
     "python-multipart>=0.0.31,<0.1.0",
-    "typing-extensions>=4.0.0",
-    "opentelemetry-api>=1.27.0,<2.0.0",
-    "opentelemetry-sdk>=1.27.0,<2.0.0",
-    "opentelemetry-exporter-otlp-proto-http>=1.27.0,<2.0.0",
-    "opentelemetry-instrumentation-aiohttp-client>=0.59b0",
+    "typing-extensions>=4.6.1,<5",
+    "opentelemetry-api>=1.28.0,<2.0.0",
+    "opentelemetry-sdk>=1.28.0,<2.0.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.28.0,<2.0.0",
+    "opentelemetry-instrumentation-aiohttp-client>=0.49b0,<1",
     "urllib3>=2.1.0,<3.0.0",
     "python-socketio[asyncio-client,client]>=5.0.0,<6.0.0"
 ]
