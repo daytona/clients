@@ -8,8 +8,6 @@ package daytona
 import (
 	"context"
 	"crypto/rand"
-	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -27,32 +25,24 @@ func newPTYLiveSandbox(t *testing.T) *Sandbox {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	name := "gosdk-pty-" + strings.ToLower(rand.Text()[:10])
-	body := struct {
-		Name        string            `json:"name"`
-		Labels      map[string]string `json:"labels"`
-		WaitSeconds int               `json:"wait_seconds"`
-	}{name, map[string]string{"purpose": "gosdk-e2e", "name": name}, 60}
-	var created struct {
-		ID string `json:"id"`
-	}
-	require.NoError(t, client.api().do(t.Context(), apiRequest{
-		Method: http.MethodPost, Path: "/sandboxes", Body: body, Result: &created, Timeout: 65 * time.Second,
-	}))
-	segment, err := pathSegment(created.ID)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Minute)
-		defer cancel()
-		require.NoError(t, client.api().do(ctx, apiRequest{
-			Method: http.MethodDelete, Path: "/sandboxes/" + segment,
-		}))
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	// Create hands back the sandbox however its wait ends, so the cleanup is
+	// registered first and the start is waited for explicitly.
+	sandbox, err := client.Create(ctx, "", &CreateOptions{
+		Name: name, Labels: map[string]string{"purpose": "gosdk-e2e"}, Wait: 2 * time.Minute,
 	})
-	require.NoError(t, client.api().do(t.Context(), apiRequest{
-		Path: "/sandboxes/" + segment, Query: url.Values{"wait": {"running"}, "timeout_ms": {"60000"}},
-		Timeout: 65 * time.Second,
-	}))
-	sandbox, err := client.Get(t.Context(), created.ID, nil)
+	if sandbox != nil {
+		t.Cleanup(func() {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Minute)
+			defer cleanupCancel()
+			require.NoError(t, sandbox.Delete(cleanupCtx, &LifecycleWaitOptions{Timeout: time.Minute}))
+		})
+	}
 	require.NoError(t, err)
+	if sandbox.State() != SandboxStateStarted {
+		require.NoError(t, sandbox.Wait(ctx, &WaitOptions{Timeout: 2 * time.Minute}))
+	}
 	require.Equal(t, SandboxStateStarted, sandbox.State())
 	return sandbox
 }
