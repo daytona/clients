@@ -357,6 +357,7 @@ ROOT_EXPORTS = [
     "StdinUnavailableError",
     "SystemMetrics",
     "TerminalSize",
+    "TextDecodeError",
     "TransferCancelledError",
     "TransferCancelSignal",
     "TransferProgressCallback",

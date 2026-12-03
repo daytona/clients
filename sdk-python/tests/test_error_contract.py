@@ -76,6 +76,22 @@ def test_transfer_cancelled_error_defaults_match_the_typescript_sdk() -> None:
     )
 
 
+def test_text_decode_error_defaults_and_bases() -> None:
+    error = v2.TextDecodeError("not text")
+    assert (str(error), error.status_code, error.code, error.source) == (
+        "not text",
+        400,
+        "BAD_REQUEST",
+        "SDK",
+    )
+    assert (error.encoding, error.object, error.start, error.end, error.reason) == ("utf-8", b"", 0, 0, "")
+    assert issubclass(v2.TextDecodeError, v2.BadRequestError)
+    assert issubclass(v2.TextDecodeError, daytona.DaytonaBadRequestError)
+    assert issubclass(v2.TextDecodeError, UnicodeDecodeError)
+    custom = v2.TextDecodeError("not text", status_code=422, code="X", source="APP")
+    assert (custom.status_code, custom.code, custom.source) == (422, "X", "APP")
+
+
 def test_limit_exceeded_error_defaults_its_code() -> None:
     assert v2.LimitExceededError("limit reached").code == "LIMIT_EXCEEDED"
     assert v2.LimitExceededError("limit reached", limit="max_concurrent_sandboxes", current=3, max=3).max == 3

@@ -104,6 +104,11 @@ on the wire is caught by `Content-Length` / chunked framing in both SDKs, but
 incomplete compressed data inside a complete HTTP message is refused by Python
 (`ConnectionError`; it decodes itself) and passed through by TypeScript, whose
 runtimes decode it and accept it.
+Text reads of invalid UTF-8 raise `BadRequestError` in every SDK; in Python
+it is the subclass `TextDecodeError`, which is also a `UnicodeDecodeError`
+with the decoder's fields, because Python's `read_text` raised the decoder's
+error before; TypeScript and Go never raised a decoder error type, so they
+have no counterpart.
 Cancelling a command, code run or git remote call: TypeScript takes a
 `signal` and rejects with `DaytonaError` 499 `REQUEST_CANCELLED` (source
 `SDK`, the signal's reason as `cause`; `src/v2/abort.ts`), where Python

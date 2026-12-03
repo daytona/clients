@@ -1321,9 +1321,11 @@ walks, directories and the root included, with `*` and `?` only (no
 character classes or braces); `list(path, depth=...)` accepts a depth of 1 to
 32. `read_text()`
 decodes strictly as UTF-8 and keeps a leading byte-order mark; content that is
-not valid UTF-8 raises `BadRequestError` naming the path (the decoder's
-`UnicodeDecodeError` is its `__cause__`), so read such a file with
-`read_bytes()`.
+not valid UTF-8 raises `TextDecodeError` naming the path, so read such a file
+with `read_bytes()`. `TextDecodeError` is a `BadRequestError` and also a
+`UnicodeDecodeError` (so `except UnicodeDecodeError` and `except ValueError`
+catch it) with the decoder's `encoding`, `object`, `start`, `end` and `reason`;
+the decoder's own error is its `__cause__`.
 
 `move(source, destination, timeout=None)` moves or renames a file or
 directory. `timeout=` **(seconds; `0`, or a value above 2,147,483.647 (about
