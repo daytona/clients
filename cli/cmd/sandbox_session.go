@@ -394,9 +394,9 @@ func sessionCommandRequest(cmd *cobra.Command, args []string, name string, execu
 	if len(args) < 3 {
 		return tbgen.CreateProcessRequest{}, cerr.Usage("%s needs a sandbox id, a session id and a command after --", cmd.CommandPath())
 	}
-	command := strings.Join(args[2:], " ")
-	if strings.TrimSpace(command) == "" {
-		return tbgen.CreateProcessRequest{}, cerr.Usage("the command after -- is empty")
+	command, err := shellCommandLine(args[2:])
+	if err != nil {
+		return tbgen.CreateProcessRequest{}, err
 	}
 	if cmd.Flags().Changed("execution-timeout") && executionTimeout <= 0 {
 		return tbgen.CreateProcessRequest{}, cerr.Usage("--execution-timeout must be greater than zero")
@@ -420,6 +420,19 @@ func sessionCommandRequest(cmd *cobra.Command, args []string, name string, execu
 		request.Name = &name
 	}
 	return request, nil
+}
+
+// shellCommandLine builds the one shell command line that `session run`,
+// `session start` and `sandbox exec --shell` send: the words after -- joined
+// with single spaces, as given, with nothing quoted or escaped. The remote
+// shell then parses that line, so a word that must stay one word or keep its
+// $ and quotes has to be quoted for it as well as for the local shell.
+func shellCommandLine(words []string) (string, error) {
+	command := strings.Join(words, " ")
+	if strings.TrimSpace(command) == "" {
+		return "", cerr.Usage("the command after -- is empty")
+	}
+	return command, nil
 }
 
 // checkSessionIdentifier refuses a session or command name or tag the
