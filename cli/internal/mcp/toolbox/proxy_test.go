@@ -4,7 +4,6 @@
 package toolbox
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -95,19 +94,27 @@ func TestProxiedHTTPTargetOutsideThePrivateDialRuleIsNotDelivered(t *testing.T) 
 	require.Contains(t, outcome.Message, "requires HTTPS")
 }
 
-func TestProxiedHTTPTargetCheckKeepsTheCallersCancellation(t *testing.T) {
-	// Given: the call is cancelled before the target's addresses are known.
-	pool := NewPool(t.Context(), Config{Stdio: true})
+func TestProxiedHTTPHostNameIsNotDelivered(t *testing.T) {
+	// Given: a stdio pool whose proxy would carry plain HTTP to a host name
+	// that resolves inside the private-dial rule; the proxy would resolve it
+	// again, where the dial guard cannot see the address it reaches.
+	pool := NewPool(t.Context(), Config{Stdio: true, AllowPrivateDial: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}})
 	defer pool.CloseIdleConnections()
-	pool.transport.Proxy = func(*http.Request) (*url.URL, error) { return url.Parse("http://proxy.invalid:3128") }
-	daemon, err := pool.Daemon(creds.SandboxAccess{URL: "http://sandbox.invalid/toolbox", Token: "sandbox"})
+	var proxied atomic.Bool
+	pool.transport.Proxy = func(*http.Request) (*url.URL, error) {
+		proxied.Store(true)
+		return url.Parse("http://proxy.invalid:3128")
+	}
+	daemon, err := pool.Daemon(creds.SandboxAccess{URL: "http://localhost/toolbox", Token: "sandbox"})
 	require.NoError(t, err)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/files/upload", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/files/upload", nil)
 	require.NoError(t, err)
 	// When
-	_, err = daemon.Do(ctx, req, 1024, sandboxtools.DoOptions{})
-	// Then: the call's own cancellation, not a refused connection.
-	require.ErrorIs(t, err, context.Canceled)
+	_, err = daemon.Do(t.Context(), req, 1024, sandboxtools.DoOptions{})
+	// Then: refused before any connection, naming the remedies.
+	require.True(t, proxied.Load())
+	var outcome *sandboxtools.OutcomeError
+	require.ErrorAs(t, err, &outcome)
+	require.Equal(t, sandboxtools.NotDelivered, outcome.Delivery)
+	require.Equal(t, ErrProxiedHTTPName.Error(), outcome.Message)
 }

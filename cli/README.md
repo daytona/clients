@@ -799,6 +799,12 @@ It must support sandbox-token authentication.
 | Address allowlist | only if it admits the hosted service's shared egress; prefer local/self-hosted use | run from an allowed address |
 | Private CA | not supported | install the CA in the server's trust store |
 
+`daytona mcp` (not `serve`) sends toolbox requests through `HTTPS_PROXY` or
+`HTTP_PROXY` unless `NO_PROXY` matches. Through such a proxy, plain HTTP
+reaches only an organization proxy written as an allowed IP address: the
+HTTP proxy resolves a host name itself, where `--allow-private-dial` cannot
+check the address, so add such a host to `NO_PROXY` or serve it over HTTPS.
+
 With the hosted server, command output and file contents pass through
 Daytona's hosted service. To keep sandbox data inside your network, run
 `daytona mcp` or `daytona mcp serve` there, or use your own proxy's

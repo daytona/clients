@@ -35,8 +35,11 @@ var deniedRanges = func() []netip.Prefix {
 var (
 	ErrPrivateDial = errors.New("this sandbox's proxy resolves to a private address, which this server does not reach; use --allow-private-dial for that range on daytona mcp or daytona mcp serve inside that network")
 	ErrHTTPS       = errors.New("sandbox proxy requires HTTPS unless its address is admitted by the private-dial rule")
-	ErrURL         = errors.New("invalid sandbox toolbox URL")
-	ErrQuiet       = errors.New("quiet toolbox reads are not supported")
+	// ErrProxiedHTTPName refuses plain HTTP to a host name through an HTTP
+	// proxy, which resolves the name itself where the dial guard cannot see.
+	ErrProxiedHTTPName = errors.New("this sandbox's proxy is a host name reached over plain HTTP through your HTTP proxy, which resolves it where this server cannot check the address; add the host to NO_PROXY, or serve the sandbox proxy over HTTPS")
+	ErrURL             = errors.New("invalid sandbox toolbox URL")
+	ErrQuiet           = errors.New("quiet toolbox reads are not supported")
 )
 
 type dialPolicy struct{ proxy, insecure bool }

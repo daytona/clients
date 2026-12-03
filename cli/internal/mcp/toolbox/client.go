@@ -139,19 +139,17 @@ func (d *Daemon) Do(ctx context.Context, req *http.Request, limit int64, opts sa
 		policy.proxy = proxy != nil
 	}
 	if policy.proxy && policy.insecure {
-		// Refused before any connection, so the request was not delivered.
-		refused := &sandboxtools.OutcomeError{Code: "CONNECTION_FAILED", Message: ErrHTTPS.Error(), Delivery: sandboxtools.NotDelivered}
-		addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", target.Hostname())
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-		if err != nil || len(addresses) == 0 {
-			return nil, refused
-		}
-		for _, address := range addresses {
-			if !d.pool.admitted(address) {
-				return nil, refused
-			}
+		// The dial guard sees only the proxy's address, and the proxy
+		// resolves a host name itself, maybe to another address than any
+		// lookup here. So plain HTTP goes through a proxy only to an admitted
+		// address written in the URL. Refused before any connection, so the
+		// request was not delivered.
+		address, err := netip.ParseAddr(target.Hostname())
+		switch {
+		case err != nil:
+			return nil, &sandboxtools.OutcomeError{Code: "CONNECTION_FAILED", Message: ErrProxiedHTTPName.Error(), Delivery: sandboxtools.NotDelivered}
+		case !d.pool.admitted(address):
+			return nil, &sandboxtools.OutcomeError{Code: "CONNECTION_FAILED", Message: ErrHTTPS.Error(), Delivery: sandboxtools.NotDelivered}
 		}
 	}
 	// GotConn precedes any application bytes (and follows TLS). A failure after
