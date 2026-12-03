@@ -3,9 +3,11 @@
 
 package io.daytona.sdk;
 
+import io.daytona.sdk.exception.DaytonaException;
 import io.daytona.sdk.exception.DaytonaNotFoundException;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -37,10 +39,16 @@ public class Image {
     public static final class Context {
         private final String sourcePath;
         private final String archivePath;
+        private final String dockerignorePath;
 
         Context(String sourcePath, String archivePath) {
+            this(sourcePath, archivePath, null);
+        }
+
+        Context(String sourcePath, String archivePath, String dockerignorePath) {
             this.sourcePath = sourcePath;
             this.archivePath = archivePath;
+            this.dockerignorePath = dockerignorePath;
         }
 
         /**
@@ -61,22 +69,38 @@ public class Image {
             return archivePath;
         }
 
+        /**
+         * Returns the {@code .dockerignore} of the build context the source belongs to. Entries it
+         * excludes are not uploaded.
+         *
+         * @return path of the {@code .dockerignore}, or {@code null} for contexts added with
+         *     {@link Image#addLocalFile(String, String)} or {@link Image#addLocalDir(String, String)},
+         *     which upload everything
+         */
+        public String getDockerignorePath() {
+            return dockerignorePath;
+        }
+
         @Override
         public boolean equals(Object o) {
             if (this == o) return true;
             if (!(o instanceof Context)) return false;
             Context other = (Context) o;
-            return sourcePath.equals(other.sourcePath) && archivePath.equals(other.archivePath);
+            return sourcePath.equals(other.sourcePath) && archivePath.equals(other.archivePath)
+                    && Objects.equals(dockerignorePath, other.dockerignorePath);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(sourcePath, archivePath);
+            return dockerignorePath == null
+                    ? Objects.hash(sourcePath, archivePath)
+                    : Objects.hash(sourcePath, archivePath, dockerignorePath);
         }
 
         @Override
         public String toString() {
-            return "Context{sourcePath='" + sourcePath + "', archivePath='" + archivePath + "'}";
+            String dockerignore = dockerignorePath == null ? "" : ", dockerignorePath='" + dockerignorePath + "'";
+            return "Context{sourcePath='" + sourcePath + "', archivePath='" + archivePath + "'" + dockerignore + "}";
         }
     }
 
@@ -106,6 +130,79 @@ public class Image {
     public static Image debianSlim(String pythonVersion) {
         String version = pythonVersion == null || pythonVersion.isEmpty() ? "3.11" : pythonVersion;
         return base("python:" + version + "-slim");
+    }
+
+    /**
+     * Creates an image definition from an existing Dockerfile.
+     *
+     * <p>The Dockerfile's directory is the build context: the sources of its {@code COPY}
+     * instructions are uploaded to Daytona object storage when the image is used to create a
+     * snapshot or a Sandbox. Like Docker, files excluded by {@code <Dockerfile name>.dockerignore}
+     * next to the Dockerfile, or else by {@code .dockerignore} in the context, are not uploaded.
+     *
+     * <pre>{@code
+     * Image image = Image.fromDockerfile("Dockerfile");
+     * }</pre>
+     *
+     * @param path path to the Dockerfile; a leading {@code ~} is expanded to the user home
+     * @return new {@link Image} holding the Dockerfile and its build context sources
+     * @throws DaytonaNotFoundException if the Dockerfile does not exist
+     * @throws IllegalArgumentException if {@code path} exists but is not a regular file
+     */
+    public static Image fromDockerfile(String path) {
+        return fromDockerfile(path, false);
+    }
+
+    /**
+     * Creates an image definition from an existing Dockerfile.
+     *
+     * <p>Like {@link #fromDockerfile(String)}. With {@code strictContext}, a {@code COPY} source that
+     * resolves outside the Dockerfile's directory is rejected instead of read. Sources that
+     * legitimately live elsewhere belong in {@link #addLocalFile(String, String)} or
+     * {@link #addLocalDir(String, String)}.
+     *
+     * @param path path to the Dockerfile; a leading {@code ~} is expanded to the user home
+     * @param strictContext whether to reject {@code COPY} sources outside the build context
+     * @return new {@link Image} holding the Dockerfile and its build context sources
+     * @throws DaytonaNotFoundException if the Dockerfile does not exist
+     * @throws IllegalArgumentException if {@code path} exists but is not a regular file, or
+     *     {@code strictContext} is set and a source lies outside the build context
+     */
+    public static Image fromDockerfile(String path, boolean strictContext) {
+        Path dockerfilePath = expandUserHome(path).toAbsolutePath().normalize();
+        if (!Files.exists(dockerfilePath)) {
+            throw new DaytonaNotFoundException("Dockerfile " + path + " does not exist");
+        }
+        if (!Files.isRegularFile(dockerfilePath)) {
+            throw new IllegalArgumentException("Dockerfile path " + path + " exists but is not a file");
+        }
+        String content;
+        try {
+            content = new String(Files.readAllBytes(dockerfilePath), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new DaytonaException("Failed to read Dockerfile " + path + ": " + e.getMessage(), e);
+        }
+        Path contextDir = dockerfilePath.getParent();
+        // Like Docker, a Dockerfile-specific ignore file takes precedence over the context's one.
+        Path dockerignore = dockerfilePath.resolveSibling(dockerfilePath.getFileName() + ".dockerignore");
+        if (!Files.isRegularFile(dockerignore)) {
+            dockerignore = contextDir.resolve(".dockerignore");
+        }
+        Path realRoot = null;
+        if (strictContext) {
+            try {
+                realRoot = contextDir.toRealPath();
+            } catch (IOException e) {
+                throw new DaytonaException("Failed to resolve build context " + contextDir + ": " + e.getMessage(), e);
+            }
+        }
+
+        Image image = new Image();
+        image.dockerfile.append(content);
+        for (DockerfileSources.Source source : DockerfileSources.extract(content, contextDir, realRoot)) {
+            image.contexts.add(new Context(source.localPath.toString(), source.archivePath, dockerignore.toString()));
+        }
+        return image;
     }
 
     /**
@@ -286,8 +383,9 @@ public class Image {
     }
 
     /**
-     * Returns the local build contexts registered with {@link #addLocalFile(String, String)} and
-     * {@link #addLocalDir(String, String)}, in insertion order.
+     * Returns the local build contexts registered with {@link #fromDockerfile(String)},
+     * {@link #addLocalFile(String, String)} and {@link #addLocalDir(String, String)}, in insertion
+     * order.
      *
      * @return unmodifiable list of build contexts
      */
