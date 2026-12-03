@@ -1291,6 +1291,13 @@ skipping exist only in the TypeScript tool).
   not-found; Python `_batch_route_missing`, TypeScript `batchRouteMissing`,
   Go `batchRouteMissing`), so a delete never reports `destroyed` and a wait
   never raises not-found because of it.
+  A NOT_FOUND frame from a socket chosen by a learned endpoint (an
+  `X-Daytona-Cell` value) is no answer, whatever `was_known` says: the
+  client forgets that endpoint for the region and asks once more on the
+  socket of the sandbox's region (Python `_dispatch_not_found` /
+  `_retry_via_region`, TypeScript `dispatchNotFound`, Go
+  `session.retryRegion`); only a NOT_FOUND from a socket chosen by region
+  takes the rules that follow.
   A NOT_FOUND frame with `was_known=false` on a healthy socket moves that wait
   to the batched reads, unless the SDK itself has already seen a real
   snapshot or event for the id (its own knowledge outranks a stale echo, as
