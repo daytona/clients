@@ -4,11 +4,15 @@
 // Run: node --test hack/check-request-media-types.test.mjs
 
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
-import { checkSpec } from './check-request-media-types.mjs'
+import { checkSpec, pointerTokens } from './request-media-types.mjs'
+
+const CLI = resolve('hack/check-request-media-types.mjs')
 
 const swagger2 = (extra) => ({ swagger: '2.0', info: {}, ...extra })
 const openapi3 = (extra) => ({ openapi: '3.0.0', info: {}, ...extra })
@@ -112,4 +116,57 @@ test('unresolvable references are reported instead of skipped', () => {
     'o: POST /dangling: unresolved $ref #/components/requestBodies/Missing',
     'o: POST /cycle: cyclic $ref #/components/requestBodies/A',
   ])
+})
+
+test('JSON Pointer fragments are percent-decoded before splitting, then ~1 and ~0 unescaped in that order', () => {
+  assert.deepEqual(pointerTokens('#/paths/~1env/post'), ['paths', '/env', 'post'])
+  assert.deepEqual(pointerTokens('#%2Fpaths%2F~1env'), ['paths', '/env'])
+  assert.deepEqual(pointerTokens('#/a%25b/c%20d'), ['a%b', 'c d'])
+  assert.deepEqual(pointerTokens('#/~01'), ['~1'])
+  assert.deepEqual(pointerTokens('#/%7E1x'), ['/x'])
+  assert.deepEqual(pointerTokens('#'), [])
+  assert.throws(() => pointerTokens('#paths'), /invalid \$ref #paths/)
+})
+
+test('percent-encoded refs resolve to the same target', () => {
+  const spec = openapi3({
+    components: { requestBodies: { 'Env Body': { required: true } } },
+    paths: {
+      '/a': { post: { requestBody: { $ref: '#%2Fcomponents%2FrequestBodies%2FEnv%20Body' } } },
+      '/b': { post: { requestBody: { $ref: '#/components/requestBodies/Env%20Body' } } },
+    },
+  })
+  assert.deepEqual(checkSpec(spec, 'o'), [
+    'o: POST /a has a requestBody without "content"',
+    'o: POST /b has a requestBody without "content"',
+  ])
+})
+
+test('a malformed percent-encoding is reported', () => {
+  const spec = openapi3({ paths: { '/a': { post: { requestBody: { $ref: '#/components/%E0%A4%A' } } } } })
+  assert.equal(checkSpec(spec, 'o').length, 1)
+})
+
+test('the CLI runs when invoked directly or through a symlink', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'media-types-'))
+  try {
+    const bad = join(dir, 'bad.json')
+    const good = join(dir, 'good.json')
+    writeFileSync(bad, JSON.stringify(swagger2({ paths: { '/env': { post: { parameters: [bodyParam] } } } })))
+    writeFileSync(good, JSON.stringify(swagger2({ consumes: ['application/json'], paths: {} })))
+    const link = join(dir, 'check.mjs')
+    symlinkSync(CLI, link)
+
+    for (const script of [CLI, link]) {
+      const failed = spawnSync(process.execPath, [script, bad], { encoding: 'utf8' })
+      assert.equal(failed.status, 1, `${script}: ${failed.stderr}`)
+      assert.match(failed.stderr, /POST \/env has a request body but no "consumes"/)
+
+      const passed = spawnSync(process.execPath, [script, good], { encoding: 'utf8' })
+      assert.equal(passed.status, 0, `${script}: ${passed.stderr}`)
+      assert.equal(passed.stdout, `Request media types declared in ${good}\n`)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
