@@ -1,0 +1,34 @@
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_b4830d88b8f4fc 2866-2898
+sdk-go/batch_reads.go
+  s_4e3f9dcca99e0b::t_f1e1f82e8f4165 421-424,603,721-723
+  s_4e3f9dcca99e0b::t_bd5ed1181760c6 500
+sdk-go/wait_request_budget_test.go
+  s_4e3f9dcca99e0b::t_a5672de4441f16 720-759
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_6c1ceeec085fcd 1791-1793,1818,1894-1895,1918
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_44a2dc58bba7f9 51
+  s_4e3f9dcca99e0b::t_b32bf49d75f23f 3846-3884
+  s_4e3f9dcca99e0b::t_d8cec0e6d0e1fe 3845
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_ca7a10d9b0c078 1997-1999,2017,2105,2128
+AGENTS.md
+  s_4e3f9dcca99e0b::t_124bd6d86f8976 1239-1242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "34a16b0eacd88cf16ef0730e2a81d4554060bd3b",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
