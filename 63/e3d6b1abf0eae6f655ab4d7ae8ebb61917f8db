@@ -1,0 +1,42 @@
+sdk-typescript/README.md
+  s_1ab2e9467e023a::t_b7fc1197efec6c 467-469
+sdk-go/network_policy.go
+  s_1ab2e9467e023a::t_e787436b725dab 35-36
+sdk-typescript/src/v2/NetworkPolicy.ts
+  s_1ab2e9467e023a::t_e787436b725dab 90-97
+sdk-python/src/daytona/v2/network_policy.py
+  s_1ab2e9467e023a::t_e787436b725dab 109-120
+sdk-typescript/src/v2/types.ts
+  s_1ab2e9467e023a::t_e787436b725dab 324-325
+sdk-python/tests/test_outbound_proxy.py
+  s_1ab2e9467e023a::t_e787436b725dab 170-177
+sdk-go/README.md
+  s_1ab2e9467e023a::t_b7fc1197efec6c 358-360
+sdk-python/src/daytona/v2/types.py
+  s_1ab2e9467e023a::t_e787436b725dab 509-510
+sdk-go/network_policy_proxy_test.go
+  s_1ab2e9467e023a::t_b3503d4180d60e 86-95
+  s_1ab2e9467e023a::t_e95f5cbcafaae2 85
+sdk-typescript/tests/outboundProxy.test.ts
+  s_1ab2e9467e023a::t_e95f5cbcafaae2 146-150
+sdk-python/README.md
+  s_1ab2e9467e023a::t_b7fc1197efec6c 517-519
+changelog.d/sdk-outbound-proxy.added.md
+  s_1ab2e9467e023a::t_091016c38405d9 9-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "63e3d6b1abf0eae6f655ab4d7ae8ebb61917f8db",
+  "prompts": {},
+  "sessions": {
+    "s_1ab2e9467e023a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc440a90cffeA2EdzeI2XkVvSh",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
