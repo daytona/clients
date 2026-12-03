@@ -240,7 +240,10 @@ Reads in `_wait_for_state`:
   presence instead: an omitted `error` keeps the handle's, and an explicit
   null clears it (the API always sends it, null when no failure is
   recorded). Rounds are spaced by
-  the interval lengthened by 0-20% (`_batch_spread`), never shortened. An id
+  the interval lengthened by 0-20% (`_batch_spread`), never shortened; an
+  answer that arrives once the next round was due (a held read, its first
+  renewal included) also delays that round by the lengthening, counted from
+  the answer (`quiet_until`). An id
   too long for any request, or a well-formed id of another kind, is refused
   by every wait and lifecycle call before any request
   (`refuse_unreadable_id`). An id omitted under `X-Daytona-Cells-Failed`, or

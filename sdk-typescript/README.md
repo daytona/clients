@@ -1664,7 +1664,11 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   their waits; up to 200 sandboxes per request (fewer
   for long ids), every 1–2 s, timed from when each request goes out (each
   interval lengthened by up to 20%, never shortened), separately per event endpoint and kind of wait. A wait for one
-  target state holds its request up to 30 s for it; a wait for several target
+  target state holds its request up to 30 s for it; a request answered only
+  after the next one was due (one held for its whole 30 s, say) is followed
+  after that interval's lengthening, counted from its answer (at most
+  0.4 s), every renewal included, so clients refused together do not renew
+  their requests at one instant; a wait for several target
   states is read with requests that are not held. A wait that starts while
   such a request is on the wire makes the client re-issue it with the new
   wait included (at least 1 s after the request on the wire went out),

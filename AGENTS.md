@@ -1286,11 +1286,12 @@ TypeScript tool).
   failed request went out, and never sooner than the retry hint counted
   from when the failure arrived: Python `retry_not_before`, TypeScript
   `retryNotBefore`, Go `batchRounds.notBefore`); after an answer that
-  changed nothing, the next round also waits the round's lengthening,
-  (spread − 1) × the interval, from when that answer arrived (at most
-  0.4 s; a read held past its interval would otherwise be re-sent at once,
-  and clients refused together would renew in step; a newcomer's round is
-  not delayed: Python / TypeScript `quiet_until` / `quietUntil`, Go
+  arrives once the next round was already due (a read held past its
+  interval, changed or not, so a held read's first renewal too), the next
+  round also waits the round's lengthening, (spread − 1) × the interval,
+  from when that answer arrived (at most 0.4 s; it would otherwise be
+  re-sent at once, and clients refused together would renew in step; a
+  newcomer's round is not delayed: Python / TypeScript `quiet_until` / `quietUntil`, Go
   `batchRounds.quietUntil`), and a 429 / 503
   with a retry hint holds every batch of the client back until it has
   passed, each other batch resuming up to 10% of the hint later and the

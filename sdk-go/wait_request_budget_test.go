@@ -758,7 +758,7 @@ func TestWaitARetryHintOnASlowTransientFailureCountsFromItsArrival(t *testing.T)
 	}
 }
 
-func TestWaitAHeldReadThatChangedNothingIsRenewedAfterItsRoundsLengthening(t *testing.T) {
+func TestWaitAHeldReadIsRenewedAfterItsRoundsLengthening(t *testing.T) {
 	for _, draw := range []float64{0, 0.5} {
 		t.Run(strconv.FormatFloat(draw, 'f', -1, 64), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -792,13 +792,15 @@ func TestWaitAHeldReadThatChangedNothingIsRenewedAfterItsRoundsLengthening(t *te
 				time.Sleep(95 * time.Second)
 				synctest.Wait()
 				// Then: the first answer is a change (the first status seen),
-				// and the next round follows at once; the second changed
-				// nothing, the interval has grown to 2 s, and the third round
-				// waits (spread - 1) x 2 s after it.
+				// the interval is the minimum 1 s, and the second round waits
+				// (spread - 1) x 1 s after it (a fleet refused together does
+				// not renew in step); the second changed nothing, the interval
+				// has grown to 2 s, and the third round waits (spread - 1) x
+				// 2 s after it.
 				mu.Lock()
 				defer mu.Unlock()
 				require.GreaterOrEqual(t, len(sentAt), 3)
-				require.Equal(t, answeredAt[0], sentAt[1])
+				require.Equal(t, time.Duration((spread-1)*float64(time.Second)), sentAt[1].Sub(answeredAt[0]))
 				require.Equal(t, time.Duration((spread-1)*float64(2*time.Second)), sentAt[2].Sub(answeredAt[1]))
 				cancel()
 				<-done

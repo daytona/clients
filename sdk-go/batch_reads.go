@@ -421,10 +421,10 @@ type batchRounds struct {
 	// notBefore is the retry hint counted from when its answer arrived: a
 	// slow failure must not spend the hint before it arrives.
 	notBefore time.Time
-	// quietUntil: after an answer that changed nothing, the round's
-	// lengthening is also waited from when it arrived; a read held past its
-	// interval would otherwise be re-sent at once, and clients refused
-	// together would renew their held reads in step.
+	// quietUntil: after an answer that arrived once the next round was
+	// already due (a read held past its interval), that round's lengthening
+	// is waited from the answer; it would otherwise be re-sent at once, and
+	// clients refused together would renew their held reads in step.
 	quietUntil time.Time
 	spread     float64
 	// reissue: a member joined the read on the wire, which was cancelled to be
@@ -509,12 +509,15 @@ func (r *batchRounds) due(paused time.Time, interval time.Duration, gather time.
 	return due
 }
 
-// answered resets the retry state after an answer and, when it changed
-// nothing, waits the round's lengthening from now (quietUntil).
-func (r *batchRounds) answered(changed bool, interval time.Duration) {
+// answered resets the retry state after an answer and, when it arrived once
+// the next round was already due (a read held past its interval), waits that
+// round's lengthening from now (quietUntil), so reads held together (a fleet
+// refused together) are not renewed in step.
+func (r *batchRounds) answered(interval time.Duration) {
 	r.backoff, r.pause, r.notBefore, r.quietUntil = 0, 0, time.Time{}, time.Time{}
-	if !changed {
-		r.quietUntil = time.Now().Add(time.Duration((r.spread - 1) * float64(interval)))
+	now := time.Now()
+	if !now.Before(r.started.Add(time.Duration(float64(interval) * r.spread))) {
+		r.quietUntil = now.Add(time.Duration((r.spread - 1) * float64(interval)))
 	}
 }
 
@@ -618,7 +621,8 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 		}
 		return true
 	}
-	rounds.answered(slot.answered(result, members), slot.interval)
+	slot.answered(result, members)
+	rounds.answered(slot.interval)
 	b.settle(result, members)
 	b.mu.Unlock()
 	deliverAnswer(result, members)
@@ -742,9 +746,8 @@ func (b *batchReader) failed(rounds *batchRounds, err error) {
 
 // answered records what a round saw (under the reader's lock): the next round
 // follows in batchMinInterval when a sandbox changed (or is gone), and the
-// interval doubles up to batchMaxInterval while none did. It reports whether
-// one changed.
-func (slot *batchSlot) answered(result batchAnswer, members []*batchMember) bool {
+// interval doubles up to batchMaxInterval while none did.
+func (slot *batchSlot) answered(result batchAnswer, members []*batchMember) {
 	changed := false
 	for _, member := range members {
 		identity := sandboxIdentity(member.id)
@@ -767,7 +770,6 @@ func (slot *batchSlot) answered(result batchAnswer, members []*batchMember) bool
 	} else {
 		slot.interval = min(slot.interval*2, batchMaxInterval)
 	}
-	return changed
 }
 
 func deliver(member *batchMember, result batchResult) {

@@ -2016,10 +2016,10 @@ export class WaitHub {
     // A retry hint counted from when its answer arrived (an epoch-ms time):
     // a slow failure must not spend the hint before it arrives.
     let retryNotBefore = 0
-    // After an answer that changed nothing, the round's lengthening is also
-    // waited from when it arrived: a read held past its interval would
-    // otherwise be re-sent at once, and clients refused together would renew
-    // their held reads in step.
+    // After an answer that arrived once the next round was already due (a
+    // read held past its interval), that round's lengthening is waited from
+    // the answer: it would otherwise be re-sent at once, and clients refused
+    // together would renew their held reads in step.
     let quietUntil = 0
     let spread = 1
     let reissue = false
@@ -2191,7 +2191,10 @@ export class WaitHub {
           }
         }
         slot.intervalMs = changed ? this.batchMinIntervalMs : Math.min(slot.intervalMs * 2, this.batchMaxIntervalMs)
-        if (!changed) quietUntil = answeredAt + (spread - 1) * slot.intervalMs
+        // The read was held past the next round's due time: that round waits
+        // its lengthening from this answer, so reads held together (a fleet
+        // refused together) are not renewed in step.
+        if (started !== undefined && answeredAt >= started + slot.intervalMs * spread) quietUntil = answeredAt + (spread - 1) * slot.intervalMs
         const live = new Set(slot.waiters.map((waiter) => waiter.sandboxId))
         for (const id of [...slot.statuses.keys()]) if (!live.has(id)) slot.statuses.delete(id)
       }

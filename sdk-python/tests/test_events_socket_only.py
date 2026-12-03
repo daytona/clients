@@ -3934,14 +3934,15 @@ async def test_a_batch_items_toolbox_url_is_adopted_when_present(monkeypatch: py
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("spread", [1.0, 1.2])
-async def test_a_held_read_that_changed_nothing_is_renewed_after_its_rounds_lengthening(
+async def test_a_held_read_is_renewed_after_its_rounds_lengthening(
     monkeypatch: pytest.MonkeyPatch, spread: float
 ) -> None:
-    # A held batched read returns at its 30 s hold with nothing changed: the
-    # next round waits the round's lengthening, (spread - 1) x the interval,
-    # from when the answer arrived, so clients refused together do not renew
-    # their held reads in step. On virtual time, with the round's spread
-    # fixed.
+    # A held batched read returns at its 30 s hold, past the next round's due
+    # time: the next round waits the round's lengthening, (spread - 1) x the
+    # interval, from when the answer arrived, the first renewal included (its
+    # answer is the first status seen, a change), so clients refused together
+    # do not renew their held reads in step. On virtual time, with the
+    # round's spread fixed.
     clock = _VirtualTime(monkeypatch)
     monkeypatch.setattr(events_module, "_batch_spread", lambda: spread)
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
@@ -3964,10 +3965,11 @@ async def test_a_held_read_that_changed_nothing_is_renewed_after_its_rounds_leng
     try:
         await clock.advance(95)
         assert len(sent) >= 3
-        # The first answer is a change (the first status seen): the next round
-        # follows at once. The second changed nothing: the interval has grown
-        # to 2 s, and the third round waits (spread - 1) x 2 s after it.
-        assert sent[1] == answered[0]
+        # The first answer is a change (the first status seen): the interval is
+        # the minimum 1 s, and the second round waits (spread - 1) x 1 s after
+        # it. The second changed nothing: the interval has grown to 2 s, and
+        # the third round waits (spread - 1) x 2 s after it.
+        assert sent[1] - answered[0] == pytest.approx((spread - 1.0) * 1.0)
         assert sent[2] - answered[1] == pytest.approx((spread - 1.0) * 2.0)
     finally:
         task.cancel()

@@ -375,7 +375,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   404 of the request itself is `batchRouteMissing`, a 501
   `NOT_IMPLEMENTED` that does not match `ErrNotFound`),
   rounds at least 1s apart growing to 2s while nothing changed (each interval
-  lengthened by 0-20%, never shortened, so 1s stays a floor), merged into the
+  lengthened by 0-20%, never shortened, so 1s stays a floor; an answer that
+  arrives once the next round was due, such as a held read's, the first
+  renewal included, also delays that round by the lengthening, counted from
+  the answer, `batchRounds.quietUntil`), merged into the
   handle by `mergeBatchItem` (a field the item carries with a non-null value
   replaces the handle's; an omitted or null one keeps it; for `error`, an
   omitted one keeps the handle's and a null clears it), a shared pause on

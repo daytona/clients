@@ -1791,10 +1791,10 @@ class WaitHub:
         # A retry hint counted from when its answer arrived (a monotonic
         # time): a slow failure must not spend the hint before it arrives.
         retry_not_before = 0.0
-        # After an answer that changed nothing, the round's lengthening is
-        # also waited from when it arrived: a read held past its interval
-        # would otherwise be re-sent at once, and clients refused together
-        # would renew their held reads in step.
+        # After an answer that arrived once the next round was already due (a
+        # read held past its interval), that round's lengthening is waited
+        # from the answer: it would otherwise be re-sent at once, and clients
+        # refused together would renew their held reads in step.
         quiet_until = 0.0
         reissue = False
         # Jitter on the interval, drawn once per round so many clients do not
@@ -1966,7 +1966,10 @@ class WaitHub:
             slot.interval = (
                 self._batch_min_interval_s if changed else min(slot.interval * 2, self._batch_max_interval_s)
             )
-            if not changed:
+            if answered_at >= started + slot.interval * spread:
+                # The read was held past the next round's due time: that
+                # round waits its lengthening from this answer, so reads held
+                # together (a fleet refused together) are not renewed in step.
                 quiet_until = answered_at + (spread - 1.0) * slot.interval
             live = {w.sandbox_id for w in slot.waiters}
             slot.statuses = {k: v for k, v in slot.statuses.items() if k in live}

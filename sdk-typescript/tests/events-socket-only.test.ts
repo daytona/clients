@@ -2993,11 +2993,13 @@ describe('review round 5', () => {
     }
   })
 
-  it.each([0, 0.5])('renews a held read that changed nothing after its round\'s lengthening (random %d)', async (draw) => {
-    // A held batched read returns at its 30 s hold with nothing changed: the
-    // next round waits the round's lengthening, (spread - 1) x the interval,
-    // from when the answer arrived, so clients refused together do not renew
-    // their held reads in step. On fake timers, with the round's draw fixed.
+  it.each([0, 0.5])('renews a held read after its round\'s lengthening, the first renewal included (random %d)', async (draw) => {
+    // A held batched read returns at its 30 s hold, past the next round's due
+    // time: the next round waits the round's lengthening, (spread - 1) x the
+    // interval, from when the answer arrived, the first renewal included (its
+    // answer is the first status seen, a change), so clients refused together
+    // do not renew their held reads in step. On fake timers, with the round's
+    // draw fixed.
     jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
     const random = jest.spyOn(Math, 'random').mockReturnValue(draw)
     const spread = 1 + draw * 0.2
@@ -3017,10 +3019,11 @@ describe('review round 5', () => {
       h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance }).catch(() => undefined)
       await jest.advanceTimersByTimeAsync(95_000)
       expect(sentAt.length).toBeGreaterThanOrEqual(3)
-      // The first answer is a change (the first status seen): the next round
-      // follows at once. The second changed nothing: the interval has grown
-      // to 2 s, and the third round waits (spread - 1) x 2 s after it.
-      expect(sentAt[1]).toBe(answeredAt[0])
+      // The first answer is a change (the first status seen): the interval is
+      // the minimum 1 s, and the second round waits (spread - 1) x 1 s after
+      // it. The second changed nothing: the interval has grown to 2 s, and the
+      // third round waits (spread - 1) x 2 s after it.
+      expect(sentAt[1]! - answeredAt[0]!).toBeCloseTo((spread - 1) * 1_000, 0)
       expect(sentAt[2]! - answeredAt[1]!).toBeCloseTo((spread - 1) * 2_000, 0)
     } finally {
       await h.detach()
