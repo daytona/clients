@@ -1,0 +1,19 @@
+sdk-go/README.md
+  s_bee6014c32d9d5::t_1e35485ce74965 258-260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e7cb5c4c2ea7f1822902e19e62609c6f5ca47e4",
+  "prompts": {},
+  "sessions": {
+    "s_bee6014c32d9d5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4264250ffes5kUAH53FgWNjJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
