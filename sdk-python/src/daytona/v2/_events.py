@@ -748,6 +748,10 @@ class _SocketState:
     # last wait left meanwhile (a new wait may then have subscribed again).
     writing: Set[str] = field(default_factory=set)
     released_while_writing: Set[str] = field(default_factory=set)
+    # Per-id LIMITs handled while that id's subscribe was being written: the
+    # write is the newest send, so the first refusal takes its stamp, any
+    # more the older ones' (_refused_subscribe).
+    refused_while_writing: Dict[str, int] = field(default_factory=dict)
     # The terminal report of each id a confirming read refuted: (wire status,
     # version). A frame or held state repeating it decides nothing.
     refuted: Dict[str, Tuple[str, int]] = field(default_factory=dict)
@@ -2669,7 +2673,12 @@ class WaitHub:
         answer. Which one is unknown (the refusal carries no order), so the
         newest outstanding send is dropped: every entry left is at or before
         the send its answer really answers, so an answer can only be judged
-        older than it is, never newer, and refused retries do not pile up."""
+        older than it is, never newer, and refused retries do not pile up.
+        While the id's subscribe is being written, that write is the newest
+        send: it is recorded, and the write gets no stamp when it ends."""
+        if sandbox_id in sock.writing:
+            sock.refused_while_writing[sandbox_id] = sock.refused_while_writing.get(sandbox_id, 0) + 1
+            return
         sent = sock.sent_at.get(sandbox_id)
         if not sent:
             return
@@ -3498,13 +3507,15 @@ class WaitHub:
                 began = _clock.monotonic()
                 sock.writing = {entry["id"] for entry in chunk}  # type: ignore[index]
                 sock.released_while_writing = set()
+                sock.refused_while_writing = {}
                 try:
                     with contextlib.suppress(Exception):
                         await ws.send(_frame_json({"type": "subscribe", "ids": chunk}))
                         written = True
                     released = sock.released_while_writing
+                    refused = sock.refused_while_writing
                 finally:
-                    sock.writing, sock.released_while_writing = set(), set()
+                    sock.writing, sock.released_while_writing, sock.refused_while_writing = set(), set(), {}
                 if not written:
                     # The connection failed; its replacement resubscribes.
                     continue
@@ -3526,9 +3537,19 @@ class WaitHub:
                         if sandbox_id in sock.subscriptions:
                             sock.sent_at.setdefault(sandbox_id, deque()).append(began)
                         continue
+                    sock.last_sent[sandbox_id] = sent
+                    times = refused.get(sandbox_id, 0)
+                    if times:
+                        # Refused (LIMIT) while it was being written: this
+                        # send gets no answer and no stamp; any further
+                        # refusal drops the next newest. The refusal counts
+                        # as answering this send (a final check reads at once).
+                        for _ in range(times - 1):
+                            self._refused_subscribe(sock, sandbox_id)
+                        sock.limited_at[sandbox_id] = max(sock.limited_at.get(sandbox_id, sent), sent)
+                        continue
                     # Paired with its answer in _answered_subscribe.
                     sock.sent_at.setdefault(sandbox_id, deque()).append(sent)
-                    sock.last_sent[sandbox_id] = sent
                 self._signal_subscribes()
 
     async def _take_subscribe_budget(self, sock: _SocketState, count: int) -> None:

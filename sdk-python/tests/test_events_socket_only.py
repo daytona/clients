@@ -3192,6 +3192,54 @@ async def test_a_subscribe_written_across_a_new_run_of_waits_is_not_that_runs_su
         await hub._close_hub()
 
 
+@pytest.mark.anyio
+async def test_a_limit_handled_while_its_subscribe_is_written_drops_that_writes_stamp() -> None:
+    # The id's first subscribe went out unanswered. A re-subscribe of it is
+    # being written when a per-id LIMIT arrives: the write is the newest send,
+    # so it gets no stamp, and the first send's stamp stays for the answer to
+    # pair with (popping it would let that answer pair with the newer send).
+    fc = FakeConnector()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._stale_after_min_s = hub._stale_after_s = hub._stale_after_slow_s = 100.0
+    ws = fc.prepare()
+    gate = asyncio.Event()
+    writing = asyncio.Event()
+    plain_send = ws.send
+
+    async def slow_second_subscribe(data: str) -> None:
+        if '"subscribe"' in data and len(_subscribed(ws)) == 1 and not gate.is_set():
+            writing.set()
+            await gate.wait()
+        await plain_send(data)
+
+    ws.send = slow_second_subscribe  # type: ignore[method-assign]
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    api = _Api(lambda _sid: "booting")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=30))
+            await _until(
+                lambda: "region-a" in hub._sockets and "abc-region-a" in hub._sockets["region-a"].last_sent
+            )
+            sock = hub._sockets["region-a"]
+            first = list(sock.sent_at["abc-region-a"])
+            hub._enqueue_subscribe_ids(sock, ["abc-region-a"])
+            await asyncio.wait_for(writing.wait(), timeout=5)
+            ws.inject({"type": "error", "id": "abc-region-a", "code": "LIMIT"})
+            await _until(lambda: sock.limited_at.get("abc-region-a") is not None)
+            gate.set()
+            await _until(lambda: len(_subscribed(ws)) == 2)
+            await _until(lambda: sock.last_sent["abc-region-a"] > first[0])
+            assert list(sock.sent_at["abc-region-a"]) == first
+            # The refusal answers the refused write.
+            assert sock.limited_at["abc-region-a"] >= sock.last_sent["abc-region-a"]
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    finally:
+        await hub._close_hub()
+
+
 async def _final_check_scene(
     after_resubscribe: Callable[[FakeWS], None], *, timeout: float, pong_deadline: float
 ) -> Tuple[_Api, float, float]:
