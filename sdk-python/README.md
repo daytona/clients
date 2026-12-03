@@ -1321,9 +1321,11 @@ walks, directories and the root included, with `*` and `?` only (no
 character classes or braces); `list(path, depth=...)` accepts a depth of 1 to
 32. `read_text()`
 decodes strictly as UTF-8 and keeps a leading byte-order mark; content that is
-not valid UTF-8 raises `BadRequestError` naming the path (the decoder's
-`UnicodeDecodeError` is its `__cause__`), so read such a file with
-`read_bytes()`.
+not valid UTF-8 raises `TextDecodeError` naming the path, so read such a file
+with `read_bytes()`. `TextDecodeError` is a `BadRequestError` and also a
+`UnicodeDecodeError` (so `except UnicodeDecodeError` and `except ValueError`
+catch it) with the decoder's `encoding`, `object`, `start`, `end` and `reason`;
+the decoder's own error is its `__cause__`.
 
 `move(source, destination, timeout=None)` moves or renames a file or
 directory. `timeout=` **(seconds; `0`, or a value above 2,147,483.647 (about
@@ -1794,7 +1796,9 @@ names as in the TypeScript SDK: `BadRequestError`, `AuthenticationError`
 client's own request timeout), `ConnectionError`, … They expose
 `status_code`, `code`, `source` and `trace_id`, and have code-specific
 subclasses (`ProcessNotFoundError`, `SandboxTerminalStateError`, …) so you can
-catch as narrowly as you need. A call into a sandbox that is not running (a
+catch as narrowly as you need. One subclass is Python's own:
+`TextDecodeError`, the `BadRequestError` of `fs.read_text()` on invalid UTF-8,
+which is also a `UnicodeDecodeError`. A call into a sandbox that is not running (a
 stopped one), through `sandbox.process`, `sandbox.fs`, `sandbox.git` or the
 other in-sandbox namespaces, raises `SandboxNotRunningError` (409,
 `SANDBOX_NOT_RUNNING`), a `ConflictError`, not `NotFoundError`; its preview

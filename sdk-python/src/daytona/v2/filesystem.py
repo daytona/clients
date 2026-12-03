@@ -69,7 +69,14 @@ from ._transfer_cancel import raise_if_transfer_cancelled as _raise_if_transfer_
 from ._transfer_cancel import transfer_scope
 from ._transport import AsyncTransport
 from ._transport_errors import stream_failure
-from .errors import ConnectionError, DaytonaError, PayloadTooLargeError, TransferCancelledError, create_error
+from .errors import (
+    ConnectionError,
+    DaytonaError,
+    PayloadTooLargeError,
+    TextDecodeError,
+    TransferCancelledError,
+    create_error,
+)
 from .types import (
     BulkReadResult,
     BulkWriteResult,
@@ -379,16 +386,23 @@ class AsyncFileSystemService:
         """Read a UTF-8 text file (see :meth:`read_bytes` for its bounds).
 
         Decoding is strict: content that is not valid UTF-8 raises
-        ``BadRequestError`` naming the path, with the decoder's
-        ``UnicodeDecodeError`` as its cause (read it with :meth:`read_bytes`
-        instead). A leading byte-order mark is kept as ``\\ufeff``.
+        ``TextDecodeError`` naming the path (read it with :meth:`read_bytes`
+        instead). That error is a ``BadRequestError`` and also a
+        ``UnicodeDecodeError`` carrying the decoder's fields, with the
+        decoder's error as its cause. A leading byte-order mark is kept as
+        ``\\ufeff``.
         """
         content = await self.read_bytes(path, max_response_bytes=max_response_bytes)
         try:
             return content.decode("utf-8")
         except UnicodeDecodeError as error:
-            raise create_error(
-                f"file {path} is not valid UTF-8; use read_bytes() for its bytes", 400, "BAD_REQUEST", "SDK"
+            raise TextDecodeError(
+                f"file {path} is not valid UTF-8; use read_bytes() for its bytes",
+                encoding=error.encoding,
+                object=error.object,
+                start=error.start,
+                end=error.end,
+                reason=error.reason,
             ) from error
 
     async def write_bytes(self, path: str, content: Buffer, /, *, atomic: bool = False) -> None:
