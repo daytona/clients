@@ -15,8 +15,9 @@ import (
 // Confirming reads (contract client_rules.confirm). A terminal state the
 // events socket reports that is not a wait's target, destroyed included,
 // whether a frame brought it or the source held it when the wait registered,
-// is provisional until the platform commits it: one plain read of the sandbox
-// decides. A read that shows a state the wait goes on through refutes the
+// is provisional until the platform commits it: one confirming read of the
+// sandbox decides (batched with the others that fall due within the
+// collection window, a plain read when alone). A read that shows a state the wait goes on through refutes the
 // report: frames and held states repeating it decide nothing. While it keeps
 // repeating it is read again on a back-off (confirmRereadAfter, then every
 // confirmRereadMax, each lengthened by 0-20%, never shortened): the first read may have been answered

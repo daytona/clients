@@ -69,7 +69,9 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // (stopping, stopped or a start state), so the started before the restart never
 // ends it. Each step waits as the README's "How waits work" describes; a state
 // the events stream already held when a step began (possibly from before the
-// restart), target or terminal, counts only once a fresh snapshot shows it.
+// restart) counts only once a fresh snapshot shows it if it is the target,
+// while a held terminal state gets the shared confirming read, as for any
+// wait.
 //
 // Reaching error, destroying or destroyed returns *SandboxTerminalStateError; so does a
 // return to stopped or paused once the wait has seen the start begin. The wait

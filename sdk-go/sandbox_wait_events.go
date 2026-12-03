@@ -13,8 +13,8 @@ import (
 	"go.daytona.com/sdk/v2/internal/events"
 )
 
-// waitPongDeadline is the longest the final check waits for any frame after
-// its re-subscribe before it reads the sandbox once (contract
+// waitPongDeadline is the longest the final check waits for this id's own
+// answer after its re-subscribe before it reads the sandbox once (contract
 // client_rules.final_check, the liveness pong deadline): min(this, half the
 // budget left at the re-subscribe).
 const waitPongDeadline = 10 * time.Second
@@ -101,13 +101,16 @@ type waitObserver struct {
 
 // observe decides the wait from the events socket. A terminal state that is
 // not a target, destroyed included, whether a frame reports it or the socket
-// held it when the wait registered, is confirmed by one plain read of the
-// sandbox shared by every wait on it (confirmTerminal); a report that read
-// refuted decides nothing when repeated. Under confirmHeld, a held target is
-// confirmed by re-subscribing the id: the snapshot that answers decides. A
-// bounded wait re-subscribes once more when min(15 s, budget/4) (±10%) is
-// left, and is read once in a batch when the socket then stays silent for
-// min(the pong deadline, half the budget left), inside the budget. When no
+// held it when the wait registered, is confirmed by a confirming read shared
+// by every wait on the sandbox (by identity) in the client, batched with the
+// others that fall due together (a plain read when alone: confirmTerminal);
+// a report that read refuted decides nothing when repeated, held or not.
+// Under confirmHeld, a held target is confirmed by re-subscribing the id: the
+// snapshot that answers decides. A bounded wait re-subscribes once more when
+// min(15 s, budget/4) (±10%) is left, and is read once in a batch, unheld,
+// when this id's own answer does not arrive within min(the pong deadline,
+// half the budget left), inside the budget; another id's frame or a pong does
+// not count. The README's "How waits work" states the full rules. When no
 // socket can decide (events off, the socket refused, failed or not yet open
 // after a refused mint), the sandbox is read in batches; a read decides at
 // once.

@@ -103,12 +103,13 @@ _KNOWN_IDS_CAP: Final = 10_000
 _CLIENT_PING_AFTER_S: Final = 5.0
 #: ... and no frame within this long of it: the socket is dead, so it is
 #: closed and replaced, its waiters still registered. The final check waits
-#: as long for a frame after its re-subscribe.
+#: as long for this id's own answer after its re-subscribe.
 _PONG_DEADLINE_S: Final = 10.0
 #: The final check (``client_rules.final_check``): a bounded wait still pending
 #: with min(this, budget / 4) of its budget left re-subscribes its id, and is
-#: read once if no frame arrives within min(the pong deadline, half the budget
-#: then left).
+#: read once (unheld, in a batch) if this id's own answer does not arrive
+#: within min(the pong deadline, half the budget then left); another id's
+#: frame or a pong does not count. See the README's "How waits work".
 _FINAL_CHECK_RESERVE_S: Final = 15.0
 #: Batched reads (``client_rules.fallback``): at most this many ids per
 #: ``GET /sandboxes/batch-wait`` ...
@@ -1335,17 +1336,19 @@ class WaitHub:
         Returns the resolving :class:`WaitOutcome`. While the waiter's socket
         is open or reconnecting, only the socket decides. A terminal state that
         is not a target, ``destroyed`` included, whether a frame reports it or
-        the hub already held it, is confirmed by one plain read of the sandbox
-        shared by every wait on the id (:meth:`_report_terminal`,
-        :meth:`_confirm_reads`), and that read
-        decides; a report it refuted decides nothing when repeated. With
-        ``confirm_held``, a held target is confirmed by re-subscribing the id,
-        whose snapshot decides. A
+        the hub already held it, is confirmed by a confirming read shared by
+        every wait on the sandbox (by identity) on the socket, batched with
+        the others that fall due together (a plain read when alone:
+        :meth:`_report_terminal`, :meth:`_confirm_reads`), and that read
+        decides; a report it refuted decides nothing when repeated, held or
+        not. With ``confirm_held``, a held target is confirmed by
+        re-subscribing the id, whose snapshot decides. A
         bounded wait still pending when min(15 s, budget / 4) (±10%) is left
         re-subscribes its id once (the final check), and is read once through
-        the batched reads if no frame then arrives for min(the pong deadline,
-        half the budget then left), counted from when the re-subscribe went
-        out. When the socket cannot open
+        the batched reads, unheld, if this id's own answer does not arrive
+        within min(the pong deadline, half the budget then left), counted
+        from when the re-subscribe went out. The README's "How waits work"
+        states the full rules. When the socket cannot open
         (fallback, a refused mint) or events are off, the waiter is read with
         ``GET /sandboxes/batch-wait`` together with the other waiters, held for
         ``read_query()``; a read decides like a frame, with no confirmation,
