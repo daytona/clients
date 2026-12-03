@@ -366,19 +366,24 @@ describe('ObjectStorage', () => {
       return Buffer.concat(chunks)
     }
 
+    // Reads the ustar headers directly, so the helper works whichever tar major is installed
     const archiveNames = async (archive: Buffer): Promise<string[]> => {
       const names: string[] = []
-      const parser = new realTar.Parser({
-        onReadEntry: (entry) => {
-          names.push(entry.path)
-          entry.resume()
-        },
-      })
-      await new Promise<void>((resolve, reject) => {
-        parser.on('end', resolve)
-        parser.on('error', reject)
-        parser.end(archive)
-      })
+      const field = (header: Buffer, start: number, end: number) =>
+        header
+          .subarray(start, end)
+          .toString('utf8')
+          .replace(/\0[\s\S]*$/, '')
+      for (let offset = 0; offset + 512 <= archive.length;) {
+        const header = archive.subarray(offset, offset + 512)
+        if (header.every((byte) => byte === 0)) break
+        const prefix = field(header, 345, 500)
+        const size = parseInt(field(header, 124, 136).trim() || '0', 8)
+        if (!['x', 'g'].includes(String.fromCharCode(header[156]))) {
+          names.push(prefix ? `${prefix}/${field(header, 0, 100)}` : field(header, 0, 100))
+        }
+        offset += 512 + Math.ceil(size / 512) * 512
+      }
       return names
     }
 
