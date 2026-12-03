@@ -89,14 +89,14 @@ func (e *entry[T]) refused() {
 	}
 }
 
+// publish delivers update to every listener of e. A listener receives every
+// update, in order, as Python's and TypeScript's waits judge every frame:
+// none replaces one the consumer has not taken yet (the stream already
+// keeps a status before a repeat of the one last shown, and a restart's
+// steps need the states in between).
 func (s *session[T]) publish(e *entry[T], update Update) {
 	for w := range e.listeners {
-		// Only this producer touches the buffer under the hub lock.
-		select {
-		case <-w.out:
-		default:
-		}
-		w.out <- s.hub.config.Observe(update)
+		w.deliver(s.hub, s.hub.config.Observe(update))
 	}
 }
 
@@ -138,7 +138,7 @@ func (s *session[T]) dispatchError(f frame) {
 	case "MALFORMED":
 		// An API read decides malformed IDs.
 		for w := range e.listeners {
-			s.release(id, w)
+			s.release(id, w, true)
 		}
 	default:
 		// Unknown error codes are inert, just like unknown frame types.
@@ -156,7 +156,7 @@ func (s *session[T]) dispatchNotFound(id string, wasKnown bool) {
 	// Without a terminal update, closing the watch requests an API read
 	// for an initially invisible ID.
 	for w := range e.listeners {
-		s.release(id, w)
+		s.release(id, w, true)
 	}
 }
 
@@ -195,4 +195,79 @@ func (h *Hub[T]) remember(id string) {
 		h.oldest = h.oldest.next
 		h.oldest.previous = nil
 	}
+}
+
+// deliver queues update for the listener's consumer, under the hub lock:
+// straight into out when nothing is waiting ahead of it, else onto the
+// backlog, which a forwarding goroutine moves into out in order.
+func (w *listener[T]) deliver(h *Hub[T], update T) {
+	if w.closed {
+		return
+	}
+	if len(w.backlog) == 0 {
+		select {
+		case w.out <- update:
+			return
+		default:
+		}
+	}
+	w.backlog = append(w.backlog, update)
+	if !w.forwarding {
+		w.forwarding = true
+		h.workers.Go(func() { w.forward(h) })
+	}
+}
+
+// forward moves the backlog into out, one update at a time, until it is
+// empty or abandoned; a watch that ended while it ran is closed by it, once
+// its backlog is delivered.
+func (w *listener[T]) forward(h *Hub[T]) {
+	for {
+		h.mu.Lock()
+		if w.abandoned || len(w.backlog) == 0 {
+			w.forwarding = false
+			if w.closed {
+				close(w.out)
+			}
+			h.mu.Unlock()
+			return
+		}
+		next := w.backlog[0]
+		h.mu.Unlock()
+		select {
+		case w.out <- next:
+			h.mu.Lock()
+			if !w.abandoned {
+				var zero T
+				w.backlog[0] = zero
+				w.backlog = w.backlog[1:]
+			}
+			h.mu.Unlock()
+		case <-w.done:
+		}
+	}
+}
+
+// finish ends the watch: out closes now, or once a forwarding goroutine has
+// delivered the backlog; without drain the backlog is dropped first.
+func (w *listener[T]) finish(drain bool) {
+	if !w.closed {
+		w.closed = true
+		if !w.forwarding {
+			close(w.out)
+		}
+	}
+	if !drain {
+		w.abandon()
+	}
+}
+
+// abandon drops the backlog and stops a forwarding goroutine (which then
+// closes out): the consumer no longer reads.
+func (w *listener[T]) abandon() {
+	if w.abandoned {
+		return
+	}
+	w.abandoned, w.backlog = true, nil
+	close(w.done)
 }

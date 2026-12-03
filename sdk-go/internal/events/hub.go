@@ -84,9 +84,19 @@ type Hub[T any] struct {
 }
 
 type listener[T any] struct {
-	out     chan T
-	stop    func() bool
-	session *session[T]
+	out  chan T
+	stop func() bool
+	// backlog holds the updates the consumer has not taken yet, beyond the
+	// one in out, in order; forwarding is set while a goroutine moves them
+	// into out (forward). closed is set when the watch ends: out closes once
+	// the backlog is delivered. abandoned (done closed) drops the backlog:
+	// the consumer released the watch, or the hub is closing.
+	backlog    []T
+	forwarding bool
+	closed     bool
+	abandoned  bool
+	done       chan struct{}
+	session    *session[T]
 	// moves counts the times routing moved the listener to another session
 	// (WatchLiveness.Moves).
 	moves uint64
@@ -252,7 +262,7 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 			s.refuse(e, e.refusedAt)
 		}
 	}
-	w := &listener[T]{out: make(chan T, 1), session: s}
+	w := &listener[T]{out: make(chan T, 1), done: make(chan struct{}), session: s}
 	activity := h.liveness(w, id)
 	activity.Pending = e.pending
 	e.listeners[w] = struct{}{}
@@ -266,7 +276,12 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 	release := func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		w.session.release(id, w)
+		w.session.release(id, w, false)
+		// A watch the hub already ended may still be delivering its backlog:
+		// its consumer has left.
+		if w.closed {
+			w.abandon()
+		}
 	}
 	// Account for cancellation callbacks as well as socket workers: Close must
 	// join a callback that already started, not only unregister pending ones.
@@ -359,7 +374,10 @@ func (s *session[T]) changed() {
 	}
 }
 
-func (s *session[T]) release(id string, w *listener[T]) {
+// release ends a watch. With drain, the updates its consumer has not taken
+// yet are still delivered before out closes (the hub ended it: a NOT_FOUND,
+// say); without, they are dropped (the consumer released it).
+func (s *session[T]) release(id string, w *listener[T], drain bool) {
 	e := s.entries[id]
 	if e == nil {
 		return
@@ -369,7 +387,7 @@ func (s *session[T]) release(id string, w *listener[T]) {
 	}
 	delete(e.listeners, w)
 	w.stop()
-	close(w.out)
+	w.finish(drain)
 	if len(e.listeners) == 0 {
 		e.cached = nil
 		s.changed()
@@ -392,10 +410,13 @@ func (s *session[T]) active() bool {
 	return false
 }
 
+// releaseAll ends every watch of the session; their consumers still get what
+// they have not taken yet, unless the hub is closing.
 func (s *session[T]) releaseAll() {
+	drain := s.hub.ctx.Err() == nil
 	for id, e := range s.entries {
 		for w := range e.listeners {
-			s.release(id, w)
+			s.release(id, w, drain)
 		}
 	}
 }

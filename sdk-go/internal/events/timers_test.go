@@ -594,7 +594,7 @@ func TestASubscribeSendTimeIsRecordedOnlyOnceItsFrameIsWritten(t *testing.T) {
 	// Given: an id due for a subscribe.
 	f := newFixture(t, 0)
 	now := f.clock.Now()
-	w := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }}
+	w := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }}
 	s := &session[Update]{hub: f.hub, entries: map[string]*entry[Update]{
 		"sbx": {listeners: map[*listener[Update]]struct{}{w: {}}, fresh: true, version: -1},
 	}, tokens: subscribeBurst, tokensAt: now, flushAt: now}
@@ -628,7 +628,7 @@ func TestTheRefusedMintBackOffResetsOnlyWhenASocketOpens(t *testing.T) {
 	f := newFixture(t, 0)
 	f.hub.mu.Lock()
 	s := f.hub.session(endpointKey{value: "a"}, "a")
-	w := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: s}
+	w := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }, session: s}
 	s.entries["sbx"] = &entry[Update]{listeners: map[*listener[Update]]struct{}{w: {}}, version: -1}
 	refused := Connection{MintRefused: true, RetryAfter: time.Second}
 	s.failed(refused, errors.New("HTTP 429"))
@@ -685,7 +685,7 @@ func TestARefusedMintWhoseNextMintIsOneSecondAwayReadsNothing(t *testing.T) {
 	f.hub.mu.Lock()
 	defer f.hub.mu.Unlock()
 	s := f.hub.session(endpointKey{value: "a"}, "a")
-	w := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: s}
+	w := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }, session: s}
 	s.entries["sbx"] = &entry[Update]{listeners: map[*listener[Update]]struct{}{w: {}}, version: -1}
 	f.hub.random = func() float64 { return 0 }
 	s.failed(Connection{MintRefused: true, RetryAfter: time.Second}, errors.New("HTTP 429"))
@@ -699,7 +699,7 @@ func TestAFrameBuiltForAnEarlierRunOfListenersIsNotTheNewRunsSubscribe(t *testin
 	// written when that listener leaves and a new one registers.
 	f := newFixture(t, 0)
 	now := f.clock.Now()
-	old := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }}
+	old := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }}
 	s := &session[Update]{hub: f.hub, entries: map[string]*entry[Update]{
 		"sbx": {listeners: map[*listener[Update]]struct{}{old: {}}, fresh: true, version: -1, run: 1},
 	}, tokens: subscribeBurst, tokensAt: now, flushAt: now}
@@ -709,7 +709,7 @@ func TestAFrameBuiltForAnEarlierRunOfListenersIsNotTheNewRunsSubscribe(t *testin
 	batches := s.pending(now)
 	e := s.entries["sbx"]
 	delete(e.listeners, old)
-	fresh := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: s}
+	fresh := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }, session: s}
 	e.listeners[fresh], e.run = struct{}{}, 2
 	signal := make(chan struct{})
 	e.sentSignal = signal

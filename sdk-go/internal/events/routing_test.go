@@ -130,8 +130,8 @@ func TestMovingAWatchIntoAWatchedTargetKeepsTheOldestWatchStart(t *testing.T) {
 	source := f.hub.session(endpointKey{value: "a"}, "a")
 	target := f.hub.session(endpointKey{value: "endpoint", learned: true}, "a")
 	oldest := f.clock.Now().Add(-time.Minute)
-	moving := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: source}
-	staying := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: target}
+	moving := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }, session: source}
+	staying := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }, session: target}
 	source.entries["sbx"] = &entry[Update]{
 		region: "a", listeners: map[*listener[Update]]struct{}{moving: {}}, watchedSince: oldest, version: -1,
 	}
@@ -161,7 +161,7 @@ func TestMovingAWatchSignalsItsReadingChange(t *testing.T) {
 			source := f.hub.session(endpointKey{value: "a"}, "a")
 			target := f.hub.session(endpointKey{value: "endpoint", learned: true}, "a")
 			source.reading, target.reading = test.sourceRead, test.targetR
-			moving := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: source}
+			moving := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }, session: source}
 			source.entries["sbx"] = &entry[Update]{
 				region: "a", listeners: map[*listener[Update]]struct{}{moving: {}}, version: -1,
 			}

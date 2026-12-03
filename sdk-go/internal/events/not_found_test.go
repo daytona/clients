@@ -40,7 +40,11 @@ func TestNotFoundDeliversTerminalUpdate_whenSandboxWasKnown(t *testing.T) {
 			send(t, p, `{"type":"ping"}`)
 			nextFrame(t, p, "pong")
 
-			// Then: a terminal result replaces buffered state before closure.
+			// Then: a buffered state is still delivered, then the terminal
+			// result, then closure.
+			if tc.buffered {
+				require.Equal(t, "pending", receive(t, ch).Status)
+			}
 			require.Equal(t, Update{NotFound: true, At: f.clock.Now()}, receive(t, ch))
 			expectClosed(t, ch)
 		})

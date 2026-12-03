@@ -451,6 +451,159 @@ func TestRestart_onTheRealHub_confirmsTheStartedItHeldFromBeforeTheRestart(t *te
 	require.Zero(t, reads)
 }
 
+// gatedStateSource holds back one sandbox's watch frames until gate closes,
+// as a wait busy elsewhere would: the hub keeps what it has not taken.
+type gatedStateSource struct {
+	inner sandboxStateSource
+	id    string
+	gate  <-chan struct{}
+}
+
+func (s gatedStateSource) watch(
+	ctx context.Context, id, region string,
+) (<-chan stateObservation, func(), events.WatchLiveness) {
+	updates, release, activity := s.inner.watch(ctx, id, region)
+	if id != s.id || updates == nil {
+		return updates, release, activity
+	}
+	out := make(chan stateObservation)
+	stop := make(chan struct{})
+	var once sync.Once
+	go func() {
+		defer close(out)
+		select {
+		case <-s.gate:
+		case <-stop:
+			return
+		}
+		for update := range updates {
+			select {
+			case out <- update:
+			case <-stop:
+				return
+			}
+		}
+	}()
+	return out, func() {
+		once.Do(func() { close(stop) })
+		release()
+	}, activity
+}
+
+func TestRestart_onTheRealHub_completesWhenItsStepTakesTheStopAfterTheStartArrived(t *testing.T) {
+	// Given: the real events hub holds the running from before the restart;
+	// after the restart, the final check's snapshot (stopped) and the start's
+	// events (booting, running) arrive back to back while the first step
+	// takes nothing (it is busy). A marker sandbox's frame, sent after them on
+	// the same stream, shows they have all reached the step's watch.
+	finished := make(chan struct{})
+	var mu sync.Mutex
+	current, reads := "running", 0
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /events/region-a/ticket": jsonHandler(t, map[string]string{"ticket": "test-ticket"}),
+		"GET /events/region-a": func(w http.ResponseWriter, r *http.Request) {
+			defer close(finished)
+			conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"daytona.events.v1"}})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer closeEventsTestSocket(t, conn)
+			version := 0
+			ctx := r.Context()
+			send := func(kind, id, status string) error {
+				version++
+				frame := fmt.Sprintf(`{"type":%q,"id":%q,"status":%q,"version":%d,"error":null}`, kind, id, status, version)
+				return conn.Write(ctx, websocket.MessageText, []byte(frame))
+			}
+			for {
+				_, data, readErr := conn.Read(ctx)
+				if readErr != nil {
+					return
+				}
+				var frame struct {
+					Type string `json:"type"`
+					IDs  []struct {
+						ID string `json:"id"`
+					} `json:"ids"`
+				}
+				if json.Unmarshal(data, &frame) != nil || frame.Type != "subscribe" {
+					continue
+				}
+				for _, entry := range frame.IDs {
+					if entry.ID != "sbx-region-a" {
+						if err = send("snapshot", entry.ID, "running"); err != nil {
+							return
+						}
+						continue
+					}
+					mu.Lock()
+					status := current
+					if status == "stopped" {
+						current = "running"
+					}
+					mu.Unlock()
+					if err = send("snapshot", entry.ID, status); err != nil {
+						return
+					}
+					if status == "stopped" {
+						for _, next := range [][2]string{
+							{"sbx-region-a", "booting"}, {"sbx-region-a", "running"}, {"mk-region-a", "stopped"},
+						} {
+							if err = send("event", next[0], next[1]); err != nil {
+								return
+							}
+						}
+					}
+				}
+			}
+		},
+		"POST /sandboxes/sbx-region-a/restart": func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			current = "stopped"
+			mu.Unlock()
+			writeJSON(t, w, map[string]string{"id": "sbx-region-a", "status": "stopping"})
+		},
+		"GET /sandboxes/sbx-region-a": func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			reads++
+			mu.Unlock()
+			w.WriteHeader(http.StatusInternalServerError)
+		},
+	})
+	client := newEventsTestClient(t, fake.Server)
+	t.Cleanup(func() {
+		require.NoError(t, client.Close())
+		<-finished
+	})
+	warm, release, _ := client.stateSource.watch(t.Context(), "sbx-region-a", "")
+	require.Equal(t, SandboxStateStarted, eventsReceive(t, warm).State)
+	defer release()
+	marker, releaseMarker, _ := client.stateSource.watch(t.Context(), "mk-region-a", "")
+	defer releaseMarker()
+	gate := make(chan struct{})
+	go func() {
+		for update := range marker {
+			if update.State == SandboxStateStopped {
+				close(gate)
+				return
+			}
+		}
+	}()
+	client.stateSource = gatedStateSource{inner: client.stateSource, id: "sbx-region-a", gate: gate}
+	sandbox, err := client.lifecycleSandbox("sbx-region-a")
+	require.NoError(t, err)
+	// When
+	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 4 * time.Second})
+	// Then: the step still takes the stopped (the answer to its final check),
+	// then the start's events: the restart completes with no read.
+	require.NoError(t, err)
+	require.Equal(t, SandboxStateStarted, sandbox.State())
+	mu.Lock()
+	defer mu.Unlock()
+	require.Zero(t, reads)
+}
+
 func TestRestart_whenALiveTerminalEventIsConfirmed_returnsItsState(t *testing.T) {
 	// Given: events received during each step (none held): stopping, booting,
 	// then stopped once the start began, which one read confirms.

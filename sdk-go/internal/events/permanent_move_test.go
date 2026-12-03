@@ -82,8 +82,8 @@ func TestAMoveBeforeAPermanentSessionsWorkerExitsDoesNotMintAgain(t *testing.T) 
 	f.hub.mu.Lock()
 	target := f.hub.session(endpointKey{value: "shared", learned: true}, "unavailable")
 	source := f.hub.session(endpointKey{value: "healthy"}, "healthy")
-	original := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: target}
-	moving := &listener[Update]{out: make(chan Update, 1), stop: func() bool { return true }, session: source}
+	original := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }, session: target}
+	moving := &listener[Update]{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }, session: source}
 	target.entries["original"] = &entry[Update]{listeners: map[*listener[Update]]struct{}{original: {}}}
 	source.entries["moving"] = &entry[Update]{listeners: map[*listener[Update]]struct{}{moving: {}}}
 	target.running = true
