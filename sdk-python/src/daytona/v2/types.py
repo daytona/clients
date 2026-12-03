@@ -500,10 +500,39 @@ class VolumeMount:
     read_only: Optional[bool] = None
 
 
+class OutboundProxyInput(TypedDict):
+    """The HTTP or HTTPS forward proxy a network policy sends web egress through.
+
+    ``url`` is ``http://`` or ``https://``, a host and an optional port.
+    ``credentials_secret`` names a project secret whose value is
+    ``username:password``, sent to the proxy as basic proxy authorization; it
+    needs an ``https`` URL, and the secret's ``allowed_domains`` must include
+    the proxy host (``["*"]`` for an IP address host). Omitting it, or passing
+    ``None`` or ``""``, uses the proxy without credentials. macOS sandboxes
+    refuse an outbound proxy.
+    """
+
+    url: str
+    credentials_secret: NotRequired[Optional[str]]
+
+
 class NetworkPolicyInput(TypedDict, total=False):
     block_all: bool | None
     allow_cidrs: Sequence[str]
     allow_domains: Optional[Sequence[str]]
+    outbound_proxy: Optional[OutboundProxyInput]
+
+
+@dataclass(frozen=True, kw_only=True)
+class OutboundProxy:
+    """The forward proxy a policy sends egress through, as the API reports it.
+
+    ``url`` is normalized (``<scheme>://<host>:<port>``); ``credentials_secret``
+    is ``None`` when the proxy is used without credentials.
+    """
+
+    url: str
+    credentials_secret: Optional[str] = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -512,6 +541,8 @@ class NetworkPolicy:
     block_all: bool = False
     allow_cidrs: tuple[str, ...] = ()
     allow_domains: Optional[tuple[str, ...]] = None
+    # None when egress is not proxied.
+    outbound_proxy: Optional[OutboundProxy] = None
 
 
 @dataclass(frozen=True, kw_only=True)

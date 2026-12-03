@@ -394,7 +394,9 @@ class AsyncDaytona:
 
         ``network_policy`` sets the sandbox's egress policy from its first boot
         (``None`` sends an explicit "no policy"); change it later with
-        :meth:`AsyncSandbox.update_network_policy`.
+        :meth:`AsyncSandbox.update_network_policy`. Its ``outbound_proxy``
+        (:class:`OutboundProxyInput`) sends web egress through an HTTP or HTTPS
+        forward proxy; macOS sandboxes refuse it.
 
         ``secrets`` accepts project secret names or :class:`SandboxSecretAttachment`
         objects with ``name`` and an optional ``env`` alias.

@@ -354,6 +354,32 @@ each attached secret with the environment variable it is injected under
 (`SandboxSecretBinding{Name, Env}`); it is empty when the response carries
 none, which is also what an API that does not report bindings gives.
 
+**Outbound proxy.** `NetworkPolicySpec.OutboundProxy` sends a sandbox's web
+egress through an HTTP or HTTPS forward proxy, on create
+(`CreateOptions.NetworkPolicy`) and with `sandbox.UpdateNetworkPolicy`.
+`CredentialsSecret` names a project secret holding `username:password`, sent
+to the proxy and never into the sandbox; it needs an `https` URL, which the
+SDK checks before sending, and an empty one means no credentials. The
+secret's allowed domains must include the proxy host (`["*"]` for an IP
+address host), or the API refuses it. An update replaces the whole policy: a
+spec with only `OutboundProxy` drops `BlockAll` and the allow lists, opening
+egress through the proxy, and one with a nil `OutboundProxy` removes the
+proxy. `GetNetworkPolicy` reports it as
+`NetworkPolicy.OutboundProxy` with the normalized URL, nil when egress is not
+proxied. Linux only: macOS sandboxes refuse it on create and update
+(`ErrBadRequest`), and where the feature is
+not available the API answers `ErrServiceUnavailable`.
+
+```go
+domains := []string{"pypi.org"} // the rules to keep: an update replaces them all
+info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
+	AllowDomains:  &domains,
+	OutboundProxy: &daytona.OutboundProxySpec{
+		URL: "https://proxy.example.com:8443", CredentialsSecret: "PROXY_CREDENTIALS",
+	},
+}, &daytona.IfMatchOptions{IfMatch: current.ETag})
+```
+
 ## Errors
 
 Every error an SDK call returns is, or wraps, a `*daytona.Error`. Match a

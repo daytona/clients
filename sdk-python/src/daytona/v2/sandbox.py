@@ -2148,6 +2148,13 @@ class AsyncSandbox:
         network_policy: NetworkPolicyInput,
         if_match: str,
     ) -> NetworkPolicyInfo:
+        """Replace the sandbox's whole network policy.
+
+        Fields left out are not kept from the current policy: an update with
+        only ``outbound_proxy`` drops ``block_all`` and the allow lists (open
+        egress through the proxy), and one without ``outbound_proxy`` removes
+        the proxy. ``if_match`` is the ``etag`` of the last read or update.
+        """
         _require_if_match(if_match)
         response = await self._require_api().put(
             f"/sandboxes/{quote(self.id, safe='')}/network-policy",

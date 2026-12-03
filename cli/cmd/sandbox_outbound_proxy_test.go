@@ -1,0 +1,146 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package cmd
+
+import (
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/daytona/clients/cli/internal/cerr"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const proxyCreateResponse = `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`
+
+func proxyCreateRequests(bodyJSON string) []expectedRequest {
+	return []expectedRequest{{
+		method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: bodyJSON, response: proxyCreateResponse,
+	}, {
+		method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200,
+		response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "pending"),
+	}}
+}
+
+func TestSandboxCreate_outboundProxyFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		body string
+	}{
+		{
+			"proxy with credentials",
+			[]string{"--outbound-proxy", "https://proxy.example.com:8443", "--outbound-proxy-credentials-secret", "proxy-creds"},
+			`{"network_policy":{"outbound_proxy":{"url":"https://proxy.example.com:8443","credentials_secret":"proxy-creds"}}}`,
+		},
+		{
+			"proxy beside an allow list",
+			[]string{"--allow-domain", "pypi.org", "--outbound-proxy", "http://proxy.example.com"},
+			`{"network_policy":{"allow_domains":["pypi.org"],"outbound_proxy":{"url":"http://proxy.example.com"}}}`,
+		},
+		{
+			"no proxy flag leaves the body unchanged",
+			[]string{"--allow-domain", "pypi.org"},
+			`{"network_policy":{"allow_domains":["pypi.org"]}}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"sandbox", "create", "--no-wait"}, tc.args...)
+			_, _, err := runCLI(t, args, proxyCreateRequests(tc.body))
+			require.NoError(t, err)
+		})
+	}
+}
+
+// Flags replace the --file body's outbound_proxy; without them the file's is sent as written.
+func TestSandboxCreate_outboundProxyFlagOverridesFile(t *testing.T) {
+	bodyPath := filepath.Join(t.TempDir(), "create.json")
+	require.NoError(t, os.WriteFile(bodyPath, []byte(
+		`{"network_policy":{"block_all":true,"outbound_proxy":{"url":"https://old.example","credentials_secret":"old"}}}`), 0o600))
+	_, _, err := runCLI(t, []string{"sandbox", "create", "--file", bodyPath, "--no-wait", "--outbound-proxy", "http://new.example:3128"},
+		proxyCreateRequests(`{"network_policy":{"block_all":true,"outbound_proxy":{"url":"http://new.example:3128"}}}`))
+	require.NoError(t, err)
+}
+
+func TestSandboxCreate_outboundProxyUsageErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		message string
+	}{
+		{"secret without proxy", []string{"--outbound-proxy-credentials-secret", "creds"}, "--outbound-proxy-credentials-secret needs --outbound-proxy"},
+		{"secret over http", []string{"--outbound-proxy", "http://p.example", "--outbound-proxy-credentials-secret", "creds"}, "needs an https:// --outbound-proxy"},
+		{"blank proxy", []string{"--outbound-proxy", " "}, "--outbound-proxy must not be blank"},
+		{"blank secret", []string{"--outbound-proxy", "https://p.example", "--outbound-proxy-credentials-secret", ""}, "--outbound-proxy-credentials-secret must not be blank"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := runCLI(t, append([]string{"sandbox", "create", "--no-wait"}, tc.args...), nil)
+			require.Error(t, err)
+			require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+			require.ErrorContains(t, err, tc.message)
+		})
+	}
+}
+
+// macOS sandboxes refuse an outbound proxy, so create-macos has no flag for it.
+func TestSandboxCreateMacOS_hasNoOutboundProxyFlag(t *testing.T) {
+	_, _, err := runCLI(t, []string{"sandbox", "create-macos", "--image", "base-macos", "--outbound-proxy", "http://p.example"}, nil)
+	require.Error(t, err)
+	require.ErrorContains(t, err, "unknown flag: --outbound-proxy")
+}
+
+const proxiedPolicyBody = `{"desired":{"version":3,"allow_cidrs":[],"block_all":false,"outbound_proxy":{"url":"https://proxy.example.com:443","credentials_secret":"proxy-creds"}},"applied":null,"desired_revision":2,"status":"pending"}`
+
+func TestSandboxNetworkPolicySet_outboundProxy(t *testing.T) {
+	f := newFakeAPI(t)
+	f.handle(http.MethodGet, "/sandboxes/"+settingsSandboxID, sandboxDetailHandler)
+	var bodies []string
+	f.handle(http.MethodPut, "/sandboxes/"+settingsSandboxID+"/network-policy", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(b))
+		w.Header().Set("ETag", `"np-2"`)
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, proxiedPolicyBody)
+	})
+	base := []string{"--api-url", f.srv.URL, "--api-key", "k", "sandbox", "network-policy", "set", settingsSandboxID, "--if-match", `"np-1"`}
+
+	stdout, stderr, code := runReported(t, cfgDir(t), nil, append(append([]string{}, base...), "-o", "json", "--block-all=false",
+		"--outbound-proxy", "https://proxy.example.com", "--outbound-proxy-credentials-secret", "proxy-creds")...)
+	require.Equal(t, 0, code, stderr)
+	desired := mustJSON(t, stdout)["desired"].(map[string]any)
+	assert.Equal(t, map[string]any{"url": "https://proxy.example.com:443", "credentials_secret": "proxy-creds"}, desired["outbound_proxy"])
+
+	stdout, stderr, code = runReported(t, cfgDir(t), nil, append(append([]string{}, base...), "-o", "table", "--block-all")...)
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, `"outbound_proxy":{"credentials_secret":"proxy-creds","url":"https://proxy.example.com:443"}`)
+
+	require.Len(t, bodies, 2)
+	assert.JSONEq(t, `{"block_all":false,"outbound_proxy":{"url":"https://proxy.example.com","credentials_secret":"proxy-creds"}}`, bodies[0])
+	assert.JSONEq(t, `{"block_all":true}`, bodies[1])
+}
+
+func TestSandboxNetworkPolicySet_outboundProxyUsageErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		message string
+	}{
+		{"secret without proxy", []string{"--block-all", "--outbound-proxy-credentials-secret", "creds"}, "--outbound-proxy-credentials-secret needs --outbound-proxy"},
+		{"secret over http", []string{"--block-all", "--outbound-proxy", "http://p.example", "--outbound-proxy-credentials-secret", "creds"}, "needs an https:// --outbound-proxy"},
+		// A proxy alone would drop the current rules and open egress.
+		{"proxy without rules", []string{"--outbound-proxy", "https://p.example"}, "--outbound-proxy needs --allow-domain, --allow-cidr or --block-all"},
+		{"secret alone", []string{"--outbound-proxy-credentials-secret", "creds"}, "--outbound-proxy needs --allow-domain, --allow-cidr or --block-all"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"sandbox", "network-policy", "set", settingsSandboxID, "--if-match", `"np-1"`}, tc.args...)
+			_, _, err := runCLI(t, args, nil)
+			require.Error(t, err)
+			require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+			require.ErrorContains(t, err, tc.message)
+		})
+	}
+}

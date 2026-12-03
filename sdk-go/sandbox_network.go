@@ -13,7 +13,10 @@ func (s *Sandbox) GetNetworkPolicy(ctx context.Context) (*NetworkPolicyInfo, err
 	return s.networkPolicyRequest(ctx, apiRequest{})
 }
 
-// UpdateNetworkPolicy replaces the desired policy using the last read's ETag.
+// UpdateNetworkPolicy replaces the whole desired policy using the last read's
+// ETag. Fields left unset are not kept from the current policy: a spec with
+// only OutboundProxy drops BlockAll and the allow lists (open egress through
+// the proxy), and one with a nil OutboundProxy removes the proxy.
 // Invalid policy combinations return ErrBadRequest before I/O. A stale ETag
 // returns ErrStaleNetworkPolicyRevision, without retrying the update.
 func (s *Sandbox) UpdateNetworkPolicy(

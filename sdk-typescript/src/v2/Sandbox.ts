@@ -1145,6 +1145,13 @@ export class Sandbox {
     return parseNetworkPolicyResponse(response)
   }
 
+  /**
+   * Replace the sandbox's whole network policy. Fields left out are not kept
+   * from the current policy: an update with only `outboundProxy` drops
+   * `blockAll` and the allow lists (open egress through the proxy), and one
+   * without `outboundProxy` removes the proxy. `ifMatch` is the `etag` of the
+   * last read or update.
+   */
   public async updateNetworkPolicy(
     networkPolicy: NetworkPolicyInput,
     options: IfMatchOptions,

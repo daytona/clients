@@ -509,7 +509,22 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   `allow_domains` — `allow_domains=[]` resolves no tenant name (a domain list,
   even an empty one, also denies TCP 80/443 to `allow_cidrs` unless the name is
   listed); `block_all=True` with no allow list refuses every lookup except
-  platform-managed names.
+  platform-managed names. `outbound_proxy={"url": ..., "credentials_secret": ...}`
+  (`OutboundProxyInput`) sends the sandbox's web egress through an HTTP or
+  HTTPS forward proxy on create and on `update_network_policy`;
+  `credentials_secret` names a project secret holding `username:password`
+  (sent to the proxy, never into the sandbox) and needs an `https` URL, which
+  the SDK checks before sending; an empty one means no credentials. The
+  secret's `allowed_domains` must include the proxy host (`["*"]` for an IP
+  address host), or the API refuses it. An update replaces the whole policy:
+  one with only `outbound_proxy` drops `block_all` and the allow lists, opening
+  egress through the proxy, and one without `outbound_proxy` (or with `None`)
+  removes the proxy. The policy reads it back as
+  `outbound_proxy` (`OutboundProxy`, with the normalized URL; `None` when
+  egress is not proxied). Linux only: macOS sandboxes refuse it on create and
+  update (`BadRequestError`), and
+  where the feature is not available the API answers `ServiceUnavailableError`
+  (503).
 - **Runtime-managed sandbox secrets** (supported Linux sandbox configurations)
   — `sandbox.get_secrets()` and `sandbox.replace_secrets(secrets=[...], if_match=...)`
   over `GET|PUT /sandboxes/{id}/secrets`.
