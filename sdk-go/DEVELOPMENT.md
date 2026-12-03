@@ -251,9 +251,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   returned). A read's result belongs to the report and is
   shared; each wait judges it against its own targets (`judged` /
   `judgedReads`), so one read can end one wait and refute the report for
-  another. Every wait on the report is a member of its read
-  (`confirmFetch.members`; the first starts it, the others `join`, and each
-  waits with its own context and deadline, `awaitConfirm`): the read runs
+  another. Every wait on the report while its read is pending is a member of
+  it (`confirmFetch.members`; the first starts it, the others `join`, and each
+  waits with its own context and deadline, `awaitConfirm`), while a wait that
+  arrives after the read finished takes its stored result instead
+  (`confirmRead` through `stepShared` / `takeShared`): the read runs
   under the client's context, bounded by the latest deadline among its
   members when its request is sent, and is cancelled when its last member
   leaves (`leave`); a wait that joins a read whose last member left while
