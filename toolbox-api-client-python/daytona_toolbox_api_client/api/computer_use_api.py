@@ -7906,7 +7906,7 @@ class ComputerUseApi:
     ) -> Recording:
         """Start a new recording
 
-        Start a new screen recording session
+        Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
 
         :param request: Recording options
         :type request: StartRecordingRequest
@@ -7943,6 +7943,7 @@ class ComputerUseApi:
         _response_types_map: Dict[str, Optional[str]] = {
             '201': "Recording",
             '400': "ErrorResponse",
+            '409': "ErrorResponse",
             '500': "ErrorResponse",
         }
         response_data = self.api_client.call_api(
@@ -7975,7 +7976,7 @@ class ComputerUseApi:
     ) -> ApiResponse[Recording]:
         """Start a new recording
 
-        Start a new screen recording session
+        Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
 
         :param request: Recording options
         :type request: StartRecordingRequest
@@ -8012,6 +8013,7 @@ class ComputerUseApi:
         _response_types_map: Dict[str, Optional[str]] = {
             '201': "Recording",
             '400': "ErrorResponse",
+            '409': "ErrorResponse",
             '500': "ErrorResponse",
         }
         response_data = self.api_client.call_api(
@@ -8044,7 +8046,7 @@ class ComputerUseApi:
     ) -> RESTResponseType:
         """Start a new recording
 
-        Start a new screen recording session
+        Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
 
         :param request: Recording options
         :type request: StartRecordingRequest
@@ -8081,6 +8083,7 @@ class ComputerUseApi:
         _response_types_map: Dict[str, Optional[str]] = {
             '201': "Recording",
             '400': "ErrorResponse",
+            '409': "ErrorResponse",
             '500': "ErrorResponse",
         }
         response_data = self.api_client.call_api(
@@ -8430,7 +8433,7 @@ class ComputerUseApi:
     ) -> Recording:
         """Stop a recording
 
-        Stop an active screen recording session
+        Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording's file may be partial or unplayable, so callers must check status.
 
         :param request: Recording ID to stop (required)
         :type request: StopRecordingRequest
@@ -8500,7 +8503,7 @@ class ComputerUseApi:
     ) -> ApiResponse[Recording]:
         """Stop a recording
 
-        Stop an active screen recording session
+        Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording's file may be partial or unplayable, so callers must check status.
 
         :param request: Recording ID to stop (required)
         :type request: StopRecordingRequest
@@ -8570,7 +8573,7 @@ class ComputerUseApi:
     ) -> RESTResponseType:
         """Stop a recording
 
-        Stop an active screen recording session
+        Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording's file may be partial or unplayable, so callers must check status.
 
         :param request: Recording ID to stop (required)
         :type request: StopRecordingRequest

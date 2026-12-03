@@ -8,8 +8,40 @@ import { Upload } from '@aws-sdk/lib-storage'
 import * as crypto from 'crypto'
 import * as pathe from 'pathe'
 import { DaytonaNotFoundError } from './errors/DaytonaError'
+import { DockerIgnore, iterContextEntries } from './utils/DockerIgnore'
+import type { DockerIgnoreFs } from './utils/DockerIgnore'
 import { dynamicImport } from './utils/Import'
 import { WithInstrumentation } from './utils/otel.decorator'
+
+/**
+ * The entries of a source the rules keep, as `[local path, archive path]`, named and ordered as the
+ * tar packer names and orders them when it recurses from the (normalized) archive base path: a
+ * directory's entries after all entries of the level above. An archive of them that excludes
+ * nothing is therefore unchanged, and the hash and the archive use the same names.
+ */
+function keptArchiveEntries(
+  fs: DockerIgnoreFs,
+  sourcePath: string,
+  archiveBasePath: string,
+  dockerignore: DockerIgnore,
+): Array<readonly [string, string]> {
+  const kept = Array.from(
+    iterContextEntries(fs, pathe.resolve(sourcePath), pathe.normalize(archiveBasePath), dockerignore),
+  )
+  // Every kept entry's parent directory is kept too, so it is placed below its parent
+  const children = new Map<string, Array<readonly [string, string]>>()
+  for (const entry of kept.slice(1)) {
+    const parent = pathe.dirname(entry[0])
+    const siblings = children.get(parent)
+    if (siblings) siblings.push(entry)
+    else children.set(parent, [entry])
+  }
+  const ordered = kept.slice(0, 1)
+  for (let index = 0; index < ordered.length; index++) {
+    for (const child of children.get(ordered[index][0]) ?? []) ordered.push(child)
+  }
+  return ordered.length === kept.length ? ordered : kept
+}
 
 /**
  * Configuration for the ObjectStorage class.
@@ -61,10 +93,17 @@ export class ObjectStorage {
    * @param {string} path - The path to the file or directory to upload.
    * @param {string} organizationId - The organization ID to use for the upload.
    * @param {string} archiveBasePath - The base path to use for the archive.
+   * @param {string} [dockerignorePath] - The `.dockerignore` of the build context the path belongs to.
+   * Entries it excludes are neither uploaded nor hashed.
    * @returns {Promise<string>} The hash of the uploaded file or directory.
    */
   @WithInstrumentation()
-  async upload(path: string, organizationId: string, archiveBasePath: string): Promise<string> {
+  async upload(
+    path: string,
+    organizationId: string,
+    archiveBasePath: string,
+    dockerignorePath?: string,
+  ): Promise<string> {
     const fs = await dynamicImport('fs', '"upload" is not supported: ')
 
     if (!fs.existsSync(path)) {
@@ -72,8 +111,10 @@ export class ObjectStorage {
       throw new DaytonaNotFoundError(errMsg)
     }
 
+    const dockerignore = DockerIgnore.load(fs, dockerignorePath)
+
     // Compute hash for the path
-    const pathHash = await this.computeHashForPathMd5(path, archiveBasePath)
+    const pathHash = await this.computeHashForPathMd5(path, archiveBasePath, dockerignore)
 
     // Define the S3 prefix
     const prefix = `${organizationId}/${pathHash}/`
@@ -85,7 +126,7 @@ export class ObjectStorage {
     }
 
     // Upload to S3
-    await this.uploadAsTar(s3Key, path, archiveBasePath)
+    await this.uploadAsTar(s3Key, path, archiveBasePath, dockerignore)
 
     return pathHash
   }
@@ -95,15 +136,36 @@ export class ObjectStorage {
    *
    * @param {string} pathStr - The path to the file or directory to hash.
    * @param {string} archiveBasePath - The base path to use for the archive.
+   * @param {DockerIgnore} [dockerignore] - The rules whose exclusions to leave out.
    * @returns {Promise<string>} The hash of the file or directory.
    */
-  private async computeHashForPathMd5(pathStr: string, archiveBasePath: string): Promise<string> {
+  private async computeHashForPathMd5(
+    pathStr: string,
+    archiveBasePath: string,
+    dockerignore?: DockerIgnore,
+  ): Promise<string> {
     const fs = await dynamicImport('fs', '"computeHashForPathMd5" is not supported: ')
 
     const md5Hasher = crypto.createHash('md5')
     const absPathStr = pathe.resolve(pathStr)
 
     md5Hasher.update(archiveBasePath)
+
+    if (dockerignore) {
+      // Hash exactly the entries the archive holds, under the names it holds them
+      for (const [localPath, archivePath] of keptArchiveEntries(fs, absPathStr, archiveBasePath, dockerignore)) {
+        const stat = fs.lstatSync(localPath)
+        if (stat.isSymbolicLink()) {
+          md5Hasher.update(`l\0${archivePath}\0${fs.readlinkSync(localPath)}\0`)
+        } else if (stat.isDirectory()) {
+          md5Hasher.update(`d\0${archivePath}\0`)
+        } else {
+          md5Hasher.update(`f\0${archivePath}\0${stat.size}\0`)
+          await this.hashFile(localPath, md5Hasher)
+        }
+      }
+      return md5Hasher.digest('hex')
+    }
 
     if (fs.statSync(absPathStr).isFile()) {
       // For files, hash the content
@@ -193,8 +255,9 @@ export class ObjectStorage {
    * @param {string} s3Key - The key to use for the uploaded file.
    * @param {string} sourcePath - The path to the file or directory to upload.
    * @param {string} archiveBasePath - The base path to use for the archive.
+   * @param {DockerIgnore} [dockerignore] - The rules whose exclusions to leave out.
    */
-  private async uploadAsTar(s3Key: string, sourcePath: string, archiveBasePath: string) {
+  private async uploadAsTar(s3Key: string, sourcePath: string, archiveBasePath: string, dockerignore?: DockerIgnore) {
     const importErrorPrefix = '"uploadAsTar" is not supported: '
     const tar = await dynamicImport('tar', importErrorPrefix)
     const stream = await dynamicImport('stream', importErrorPrefix)
@@ -213,24 +276,47 @@ export class ObjectStorage {
       basePrefix = normalizedSourcePath.slice(0, normalizedSourcePath.length - normalizedArchiveBasePath.length)
     }
 
-    const tarStream = tar.create(
-      {
-        cwd: basePrefix,
-        portable: true,
-        gzip: false,
-      },
-      [normalizedArchiveBasePath],
-    )
+    let tarStream
+    if (dockerignore) {
+      const fs = await dynamicImport('fs', importErrorPrefix)
+      const entries = keptArchiveEntries(fs, sourcePath, archiveBasePath, dockerignore).map(
+        ([, archivePath]) => archivePath,
+      )
+      const options = { cwd: basePrefix, portable: true, gzip: false, noDirRecurse: true }
+      if (entries.length > 0) {
+        tarStream = tar.create(options, entries)
+      } else {
+        // The rules exclude the whole source: upload an empty archive, as Docker sends nothing for it
+        tarStream = new tar.Pack(options)
+        tarStream.end()
+      }
+    } else {
+      tarStream = tar.create(
+        {
+          cwd: basePrefix,
+          portable: true,
+          gzip: false,
+        },
+        [normalizedArchiveBasePath],
+      )
+    }
 
-    const pass = new stream.PassThrough()
-    tarStream.pipe(pass)
+    // tar 7 returns a Node.js stream; tar 8 returns a web ReadableStream from create() and an async
+    // iterable of chunks from Pack
+    let body
+    if (typeof tarStream.pipe === 'function') {
+      body = new stream.PassThrough()
+      tarStream.pipe(body)
+    } else {
+      body = stream.Readable.from(tarStream, { objectMode: false })
+    }
 
     const uploader = new Upload({
       client: this.s3Client,
       params: {
         Bucket: this.bucketName,
         Key: s3Key,
-        Body: pass,
+        Body: body,
       },
     })
 

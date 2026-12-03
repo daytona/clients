@@ -711,7 +711,8 @@ class AsyncSandbox(SandboxDto):
         """Gets the most recent resource usage sample directly from the Sandbox daemon.
 
         Unlike :meth:`get_metrics`, which returns aggregated historical samples, this returns
-        the single current reading without going through the telemetry backend.
+        the single current reading without going through the telemetry backend, so it is the
+        reliable call for the current CPU, memory and disk usage of a running Sandbox.
 
         Returns:
             SandboxMetrics: The current CPU, memory, and disk usage sample for the Sandbox.
@@ -725,6 +726,8 @@ class AsyncSandbox(SandboxDto):
 
         When the deployment runs a dedicated Analytics API, metrics are fetched from it
         directly; otherwise they are fetched through the control-plane telemetry proxy.
+        For the current usage of a running Sandbox, use :meth:`get_metrics_latest`, which
+        reads the live sample from the Sandbox daemon and does not go through the Analytics API.
 
         Args:
             start (datetime | None): Start of the time range. Defaults to the Sandbox
@@ -733,6 +736,14 @@ class AsyncSandbox(SandboxDto):
 
         Returns:
             list[SandboxMetrics]: Time-ordered usage samples over the requested range.
+
+        Raises:
+            DaytonaAuthenticationError: The service answered HTTP 401. From the Analytics API,
+                this does not always mean that the API key is invalid: it also answers 401 when
+                the Sandbox has been deleted (retrying does not help) and when its access check
+                was rate limited, for example on a burst of first calls across many Sandboxes
+                (a short retry with backoff succeeds). A 401 after an earlier successful call
+                for the same Sandbox can mean that the Sandbox is gone.
         """
         if end is None:
             end = datetime.now(timezone.utc)
@@ -1029,15 +1040,26 @@ class AsyncSandbox(SandboxDto):
         timeout: float | None = 60,  # pylint: disable=unused-argument
         wait: bool = False,
     ) -> None:
-        """Deletes the Sandbox.
+        """Requests deletion of the Sandbox and returns without waiting for it to be destroyed, unless ``wait`` is True.
 
-        By default returns as soon as the deletion request is accepted (fire-and-forget).
-        Pass ``wait=True`` to block until the Sandbox reaches the 'destroyed' state.
+        By default returns as soon as the deletion request is accepted, so the Sandbox can still be
+        returned by ``get()`` and ``list()`` for a short time. Pass ``wait=True`` to block until the
+        Sandbox reaches the 'destroyed' state.
 
         Args:
             timeout (float | None): Timeout (in seconds) for the request and, when ``wait``
                 is True, for reaching 'destroyed'. 0 means no timeout. Default is 60 seconds.
             wait (bool): If True, wait until the Sandbox is destroyed. Defaults to False.
+
+        Example:
+            ```python
+            async with AsyncDaytona() as daytona:
+                sandbox = await daytona.create()
+                # ... use sandbox ...
+                await sandbox.delete()  # Returns once the deletion request is accepted
+                # Or, to return once the Sandbox is destroyed:
+                # await sandbox.delete(wait=True)
+            ```
         """
         subscription: wait_poll.WaitSubscription | None = None
         try:

@@ -27,6 +27,7 @@ type Recording struct {
 	Id string `json:"id"`
 	SizeBytes *int32 `json:"sizeBytes,omitempty"`
 	StartTime string `json:"startTime"`
+	// Status is recording, completed or failed. failed means the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); its file may be partial or unplayable.
 	Status string `json:"status"`
 	AdditionalProperties map[string]interface{}
 }

@@ -419,16 +419,24 @@ module Daytona
       sandbox_api.create_ssh_access(id, { expires_in_minutes: })
     end
 
-    # Deletes the Sandbox.
+    # Requests deletion of the Sandbox and returns without waiting for it to be destroyed, unless +wait+ is true.
     #
-    # By default returns as soon as the deletion request is accepted (matching
-    # origin/main behavior). Pass +wait: true+ to block until the Sandbox
-    # reaches the +destroyed+ state.
+    # By default returns as soon as the deletion request is accepted, so the Sandbox can
+    # still be returned by +get+ and +list+ for a short time. Pass +wait: true+ to block
+    # until the Sandbox reaches the +destroyed+ state.
     #
     # @param timeout [Numeric] Maximum wait time in seconds (defaults to 60 s).
     #   Only meaningful when +wait+ is true.
     # @param wait [Boolean] When +true+, block until the Sandbox is destroyed.
     # @return [void]
+    #
+    # @example
+    #   daytona = Daytona::Daytona.new
+    #   sandbox = daytona.create
+    #   # ... use sandbox ...
+    #   sandbox.delete # Returns once the deletion request is accepted
+    #   # Or, to return once the Sandbox is destroyed:
+    #   # sandbox.delete(wait: true)
     def delete(timeout = DEFAULT_TIMEOUT, wait: false) # rubocop:disable Metrics/MethodLength
       return delete_and_wait(timeout) if wait
 
@@ -498,7 +506,8 @@ module Daytona
     # Gets the most recent resource usage sample directly from the Sandbox daemon.
     #
     # Unlike #get_metrics, which returns aggregated historical samples, this returns the
-    # single current reading without going through the telemetry backend.
+    # single current reading without going through the telemetry backend, so it is the
+    # reliable call for the current CPU, memory and disk usage of a running Sandbox.
     #
     # @return [Daytona::SandboxMetrics]
     #
@@ -512,6 +521,17 @@ module Daytona
     end
 
     # Gets historical time-series resource usage metrics for the Sandbox.
+    #
+    # When the deployment runs a dedicated Analytics API, metrics are fetched from it
+    # directly; otherwise they are fetched through the control-plane telemetry proxy.
+    # For the current usage of a running Sandbox, use #get_metrics_latest, which reads
+    # the live sample from the Sandbox daemon and does not go through the Analytics API.
+    #
+    # An HTTP 401 from the Analytics API does not always mean that the API key is
+    # invalid: it also answers 401 when the Sandbox has been deleted (retrying does not
+    # help) and when its access check was rate limited, for example on a burst of first
+    # calls across many Sandboxes (a short retry with backoff succeeds). A 401 after an
+    # earlier successful call for the same Sandbox can mean that the Sandbox is gone.
     #
     # @param start_time [Time, nil] Start of the range. Defaults to the Sandbox creation time.
     # @param end_time [Time, nil] End of the range. Defaults to the current time.

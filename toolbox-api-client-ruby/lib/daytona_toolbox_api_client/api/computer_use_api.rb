@@ -1878,7 +1878,7 @@ module DaytonaToolboxApiClient
     end
 
     # Start a new recording
-    # Start a new screen recording session
+    # Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
     # @param [Hash] opts the optional parameters
     # @option opts [StartRecordingRequest] :request Recording options
     # @return [Recording]
@@ -1888,7 +1888,7 @@ module DaytonaToolboxApiClient
     end
 
     # Start a new recording
-    # Start a new screen recording session
+    # Start a new screen recording session. Returns once ffmpeg is capturing. If the screen cannot be captured (no display, no active console session), fails with 409 and code RECORDING_CAPTURE_FAILED; the message carries the underlying error.
     # @param [Hash] opts the optional parameters
     # @option opts [StartRecordingRequest] :request Recording options
     # @return [Array<(Recording, Integer, Hash)>] Recording data, response status code and response headers
@@ -1999,7 +1999,7 @@ module DaytonaToolboxApiClient
     end
 
     # Stop a recording
-    # Stop an active screen recording session
+    # Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording's file may be partial or unplayable, so callers must check status.
     # @param request [StopRecordingRequest] Recording ID to stop
     # @param [Hash] opts the optional parameters
     # @return [Recording]
@@ -2009,7 +2009,7 @@ module DaytonaToolboxApiClient
     end
 
     # Stop a recording
-    # Stop an active screen recording session
+    # Stop an active screen recording session. The returned status is completed, or failed if the recording did not complete cleanly (ffmpeg ended on its own, exited with an error or had to be killed); a failed recording&#39;s file may be partial or unplayable, so callers must check status.
     # @param request [StopRecordingRequest] Recording ID to stop
     # @param [Hash] opts the optional parameters
     # @return [Array<(Recording, Integer, Hash)>] Recording data, response status code and response headers

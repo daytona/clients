@@ -549,7 +549,8 @@ export class Sandbox {
    * Gets the most recent resource usage sample directly from the sandbox daemon.
    *
    * Unlike {@link getMetrics}, which returns aggregated historical samples, this returns the
-   * single current reading without going through the telemetry backend.
+   * single current reading without going through the telemetry backend, so it is the reliable
+   * call for the current CPU, memory and disk usage of a running sandbox.
    *
    * @returns The current resource usage sample for the sandbox.
    *
@@ -566,9 +567,19 @@ export class Sandbox {
   /**
    * Gets historical time-series resource usage metrics for the Sandbox.
    *
+   * When the deployment runs a dedicated Analytics API, metrics are fetched from it directly;
+   * otherwise they are fetched through the control-plane telemetry proxy. For the current usage of
+   * a running Sandbox, use {@link getMetricsLatest}, which reads the live sample from the Sandbox
+   * daemon and does not go through the Analytics API.
+   *
    * @param {Date} [start] - Start of the time range. Defaults to the Sandbox creation time.
    * @param {Date} [end] - End of the time range. Defaults to the current time.
    * @returns Time-ordered usage samples over the requested range.
+   * @throws {DaytonaAuthenticationError} The service answered HTTP 401. From the Analytics API, this
+   * does not always mean that the API key is invalid: it also answers 401 when the Sandbox has been
+   * deleted (retrying does not help) and when its access check was rate limited, for example on a
+   * burst of first calls across many Sandboxes (a short retry with backoff succeeds). A 401 after an
+   * earlier successful call for the same Sandbox can mean that the Sandbox is gone.
    *
    * @example
    * const samples = await sandbox.getMetrics()
@@ -964,17 +975,25 @@ export class Sandbox {
   }
 
   /**
-   * Deletes the Sandbox.
+   * Requests deletion of the Sandbox and returns without waiting for it to be destroyed, unless `wait` is true.
    *
-   * By default this returns as soon as the deletion request is accepted (matching
-   * historical behavior). Pass `wait = true` to block until the Sandbox reaches
-   * the 'destroyed' state.
+   * By default this returns as soon as the deletion request is accepted, so the Sandbox can still be
+   * returned by `get()` and `list()` for a short time. Pass `wait = true` to block until the Sandbox
+   * reaches the 'destroyed' state.
    *
    * @param {number} [timeout] - Timeout in seconds for the request — and, when
    *                            `wait` is true, for reaching 'destroyed'. 0 means no timeout.
    *                            Defaults to 60-second timeout.
    * @param {boolean} [wait] - If true, wait until the Sandbox is destroyed. Defaults to false.
    * @returns {Promise<void>}
+   *
+   * @example
+   * const daytona = new Daytona()
+   * const sandbox = await daytona.create()
+   * // ... use sandbox ...
+   * await sandbox.delete() // Returns once the deletion request is accepted
+   * // Or, to return once the Sandbox is destroyed:
+   * // await sandbox.delete(60, true)
    */
   @WithInstrumentation()
   public async delete(timeout = 60, wait = false): Promise<void> {

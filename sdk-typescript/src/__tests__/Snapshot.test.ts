@@ -227,14 +227,16 @@ describe('SnapshotService', () => {
     mockDynamicImport.mockResolvedValue({ ObjectStorage })
 
     const image = Image.base('python:3.12')
-    ;(image as unknown as { _contextList: Array<{ sourcePath: string; archivePath: string }> })._contextList = [
-      { sourcePath: '/tmp/context', archivePath: '.' },
-    ]
+    ;(
+      image as unknown as {
+        _contextList: Array<{ sourcePath: string; archivePath: string; dockerignorePath?: string }>
+      }
+    )._contextList = [{ sourcePath: '/tmp/context', archivePath: '.', dockerignorePath: '/tmp/context/.dockerignore' }]
 
     await expect(SnapshotService.processImageContext(objectStorageApi as never, image)).resolves.toEqual(['ctx-hash'])
     expect(objectStorageApi.getPushAccess).toHaveBeenCalledTimes(1)
     expect(ObjectStorage).toHaveBeenCalledWith(expect.objectContaining({ region: 'us-east-2' }))
-    expect(upload).toHaveBeenCalledWith('/tmp/context', 'org-1', '.')
+    expect(upload).toHaveBeenCalledWith('/tmp/context', 'org-1', '.', '/tmp/context/.dockerignore')
   })
 
   it('streams build logs when onLogs is provided for build snapshots', async () => {

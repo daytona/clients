@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from daytona.common.errors import (
+    DaytonaBadRequestError,
     DaytonaConflictError,
     DaytonaError,
     DaytonaQueueTimeoutError,
@@ -513,6 +514,38 @@ class TestAsyncSandboxOperations:
         assert request.set == {"A": "1"}
         assert request.unset == ["B"]
         assert request.unset_value_prefix is None
+
+    @pytest.mark.asyncio
+    async def test_update_env_sends_json_over_http(self, mock_async_sandbox_api, recording_http_server):
+        from daytona_toolbox_api_client_async import ApiClient, Configuration
+
+        recording_http_server.response_body = b'{"message":"Environment updated successfully"}'
+        dto = make_sandbox_dto(toolbox_proxy_url=f"{recording_http_server.url}/toolbox")
+        async with ApiClient(Configuration()) as toolbox_client:
+            sandbox = make_async_sandbox(dto, toolbox_client, mock_async_sandbox_api)
+
+            assert await sandbox.update_env({"A": "1"}, unset=["B"]) is None
+
+        [request] = recording_http_server.requests
+        assert request.method == "POST"
+        assert request.path == f"/toolbox/{dto.id}/env"
+        assert request.headers["content-type"] == "application/json"
+        assert json.loads(request.body) == {"set": {"A": "1"}, "unset": ["B"]}
+
+    @pytest.mark.asyncio
+    async def test_update_env_maps_http_errors(self, mock_async_sandbox_api, recording_http_server):
+        from daytona_toolbox_api_client_async import ApiClient, Configuration
+
+        recording_http_server.status = 400
+        recording_http_server.response_body = b'{"message":"invalid request body","code":"INVALID_REQUEST_BODY"}'
+        dto = make_sandbox_dto(toolbox_proxy_url=f"{recording_http_server.url}/toolbox")
+        async with ApiClient(Configuration()) as toolbox_client:
+            sandbox = make_async_sandbox(dto, toolbox_client, mock_async_sandbox_api)
+
+            with pytest.raises(DaytonaBadRequestError, match="invalid request body"):
+                await sandbox.update_env({"A": "1"})
+
+        assert recording_http_server.requests[0].headers["content-type"] == "application/json"
 
 
 class TestAsyncSandboxWaitForStart:

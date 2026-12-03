@@ -3,6 +3,7 @@
 
 package io.daytona.sdk;
 
+import io.daytona.sdk.exception.DaytonaConflictException;
 import io.daytona.toolbox.client.api.ComputerUseApi;
 import io.daytona.toolbox.client.model.AccessibilityInvokeRequest;
 import io.daytona.toolbox.client.model.AccessibilityNodeRequest;
@@ -41,6 +42,7 @@ import java.io.File;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -226,6 +228,31 @@ class ComputerUseTest {
         computerUse.deleteRecording("rec-1");
 
         verify(computerUseApi).deleteRecording("rec-1");
+    }
+
+    @Test
+    void startRecordingCaptureFailureIsAConflictWithItsCode() throws Exception {
+        when(computerUseApi.startRecording(any())).thenThrow(new io.daytona.toolbox.client.ApiException(
+                409, "Conflict", null,
+                "{\"statusCode\":409,\"message\":\"screen capture failed to start: ffmpeg exited with code 251\","
+                        + "\"code\":\"RECORDING_CAPTURE_FAILED\",\"source\":\"DAYTONA_DAEMON\"}"));
+
+        assertThatThrownBy(() -> computerUse.startRecording("demo"))
+                .isInstanceOfSatisfying(DaytonaConflictException.class, error -> {
+                    assertThat(error.getStatusCode()).isEqualTo(409);
+                    assertThat(error.getCode()).isEqualTo("RECORDING_CAPTURE_FAILED");
+                    assertThat(error.getMessage()).contains("ffmpeg exited with code 251");
+                });
+    }
+
+    @Test
+    void stopRecordingReturnsAFailedRecording() throws Exception {
+        Recording failed = new Recording();
+        failed.setId("rec-1");
+        failed.setStatus("failed");
+        when(computerUseApi.stopRecording(any())).thenReturn(failed);
+
+        assertThat(computerUse.stopRecording("rec-1").getStatus()).isEqualTo("failed");
     }
 
     @Test

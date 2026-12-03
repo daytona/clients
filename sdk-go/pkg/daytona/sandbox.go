@@ -1231,7 +1231,8 @@ func (s *Sandbox) GetUserHomeDir(ctx context.Context) (string, error) {
 // GetMetricsLatest returns the most recent resource usage sample directly from the sandbox daemon.
 //
 // Unlike GetMetrics, which returns aggregated historical samples, this returns the single
-// current reading without going through the telemetry backend.
+// current reading without going through the telemetry backend, so it is the reliable call
+// for the current CPU, memory and disk usage of a running sandbox.
 //
 // Example:
 //
@@ -1255,6 +1256,19 @@ func (s *Sandbox) GetMetricsLatest(ctx context.Context) (SandboxMetrics, error) 
 //
 // A nil start defaults to the sandbox creation time; a nil end defaults to the
 // current time. Samples are returned ordered ascending by timestamp.
+//
+// When the deployment runs a dedicated Analytics API, metrics are fetched from
+// it directly; otherwise they are fetched through the control-plane telemetry
+// proxy. For the current usage of a running sandbox, use GetMetricsLatest,
+// which reads the live sample from the sandbox daemon and does not go through
+// the Analytics API.
+//
+// An error matching errors.ErrAuthentication (HTTP 401) from the Analytics API
+// does not always mean that the API key is invalid: it also answers 401 when
+// the sandbox has been deleted (retrying does not help) and when its access
+// check was rate limited, for example on a burst of first calls across many
+// sandboxes (a short retry with backoff succeeds). A 401 after an earlier
+// successful call for the same sandbox can mean that the sandbox is gone.
 //
 // Example:
 //
@@ -1574,11 +1588,13 @@ func (s *Sandbox) doStopWithTimeout(ctx context.Context, timeout time.Duration, 
 	})
 }
 
-// Delete deletes the sandbox with a default timeout of 60 seconds.
+// Delete requests deletion of the sandbox and returns without waiting for it to be destroyed.
+// The API call has a default timeout of 60 seconds.
 //
-// The method issues the delete API call and returns immediately without
-// waiting for the sandbox to reach the "destroyed" state. This matches the
-// historical behavior. Use [Sandbox.DeleteAndWait] to block until destruction.
+// The method returns as soon as the deletion request is accepted, so the
+// sandbox can still be returned by [Client.Get] and [Client.List] for a short
+// time. Use [Sandbox.DeleteAndWait] to block until the sandbox reaches the
+// "destroyed" state.
 //
 // Example:
 //
@@ -1589,8 +1605,8 @@ func (s *Sandbox) Delete(ctx context.Context) error {
 	})
 }
 
-// DeleteWithTimeout deletes the sandbox with a custom timeout for the API call.
-// 0 means no timeout.
+// DeleteWithTimeout requests deletion of the sandbox, with a custom timeout for
+// the API call, and returns without waiting for it to be destroyed. 0 means no timeout.
 //
 // Like [Sandbox.Delete], this returns as soon as the API call completes
 // without waiting for the "destroyed" state. Use [Sandbox.DeleteAndWait]

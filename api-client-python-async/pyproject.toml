@@ -11,11 +11,11 @@ keywords = ["OpenAPI", "OpenAPI-Generator", "Daytona"]
 requires-python = ">=3.10"
 
 dependencies = [
-  "python-dateutil (>=2.9.0.post0)",
-  "aiohttp (>=3.14.5)",
-  "aiohttp-retry (>=2.9.1)",
-  "pydantic (>=2.14.3)",
-  "typing-extensions (>=4.16.0)",
+  "python-dateutil (>=2.8.2,<5)",
+  "aiohttp (>=3.14.4,<4)",
+  "aiohttp-retry (>=2.8.3,<3)",
+  "pydantic (>=2.8.0,<3)",
+  "typing-extensions (>=4.6.1,<5)",
 ]
 
 [project.urls]

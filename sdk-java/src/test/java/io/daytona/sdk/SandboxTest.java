@@ -533,6 +533,60 @@ class SandboxTest {
     }
 
     @Test
+    void updateEnvSendsJsonBodyOverHttp() throws Exception {
+        try (okhttp3.mockwebserver.MockWebServer server = new okhttp3.mockwebserver.MockWebServer()) {
+            server.enqueue(new okhttp3.mockwebserver.MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("{\"message\":\"Environment updated successfully\"}"));
+            server.enqueue(new okhttp3.mockwebserver.MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("{\"message\":\"Environment updated successfully\"}"));
+            Sandbox live = new Sandbox(sandboxApi, TestSupport.config(),
+                    TestSupport.sandboxWithToolboxUrl("sb-1", SandboxState.STARTED, server.url("/toolbox").toString()),
+                    () -> null, mockSubscriptionManager());
+            ObjectMapper mapper = new ObjectMapper();
+
+            live.updateEnv(Collections.singletonMap("FOO", "bar"), Collections.singletonList("BAZ"));
+            live.updateEnv(Collections.singletonMap("ONLY", "set"));
+
+            okhttp3.mockwebserver.RecordedRequest withUnset = server.takeRequest(5, TimeUnit.SECONDS);
+            assertThat(withUnset).isNotNull();
+            assertThat(withUnset.getMethod()).isEqualTo("POST");
+            assertThat(withUnset.getPath()).isEqualTo("/toolbox/sb-1/env");
+            assertThat(withUnset.getHeader("Content-Type")).startsWith("application/json");
+            assertThat(mapper.readTree(withUnset.getBody().readUtf8()))
+                    .isEqualTo(mapper.readTree("{\"set\":{\"FOO\":\"bar\"},\"unset\":[\"BAZ\"]}"));
+
+            okhttp3.mockwebserver.RecordedRequest setOnly = server.takeRequest(5, TimeUnit.SECONDS);
+            assertThat(setOnly).isNotNull();
+            assertThat(setOnly.getHeader("Content-Type")).startsWith("application/json");
+            assertThat(mapper.readTree(setOnly.getBody().readUtf8()))
+                    .isEqualTo(mapper.readTree("{\"set\":{\"ONLY\":\"set\"},\"unset\":[]}"));
+        }
+    }
+
+    @Test
+    void updateEnvMapsHttpErrors() throws Exception {
+        try (okhttp3.mockwebserver.MockWebServer server = new okhttp3.mockwebserver.MockWebServer()) {
+            server.enqueue(new okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(400)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("{\"message\":\"invalid request body\",\"code\":\"INVALID_REQUEST_BODY\"}"));
+            Sandbox live = new Sandbox(sandboxApi, TestSupport.config(),
+                    TestSupport.sandboxWithToolboxUrl("sb-1", SandboxState.STARTED, server.url("/toolbox").toString()),
+                    () -> null, mockSubscriptionManager());
+
+            assertThatThrownBy(() -> live.updateEnv(Collections.singletonMap("FOO", "bar")))
+                    .isInstanceOf(DaytonaBadRequestException.class)
+                    .hasMessageContaining("invalid request body");
+
+            okhttp3.mockwebserver.RecordedRequest request = server.takeRequest(5, TimeUnit.SECONDS);
+            assertThat(request).isNotNull();
+            assertThat(request.getHeader("Content-Type")).startsWith("application/json");
+        }
+    }
+
+    @Test
     void userDirectoryMethodsUseInfoApi() {
         TestSupport.setField(sandbox, "infoApi", infoApi);
         when(infoApi.getUserHomeDir()).thenReturn(new UserHomeDirResponse().dir("/home/daytona"));

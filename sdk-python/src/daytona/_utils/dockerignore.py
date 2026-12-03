@@ -35,8 +35,11 @@ _REPEAT = re.compile(r"\{([0-9]+)(,([0-9]*))?\}")
 _MAX_REPEAT = 1000
 # Characters that make a pattern more than a plain path prefix.
 _WILDCARD_CHARS = frozenset("*[]?^\\")
-# Escapes that mean a character class in Go's regexp, and the same thing in Python's with re.ASCII.
+# Escapes that mean a character class in Go's regexp. With re.ASCII, Python's \d and \w match
+# what Go's do; its \s also matches \v, so \s and \S are spelled out with _GO_SPACE.
 _PERL_CLASS_ESCAPES = frozenset("dDsSwW")
+# Go's \s.
+_GO_SPACE = "\\t\\n\\f\\r "
 # POSIX classes Go's regexp accepts in brackets, as Python class ranges.
 _POSIX_CLASSES = {
     "alnum": "0-9A-Za-z",
@@ -207,28 +210,54 @@ def _regex_class_char(regex: str, index: int) -> tuple[str, str, int]:
     return re.escape(char), char, index
 
 
+def _class_union(body: str, complements: list[str], negated: bool) -> str:
+    """A class holding ``body`` plus the complement of each set in ``complements``.
+
+    Go's ``[:^name:]`` and ``\\S`` are such complements. A Python class cannot hold a negated set, so a class
+    with complements becomes an alternation, or a lookahead when ``negated``.
+    """
+    if not complements:
+        return f"[{'^' if negated else ''}{body}]"
+    if not body and len(complements) == 1:
+        return f"[{complements[0]}]" if negated else f"[^{complements[0]}]"
+    if not negated:
+        return "(?:" + "|".join(([f"[{body}]"] if body else []) + [f"[^{c}]" for c in complements]) + ")"
+    # Outside body and inside every complemented set.
+    lookaheads = (f"(?![{body}])" if body else "") + "".join(f"(?=[{c}])" for c in complements)
+    return f"(?:{lookaheads}[\\s\\S])"
+
+
 def _translate_regex_class(regex: str, index: int) -> tuple[str, int]:
     """Translate a Go regexp bracket expression starting after its ``[``."""
-    translated = "["
-    if index < len(regex) and regex[index] == "^":
-        translated += "^"
+    translated = ""
+    complements: list[str] = []
+    negated = index < len(regex) and regex[index] == "^"
+    if negated:
         index += 1
     first = True
     while True:
         if index >= len(regex):
             raise ValueError("missing closing ]")
         if regex[index] == "]" and not first:
-            return translated + "]", index + 1
+            return _class_union(translated, complements, negated), index + 1
         first = False
         if regex.startswith("[:", index) and (end := regex.find(":]", index + 2)) != -1:
             name = regex[index + 2 : end]
-            if name not in _POSIX_CLASSES:
+            class_name = name.removeprefix("^")
+            if class_name not in _POSIX_CLASSES:
                 raise ValueError(f"unsupported character class [:{name}:]")
-            translated += _POSIX_CLASSES[name]
+            if name.startswith("^"):
+                complements.append(_POSIX_CLASSES[class_name])
+            else:
+                translated += _POSIX_CLASSES[class_name]
             index = end + 2
             continue
         if regex[index] == "\\" and regex[index + 1 : index + 2] in _PERL_CLASS_ESCAPES:
-            translated += regex[index : index + 2]
+            escape = regex[index + 1]
+            if escape == "S":
+                complements.append(_GO_SPACE)
+            else:
+                translated += _GO_SPACE if escape == "s" else regex[index : index + 2]
             index += 2
             continue
         low_fragment, low, index = _regex_class_char(regex, index)
@@ -248,6 +277,10 @@ def _translate_escape(regex: str, index: int) -> tuple[str, int]:
         char, index = escaped
         return re.escape(char), index
     char = regex[index + 1]
+    if char == "s":
+        return f"[{_GO_SPACE}]", index + 2
+    if char == "S":
+        return f"[^{_GO_SPACE}]", index + 2
     if char in _PERL_CLASS_ESCAPES:
         return regex[index : index + 2], index + 2
     if char in _ASSERTION_ESCAPES:

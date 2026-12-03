@@ -102,6 +102,12 @@ jobs:
         with:
           run-go-work-sync: 'false'
           install-swag: 'false'
+      - name: Check request media types in the vendored specs
+        run: |
+          node --test hack/check-request-media-types.test.mjs
+          out="$(node hack/check-request-media-types.mjs)"
+          echo "$out"
+          grep -q '^Request media types declared in .*openapi-specs/toolbox\.json' <<<"$out" || { echo "::error::the request media type check did not run on the vendored specs"; exit 1; }
       - name: Generate clients and docs
         run: |
           source "$(poetry env info --path)/bin/activate"
@@ -167,6 +173,54 @@ jobs:
           (cd analytics-api-client-java && ./gradlew publishToMavenLocal -x test)
       - name: Run tests
         run: yarn test
+
+  # The Python SDK and API clients on the oldest (lowest-direct: every direct
+  # dependency at its floor) and the newest dependency releases their ranges
+  # allow, so neither end of a range is untested. Python 3.14 is left out: the
+  # pydantic floor (2.8) has no wheels there, and Image.debian_slim() refuses
+  # 3.14 as its default Python version. The test tools stay at their floors
+  # too: pytest-asyncio 1.x needs a newer typing-extensions than its floor.
+  python-dependency-ranges:
+    name: Python (${{ matrix.python }}, ${{ matrix.resolution }} dependencies)
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: '3.10', resolution: lowest-direct }
+          - { python: '3.12', resolution: lowest-direct }
+          - { python: '3.13', resolution: lowest-direct }
+          - { python: '3.10', resolution: highest }
+          - { python: '3.12', resolution: highest }
+          - { python: '3.13', resolution: highest }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # Pinned: the lowest-direct resolution should not change with uv releases.
+          version: '0.13.6'
+      - name: Install the SDK and API clients
+        env:
+          RESOLUTION: ${{ matrix.resolution }}
+        run: |
+          set -euo pipefail
+          uv venv --python "$(command -v python)" .venv-deps
+          VIRTUAL_ENV=.venv-deps uv pip install --resolution "$RESOLUTION" \
+            -e ./sdk-python -e ./api-client-python -e ./api-client-python-async \
+            -e ./toolbox-api-client-python -e ./toolbox-api-client-python-async \
+            -e ./analytics-api-client-python -e ./analytics-api-client-python-async \
+            "pytest>=8" "pytest-asyncio>=0.24" "pytest-timeout>=2" "packaging>=24"
+          VIRTUAL_ENV=.venv-deps uv pip list
+      - name: Every requirement is at its floor
+        if: matrix.resolution == 'lowest-direct'
+        run: .venv-deps/bin/python hack/python-floors-check.py
+      - name: SDK unit tests
+        run: .venv-deps/bin/python -m pytest sdk-python/tests/ -q --ignore=sdk-python/tests/test_e2e.py --ignore=sdk-python/tests/test_async_e2e.py
 
   build:
     name: Build clients

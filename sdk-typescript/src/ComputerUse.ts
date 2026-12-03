@@ -641,8 +641,14 @@ export class RecordingService {
   /**
    * Starts a new screen recording session
    *
+   * Returns once the screen is being captured. A recording whose capture fails after it started is
+   * reported with `status` `failed` by `stop()`, `get()` and `list()`.
+   *
    * @param {string} [label] - Optional custom label for the recording
    * @returns {Promise<Recording>} Started recording details
+   * @throws {DaytonaConflictError} With `code` `RECORDING_CAPTURE_FAILED` (HTTP 409) when the screen
+   * cannot be captured, for example with no X display or no active Windows console session. The
+   * message carries the underlying error.
    *
    * @example
    * ```typescript
@@ -660,14 +666,24 @@ export class RecordingService {
   /**
    * Stops an active screen recording session
    *
+   * A successful return does not mean the file is usable: check `status` first. Only a `completed`
+   * recording has a usable file at `filePath`. `failed` means the recording did not complete cleanly
+   * (ffmpeg ended on its own, exited with an error or had to be killed), and its file may be partial
+   * or unplayable. Treat any other value as not usable. Older sandbox daemons throw a not-found error
+   * instead when the recording's capture had already ended on its own.
+   *
    * @param {string} id - The ID of the recording to stop
    * @returns {Promise<Recording>} Stopped recording details
    *
    * @example
    * ```typescript
    * const result = await sandbox.computerUse.recording.stop(recording.id);
-   * console.log(`Recording stopped: ${result.durationSeconds} seconds`);
-   * console.log(`Saved to: ${result.filePath}`);
+   * if (result.status === 'completed') {
+   *   console.log(`Recording stopped: ${result.durationSeconds} seconds`);
+   *   console.log(`Saved to: ${result.filePath}`);
+   * } else {
+   *   console.log(`Recording ${result.id} ended with status ${result.status}`);
+   * }
    * ```
    */
   @WithInstrumentation()
@@ -677,6 +693,10 @@ export class RecordingService {
 
   /**
    * Lists all recordings (active and completed)
+   *
+   * A recording that did not complete cleanly stays in the list with `status` `failed`. A recording
+   * with `status` `recording` is still live. Check a recording's `status` as described on `stop()`
+   * before using its file.
    *
    * @returns {Promise<ListRecordingsResponse>} List of all recordings
    *
@@ -696,6 +716,10 @@ export class RecordingService {
 
   /**
    * Gets details of a specific recording by ID
+   *
+   * While `status` is `recording` the recording is live, so do not use its file yet. A recording
+   * whose capture failed is still returned, with `status` `failed`. Check a recording's `status` as
+   * described on `stop()` before using its file.
    *
    * @param {string} id - The ID of the recording to retrieve
    * @returns {Promise<Recording>} Recording details
