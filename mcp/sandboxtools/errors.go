@@ -55,7 +55,15 @@ func readDaemonError(resp *http.Response) error {
 			}
 		}
 	}
-	if failure.Message == "" {
+	switch {
+	case failure.Code == "" && resp.StatusCode == http.StatusForbidden:
+		// A toolbox refusal carries a Daytona error. A 403 without one came
+		// from something in front of the toolbox; a web firewall, for one,
+		// refuses some file names in a request's path argument.
+		failure.Message = "HTTP 403 with no Daytona error: something in front of the sandbox refused the request, " +
+			"such as a web firewall that refuses some file names; for a file, use sandbox_exec instead " +
+			"(cat to read it, a heredoc to write it)"
+	case failure.Message == "":
 		failure.Message = http.StatusText(resp.StatusCode)
 	}
 	if traceID := resp.Header.Get("x-daytona-trace-id"); traceID != "" {

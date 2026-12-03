@@ -65,6 +65,34 @@ func TestDaemonError_whenGuestCannotSetTrustedCode(t *testing.T) {
 	require.Contains(t, text.Text, "trace-example")
 }
 
+func TestForbiddenWithoutDaytonaError_pointsAtSandboxExec(t *testing.T) {
+	for _, tc := range []struct {
+		name, contentType, body string
+		advice                  bool
+	}{
+		{"firewall page", "text/html", "<html><head><title>403 Forbidden</title></head></html>", true},
+		{"JSON without a code", "application/json", `{"message":"no"}`, true},
+		{"toolbox refusal", "application/json", `{"code":"FORBIDDEN","message":"sandbox token does not grant fs","source":"DAYTONA_PROXY"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			resp := &http.Response{
+				StatusCode: http.StatusForbidden,
+				Header:     http.Header{"Content-Type": {tc.contentType}},
+				Body:       io.NopCloser(strings.NewReader(tc.body)),
+			}
+			defer func() { require.NoError(t, resp.Body.Close()) }()
+			// When
+			result := (&call{}).failure(readDaemonError(resp))
+			// Then: only a refusal from outside the toolbox suggests sandbox_exec.
+			text, ok := result.Tool.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+			require.True(t, strings.HasPrefix(text.Text, "FORBIDDEN: "), text.Text)
+			require.Equal(t, tc.advice, strings.Contains(text.Text, "sandbox_exec"), text.Text)
+		})
+	}
+}
+
 func TestOlderDaemon_whenOnlyFallbackRouteMatches(t *testing.T) {
 	// Given
 	for _, tc := range []struct {
