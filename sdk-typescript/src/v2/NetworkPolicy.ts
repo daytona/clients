@@ -23,7 +23,8 @@ export function serializeNetworkPolicyInput(input: unknown): Record<string, unkn
   if (!isRecord(input)) {
     throw new BadRequestError('networkPolicy must be an object', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   }
-  const unknownFields = Object.keys(input).filter((field) => !INPUT_FIELDS.has(field))
+  // Inherited enumerable keys count, and a symbol key is refused, as for options objects.
+  const unknownFields = enumerableKeys('networkPolicy', input).filter((field) => !INPUT_FIELDS.has(field))
   if (unknownFields.length > 0) {
     throw new BadRequestError(`networkPolicy contains unknown fields: ${unknownFields.join(', ')}`, { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   }

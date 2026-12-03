@@ -143,6 +143,22 @@ describe('network policy outbound proxy', () => {
     expect(serializeNetworkPolicyInput({ outboundProxy: proxy })).toEqual({ outbound_proxy: body })
   })
 
+  it('refuses inherited and symbol keys on networkPolicy', async () => {
+    const inherited = Object.assign(Object.create({ extra: true }) as object, { blockAll: true })
+    expect(() => serializeNetworkPolicyInput(inherited)).toThrow('networkPolicy contains unknown fields: extra')
+    expect(() => serializeNetworkPolicyInput({ blockAll: true, [Symbol('extra')]: 1 })).toThrow(BadRequestError)
+    // An inherited known key is still read, as before.
+    expect(serializeNetworkPolicyInput(Object.create({ blockAll: true }) as object)).toStrictEqual({ block_all: true })
+    const api = await startFakeApi([])
+    const client = withApiUrl(api.url, () => new Daytona({ apiKey: 'key' }))
+    try {
+      await expect(client.create('python:3.12', { networkPolicy: inherited })).rejects.toMatchObject({ code: 'BAD_REQUEST', source: 'SDK' })
+    } finally {
+      await api.close()
+    }
+    expect(api.requests).toHaveLength(0)
+  })
+
   it('refuses inherited and symbol keys', () => {
     const inherited = Object.assign(Object.create({ port: 1 }) as object, { url: 'https://p.example' })
     expect(() => serializeNetworkPolicyInput({ outboundProxy: inherited })).toThrow('networkPolicy.outboundProxy contains unknown fields: port')
