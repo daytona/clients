@@ -1190,7 +1190,11 @@ class AsyncDaytona:
         """Search sandboxes across every region (``GET /sandboxes/search``), one page.
 
         Every parameter is optional and they combine as AND. ``q`` is free text
-        over name and image (or an exact id); ``name_prefix``/``id_prefix`` match
+        matched word by word: a sandbox matches when any word of ``q`` is a
+        word of its name or image reference (whole words, no prefix matching),
+        and a ``q`` shaped like a sandbox id also matches that sandbox. Results
+        follow ``sort`` / ``order`` only, never relevance.
+        ``name_prefix``/``id_prefix`` match
         the start of the name or id; ``states``, ``sandbox_class`` and
         ``region`` accept a single value or a list (any-of). A ``region`` that
         contains other regions (a geo group, or ``earth``) matches every

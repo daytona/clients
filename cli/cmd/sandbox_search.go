@@ -61,6 +61,7 @@ func newSandboxSearchCommand() *cobra.Command {
 		Annotations: map[string]string{annotationFreeTextFrom: "0"},
 		Short:       "Search sandboxes across regions",
 		Long: "Search sandboxes across regions. The query is optional: filters alone select a set.\n" +
+			"The query is matched word by word: a sandbox matches when any word of it is a word of the sandbox name or image reference (whole words, no prefix matching: use --name-prefix or --image-ref-prefix); a query shaped like a sandbox ID also matches that sandbox. Results follow --sort and --order (newest first by default), not relevance.\n" +
 			"Search is eventually consistent: a sandbox just created may not appear yet, and one just changed or deleted can show its old state, for a few seconds.\n" +
 			"--status takes the API's statuses (running, stopped, ...), not the SDKs' sandbox states (started, destroyed, ...).\n" +
 			"The platform currently leaves deleted sandboxes out of search results, so --status deleted returns none.\nExamples:\n  daytona sandbox search python\n  daytona sandbox search worker --status running --class linux --region region-a\n  daytona sandbox search --status running\n  daytona sandbox search sandbox-example",
