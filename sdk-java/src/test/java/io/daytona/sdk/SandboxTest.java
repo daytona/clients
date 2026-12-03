@@ -1985,6 +1985,51 @@ class SandboxTest {
         assertThat(sandbox.getErrorReason()).isNull();
     }
 
+    static Stream<Arguments> analyticsMetricsErrors() {
+        return Stream.of(
+                Arguments.of(404, "Sandbox not found", null, DaytonaNotFoundException.class),
+                Arguments.of(429, "Daytona API rate limit exceeded", "10", DaytonaRateLimitException.class),
+                Arguments.of(401, "Unauthorized", null,
+                        io.daytona.sdk.exception.DaytonaAuthenticationException.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("analyticsMetricsErrors")
+    void getMetricsMapsAnalyticsApiErrorsToSdkExceptions(
+            int status, String message, String retryAfter, Class<? extends DaytonaException> errorClass)
+            throws Exception {
+        try (okhttp3.mockwebserver.MockWebServer server = new okhttp3.mockwebserver.MockWebServer()) {
+            okhttp3.mockwebserver.MockResponse response = new okhttp3.mockwebserver.MockResponse()
+                    .setResponseCode(status)
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("{\"message\":\"" + message + "\"}");
+            if (retryAfter != null) {
+                response.setHeader("Retry-After", retryAfter);
+            }
+            server.enqueue(response);
+            String analyticsUrl = server.url("/").toString();
+            Sandbox analyticsSandbox = new Sandbox(sandboxApi, TestSupport.config(),
+                    TestSupport.mainSandbox("sb-1", SandboxState.STARTED), () -> analyticsUrl,
+                    mockSubscriptionManager());
+
+            assertThatThrownBy(() -> analyticsSandbox.getMetrics(null, null))
+                    .isInstanceOfSatisfying(errorClass, e -> {
+                        assertThat(e.getStatusCode()).isEqualTo(status);
+                        assertThat(e).hasMessage(message);
+                        if (retryAfter != null) {
+                            assertThat(e.getHeaders()).containsEntry("retry-after", retryAfter);
+                        }
+                    });
+
+            okhttp3.mockwebserver.RecordedRequest request = server.takeRequest(5, TimeUnit.SECONDS);
+            assertThat(request).isNotNull();
+            assertThat(request.getMethod()).isEqualTo("GET");
+            assertThat(request.getPath()).startsWith("/organization/org-1/sandbox/sb-1/telemetry/metrics?");
+            assertThat(request.getHeader("Authorization")).isEqualTo("Bearer test-key");
+            assertThat(server.getRequestCount()).isEqualTo(1);
+        }
+    }
+
     private EventSubscriptionManager mockSubscriptionManager() {
         EventSubscriptionManager mockManager = mock(EventSubscriptionManager.class);
         lenient().when(mockManager.subscribe(any(), any(), any())).thenReturn("mock-sub-id");

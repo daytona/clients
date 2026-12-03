@@ -1263,12 +1263,12 @@ func (s *Sandbox) GetMetricsLatest(ctx context.Context) (SandboxMetrics, error) 
 // which reads the live sample from the sandbox daemon and does not go through
 // the Analytics API.
 //
-// An error matching errors.ErrAuthentication (HTTP 401) from the Analytics API
-// does not always mean that the API key is invalid: it also answers 401 when
-// the sandbox has been deleted (retrying does not help) and when its access
-// check was rate limited, for example on a burst of first calls across many
-// sandboxes (a short retry with backoff succeeds). A 401 after an earlier
-// successful call for the same sandbox can mean that the sandbox is gone.
+// An error matching errors.ErrNotFound means the sandbox was not found, for
+// example because it has been deleted; retrying does not help. An error
+// matching errors.ErrRateLimit means the request was rate limited, for example
+// its access check on a burst of first calls across many sandboxes; retry after
+// the delay in the error's Retry-After header. An error matching
+// errors.ErrAuthentication means the API key or token was not accepted.
 //
 // Example:
 //
@@ -1302,7 +1302,7 @@ func (s *Sandbox) GetMetrics(ctx context.Context, start, end *time.Time) ([]Sand
 		if analyticsURL != "" {
 			points, httpResp, err := s.getAnalyticsMetrics(ctx, analyticsURL, from, to)
 			if err != nil {
-				return nil, errors.ConvertAPIError(err, httpResp)
+				return nil, errors.ConvertAnalyticsError(err, httpResp)
 			}
 			return pivotSandboxMetricPoints(points), nil
 		}

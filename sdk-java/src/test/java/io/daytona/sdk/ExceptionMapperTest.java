@@ -44,6 +44,28 @@ class ExceptionMapperTest {
     }
 
     @Test
+    void callAnalyticsMapsStatusMessageAndHeaders() {
+        assertThatThrownBy(() -> ExceptionMapper.callAnalytics(() -> {
+            throw new io.daytona.analytics.api.client.ApiException(404, "missing", null,
+                    "{\"message\":\"Sandbox not found\"}");
+        })).isInstanceOf(DaytonaNotFoundException.class).hasMessage("Sandbox not found");
+
+        assertThatThrownBy(() -> ExceptionMapper.callAnalytics(() -> {
+            throw new io.daytona.analytics.api.client.ApiException(429, "limit",
+                    Map.of("Retry-After", java.util.List.of("10")),
+                    "{\"message\":\"Daytona API rate limit exceeded\"}");
+        })).isInstanceOfSatisfying(DaytonaRateLimitException.class, e -> {
+            assertThat(e).hasMessage("Daytona API rate limit exceeded");
+            assertThat(e.getHeaders()).containsEntry("Retry-After", "10");
+        });
+
+        assertThatThrownBy(() -> ExceptionMapper.callAnalytics(() -> {
+            throw new io.daytona.analytics.api.client.ApiException(401, "auth", null,
+                    "{\"message\":\"Unauthorized\"}");
+        })).isInstanceOf(DaytonaAuthenticationException.class).hasMessage("Unauthorized");
+    }
+
+    @Test
     void callToolboxMapsForbiddenAndNotFound() {
         assertThatThrownBy(() -> ExceptionMapper.callToolbox(() -> {
             throw new io.daytona.toolbox.client.ApiException(403, "forbidden", null, "{\"error\":\"blocked\"}");

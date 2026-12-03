@@ -21,6 +21,7 @@ import io.daytona.api.client.model.SandboxVolume;
 import io.daytona.api.client.model.ToolboxProxyUrl;
 import io.daytona.api.client.model.UpdateSandboxNetworkSettings;
 import io.daytona.api.client.model.UpdateSandboxSecrets;
+import io.daytona.sdk.exception.DaytonaAuthenticationException;
 import io.daytona.sdk.exception.DaytonaException;
 import io.daytona.sdk.exception.DaytonaNotFoundException;
 import io.daytona.sdk.exception.DaytonaQueueTimeoutException;
@@ -633,7 +634,13 @@ public class Sandbox {
      * @param start start of the time range, or {@code null} for the sandbox creation time
      * @param end end of the time range, or {@code null} for the current time
      * @return time-ordered usage samples over the requested range
-     * @throws DaytonaException if the request fails
+     * @throws DaytonaNotFoundException if the sandbox was not found, for example because it has
+     *         been deleted; retrying does not help
+     * @throws DaytonaRateLimitException if the request was rate limited, for example its access
+     *         check on a burst of first calls across many sandboxes; retry after the delay in the
+     *         {@code retry-after} header ({@link DaytonaException#getHeaders()})
+     * @throws DaytonaAuthenticationException if the API key or token was not accepted
+     * @throws DaytonaException if the request fails for another reason
      */
     public List<SandboxMetrics> getMetrics(OffsetDateTime start, OffsetDateTime end) {
         OffsetDateTime to = end != null ? end : OffsetDateTime.now();
@@ -643,7 +650,7 @@ public class Sandbox {
         String analyticsApiUrl = analyticsApiUrlProvider.get();
 
         if (analyticsApiUrl != null && !analyticsApiUrl.isEmpty()) {
-            List<ModelsMetricPoint> points = ExceptionMapper.callMain(
+            List<ModelsMetricPoint> points = ExceptionMapper.callAnalytics(
                     () -> buildAnalyticsTelemetryApi(analyticsApiUrl)
                             .organizationOrganizationIdSandboxSandboxIdTelemetryMetricsGet(
                                     organizationId, id, from.toString(), to.toString(),

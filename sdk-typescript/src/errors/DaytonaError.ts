@@ -66,9 +66,7 @@ export class DaytonaBadRequestError extends DaytonaError {}
 /**
  * A Daytona service did not accept the request's credentials (HTTP 401).
  *
- * Usually the API key or token is missing, invalid or expired. A 401 can also have other causes:
- * when the deployment runs a dedicated Analytics API, the one behind `Sandbox.getMetrics()` also
- * answers 401 for a deleted sandbox or a rate-limited access check (see that method).
+ * Usually the API key or token is missing, invalid or expired.
  */
 export class DaytonaAuthenticationError extends DaytonaError {}
 /** The authenticated caller lacks permission for the operation (HTTP 403). */

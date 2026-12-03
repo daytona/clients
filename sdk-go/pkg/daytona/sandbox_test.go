@@ -1657,3 +1657,51 @@ func TestPauseWaitErrorStateExposesNoCause(t *testing.T) {
 	require.Contains(t, err.Error(), "Sandbox pause failed: sandbox entered error state")
 	require.Nil(t, stderrors.Unwrap(err), "a local wait error exposes no cause")
 }
+
+func TestSandboxGetMetricsAnalyticsAPIErrors(t *testing.T) {
+	cases := []struct {
+		status     int
+		message    string
+		retryAfter string
+		sentinel   error
+	}{
+		{http.StatusNotFound, "Sandbox not found", "", errors.ErrNotFound},
+		{http.StatusTooManyRequests, "Daytona API rate limit exceeded", "10", errors.ErrRateLimit},
+		{http.StatusUnauthorized, "Unauthorized", "", errors.ErrAuthentication},
+	}
+	for _, tc := range cases {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			var requests atomic.Int32
+			analytics := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/organization/org-1/sandbox/test-id/telemetry/metrics", r.URL.Path)
+				assert.Equal(t, "Bearer test-api-key", r.Header.Get("Authorization"))
+				if tc.retryAfter != "" {
+					w.Header().Set("Retry-After", tc.retryAfter)
+				}
+				writeJSONResponse(t, w, tc.status, map[string]string{"message": tc.message})
+			}))
+			defer analytics.Close()
+			api := httptest.NewServer(http.NotFoundHandler())
+			defer api.Close()
+
+			client := createTestClientWithServer(t, api)
+			client.analyticsAPIURL = analytics.URL
+			client.analyticsAPIURLFetched = true
+			sandbox := newSandboxForTest(client, "test-id", "test", apiclient.SANDBOXSTATE_STARTED, "us-east-1", 60, -1, false, nil)
+			sandbox.OrganizationId = "org-1"
+
+			_, err := sandbox.GetMetrics(context.Background(), nil, nil)
+
+			require.Error(t, err)
+			assert.ErrorIs(t, err, tc.sentinel)
+			var de *errors.DaytonaError
+			require.True(t, stderrors.As(err, &de))
+			assert.Equal(t, tc.status, de.StatusCode)
+			assert.Equal(t, tc.message, de.Message)
+			assert.Equal(t, tc.retryAfter, de.Headers.Get("Retry-After"))
+			assert.Equal(t, int32(1), requests.Load())
+		})
+	}
+}

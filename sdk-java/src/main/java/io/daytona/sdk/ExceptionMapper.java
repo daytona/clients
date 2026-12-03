@@ -87,6 +87,14 @@ final class ExceptionMapper {
         }
     }
 
+    static <T> T callAnalytics(AnalyticsSupplier<T> supplier) {
+        try {
+            return supplier.get();
+        } catch (io.daytona.analytics.api.client.ApiException e) {
+            throw map(e.getCode(), e.getResponseBody(), flattenHeaders(e.getResponseHeaders()), e);
+        }
+    }
+
     static <T> T callToolbox(ToolboxSupplier<T> supplier) {
         try {
             return supplier.get();
@@ -331,6 +339,11 @@ final class ExceptionMapper {
     @FunctionalInterface
     interface MainRunnable {
         void run() throws io.daytona.api.client.ApiException;
+    }
+
+    @FunctionalInterface
+    interface AnalyticsSupplier<T> {
+        T get() throws io.daytona.analytics.api.client.ApiException;
     }
 
     @FunctionalInterface
