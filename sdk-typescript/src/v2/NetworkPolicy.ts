@@ -6,7 +6,7 @@
 import type { AxiosResponse } from 'axios'
 import { BadRequestError } from './errors/DaytonaError.js'
 import type { NetworkPolicy, NetworkPolicyInfo, NetworkPolicyInput, OutboundProxy } from './types.js'
-import { badRequest } from './options.js'
+import { badRequest, enumerableKeys } from './options.js'
 import { deepFrozen } from './frozen.js'
 
 const INPUT_FIELDS = new Set(['blockAll', 'allowCidrs', 'allowDomains', 'outboundProxy'])
@@ -73,7 +73,8 @@ function serializeOutboundProxy(input: unknown): Record<string, unknown> {
   if (!isRecord(input)) {
     throw badRequest('networkPolicy.outboundProxy must be an object')
   }
-  const unknownFields = Object.keys(input).filter((field) => !OUTBOUND_PROXY_FIELDS.has(field))
+  // Inherited enumerable keys count, and a symbol key is refused, as for options objects.
+  const unknownFields = enumerableKeys('networkPolicy.outboundProxy', input).filter((field) => !OUTBOUND_PROXY_FIELDS.has(field))
   if (unknownFields.length > 0) {
     throw badRequest(`networkPolicy.outboundProxy contains unknown fields: ${unknownFields.join(', ')}`)
   }

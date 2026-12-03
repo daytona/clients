@@ -161,10 +161,32 @@ def test_sync_client_reads_outbound_proxy_without_credentials() -> None:
         ),
     ],
 )
-def test_invalid_outbound_proxy_is_refused_before_sending(proxy: object, message: str) -> None:
+def test_the_serializer_refuses_an_invalid_outbound_proxy(proxy: object, message: str) -> None:
     with pytest.raises(BadRequestError, match=message) as raised:
         serialize_network_policy_input({"outbound_proxy": proxy})  # type: ignore[typeddict-item]
     assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")
+
+
+async def test_a_refused_outbound_proxy_sends_no_request() -> None:
+    with FakeApi([]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(BadRequestError, match="must use https when credentials_secret is set"):
+                await lazy_sandbox(client, "sbx").update_network_policy(
+                    network_policy={
+                        "block_all": True,
+                        "outbound_proxy": {"url": "http://p.example", "credentials_secret": "creds"},
+                    },
+                    if_match='"np-1"',
+                )
+            with pytest.raises(BadRequestError, match="outbound_proxy.url must be a string"):
+                await client.create(
+                    "python:3.12",
+                    network_policy={"outbound_proxy": {"url": 8080}},  # type: ignore[typeddict-item]
+                )
+        finally:
+            await client.close()
+    assert api.requests == []
 
 
 @pytest.mark.parametrize("url", ["http://proxy.example.com", "https://proxy.example.com"])
@@ -187,6 +209,28 @@ def test_outbound_proxy_left_to_the_api(proxy: dict[str, object]) -> None:
     # Everything else the contract states about the URL (hosts, ports, paths,
     # private addresses) is checked by the API.
     assert serialize_network_policy_input({"outbound_proxy": proxy}) == {"outbound_proxy": proxy}  # type: ignore[typeddict-item]
+
+
+@pytest.mark.parametrize(
+    ("outbound_proxy", "expected"),
+    [
+        (None, None),
+        (
+            {"url": "http://p.example:80", "credentials_secret": None},
+            OutboundProxy(url="http://p.example:80"),
+        ),
+    ],
+)
+async def test_a_null_optional_field_reads_as_absent(outbound_proxy: object, expected: object) -> None:
+    # As for every optional response field, and as in TypeScript and Go.
+    desired = {"version": 3, "block_all": False, "allow_cidrs": [], "outbound_proxy": outbound_proxy}
+    with FakeApi([_policy_response(desired, status=200)]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            policy = await lazy_sandbox(client, "sbx").get_network_policy()
+        finally:
+            await client.close()
+    assert policy.desired is not None and policy.desired.outbound_proxy == expected
 
 
 @pytest.mark.parametrize(

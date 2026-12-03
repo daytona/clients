@@ -21,7 +21,7 @@ type NetworkPolicySpec struct {
 	// A non-null domain list cannot be combined with BlockAll=false.
 	AllowDomains *[]string
 	// OutboundProxy sends web egress through an HTTP or HTTPS forward proxy;
-	// nil leaves egress unproxied. macOS sandboxes refuse it.
+	// nil leaves egress unproxied. Linux only: macOS sandboxes refuse it.
 	OutboundProxy *OutboundProxySpec
 }
 
@@ -32,8 +32,9 @@ type OutboundProxySpec struct {
 	URL string
 	// CredentialsSecret names a project secret whose value is
 	// username:password, sent to the proxy as basic proxy authorization. It
-	// needs an https URL; empty uses the proxy without credentials and sends
-	// no credentials_secret.
+	// needs an https URL, and the secret's allowed domains must include the
+	// proxy host (["*"] for an IP address host). Empty uses the proxy without
+	// credentials and sends no credentials_secret.
 	CredentialsSecret string
 }
 

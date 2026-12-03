@@ -514,11 +514,15 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   HTTPS forward proxy on create and on `update_network_policy`;
   `credentials_secret` names a project secret holding `username:password`
   (sent to the proxy, never into the sandbox) and needs an `https` URL, which
-  the SDK checks before sending; an empty one means no credentials. An update
-  replaces the whole policy, so one without `outbound_proxy` (or with `None`)
+  the SDK checks before sending; an empty one means no credentials. The
+  secret's `allowed_domains` must include the proxy host (`["*"]` for an IP
+  address host), or the API refuses it. An update replaces the whole policy:
+  one with only `outbound_proxy` drops `block_all` and the allow lists, opening
+  egress through the proxy, and one without `outbound_proxy` (or with `None`)
   removes the proxy. The policy reads it back as
   `outbound_proxy` (`OutboundProxy`, with the normalized URL; `None` when
-  egress is not proxied). macOS sandboxes refuse it (`BadRequestError`), and
+  egress is not proxied). Linux only: macOS sandboxes refuse it on create and
+  update (`BadRequestError`), and
   where the feature is not available the API answers `ServiceUnavailableError`
   (503).
 - **Runtime-managed sandbox secrets** (supported Linux sandbox configurations)

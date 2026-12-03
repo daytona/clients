@@ -321,8 +321,9 @@ export interface PortMapping {
  * `url` is `http://` or `https://`, a host and an optional port.
  * `credentialsSecret` names a project secret whose value is
  * `username:password`, sent to the proxy as basic proxy authorization; it
- * needs an `https` URL. Omitted, `null` or `''` uses the proxy without
- * credentials.
+ * needs an `https` URL, and the secret's `allowedDomains` must include the
+ * proxy host (`['*']` for an IP address host). Omitted, `null` or `''` uses
+ * the proxy without credentials. macOS sandboxes refuse an outbound proxy.
  */
 export interface OutboundProxyInput {
   readonly url: string

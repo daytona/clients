@@ -108,7 +108,7 @@ func TestSandboxNetworkPolicySet_outboundProxy(t *testing.T) {
 	})
 	base := []string{"--api-url", f.srv.URL, "--api-key", "k", "sandbox", "network-policy", "set", settingsSandboxID, "--if-match", `"np-1"`}
 
-	stdout, stderr, code := runReported(t, cfgDir(t), nil, append(append([]string{}, base...), "-o", "json",
+	stdout, stderr, code := runReported(t, cfgDir(t), nil, append(append([]string{}, base...), "-o", "json", "--block-all=false",
 		"--outbound-proxy", "https://proxy.example.com", "--outbound-proxy-credentials-secret", "proxy-creds")...)
 	require.Equal(t, 0, code, stderr)
 	desired := mustJSON(t, stdout)["desired"].(map[string]any)
@@ -119,7 +119,7 @@ func TestSandboxNetworkPolicySet_outboundProxy(t *testing.T) {
 	assert.Contains(t, stdout, `"outbound_proxy":{"credentials_secret":"proxy-creds","url":"https://proxy.example.com:443"}`)
 
 	require.Len(t, bodies, 2)
-	assert.JSONEq(t, `{"outbound_proxy":{"url":"https://proxy.example.com","credentials_secret":"proxy-creds"}}`, bodies[0])
+	assert.JSONEq(t, `{"block_all":false,"outbound_proxy":{"url":"https://proxy.example.com","credentials_secret":"proxy-creds"}}`, bodies[0])
 	assert.JSONEq(t, `{"block_all":true}`, bodies[1])
 }
 
@@ -129,8 +129,11 @@ func TestSandboxNetworkPolicySet_outboundProxyUsageErrors(t *testing.T) {
 		args    []string
 		message string
 	}{
-		{"secret without proxy", []string{"--outbound-proxy-credentials-secret", "creds"}, "--outbound-proxy-credentials-secret needs --outbound-proxy"},
-		{"secret over http", []string{"--outbound-proxy", "http://p.example", "--outbound-proxy-credentials-secret", "creds"}, "needs an https:// --outbound-proxy"},
+		{"secret without proxy", []string{"--block-all", "--outbound-proxy-credentials-secret", "creds"}, "--outbound-proxy-credentials-secret needs --outbound-proxy"},
+		{"secret over http", []string{"--block-all", "--outbound-proxy", "http://p.example", "--outbound-proxy-credentials-secret", "creds"}, "needs an https:// --outbound-proxy"},
+		// A proxy alone would drop the current rules and open egress.
+		{"proxy without rules", []string{"--outbound-proxy", "https://p.example"}, "--outbound-proxy needs --allow-domain, --allow-cidr or --block-all"},
+		{"secret alone", []string{"--outbound-proxy-credentials-secret", "creds"}, "--outbound-proxy needs --allow-domain, --allow-cidr or --block-all"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"sandbox", "network-policy", "set", settingsSandboxID, "--if-match", `"np-1"`}, tc.args...)

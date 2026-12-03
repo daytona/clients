@@ -464,11 +464,15 @@ make asynchronous callback work cancellation-aware when needed.
   HTTPS forward proxy on create and on `updateNetworkPolicy`;
   `credentialsSecret` names a project secret holding `username:password`
   (sent to the proxy, never into the sandbox) and needs an `https` URL, which
-  the SDK checks before sending; an empty one means no credentials. An update
-  replaces the whole policy, so one without `outboundProxy` (or with `null`)
+  the SDK checks before sending; an empty one means no credentials. The
+  secret's `allowedDomains` must include the proxy host (`['*']` for an IP
+  address host), or the API refuses it. An update replaces the whole policy:
+  one with only `outboundProxy` drops `blockAll` and the allow lists, opening
+  egress through the proxy, and one without `outboundProxy` (or with `null`)
   removes the proxy. The policy reads it back as `outboundProxy`
   (`OutboundProxy`, with the normalized URL; absent when egress is not
-  proxied). macOS sandboxes refuse it (`BadRequestError`), and where the
+  proxied). Linux only: macOS sandboxes refuse it on create and update
+  (`BadRequestError`), and where the
   feature is not available the API answers `ServiceUnavailableError` (503).
   Unsupported sandbox configurations return `UNSUPPORTED_OPERATION`.
 - **Runtime-managed sandbox secrets** (supported Linux sandbox configurations)

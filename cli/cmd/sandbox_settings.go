@@ -416,11 +416,12 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 		Short: "Replace a sandbox's network policy",
 		Long: "Replace a sandbox's whole network policy, with the same flags as `sandbox create`. A domain list implies\n" +
 			"--block-all; --allow-cidr needs --block-all or --allow-domain. --outbound-proxy sends web egress through an\n" +
-			"HTTP or HTTPS forward proxy (Linux only); a policy set without it is not proxied. `reset` returns the sandbox\n" +
-			"to open network access. Requires write:sandboxes.\n" +
+			"HTTP or HTTPS forward proxy (Linux only); a policy set without it is not proxied, and since the rules are\n" +
+			"replaced too, --outbound-proxy needs --allow-domain, --allow-cidr or --block-all (--block-all=false for open\n" +
+			"egress through the proxy). `reset` returns the sandbox to open network access. Requires write:sandboxes.\n" +
 			"Examples:\n  daytona sandbox network-policy set <sandbox> --allow-domain pypi.org --allow-domain '*.github.com'\n" +
 			"  daytona sandbox network-policy set <sandbox> --block-all --allow-cidr 10.0.0.0/8\n" +
-			"  daytona sandbox network-policy set <sandbox> --outbound-proxy https://proxy.example.com:8443 --outbound-proxy-credentials-secret PROXY_CREDENTIALS",
+			"  daytona sandbox network-policy set <sandbox> --allow-domain pypi.org --outbound-proxy https://proxy.example.com:8443 --outbound-proxy-credentials-secret PROXY_CREDENTIALS",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := checkIfMatch(cmd, ifMatch); err != nil {
@@ -431,6 +432,13 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 				!changed(outboundProxyFlag) && !changed(outboundProxySecretFlag) {
 				return cerr.Usage("network-policy set needs --allow-domain, --allow-cidr, --block-all or --outbound-proxy").
 					WithHint("run `daytona sandbox network-policy reset` for open network access")
+			}
+			// set replaces the whole policy: a proxy alone would also drop the
+			// sandbox's current default deny and allow lists, opening its egress.
+			if (changed(outboundProxyFlag) || changed(outboundProxySecretFlag)) &&
+				!changed("allow-domain") && !changed("allow-cidr") && !changed("block-all") {
+				return cerr.Usage("--outbound-proxy needs --allow-domain, --allow-cidr or --block-all: set replaces the whole policy").
+					WithHint("repeat the rules to keep, or pass --block-all=false for open egress through the proxy")
 			}
 			if changed("allow-domain") && changed("block-all") && !blockAll {
 				return cerr.Usage("--allow-domain implies --block-all; --block-all=false is rejected (NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL)")

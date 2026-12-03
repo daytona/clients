@@ -124,7 +124,7 @@ describe('network policy outbound proxy', () => {
     [{ url: 'https://p.example', credentials_secret: 'creds' }, 'networkPolicy.outboundProxy contains unknown fields: credentials_secret'],
     [{ url: 'https://p.example', credentialsSecret: 1 }, 'networkPolicy.outboundProxy.credentialsSecret must be a string'],
     [{ url: 'http://p.example', credentialsSecret: 'creds' }, 'networkPolicy.outboundProxy.url must use https when credentialsSecret is set'],
-  ])('refuses %j before sending', (proxy, message) => {
+  ])('the serializer refuses %j', (proxy, message) => {
     let thrown: unknown
     try {
       serializeNetworkPolicyInput({ outboundProxy: proxy })
@@ -143,9 +143,49 @@ describe('network policy outbound proxy', () => {
     expect(serializeNetworkPolicyInput({ outboundProxy: proxy })).toEqual({ outbound_proxy: body })
   })
 
+  it('refuses inherited and symbol keys', () => {
+    const inherited = Object.assign(Object.create({ port: 1 }) as object, { url: 'https://p.example' })
+    expect(() => serializeNetworkPolicyInput({ outboundProxy: inherited })).toThrow('networkPolicy.outboundProxy contains unknown fields: port')
+    const symbol = { url: 'https://p.example', [Symbol('extra')]: 1 }
+    expect(() => serializeNetworkPolicyInput({ outboundProxy: symbol })).toThrow(BadRequestError)
+  })
+
+  it('sends no request for a refused proxy', async () => {
+    const api = await startFakeApi([])
+    const client = withApiUrl(api.url, () => new Daytona({ apiKey: 'key' }))
+    try {
+      await expect(lazySandbox(client, 'sbx').updateNetworkPolicy(
+        { blockAll: true, outboundProxy: { url: 'http://p.example', credentialsSecret: 'creds' } },
+        { ifMatch: '"np-1"' },
+      )).rejects.toMatchObject({ code: 'BAD_REQUEST', source: 'SDK' })
+      await expect(client.create('python:3.12', { networkPolicy: { outboundProxy: { url: 8080 } as never } }))
+        .rejects.toMatchObject({ code: 'BAD_REQUEST', source: 'SDK' })
+    } finally {
+      await api.close()
+    }
+    expect(api.requests).toHaveLength(0)
+  })
+
   it.each(['http://proxy.example.com', 'https://proxy.example.com'])('treats an empty credentialsSecret with %s as no credentials', (url) => {
     // As in Go, whose empty CredentialsSecret is omitted: the same request in every SDK.
     expect(serializeNetworkPolicyInput({ outboundProxy: { url, credentialsSecret: '' } })).toStrictEqual({ outbound_proxy: { url } })
+  })
+
+  it.each([
+    [null, undefined],
+    [{ url: 'http://p.example:80', credentials_secret: null }, { url: 'http://p.example:80' }],
+  ])('reads a null optional field %j as absent', async (outboundProxy, expected) => {
+    // As for every optional response field, and as in Python and Go.
+    const api = await startFakeApi([
+      policyResponse({ version: 3, block_all: false, allow_cidrs: [], outbound_proxy: outboundProxy }, 200),
+    ])
+    const client = withApiUrl(api.url, () => new Daytona({ apiKey: 'key' }))
+    try {
+      const policy = await lazySandbox(client, 'sbx').getNetworkPolicy()
+      expect(policy.desired?.outboundProxy).toStrictEqual(expected)
+    } finally {
+      await api.close()
+    }
   })
 
   it.each([
