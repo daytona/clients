@@ -16,47 +16,66 @@ import type { SandboxEventsConfig } from './v2/types.js'
  * `new Daytona(config)` copies the fields: changing the object afterwards has
  * no effect on the client. An unknown field is a `BadRequestError`, and a
  * renamed one names its replacement (`requestTimeout` → `requestTimeoutSeconds`).
+ * A top-level `null` field reads as `undefined` (unset); each field says what
+ * that means (`sharedHub: null` keeps the default `true`). Inside `events`,
+ * `null` means what the v2 `SandboxEventsConfig` says per field:
+ * `enabled: null` keeps the default `true`, while
+ * `reconcileIntervalSeconds: null` disables the timer.
  * There is no API URL field: `DAYTONA_V2_API_URL` (a regional endpoint or a test environment)
  * selects the v2 endpoint; `DAYTONA_API_URL` belongs to the 0.x SDK: SDK 2.x
  * never routes with it and only warns once when it names a non-Cloud URL.
  */
 export type DaytonaConfig = {
-  readonly apiKey?: string
-  readonly jwtToken?: string
-  /** v0 only: scopes a JWT to an organization. */
-  readonly organizationId?: string
+  /** Both namespaces. `undefined` or `null` read `DAYTONA_API_KEY` (unless `jwtToken` is set). */
+  readonly apiKey?: string | null
+  /** Both namespaces. `undefined` or `null` read `DAYTONA_JWT_TOKEN` (unless `apiKey` is set). */
+  readonly jwtToken?: string | null
+  /** v0 only: scopes a JWT to an organization. `null` is unset. */
+  readonly organizationId?: string | null
   /**
    * The v0 client's default region (`v2` takes a per-create `region`).
    * @deprecated Applies only to the v0 namespace. Pass `target` per v0 sandbox
    * create (`d.v0.create({ target })`) or `regionId` per v0 snapshot create
-   * instead. Setting it still works and emits a runtime deprecation warning.
+   * instead. Setting it still works and emits a runtime deprecation warning;
+   * `null` is unset and emits none.
    */
-  readonly target?: string
-  /** v2 only: scopes a JWT to a project. */
-  readonly projectId?: string
+  readonly target?: string | null
+  /** v2 only: scopes a JWT to a project. `undefined` or `null` read `DAYTONA_PROJECT_ID`. */
+  readonly projectId?: string | null
   /**
    * v2 only: the total time one ordinary request may take, in seconds
    * (default 60; `0`, or a value above 2,147,483.647 (about 24.8 days), means
    * no limit). Waits and long polls use their own budget,
    * streams are bounded only until their response headers arrive, and file
    * transfers have no total bound but fail once no bytes move for this long
-   * (with `0`, transfers are not bounded at all).
+   * (with `0`, transfers are not bounded at all). `undefined` or `null` keep
+   * the default.
    */
-  readonly requestTimeoutSeconds?: number
+  readonly requestTimeoutSeconds?: number | null
   /**
    * v2 only: the cap on a response body the SDK holds in memory whole, in
    * bytes (an integer up to `Number.MAX_SAFE_INTEGER`; `undefined` or `null` keep the 1 GiB default, `0` means no limit, and any other value (negative, fractional, boolean, string, too large) is a `BadRequestError`). See the v2
    * `DaytonaConfig.maxResponseBytes`.
    */
   readonly maxResponseBytes?: number | null
-  /** Both namespaces. */
-  readonly otelEnabled?: boolean
-  /** v2 only. */
-  readonly otelApi?: OtelApiLike
-  /** v2 only (v0 at the pinned release has no pool-size setting). */
-  readonly connectionPoolMaxsize?: number
-  /** v2 only: share the sandbox-state events hub with matching clients (default `true`). */
-  readonly sharedHub?: boolean
-  /** v2 only: sandbox-state events hub settings (`SandboxEventsConfig` from `@daytona/sdk/v2`). */
-  readonly events?: SandboxEventsConfig
+  /** Both namespaces. `undefined` or `null` read `DAYTONA_OTEL_ENABLED` (default off). */
+  readonly otelEnabled?: boolean | null
+  /**
+   * v2 only. `undefined` or `null`: the SDK resolves it in Node; a bundled
+   * browser app with `otelEnabled` must pass it.
+   */
+  readonly otelApi?: OtelApiLike | null
+  /** v2 only (v0 at the pinned release has no pool-size setting). `undefined` or `null` keep the default. */
+  readonly connectionPoolMaxsize?: number | null
+  /**
+   * v2 only: share the sandbox-state events hub with matching clients
+   * (default `true`). `null` keeps the default, unlike Python's
+   * `shared_hub=None`, which gives a private hub.
+   */
+  readonly sharedHub?: boolean | null
+  /**
+   * v2 only: sandbox-state events hub settings (`SandboxEventsConfig` from
+   * `@daytona/sdk/v2`). `undefined` or `null` use the defaults.
+   */
+  readonly events?: SandboxEventsConfig | null
 }

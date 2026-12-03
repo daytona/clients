@@ -43,7 +43,7 @@ import {
   lifecycleBody,
   parseSandboxLifecycle,
 } from './http.js'
-import { BadRequestError, ClientTimeoutError, DaytonaError, RequestTimeoutError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
+import { BadRequestError, ClientTimeoutError, DaytonaError, RequestTimeoutError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
 import { eventDestinationFromHeaders } from './events.js'
 import type { WaitHub } from './events.js'
 import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
@@ -65,6 +65,7 @@ import type {
   ForkOptions,
   NetworkPolicyInfo,
   NetworkPolicyInput,
+  SandboxSecretAttachment,
   SandboxSecretsInfo,
   RunOptions,
   ProcessResult,
@@ -735,25 +736,32 @@ export class Sandbox {
 
   private async waitForState(states: readonly EngineWaitState[], options: SandboxStateWaitOptions = {}): Promise<void> {
     this.httpOptions?.ensureOpen?.()
-    await waitForSandboxState({
-      id: this.id,
-      region: this.region,
-      hub: this._hub,
-      read: async (timeoutMs, wait, requestDeadline, exact) => {
-        await this.refreshDataWithin(timeoutMs, wait, requestDeadline, exact)
-        return { state: this.state ?? 'unknown', rawState: this.rawState ?? '', reason: this.error }
-      },
-      current: () => ({ state: this.state ?? 'unknown', rawState: this.rawState ?? '', reason: this.error }),
-      observe: (outcome) => {
-        this.observed.state = outcome.state
-        // A frame without a status leaves the wire status unknown (never '').
-        this.observed.rawState = outcome.rawState || undefined
-        // The observation's error message, verbatim: none means the sandbox
-        // has none, so it clears the handle's.
-        this.observed.error = outcome.reason
-      },
-      closed: this.httpOptions?.closed,
-    }, states, options)
+    try {
+      await waitForSandboxState({
+        id: this.id,
+        region: this.region,
+        hub: this._hub,
+        read: async (timeoutMs, wait, requestDeadline, exact) => {
+          await this.refreshDataWithin(timeoutMs, wait, requestDeadline, exact)
+          return { state: this.state ?? 'unknown', rawState: this.rawState ?? '', reason: this.error }
+        },
+        current: () => ({ state: this.state ?? 'unknown', rawState: this.rawState ?? '', reason: this.error }),
+        observe: (outcome) => {
+          this.observed.state = outcome.state
+          // A frame without a status leaves the wire status unknown (never '').
+          this.observed.rawState = outcome.rawState || undefined
+          // The observation's error message, verbatim: none means the sandbox
+          // has none, so it clears the handle's.
+          this.observed.error = outcome.reason
+        },
+        closed: this.httpOptions?.closed,
+      }, states, options)
+    } catch (error) {
+      const operation = options.operation
+      // Built anew: the events hub can hand one error to several waits.
+      if (operation === undefined || !(error instanceof SandboxTerminalStateError) || error.operation !== undefined) throw error
+      throw new SandboxTerminalStateError(this.id, error.state, { rawState: error.rawState, reason: error.reason, operation })
+    }
   }
 
   /**
@@ -796,7 +804,7 @@ export class Sandbox {
           throw new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
         }
       }
-      await this.waitForState(['started', 'paused', 'stopped'], { timeoutSeconds })
+      await this.waitForState(['started', 'paused', 'stopped'], { timeoutSeconds, operation: 'start' })
       if (deadline !== undefined) {
         timeoutSeconds = (deadline - Date.now()) / 1000
         if (timeoutSeconds <= 0) {
@@ -820,7 +828,7 @@ export class Sandbox {
     }
     // A macOS start can change the boot mode and the reservation: one read
     // after the events report fills them in.
-    await this.waitForState(['started'], { timeoutSeconds, terminalStates, readAfterTarget: () => this.sandboxClass === 'macos' })
+    await this.waitForState(['started'], { timeoutSeconds, terminalStates, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'start' })
   }
 
   /**
@@ -836,7 +844,7 @@ export class Sandbox {
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/stop`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
-    await this.waitForState(['stopped'], { timeoutSeconds })
+    await this.waitForState(['stopped'], { timeoutSeconds, operation: 'stop' })
   }
 
   /**
@@ -855,7 +863,7 @@ export class Sandbox {
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/pause`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
-    await this.waitForState(['paused'], { timeoutSeconds, terminalStates: PAUSE_TERMINAL_STATES })
+    await this.waitForState(['paused'], { timeoutSeconds, terminalStates: PAUSE_TERMINAL_STATES, operation: 'pause' })
   }
 
   /**
@@ -888,7 +896,7 @@ export class Sandbox {
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // Asked when the events report arrives: a handle built from an id alone
     // learns its class only from a read during the wait.
-    await this.waitForState(['started'], { timeoutSeconds, terminalStates: RESUME_TERMINAL_STATES, readAfterTarget: () => this.sandboxClass === 'macos' })
+    await this.waitForState(['started'], { timeoutSeconds, terminalStates: RESUME_TERMINAL_STATES, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'resume' })
   }
 
   /**
@@ -946,13 +954,13 @@ export class Sandbox {
     // The events hub may hold a state from before the restart (its `started`
     // above all): a state it held when a step registered counts once a read
     // shows it; a frame received since needs no read.
-    await this.waitForState(RESTART_LEFT_STARTED_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true })
+    await this.waitForState(RESTART_LEFT_STARTED_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true, operation: 'restart' })
     if (this.state === 'stopping' || this.state === 'stopped') {
-      await this.waitForState(RESTART_START_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true })
+      await this.waitForState(RESTART_START_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true, operation: 'restart' })
     }
     if (this.state !== 'started') {
       // The start has begun: a return to stopped or paused is its failure.
-      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: JOINED_START_TERMINAL_STATES, confirmHeld: true })
+      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: JOINED_START_TERMINAL_STATES, confirmHeld: true, operation: 'restart' })
     }
   }
 
@@ -1136,7 +1144,7 @@ export class Sandbox {
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const r = await this.api.delete(`/sandboxes/${strictUriEncode(this.id)}`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
-    await this.waitForState(['destroyed'], { timeoutSeconds, terminalStates: ['error'], missingIsDestroyed: true })
+    await this.waitForState(['destroyed'], { timeoutSeconds, terminalStates: ['error'], missingIsDestroyed: true, operation: 'delete' })
   }
 
   public async getNetworkPolicy(): Promise<NetworkPolicyInfo> {
@@ -1181,12 +1189,13 @@ export class Sandbox {
 
   /**
    * Replace the full set of project secrets attached to this sandbox (`PUT /sandboxes/{id}/secrets`).
-   * `secrets` names project secrets. `ifMatch` is the
+   * `secrets` accepts project secret names or attachments with environment aliases. An omitted, `null`
+   * or empty `env` preserves an existing alias. `ifMatch` is the
    * `etag` of the last read; a stale one throws `PreconditionFailedError`. The change applies
    * asynchronously: poll `getSecrets` until `status` is `applied`. Running processes keep their
    * environment; processes started afterwards see the new names.
    */
-  public async replaceSecrets(secrets: readonly string[], options: IfMatchOptions): Promise<SandboxSecretsInfo> {
+  public async replaceSecrets(secrets: readonly (string | SandboxSecretAttachment)[], options: IfMatchOptions): Promise<SandboxSecretsInfo> {
     assertIfMatchOptions(options)
     if (!this.api) throw createDaytonaError('API is not available for this rehydrated sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const response = await this.api.put(
@@ -1317,7 +1326,7 @@ export class Sandbox {
     if (typeof until !== 'string' && !Array.isArray(until)) throw badRequest('until must be a sandbox wait state or an array of them')
     // SAFETY: each member is checked against the wait states by waitForState before any request.
     const states = (typeof until === 'string' ? [until] : until) as readonly SandboxWaitState[]
-    await this.waitForState(states, { timeoutSeconds: options.timeoutSeconds })
+    await this.waitForState(states, { timeoutSeconds: options.timeoutSeconds, operation: 'wait' })
     return this
   }
 

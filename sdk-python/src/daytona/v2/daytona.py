@@ -106,6 +106,7 @@ from .sandbox import (
     _wait_without_raising_for_its_end,
     sandbox_info_from_id,
 )
+from .sandbox_secrets import serialize_sandbox_secrets_input
 from .services import (
     AsyncImagesService,
     AsyncMacModelsService,
@@ -135,6 +136,7 @@ from .types import (
     Resources,
     SandboxClass,
     SandboxEventsConfig,
+    SandboxSecretAttachment,
     SearchOrder,
     SearchResult,
     SearchSandboxesOptions,
@@ -153,7 +155,7 @@ CreateConfigValue = (
     | LifecyclePolicyOptions
     | Sequence[PortMapping]
     | Sequence[VolumeMount]
-    | Sequence[str]
+    | Sequence[Union[str, SandboxSecretAttachment]]
     | NetworkPolicyInput
     | None
 )
@@ -296,7 +298,7 @@ class AsyncDaytona:
         resources: Optional[Resources] = None,
         ports: Optional[Sequence[PortMapping]] = None,
         volumes: Optional[Sequence[VolumeMount]] = None,
-        secrets: Optional[Sequence[str]] = None,
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
         spot: Optional[bool] = None,
         persistent: Optional[bool] = None,
         user: Optional[str] = None,
@@ -394,6 +396,9 @@ class AsyncDaytona:
         (``None`` sends an explicit "no policy"); change it later with
         :meth:`AsyncSandbox.update_network_policy`.
 
+        ``secrets`` accepts project secret names or :class:`SandboxSecretAttachment`
+        objects with ``name`` and an optional ``env`` alias.
+
         Creating Linux sandboxes requires Linux access enabled for the organization.
         Otherwise a caller holding ``write:sandboxes`` gets
         ``403`` ``FEATURE_NOT_ENABLED`` (raised as
@@ -438,7 +443,7 @@ class AsyncDaytona:
         resources: Optional[Resources],
         ports: Optional[Sequence[PortMapping]],
         volumes: Optional[Sequence[VolumeMount]],
-        secrets: Optional[Sequence[str]],
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]],
         spot: Optional[bool],
         persistent: Optional[bool],
         user: Optional[str],
@@ -534,7 +539,7 @@ class AsyncDaytona:
         name: Optional[str] = None,
         env: Optional[Mapping[str, str]] = None,
         labels: Optional[Mapping[str, str]] = None,
-        secrets: Optional[Sequence[str]] = None,
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
         ports: Optional[Sequence[PortMapping]] = None,
         persistent: Optional[bool] = None,
         lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
@@ -582,7 +587,7 @@ class AsyncDaytona:
         otherwise the API answers ``403``
         ``FEATURE_NOT_ENABLED`` (raised as :class:`FeatureNotEnabledError`).
 
-        ``secrets`` attaches project secrets by name, as on :meth:`create`.
+        ``secrets`` attaches project secrets by name or alias, as on :meth:`create`.
         Their values are available to HTTPS requests to the secret's allowed
         domains without entering the sandbox. Attaching needs ``read:secrets``.
 
@@ -651,7 +656,7 @@ class AsyncDaytona:
         resources: Optional[Resources] = None,
         ports: Optional[Sequence[PortMapping]] = None,
         volumes: Optional[Sequence[VolumeMount]] = None,
-        secrets: Optional[Sequence[str]] = None,
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
         spot: Optional[bool] = None,
         persistent: Optional[bool] = None,
         user: Optional[str] = None,
@@ -2080,9 +2085,9 @@ def _create_body(config: CreateConfig) -> CreateBody:
     volumes = _volume_mounts(config.get("volumes"))
     if route in ("linux", "macos") and source_kind == "image" and volumes is not None:
         body["volumes"] = [_volume_mount(volume) for volume in volumes]
-    secrets = _secret_names(config.get("secrets"))
+    secrets = config.get("secrets")
     if secrets is not None and source_kind == "image":
-        body["secrets"] = list(secrets)
+        body.update(serialize_sandbox_secrets_input(secrets, creating=True))
     labels = _labels_with_name(config)
     if labels:
         body["labels"] = labels
@@ -2292,13 +2297,6 @@ def _volume_mounts(value: CreateConfigValue | None) -> Sequence[VolumeMount] | N
 def _port_requests(value: CreateConfigValue | None) -> Sequence[PortMapping] | None:
     items = _list_items(value, _is_port_mapping, "ports must be a list of PortMapping(port=...)")
     return None if items is None else [item for item in items if isinstance(item, PortMapping)]
-
-
-def _secret_names(value: CreateConfigValue | None) -> Sequence[str] | None:
-    items = _list_items(
-        value, lambda item: isinstance(item, str) and bool(item), "secrets must be a list of secret names"
-    )
-    return None if items is None else [item for item in items if isinstance(item, str)]
 
 
 def _optional_typed(config: CreateConfig, key: str, kind: type, description: str) -> None:

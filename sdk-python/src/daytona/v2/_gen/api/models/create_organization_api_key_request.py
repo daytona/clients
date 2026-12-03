@@ -37,7 +37,7 @@ class CreateOrganizationApiKeyRequest(BaseModel):
     CreateOrganizationApiKeyRequest
     """ # noqa: E501
     expires_at: Optional[datetime] = Field(default=None, description="Optional expiry; must be in the future. Absent means it never expires.")
-    name: StrictStr = Field(description="The key's display name.")
+    name: Annotated[str, Field(min_length=1, strict=True, max_length=128)] = Field(description="The key's display name: at most 128 characters after trimming, with no control characters.")
     org_permissions: Annotated[List[StrictStr], Field(min_length=1)] = Field(description="The organization permissions the key holds. Required, with at least one entry: a key never gets a default or implied permission set. A project permission is not a valid value here.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["expires_at", "name", "org_permissions"]

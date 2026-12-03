@@ -18,7 +18,7 @@ import re  # noqa: F401
 import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt
-from typing import Any, ClassVar, Dict, List, Union
+from typing import Any, ClassVar, Dict, List, Optional, Union
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -35,9 +35,10 @@ class SandboxResourceLimits(BaseModel):
     The largest resources one Linux sandbox may be created with: the organization's plan cap, bounded by the platform maximum.
     """ # noqa: E501
     max_cores: Union[StrictFloat, StrictInt] = Field(description="The maximum `cores_max` of one sandbox, in cores (1 core = 2 vCPUs).")
+    max_disk_mib: Optional[StrictInt] = Field(default=None, description="The maximum `disk_max_mib` of one sandbox, in MiB.")
     max_memory_mib: StrictInt = Field(description="The maximum `memory_max_mib` of one sandbox, in MiB.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["max_cores", "max_memory_mib"]
+    __properties: ClassVar[List[str]] = ["max_cores", "max_disk_mib", "max_memory_mib"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -100,6 +101,7 @@ class SandboxResourceLimits(BaseModel):
 
         _obj = cls.model_validate({
             "max_cores": obj.get("max_cores"),
+            **({"max_disk_mib": obj["max_disk_mib"]} if "max_disk_mib" in obj else {}),
             "max_memory_mib": obj.get("max_memory_mib")
         })
         # store additional fields in additional_properties

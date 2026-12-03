@@ -4,6 +4,7 @@
 package daytona
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -97,7 +98,7 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 	if err != nil {
 		return err
 	}
-	w, err := s.newWait([]SandboxState{SandboxStateStarted})
+	w, err := s.newWait("restart", []SandboxState{SandboxStateStarted})
 	if err != nil {
 		return err
 	}
@@ -160,7 +161,7 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 	if err != nil {
 		return err
 	}
-	w, err := s.newWait([]SandboxState{transition.target})
+	w, err := s.newWait(cmp.Or(transition.action, "delete"), []SandboxState{transition.target})
 	if err != nil {
 		return err
 	}

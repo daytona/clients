@@ -6,7 +6,8 @@ package daytona
 // SandboxTerminalStateError reports a terminal state reached before a wait target.
 // State can be one the operation fell back to rather than its target: a Pause
 // that fails reports started, and a Resume that cannot finish reports stopped.
-// Either way, the operation did not complete.
+// Either way, the operation did not complete, and the message reads
+// "pause did not complete: sandbox <id> is started".
 type SandboxTerminalStateError struct {
 	// SDKError is the underlying conflict error.
 	SDKError *Error
@@ -16,6 +17,9 @@ type SandboxTerminalStateError struct {
 	RawState string
 	// Reason is the server's explanation, when reported.
 	Reason string
+	// Operation names the call whose wait ended: start, stop, pause, resume,
+	// restart, delete or wait.
+	Operation string
 }
 
 // Error describes the failed wait, even when SDKError is nil.

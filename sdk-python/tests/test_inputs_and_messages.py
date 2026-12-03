@@ -11,14 +11,14 @@ import re
 import threading
 import uuid
 from pathlib import Path
-from typing import Awaitable, Callable
+from typing import AsyncIterator, Awaitable, Callable
 
 import pytest
 from network_policy_test_server import FakeApi, PlannedResponse
 
 from daytona import AsyncDaytona as RootAsyncDaytona
 from daytona import DaytonaConfig as RootDaytonaConfig
-from daytona.v2 import AuthenticationError, BadRequestError, PayloadTooLargeError
+from daytona.v2 import AuthenticationError, BadRequestError, PayloadTooLargeError, TransferCancelledError
 from daytona.v2._core import RequestSpec, _wire_statuses, expect_branch_list
 from daytona.v2.computer_use_core import (
     expect_computer_use_point,
@@ -138,6 +138,116 @@ async def test_uploading_a_local_directory_is_refused_before_any_request(tmp_pat
     fs = AsyncFileSystemService(transport)  # type: ignore[arg-type]
     await _refused(lambda: fs.upload_file(tmp_path, "/tmp/dest"), "local_path must be a regular file")
     assert transport.calls == []
+
+
+# #570: a directory destination used to stream the whole file, then fail the
+# final rename with an error naming the staging file.
+async def test_downloading_onto_a_local_directory_is_refused_before_any_request(tmp_path: Path) -> None:
+    transport = _Recorder()
+    fs = AsyncFileSystemService(transport)  # type: ignore[arg-type]
+    await _refused(lambda: fs.download_file("/tmp/src", tmp_path), "local_path must not be a directory")
+    assert transport.calls == []
+    assert list(tmp_path.iterdir()) == []
+
+
+class _Stream:
+    def __init__(self) -> None:
+        self.headers: dict[str, str] = {}
+
+    async def iter_bytes(self) -> AsyncIterator[bytes]:
+        yield b"data"
+
+    async def close(self) -> None:
+        pass
+
+
+class _Download(_Recorder):
+    async def open_stream(self, spec: RequestSpec) -> object:
+        self.calls.append(f"{spec.method} {spec.path}")
+        return _Stream()
+
+
+# The path names a directory through the link: refused like a directory, as
+# in the TypeScript and Go SDKs, never replaced by a file.
+async def test_downloading_onto_a_symbolic_link_to_a_directory_is_refused_before_any_request(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "dir"
+    target.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(target)
+    transport = _Download()
+    fs = AsyncFileSystemService(transport)  # type: ignore[arg-type]
+    await _refused(lambda: fs.download_file("/tmp/src", link), "local_path must not be a directory")
+    assert transport.calls == []
+    assert link.is_symlink()
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["dir", "link"]
+
+
+async def test_downloading_onto_a_symbolic_link_to_a_file_takes_the_targets_mode(tmp_path: Path) -> None:
+    target = tmp_path / "file"
+    target.write_bytes(b"old")
+    target.chmod(0o640)
+    link = tmp_path / "link"
+    link.symlink_to(target)
+    await AsyncFileSystemService(_Download()).download_file("/tmp/src", link)  # type: ignore[arg-type]
+    assert not link.is_symlink()
+    assert link.read_bytes() == b"data"
+    assert (link.stat().st_mode & 0o777) == 0o640
+    assert target.read_bytes() == b"old"
+
+
+# A link that does not resolve is replaced, as before (as in TypeScript and Go):
+# only a link that resolves to a directory is refused.
+@pytest.mark.parametrize("case", ["loop", "unreachable"])
+async def test_downloading_onto_a_link_that_does_not_resolve_replaces_the_link(
+    tmp_path: Path, case: str
+) -> None:
+    import os
+
+    link = tmp_path / "link"
+    if case == "loop":
+        link.symlink_to(link)
+    else:
+        if os.geteuid() == 0:
+            pytest.skip("root reaches every target")
+        locked = tmp_path / "locked"
+        locked.mkdir()
+        (locked / "file").write_bytes(b"old")
+        link.symlink_to(locked / "file")
+        locked.chmod(0o000)
+    try:
+        transport = _Download()
+        await AsyncFileSystemService(transport).download_file("/tmp/src", link)  # type: ignore[arg-type]
+    finally:
+        if case == "unreachable":
+            (tmp_path / "locked").chmod(0o755)
+    assert transport.calls == ["GET /files/download"]
+    assert not link.is_symlink()
+    assert link.read_bytes() == b"data"
+
+
+async def test_a_cancelled_download_onto_a_directory_raises_the_cancellation(tmp_path: Path) -> None:
+    cancel = threading.Event()
+    cancel.set()
+    transport = _Download()
+    with pytest.raises(TransferCancelledError):
+        await AsyncFileSystemService(transport).download_file("/tmp/src", tmp_path, cancel=cancel)  # type: ignore[arg-type]
+    assert transport.calls == []
+
+
+async def test_read_text_of_invalid_utf8_names_the_path_with_the_decoder_error_as_cause() -> None:
+    class _Bytes(_Recorder):
+        async def raw(self, spec: RequestSpec) -> bytes:
+            self.specs.append(spec)
+            return b"a\xff"
+
+    fs = AsyncFileSystemService(_Bytes())  # type: ignore[arg-type]
+    with pytest.raises(BadRequestError) as caught:
+        await fs.read_text("/tmp/data.bin")
+    assert str(caught.value) == "file /tmp/data.bin is not valid UTF-8; use read_bytes() for its bytes"
+    assert (caught.value.status_code, caught.value.code, caught.value.source) == (400, "BAD_REQUEST", "SDK")
+    assert isinstance(caught.value.__cause__, UnicodeDecodeError)
 
 
 # --- #575: screenshot region ---------------------------------------------------

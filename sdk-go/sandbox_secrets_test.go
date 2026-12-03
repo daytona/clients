@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -124,4 +125,64 @@ func TestSandboxSecretsRequiresIfMatch(t *testing.T) {
 	// Then
 	require.ErrorIs(t, err, ErrBadRequest)
 	require.Empty(t, fake.requests())
+}
+
+func TestReplaceSecretAttachments(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		attachments []SandboxSecretAttachment
+		want        string
+	}{
+		{"empty detaches", []SandboxSecretAttachment{}, `{"secrets":[]}`},
+		{"aliases and inheritance", []SandboxSecretAttachment{
+			{Name: "SERVICE_KEY", Env: "APP_TOKEN"},
+			{Name: "PLAIN"},
+			{Name: "EMPTY_ENV", Env: ""},
+			{Name: "SERVICE_KEY", Env: "SECOND_TOKEN"},
+			{Name: ""},
+		}, `{"secrets":[{"name":"SERVICE_KEY","env":"APP_TOKEN"},{"name":"PLAIN"},
+			{"name":"EMPTY_ENV"},{"name":"SERVICE_KEY","env":"SECOND_TOKEN"},{"name":""}]}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"PUT /sandboxes/sbx/secrets": policyResponse(t, sandboxSecretsFixture()),
+			})
+			sandbox := newMutatorSandbox(t, fake)
+			original := slices.Clone(test.attachments)
+
+			info, err := sandbox.ReplaceSecretAttachments(t.Context(), test.attachments, &IfMatchOptions{IfMatch: `W/"secrets-7"`})
+
+			require.NoError(t, err)
+			require.Equal(t, `"revision-7"`, info.ETag)
+			requests := fake.requests()
+			require.Len(t, requests, 1)
+			require.Equal(t, `W/"secrets-7"`, requests[0].Header.Get("If-Match"))
+			require.JSONEq(t, test.want, string(requests[0].Body))
+			require.Equal(t, original, test.attachments)
+		})
+	}
+}
+
+func TestReplaceSecretAttachmentsRejectsInvalidInputsBeforeRequest(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		attachments []SandboxSecretAttachment
+		opts        *IfMatchOptions
+	}{
+		{"missing IfMatch", nil, nil},
+		{"invalid name UTF8", []SandboxSecretAttachment{{Name: "never-echo\xff"}}, &IfMatchOptions{IfMatch: `"rev"`}},
+		{"invalid env UTF8", []SandboxSecretAttachment{{Name: "KEY", Env: "never-echo\xff"}}, &IfMatchOptions{IfMatch: `"rev"`}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fake := newFakeServer(t, nil)
+			info, err := newMutatorSandbox(t, fake).ReplaceSecretAttachments(t.Context(), test.attachments, test.opts)
+			require.Nil(t, info)
+			require.ErrorIs(t, err, ErrBadRequest)
+			var detail *Error
+			require.ErrorAs(t, err, &detail)
+			require.Equal(t, SourceSDK, detail.Source)
+			require.NotContains(t, detail.Message, "never-echo")
+			require.Empty(t, fake.requests())
+		})
+	}
 }

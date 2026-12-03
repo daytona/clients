@@ -143,11 +143,13 @@ func waitWireState(state SandboxState) (string, error) {
 }
 
 type sandboxWait struct {
-	sandbox  *Sandbox
-	path     string
-	states   []SandboxState
-	terminal []SandboxState
-	deadline time.Time
+	sandbox *Sandbox
+	// operation names the call the wait belongs to in a terminal-state error.
+	operation string
+	path      string
+	states    []SandboxState
+	terminal  []SandboxState
+	deadline  time.Time
 	// contextDeadline reports that deadline is the caller's context deadline:
 	// reaching it is the caller's context.DeadlineExceeded, not the SDK's
 	// wait timeout, even before the context's own timer has fired.
@@ -181,13 +183,13 @@ type sandboxWait struct {
 func (w *sandboxWait) target(state SandboxState) bool { return slices.Contains(w.states, state) }
 
 func (w *sandboxWait) terminalError(outcome stateObservation) *SandboxTerminalStateError {
-	message := "sandbox " + w.sandbox.id + " reached terminal state " + string(outcome.State)
+	message := w.operation + " did not complete: sandbox " + w.sandbox.id + " is " + string(outcome.State)
 	if outcome.Reason != "" {
 		message += ": " + outcome.Reason
 	}
 	return &SandboxTerminalStateError{
 		SDKError: newSDKError("CONFLICT", 409, message),
-		State:    outcome.State, RawState: outcome.RawState, Reason: outcome.Reason,
+		State:    outcome.State, RawState: outcome.RawState, Reason: outcome.Reason, Operation: w.operation,
 	}
 }
 

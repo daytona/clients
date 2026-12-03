@@ -109,12 +109,25 @@ interface ClientConnectionConfig {
   readonly events?: SandboxEventsConfig
 }
 
+/** A configuration with its `null` fields read as unset. */
+type WithoutNulls<T> = { readonly [K in keyof T]?: Exclude<T[K], null> }
+
+/** `given`'s known fields, a `null` one read as unset, as Python reads `None`. */
+function withoutNulls(given: DaytonaConfig): WithoutNulls<DaytonaConfig> {
+  const config: Record<string, unknown> = {}
+  for (const key of Object.keys(V2_CONFIG_KEYS)) {
+    const value: unknown = Reflect.get(given, key)
+    if (value !== undefined && value !== null) config[key] = value
+  }
+  return config
+}
+
 /** @internal */
-export function clientConnectionConfig(config: DaytonaConfig): ClientConnectionConfig {
+export function clientConnectionConfig(given: DaytonaConfig): ClientConnectionConfig {
   // Unsupported options must fail loudly for plain-JS callers (TypeScript callers
   // get a compile error), as Python's v2 config rejects them.
   for (const unsupported of ['apiUrl', 'target', 'toolboxUrl']) {
-    if (unsupported in config) {
+    if (unsupported in given) {
       throw badRequest(
         unsupported === 'apiUrl'
           ? "the v2 client does not take 'apiUrl': set DAYTONA_V2_API_URL to select an API endpoint"
@@ -124,7 +137,9 @@ export function clientConnectionConfig(config: DaytonaConfig): ClientConnectionC
       )
     }
   }
-  assertKnownOptions('DaytonaConfig', config, V2_CONFIG_KEYS)
+  assertKnownOptions('DaytonaConfig', given, V2_CONFIG_KEYS)
+  // `null` is unset for every field (the root has already dropped its own).
+  const config = withoutNulls(given)
   const events = snapshotOptions('SandboxEventsConfig', config.events, SANDBOX_EVENTS_CONFIG_KEYS)
   // Only DAYTONA_V2_API_URL selects the endpoint (DAYTONA_API_URL belongs to
   // the 0.x SDK); read through the computed-key env lookup (bundler-safe).

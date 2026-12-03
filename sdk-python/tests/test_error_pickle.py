@@ -37,6 +37,7 @@ _DOCKER_FAILED = DockerStatus(
 _CASES: list[Callable[[], errors.DaytonaError]] = [
     lambda: errors.SandboxTerminalStateError("sb-1", "error", raw_state="failed", reason="out of capacity"),
     lambda: errors.SandboxTerminalStateError("sb-1", "destroyed"),
+    lambda: errors.SandboxTerminalStateError("sb-1", "started", raw_state="running", operation="pause"),
     lambda: errors.SandboxCreateRequestTimeoutError("key-123"),
     lambda: errors.SandboxCreateConnectionError("key-123", "connection refused"),
     lambda: errors.DockerWaitTimeoutError(_DOCKER_STARTING),

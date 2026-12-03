@@ -517,7 +517,11 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   ETag, the apply `status` (`pending`/`applied`/`failed`) with its `error`, and
   capture metadata. Writes are full replacement only,
   use caller-supplied `If-Match` (the same ETag rules and errors as the network
-  policy), and never send or return secret values.
+  policy), and never send or return secret values. Replacement takes names
+  or `{"name": ..., "env": ...}` attachments, and so does the `secrets` option of
+  image and build creates, which macOS creates accept too (a snapshot restore
+  takes none; only the runtime reads and replacement above are Linux-only). An `env` alias other than the
+  secret's name needs server support for aliases.
 - **Platform namespaces** — `d.v2.images`, `d.v2.snapshots`, `d.v2.volumes`,
   `d.v2.secrets`, `d.v2.registries`, `d.v2.reservations`, `d.v2.mac_models`.
 
@@ -1347,7 +1351,10 @@ as the sandbox user and return a `FileSearchResult`, a `ListResult` whose
 walks, directories and the root included, with `*` and `?` only (no
 character classes or braces); `list(path, depth=...)` accepts a depth of 1 to
 32. `read_text()`
-decodes strictly as UTF-8 and keeps a leading byte-order mark.
+decodes strictly as UTF-8 and keeps a leading byte-order mark; content that is
+not valid UTF-8 raises `BadRequestError` naming the path (the decoder's
+`UnicodeDecodeError` is its `__cause__`), so read such a file with
+`read_bytes()`.
 
 `move(source, destination, timeout=None)` moves or renames a file or
 directory. `timeout=` **(seconds; `0`, or a value above 2,147,483.647 (about
@@ -1412,7 +1419,13 @@ the transfer waits on the network (on CPython 3.10 to 3.15; elsewhere, and for
 `asyncio.Event` included, is checked every 50 ms while the transfer waits. `download_file()`
 streams to a unique temp file in the destination directory, renames it on
 success, reports progress with `Content-Length` when the server sends it, and
-removes that temp file on error or cancellation. `write_bytes()`,
+removes that temp file on error or cancellation; a `local_path` that is a
+directory, or a symbolic link to one, raises `BadRequestError` before the
+transfer starts (a download that is already cancelled raises
+`TransferCancelledError` first); any other symbolic link is replaced by the
+downloaded file, which takes the permissions of the link's target when that
+resolves to a regular file (a link that does not resolve gives the mode of a new
+file). `write_bytes()`,
 `write_text()`, and `write_many()` also accept `atomic=True`. Only with
 `atomic=True`, on a filesystem that cannot rename atomically, do
 `write_bytes()` / `write_text()` / `upload_file()` raise
@@ -1434,12 +1447,20 @@ A context's `run(code, *, cwd=None, timeout=None)` takes no `env`: set it when
 the context is created. If an explicit named
 context vanished, `interpreter.run(..., context=...)` / `context.run()` surface
 the typed `SessionNotFoundError`; recreate the context yourself and decide what
-to rerun. `timeout=` is enforced client-side **(seconds)**: on expiry the SDK
-interrupts the kernel (like ^C) and waits up to about 10 more seconds for the
-run to stop before returning the interrupted result, so a run can take up to
-about 10 seconds longer than `timeout` (up to about 20 when the sandbox cannot
-take the interrupt at once and the SDK keeps retrying it). Cancelling the task
-that awaits a run (`AsyncDaytona`) closes the request in flight without
+to rerun. `timeout=` is enforced client-side **(seconds)** and covers the
+whole run. Time queued behind another run in the same context counts: a run
+whose budget runs out while queued returns a result with
+`process.reason == "timed_out"` without starting. The setup requests (creating
+an `isolated=True` run's throwaway context, then submitting the code) are
+bounded by the budget left: one that outlives it raises `ClientTimeoutError`,
+and an isolated run whose context creation used up the budget raises
+`RequestTimeoutError` without running the code (both 408, `REQUEST_TIMEOUT`;
+the throwaway context is deleted, best effort, either way). When the budget
+runs out during the run, the SDK interrupts the kernel (like ^C) and waits up
+to about 10 more seconds for the run to stop before returning the interrupted
+result, so a run can take up to about 10 seconds longer than `timeout` (up to
+about 20 when the sandbox cannot take the interrupt at once and the SDK keeps
+retrying it). Cancelling the task that awaits a run (`AsyncDaytona`) closes the request in flight without
 interrupting the kernel, so code that started keeps running there; a run
 waiting behind another in the same context leaves the queue without starting.
 Results are split into `results[]`, `logs{stdout,stderr}`,
@@ -1505,10 +1526,13 @@ source=None)`, and `get_config(key, *, path=None, scope="global")` /
 the whole log, newest first, in one page; there is no paging.
 
 `pull()` is fast-forward only: when the histories have diverged it fails
-instead of merging. Without `branch=` it pulls the branch's configured
-upstream; with `branch=` (which must name the checked-out branch, else
-`BadRequestError`) and for `push()` the remote defaults to `origin`. `remote=` names a remote configured in the repository (see
-`list_remotes()` / `add_remote()`), not a URL. The SDK sends `username=`
+instead of merging. With neither `branch=` nor `remote=` it pulls the
+checked-out branch's configured upstream; otherwise it pulls the checked-out
+branch from `remote=` (default `origin`), and `branch=` must name the
+checked-out branch, else `BadRequestError`. `push()` pushes `branch=` (default:
+the checked-out branch) to `remote=` (default `origin`). `remote=` names a
+remote configured in the repository (see `list_remotes()` / `add_remote()`),
+not a URL. The SDK sends `username=`
 and `password=` as given, but the sandbox uses credentials only as a pair: with
 just one of them the git operation runs without credentials.
 
@@ -1668,7 +1692,10 @@ lifecycle state. `until` also accepts a list of states. The default is
 `destroyed`, `error`) reached first raises `SandboxTerminalStateError`, with
 the observed public state as `error.state` and the wire status as
 `error.raw_state`. When the server explains that state, the explanation is
-`error.reason` and ends the error message.
+`error.reason` and ends the error message. `error.operation` names the call
+whose wait ended (`"start"`, `"stop"`, `"pause"`, `"resume"`, `"restart"`,
+`"delete"` or `"wait"`), and the message reads
+`pause did not complete: sandbox <id> is started`.
 
 Every wait that reads the server (sandbox waits, `docker.wait_until_ready()`,
 `images.get()` / `snapshots.get()` with `wait="ready"` and a positive
@@ -1817,7 +1844,7 @@ The standard errors' constructors take the message plus keyword-only fields
 (`status_code`, `code`, `source`, `trace_id`, …), so tests can build the
 errors your code handles. A few specialised errors build their own message
 from positional identity arguments instead:
-`SandboxTerminalStateError(sandbox_id, state, *, raw_state=None, reason=None)`,
+`SandboxTerminalStateError(sandbox_id, state, *, raw_state=None, reason=None, operation=None)`,
 `SandboxCreateRequestTimeoutError(idempotency_key)`,
 `SandboxCreateConnectionError(idempotency_key, detail)`,
 `DockerWaitTimeoutError(status)` (`status` may be `None`) and

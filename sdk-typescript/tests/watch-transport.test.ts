@@ -202,7 +202,8 @@ describe('watch stream drops', () => {
 
   it.each([
     ['eof', 'filesystem watch stream ended unexpectedly'],
-    ['truncated', undefined],
+    // The runtime's own error (undici's "terminated") is the cause, never the message.
+    ['truncated', 'filesystem watch stream failed'],
   ] as const)('ends a watch whose stream drops (%s) with a ConnectionError', async (path, message) => {
     const fs = new FileSystemService(INTERNAL, new HttpTransport(`${base}/${path}`, 'k', 5_000))
     const seen: string[] = []
@@ -213,7 +214,8 @@ describe('watch stream drops', () => {
     expect(seen).toEqual(['a'])
     expect(error).toBeInstanceOf(ConnectionError)
     expect(error).toMatchObject({ source: 'SDK' })
-    if (message !== undefined) expect(error?.message).toBe(message)
+    expect(error?.message).toBe(message)
+    if (path === 'truncated') expect((error as { cause?: unknown } | undefined)?.cause).toMatchObject({ name: 'TypeError' })
   })
 
   it.each(['burst', 'early'] as const)('runs no callback before watchDir() returns, so a callback can stop its own watch (%s)', async (path) => {
@@ -396,7 +398,7 @@ describe('watch stream drops', () => {
     }
     expect(seen).toEqual(['log'])
     expect(thrown).toBeInstanceOf(ConnectionError)
-    expect(thrown).toMatchObject({ source: 'SDK' })
+    expect(thrown).toMatchObject({ source: 'SDK', message: "process log stream failed before eof" })
     expect((thrown as { cause?: { name?: string } }).cause?.name).toBe('TypeError')
   })
 })

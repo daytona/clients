@@ -52,21 +52,26 @@ type AssertExact<T extends true> = T
  * the server's per-credential socket limit.
  */
 export interface SandboxEventsConfig {
-  /** Enable WebSocket-based waiting; default `true`. */
-  readonly enabled?: boolean
   /**
-   * Reconcile timer interval in seconds; default 60; `0` disables. A negative
-   * or non-finite value is a `BadRequestError`; values above about 24 days
-   * clamp to that maximum.
+   * Enable WebSocket-based waiting; default `true`. `null` keeps the default
+   * (`true`), unlike Python's `enabled=None`, which turns events off.
    */
-  readonly reconcileIntervalSeconds?: number
+  readonly enabled?: boolean | null
+  /**
+   * Reconcile timer interval in seconds; default 60; `0` disables. `null`
+   * disables the timer too, as Python's `reconcile_interval=None` does (it is
+   * not the default). A negative or non-finite value is a `BadRequestError`;
+   * values above about 24 days clamp to that maximum.
+   */
+  readonly reconcileIntervalSeconds?: number | null
   /**
    * Close an idle events socket after this many seconds. Default: never,
    * except 10 seconds where an idle socket would keep the process alive.
-   * `0` = never. A negative or non-finite value is a `BadRequestError`;
+   * `0` = never. `null` keeps the default, as Python's `idle_close=None`
+   * does. A negative or non-finite value is a `BadRequestError`;
    * values above about 24 days clamp to that maximum.
    */
-  readonly idleCloseSeconds?: number
+  readonly idleCloseSeconds?: number | null
 }
 
 /** The known keys of {@link SandboxEventsConfig}. */
@@ -82,21 +87,31 @@ export const SANDBOX_EVENTS_CONFIG_KEYS = optionKeys<SandboxEventsConfig>()({
  * endpoint or a test environment) selects the endpoint.
  */
 export interface DaytonaConfig {
-  /** Bearer API key for API and sandbox requests. */
-  readonly apiKey?: string
-  /** Signed-in OIDC JWT exchanged lazily for a short-lived project token. */
-  readonly jwtToken?: string
-  /** Project id required with `jwtToken`; scopes the exchanged platform token. */
-  readonly projectId?: string
+  /**
+   * Bearer API key for API and sandbox requests. `undefined` or `null` read
+   * `DAYTONA_API_KEY` (unless `jwtToken` is set), as Python's `None` does.
+   */
+  readonly apiKey?: string | null
+  /**
+   * Signed-in OIDC JWT exchanged lazily for a short-lived project token.
+   * `undefined` or `null` read `DAYTONA_JWT_TOKEN` (unless `apiKey` is set).
+   */
+  readonly jwtToken?: string | null
+  /**
+   * Project id required with `jwtToken`; scopes the exchanged platform token.
+   * `undefined` or `null` read `DAYTONA_PROJECT_ID`.
+   */
+  readonly projectId?: string | null
   /**
    * The total time one ordinary request may take, in seconds (default 60;
    * `0`, or a value above 2,147,483.647 (about 24.8 days), means no limit).
    * Waits and long polls use their own budget, streams are
    * bounded only until their response headers arrive, and file transfers have
    * no total bound but fail once no bytes move for this long (with `0`,
-   * transfers are not bounded at all).
+   * transfers are not bounded at all). `undefined` or `null` keep the
+   * default.
    */
-  readonly requestTimeoutSeconds?: number
+  readonly requestTimeoutSeconds?: number | null
   /**
    * The cap on a response body the SDK holds in memory whole, in bytes:
    * an integer up to `Number.MAX_SAFE_INTEGER`; `undefined` or `null` keep the 1 GiB default, `0` means no limit, and any other value (negative, fractional, boolean, string, too large) is a `BadRequestError`. A success response over it is refused with
@@ -105,24 +120,35 @@ export interface DaytonaConfig {
    * Streamed bodies (`downloadFile`, log and event streams) are never capped.
    */
   readonly maxResponseBytes?: number | null
-  /** Emit OpenTelemetry spans around SDK HTTP requests when the optional API package is installed. */
-  readonly otelEnabled?: boolean
+  /**
+   * Emit OpenTelemetry spans around SDK HTTP requests when the optional API
+   * package is installed. `undefined` or `null` read `DAYTONA_OTEL_ENABLED`
+   * (default off).
+   */
+  readonly otelEnabled?: boolean | null
   /**
    * Your application's `@opentelemetry/api` module (`import * as otel from
    * '@opentelemetry/api'`). Optional in Node, where the SDK resolves the
    * optional peer itself; required for `otelEnabled` in bundled browser apps.
+   * `undefined` or `null`: the SDK resolves it in Node; a bundled browser app
+   * with `otelEnabled` must pass it.
    */
-  readonly otelApi?: OtelApiLike
-  /** Node-only keep-alive socket pool size for axios-backed HTTP requests. */
-  readonly connectionPoolMaxsize?: number
+  readonly otelApi?: OtelApiLike | null
+  /**
+   * Node-only keep-alive socket pool size for axios-backed HTTP requests.
+   * `undefined` or `null` keep the default.
+   */
+  readonly connectionPoolMaxsize?: number | null
   /**
    * When `true` (default) all `Daytona` instances with matching connection
    * settings (API URL, credential identity, request timeout, response body
    * cap) and events settings share one `WaitHub`. When `false` each instance gets its own private hub.
+   * `null` keeps the default (`true`), unlike Python's `shared_hub=None`,
+   * which gives a private hub.
    */
-  readonly sharedHub?: boolean
-  /** Customise the sandbox-state events hub. `undefined` uses the defaults. */
-  readonly events?: SandboxEventsConfig
+  readonly sharedHub?: boolean | null
+  /** Customise the sandbox-state events hub. `undefined` or `null` use the defaults. */
+  readonly events?: SandboxEventsConfig | null
 }
 
 /** The known keys of the v2 {@link DaytonaConfig}. */
@@ -329,6 +355,20 @@ export interface NetworkPolicyInfo {
   readonly appliedStartId?: string
   readonly status?: string
   readonly error?: string
+}
+
+/**
+ * A project secret to attach, optionally under an environment variable alias.
+ * An alias other than `name` needs server support for aliases.
+ */
+export interface SandboxSecretAttachment {
+  readonly name: string
+  /**
+   * The environment variable to expose the secret as. Omitted, `null` or `''`
+   * sends no alias: create uses `name`, and replacement keeps an already
+   * attached secret's current alias.
+   */
+  readonly env?: string | null
 }
 
 export interface SandboxSecretsInfo {
@@ -546,7 +586,7 @@ export interface CreateSandboxOptions extends CreateRequestBaseOptions {
   readonly resources?: Resources
   readonly cpuArch?: CpuArch
   readonly cpuType?: string
-  readonly secrets?: readonly string[]
+  readonly secrets?: readonly (string | SandboxSecretAttachment)[]
   readonly spot?: boolean
   readonly user?: string
   readonly networkPolicy?: NetworkPolicyInput | null
@@ -570,10 +610,10 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
   readonly volumes?: readonly VolumeMount[]
   readonly env?: Readonly<Record<string, string>>
   /**
-   * Project secret names to attach, as on `create`. Values are write-only and
-   * restricted to each secret's allowed domains. Needs `read:secrets` permission.
+   * Project secret names or attachments with environment aliases, as on `create`.
+   * Values are write-only and restricted to each secret's allowed domains. Needs `read:secrets` permission.
    */
-  readonly secrets?: readonly string[]
+  readonly secrets?: readonly (string | SandboxSecretAttachment)[]
   /** Physical cores and GiB; omitted axes use the platform defaults. */
   readonly resources?: MacosResources
   /**
@@ -1133,6 +1173,17 @@ export interface PtyStartOptions {
   readonly tag?: string
 }
 
+/** Options of `handle.attach()`. */
+export interface PtyAttachOptions {
+  /**
+   * Replay the terminal's output written after this log cursor (from
+   * `logs()` or `streamLogs()`) before live output. Omitted: live output
+   * only. A cursor the sandbox no longer has, or does not accept, ends the
+   * connection with `ConnectionError`.
+   */
+  readonly cursor?: string
+}
+
 export type StdinMode = 'closed' | 'open'
 
 /** `process.run()` result: how the process ended plus its collected output. */
@@ -1390,7 +1441,26 @@ export interface InterpreterRunOptions {
   readonly isolated?: boolean
   readonly cwd?: string
   readonly env?: Readonly<Record<string, string>>
-  /** Caller wait budget in seconds; omitted or `0` waits unbounded. */
+  /**
+   * Caller wait budget in seconds; omitted or `0` waits unbounded. It is
+   * enforced client-side and covers the whole run:
+   *
+   * - Time queued behind another run in the same context counts. A run whose
+   *   budget runs out while queued returns a result with `process.reason`
+   *   `'timed_out'` without starting, and nothing is interrupted.
+   * - The setup requests (creating an `isolated` run's throwaway context, then
+   *   submitting the code) are bounded by the budget left. One that outlives
+   *   it throws `ClientTimeoutError` (408, `REQUEST_TIMEOUT`), and an isolated
+   *   run whose context creation used up the budget throws
+   *   `RequestTimeoutError` (408, `REQUEST_TIMEOUT`) without running the code.
+   *   The throwaway context is deleted (best effort) either way.
+   * - When the budget runs out during the run, the SDK interrupts the kernel
+   *   (like ^C) and waits up to about 10 more seconds for the run to stop
+   *   before returning the interrupted result, so a run can take up to about
+   *   10 seconds longer than `timeoutSeconds` (up to about 20 when the
+   *   sandbox cannot take the interrupt at once and the SDK keeps retrying
+   *   it).
+   */
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the call: the in-flight request is cancelled and the
@@ -1408,7 +1478,16 @@ export interface InterpreterRunOptions {
 /** Options of `context.run()`: the context fixes the language and environment. */
 export interface InterpreterContextRunOptions {
   readonly cwd?: string
-  /** Caller wait budget in seconds; omitted or `0` waits unbounded. */
+  /**
+   * Caller wait budget in seconds; omitted or `0` waits unbounded. A run
+   * whose budget runs out while queued behind another run in this context
+   * returns a result with `process.reason` `'timed_out'` without starting; a
+   * code submission that outlives the budget left throws `ClientTimeoutError`
+   * (408, `REQUEST_TIMEOUT`); a run whose budget runs out while it runs is
+   * interrupted, and the SDK waits up to about 10 more seconds (up to about
+   * 20 when the interrupt has to be retried) for it to stop, as for
+   * `interpreter.run()`.
+   */
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the call: the in-flight request is cancelled, nothing

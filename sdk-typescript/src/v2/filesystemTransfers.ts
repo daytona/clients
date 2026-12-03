@@ -14,6 +14,14 @@ export interface TransferProgressCallback {
 export interface UploadFileOptions {
   readonly onProgress?: TransferProgressCallback
   readonly signal?: AbortSignal
+  /**
+   * Write to a temporary file and rename it into place. Without it the upload
+   * writes the destination in place, so a cancelled or failed upload can leave
+   * it truncated; set it when readers must see either the old file or the
+   * whole new one. On a filesystem that cannot rename atomically (such as a
+   * volume mount) it rejects with `AtomicUploadUnsupportedError`; the SDK
+   * never retries non-atomically.
+   */
   readonly atomic?: boolean
 }
 
@@ -46,7 +54,8 @@ interface NodeFileHandle {
 }
 
 interface NodeFsPromisesModule {
-  stat(path: string): Promise<{ readonly size: number; readonly mode: number; isFile(): boolean }>
+  stat(path: string): Promise<{ readonly size: number; readonly mode: number; isFile(): boolean; isDirectory(): boolean }>
+  lstat(path: string): Promise<{ isSymbolicLink(): boolean }>
   open(path: string, flags: string, mode?: number): Promise<NodeFileHandle>
   rename(oldPath: string, newPath: string): Promise<void>
   unlink(path: string): Promise<void>
@@ -86,6 +95,7 @@ async function nodeTransfers(methodName: 'downloadFile' | 'uploadFile'): Promise
     fs: { createReadStream: fs.createReadStream, constants: fs.constants },
     fsPromises: {
       stat: fsPromises.stat,
+      lstat: fsPromises.lstat,
       open: fsPromises.open,
       rename: fsPromises.rename,
       unlink: fsPromises.unlink,
@@ -186,15 +196,27 @@ async function removePartialFile(fsPromises: NodeFsPromisesModule, partPath: str
   }
 }
 
+/**
+ * The permission bits of an existing destination, read through a symbolic
+ * link, or `undefined` for a new one and for a link that does not resolve
+ * (dangling, a loop, a target the user cannot reach), which the rename
+ * replaces. A directory, or a link to one, is refused with `BadRequestError`
+ * before any request: the path names a directory, which a download does not
+ * write into.
+ */
 async function existingDestinationMode(fsPromises: NodeFsPromisesModule, path: string): Promise<number | undefined> {
+  let entry: Awaited<ReturnType<NodeFsPromisesModule['stat']>>
   try {
-    return (await fsPromises.stat(path)).mode & 0o777
+    entry = await fsPromises.stat(path)
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
       return undefined
     }
+    if (await fsPromises.lstat(path).then((link) => link.isSymbolicLink(), () => false)) return undefined
     throw error
   }
+  if (entry.isDirectory()) throw badRequest('localPath must not be a directory')
+  return entry.mode & 0o777
 }
 
 function defaultCreatedFileMode(constants: NodeFsModule['constants']): number {

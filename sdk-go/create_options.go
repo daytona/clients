@@ -39,7 +39,11 @@ type CreateOptions struct {
 	// CPUType is an optional platform CPU selector.
 	CPUType string
 	// Secrets lists project secret names; nil omits it and an empty slice sends [].
+	// It cannot accompany SecretAttachments.
 	Secrets []string
+	// SecretAttachments attaches project secrets with optional environment aliases.
+	// Nil omits it and an empty slice sends []. It cannot accompany Secrets.
+	SecretAttachments []SandboxSecretAttachment
 	// Spot selects interruptible capacity; nil uses the platform default.
 	Spot *bool
 	// Persistent preserves disk across Stop/Start and enables Pause/Resume,

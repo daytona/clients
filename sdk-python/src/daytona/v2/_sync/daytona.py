@@ -116,7 +116,7 @@ class Daytona:
         resources: Optional[Resources] = None,
         ports: Optional[Sequence[PortMapping]] = None,
         volumes: Optional[Sequence[VolumeMount]] = None,
-        secrets: Optional[Sequence[str]] = None,
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
         spot: Optional[bool] = None,
         persistent: Optional[bool] = None,
         user: Optional[str] = None,
@@ -214,6 +214,9 @@ class Daytona:
         (``None`` sends an explicit "no policy"); change it later with
         :meth:`Sandbox.update_network_policy`.
 
+        ``secrets`` accepts project secret names or :class:`SandboxSecretAttachment`
+        objects with ``name`` and an optional ``env`` alias.
+
         Creating Linux sandboxes requires Linux access enabled for the organization.
         Otherwise a caller holding ``write:sandboxes`` gets
         ``403`` ``FEATURE_NOT_ENABLED`` (raised as
@@ -259,7 +262,7 @@ class Daytona:
         resources: Optional[Resources] = None,
         ports: Optional[Sequence[PortMapping]] = None,
         volumes: Optional[Sequence[VolumeMount]] = None,
-        secrets: Optional[Sequence[str]] = None,
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
         spot: Optional[bool] = None,
         persistent: Optional[bool] = None,
         user: Optional[str] = None,
@@ -394,7 +397,7 @@ class Daytona:
         name: Optional[str] = None,
         env: Optional[Mapping[str, str]] = None,
         labels: Optional[Mapping[str, str]] = None,
-        secrets: Optional[Sequence[str]] = None,
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
         ports: Optional[Sequence[PortMapping]] = None,
         persistent: Optional[bool] = None,
         lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
@@ -442,7 +445,7 @@ class Daytona:
         otherwise the API answers ``403``
         ``FEATURE_NOT_ENABLED`` (raised as :class:`FeatureNotEnabledError`).
 
-        ``secrets`` attaches project secrets by name, as on :meth:`create`.
+        ``secrets`` attaches project secrets by name or alias, as on :meth:`create`.
         Their values are available to HTTPS requests to the secret's allowed
         domains without entering the sandbox. Attaching needs ``read:secrets``.
 

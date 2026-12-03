@@ -526,6 +526,18 @@ class NetworkPolicyInfo:
     error: Optional[str] = None
 
 
+class SandboxSecretAttachment(TypedDict):
+    """Attach a project secret by name, optionally under an environment variable alias.
+
+    Omitting ``env``, or passing ``None`` or ``""``, sends no alias: create uses
+    ``name``, and replacement keeps an already attached secret's current alias.
+    An alias other than ``name`` needs server support for aliases.
+    """
+
+    name: str
+    env: NotRequired[Optional[str]]
+
+
 @dataclass(frozen=True, kw_only=True)
 class SandboxSecretsInfo:
     secrets: tuple[str, ...]
@@ -1573,7 +1585,15 @@ class AsyncInterpreterContext:
         reached a kernel raises
         :class:`~daytona.v2.errors.KernelUnavailableError`, as
         :meth:`AsyncInterpreterService.run` describes. ``timeout`` is the
-        caller wait budget in seconds; ``0`` waits unbounded.
+        caller wait budget in seconds; ``0`` waits unbounded. A run whose
+        budget runs out while queued behind another run in this context
+        returns a result with ``process.reason == "timed_out"`` without
+        starting; a code submission that outlives the budget left raises
+        :class:`~daytona.v2.errors.ClientTimeoutError` (408,
+        ``REQUEST_TIMEOUT``); a run whose budget runs out while it runs is
+        interrupted, and the SDK waits up to about 10 more seconds (up to
+        about 20 when the interrupt has to be retried) for it to stop, as
+        :meth:`AsyncInterpreterService.run` describes.
         """
         return await self._require_binding().runner(code, cwd, timeout)
 

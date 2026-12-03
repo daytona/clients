@@ -5,6 +5,10 @@
 
 import { Daytona } from '../src/v2/Daytona'
 import { lazySandbox } from './lazySandbox'
+import { ImageBuilder } from '../src/v2/index'
+import type { SandboxSecretAttachment } from '../src/v2/index'
+import { clientAt } from './helpers/client'
+import { imageWire } from './artifactFixtures'
 
 import { jsonBody, sentRequest, startFakeApi } from './networkPolicyTestServer'
 
@@ -119,5 +123,55 @@ describe('sandbox secret wire contract', () => {
       '/sandboxes/seg%2Fment/secrets',
       '/sandboxes/seg%2Fment/secrets',
     ])
+  })
+
+  it.each(['create', 'createMacos', 'createFromBuild', 'replaceSecrets'] as const)('%s sends mixed attachments in order without mutating readonly input', async (route) => {
+    const alias = Object.freeze({ name: 'project-token', env: 'SDK_TOKEN' })
+    const nameOnly = Object.freeze({ name: 'inherited-token' })
+    const nullEnv = Object.freeze({ name: 'null-env-token', env: null })
+    const emptyEnv = Object.freeze({ name: 'empty-env-token', env: '' })
+    const supplementary = Object.freeze({ name: 'supplementary-\u{1f680}', env: 'TOKEN_\u{1f680}' })
+    const secrets: readonly (string | SandboxSecretAttachment)[] = Object.freeze([
+      'LEGACY_TOKEN', alias, nameOnly, nullEnv, emptyEnv, 'LEGACY_TOKEN',
+      'LEGACY_\u{1f680}', supplementary,
+      ...(route === 'replaceSecrets' ? ['', Object.freeze({ name: '' }), Object.freeze({ name: '', env: 'EMPTY_NAME_ALIAS' })] : []),
+    ])
+    const expected = [
+      'LEGACY_TOKEN', { name: 'project-token', env: 'SDK_TOKEN' }, { name: 'inherited-token' },
+      { name: 'null-env-token' }, { name: 'empty-env-token' }, 'LEGACY_TOKEN',
+      'LEGACY_\u{1f680}', { name: 'supplementary-\u{1f680}', env: 'TOKEN_\u{1f680}' },
+      ...(route === 'replaceSecrets' ? ['', { name: '' }, { name: '', env: 'EMPTY_NAME_ALIAS' }] : []),
+    ]
+    const api = await startFakeApi([
+      ...(route === 'createFromBuild' ? [
+        { status: 201, body: { id: 'img_built' } },
+        { status: 200, body: imageWire({ id: 'img_built' }) },
+      ] : []),
+      route === 'replaceSecrets'
+        ? { status: 202, headers: { ETag: '"sv-2"' }, body: { secrets: ['LEGACY_TOKEN'], desired_revision: 2 } }
+        : { status: 201, body: { id: 'sbx', status: 'running' } },
+    ])
+    const client = clientAt(api.url)
+    try {
+      const options = { secrets, waitSeconds: 0 }
+      const calls = {
+        create: () => client.v2.create('img_source', options),
+        createMacos: () => client.v2.createMacos('img_source', options),
+        createFromBuild: () => client.v2.createFromBuild(ImageBuilder.fromRegistry('python:3.12'), options),
+        replaceSecrets: () => lazySandbox(client.v2, 'sbx').replaceSecrets(secrets, { ifMatch: '"sv-1"' }),
+      }
+      await calls[route]()
+      const count = route === 'createFromBuild' ? 3 : 1
+      expect(jsonBody(sentRequest(api, count, count - 1))).toEqual({
+        ...(route === 'replaceSecrets' ? {} : {
+          image: route === 'createFromBuild' ? 'img_built' : 'img_source',
+          wait_seconds: 0,
+        }),
+        secrets: expected,
+      })
+    } finally {
+      await client.close()
+      await api.close()
+    }
   })
 })

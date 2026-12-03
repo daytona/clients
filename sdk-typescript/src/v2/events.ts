@@ -68,19 +68,24 @@ export interface EventsHubConfig {
   readonly idleCloseMs?: number
 }
 
-/** The hub settings for a public {@link SandboxEventsConfig} (seconds → ms). */
-export function eventsHubConfig(config: SandboxEventsConfig | undefined): EventsHubConfig {
+/**
+ * The hub settings for a public {@link SandboxEventsConfig} (seconds → ms).
+ * `null` reads as Python reads `None`: `enabled` and `idleCloseSeconds` keep
+ * their defaults, and `reconcileIntervalSeconds` disables the timer, as `0`.
+ */
+export function eventsHubConfig(config: SandboxEventsConfig | null | undefined): EventsHubConfig {
   // Validated (finite, non-negative) here, at construction; large values clamp
   // to the timer maximum where the hub arms them.
-  const ms = (name: string, seconds: number | undefined): number | undefined => {
-    const valid = optionalSeconds(name, seconds)
+  const ms = (name: string, seconds: number | null | undefined): number | undefined => {
+    const valid = optionalSeconds(name, seconds ?? undefined)
     return valid === undefined ? undefined : valid * 1000
   }
   const enabled: unknown = config?.enabled
   if (enabled != null && typeof enabled !== 'boolean') throw badRequest('events.enabled must be a boolean')
+  const reconcile = config?.reconcileIntervalSeconds
   return {
-    enabled: config?.enabled,
-    reconcileIntervalMs: ms('events.reconcileIntervalSeconds', config?.reconcileIntervalSeconds),
+    enabled: config?.enabled ?? undefined,
+    reconcileIntervalMs: reconcile === null ? 0 : ms('events.reconcileIntervalSeconds', reconcile),
     idleCloseMs: ms('events.idleCloseSeconds', config?.idleCloseSeconds),
   }
 }

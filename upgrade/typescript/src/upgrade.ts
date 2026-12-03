@@ -28,7 +28,7 @@ export function upgrade(source: SourceFile, mapping: Mapping, context: {
   readonly workspaceNames?: readonly string[];
   readonly reportedOutsideProviders?: Set<string>;
   readonly sources?: ReadonlySet<SourceFile>;
-}): { readonly after: string; readonly items: readonly Item[] } {
+}): { readonly after: string; readonly items: readonly Item[]; readonly edits: readonly Edit[] } {
   const importResult = imports(source, mapping, context.root);
   const configResult = configs(source, mapping, context);
   const edits: Edit[] = [...importResult.edits, ...configResult.edits];
@@ -125,5 +125,5 @@ export function upgrade(source: SourceFile, mapping: Mapping, context: {
   }
   reportConstructorErrors(source, mapping, { manual, v0Receivers });
   for (const [owner, lines] of comments) edits.push(commentEdit(owner, lines));
-  return { after: applyEdits(source.getFullText(), edits), items };
+  return { after: applyEdits(source.getFullText(), edits), items, edits };
 }

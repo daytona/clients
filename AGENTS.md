@@ -313,7 +313,7 @@ major version; Go uses its module path's `/v2` suffix instead:
   v0's runtime imports that its manifests leave undeclared
   (`@opentelemetry/resources`, `@opentelemetry/otlp-exporter-base`) are pinned
   to the single version v0's `yarn.lock` resolves — what the published v0
-  package declares (3.1.1 / 0.301.2 at `v0.234.2`) — so strict layouts
+  package declares (3.1.1 / 0.301.2 at `v0.234.3`) — so strict layouts
   (pnpm) resolve them; an ambiguous lockfile fails the bundle. The dependency
   scan also reads v0's `requireUntraced('…')` calls, through which v0 loads
   the OpenTelemetry SDK at run time. The bundle also
@@ -508,8 +508,9 @@ Paths below are inside the v2 namespace.
 `upgrade/python/` (`uvx daytona-upgrade`, LibCST). Same flags, exit codes,
 comment format and JSON report (`upgrade/mapping/report.schema.json`) in both:
 a behavior change lands in both packages in the same PR, like the SDK parity
-contract (deliberate exceptions: `.gitignore` handling and generated-file
-skipping exist only in the TypeScript tool).
+contract (deliberate exceptions: `.gitignore` handling, generated-file
+skipping and Vue / Svelte / Astro component script blocks exist only in the
+TypeScript tool).
 
 - **One table.** Both read `upgrade/mapping/mapping.json` (what stays at the
   root, the moved client members, the 0.x config fields, and one v0 → v2
@@ -746,6 +747,14 @@ skipping exist only in the TypeScript tool).
     reservations' `region`,
     `createBulk()`'s `count`, `reservations.update()`'s `autoRenew`,
     `ports.expose()`'s `public` and `sandbox.volumes.pull()`'s `requestId`;
+  - the client configuration (root and v2 `DaytonaConfig`, nested
+    `SandboxEventsConfig` included): `null` is unset for every optional
+    field, as Python's `None` (`apiKey: null` leaves `DAYTONA_API_KEY` to
+    apply; `reconcileIntervalSeconds: null` disables the timer, as
+    `reconcile_interval=None` does), except two fields where TypeScript's
+    `null` keeps the default and Python's `None` reads as false:
+    `sharedHub` (Python `shared_hub=None` gives a private hub) and
+    `events.enabled` (Python `enabled=None` turns events off);
   - TypeScript-only: `autoDelete` (create, `get()`, fork) refuses `null`;
     `followBuildLogs()`'s `signal` omits it;
   - TypeScript refuses `null` where Python's `None` omits, for now

@@ -379,10 +379,12 @@ const fake = {
     // The API creates only from a project image, never a registry reference.
     if (!images.some((entry) => (entry.name === image || entry.id === image) && entry.status === 'ready')) throw new Error(`image not found: ${image}`)
     const env = { ...options.env }
-    for (const name of options.secrets ?? []) {
+    for (const attachment of options.secrets ?? []) {
+      const name = typeof attachment === 'string' ? attachment : attachment.name
+      const alias = typeof attachment === 'string' ? name : attachment.env || name
       // The API rejects a create that attaches a secret the project lacks.
       if (!secrets.has(name)) throw new Error(`secret ${name} not found`)
-      env[name] = scenario.leakSecrets ? (secrets.get(name) ?? '') : 'DAYTONA_SECRET_PLACEHOLDER'
+      env[alias] = scenario.leakSecrets ? (secrets.get(name) ?? '') : 'DAYTONA_SECRET_PLACEHOLDER'
     }
     const box = sandbox(options.name ?? image, env, '', mountsOf(options.volumes))
     boxes.push(box)
@@ -397,9 +399,11 @@ const fake = {
       })
     }
     const env = { ...options.env }
-    for (const name of options.secrets ?? []) {
+    for (const attachment of options.secrets ?? []) {
+      const name = typeof attachment === 'string' ? attachment : attachment.name
+      const alias = typeof attachment === 'string' ? name : attachment.env || name
       if (!secrets.has(name)) throw new Error(`secret ${name} not found`)
-      env[name] = scenario.leakSecrets ? (secrets.get(name) ?? '') : 'DAYTONA_SECRET_PLACEHOLDER'
+      env[alias] = scenario.leakSecrets ? (secrets.get(name) ?? '') : 'DAYTONA_SECRET_PLACEHOLDER'
     }
     const box = sandbox(options.name ?? 'built', env, dockerfile, mountsOf(options.volumes))
     boxes.push(box)

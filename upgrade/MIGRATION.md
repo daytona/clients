@@ -55,6 +55,10 @@ version; a development build runs the latest release. The tool's options are pas
 through unchanged; `-h` / `--help` print the command's own help, and the CLI's global
 flags (`--api-key`, `--profile`, `-o`, ...) are refused, except `-y` / `--yes`.
 
+The TypeScript tool also migrates the script blocks of Vue, Svelte and Astro components
+and leaves their markup unchanged. A component whose Daytona client or its results could
+reach markup or other code is left unchanged with an `unsupported-file` item to migrate by hand.
+
 The tools update dependencies and proven client calls. Review each
 `FIXME(daytona-upgrade)` item before running the result.
 

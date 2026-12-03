@@ -3116,7 +3116,8 @@ type CreateOrganizationApiKeyRequest struct {
 	// ExpiresAt Optional expiry; must be in the future. Absent means it never expires.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 
-	// Name The key's display name.
+	// Name The key's display name: at most 128 characters after trimming, with no
+	// control characters.
 	Name string `json:"name"`
 
 	// OrgPermissions The organization permissions the key holds. Required, with at least
@@ -3170,7 +3171,8 @@ type CreateProjectApiKeyRequest struct {
 	// ExpiresAt Optional expiry; must be in the future. Absent means it never expires.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 
-	// Name The key's display name.
+	// Name The key's display name: at most 128 characters after trimming, with no
+	// control characters. Absent or blank names the key `default`.
 	Name *string `json:"name,omitempty"`
 
 	// ProjectPermissions The project permissions the key holds. Required, with at least one
@@ -3308,7 +3310,9 @@ type CreateSandboxImageRequest struct {
 // CreateSandboxRequest Settings for creating a Linux sandbox from an image.
 type CreateSandboxRequest struct {
 	// CoresMax Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots
-	// at. A positive multiple of 0.5; the system or plan cap when omitted.
+	// at. A positive multiple of 0.5, up to 64 cores and your organization's
+	// plan limit. Defaults to 16 cores, or to `cpu` rounded up to a multiple
+	// of 0.5 when that is larger, within the same limits.
 	CoresMax *float64 `json:"cores_max,omitempty"`
 
 	// Cpu Reserved CPU, in cores (1 core = 2 vCPUs).
@@ -3331,8 +3335,10 @@ type CreateSandboxRequest struct {
 	// 1 core and 2048 MiB for XFCE, or 2 cores and 8192 MiB for GNOME.
 	Desktop *DesktopConfig `json:"desktop,omitempty"`
 
-	// DiskMaxMib Per-sandbox disk limit in MiB. Same semantics as `cores_max`; when
-	// restoring a snapshot, it must equal the captured disk size or be absent.
+	// DiskMaxMib Per-sandbox disk limit in MiB, up to the most disk a sandbox can have and
+	// your organization's plan limit. Defaults to 256 GiB (262144 MiB), or to
+	// `disk_mib` when that is larger, within the same limits; when restoring a
+	// snapshot, it must equal the captured disk size or be absent.
 	DiskMaxMib *int32 `json:"disk_max_mib,omitempty"`
 
 	// DiskMib Writable disk size in MiB.
@@ -3358,7 +3364,8 @@ type CreateSandboxRequest struct {
 	// LifecyclePolicy Automatic timeout and idle-expiry behavior.
 	LifecyclePolicy *UpdateSandboxLifecyclePolicyRequest `json:"lifecycle_policy,omitempty"`
 
-	// MemoryMaxMib Per-sandbox memory limit in MiB; same semantics as `cores_max`.
+	// MemoryMaxMib Per-sandbox memory limit in MiB. Defaults to the most memory a sandbox
+	// can have.
 	MemoryMaxMib *int32 `json:"memory_max_mib,omitempty"`
 
 	// MemoryMib Reserved memory in MiB.
@@ -3661,7 +3668,7 @@ type ExchangeTokenRequest struct {
 // ExternalBucketOrigin defines model for ExternalBucketOrigin.
 type ExternalBucketOrigin string
 
-// ForkSandboxOperation The result of forking a sandbox.
+// ForkSandboxOperation The result of forking a sandbox. A Windows child counts toward the organization's Windows sandbox limit.
 type ForkSandboxOperation struct {
 	// ForkedFrom The ID of the source sandbox.
 	ForkedFrom string `json:"forked_from"`
@@ -3669,9 +3676,10 @@ type ForkSandboxOperation struct {
 	// Id The ID of the new fork.
 	Id string `json:"id"`
 
-	// Status The fork's status at acceptance, always `pending`. A memory fork then
-	// lands `paused` and a disk-only fork lands `stopped`; a fork of a
-	// `running` source is brought up automatically.
+	// Status Always `pending` at acceptance. A successful Windows fork goes directly to `running` with
+	// its own identity; a Windows child left `stopped` does not start automatically.
+	// On Linux and macOS, a child of a running source starts or resumes automatically;
+	// a child of a paused or stopped source stays `paused` if memory was copied, otherwise `stopped`.
 	Status string `json:"status"`
 
 	// ToolboxProxyUrl The fork’s toolbox base URL in its source region, also returned by `GET /sandboxes/{id}`.
@@ -3680,10 +3688,13 @@ type ForkSandboxOperation struct {
 
 // ForkSandboxRequest defines model for ForkSandboxRequest.
 type ForkSandboxRequest struct {
-	// Memory Whether to include memory (default `true`), allowing the fork to continue running processes. `false` copies only the disk and starts fresh, without pausing the source. A stopped source is always copied disk-only. macOS supports disk-only forks: omitted selects disk-only, and `true` returns `409 NOT_SUPPORTED_FOR_CLASS`.
+	// Memory Whether to copy memory so the child can continue the source's running processes.
+	// On Linux, the default is `true`; `false` copies only the disk, and a stopped source is always copied disk-only.
+	// On Windows, omit this field or pass `true` for a live memory fork; `false` is unsupported.
+	// On macOS, omit this field or pass `false` for a disk-only fork; `true` is unsupported.
 	Memory *bool `json:"memory,omitempty"`
 
-	// Name Optional name for the fork (defaults to "<source>-fork").
+	// Name Name for the new sandbox. Defaults to `<source>-fork` if that is a valid name, otherwise a generated name.
 	Name *string `json:"name,omitempty"`
 }
 
@@ -5330,6 +5341,9 @@ type PlanLimits struct {
 	// MaxSandboxCores The CPU limit of one Linux sandbox in cores (1 core = 2 vCPUs), or `null` when only the platform maximum applies.
 	MaxSandboxCores *float64 `json:"max_sandbox_cores,omitempty"`
 
+	// MaxSandboxDiskMib The disk limit of one Linux sandbox in MiB, or `null` when only the platform maximum applies.
+	MaxSandboxDiskMib *int64 `json:"max_sandbox_disk_mib,omitempty"`
+
 	// MaxSandboxMemoryMib The memory limit of one Linux sandbox in MiB, or `null` when only the platform maximum applies.
 	MaxSandboxMemoryMib *int64 `json:"max_sandbox_memory_mib,omitempty"`
 
@@ -5716,11 +5730,13 @@ type ProjectDataPolicy struct {
 	// set. These are the live sandboxes created under the standard policy,
 	// and every image, snapshot and volume of the project, in every region.
 	// A sandbox, image or snapshot created in the last few seconds may not
-	// be listed yet.
+	// be listed yet. Only the kinds of resource the caller may read are
+	// listed.
 	NotCovered []UncoveredResource `json:"not_covered"`
 
-	// NotCoveredCount How many existing resources the effective policy does not cover; more
-	// than the length of `not_covered` when the list is cut at 1000.
+	// NotCoveredCount How many existing resources the effective policy does not cover, of
+	// the kinds the caller may read; more than the length of `not_covered`
+	// when the list is cut at 1000.
 	NotCoveredCount int64 `json:"not_covered_count"`
 
 	// Notice What the effective policy means for sandbox creation, or null under the
@@ -6644,6 +6660,9 @@ type SandboxPortPage struct {
 type SandboxResourceLimits struct {
 	// MaxCores The maximum `cores_max` of one sandbox, in cores (1 core = 2 vCPUs).
 	MaxCores float64 `json:"max_cores"`
+
+	// MaxDiskMib The maximum `disk_max_mib` of one sandbox, in MiB.
+	MaxDiskMib *int64 `json:"max_disk_mib,omitempty"`
 
 	// MaxMemoryMib The maximum `memory_max_mib` of one sandbox, in MiB.
 	MaxMemoryMib int64 `json:"max_memory_mib"`

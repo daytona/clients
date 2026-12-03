@@ -1,0 +1,6 @@
+---
+import { Daytona } from '@daytona/sdk';
+const d = new Daytona();
+const sandboxes = await d.v0.list();
+---
+<p>{sandboxes.length}</p>

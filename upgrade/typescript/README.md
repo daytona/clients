@@ -23,6 +23,111 @@ Daytona dependencies to the SDK release this tool was published with (see
 formatting, including the quote and semicolon style of inserted imports.
 When an import or export is split, specifier comments follow their names and multiline lists stay multiline.
 Declaration trailing comments are copied to both statements, as are preceding `eslint-disable-next-line` comments.
+Vue (`.vue`), Svelte (`.svelte`) and Astro (`.astro`) components are migrated in
+their script blocks: Vue's top-level `<script>` and `<script setup>`, Svelte's
+top-level module and instance `<script>` elements, and Astro's frontmatter and
+template `<script>` elements, in JavaScript or TypeScript (Vue and Svelte read
+`lang="ts"`, and Vue also `lang="tsx"` / `"jsx"`; Astro scripts are always
+TypeScript, `is:inline` ones JavaScript, and Astro ignores `lang`). The script
+blocks of one Vue or Svelte component are analyzed together, as one module;
+Astro's frontmatter and each of its template scripts are analyzed on their
+own. Everything outside those blocks (markup, styles, custom blocks, scripts
+with `src`, a `type` other than `module` or a JavaScript or TypeScript MIME
+type, another `lang` in Vue or Svelte, scripts nested in Svelte markup or `{#if}` / `{#each}` /
+`{#await}` / `{#key}` / `{#snippet}` blocks) stays byte-for-byte unchanged, and
+a Daytona import there receives an `unsupported-file` item.
+
+Markup is never rewritten, so a component the migration would change is
+migrated only when its scripts prove that no Daytona import, client or value
+derived from one can reach code the tool does not rewrite. Its **Daytona
+bindings** are:
+- every binding imported from a Daytona SDK package (types included);
+- every binding the receiver analysis proves is a Daytona client, or finds
+  plausible (its name or value flow suggests one);
+- transitively, every binding declared with a Daytona binding in its type
+  (annotation, type argument or assertion in its initializer, such as
+  `defineProps<{ client: Daytona }>()` or `Astro.props as { client: Daytona }`);
+- transitively, every binding initialized with a construction or call of one,
+  or with any value read through a member of one (`const daytona = new
+  Daytona()`, `const sandbox = await daytona.create()`,
+  `const client = daytonaStore.client`, `const d = Astro.locals.daytona`);
+- transitively, the parameters of a function passed to a call on one
+  (`items.forEach(item => …)`).
+
+The tool cannot tell a 0.x result from a client, so every derived value is
+held to the same rule. Every reference to a Daytona binding in the scripts
+must be one of:
+- a type position that declares another Daytona binding;
+- the start of a member, call or construction chain whose value is discarded,
+  initializes a plain variable or destructuring (which become Daytona
+  bindings), or is used only where a primitive comes out: an `if` / `while` /
+  `for` / `?:` condition, `!`, `typeof`, a comparison or arithmetic operator,
+  or an untagged template literal (`if ((await daytona.list()).length > 0)`);
+- an argument, directly or inside an object or array literal, of a method
+  call on a *proven* Daytona binding: a direct Daytona import, or a binding
+  the receiver analysis proves is a client (`daytona.delete(sandbox)`,
+  `daytona.create({ image })`, `Image.base(name)`), unless the argument is
+  itself a client (`new Daytona()`, or a value proven to be one);
+- the right operand of `instanceof`.
+
+A binding tracked only because a client is plausible (its name or value flow,
+such as `daytonaStore` or `useNuxtApp()`) or because of its type (typed
+props) is held to these rules but never trusted for a call: a value passed to
+one of its methods (`daytonaStore.setClient(new Daytona())`,
+`daytonaStore.$patch({ client })`, `props.registry.set(key, client)`) leaves
+the component unchanged.
+
+A Daytona value may also not come *in* from outside the component, since the
+code that provides it may be left on 0.x. Every Daytona binding must come from
+the component itself: a Daytona import; an imported binding that resolves,
+through import and export aliases and re-exports (`export { … } from`,
+`export *`, `export default <name>`), to a `const` declared in a project
+module this run analyzes and may rewrite and initialized directly with
+`new Daytona(...)` or `Daytona.create(...)` on that module's own Daytona
+import (`Daytona` named, or read off a namespace import); a construction or
+call of such a binding, a value read through one, a `for … of` over one, or
+the parameter of a function passed to a call on one. Nothing else an import
+can resolve to is provable from the scripts, so it counts as coming from
+outside: a factory function or method, a member of a project class (a
+subclass of the client included), a construction of a subclass, a `let` or
+`var`, a value forwarded from another module, a global or a registry read,
+and anything in a module the run does not rewrite (a file in a skipped
+directory such as `build/` or `out/`, a generated, minified or Git-ignored
+file, or a file outside the scanned folder), which keeps its 0.x client.
+A Daytona binding from anywhere else leaves the component unchanged even when
+the scripts only call it: props (`defineProps`, `$props()`, `export let`,
+`Astro.props`, Astro's `Props` type), `inject`, `getContext`, stores,
+framework objects (`useNuxtApp()`, `Astro.locals`), a function parameter a
+caller fills (`function stop(client: Daytona)`) and a global. So does a call
+to a moved client method on a value no binding of the component holds
+(`useNuxtApp().$daytona.list()`).
+
+Anything else leaves the component unchanged: an alias (`const d = daytona`),
+an argument to any other function (props helpers, `provide`, `setContext`,
+stores, `console.log`), a return value (an arrow function's expression body
+included), an object or array element, a spread, an assignment (also of a
+result, such as `items.value = await daytona.list()`), `export` (Svelte
+`export let` props included), `extends`, a member the tool cannot name
+(`daytona[key]`), a type it cannot follow, a Daytona module loaded outside an
+import declaration, and a Daytona value import the scripts never use. So does
+any whole-word occurrence of a Daytona binding's name outside the script
+blocks: markup, text, comments and styles, whatever the expression around it
+(`:client="daytona"`, `{daytona}`, `{daytona!.list()}`, `{{ sandbox.id }}`).
+Markup the tool cannot read also leaves it unchanged: a `<template>` element
+with a `src` attribute anywhere outside the scripts (any case, quoting or
+closing form, such as `<template src="./x.html" />`), and, when the component
+has Daytona bindings, a `\u` escape sequence or an HTML character reference
+(any `&#…`, or a named one such as `&dollar;` next to an identifier character)
+outside the script blocks, since either can spell a binding's name. Such a component gets one `unsupported-file` item
+(line 0) naming the first escaping use and its position; migrate it by hand. A
+component the migration would not change is not checked. Most components that
+show a Daytona result in their markup (a sandbox list, `sandbox.id`) are
+therefore left for manual migration.
+A component whose structure cannot be read (an unterminated tag, comment or block), or whose
+script does not parse, is left unchanged with an `unsupported-file` item for
+each Daytona import line; it does not block the run. A planned edit that cannot
+be placed inside a component's script blocks fails the run (exit 1) before any
+file is written.
 Commit or back up your project first; dirty Git trees are refused
 unless you pass `--force`. Read-only modes (`--dry`, `--print`, `--suggest-v2 --json`) skip the Git check and
 write nothing. Outside a Git repository it proceeds with a note.
@@ -69,7 +174,7 @@ Other sources with a line of at least 10,000 characters are skipped for speed on
 `apiUrl`/`serverUrl` references (case-insensitive), with an `unsupported-file` item; otherwise they are analyzed normally.
 If a dependency update to 2.x is planned while a file is skipped, its item warns that the file needs manual migration, including in dry runs and when confirmation is declined.
 Environment-write scanning also runs on Daytona-mentioning skipped sources, including computed setting names.
-Git-ignore handling and generated/long-line skipping are TypeScript-only; Python applies neither exclusion.
+Git-ignore handling, generated/long-line skipping and component script blocks are TypeScript-only; Python applies none of these.
 Informational skip items do not block a normal run; `--strict` counts them as
 manual items. Unresolved SDK types produce one notice per run with a file count.
 For inline statements, suggestion insertion may add a line break so comments
@@ -206,8 +311,8 @@ Without the override, a literal custom environment URL produces both
 The tool never migrates workloads to v2, changes sandbox calls into client
 calls, edits lockfiles directly, or modifies Python code. It reports Python
 manifests with the companion command `uvx daytona-upgrade@<this release>`. Peer dependencies,
-private imports, framework component files, environment URL settings and
-unsupported config fields require review. Suggestions include docs links and
+private imports, Daytona imports outside migrated component script blocks,
+environment URL settings and unsupported config fields require review. Suggestions include docs links and
 workflow/data warnings; re-running replaces the tool's comments.
 Shared-error import guidance appears in comments and JSON suggestion items, including namespace imports used through stable local aliases or destructuring.
 Workflow headers summarize data migration once per statement and link to the data guide.

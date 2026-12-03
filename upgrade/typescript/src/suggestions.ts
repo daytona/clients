@@ -33,7 +33,9 @@ function referencesBinding(node: Node, binding: Node, seen: Set<Node> = new Set(
   });
 }
 
-export function suggest(source: SourceFile, mapping: Mapping, root: string): { readonly after: string; readonly items: readonly Item[] } {
+export function suggest(source: SourceFile, mapping: Mapping, root: string): {
+  readonly after: string; readonly items: readonly Item[]; readonly edits: readonly Edit[];
+} {
   const receivers = new Receivers(mapping);
   const edits: Edit[] = [...suggestionCommentEdits(source)];
   const items: Item[] = [];
@@ -265,6 +267,6 @@ export function suggest(source: SourceFile, mapping: Mapping, root: string): { r
     const workflow = headers.get(owner);
     edits.push(commentEdit(owner, workflow ? [...workflow, `daytona-v2:   data: ${traps.join('; ')}`, `daytona-v2:   docs: ${dataDocs}`, ...lines] : lines));
   }
-  return { after: applyEdits(source.getFullText(), edits), items };
+  return { after: applyEdits(source.getFullText(), edits), items, edits };
 }
 export { removeSuggestionLines };

@@ -30,14 +30,15 @@ func (f *FileSystem) ReadFile(ctx context.Context, path string, opts *ReadFileOp
 }
 
 // ReadText reads strict UTF-8, preserving a leading BOM. Invalid encoding returns
-// ErrBadRequest instead of silently replacing bytes. Bounds are those of ReadFile.
+// ErrBadRequest naming the path instead of silently replacing bytes; ReadFile
+// reads such a file. Bounds are those of ReadFile.
 func (f *FileSystem) ReadText(ctx context.Context, path string, opts *ReadFileOptions) (string, error) {
 	data, err := f.ReadFile(ctx, path, opts)
 	if err != nil {
 		return "", err
 	}
 	if !utf8.Valid(data) {
-		return "", badRequest("file content is not valid UTF-8")
+		return "", badRequest("file " + path + " is not valid UTF-8; use ReadFile() for its bytes")
 	}
 	return string(data), nil
 }

@@ -105,6 +105,10 @@ options structs, `time.Duration`, `errors.Is`); see
   ETag, the apply `status` (`pending`/`applied`/`failed`) with its `error`, and
   capture metadata; writes are full replacement only,
   use caller-supplied `If-Match`, and never send or return secret values.
+  Image, build and macOS creates and replacement take secret names or
+  `{name, env}` attachments (a snapshot restore takes no secrets)
+  (Go `SecretAttachments` / `ReplaceSecretAttachments`); an `env` alias other
+  than the secret's name needs server support for aliases.
 - **Typed errors from one catalog.** Status-level bases → code-specific
   subclasses with `code`/`source`; each SDK's constants are drift-tested
   against the contract artifact `contract/toolbox-openapi.json`.

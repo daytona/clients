@@ -9,7 +9,7 @@ import type {
   CreateRequestBaseOptions, CreateSandboxOptions, CreateSandboxFromSnapshotOptions,
   CreateMacosSandboxOptions, CreateFromBuildOptions, FindByNameOptions, GetLimitsOptions,
   ListSandboxesOptions, SearchSandboxesOptions, SandboxConnectOptions, Resources,
-  MacosResources, PortMapping, VolumeMount, LifecyclePolicyOptions,
+  MacosResources, PortMapping, VolumeMount, LifecyclePolicyOptions, SandboxSecretAttachment,
 } from './types.js'
 
 const BASE_KEYS = optionKeys<CreateRequestBaseOptions>()({
@@ -113,7 +113,7 @@ function enumerableEntries(options: Readonly<Record<string, unknown>>): [string,
 interface CreateValueOptions extends CreateRequestBaseOptions {
   readonly volumes?: readonly VolumeMount[]
   readonly env?: Readonly<Record<string, string>>
-  readonly secrets?: readonly string[]
+  readonly secrets?: readonly (string | SandboxSecretAttachment)[]
   readonly spot?: boolean
   readonly user?: string
   readonly cpuArch?: string
@@ -161,9 +161,6 @@ export function assertCreateNestedOptions(options: CreateValueOptions): void {
     if (typeof mountPath !== 'string' || isBlank(mountPath)) throw badRequest('volumes[].mountPath must be a non-empty string')
     if (subpath !== undefined && typeof subpath !== 'string') throw badRequest('volumes[].subpath must be a string')
     if (readOnly !== undefined && typeof readOnly !== 'boolean') throw badRequest('volumes[].readOnly must be a boolean')
-  }
-  for (const secret of arrayOf(options.secrets, 'secrets must be an array of secret names') ?? []) {
-    if (typeof secret !== 'string' || secret === '') throw badRequest('secrets must be an array of secret names')
   }
   if (options.env !== undefined) {
     if (!isPlainStringRecord(options.env)) throw badRequest('env must be a plain object of string to string')

@@ -99,6 +99,9 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
     budget is the timeout.
   - Reaching error, destroying or destroyed returns `*SandboxTerminalStateError`; so
     does a return to stopped or paused once the wait has seen the start begin.
+    Its `Operation` names the call (`start`, `stop`, `pause`, `resume`,
+    `restart`, `delete` or `wait`), and the message reads
+    `restart did not complete: sandbox <id> is <state>`.
   - The wait runs out (`ErrRequestTimeout`) when the start after the stop is
     refused, or fails before the wait sees it begin, and the sandbox stays
     stopped (the reason is in `Info().Error`), and when the sandbox stops and
@@ -211,6 +214,10 @@ err = sandbox.FS().DownloadFile(ctx, "/home/daytona/result.txt", "result.txt", n
 ```
 
 `Upload` and `Download` stream from an `io.Reader` / to an `io.Writer`.
+`DownloadFile` onto a local directory, or a symbolic link to one, returns `ErrBadRequest`
+(`localPath must not be a directory`) before any request. `ReadText` of content
+that is not valid UTF-8 returns `ErrBadRequest` naming the path; read such a
+file with `ReadFile`.
 
 **Git.**
 
@@ -395,13 +402,24 @@ volume, err := client.Volumes().Create(ctx, "corp-data", &daytona.CreateVolumeOp
 two secret names; giving both, one secret name alone, or `SizeGiB` with a
 bucket returns `ErrBadRequest` before any request.
 
+**Secrets.** `CreateOptions.Secrets` attaches project secrets by name;
+`SecretAttachments` (not both) takes `SandboxSecretAttachment{Name, Env}`
+values instead, and `sandbox.ReplaceSecretAttachments` replaces them later
+with the same `IfMatch` rule as `ReplaceSecrets`. An empty `Env` sends no
+alias. An alias other than the secret's name needs server support for aliases.
+
 ## Errors
 
 Every error an SDK call returns is, or wraps, a `*daytona.Error`. Match a
 category or a specific code with `errors.Is`, and read details with `errors.As`.
 Streams that implement `io.Reader` follow its contract instead:
 `PTYConnection.Read` returns `io.EOF`, unwrapped, when the terminal closes
-normally.
+normally, and an `ErrConnection` error when the connection is lost or the
+sandbox refuses the replay cursor given to `Attach` (`PTYAttachOptions.Cursor`).
+`PTY.Create` delivers the terminal's output from its start (with
+`KeepLogs: ProcessKeepLogsNone` the sandbox drops the log when the process
+ends, so the output of one that ends before the connection opens is not
+delivered); `Attach` without a cursor carries live output only.
 
 ```go
 if errors.Is(err, daytona.ErrNotFound) { /* any 404 */ }

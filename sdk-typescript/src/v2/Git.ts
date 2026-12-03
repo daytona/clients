@@ -24,9 +24,15 @@ export interface CloneOptions {
   /** Shallow clone with this many commits. */
   readonly depth?: number
   readonly insecureSkipTls?: boolean
+  /**
+   * The SDK sends `username` and `password` as given, but the sandbox uses
+   * them only as a pair: with just one of them the clone runs without
+   * credentials.
+   */
   readonly username?: string
+  /** Used only together with `username`. */
   readonly password?: string
-  /** Request budget in seconds; default 1800. */
+  /** Request budget in seconds; default 1800, `0` for no limit. */
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the call: the request is cancelled and the call rejects
@@ -49,11 +55,18 @@ export interface InitOptions {
 }
 
 export interface CredentialOptions {
+  /**
+   * The SDK sends `username` and `password` as given, but the sandbox uses
+   * them only as a pair: with just one of them the operation runs without
+   * credentials.
+   */
   readonly username?: string
+  /** Used only together with `username`. */
   readonly password?: string
   readonly branch?: string
+  /** A remote configured in the repository (see `listRemotes()`), not a URL. */
   readonly remote?: string
-  /** Request budget in seconds; default 1800. */
+  /** Request budget in seconds; default 1800, `0` for no limit. */
   readonly timeoutSeconds?: number
   /**
    * Aborting it ends the call: the request is cancelled and the call rejects
@@ -77,6 +90,7 @@ export interface GitConfigOptions {
 }
 
 export interface ResetOptions {
+  /** One of `mixed` (Git's default), `soft`, `hard`, `merge` or `keep`. */
   readonly mode?: string
   readonly target?: string
   readonly files?: readonly string[]
@@ -125,7 +139,14 @@ export class GitService {
     this.transport = transport
   }
 
-  /** Clone a repository, optionally shallow and with per-call TLS relaxation. */
+  /**
+   * Clone a repository, optionally shallow and with per-call TLS relaxation.
+   *
+   * A timeout or an abort ends the SDK's wait, not the clone: a clone that
+   * times out can keep running and leave `path` behind, and a retry into the
+   * same path then fails because it is not empty. Clone into a new path, or
+   * remove the old one first.
+   */
   public async clone(url: string, options: CloneOptions): Promise<void> {
     assertKnownOptions('CloneOptions', options, CLONE_OPTION_KEYS)
     const depth = validateCloneDepth(options.depth)
@@ -218,7 +239,16 @@ export class GitService {
     return gitCommitResponseFromWire(await this.transport.post<toolbox.CommitResponse>('/git/commit', body))
   }
 
-  /** Pull from the configured or named remote. */
+  /**
+   * Pull from the configured or named remote.
+   *
+   * Fast-forward only: when the histories have diverged it fails instead of
+   * merging. With neither `branch` nor `remote` it pulls the checked-out
+   * branch's configured upstream; otherwise it pulls the checked-out branch
+   * from `remote` (default `origin`), and `branch`, when given, must name the
+   * checked-out branch (else `BadRequestError`). A timeout or an abort ends
+   * the SDK's wait, not the pull in the sandbox.
+   */
   public async pull(path: string, options: CredentialOptions = {}): Promise<void> {
     assertKnownOptions('CredentialOptions', options, CREDENTIAL_OPTION_KEYS)
     const body: toolbox.RepoRequest = {
@@ -233,7 +263,11 @@ export class GitService {
       .catch((error: unknown) => { throw abortAware(error, signal, 'git pull') })
   }
 
-  /** Push to the configured or named remote. */
+  /**
+   * Push to the configured or named remote: `branch` (default: the
+   * checked-out branch) goes to `remote` (default `origin`). A timeout or an
+   * abort ends the SDK's wait, not the push in the sandbox.
+   */
   public async push(path: string, options: PushOptions = {}): Promise<void> {
     assertKnownOptions('PushOptions', options, PUSH_OPTION_KEYS)
     const body: toolbox.RepoRequest = {
@@ -308,7 +342,7 @@ export class GitService {
     await this.transport.post<void>('/git/checkout', body)
   }
 
-  /** List commits, newest first. */
+  /** List commits, newest first: the whole log in one page, with no paging. */
   public async history(path: string): Promise<ListResult<GitCommit>> {
     const data = await this.transport.get<toolbox.CommitInfo[] | ListResult<toolbox.CommitInfo>>('/git/history', { params: { path } })
     return listItems(data, 'items', 'git history response', gitCommitFromWire)
