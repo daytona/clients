@@ -2700,9 +2700,10 @@ class WaitHub:
                 self._apply_read(current, self._unjudged(current))
             else:
                 self._apply_failure(current, self._unjudged(current))
-            if self._awaits_report(current) and (current.task is None or current.task.done()):
-                # A wait whose target is the refuted report depends on its
-                # re-reads: they go on (on the back-off) if they had stopped.
+            if self._concerns_a_wait(current) and (current.task is None or current.task.done()):
+                # A wait the refuted report would end or fail depends on its
+                # re-reads (a commit sends no new frame): they go on (on the
+                # back-off) if they had stopped.
                 current.task = asyncio.get_running_loop().create_task(
                     self._confirm_reads(sock, sandbox_id, current)
                 )

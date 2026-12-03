@@ -1660,7 +1660,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   re-reads stop when the stream applies a frame with another wire status
   or a higher version (`failed@8` after `failed@7` ends them too, and is
   confirmed afresh), a read decides, or the last wait the report would end
-  or fail ends (the stream decides the others). With no budget left the read is skipped, and when it fails with an SDK
+  or fail ends (the stream decides the others); a wait the report would end
+  or fail that starts while it still repeats starts them again. With no budget left the read is skipped, and when it fails with an SDK
   error the wait ends with the reported state (an unexpected error
   that is not an SDK error is raised as it is; refused credentials end it with
   their own error, a closed client with `ClientClosedError`, a missing

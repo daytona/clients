@@ -178,15 +178,15 @@ function answerSubscribes(ws: FakeWebSocket, status: (id: string) => string): ()
   return () => { clearInterval(timer) }
 }
 
-/** Answer every subscribe frame with snapshots right after it is sent (once the hub has recorded its send time), with no timer in between. */
-function answerOnSend(ws: FakeWebSocket, status: (id: string) => string): void {
+/** Answer every subscribe frame with snapshots right after it is sent (once the hub has recorded its send time), with no timer in between (with `fixedVersion`, the unchanged state the server keeps reporting). */
+function answerOnSend(ws: FakeWebSocket, status: (id: string) => string, fixedVersion?: number): void {
   const plainSend = ws.send.bind(ws)
   let version = 0
   ws.send = (data: string): void => {
     plainSend(data)
     const frame = JSON.parse(data) as { type?: string; ids?: Array<{ id: string }> }
     if (frame.type !== 'subscribe') return
-    version += 1
+    version = fixedVersion ?? version + 1
     const answered = version
     // The hub's first subscribe can go out before it listens for frames:
     // those answers wait until it does.
@@ -3617,6 +3617,53 @@ describe('review round 5', () => {
       await jest.advanceTimersByTimeAsync(120_000)
       expect(api.singleReads).toHaveLength(2)
       expect(unconcernedSettled).toBe(false)
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
+
+  it('restarts the stopped re-reads of a refuted report for a late wait the report would fail', async () => {
+    // Wait A (for started) sees deleting@1, and its read shows booting, which
+    // refutes the report. A delete's wait (for destroyed) holds the id: the
+    // report is neither its target nor a terminal state of it. A leaves, and
+    // the re-reads stop. A later unbounded wait for started joins on the held
+    // repeat: the stored read refutes the report for it, and the report would
+    // fail it, so the re-reads go on; the platform then commits deleting with
+    // no new frame, and the next re-read raises it. On fake timers.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    let committed = false
+    const api = fakeApi(() => (committed ? 'deleting' : 'booting'))
+    const ws = new FakeWebSocket()
+    // The server keeps reporting deleting@1 (every re-subscribe).
+    answerOnSend(ws, () => 'deleting', 1)
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, clientPingAfterMs: 1_000_000 })
+    const started = (): ReturnType<typeof targetPredicate> => targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['error', 'destroying', 'destroyed']))
+    let deleteSettled = false
+    try {
+      const first = h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance })
+      first.catch(() => undefined)
+      void h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>(['error'])), { timeout: 0, reader: api.instance })
+        .then(() => { deleteSettled = true }, () => { deleteSettled = true })
+      await jest.advanceTimersByTimeAsync(200)
+      expect(api.singleReads).toEqual(['abc-regiona'])
+      const waiters = (h as unknown as { waiters: Map<string, Array<{ predicate: { states: Set<string> } }>> }).waiters
+      const leaving = waiters.get('abc-regiona')!.find((w) => w.predicate.states.has('started'))!
+      ;(h as unknown as { failWaiter: (w: unknown, e: Error) => void }).failWaiter(leaving, new Error('left'))
+      // The 2 s back-off ends with no wait the report concerns: no read.
+      await jest.advanceTimersByTimeAsync(30_000)
+      expect(api.singleReads).toEqual(['abc-regiona'])
+      let outcome: unknown
+      h.wait('abc-regiona', started(), { timeout: 0, reader: api.instance }).then((value) => { outcome = value }, (error: unknown) => { outcome = error })
+      await jest.advanceTimersByTimeAsync(100)
+      expect(outcome).toBeUndefined()
+      committed = true
+      // The re-reads go on for it: the next one shows the commit.
+      await jest.advanceTimersByTimeAsync(5_000)
+      expect(outcome).toBeInstanceOf(SandboxTerminalStateError)
+      expect(outcome).toMatchObject({ state: 'destroying', rawState: 'deleting' })
+      expect(api.singleReads).toHaveLength(2)
+      expect(deleteSettled).toBe(false)
     } finally {
       await h.detach()
       jest.useRealTimers()

@@ -2970,9 +2970,10 @@ export class WaitHub {
       if (!current.ids.includes(sandboxId)) current.ids.push(sandboxId)
       if (current.read !== undefined) this.applyRead(current, this.unjudged(current))
       else this.applyFailure(current, this.unjudged(current))
-      // A wait whose target is the refuted report depends on its re-reads:
-      // they go on (on the back-off) if they had stopped.
-      if (current.done && !current.cancelled && this.awaitsReport(current)) this.runConfirmReads(sock, sandboxId, current)
+      // A wait the refuted report would end or fail depends on its re-reads
+      // (a commit sends no new frame): they go on (on the back-off) if they
+      // had stopped.
+      if (current.done && !current.cancelled && this.concernsAWait(current)) this.runConfirmReads(sock, sandboxId, current)
     }
     return true
   }

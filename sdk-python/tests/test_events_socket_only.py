@@ -158,9 +158,10 @@ async def _answer_subscribes(
         await asyncio.sleep(0.005)
 
 
-def _answer_on_send(ws: FakeWS, status: Callable[[str], str]) -> None:
+def _answer_on_send(ws: FakeWS, status: Callable[[str], str], fixed_version: Optional[int] = None) -> None:
     """Answer every subscribe frame with snapshots as it is sent: the answers
-    are queued before the frame's send time is even recorded."""
+    are queued before the frame's send time is even recorded (with
+    ``fixed_version``, the unchanged state the server keeps reporting)."""
     plain_send = ws.send
     version = [0]
 
@@ -169,7 +170,7 @@ def _answer_on_send(ws: FakeWS, status: Callable[[str], str]) -> None:
         frame = json.loads(data)
         if frame.get("type") != "subscribe":
             return
-        version[0] += 1
+        version[0] = fixed_version if fixed_version is not None else version[0] + 1
         for entry in frame["ids"]:
             sandbox_id = entry["id"]
             ws.inject(
@@ -4642,6 +4643,67 @@ async def test_a_refuted_reports_re_reads_stop_when_only_waits_it_does_not_conce
             await clock.advance(120.0)
             assert len(api.single_reads) == 2
             assert not unconcerned.done()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_late_wait_a_refuted_report_would_fail_restarts_its_stopped_re_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Wait A (for started) sees deleting@1, and its read shows booting, which
+    # refutes the report. A delete's wait (for destroyed) holds the id: the
+    # report is neither its target nor a terminal state of it. A leaves, and
+    # the re-reads stop. A later unbounded wait for started joins on the held
+    # repeat: the stored read refutes the report for it, and the report would
+    # fail it, so the re-reads go on; the platform then commits deleting with
+    # no new frame, and the next re-read raises it. On virtual time.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: 1.0)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    hub._client_ping_after_s = 1000.0
+    committed = [False]
+    api = _Api(lambda _sid: "deleting" if committed[0] else "booting")
+    started = _TargetPredicate(
+        states=frozenset({"started"}), terminal_states=frozenset({"error", "destroying", "destroyed"})
+    )
+    gone = _TargetPredicate(states=frozenset({"destroyed"}), terminal_states=frozenset({"error"}))
+    sid = "abc-region-a"
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            # The server keeps reporting deleting@1 (every re-subscribe).
+            _answer_on_send(ws, lambda _sid: "deleting", fixed_version=1)
+            first = asyncio.create_task(hub.wait(sid, started, timeout=0))
+            deleting = asyncio.create_task(hub.wait(sid, gone, timeout=0))
+            tasks += [first, deleting]
+            await clock.advance(0.2)
+            assert api.single_reads == [sid]
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+            # The 2 s back-off ends with no wait the report concerns: no read.
+            await clock.advance(30.0)
+            assert api.single_reads == [sid]
+            late = asyncio.create_task(hub.wait(sid, started, timeout=0))
+            tasks.append(late)
+            await clock.advance(0.1)
+            assert not late.done()
+            committed[0] = True
+            # The re-reads go on for it: the next one shows the commit.
+            await clock.advance(5.0)
+            assert late.done()
+            with pytest.raises(SandboxTerminalStateError) as raised:
+                late.result()
+            assert (raised.value.state, raised.value.raw_state) == ("destroying", "deleting")
+            assert len(api.single_reads) == 2
+            assert not deleting.done()
     finally:
         for task in tasks:
             task.cancel()
