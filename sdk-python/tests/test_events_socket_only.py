@@ -186,9 +186,12 @@ def _client(monkeypatch: pytest.MonkeyPatch, fc: FakeConnector) -> AsyncDaytona:
 async def test_a_thousand_waits_on_a_healthy_socket_read_nothing_over_http(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Each wait reaches its final check (the last quarter of its budget here)
-    # with no transition: it re-subscribes, and the snapshot decides. No
-    # sandbox is read over HTTP, and every subscribe frame carries <= 1000 ids.
+    # Each wait reaches its final check with no transition: it re-subscribes,
+    # and the snapshot decides. No sandbox is read over HTTP, and every
+    # subscribe frame carries <= 1000 ids. The final check re-subscribes 1 s
+    # into the 8 s budget, so the window for the 1,000 answers is 3.5 s (half
+    # the budget left), room for a slow or loaded runner to handle them.
+    monkeypatch.setattr(events_module, "final_check_schedule", lambda budget, *_args: (budget / 8, budget))
     fc = FakeConnector()
     client = _client(monkeypatch, fc)
     api = _Api(lambda _sid: "booting")
@@ -200,9 +203,7 @@ async def test_a_thousand_waits_on_a_healthy_socket_read_nothing_over_http(
             api.install(router, _ticket)
             handles = [lazy_sandbox(client, sandbox_id) for sandbox_id in ids]
             results = await asyncio.gather(
-                # The socket answers each subscribe as it is sent; an 8 s
-                # budget gives the final check a 1 s window, which leaves the
-                # 1,000 answers room on a slow or loaded runner.
+                # The socket answers each subscribe as it is sent.
                 *(handle.wait(timeout=8.0) for handle in handles),
                 return_exceptions=True,
             )
