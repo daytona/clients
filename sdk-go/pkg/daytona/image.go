@@ -142,7 +142,7 @@ func FromDockerfilePath(path string, opts ...func(*options.FromDockerfilePath)) 
 		}
 		return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to stat Dockerfile %s: %v", path, err), 0, nil)
 	}
-	if info.IsDir() {
+	if !info.Mode().IsRegular() {
 		return nil, errors.NewDaytonaError(fmt.Sprintf("Dockerfile path %s exists but is not a file", path), 0, nil)
 	}
 	content, err := os.ReadFile(absPath)

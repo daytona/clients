@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -181,6 +182,8 @@ func TestContextHashFollowsTheDirectoriesTheArchiveKeeps(t *testing.T) {
 
 func TestContextHashCoversExactlyTheArchivedNames(t *testing.T) {
 	contextDir := makeBuildContext(t)
+	// Contents that look like hash headers must not be read as names.
+	writeTestFile(t, filepath.Join(contextDir, "src", "tricky.bin"), "f\x00fake\x003\x00d\x00")
 	writeTestFile(t, filepath.Join(contextDir, ".dockerignore"), "*.log\n")
 	ignore, err := loadDockerignore(filepath.Join(contextDir, ".dockerignore"))
 	require.NoError(t, err)
@@ -259,17 +262,54 @@ func TestFilteredArchiveStoresSymlinksAsLinks(t *testing.T) {
 	}
 }
 
-// recordingHash records the entry names hashContextEntry writes.
+// recordingHash records the entry names hashContextEntry writes. It reads each header, and skips
+// the file contents that follow an "f" header by their size, so contents are never read as names.
 type recordingHash struct {
-	names []string
+	names   []string
+	skip    int64
+	partial []byte
 }
 
 func (h *recordingHash) Write(p []byte) (int, error) {
-	if len(p) > 2 && (p[0] == 'd' || p[0] == 'f' || p[0] == 'l') && p[1] == 0 {
-		end := bytes.IndexByte(p[2:], 0)
-		h.names = append(h.names, string(p[2:2+end]))
+	n := len(p)
+	for len(p) > 0 {
+		if h.skip > 0 {
+			step := int64(len(p))
+			if step > h.skip {
+				step = h.skip
+			}
+			h.skip -= step
+			p = p[step:]
+			continue
+		}
+		h.partial = append(h.partial, p...)
+		p = nil
+		fields := bytes.Split(h.partial, []byte{0})
+		kind := string(fields[0])
+		complete := (kind == "d" && len(fields) >= 3) || ((kind == "f" || kind == "l") && len(fields) >= 4)
+		if !complete {
+			continue
+		}
+		h.names = append(h.names, string(fields[1]))
+		headerLength := 0
+		parts := 3
+		if kind == "d" {
+			parts = 2
+		}
+		for _, field := range fields[:parts] {
+			headerLength += len(field) + 1
+		}
+		if kind == "f" {
+			size, err := strconv.ParseInt(string(fields[2]), 10, 64)
+			if err != nil {
+				return 0, err
+			}
+			h.skip = size
+		}
+		p = h.partial[headerLength:]
+		h.partial = nil
 	}
-	return len(p), nil
+	return n, nil
 }
 
 func (h *recordingHash) Sum(b []byte) []byte { return b }

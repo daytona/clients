@@ -243,6 +243,9 @@ func (objStorage *objectStorage) computeHashForPath(pathStr, archiveBasePath str
 			if err != nil {
 				return err
 			}
+			if !isContextFileType(info) {
+				return nil
+			}
 
 			// Get relative path for consistent hashing
 			relPath, err := filepath.Rel(absPath, filePath)
@@ -288,6 +291,8 @@ func (objStorage *objectStorage) computeHashForPath(pathStr, archiveBasePath str
 		if err != nil {
 			return "", errors.WrapDaytonaError(err, fmt.Sprintf("Failed to hash directory: %v", err), 0, nil)
 		}
+	} else if !fileInfo.Mode().IsRegular() {
+		return "", errors.NewDaytonaError(fmt.Sprintf("Path is not a regular file or directory: %s", pathStr), 0, nil)
 	} else {
 		// Hash single file
 		hasher.Write([]byte(archiveBasePath + "\n"))
@@ -390,6 +395,9 @@ func writeTarArchive(w io.Writer, absPath string, fileInfo os.FileInfo, archiveB
 		err = filepath.Walk(absPath, func(filePath string, info os.FileInfo, err error) error {
 			if err != nil {
 				return err
+			}
+			if !isContextFileType(info) {
+				return nil
 			}
 
 			// Get relative path

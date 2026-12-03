@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/daytona/clients/sdk-go/pkg/options"
@@ -117,7 +118,33 @@ func TestFromDockerfilePathKeepsLocalAdditionsUnfiltered(t *testing.T) {
 	img.AddLocalFile(filepath.Join(dir, "app.py"), "/app/app.py")
 
 	require.Len(t, img.Contexts(), 1)
-	assert.Empty(t, img.Contexts()[0].DockerignorePath)
+	c := img.Contexts()[0]
+	assert.Empty(t, c.DockerignorePath)
+	store, storage := newContextStore(t)
+	_, err = storage.uploadContext(context.Background(), c.SourcePath, "org-1", c.ArchivePath, c.DockerignorePath)
+	require.NoError(t, err)
+	assert.Equal(t, []string{filepath.ToSlash(c.ArchivePath)}, store.names(t))
+}
+
+func TestFromDockerfilePathArchivesNestedSourcesAtTheirDockerfilePath(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "src", "app.py"), "print(1)")
+	writeTestFile(t, filepath.Join(dir, "src", "lib", "util.py"), "print(2)")
+	writeTestFile(t, filepath.Join(dir, "src", "debug.log"), "log")
+	writeTestFile(t, filepath.Join(dir, ".dockerignore"), "src/*.log\n")
+	dockerfile := writeDockerfile(t, filepath.Join(dir, "Dockerfile"), "FROM python:3.12\nCOPY src/app.py /app/\nCOPY src/lib /app/lib\n")
+	img, err := FromDockerfilePath(dockerfile)
+	require.NoError(t, err)
+
+	archives := [][]string{}
+	for _, c := range img.Contexts() {
+		store, storage := newContextStore(t)
+		_, err := storage.uploadContext(context.Background(), c.SourcePath, "org-1", c.ArchivePath, c.DockerignorePath)
+		require.NoError(t, err)
+		archives = append(archives, store.names(t))
+	}
+
+	assert.Equal(t, [][]string{{"src/app.py"}, {"src/lib", "src/lib/util.py"}}, archives)
 }
 
 func TestFromDockerfilePathParsesCopyForms(t *testing.T) {
@@ -166,7 +193,8 @@ func TestFromDockerfilePathArchivesAnAbsoluteSourceAtItsPath(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, img.Contexts(), 1)
 	assert.Equal(t, outside, img.Contexts()[0].SourcePath)
-	assert.Equal(t, filepath.ToSlash(outside)[1:], img.Contexts()[0].ArchivePath)
+	withoutVolume := filepath.ToSlash(outside[len(filepath.VolumeName(outside)):])
+	assert.Equal(t, strings.TrimLeft(withoutVolume, "/"), img.Contexts()[0].ArchivePath)
 }
 
 func TestFromDockerfilePathReadsASourceOutsideTheContextByDefault(t *testing.T) {

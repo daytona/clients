@@ -383,6 +383,9 @@ func (d *dockerIgnore) walk(
 	if err != nil {
 		return err
 	}
+	if !isContextFileType(info) {
+		return nil
+	}
 	entry := contextEntry{localPath: localPath, archivePath: archivePath, info: info}
 	excluded := false
 	var results []bool
@@ -427,6 +430,13 @@ func (d *dockerIgnore) walk(
 		}
 	}
 	return nil
+}
+
+// isContextFileType reports whether an entry can be part of a build context: a regular file, a
+// directory or a symlink. A socket cannot be archived, and reading a FIFO or a device would block
+// or never end, so those are left out.
+func isContextFileType(info os.FileInfo) bool {
+	return info.Mode().IsRegular() || info.IsDir() || info.Mode()&os.ModeSymlink != 0
 }
 
 // hashContextEntries computes the hash of exactly the entries the filtered archive holds.

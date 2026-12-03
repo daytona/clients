@@ -75,11 +75,14 @@ func extractCopySources(dockerfile, contextDir, realRoot string) ([]copySource, 
 
 			absolute := filepath.IsAbs(source) || strings.HasPrefix(source, "/")
 			pattern := source
+			globPattern := source
 			if !absolute {
 				pattern = filepath.Join(contextDir, source)
+				// Only the source is a pattern; the context directory is matched literally.
+				globPattern = filepath.Join(escapeGlob(contextDir), source)
 			}
 
-			matches, err := filepath.Glob(pattern)
+			matches, err := filepath.Glob(globPattern)
 			if err != nil || len(matches) == 0 {
 				// A source that matches nothing is kept, so that the upload reports it missing.
 				matches = []string{pattern}
@@ -93,6 +96,22 @@ func extractCopySources(dockerfile, contextDir, realRoot string) ([]copySource, 
 		}
 	}
 	return sources, nil
+}
+
+// escapeGlob escapes the characters filepath.Glob would read as a pattern. Windows has no glob
+// escape, so a path there is left as it is.
+func escapeGlob(path string) string {
+	if filepath.Separator == '\\' {
+		return path
+	}
+	var escaped strings.Builder
+	for _, char := range path {
+		if strings.ContainsRune(`*?[\`, char) {
+			escaped.WriteRune('\\')
+		}
+		escaped.WriteRune(char)
+	}
+	return escaped.String()
 }
 
 // copyArchivePath is where Docker looks for a COPY source in the build context: a relative source
