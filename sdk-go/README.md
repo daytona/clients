@@ -255,8 +255,9 @@ result, err := sandbox.Process.ExecuteCommand(ctx, "long-running-command")
 - `StartWithTimeout(ctx, timeout time.Duration) error` - Start with custom timeout
 - `Stop(ctx) error` - Stop this sandbox (60s default timeout)
 - `StopWithTimeout(ctx, timeout time.Duration) error` - Stop with custom timeout
-- `Delete(ctx) error` - Delete this sandbox (60s default timeout)
-- `DeleteWithTimeout(ctx, timeout time.Duration) error` - Delete with custom timeout
+- `Delete(ctx) error` - Request deletion of this sandbox and return without waiting for it to be destroyed (60s default timeout for the request)
+- `DeleteAndWait(ctx, timeout time.Duration) error` - Delete this sandbox and wait until it is destroyed (0 means no timeout)
+- `DeleteWithTimeout(ctx, timeout time.Duration) error` - Request deletion with a custom timeout for the request, without waiting for the sandbox to be destroyed
 - `Archive(ctx) error` - Archive the sandbox to object storage
 - `WaitForStart(ctx, timeoutSec int) error` - Wait for sandbox to start
 - `WaitForStop(ctx, timeoutSec int) error` - Wait for sandbox to stop
