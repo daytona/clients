@@ -1087,9 +1087,9 @@ func TestWait_aConfirmingBatchEndsWithItsWaits(t *testing.T) {
 
 func TestWait_aCloseThatBeganWinsOverAWaitThatEndedWithIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given: the target frame and the client's close are both ready
-		// when the wait looks (a source that closes the client as it hands
-		// over the frame).
+		// Given: the client's close, then the target frame, are both ready
+		// when the wait looks (a source that hands over the frame as the
+		// client closes).
 		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(t, w, sandboxFixture("sbx"))
 		})
@@ -1099,8 +1099,8 @@ func TestWait_aCloseThatBeganWinsOverAWaitThatEndedWithIt(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute}) }()
 		synctest.Wait()
-		events <- stateObservation{State: SandboxStateStarted, RawState: "running", Version: 1}
 		sandbox.client.cancel(closedError())
+		events <- stateObservation{State: SandboxStateStarted, RawState: "running", Version: 1}
 		// Then: the close wins, whichever the wait took first.
 		require.ErrorIs(t, <-done, ErrClientClosed)
 	})
