@@ -2859,6 +2859,48 @@ describe('review round 5', () => {
     }
   })
 
+  it.each(['re-issue', 'idle wake'] as const)('lengthens a newcomer\'s round by the round\'s spread (%s)', async (kind) => {
+    // A wait that joins a batch is read 1 s, lengthened by the round's spread,
+    // after the round went out: a re-issue of a held request on
+    // the wire, and the next round of an idle batch, alike. Clients refused
+    // together, each gaining a wait, then do not send in step. On fake
+    // timers, with the draw fixed (0.99: a spread of 1.198).
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    jest.spyOn(Math, 'random').mockReturnValue(0.99)
+    const api = fakeApi(() => 'booting')
+    const sent: Array<{ at: number, ids: string }> = []
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: { params: Record<string, unknown>; signal?: AbortSignal; daytona?: { onSend?: () => void } }) => {
+      config.daytona?.onSend?.()
+      sent.push({ at: Date.now(), ids: String(config.params['ids']) })
+      if (kind === 're-issue') {
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(resolve, 30_000)
+          config.signal?.addEventListener('abort', () => { clearTimeout(t); reject(new Error('aborted')) })
+        })
+      }
+      return original(url, config)
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    const predicate = kind === 're-issue' ? started() : targetPredicate(new Set<SandboxState>(['started', 'stopped']), new Set<SandboxState>(['error']))
+    try {
+      h.wait('a-regiona', predicate, { timeout: 0, reader: api.instance }).catch(() => undefined)
+      // The re-issue case joins while the held request is on the wire; the
+      // idle case after the rounds at 0, 1.198 and 3.594 s (the interval grew
+      // to 2 s).
+      await jest.advanceTimersByTimeAsync(kind === 're-issue' ? 500 : 3_700)
+      h.wait('b-regiona', predicate, { timeout: 0, reader: api.instance }).catch(() => undefined)
+      await jest.advanceTimersByTimeAsync(2_000)
+      const joined = sent.filter((s) => s.ids.includes('b-regiona'))
+      expect(joined.length).toBeGreaterThan(0)
+      expect(joined[0]!.at).toBeCloseTo(kind === 're-issue' ? 1_198 : 3_594 + 1_198, -1)
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+      jest.restoreAllMocks()
+    }
+  })
+
   it('keeps a newcomer re-issue at least the minimum interval after the read was sent', async () => {
     // The first batched read resolves its credential slowly (it goes out
     // 160 ms after it was scheduled); a newcomer joins 10 ms after

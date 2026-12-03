@@ -586,7 +586,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 	slot.wired.Store(nil)
 	b.mu.Unlock()
 
-	result, _, reissued, err := b.readJoinable(readCtx, cancel, slot, &sent, query, members, ids)
+	result, _, reissued, err := b.readJoinable(readCtx, cancel, slot, &sent, rounds.spread, query, members, ids)
 	cancel()
 
 	b.mu.Lock()
@@ -631,11 +631,11 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 
 // readJoinable is one batch-wait request for members; sent holds when it
 // went out. A member that joins while it is on the wire cancels it once
-// batchMinInterval has passed since it went out, so the caller re-issues it
-// with the newcomer (reissued).
+// batchMinInterval, lengthened by the round's spread, has passed since it
+// went out, so the caller re-issues it with the newcomer (reissued).
 func (b *batchReader) readJoinable(
 	ctx context.Context, cancel context.CancelFunc, slot *batchSlot, sent *atomic.Pointer[time.Time],
-	query batchQuery, members []*batchMember, ids []string,
+	spread float64, query batchQuery, members []*batchMember, ids []string,
 ) (result batchAnswer, elapsed time.Duration, reissued bool, err error) {
 	var joined atomic.Bool
 	done := make(chan struct{})
@@ -655,7 +655,7 @@ func (b *batchReader) readJoinable(
 			return
 		case <-wire:
 		}
-		mark := time.NewTimer(time.Until(sent.Load().Add(batchMinInterval)))
+		mark := time.NewTimer(time.Until(sent.Load().Add(time.Duration(float64(batchMinInterval) * spread))))
 		defer mark.Stop()
 		select {
 		case <-done:

@@ -1559,6 +1559,84 @@ func TestBatchReads_aNewcomerReissueKeepsTheFloorFromWhenTheReadWasSent(t *testi
 	})
 }
 
+func TestBatchReads_aNewcomersRoundIsLengthenedByTheRoundsSpread(t *testing.T) {
+	for _, kind := range []string{"re-issue", "idle wake"} {
+		t.Run(kind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a batch whose rounds are lengthened by 1.1 (the draw
+				// fixed); a held request on the wire, or an idle batch whose
+				// interval grew to 2 s (rounds at 0, 1.1 and 3.3 s).
+				began := time.Now()
+				var mu sync.Mutex
+				type send struct {
+					at  time.Duration
+					ids string
+				}
+				var sends []send
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					ids := r.URL.Query().Get("ids")
+					mu.Lock()
+					sends = append(sends, send{time.Since(began), ids})
+					mu.Unlock()
+					if kind == "re-issue" {
+						select {
+						case <-time.After(30 * time.Second):
+						case <-r.Context().Done():
+							return
+						}
+					}
+					var items []any
+					for _, id := range strings.Split(ids, ",") {
+						item := sandboxFixture(id)
+						item["status"] = "pending"
+						items = append(items, item)
+					}
+					writeJSON(t, w, map[string]any{"sandboxes": items})
+				})
+				client := sandbox.client
+				client.batches().random = func() float64 { return 0.5 }
+				client.stateSource = readingSource{}
+				other, err := client.lifecycleSandbox("other")
+				require.NoError(t, err)
+				options := &WaitOptions{Timeout: WaitForever}
+				joinAt := 500 * time.Millisecond
+				if kind == "idle wake" {
+					options.Until = []SandboxState{SandboxStateStopped, SandboxStatePaused}
+					joinAt = 3400 * time.Millisecond
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan error, 2)
+				go func() { done <- sandbox.Wait(ctx, options) }()
+				time.Sleep(joinAt)
+				synctest.Wait()
+				// When: another wait joins.
+				go func() { done <- other.Wait(ctx, options) }()
+				time.Sleep(2 * time.Second)
+				synctest.Wait()
+				// Then: it is read 1 s x 1.1 after the round went out.
+				want := 1100 * time.Millisecond
+				if kind == "idle wake" {
+					want = 3300*time.Millisecond + 1100*time.Millisecond
+				}
+				mu.Lock()
+				var joined []time.Duration
+				for _, s := range sends {
+					if strings.Contains(s.ids, "other") {
+						joined = append(joined, s.at)
+					}
+				}
+				mu.Unlock()
+				require.NotEmpty(t, joined)
+				require.Equal(t, want, joined[0])
+				cancel()
+				for range 2 {
+					<-done
+				}
+			})
+		})
+	}
+}
+
 // readingSource is a source whose every watch reads in batches.
 type readingSource struct{}
 

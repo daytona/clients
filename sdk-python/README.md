@@ -1750,7 +1750,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   their requests at one instant; a wait for several target
   states is read with requests that are not held. A wait that starts while
   such a request is on the wire makes the client re-issue it with the new
-  wait included (at least 1 s after the request on the wire went out),
+  wait included (1 s, lengthened by 0–20%, after the request on the wire
+  went out),
   except when that request already carries the wait's sandbox, has gone
   out, and its hold ends within the wait's budget: then the wait takes that
   request's answer, with no re-issue. A step of `restart()`, and a wait that

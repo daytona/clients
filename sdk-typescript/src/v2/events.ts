@@ -1956,10 +1956,11 @@ export class WaitHub {
 
   /**
    * The answer of one batch-wait request, or `REISSUE` when a waiter joined
-   * the batch meanwhile: once the minimum interval since the request began
-   * has passed, it is cancelled and re-issued with the newcomers.
+   * the batch meanwhile: once the minimum interval since the request began,
+   * lengthened by the round's `spread`, has passed, it is cancelled and
+   * re-issued with the newcomers.
    */
-  private raceJoin<T>(slot: BatchSlot, request: Promise<T>, startedMs: () => number): Promise<T | typeof REISSUE> {
+  private raceJoin<T>(slot: BatchSlot, request: Promise<T>, startedMs: () => number, spread: number): Promise<T | typeof REISSUE> {
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined
       const done = (): void => {
@@ -1972,7 +1973,7 @@ export class WaitHub {
       // (a slow credential) after the timer was set, which moves the mark.
       const check = (): void => {
         timer = undefined
-        const left = startedMs() + this.batchMinIntervalMs - Date.now()
+        const left = startedMs() + this.batchMinIntervalMs * spread - Date.now()
         if (left <= 0) {
           done()
           resolve(REISSUE)
@@ -2055,7 +2056,7 @@ export class WaitHub {
           if (slot.gather) due = Math.max(due, gatherUntil(slot))
         } else if (!reissue) {
           // A waiter that joined the last round is read at the minimum interval.
-          const interval = slot.joinedDuringRound ? this.batchMinIntervalMs : slot.intervalMs * spread
+          const interval = (slot.joinedDuringRound ? this.batchMinIntervalMs : slot.intervalMs) * spread
           due = Math.max(due, started + interval, started + retryPauseMs * spread, retryNotBefore)
           if (!slot.joinedDuringRound) due = Math.max(due, quietUntil)
         }
@@ -2107,7 +2108,7 @@ export class WaitHub {
             started = sent.at
             for (const waiter of waiters) waiter.lastReadAt = sent.at
           })
-          const answer = await this.raceJoin(slot, request, () => sent.at)
+          const answer = await this.raceJoin(slot, request, () => sent.at, spread)
           if (answer === REISSUE) {
             // A waiter joined: re-issue at once with it.
             request.catch(() => undefined)

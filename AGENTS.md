@@ -1300,8 +1300,8 @@ TypeScript tool).
   sandboxes changed (each round's interval lengthened by 0–20%, never
   shortened, so 1 s stays a floor: Python `_batch_spread`, TypeScript
   `batchSpread`, Go `batchRounds.spread`); a wait that joins an idle batch
-  wakes it, and its next round is due 1 s after the previous one went out
-  rather than after the grown interval (Python `_BatchSlot.wake`, TypeScript
+  wakes it, and its next round is due 1 s, lengthened by 0–20%, after the
+  previous one went out rather than after the grown interval (Python `_BatchSlot.wake`, TypeScript
   `BatchSlot.wake`, Go `batchSlot.wake`); a transient failure backs off
   (200 ms doubling to 5 s, lengthened the same way, counted from when the
   failed request went out, and never sooner than the retry hint counted
@@ -1320,8 +1320,8 @@ TypeScript tool).
   hint holds its batch until the next round (the round's interval from when
   the failed request went out). A wait that
   registers while its query's batch is on the wire joins that batch: once
-  1 s has passed since the request began (at once if it has), the request is
-  cancelled and re-issued with the newcomers, so staggered waits still share
+  1 s, lengthened by 0–20% (the round's spread), has passed since the
+  request began (at once if it has), the request is cancelled and re-issued with the newcomers, so staggered waits still share
   one held request per batch (at most 200 sandboxes and 11,000 URL-encoded
   id bytes, each id counted with its 3-byte `%2C` separator, under the API's
   12,288-byte query limit)

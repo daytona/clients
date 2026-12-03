@@ -1759,11 +1759,12 @@ class WaitHub:
                 slot.task.cancel()
 
     async def _read_round(
-        self, slot: _BatchSlot, waiters: List[_Waiter], sent: List[float]
+        self, slot: _BatchSlot, waiters: List[_Waiter], sent: List[float], spread: float
     ) -> Optional[Tuple[Dict[str, JsonObject], bool, Dict[str, DaytonaError]]]:
         """One batch-wait request for ``waiters``; ``None`` when a waiter joined
         the batch meanwhile and the request was re-issued with it: cancelled
-        once the minimum interval since it went out has passed. ``sent`` holds
+        once the minimum interval since it went out, lengthened by the
+        round's ``spread``, has passed. ``sent`` holds
         when it went out: the round starts there (``on_send``), not when it
         was scheduled, so the next round is never sent less than the interval
         after it."""
@@ -1783,7 +1784,7 @@ class WaitHub:
                 return request.result()
             # Re-checked after each sleep: the request may have gone out (a
             # slow credential) after the mark was set, which moves it.
-            while (left := sent[0] + self._batch_min_interval_s - _clock.monotonic()) > 0:
+            while (left := sent[0] + self._batch_min_interval_s * spread - _clock.monotonic()) > 0:
                 mark = asyncio.ensure_future(_sleep(left))
                 try:
                     await asyncio.wait({request, mark}, return_when=asyncio.FIRST_COMPLETED)
@@ -1840,9 +1841,9 @@ class WaitHub:
                     due = max(due, gather)
             elif not reissue:
                 # A waiter that joined the last round is read at the minimum
-                # interval.
+                # interval (lengthened like every interval).
                 joined = slot.joined.is_set()
-                interval = self._batch_min_interval_s if joined else slot.interval * spread
+                interval = (self._batch_min_interval_s if joined else slot.interval) * spread
                 due = max(due, started + interval, started + retry_pause * spread, retry_not_before)
                 if not joined:
                     due = max(due, quiet_until)
@@ -1892,7 +1893,7 @@ class WaitHub:
             slot.in_flight = True
             try:
                 try:
-                    answer = await self._read_round(slot, waiters, sent)
+                    answer = await self._read_round(slot, waiters, sent, spread)
                 finally:
                     slot.in_flight = False
                     slot.sent_at = None

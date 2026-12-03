@@ -404,8 +404,8 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   the final check's one read never may: `startReading` joins it with
   `noRide`), taking
   its answer with no re-issue (`answeredMembers`), or signals
-  `batchSlot.joined`; then `readJoinable` cancels the request once 1s has
-  passed since it began and the round re-issues it with the newcomer. An
+  `batchSlot.joined`; then `readJoinable` cancels the request once 1s,
+  lengthened by the round's spread (`batchRounds.spread`), has passed since it began and the round re-issues it with the newcomer. An
   answer takes the members it decides out of their batch at once
   (`batchReader.settle`, using each member's `decides`: a missing sandbox,
   or a target or terminal state of its wait), as Python and TypeScript

@@ -3550,6 +3550,58 @@ async def test_a_failed_connect_waits_out_the_servers_retry_hint(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("case", ["re-issue", "idle wake"])
+async def test_a_newcomers_round_is_lengthened_by_the_rounds_spread(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    # A wait that joins a batch is read 1 s, lengthened by the round's spread
+    # (here 1.2), after the round went out: a re-issue of a held request on
+    # the wire, and the next round of an idle batch, alike. Clients refused
+    # together, each gaining a wait, then do not send in step. On virtual
+    # time, with the spread fixed.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: 1.2)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
+    if case == "re-issue":
+        predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    else:
+        predicate = _TargetPredicate(
+            states=frozenset({"started", "stopped"}), terminal_states=frozenset({"error"})
+        )
+    sent: List[Tuple[float, str]] = []
+
+    class Reader:
+        async def send(self, spec: RequestSpec) -> Dict[str, object]:
+            if spec.on_send is not None:
+                spec.on_send()
+            ids = str((spec.params or {})["ids"])
+            sent.append((clock.now - 1000.0, ids))
+            if case == "re-issue":
+                await clock.sleep(30)
+            return {"sandboxes": [_sandbox_detail_payload(sid, "booting") for sid in ids.split(",")]}
+
+    reader = Reader()
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        tasks.append(asyncio.create_task(hub.wait("a-region-a", predicate, timeout=0, reader=reader)))  # type: ignore[arg-type]
+        # The re-issue case joins while the held request is on the wire; the
+        # idle case after the rounds at 0, 1.2 and 3.6 s (the interval grew
+        # to 2 s).
+        await clock.advance(0.5 if case == "re-issue" else 3.7)
+        tasks.append(asyncio.create_task(hub.wait("b-region-a", predicate, timeout=0, reader=reader)))  # type: ignore[arg-type]
+        await clock.advance(2.0)
+        joined = [at for at, ids in sent if "b-region-a" in ids]
+        assert joined, sent
+        expected = 1.2 if case == "re-issue" else 3.6 + 1.2
+        assert joined[0] == pytest.approx(expected)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_a_newcomer_reissue_keeps_the_floor_from_when_the_read_was_sent() -> None:
     # The first batched read resolves its credential slowly (it goes out 0.16 s
     # after it was scheduled); a newcomer joins 0.01 s after scheduling. The
