@@ -132,9 +132,11 @@ func cgroupMounts(name string) (mounts struct{ unified, memory []cgroupMount }) 
 	lines := bufio.NewScanner(file)
 	for lines.Scan() {
 		// ID parent major:minor root mount-point options [optional...] - type source super-options
-		fields := strings.Fields(lines.Text())
+		// The kernel separates fields with single spaces, and an empty source
+		// leaves an empty field, which strings.Fields would drop.
+		fields := strings.Split(lines.Text(), " ")
 		separator := slices.Index(fields, "-")
-		if separator < 6 || separator+3 > len(fields) {
+		if separator < 6 || separator+3 >= len(fields) {
 			continue
 		}
 		mount := cgroupMount{dir: unescapeMountPath(fields[4]), root: unescapeMountPath(fields[3])}
