@@ -174,9 +174,9 @@ func TestCgroupMemoryLimitFindsMountsInMountinfo(t *testing.T) {
 			"sys/fs/cgroup/memory.max":       "1073741824\n",
 		}, 512 << 20, true},
 		{"v1 mount with an empty source", map[string]string{
-			"proc/self/cgroup":    "9:memory:/docker/abc\n",
-			"proc/self/mountinfo": "33 25 0:29 / /sys/fs/cgroup/memory rw shared:6 - cgroup  rw,memory\n",
-			"sys/fs/cgroup/memory/docker/abc/memory.limit_in_bytes": "1073741824\n",
+			"proc/self/cgroup":                        "9:memory:/docker/abc\n",
+			"proc/self/mountinfo":                     "33 25 0:29 / /cg/mem rw shared:6 - cgroup  rw,memory\n",
+			"cg/mem/docker/abc/memory.limit_in_bytes": "1073741824\n",
 		}, 1 << 30, true},
 		{"truncated line", map[string]string{
 			"proc/self/cgroup":         "0::/\n",
