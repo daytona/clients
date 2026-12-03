@@ -50,7 +50,9 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 		reconcile: now.Add(h.jitter(h.config.ReconcileInterval)),
 	}
 	h.mu.Lock()
-	s.frame = FrameStamp{LastFrameAt: now, LastReceivedAt: s.frame.LastReceivedAt, connection: conn}
+	// A new socket has received nothing yet: its first frame sets
+	// LastReceivedAt (the previous socket's frames are not its own).
+	s.frame = FrameStamp{LastFrameAt: now, connection: conn}
 	s.flushAt = now // Reconnect resubscribes every live ID immediately.
 	s.mints = 0
 	// The subscribe budget is per socket: a new one starts with the full burst.
