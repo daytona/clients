@@ -24,12 +24,16 @@ type WatchLiveness struct {
 	Reading     func() (bool, <-chan struct{})
 	// SentAt is when the latest subscribe of the watched id went out on the
 	// watch's current socket (zero before one has), and a channel closed when
-	// the next one goes out (or the watch moves to another entry), so a
-	// caller waiting for a queued re-subscribe needs no polling.
+	// the next one goes out or routing moves the watch to another session
+	// (Moves then counts the move), so a caller waiting for a queued
+	// re-subscribe needs no polling.
 	SentAt func() (time.Time, <-chan struct{})
-	// Limited is when the watched id was last refused with LIMIT on the
-	// watch's current socket (zero when it has not been), and a channel
-	// closed at the next refusal: the id then gets no snapshot.
+	// Limited is when the watched id was last refused with LIMIT (zero when
+	// it has not been), and a channel closed at the next refusal: the id then
+	// gets no snapshot. The time survives a reconnect and a move to another
+	// session (a refusal a waiter has not handled yet still counts), so it
+	// may come from an earlier socket: a caller compares it with when its own
+	// request went out (the final check, with its re-subscribe's send).
 	Limited func() (time.Time, <-chan struct{})
 	// Pending reports that a snapshot of the id was on its way when the watch
 	// registered (the held state is hidden meanwhile): it answers a subscribe

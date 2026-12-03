@@ -103,3 +103,42 @@ func TestAMoveBeforeAPermanentSessionsWorkerExitsDoesNotMintAgain(t *testing.T) 
 	require.Equal(t, 1, connects, "moving a watch before the permanent worker exits must not remint")
 	require.Empty(t, target.entries)
 }
+
+func TestAMoveWakesAWatchWaitingForItsNextSubscribe(t *testing.T) {
+	// Given: a watch whose first subscribe went out, waiting for the next
+	// one (SentAt); the session a learned endpoint moves it to cannot
+	// connect yet (its dial hangs).
+	f := newFixture(t, 0)
+	connect := f.hub.config.Connect
+	var mu sync.Mutex
+	connects := 0
+	f.hub.config.Connect = func(ctx context.Context, region string) (Connection, error) {
+		mu.Lock()
+		connects++
+		first := connects == 1
+		mu.Unlock()
+		if first {
+			return connect(ctx, region)
+		}
+		<-ctx.Done()
+		return Connection{}, ctx.Err()
+	}
+	_, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	f.hub.Learn("a", "old")
+	require.Eventually(t, func() bool { sent, _ := live.SentAt(); return !sent.IsZero() }, 5*time.Second, time.Millisecond)
+	_, next := live.SentAt()
+
+	// When: routing moves the watch to the new session.
+	f.hub.Learn("a", "new")
+
+	// Then: the waiter wakes at once (it learns of the move), rather than
+	// when the new session's subscribe goes out.
+	select {
+	case <-next:
+	default:
+		t.Fatal("a move left the waiter blocked on the next subscribe")
+	}
+}
