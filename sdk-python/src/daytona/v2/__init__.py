@@ -309,7 +309,7 @@ from .ports import PREVIEW_WARNING_SKIP_HEADER, PREVIEW_WARNING_SKIP_HEADER_VALU
 from .process import AsyncProcessHandle, AsyncProcessService, AsyncPtyConnection, AsyncPtyService
 from .session import AsyncSession
 from .sandbox import AsyncSandbox
-from .mcp import AsyncSandboxMcpService, McpEndpoint  # after .sandbox, which loads ._core
+from .mcp import AsyncSandboxMcpService, McpEndpoint
 from .sandbox_volumes import PullVolumeResult, PullVolumeStatus, AsyncSandboxVolumesService
 from .registry import AsyncRegistriesService
 from .secret import AsyncSecretsService

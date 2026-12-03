@@ -477,7 +477,7 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   `page_cursor` resume.
 - **`Sandbox`** (sync) / **`AsyncSandbox`** (async) — a handle with
   `fork()`, `wait()` and the `process`, `fs`, `git`, `interpreter`,
-  `pty`, `ports`, `volumes`, `docker` and `computer_use` namespaces.
+  `pty`, `ports`, `volumes`, `docker`, `mcp` and `computer_use` namespaces.
   Sandbox handles borrow the client's shared transport; they do not need
   closing.
 - **Network policy** (Linux and macOS sandboxes; the API rejects unsupported

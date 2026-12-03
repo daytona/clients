@@ -3,6 +3,7 @@
 
 """Sandbox MCP endpoints use narrow grants and short-lived credentials."""
 
+import inspect
 import json
 from dataclasses import FrozenInstanceError
 from datetime import datetime, timezone
@@ -188,3 +189,29 @@ async def test_endpoint_refuses_toolbox_url_when_it_has_a_query_or_fragment(base
     # Then
     assert respx.calls.call_count == 0
     assert "query or fragment" in str(caught.value)
+
+
+def test_async_sandbox_provides_what_the_mcp_service_uses() -> None:
+    # Given: the protocol the MCP service's constructor takes, which names the
+    # handle's members without importing .sandbox (it imports .mcp first).
+    from daytona.v2.mcp import _McpSandbox
+    from daytona.v2.sandbox import AsyncSandbox
+
+    members = [
+        name for name in vars(_McpSandbox) if not name.startswith("__") and callable(vars(_McpSandbox)[name])
+    ]
+    # Then: AsyncSandbox has each member, with the same parameters and kinds,
+    # so the protocol cannot drift from the handle it describes.
+    assert members == ["_require_toolbox", "create_access_token"]
+    for name in members:
+        wanted, actual = (
+            inspect.signature(getattr(_McpSandbox, name)),
+            inspect.signature(getattr(AsyncSandbox, name)),
+        )
+        assert [(p.name, p.kind, p.default) for p in actual.parameters.values()] == [
+            (p.name, p.kind, p.default) for p in wanted.parameters.values()
+        ], name
+        assert actual.return_annotation == wanted.return_annotation, name
+        assert inspect.iscoroutinefunction(getattr(AsyncSandbox, name)) == inspect.iscoroutinefunction(
+            getattr(_McpSandbox, name)
+        ), name
