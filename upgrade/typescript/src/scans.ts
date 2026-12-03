@@ -8,6 +8,8 @@ import { gitEnvironment } from './safety.js';
 import { existsSync } from 'node:fs';
 import { dirname, join, parse, resolve, win32 } from 'node:path';
 import type { Item } from './model.js';
+import type { Range } from './components.js';
+import { componentFile } from './components.js';
 import { relativePath } from './discovery.js';
 import { envUrlItems } from './env-api-url.js';
 import { environmentKeyPosition, environmentSettingLiteral } from './environment-setting.js';
@@ -101,6 +103,8 @@ function dockerEnvironment(lines: readonly string[], file: string, context: Envi
 export function scan(files: readonly string[], project: string | ReadContext, context: EnvironmentContext & {
   readonly envFiles?: ReadonlySet<string>;
   readonly composeFiles?: ReadonlySet<string>;
+  /** The script blocks of components whose scripts are migrated. */
+  readonly componentRanges?: ReadonlyMap<string, readonly Range[]>;
 }): readonly Item[] {
   const { root, failures } = readContext(project);
   const items: Item[] = [];
@@ -120,7 +124,7 @@ export function scan(files: readonly string[], project: string | ReadContext, co
     if (/^(?:pyproject\.toml|requirements.*\.txt|(?:requirements|constraints).*\.in|setup\.(?:py|cfg)|Pipfile)$/.test(name)) {
       items.push({ file: path, line: 0, column: 0, kind: 'other-ecosystem', message: `Python manifest found; run ${companionCommand(version())} for this ecosystem.` });
     }
-    const unsupported = /\.(?:vue|svelte|astro)$/.test(name);
+    const unsupported = componentFile.test(name);
     const environment = dotenvFile || composeFile || /^(?:docker-compose|compose).*\.ya?ml$/.test(name) || /^Dockerfile/.test(name) ||
       /(?:^|\/)(?:k8s|helm|charts|deploy|\.github\/workflows)\/.*\.ya?ml$/.test(relativePath(environmentRoot, file));
     if (!unsupported && !environment) continue;
@@ -129,6 +133,12 @@ export function scan(files: readonly string[], project: string | ReadContext, co
     if (input.truncated && environment && !composeFile) items.push(...envUrlItems(
       { file: path, line: 0, column: 0 }, { name: 'DAYTONA_API_URL', literal: undefined }, context));
     const lines = input.text.split(/\r?\n/);
+    const ranges = unsupported ? context.componentRanges?.get(file) : undefined;
+    const lineStarts: number[] = [];
+    if (ranges) for (let index = 0, offset = 0; index < lines.length; index++) {
+      lineStarts.push(offset);
+      offset += (lines[index] ?? '').length + (input.text.startsWith('\r\n', offset + (lines[index] ?? '').length) ? 2 : 1);
+    }
     const yamlFile = !dotenvFile && (composeFile || /\.ya?ml$/i.test(name));
     const blockBodies = yamlFile ? yamlBlockScalarBodies(lines) : [];
     if (!dotenvFile && !composeFile && /^Dockerfile/.test(name)) {
@@ -140,7 +150,12 @@ export function scan(files: readonly string[], project: string | ReadContext, co
       const comment = [...original.matchAll(/"(?:\\.|[^"\\])*"|'[^']*'|(?<comment>(?<!\S)#)/g)].find(token => token.groups?.['comment']);
       const line = original.slice(0, comment?.index ?? original.length);
       const flow = yamlFlow.line(line);
-      if (unsupported && /@daytona(?:io)?\/sdk/.test(line)) items.push({ file: path, line: index + 1, column: 1,
+      const sdk = unsupported ? /@daytona(?:io)?\/sdk/.exec(line) : null;
+      if (sdk && ranges) {
+        const offset = (lineStarts[index] ?? 0) + sdk.index;
+        if (!ranges.some(range => range.start <= offset && offset < range.end)) items.push({ file: path, line: index + 1, column: 1,
+          kind: 'unsupported-file', message: 'Daytona import outside a migrated script block; migrate it manually.' });
+      } else if (sdk) items.push({ file: path, line: index + 1, column: 1,
         kind: 'unsupported-file', message: 'Daytona import in an unsupported file; migrate its script manually.' });
       if (environment) for (const match of line.matchAll(/\bDAYTONA_(?:API|SERVER)_URL\b/g)) {
         const suffix = line.slice(match.index + match[0].length);

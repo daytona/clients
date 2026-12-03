@@ -1,0 +1,15 @@
+---
+import { Daytona } from '@daytona/sdk';
+
+const daytona = new Daytona();
+const ready = (await daytona.v0.list()).length > 0;
+---
+<html lang="en">
+  <body>
+    <h1>{ready ? 'Sandboxes' : 'No sandboxes'}</h1>
+    <script>
+      import { Daytona } from '@daytona/sdk';
+      new Daytona().v0.list();
+    </script>
+  </body>
+</html>

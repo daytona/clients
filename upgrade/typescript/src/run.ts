@@ -8,13 +8,19 @@ import { isUtf8 } from 'node:buffer';
 import { createInterface } from 'node:readline/promises';
 import { relative } from 'node:path';
 import { Node, SyntaxKind, ts } from 'ts-morph';
-import type { Change, Item, Mapping, Options, Report } from './model.js';
+import type { SourceFile } from 'ts-morph';
+import type { Change, Edit, Item, Mapping, Options, Report } from './model.js';
 import { assertNever, UpgradeError } from './model.js';
 import { walk, analysisFiles, ignoredSources, projects, installCommand, relativePath, text } from './discovery.js';
 import { registerOriginal } from './edits.js';
 import { configs, findConfigs, UNRESOLVED_CONFIG } from './config.js';
 import { upgrade } from './upgrade.js';
 import { suggest, removeSuggestionLines } from './suggestions.js';
+import { suggestionCommentEdits } from './comment-tokens.js';
+import { ComponentPaths, componentEdits, componentFile, componentSources, editedComponent } from './components.js';
+import type { ComponentSource, Range } from './components.js';
+import { componentEscape } from './component-escapes.js';
+import { Receivers } from './receivers.js';
 import { manifests } from './manifests.js';
 import { dependencyScopeItem } from './dependency-scope.js';
 import { scan } from './scans.js';
@@ -35,6 +41,7 @@ import { version } from './sdk-target.js';
 import { ancestorDeclarations, checkV0Version } from './v0-version.js';
 
 export { version } from './sdk-target.js';
+export const COMPONENT_ESCAPE = 'this component was left unchanged: it is migrated only when every Daytona import and client, and every value read from one, stays inside its script blocks. Migrate it manually.';
 export function emptyReport(options: Options): Report {
   return { tool: 'daytona-upgrade', version: version(), language: 'ts', mode: options.mode, root: options.root,
     dryRun: options.dry || options.print || (options.mode === 'suggest-v2' && options.json),
@@ -64,13 +71,26 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
   const selected = analysisFiles(files, readContext);
   const skippedFiles = new Set(selected.skippedFiles);
   const ignoredDaytona = new Set([...ignored].filter(file => !skippedFiles.has(file) && /daytona/i.test(text(file, failures))));
-  const loadedGroups = projects(options.root, selected.files.filter(file => process.platform === 'win32' || !file.includes('\\')), failures);
+  // Script blocks of Vue, Svelte and Astro components are analyzed as in-memory sources.
+  const components = selected.files.filter(file => componentFile.test(file) && (process.platform === 'win32' || !file.includes('\\')))
+    .flatMap(file => {
+      const input = text(file, failures);
+      return failures.has(file) ? [] : componentSources(file, input) ?? [];
+    });
+  const componentPaths = new ComponentPaths();
+  const componentByPath = new Map<string, ComponentSource>(components.map(component => {
+    componentPaths.add(relativePath(options.root, component.path), relativePath(options.root, component.component));
+    return [process.platform === 'win32' ? component.path.replaceAll('\\', '/') : component.path, component];
+  }));
+  const ownerPath = (path: string): string => componentByPath.get(path)?.component ?? path;
+  const loadedGroups = projects(options.root, selected.files.filter(file => process.platform === 'win32' || !file.includes('\\')), failures,
+    components.map(component => ({ path: component.path, text: component.masked, owner: component.component })));
   // Safety-only files must not enter the rewrite projects' cross-file binding indexes.
   const safetyGroups = options.mode === 'upgrade'
     ? projects(options.root, selected.skippedFiles.filter(file => (process.platform === 'win32' || !file.includes('\\')) &&
       /daytona/i.test(text(file, failures))), failures) : [];
   const originals = new Map(loadedGroups.flatMap(group => group.sources.map(source => {
-    const original = text(source.getFilePath(), failures);
+    const original = componentByPath.get(source.getFilePath())?.masked ?? text(source.getFilePath(), failures);
     registerOriginal(source, original);
     return [source.getFilePath(), original] as const;
   })));
@@ -86,11 +106,19 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
   const parseErrors: Item[] = loadedGroups.flatMap(group => group.sources.flatMap(source => {
     const support = sourceSupport(source, options.root, workspaceNames);
     if (!support.supported) excludedSources.add(source.getFilePath());
+    // A component whose script does not parse keeps the unsupported-file review
+    // of its Daytona imports (scans below) and blocks nothing.
+    if (componentByPath.has(source.getFilePath())) return [];
     blockingParseErrors ||= support.blocking;
     return support.items;
   }));
   const groups = loadedGroups.map(group => ({ ...group,
     sources: group.sources.filter(source => !excludedSources.has(source.getFilePath())) }));
+  const componentRanges = new Map<string, Range[]>();
+  for (const group of groups) for (const source of group.sources) {
+    const component = componentByPath.get(source.getFilePath());
+    if (component) componentRanges.set(component.component, [...(componentRanges.get(component.component) ?? []), ...component.blocks]);
+  }
   const dependency = manifests(files, mapping, readContext);
   registerDaytonaEvidence(loadedGroups.map(group => group.project), [...loadedGroups, ...safetyGroups].flatMap(group => group.sources),
     dependency.dependencyDirectories.size > 0);
@@ -103,7 +131,7 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
     [JSON.stringify(item), item])).values()];
   const items: Item[] = [...unsupportedPaths, ...selected.items, ...parseErrors, ...conflicts, ...(options.mode === 'upgrade' ? [...dependency.items,
     ...loadItems, ...scan([...new Set([...files, ...envFiles, ...(references?.composeFiles ?? [])])], readContext,
-      { ...environmentContext, envFiles, composeFiles: references?.composeFiles ?? new Set() })] : [])];
+      { ...environmentContext, envFiles, composeFiles: references?.composeFiles ?? new Set(), componentRanges })] : [])];
   if (options.mode === 'upgrade') for (const group of loadedGroups) for (const source of group.sources) {
     items.push(...sourceEnvUrls(source, options.root, environmentContext));
     if (conflicts.some(conflict => conflict.file === relativePath(options.root, source.getFilePath()))) {
@@ -120,7 +148,13 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
   const reportedOutsideProviders = new Set<string>();
   const unresolvedFiles: string[] = [];
   const configObjects = groups.flatMap(group => group.sources.flatMap(source => findConfigs(source, mapping)));
-  const sources = new Set(groups.flatMap(group => group.sources.filter(source => !ignored.has(source.getFilePath()))));
+  const sources = new Set(groups.flatMap(group => group.sources.filter(source => !ignored.has(ownerPath(source.getFilePath())))));
+  // The files this run analyzes and may rewrite: walked, not skipped,
+  // generated, Git-ignored or excluded, and under the root.
+  const migratedPaths = new Set<string>([...sources].map(source => source.getFilePath()));
+  const componentChanges = new Map<ComponentSource, readonly Edit[]>();
+  const failedComponents = new Set<string>();
+  const componentSourceFiles = new Map<string, SourceFile[]>();
   for (const group of groups) {
     for (const source of group.sources) {
       let unresolved = false;
@@ -146,20 +180,34 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
         if (!ts.resolveModuleName(literal.getLiteralValue(), source.getFilePath(), group.project.getCompilerOptions(), ts.sys).resolvedModule) unresolved = true;
       }
       const before = originals.get(source.getFilePath()) ?? source.getFullText();
+      const component = componentByPath.get(source.getFilePath());
       let after: string;
+      let edits: readonly Edit[] = [];
       switch (options.mode) {
         case 'upgrade': {
           const result = upgrade(source, mapping, { ...options, sources, workspaceNames, reportedOutsideProviders, configObjects: [...new Map(configObjects
             .filter(object => object.getSourceFile().getFilePath() === source.getFilePath())
             .map(object => [object.getStart(), object])).values()] });
-          after = result.after; items.push(...result.items); break;
+          after = result.after; edits = result.edits; items.push(...result.items); break;
         }
         case 'suggest-v2': {
           const result = suggest(source, mapping, options.root);
-          after = result.after; items.push(...result.items); break;
+          after = result.after; edits = result.edits; items.push(...result.items); break;
         }
-        case 'remove-suggestions': after = removeSuggestionLines(source); found ||= after !== source.getFullText(); break;
+        case 'remove-suggestions':
+          if (component) edits = suggestionCommentEdits(source);
+          after = component ? before : removeSuggestionLines(source);
+          found ||= after !== source.getFullText() || edits.length > 0; break;
         default: assertNever(options.mode);
+      }
+      if (component) componentSourceFiles.set(component.component, [...(componentSourceFiles.get(component.component) ?? []), source]);
+      if (component) {
+        const moved = after === before && options.mode !== 'remove-suggestions' ? [] : componentEdits(component, edits);
+        if (moved === undefined) failedComponents.add(component.component);
+        else if (moved.length) componentChanges.set(component, moved);
+        const file = relativePath(options.root, component.component);
+        if (unresolved && options.mode !== 'remove-suggestions' && !ignored.has(component.component) && !unresolvedFiles.includes(file)) unresolvedFiles.push(file);
+        continue;
       }
       if (before.startsWith('\uFEFF') && !after.startsWith('\uFEFF')) after = '\uFEFF' + after;
       if (after !== before && ignored.has(source.getFilePath())) ignoredDaytona.add(source.getFilePath());
@@ -170,6 +218,43 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
       if (unresolved && options.mode !== 'remove-suggestions' && !ignored.has(source.getFilePath())) unresolvedFiles.push(relativePath(options.root, source.getFilePath()));
     }
   }
+  // Markup is never rewritten: a component with planned edits is migrated only
+  // when its Daytona imports and clients provably stay inside its scripts.
+  const escaped = new Set<string>();
+  if (options.mode === 'upgrade') {
+    const receivers = new Receivers(mapping, workspaceNames);
+    const planned = new Set([...[...componentChanges.keys()].map(component => component.component), ...failedComponents]);
+    for (const file of planned) {
+      const component = components.find(entry => entry.component === file);
+      if (!component) continue;
+      const escape = componentEscape(component, componentSourceFiles.get(file) ?? [], receivers, mapping, path => migratedPaths.has(path));
+      if (!escape) continue;
+      const before = component.text.slice(0, escape.offset).split(/\r\n|[\n\r\u2028\u2029]/u);
+      items.push({ file: relativePath(options.root, file), line: 0, column: 0, kind: 'unsupported-file',
+        message: `\`${escape.name}\` ${escape.reason} (line ${before.length}, column ${(before.at(-1)?.length ?? 0) + 1}); ${COMPONENT_ESCAPE}` });
+      escaped.add(file);
+      failedComponents.delete(file);
+    }
+  }
+  const editsByComponent = new Map<string, { readonly text: string; readonly edits: Edit[] }>();
+  for (const [component, edits] of componentChanges) {
+    if (escaped.has(component.component)) continue;
+    const entry = editsByComponent.get(component.component) ?? { text: component.text, edits: [] };
+    entry.edits.push(...edits);
+    editsByComponent.set(component.component, entry);
+  }
+  for (const [file, entry] of editsByComponent) {
+    if (failedComponents.has(file)) continue;
+    const after = editedComponent(entry.text, entry.edits);
+    if (after === undefined) failedComponents.add(file);
+    else if (after !== entry.text && ignored.has(file)) ignoredDaytona.add(file);
+    else if (after !== entry.text) {
+      changes.push({ file, before: entry.text, after });
+      if (options.mode === 'upgrade') rewrittenSources.add(file);
+    }
+  }
+  for (const file of failedComponents) items.push({ file: relativePath(options.root, file), line: 0, column: 0, kind: 'unsupported-file',
+    message: 'Cannot apply the planned edits inside this component\'s script blocks; no files were written. Migrate its script manually, then rerun.' });
   const ignoredPaths = [...ignoredDaytona].map(file => relativePath(options.root, file)).sort();
   const ignoredList = ignoredPaths.slice(0, 5).join(', ') + (ignoredPaths.length > 5 ? ` and ${ignoredPaths.length - 5} more` : '');
   if (ignoredPaths.length) items.push({ file: ignoredPaths[0] ?? '.', line: 0, column: 0, kind: 'fixme',
@@ -189,6 +274,7 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
       message: `${file} is not valid UTF-8; convert it to UTF-8, then rerun.` };
   });
   items.push(...failures.items);
+  for (const [index, entry] of items.entries()) items[index] = componentPaths.item(entry);
   if (blockingParseErrors || items.some(item => item.kind === 'private-import' ||
     item.kind === 'unsupported-file' && !selected.items.includes(item) && !parseErrors.includes(item))) found = true;
   if (items.some(item => item.kind === 'custom-api-url')) {
@@ -207,6 +293,9 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
   const warnings = v0.warnings.length ? { warnings: v0.warnings } : {};
   if (v0.refusal !== undefined) return { changes: [], code: 2, report: { ...base, items, ...warnings, refused: { reason: 'newer-v0', message: v0.refusal } } };
   // A custom API URL (above) refuses with exit 2 before unsupported files exit 1.
+  // Like overlapping edits in an ordinary source, edits that cannot be placed
+  // in a component's script blocks fail the run before anything is written.
+  if (failedComponents.size) return { changes: [], code: 1, report: { ...base, items, ...warnings } };
   if (invalidEditedFiles.length) return { changes: [], code: 1, report: { ...base, items: [...items, ...invalidEditedFiles], ...warnings } };
   if (unsupportedPaths.length || failures.items.length || blockingParseErrors) return { changes: [], code: 1,
     report: { ...base, items, ...warnings, ...(blockingParseErrors ? { nextSteps: ['Fix source parse errors before retrying.'] } : {}) } };
