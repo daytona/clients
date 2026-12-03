@@ -158,15 +158,24 @@ func (e *entry[T]) signalSent() {
 }
 
 type session[T any] struct {
-	hub        *Hub[T]
-	region     string
-	wake       chan struct{}
-	entries    map[string]*entry[T]
-	permanent  bool
-	retired    bool
-	running    bool
-	retryAt    time.Time
-	flushAt    time.Time
+	hub       *Hub[T]
+	region    string
+	wake      chan struct{}
+	entries   map[string]*entry[T]
+	permanent bool
+	retired   bool
+	running   bool
+	retryAt   time.Time
+	flushAt   time.Time
+	// refusedDue is no later than the earliest refusedAt of the session's
+	// entries (zero when none is set): the refused ids' retries are looked
+	// for only once it is due, so a pass of the socket loop does not visit
+	// every entry (refuse; a cleared refusal may leave it early, which costs
+	// one scan, never a missed retry).
+	refusedDue time.Time
+	// visits counts the entries the loop's scans visited (scanCost's test
+	// hook: a pass must not cost a scan of every subscription).
+	visits     int
 	idleAt     time.Time
 	dialCancel context.CancelFunc
 	failures   int
@@ -232,6 +241,12 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 		e.watchedSince = h.clock.Now()
 		h.runs++
 		e.run = h.runs
+		if !e.refusedAt.IsZero() {
+			// A refusal kept from before its last listener left: its retry
+			// is looked for again (schedule skips an entry with no
+			// listener and stops tracking it).
+			s.refuse(e, e.refusedAt)
+		}
 	}
 	w := &listener[T]{out: make(chan T, 1), session: s}
 	activity := h.liveness(w, id)
@@ -298,6 +313,15 @@ func (s *session[T]) signalChanges() {
 	s.changes = make(chan struct{})
 }
 
+// refuse sets an entry's refusal retry time and keeps refusedDue no later
+// than it.
+func (s *session[T]) refuse(e *entry[T], at time.Time) {
+	e.refusedAt = at
+	if s.refusedDue.IsZero() || at.Before(s.refusedDue) {
+		s.refusedDue = at
+	}
+}
+
 func (s *session[T]) changed() {
 	if s.flushAt.IsZero() {
 		s.flushAt = s.hub.clock.Now().Add(flushDelay)
@@ -333,6 +357,7 @@ func (s *session[T]) release(id string, w *listener[T]) {
 
 func (s *session[T]) active() bool {
 	for _, e := range s.entries {
+		s.visits++
 		if len(e.listeners) > 0 {
 			return true
 		}

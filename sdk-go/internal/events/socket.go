@@ -204,9 +204,7 @@ func (l *socketLoop[T]) nextDeadline() time.Time {
 		if l.pingAt.IsZero() {
 			consider(s.lastFrameAt.Add(pingAfter))
 		}
-		for _, e := range s.entries {
-			consider(e.refusedAt)
-		}
+		consider(s.refusedDue)
 	} else if h.config.IdleClose > 0 && !s.idleAt.IsZero() {
 		consider(s.idleAt.Add(h.config.IdleClose))
 	}

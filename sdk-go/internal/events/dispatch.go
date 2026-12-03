@@ -109,7 +109,7 @@ func (s *session[T]) dispatchError(f frame) {
 			}
 			e.limit(now)
 			if e.refusedAt.IsZero() {
-				e.refusedAt = now.Add(refusedDelay)
+				s.refuse(e, now.Add(refusedDelay))
 			}
 		}
 		return
@@ -129,7 +129,7 @@ func (s *session[T]) dispatchError(f frame) {
 		e.refused()
 		e.limit(s.hub.clock.Now())
 		if e.refusedAt.IsZero() {
-			e.refusedAt = s.hub.clock.Now().Add(refusedDelay)
+			s.refuse(e, s.hub.clock.Now().Add(refusedDelay))
 		}
 	case "NOT_FOUND":
 		// Only NOT_FOUND is ordered with the snapshots it stands in for.

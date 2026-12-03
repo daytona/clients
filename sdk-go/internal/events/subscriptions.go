@@ -24,6 +24,7 @@ func (l *socketLoop[T]) schedule(now time.Time) {
 	}
 	if !now.Before(l.reconcile) {
 		for _, e := range s.entries {
+			s.visits++
 			if len(e.listeners) > 0 {
 				e.fresh = true
 			}
@@ -35,13 +36,35 @@ func (l *socketLoop[T]) schedule(now time.Time) {
 		s.sweep(now)
 		l.sweepAt = now.Add(sweepInterval)
 	}
+	l.retryRefused(now)
+}
+
+// retryRefused re-subscribes the refused ids whose retry is due, at most
+// maxFrameIDs per pass (the rest wait refusedDelay more). It scans the
+// entries only once refusedDue is: most passes cost nothing here.
+func (l *socketLoop[T]) retryRefused(now time.Time) {
+	s := l.session
+	if s.refusedDue.IsZero() || now.Before(s.refusedDue) {
+		return
+	}
+	s.refusedDue = time.Time{}
 	retries := 0
 	for _, e := range s.entries {
-		if len(e.listeners) == 0 || e.refusedAt.IsZero() || now.Before(e.refusedAt) {
+		s.visits++
+		if e.refusedAt.IsZero() {
+			continue
+		}
+		if len(e.listeners) == 0 || now.Before(e.refusedAt) {
+			// Still refused: tracked, unless it has no listener and is
+			// already due (watch tracks it again when one joins), so the
+			// tracked time never stays at or before now.
+			if now.Before(e.refusedAt) {
+				s.refuse(e, e.refusedAt)
+			}
 			continue
 		}
 		if retries >= maxFrameIDs {
-			e.refusedAt = now.Add(refusedDelay)
+			s.refuse(e, now.Add(refusedDelay))
 			continue
 		}
 		e.refusedAt, e.fresh, s.flushAt = time.Time{}, true, now
@@ -68,6 +91,7 @@ func staleThreshold(now, watchedSince time.Time) time.Duration {
 func (s *session[T]) sweep(now time.Time) {
 	stale := make([]string, 0, len(s.entries))
 	for id, e := range s.entries {
+		s.visits++
 		quiet := now.Sub(e.heardAt)
 		if e.pending && quiet < staleAfter {
 			// Its subscribe went out recently and the answer is still due:
@@ -142,6 +166,7 @@ func (s *session[T]) pending(now time.Time) []batch {
 	unsubscribe := batch{kind: "unsubscribe"}
 	deferred := 0
 	for id, e := range s.entries {
+		s.visits++
 		if len(e.listeners) == 0 {
 			if e.sent {
 				unsubscribe.ids = append(unsubscribe.ids, subscription{ID: id})
