@@ -7,6 +7,10 @@ func (s *jsonScanner) scanValue() {
 	if s.err != nil {
 		return
 	}
+	if s.values++; s.maxValues > 0 && s.values > s.maxValues {
+		s.fail(errJSONValueCount)
+		return
+	}
 	// Self-delimited values stop before reading the following separator. Their
 	// container (or finish) checks it, preserving a whole frame when the reader
 	// reports a body-limit error immediately after its closing brace.

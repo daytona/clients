@@ -4,7 +4,9 @@
 package sandboxtools
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"runtime"
 	"strconv"
@@ -94,6 +96,73 @@ func TestJSONScannerEnforcesDepthAcrossStreamingCallbacks(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestJSONScannerEnforcesValueCount(t *testing.T) {
+	// The object, its array, 1, {} and "x": five values; member names are not
+	// values.
+	const fiveValues = `{"a":[1,{}],"b":"x"}`
+	for _, tc := range []struct {
+		name      string
+		input     string
+		maxValues int
+		err       error
+	}{
+		{"at the limit", fiveValues, 5, nil},
+		{"past the limit", fiveValues, 4, errJSONValueCount},
+		{"no limit", `[` + strings.TrimSuffix(strings.Repeat("0,", 20000), ",") + `]`, 0, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			s := newJSONScanner(strings.NewReader(tc.input))
+			s.maxValues = tc.maxValues
+			// When
+			_, err := s.value(1 << 20)
+			// Then
+			if tc.err == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tc.err)
+			}
+		})
+	}
+}
+
+func TestValidateInputBoundsArgumentValues(t *testing.T) {
+	// The arguments object, command and env hold three values, and each env
+	// entry one more.
+	exec := func(entries int) json.RawMessage {
+		var b strings.Builder
+		b.WriteString(`{"command":"true","env":{`)
+		for i := range entries {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, `"K%d":""`, i)
+		}
+		b.WriteString(`}}`)
+		return json.RawMessage(b.String())
+	}
+	// When / Then
+	require.NoError(t, validateInput("sandbox_exec", exec(inputValueLimit-3)))
+	require.EqualError(t, validateInput("sandbox_exec", exec(inputValueLimit-2)),
+		"BAD_REQUEST: arguments hold more than 16384 JSON values")
+}
+
+func TestValidateInputRefusesManyValuesBeforeDecodingThem(t *testing.T) {
+	// Given: nearly 4 MiB of arguments made of tiny values, which decoded
+	// into maps and slices hold about 75 MiB.
+	raw := json.RawMessage(`{"command":[` + strings.TrimSuffix(strings.Repeat("0,", (4<<20-16)/2), ",") + `]}`)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	// When
+	err := validateInput("sandbox_exec", raw)
+	runtime.ReadMemStats(&after)
+	// Then: refused after scanning its first values.
+	require.Error(t, err)
+	require.Less(t, len(err.Error()), 200, "refused by a later check")
+	require.Contains(t, err.Error(), "JSON values")
+	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(1<<20))
 }
 
 func TestJSONScannerRejectsOversizedMemberNames(t *testing.T) {

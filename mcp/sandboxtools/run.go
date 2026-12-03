@@ -101,12 +101,22 @@ var inputSchemas = sync.OnceValues(func() (map[string]*jsonschema.Resolved, erro
 
 var errSchemaType = errors.New("tool input schema must be a typed JSON schema")
 
+// inputValueLimit bounds the JSON values a call's arguments may hold. The
+// schema check decodes them into maps and slices, which for 4 MiB of tiny
+// values holds about 20 times the bytes; a tool input holds a few hundred
+// values at most.
+const inputValueLimit = 1 << 14
+
 func validateInput(tool string, raw json.RawMessage) error {
 	if len(raw) > 4<<20 {
 		return &localError{"BAD_REQUEST", "arguments exceed 4 MiB"}
 	}
 	scanner := newJSONScanner(bytes.NewReader(raw))
+	scanner.maxValues = inputValueLimit
 	if _, err := scanner.value(4 << 20); err != nil {
+		if errors.Is(err, errJSONValueCount) {
+			return &localError{"BAD_REQUEST", fmt.Sprintf("arguments hold more than %d JSON values", inputValueLimit)}
+		}
 		return fmt.Errorf("arguments: %w", err)
 	}
 	if err := scanner.finish(); err != nil {

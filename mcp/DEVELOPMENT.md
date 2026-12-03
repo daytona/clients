@@ -104,6 +104,11 @@ Run `go build ./...`, `go vet ./...`,
 
 SDK v1.9.0 raw `Server.AddTool` does not validate arguments or results.
 Its JSON unmarshal depth ceiling is 1,000; the scanner uses the same ceiling.
+Argument validation decodes the arguments into maps and slices for the schema
+check, which for 4 MiB of tiny values holds about 20 times the bytes, so it
+scans them first with `maxValues` set and refuses more than 16,384 values
+(`errJSONValueCount`). The SDK decodes a request's `_meta` the same way before
+any tool runs, so a server also bounds the values of the whole request body.
 Client structured-result numbers decode as `json.Number` by default.
 Cache scope defaults to public unless overridden, and false-valued boolean
 annotations are emitted.

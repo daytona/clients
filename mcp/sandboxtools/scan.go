@@ -21,6 +21,7 @@ var (
 	errJSONSyntax     = errors.New("invalid JSON")
 	errJSONDepth      = errors.New("JSON nesting limit exceeded")
 	errJSONValueLimit = errors.New("JSON value limit exceeded")
+	errJSONValueCount = errors.New("JSON value count limit exceeded")
 )
 
 // jsonScanner validates a single JSON document without buffering its body.
@@ -38,6 +39,10 @@ type jsonScanner struct {
 	collect bool
 	raw     []byte
 	limit   int
+	// values counts the values scanned; past maxValues, when positive, the
+	// scan fails with errJSONValueCount.
+	values    int
+	maxValues int
 }
 
 func newJSONScanner(r io.Reader) *jsonScanner {
