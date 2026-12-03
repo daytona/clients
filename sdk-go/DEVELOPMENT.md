@@ -287,9 +287,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   A read showing a state the wait goes on through refutes the
   report for that wait (`raw status @ version`, `reportKey`): frames and held
   states repeating it decide nothing, and while it repeats it is re-read on a
-  back-off from when the latest read's answer arrived (`confirmFetch.answeredAt`,
-  the same for every report one request read; `confirmRereadAfter`, then every
-  `confirmRereadMax`, each lengthened by 0-20%, never shortened) shared through `confirmBook` (keyed by
+  back-off of 2s, 4s, 8s and 16s, then every 30s (`confirmRereadAfter`, then
+  `confirmRereadMax`), each step lengthened by 0-20% and never shortened,
+  counted from when the latest read's answer arrived (`confirmFetch.answeredAt`,
+  the same for every report one request read), shared through `confirmBook` (keyed by
   `sandboxIdentity`; one `confirmReport` per report, so an older read on the
   wire never writes into a newer report). The re-reads stop when a read
   decides, when the id's last wait leaves, or when the socket reports a
@@ -300,9 +301,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `sandboxIdentity`, as Python and TypeScript drop their confirmation
   whoever receives the frame), so the same status reported again is a new
   report, read again; a read on the wire for the dropped report then decides
-  nothing (`reportSuperseded`), and a terminal frame older than the state
-  that dropped it, still queued for another wait, is no new report
-  (`confirmSandbox.dropped`, in `newerThan`); a wait that reaches a stored or ready
+  nothing (`reportSuperseded`), and a terminal frame older than any state a
+  wait on the sandbox applied, still queued for another wait, is no new
+  report, whether or not a report was pending to drop (`confirmSandbox.applied`,
+  in `newerThan`: Python and TypeScript apply frames in arrival order, so the
+  newer state would already have dropped that report); a wait that reaches a stored or ready
   read once its budget is spent: a stored read that ended before the wait's
   deadline is judged as Python and TypeScript judge one when a wait
   registers (`takeShared`: a target succeeds, a terminal state no lag can
@@ -312,9 +315,12 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   (`reportDecides`, `answerEnded` from `awaitConfirm`), while a re-read of a
   report it already refuted ends with its timeout (`check`). A wait whose
   target is the report's state (it shares the re-reads of a refuted report
-  through a repeat) is never ended by the report: a failed or missing read
-  decides nothing for it, and a spent budget is its timeout, as in Python's
-  `_apply_failure`. A repeat of a refuted report leaves the handle as the
+  through a repeat) is never ended by the report: a failed read decides
+  nothing for it, and a spent budget is its timeout, as in Python's
+  `_apply_failure`. A missing sandbox (the read's 404) is no failed read: it
+  ends the wait as it ends any wait (`judge`): done for a delete
+  (`missingIsDestroyed`), a confirmation of a reported `destroyed`, and
+  otherwise `ErrNotFound`. A repeat of a refuted report leaves the handle as the
   read showed it (`confirmTerminal`). When the deadline fires, the frames the watch already
   delivered are taken first (`atDeadline`): a target still succeeds (a
   repeat of a refuted report is judged like the report instead,

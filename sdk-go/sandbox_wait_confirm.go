@@ -54,6 +54,13 @@ type confirmSandbox struct {
 	// than it, still queued for another wait, is no new report.
 	dropped    float64
 	hasDropped bool
+	// applied is the version of the newest state any wait on the sandbox
+	// applied (dropShared; hasApplied once one did), with or without a report
+	// to drop: a terminal frame older than it, still queued for another wait,
+	// is no new report, as in Python and TypeScript, whose hubs apply frames
+	// in arrival order and drop a report a newer state supersedes.
+	applied    float64
+	hasApplied bool
 }
 
 // confirmReport is the confirming reads of one terminal report. A newer report
@@ -169,7 +176,8 @@ func (o *waitObserver) newerThan(event stateObservation) bool {
 	if s == nil {
 		return false
 	}
-	return (s.report != nil && s.report.version > event.Version) || (s.hasDropped && s.dropped > event.Version)
+	return (s.report != nil && s.report.version > event.Version) || (s.hasDropped && s.dropped > event.Version) ||
+		(s.hasApplied && s.applied > event.Version)
 }
 
 // dropReport ends this wait's part in its report's re-reads: the socket
@@ -195,8 +203,14 @@ func (o *waitObserver) dropShared(event stateObservation) {
 	book := o.w.sandbox.client.confirmations()
 	book.mu.Lock()
 	defer book.mu.Unlock()
-	if s := book.ids[sandboxIdentity(o.w.sandbox.id)]; s != nil && s.report != nil &&
-		s.report.key != reportKey(event) && event.Version >= s.report.version {
+	s := book.ids[sandboxIdentity(o.w.sandbox.id)]
+	if s == nil {
+		return
+	}
+	if !s.hasApplied || event.Version > s.applied {
+		s.applied, s.hasApplied = event.Version, true
+	}
+	if s.report != nil && s.report.key != reportKey(event) && event.Version >= s.report.version {
 		s.report = nil
 		if !s.hasDropped || event.Version > s.dropped {
 			s.dropped, s.hasDropped = event.Version, true
@@ -534,9 +548,10 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 		// Python and TypeScript drop a confirmation when a frame with another
 		// status or a higher version is applied); or the report is this
 		// wait's own target (a repeat of a report a read refuted), which a
-		// failed or missing read decides nothing for (the report raises only
-		// for the waits it is a terminal state of, as in Python and
-		// TypeScript); or a state applied under another spelling of the
+		// failed read decides nothing for (judge ends a wait on a missing
+		// sandbox itself, except after a reported destroyed; the report
+		// raises only for the waits it is a terminal state of, as in Python
+		// and TypeScript); or a state applied under another spelling of the
 		// sandbox dropped the shared report. The wait goes on; with the budget
 		// spent, it times out.
 		if waitRemaining(o.w.deadline) == 0 {

@@ -3518,3 +3518,94 @@ func TestConfirmRead_theReReadBackOffRunsFromWhenTheAnswerArrived(t *testing.T) 
 		require.NoError(t, err)
 	})
 }
+
+func TestWait_aTerminalFrameOlderThanAnAppliedStateStartsNoReadWithNoReportPending(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: two waits on one sandbox, each with its own queue of frames:
+		// a wait for stopped, and a pause (started fails it). No terminal
+		// report has been made yet. The first wait applies pausing@8 while
+		// the pause still has started@7 queued (each wait takes its frames in
+		// its own time).
+		var reads atomic.Int32
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				writeJSON(t, w, map[string]string{})
+				return
+			}
+			reads.Add(1)
+			// A read that lags shows the older state.
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		source := &idSource{}
+		sandbox.client.stateSource = source
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		stopDone, pauseDone := make(chan error, 1), make(chan error, 1)
+		go func() {
+			stopDone <- sandbox.Wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateStopped}, Timeout: WaitForever})
+		}()
+		synctest.Wait()
+		go func() { pauseDone <- sandbox.Pause(ctx, &LifecycleWaitOptions{Timeout: WaitForever}) }()
+		synctest.Wait()
+		source.mu.Lock()
+		first, second := source.watches["sbx"][0], source.watches["sbx"][1]
+		source.mu.Unlock()
+		first <- stateObservation{State: SandboxStatePausing, RawState: "pausing", Version: 8}
+		synctest.Wait()
+		// When: the pause takes its queued started@7.
+		second <- stateObservation{State: SandboxStateStarted, RawState: "running", Version: 7}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		// Then: it is no new report (pausing@8 superseded it): no read, and
+		// the pause goes on until its own frames decide it.
+		require.Zero(t, reads.Load())
+		select {
+		case err := <-pauseDone:
+			t.Fatalf("decided by a superseded frame: %v", err)
+		default:
+		}
+		second <- stateObservation{State: SandboxStatePausing, RawState: "pausing", Version: 8}
+		second <- stateObservation{State: SandboxStatePaused, RawState: "paused", Version: 9}
+		require.NoError(t, <-pauseDone)
+		cancel()
+		<-stopDone
+	})
+}
+
+func TestConfirmRead_aWaitThatJoinsAnAnsweredReadNotYetTakenIsDecidedByItAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the shared read of failed@1 has been answered (its fetch is
+		// done, showing running) but no member has taken it into the report
+		// yet, so the report still points at the fetch.
+		var reads atomic.Int32
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads.Add(1)
+			writeJSON(t, w, sandboxFixture("sbx"))
+		})
+		w, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		w.deadline = time.Now().Add(time.Minute)
+		book := sandbox.client.confirmations()
+		book.acquire("sbx")
+		defer book.release("sbx")
+		item, err := parseSandbox([]byte(`{"id":"sbx","name":"sbx","class":"linux","status":"running","cpu":1,` +
+			`"cores_max":1,"memory_mib":1024,"disk_mib":1024,"port_map":[],"region_id":"region-a"}`))
+		require.NoError(t, err)
+		fetch := &confirmFetch{id: "sbx", done: make(chan struct{}), members: 1, factor: 1, item: item, found: true, full: true}
+		close(fetch.done)
+		book.mu.Lock()
+		book.ids[sandboxIdentity("sbx")].report = &confirmReport{key: "failed@1", version: 1, fetch: fetch, reads: 1}
+		book.mu.Unlock()
+		report := stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+		observer := &waitObserver{w: w, retry: &waitReadRetry{}, report: report, reportKey: reportKey(report)}
+		began := time.Now()
+		// When: the newcomer joins that read.
+		decided, err := observer.confirmRead(t.Context(), false)
+		// Then: it takes the answered read at once (no wait, no new request)
+		// and is decided by it: a completed fetch is never waited on.
+		require.NoError(t, err)
+		require.True(t, decided)
+		require.Zero(t, time.Since(began))
+		require.Zero(t, reads.Load())
+	})
+}
