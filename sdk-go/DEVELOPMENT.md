@@ -309,15 +309,22 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one unheld
   batched read (`waitObserver.unheld`: no target, the sandbox as it is now)
   only if the id's own answer to it, a snapshot (`Update.Answered` no
-  earlier than the re-subscribe) or the id's own `NOT_FOUND` (which decides
-  the wait itself), does not arrive within min(the 10s pong deadline, half
+  earlier than the re-subscribe) or the id's own `NOT_FOUND`, does not
+  arrive within min(the 10s pong deadline, half
   the budget left) of the re-subscribe going out, or that snapshot repeats a
   refuted report (`repeatedAt`); only a `LIMIT` for the id meanwhile reads
   at once (`finalCheckSchedule`; `WatchLiveness.SentAt`;
   `WatchLiveness.Limited`, which a reconnect keeps while it clears the
   socket's per-id cooldown; `finalAnswered`). Other ids' frames and pongs do
   not count, and a move to another session (`WatchLiveness.Moves`) starts the
-  check over there (`checkMoved`). A session reads in batches until a new socket's first frame.
+  check over there (`checkMoved`). A `NOT_FOUND` decides the wait only when
+  it is final: from a session the hub chose from a learned endpoint, it
+  forgets that endpoint for the region and moves the id to the region's
+  session, which is asked once more (`session.retryRegion`, from
+  `dispatch.go`; the move starts the check over); otherwise one with
+  `was_known=false`, for an id the hub has seen no snapshot or event of
+  (`remember`), moves the wait to the batched reads, and only one for a
+  known id ends it (`ErrNotFound`; for `Delete`, done). A session reads in batches until a new socket's first frame.
   While a session reads (three failed connects, or any next connect more
   than `readWhileConnectAway` (1s) away for a retry hint or the back-off:
   `Reading` reports true and the watch keeps its channel), when the
