@@ -27,7 +27,7 @@ type textPage struct {
 }
 
 func (page *textPage) read(ctx context.Context, reader *bufio.Reader, input readFileInput) error {
-	count, found, err := skipTextLines(ctx, reader, input.Offset)
+	count, found, err := skipTextLines(ctx, reader, int64(input.Offset))
 	if errors.Is(err, ErrBodyLimit) {
 		return &localError{"PAYLOAD_TOO_LARGE", "offset exceeds the 64 MiB read limit; " + page.rangeHint()}
 	}

@@ -17,9 +17,9 @@ const processListIncompleteNote = "The process list was cut short; newer process
 	"Use sandbox_process_logs for any process whose ID you have."
 
 type processListInput struct {
-	State  string `json:"state"`
-	Limit  int    `json:"limit"`
-	Cursor string `json:"cursor"`
+	State  string      `json:"state"`
+	Limit  wholeNumber `json:"limit"`
+	Cursor string      `json:"cursor"`
 }
 
 func listProcesses(ctx context.Context, c *call, raw json.RawMessage) (result Result) {
@@ -36,7 +36,7 @@ func listProcesses(ctx context.Context, c *call, raw json.RawMessage) (result Re
 	if err != nil {
 		return c.failure(err)
 	}
-	output, err := fitProcessList(page, input.Limit, incomplete)
+	output, err := fitProcessList(page, int(input.Limit), incomplete)
 	if err != nil {
 		return c.failure(err)
 	}
@@ -99,8 +99,8 @@ func (c *call) processListPage(ctx context.Context, input processListInput,
 			return nil
 		}
 		index, _ := slices.BinarySearchFunc(page, entry, compareProcessListEntries)
-		if index < input.Limit+1 {
-			if len(page) == input.Limit+1 {
+		if index < int(input.Limit)+1 {
+			if len(page) == int(input.Limit)+1 {
 				page = page[:len(page)-1]
 			}
 			page = slices.Insert(page, index, entry)

@@ -9,7 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
+	"math"
+	"strconv"
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -77,11 +78,14 @@ func Run(ctx context.Context, st *State, env Env, tool string, args json.RawMess
 	if len(raw) == 0 {
 		raw = json.RawMessage(`{}`)
 	}
-	validated, err := validateInput(tool, raw)
-	if err != nil {
+	if err := validateInput(tool, raw); err != nil {
+		var local *localError
+		if errors.As(err, &local) {
+			return toolError(local.code, clipError(local.message, 2000))
+		}
 		return toolError("BAD_REQUEST", clipError(err.Error(), 2000))
 	}
-	return handler(ctx, c, validated)
+	return handler(ctx, c, raw)
 }
 
 var inputSchemas = sync.OnceValues(func() (map[string]*jsonschema.Resolved, error) {
@@ -108,56 +112,70 @@ var errSchemaType = errors.New("tool input schema must be a typed JSON schema")
 // values at most.
 const inputValueLimit = 1 << 14
 
-// validateInput checks the arguments against the tool's input schema and
-// returns them as that check read them, for the handler to decode. The check
-// reads numbers as float64s, and JSON Schema counts 5.0 and 1e1 as integers,
-// which Go decodes into an int field only when written 5 and 10.
-func validateInput(tool string, raw json.RawMessage) (json.RawMessage, error) {
+func validateInput(tool string, raw json.RawMessage) error {
 	if len(raw) > 4<<20 {
-		return nil, &localError{"BAD_REQUEST", "arguments exceed 4 MiB"}
+		return &localError{"BAD_REQUEST", "arguments exceed 4 MiB"}
 	}
 	scanner := newJSONScanner(bytes.NewReader(raw))
 	scanner.maxValues = inputValueLimit
 	if _, err := scanner.value(4 << 20); err != nil {
 		if errors.Is(err, errJSONValueCount) {
-			message := fmt.Sprintf("arguments hold more than %d JSON values", inputValueLimit)
-			return nil, &localError{"BAD_REQUEST", message}
+			return &localError{"BAD_REQUEST", fmt.Sprintf("arguments hold more than %d JSON values", inputValueLimit)}
 		}
-		return nil, fmt.Errorf("arguments: %w", err)
+		return fmt.Errorf("arguments: %w", err)
 	}
 	if err := scanner.finish(); err != nil {
-		return nil, fmt.Errorf("arguments: %w", err)
+		return fmt.Errorf("arguments: %w", err)
 	}
 	var value map[string]any // JSON Schema boundary; handlers decode into owned input structs.
 	if err := json.Unmarshal(raw, &value); err != nil {
-		return nil, fmt.Errorf("arguments must be an object: %w", err)
+		return fmt.Errorf("arguments must be an object: %w", err)
 	}
 	if value == nil {
-		return nil, &localError{"BAD_REQUEST", "arguments must be an object"}
+		return &localError{"BAD_REQUEST", "arguments must be an object"}
 	}
 	schemas, err := inputSchemas()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if schema, ok := schemas[tool]; ok {
 		if validationErr := schema.Validate(value); validationErr != nil {
-			return nil, fmt.Errorf("arguments: %w", validationErr)
+			return fmt.Errorf("arguments: %w", validationErr)
 		}
 	}
-	validated, err := json.Marshal(value)
-	if err != nil {
-		return nil, fmt.Errorf("arguments: %w", err)
-	}
-	return validated, nil
+	return nil
 }
 
 // decodeArgs decodes validated arguments into a handler's input struct; a
 // failure is the caller's, never the daemon's.
 func decodeArgs(raw json.RawMessage, value any) error {
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(value); err != nil {
 		return &localError{"BAD_REQUEST", "decode arguments: " + err.Error()}
 	}
+	return nil
+}
+
+// wholeNumber is an integer input. The input schemas count every number with
+// no fraction as an integer, as JSON Schema does (5, 5.0, 5e0), while
+// encoding/json decodes only 5 into an int field. A form other than plain
+// digits is taken only below 2^53, where a float64 holds it exactly.
+type wholeNumber int64
+
+func (n *wholeNumber) UnmarshalJSON(data []byte) error {
+	text := string(data)
+	if text == "null" {
+		return nil
+	}
+	if whole, err := strconv.ParseInt(text, 10, 64); err == nil {
+		*n = wholeNumber(whole)
+		return nil
+	}
+	number, err := strconv.ParseFloat(text, 64)
+	if err != nil || number != math.Trunc(number) || math.Abs(number) >= 1<<53 {
+		return fmt.Errorf("%s is not an integer this tool takes", text)
+	}
+	*n = wholeNumber(number)
 	return nil
 }

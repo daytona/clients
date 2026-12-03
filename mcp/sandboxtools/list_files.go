@@ -15,8 +15,8 @@ import (
 )
 
 type listFilesInput struct {
-	Path  string `json:"path"`
-	Depth int    `json:"depth"`
+	Path  string      `json:"path"`
+	Depth wholeNumber `json:"depth"`
 }
 
 type directoryOutput struct {
@@ -55,10 +55,10 @@ func listFiles(ctx context.Context, c *call, raw json.RawMessage) Result {
 		return c.failure(err)
 	}
 	reason := ""
-	for depth := input.Depth; depth >= 1; depth-- {
+	for depth := int(input.Depth); depth >= 1; depth-- {
 		output, listingErr := c.directory(ctx, absolute, depth)
 		if listingErr == nil {
-			if depth != input.Depth {
+			if depth != int(input.Depth) {
 				output.Truncated = true
 				output.Note = "The daemon refused the deeper listing (" + reason +
 					"); returned depth " + strconv.Itoa(depth) +

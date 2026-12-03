@@ -14,9 +14,9 @@ func init() { handlers["sandbox_process_logs"] = handleProcessLogs }
 func handleProcessLogs(ctx context.Context, c *call, raw json.RawMessage) (result Result) {
 	defer func() { result = c.processResult(ctx, result) }()
 	var input struct {
-		ProcessID   string `json:"process_id"`
-		Cursor      string `json:"cursor"`
-		WaitSeconds int    `json:"wait_seconds"`
+		ProcessID   string      `json:"process_id"`
+		Cursor      string      `json:"cursor"`
+		WaitSeconds wholeNumber `json:"wait_seconds"`
 	}
 	if err := decodeArgs(raw, &input); err != nil {
 		return c.failure(err)

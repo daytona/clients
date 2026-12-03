@@ -161,22 +161,39 @@ func TestContractStructuredSchemasValidateResults(t *testing.T) {
 	}
 }
 
-func TestValidateInputHandsIntegersWrittenAsDecimalsOnAsIntegers(t *testing.T) {
+func TestWholeNumberTakesEveryIntegerTheSchemasAccept(t *testing.T) {
 	for _, tc := range []struct {
-		tool, input, want string
+		input string
+		want  int64
+		ok    bool
 	}{
-		{"sandbox_exec", `{"command":"x","wait_seconds":5.0}`, `{"command":"x","wait_seconds":5}`},
-		{"sandbox_read_file", `{"path":"/a","offset":1e1,"limit":2.0E2}`, `{"limit":200,"offset":10,"path":"/a"}`},
-		{"sandbox_list_files", `{"depth":3.000}`, `{"depth":3}`},
-		{"sandbox_process_list", `{"limit":0.1e2}`, `{"limit":10}`},
+		{"5", 5, true},
+		{"5.0", 5, true},
+		{"1e1", 10, true},
+		{"2.0E2", 200, true},
+		{"0.1e2", 10, true},
+		{"-0", 0, true},
+		{"-3.0", -3, true},
+		{"9007199254740993", 9007199254740993, true},
+		{"9223372036854775807", 9223372036854775807, true},
+		{"5.5", 0, false},
+		{"1e400", 0, false},
+		{"9007199254740992.0", 0, false},
+		{"9223372036854775808", 0, false},
+		{`"5"`, 0, false},
+		{"true", 0, false},
 	} {
-		t.Run(tc.tool+"/"+tc.input, func(t *testing.T) {
-			// When: JSON Schema counts each of these numbers as an integer.
-			validated, err := validateInput(tc.tool, json.RawMessage(tc.input))
-			// Then: the handler gets it in the form an int field decodes.
+		t.Run(tc.input, func(t *testing.T) {
+			// When
+			var n wholeNumber
+			err := json.Unmarshal([]byte(tc.input), &n)
+			// Then: plain digits exactly, other forms only where a float64 is exact.
+			if !tc.ok {
+				require.Error(t, err)
+				return
+			}
 			require.NoError(t, err)
-			require.JSONEq(t, tc.want, string(validated))
-			require.NotContains(t, string(validated), ".")
+			require.Equal(t, tc.want, int64(n))
 		})
 	}
 }

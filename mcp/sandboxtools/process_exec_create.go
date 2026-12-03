@@ -6,7 +6,6 @@ package sandboxtools
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -19,7 +18,7 @@ import (
 func (c *call) createExec(
 	ctx context.Context, request execCreate, output *processOutput, wait *processWait,
 ) (record processRecord, resultErr error) {
-	body, err := json.Marshal(request)
+	body, err := compactJSON(request)
 	if err != nil {
 		return processRecord{}, fmt.Errorf("encode process create: %w", err)
 	}

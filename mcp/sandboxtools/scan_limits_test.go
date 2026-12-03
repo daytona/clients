@@ -143,12 +143,10 @@ func TestValidateInputBoundsArgumentValues(t *testing.T) {
 		b.WriteString(`}}`)
 		return json.RawMessage(b.String())
 	}
-	// When
-	_, atLimit := validateInput("sandbox_exec", exec(inputValueLimit-3))
-	_, pastLimit := validateInput("sandbox_exec", exec(inputValueLimit-2))
-	// Then
-	require.NoError(t, atLimit)
-	require.EqualError(t, pastLimit, "BAD_REQUEST: arguments hold more than 16384 JSON values")
+	// When / Then
+	require.NoError(t, validateInput("sandbox_exec", exec(inputValueLimit-3)))
+	require.EqualError(t, validateInput("sandbox_exec", exec(inputValueLimit-2)),
+		"BAD_REQUEST: arguments hold more than 16384 JSON values")
 }
 
 func TestValidateInputRefusesManyValuesBeforeDecodingThem(t *testing.T) {
@@ -158,7 +156,7 @@ func TestValidateInputRefusesManyValuesBeforeDecodingThem(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	// When
-	_, err := validateInput("sandbox_exec", raw)
+	err := validateInput("sandbox_exec", raw)
 	runtime.ReadMemStats(&after)
 	// Then: refused after scanning its first values.
 	require.Error(t, err)

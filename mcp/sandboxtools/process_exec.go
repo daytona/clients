@@ -19,7 +19,7 @@ type execInput struct {
 	Command     string            `json:"command"`
 	Cwd         string            `json:"cwd"`
 	Env         map[string]string `json:"env"`
-	WaitSeconds *int              `json:"wait_seconds"`
+	WaitSeconds *wholeNumber      `json:"wait_seconds"`
 	Background  bool              `json:"background"`
 }
 

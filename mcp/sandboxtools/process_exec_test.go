@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -189,4 +190,77 @@ func TestExec_whenRelativeCwdHasNoBaseRefusesCreate(t *testing.T) {
 	for _, request := range fixture.daemon.Requests() {
 		require.Equal(t, http.MethodGet, request.Method)
 	}
+}
+
+func TestToolsAcceptIntegersWrittenAsDecimals(t *testing.T) {
+	for _, tc := range []struct{ tool, raw string }{
+		{"sandbox_exec", `{"command":"true","wait_seconds":0.0}`},
+		{"sandbox_list_files", `{"path":"/","depth":1e0}`},
+		{"sandbox_process_list", `{"limit":5.0}`},
+		{"sandbox_process_logs", `{"process_id":"missing","wait_seconds":0.0}`},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			// Given: JSON Schema counts 0.0, 1e0 and 5.0 as integers.
+			f := newExecFixture(t)
+			// When
+			result := sandboxtools.Run(t.Context(), f.state, f.env, tc.tool, json.RawMessage(tc.raw), nil)
+			defer result.Release()
+			// Then: the tool takes them; a daemon answer such as NOT_FOUND may follow.
+			require.NotEqual(t, "BAD_REQUEST", result.Code, "%+v", result.Tool.Content)
+		})
+	}
+}
+
+func TestValueLimitIsReportedOnce(t *testing.T) {
+	// Given: arguments with more values than the limit.
+	f := newExecFixture(t)
+	raw := `{"command":"true","env":{` + strings.TrimSuffix(strings.Repeat(`"K":"",`, 20000), ",") + `}}`
+	// When
+	result := sandboxtools.Run(t.Context(), f.state, f.env, "sandbox_exec", json.RawMessage(raw), nil)
+	defer result.Release()
+	// Then
+	require.Equal(t, "BAD_REQUEST: arguments hold more than 16384 JSON values", fileResultText(t, result))
+	require.Empty(t, f.daemon.Requests())
+}
+
+func TestExecSendsTheCommandWithoutHTMLEscaping(t *testing.T) {
+	// Given: a command with HTML characters, which HTML escaping would write
+	// as six bytes each.
+	f := newExecFixture(t)
+	bodies := make(chan []byte, 4)
+	f.daemon.SetOutcome(func(req *http.Request) *sandboxtools.OutcomeError {
+		if req.Method == http.MethodPost && req.URL.Path == "/processes" {
+			body, err := io.ReadAll(req.Body)
+			require.NoError(t, err)
+			req.Body = io.NopCloser(bytes.NewReader(body))
+			bodies <- body
+		}
+		return nil
+	})
+	// When
+	f.run(t.Context(), execToolInput{Command: "test 1 -lt 2 && echo '<ok>'"})
+	// Then
+	body := <-bodies
+	require.Contains(t, string(body), `test 1 -lt 2 && echo '<ok>'`)
+	require.NotContains(t, string(body), `\u0026`)
+}
+
+func TestEditWithHTMLTextAllocatesAboutItsSize(t *testing.T) {
+	// Given: an edit whose texts are 2 MiB of '<', which HTML escaping would
+	// write as 12 MiB.
+	f := newExecFixture(t)
+	f.daemon.PutFile("/notes", []byte("short\n"))
+	text := strings.Repeat("<", 1<<20)
+	raw := json.RawMessage(`{"path":"/notes","old_text":"` + text + `","new_text":"` + text + `"}`)
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	// When
+	result := sandboxtools.Run(t.Context(), f.state, f.env, "sandbox_edit_file", raw, nil)
+	runtime.ReadMemStats(&after)
+	defer result.Release()
+	// Then: the old text is not in the file, and the call allocated a small
+	// multiple of its arguments.
+	require.True(t, result.Tool.IsError)
+	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(40<<20))
 }

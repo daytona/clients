@@ -14,9 +14,9 @@ import (
 )
 
 type readFileInput struct {
-	Path   string `json:"path"`
-	Offset int64  `json:"offset"`
-	Limit  int    `json:"limit"`
+	Path   string      `json:"path"`
+	Offset wholeNumber `json:"offset"`
+	Limit  wholeNumber `json:"limit"`
 }
 
 func init() { handlers["sandbox_read_file"] = readFile }
@@ -59,7 +59,7 @@ func readFile(ctx context.Context, c *call, raw json.RawMessage) (result Result)
 	if binarySample(sample, len(probe) <= 8<<10 && errors.Is(err, io.EOF)) {
 		return binaryFileResult(c, reader, resp.ContentLength)
 	}
-	page := textPage{path: resolved, start: input.Offset, end: input.Offset - 1, os: c.env.OS}
+	page := textPage{path: resolved, start: int64(input.Offset), end: int64(input.Offset) - 1, os: c.env.OS}
 	if readErr := page.read(ctx, reader, input); readErr != nil {
 		return c.failure(readErr)
 	}

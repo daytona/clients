@@ -22,13 +22,14 @@ const (
 	imageLimit   = 5 << 20
 )
 
-// compactJSON is an encoding boundary; callers supply owned, typed outputs.
+// compactJSON encodes without HTML escaping, which would write each <, > and
+// & as six bytes; callers supply owned, typed values.
 func compactJSON(value any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(value); err != nil {
-		return nil, fmt.Errorf("encode tool result: %w", err)
+		return nil, fmt.Errorf("encode JSON: %w", err)
 	}
 	return bytes.TrimSuffix(buf.Bytes(), []byte{'\n'}), nil
 }
