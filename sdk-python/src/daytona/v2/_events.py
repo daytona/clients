@@ -1788,6 +1788,9 @@ class WaitHub:
         # pause it asks for: at least the server's retry hint.
         backoff = 0.0
         retry_pause = 0.0
+        # A retry hint counted from when its answer arrived (a monotonic
+        # time): a slow failure must not spend the hint before it arrives.
+        retry_not_before = 0.0
         reissue = False
         # Jitter on the interval, drawn once per round so many clients do not
         # re-issue their batches in step.
@@ -1812,7 +1815,7 @@ class WaitHub:
                 # A waiter that joined the last round is read at the minimum
                 # interval.
                 interval = self._batch_min_interval_s if slot.joined.is_set() else slot.interval * spread
-                due = max(due, started + interval, started + retry_pause * spread)
+                due = max(due, started + interval, started + retry_pause * spread, retry_not_before)
             pause = due - _clock.monotonic()
             if pause > 0:
                 slot.wake.clear()
@@ -1888,6 +1891,8 @@ class WaitHub:
                             # The final check's one read is not retried.
                             self._end_read_once(waiter)
                     hint = retry_after_seconds(error)
+                    if hint > 0:
+                        retry_not_before = _clock.monotonic() + hint
                     if status in (429, 503) and hint > 0:
                         # One pause for every batch; each resumes with its own
                         # spread on top.
@@ -1910,7 +1915,7 @@ class WaitHub:
                 reissue = True
                 continue
             found, partial, refused = answer
-            backoff = retry_pause = 0.0
+            backoff = retry_pause = retry_not_before = 0.0
             changed = False
             answered_at = _clock.monotonic()
             for waiter in self._answered(slot, waiters):

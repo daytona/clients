@@ -1994,6 +1994,9 @@ export class WaitHub {
     // it asks for: at least the server's retry hint.
     let backoffMs = 0
     let retryPauseMs = 0
+    // A retry hint counted from when its answer arrived (an epoch-ms time):
+    // a slow failure must not spend the hint before it arrives.
+    let retryNotBefore = 0
     let spread = 1
     let reissue = false
     try {
@@ -2011,7 +2014,7 @@ export class WaitHub {
         } else if (!reissue) {
           // A waiter that joined the last round is read at the minimum interval.
           const interval = slot.joinedDuringRound ? this.batchMinIntervalMs : slot.intervalMs * spread
-          due = Math.max(due, started + interval, started + retryPauseMs * spread)
+          due = Math.max(due, started + interval, started + retryPauseMs * spread, retryNotBefore)
         }
         const pause = due - Date.now()
         if (pause > 0) {
@@ -2099,6 +2102,7 @@ export class WaitHub {
               if (waiter.readOnce) this.endReadOnce(waiter)
             }
             const hint = retryAfterMs(error)
+            if (hint > 0) retryNotBefore = Date.now() + hint
             if ((error.statusCode === 429 || error.statusCode === 503) && hint > 0) {
               // One pause for every batch; each resumes with its own spread on top.
               this.batchPausedUntil = Math.max(this.batchPausedUntil, Date.now() + hint)
@@ -2121,6 +2125,7 @@ export class WaitHub {
         slot.abort = undefined
         backoffMs = 0
         retryPauseMs = 0
+        retryNotBefore = 0
         let changed = false
         const answeredAt = Date.now()
         for (const waiter of answeredWaiters(slot, waiters)) {

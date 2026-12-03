@@ -717,3 +717,43 @@ func TestWaitAFinalCheckReadIsNotAnsweredByTheRequestOnTheWire(t *testing.T) {
 		require.NoError(t, <-done)
 	})
 }
+
+func TestWaitARetryHintOnASlowTransientFailureCountsFromItsArrival(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusGatewayTimeout} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: the first batched read fails after 1.2 s with a
+				// transient status and a 1 s retry hint.
+				var mu sync.Mutex
+				var sentAt []time.Time
+				var failedAt time.Time
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					sentAt = append(sentAt, time.Now())
+					first := len(sentAt) == 1
+					mu.Unlock()
+					if first {
+						time.Sleep(1200 * time.Millisecond)
+						mu.Lock()
+						failedAt = time.Now()
+						mu.Unlock()
+						w.Header().Set("Retry-After", "1")
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(status)
+						writeJSON(t, w, map[string]string{"code": "UNAVAILABLE", "message": "gateway"})
+						return
+					}
+					writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+				})
+				// When
+				require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}))
+				// Then: the next round went out at least 1 s after the failure
+				// arrived, not 1 s after it was sent.
+				mu.Lock()
+				defer mu.Unlock()
+				require.Len(t, sentAt, 2)
+				require.GreaterOrEqual(t, sentAt[1].Sub(failedAt), time.Second)
+			})
+		})
+	}
+}

@@ -2863,6 +2863,39 @@ describe('review round 5', () => {
     }
   })
 
+  it.each([500, 502, 504])('counts a retry hint on a slow transient failure (%d) from its arrival', async (status) => {
+    // A batched read fails after 1.2 s with a transient status and a 1 s retry
+    // hint: the next round goes out at least 1 s after that answer arrived,
+    // not 1 s after the failed request was sent. On fake timers.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    const api = fakeApi(() => 'running')
+    const answer = (api.instance.get as jest.Mock).getMockImplementation()!
+    const sentAt: number[] = []
+    const failedAt: number[] = []
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config: { daytona?: { onSend?: () => void } }) => {
+      config.daytona?.onSend?.()
+      sentAt.push(Date.now())
+      if (sentAt.length === 1) {
+        await new Promise((r) => setTimeout(r, 1_200))
+        failedAt.push(Date.now())
+        throw createDaytonaError('gateway', status, undefined, 'DAYTONA_API', { retryAfterMs: 1_000 })
+      }
+      return answer(url, config)
+    })
+    const h = hub(api, [], {}, { enabled: false })
+    let outcome: string | undefined
+    try {
+      void h.wait('abc-regiona', started(), { timeout: 30_000, reader: api.instance }).then((result) => { outcome = result.state }, (error: unknown) => { outcome = String(error) })
+      await jest.advanceTimersByTimeAsync(5_000)
+      expect(outcome).toBe('started')
+      expect(sentAt).toHaveLength(2)
+      expect(sentAt[1]! - failedAt[0]!).toBeGreaterThanOrEqual(1_000)
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
+
   it("gathers a new batch's first read, but not past half its earliest budget", async () => {
     // Final checks whose one reads fall due a few ms apart share a new
     // batch's first read; one with only a few ms left is read before its

@@ -1236,8 +1236,10 @@ skipping exist only in the TypeScript tool).
   wakes it, and its next round is due 1 s after the previous one went out
   rather than after the grown interval (Python `_BatchSlot.wake`, TypeScript
   `BatchSlot.wake`, Go `batchSlot.wake`); a transient failure backs off
-  (200 ms doubling to 5 s, at least the retry hint, lengthened the same
-  way), and a 429 / 503
+  (200 ms doubling to 5 s, lengthened the same way, counted from when the
+  failed request went out, and never sooner than the retry hint counted
+  from when the failure arrived: Python `retry_not_before`, TypeScript
+  `retryNotBefore`, Go `batchRounds.notBefore`), and a 429 / 503
   with a retry hint holds every batch of the client back until it has
   passed, each other batch resuming up to 10% of the hint later and the
   batch that got it up to 20% later (its own back-off lengthening); one without a

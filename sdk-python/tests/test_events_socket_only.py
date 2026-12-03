@@ -48,6 +48,7 @@ from daytona.v2.errors import (
     RequestTimeoutError,
     SandboxTerminalStateError,
     ServiceUnavailableError,
+    create_error,
 )
 from daytona.v2.types import DaytonaConfig, SandboxEventsConfig
 
@@ -3839,6 +3840,46 @@ async def test_a_batch_items_toolbox_url_is_adopted_when_present(monkeypatch: py
         assert (adopted.scheme, adopted.hostname) == ("https", "toolbox-new.test")
     finally:
         await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", [500, 502, 504])
+async def test_a_retry_hint_on_a_slow_transient_failure_counts_from_its_arrival(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    # A batched read fails after 1.2 s with a transient status and a 1 s retry
+    # hint: the next round goes out at least 1 s after that answer arrived,
+    # not 1 s after the failed request was sent. On virtual time.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: 1.0)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    sent: List[float] = []
+    failed_at: List[float] = []
+
+    class Reader:
+        async def send(self, spec: RequestSpec) -> Dict[str, object]:
+            if spec.on_send is not None:
+                spec.on_send()
+            sent.append(clock.now)
+            if len(sent) == 1:
+                await clock.sleep(1.2)
+                failed_at.append(clock.now)
+                raise create_error("gateway", status, None, "DAYTONA_API", retry_after_seconds=1)
+            ids = str((spec.params or {})["ids"]).split(",")
+            return {"sandboxes": [_sandbox_detail_payload(sid, "running") for sid in ids]}
+
+    reader = Reader()
+    task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=30, reader=reader))  # type: ignore[arg-type]
+    try:
+        await clock.advance(5)
+        assert task.done() and task.result().state == "started"
+        assert len(sent) == 2
+        assert sent[1] - failed_at[0] >= 1.0
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await hub._close_hub()
 
 
 @pytest.mark.anyio

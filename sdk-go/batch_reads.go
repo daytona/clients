@@ -418,7 +418,10 @@ func (b *batchReader) absorb(slot *batchSlot, now time.Time) {
 type batchRounds struct {
 	started        time.Time
 	backoff, pause time.Duration
-	spread         float64
+	// notBefore is the retry hint counted from when its answer arrived: a
+	// slow failure must not spend the hint before it arrives.
+	notBefore time.Time
+	spread    float64
 	// reissue: a member joined the read on the wire, which was cancelled to be
 	// re-issued at once with it.
 	reissue bool
@@ -494,7 +497,7 @@ func (r *batchRounds) due(paused time.Time, interval time.Duration, gather time.
 		return paused
 	}
 	spread := func(d time.Duration) time.Time { return r.started.Add(time.Duration(float64(d) * r.spread)) }
-	return latest(paused, spread(interval), spread(r.pause))
+	return latest(paused, spread(interval), spread(r.pause), r.notBefore)
 }
 
 // prepare readies a round under b.mu: members whose read query changed move to
@@ -597,7 +600,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 		}
 		return true
 	}
-	rounds.backoff, rounds.pause = 0, 0
+	rounds.backoff, rounds.pause, rounds.notBefore = 0, 0, time.Time{}
 	slot.answered(result, members)
 	b.settle(result, members)
 	b.mu.Unlock()
@@ -715,6 +718,9 @@ func (b *batchReader) failed(rounds *batchRounds, err error) {
 		b.pauseHint = detail.RetryAfter
 	}
 	rounds.backoff, rounds.pause = readRetryDelay(rounds.backoff, err)
+	if detail.RetryAfter > 0 {
+		rounds.notBefore = time.Now().Add(detail.RetryAfter)
+	}
 }
 
 // answered records what a round saw (under the reader's lock): the next round
