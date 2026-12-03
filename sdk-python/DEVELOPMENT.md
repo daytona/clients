@@ -258,8 +258,9 @@ Reads in `_wait_for_state`:
   comes; the other cases read until a socket decides again. A socket that
   refuses the credential three times in a row (`_MAX_CREDENTIAL_REFUSALS`)
   is the exception: its waits end with `AuthenticationError` (401
-  `UNAUTHORIZED`, source `SDK`, `_fail_socket_waiters`) and are not read in
-  batches. A batched read evaluates the
+  `UNAUTHORIZED`, source `SDK`, `_fail_socket_waiters`, which also drops the
+  socket's confirmations and per-id answer state, as TypeScript does) and
+  are not read in batches. A batched read evaluates the
   state at once, with no confirming read (a target returns, a terminal state
   raises, any other state is read again next round), and the handle takes
   the item's state; every other field the item carries with a non-null value

@@ -3646,6 +3646,12 @@ class WaitHub:
         sock.snapshot_pending.clear()
         sock.sent_at.clear()
         sock.last_sent.clear()
+        # The per-id answer state and the confirmations go too, as in
+        # TypeScript: a wait after recovery is not judged by a stale
+        # refutation.
+        sock.answered_at.clear()
+        sock.limited_at.clear()
+        self._drop_confirms(sock)
         self._clear_pending_subscribe_ids(sock)
         sock.refused_retry_ids.clear()
 

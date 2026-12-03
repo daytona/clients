@@ -1915,6 +1915,71 @@ async def test_refused_subscribes_leave_no_stale_answer_times_for_a_later_final_
 
 
 @pytest.mark.anyio
+async def test_a_credential_refusal_leaves_no_refutation_to_judge_a_later_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A wait sees failed@2 and its read shows booting, which refutes the
+    # report. The socket drops and the next mint is refused with 401: the
+    # socket's waits end. The platform then commits failed, and a new wait on
+    # the sandbox gets a snapshot of failed@2 from the next socket: it is a
+    # new report, confirmed by one read at once, not a repeat of the old
+    # refutation waiting for a re-read on the back-off. On virtual time.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: 1.0)
+    monkeypatch.setattr(events_module, "_backoff", lambda _attempt: 0.0)
+    fc = FakeConnector()
+    first = fc.prepare()
+    second = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    hub._client_ping_after_s = 1000.0
+    mints = [0]
+
+    def mint() -> httpx.Response:
+        mints[0] += 1
+        if mints[0] == 2:
+            return httpx.Response(401, json={"code": "UNAUTHORIZED", "message": "no"})
+        return _ticket()
+
+    state = ["booting"]
+    api = _Api(lambda _sid: state[0])
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    sid = "abc-region-a"
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, mint)
+            tasks.append(asyncio.create_task(hub.wait(sid, predicate, timeout=0)))
+            await clock.advance(0.1)
+            assert len(_subscribed(first)) == 1
+            first.inject({"type": "snapshot", "id": sid, "status": "booting", "version": 1})
+            first.inject({"type": "event", "id": sid, "status": "failed", "version": 2})
+            await clock.advance(0.1)
+            assert api.single_reads == [sid]
+            first.inject_close()
+            await clock.advance(0.5)
+            assert tasks[0].done()
+            with pytest.raises(AuthenticationError):
+                tasks[0].result()
+            state[0] = "failed"
+            later = asyncio.create_task(hub.wait(sid, predicate, timeout=0))
+            tasks.append(later)
+            await clock.advance(0.2)
+            assert len(_subscribed(second)) == 1
+            second.inject({"type": "snapshot", "id": sid, "status": "failed", "version": 2})
+            await clock.advance(0.2)
+            assert later.done()
+            with pytest.raises(SandboxTerminalStateError):
+                later.result()
+            assert len(api.single_reads) == 2
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_the_final_check_reads_when_its_re_subscribe_cannot_go_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
