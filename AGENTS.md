@@ -308,7 +308,7 @@ major version; Go uses its module path's `/v2` suffix instead:
   v0's runtime imports that its manifests leave undeclared
   (`@opentelemetry/resources`, `@opentelemetry/otlp-exporter-base`) are pinned
   to the single version v0's `yarn.lock` resolves — what the published v0
-  package declares (3.1.1 / 0.301.2 at `v0.234.1`) — so strict layouts
+  package declares (3.1.1 / 0.301.2 at `v0.234.2`) — so strict layouts
   (pnpm) resolve them; an ambiguous lockfile fails the bundle. The dependency
   scan also reads v0's `requireUntraced('…')` calls, through which v0 loads
   the OpenTelemetry SDK at run time. The bundle also
