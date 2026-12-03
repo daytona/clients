@@ -15,7 +15,8 @@ internal details — see `../AGENTS.md`.
 `Sandbox.delete({ timeoutSeconds })` requests deletion, then waits for
 `destroyed`. A missing sandbox during that wait also means completion (a 404
 of a plain read, an id a complete batched read omits, or the events stream's
-not-found for a sandbox it knew); the handle is updated to `destroyed`. A
+not-found when the stream reports it knew the sandbox (`was_known`) or the
+client has seen a snapshot or event of it (`known`; `dispatchNotFound`)); the handle is updated to `destroyed`. A
 not-found from a stream chosen from an earlier API response (a learned
 endpoint) is no answer, whatever `was_known` says: the client forgets that
 endpoint for the region and asks once more on the stream of the sandbox's

@@ -132,7 +132,11 @@ print('ok')
 
 `AsyncSandbox.delete(timeout=60)` (and its generated sync twin) requests
 deletion, then waits for `destroyed`. A typed 404 on any read during that wait
-also means completion; the handle is updated to `destroyed` (raw state
+also means completion, as do an id a complete batched read omits and the
+events stream's not-found when the stream reports it knew the sandbox
+(`was_known`) or the client has seen a snapshot or event of it (`_known`);
+a not-found from a stream chosen from a learned endpoint is no answer (the
+client asks once more on the sandbox's region stream); the handle is updated to `destroyed` (raw state
 `deleted`). Ordinary `refresh_data()` and other waits still propagate 404. The
 private waiter (`_wait_for_state`) treats `destroying` as progress when
 targeting `destroyed`. `stop()` similarly waits for `stopped`.
@@ -189,7 +193,7 @@ Reads in `_wait_for_state`:
   socket and transport go out as one unheld batch-wait (`_confirm_fetch`,
   `_flush_confirm_window`, `_confirm_batch`, through `_batch_request`), one
   id per sandbox whatever the spellings of its waits, split into requests of
-  at most `_BATCH_MAX_IDS` (200) ids and `_BATCH_MAX_ID_BYTES` (11,000)
+  at most `_BATCH_MAX_IDS` (200) sandboxes and `_BATCH_MAX_ID_BYTES` (11,000)
   URL-encoded id bytes, each id charged 3 more for the `%2C` separator, which
   keeps the query under the API's 12,288-byte limit; a lone sandbox stays a
   plain `GET /sandboxes/{id}`. A request is bounded when
@@ -219,7 +223,9 @@ Reads in `_wait_for_state`:
   while refused credentials, a closed client, a response that breaks the
   contract (`_breaks_contract`, the SDK's own 400), a not-found (except after
   a reported `destroyed`, which it confirms) and an unexpected error that is
-  not an SDK error raise their own errors. With
+  not an SDK error raise their own errors; the caller's cancellation
+  propagates as `asyncio.CancelledError` (`wait`), and the shared read goes
+  on for the other waits. With
   `confirm_held` (restart), a held target is confirmed by re-subscribing the
   id: only a snapshot answering a subscribe sent since `confirm_since`
   decides (`sent_at` keeps each id's unanswered subscribe times, paired
@@ -240,8 +246,10 @@ Reads in `_wait_for_state`:
   a reconnect until the new socket's first frame), the hub reads its waiters
   in batches (`_run_batch`, `GET /sandboxes/batch-wait`, slots keyed by reader
   transport, socket endpoint and read query, each slot holding at most
-  `_BATCH_MAX_IDS` sandboxes and `_BATCH_MAX_ID_BYTES` id bytes, a sandbox
-  charged once whatever the number of its waits: `_slot_cost`). Events off
+  `_BATCH_MAX_IDS` (200) sandboxes and `_BATCH_MAX_ID_BYTES` (11,000)
+  URL-encoded id bytes, each id charged 3 more for the `%2C` separator, under
+  the API's 12,288-byte query limit, a sandbox charged once whatever the
+  number of its waits: `_slot_cost`). Events off
   and a mint refused with 404 or 501 `WORKLOAD_PLANE_ELSEWHERE`
   (`permanent_fallback`) read for as long as the waits last, since no socket
   comes; the other cases read until a socket decides again; a batched read evaluates the

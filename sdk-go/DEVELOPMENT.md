@@ -240,8 +240,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   ids of one endpoint go out as one unheld batch-wait, one id per sandbox
   whatever the spellings of its reads (`groupByIdentity`: a newer report's
   read can share a window with an older one's), at most `batchMaxIDs` (200)
-  sandboxes and `batchMaxIDBytes` (11,000) URL-encoded id bytes per request
-  (`idCost`, under the API's 12,288-byte query limit), through the batch
+  sandboxes and `batchMaxIDBytes` (11,000) URL-encoded id bytes per request,
+  each id charged its query-escaped length plus 3 bytes for the `%2C`
+  separator (`idCost`), under the API's 12,288-byte query limit, through the batch
   reader's `read`, and a lone sandbox stays a plain `GET /sandboxes/{id}`
   (`readConfirmSolo`, its answer shared by each of its reads); an omitted id is not
   found, unknown when the answer is partial (`parseBatchItems`, the same rule
@@ -250,9 +251,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   beside a requested id that does not decode); each request runs under a
   context bounded by the latest deadline among its waits and cancelled when
   its last wait leaves (`confirmChunk`, `leave`); with no budget left, or when the read fails
-  other than with refused credentials, a closed client, a not-found or a
-  response that breaks the contract (`breaksContract`), the report itself is
-  returned). A read's result belongs to the report and is
+  other than with refused credentials, a closed client, the caller's
+  cancellation or context deadline, a not-found or a response that breaks
+  the contract (`breaksContract`), the report itself is returned (`judge`,
+  `reportDecides`: a closed client, the caller's cancellation and the
+  caller's own context deadline also win over a spent budget)). A read's result belongs to the report and is
   shared; each wait judges it against its own targets (`judged` /
   `judgedReads`), so one read can end one wait and refute the report for
   another. Every wait on the report while its read is pending is a member of
@@ -362,7 +365,7 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   and for events off or an endpoint already known to be permanently
   unavailable (`watch` returns a nil channel),
   the wait joins the client's batched reads (`batch_reads.go`,
-  `batchReader`): `GET /sandboxes/batch-wait`, at most 200 ids and an id
+  `batchReader`): `GET /sandboxes/batch-wait`, at most 200 sandboxes and an id
   budget of 11,000 bytes per request, each id charged its query-escaped
   length plus 3 bytes for the `%2C` separator (`idCost`), which keeps the
   whole query under the API's 12,288-byte limit, one batch family per (socket endpoint,
@@ -404,8 +407,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   answer takes the members it decides out of their batch at once
   (`batchReader.settle`, using each member's `decides`: a missing sandbox,
   or a target or terminal state of its wait), as Python and TypeScript
-  settle their waits synchronously, so the next round, due at once after a
-  read held longer than the minimum interval, carries only the members
+  settle their waits synchronously, so the next round, due within its
+  lengthening (at most 0.4 s, `quietUntil`) after a read held past the next
+  round's start, carries only the members
   still waiting. A new
   batch waits up to 50ms for waits registering together (`newTestClient`
   turns that off so virtual clocks advance). An item is merged into the

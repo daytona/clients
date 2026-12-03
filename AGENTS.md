@@ -1100,8 +1100,10 @@ TypeScript tool).
   whatever socket carried it).
   Confirming reads (first reads and back-off re-reads alike) that fall due
   within a 20 ms collection window for ids of one socket, through one client,
-  go out as one unheld `GET /sandboxes/batch-wait?ids=…` (at most 200 ids and
-  11,000 encoded id bytes per request; a sandbox counts once whatever the
+  go out as one unheld `GET /sandboxes/batch-wait?ids=…` (at most 200
+  sandboxes and 11,000 URL-encoded id bytes per request, each id counted
+  with its 3-byte `%2C` separator, under the API's 12,288-byte query limit;
+  a sandbox counts once whatever the
   spellings its waits use, and the answer reaches every spelling by
   identity: confirmations, refuted reports and their repeats are keyed by
   identity in all three SDKs, so a report under another spelling joins the
@@ -1191,7 +1193,10 @@ TypeScript tool).
   response that breaks the contract (the SDK's own 400, raised as itself:
   Python `_breaks_contract`, TypeScript `BadRequestError` of source `SDK`,
   Go `breaksContract`), the report itself raises (a 404 after a reported
-  `destroyed` confirms it);
+  `destroyed` confirms it); the caller's cancellation propagates instead
+  (Python `asyncio.CancelledError`; Go the context's error, the caller's own
+  context deadline included, which also wins over a spent budget:
+  `judge`, `reportDecides`; TypeScript waits take no cancellation signal);
   an unexpected error that is not an SDK error is raised as it is, to every
   wait on the report (Python / TypeScript `_apply_failure` /
   `applyFailure`, which also hands a failed read to a wait that registers
@@ -1264,9 +1269,10 @@ TypeScript tool).
   `MAX_CREDENTIAL_REFUSALS`), while Go reads them in batches, where the API's
   own refusal ends them, and tries the stream again after the fallback window
   (`reconnect.go`)), the waits
-  are read together with `GET /sandboxes/batch-wait?ids=…` (at most 200 ids
-  and 11,000 encoded id bytes per request, the API refusing a query string
-  over 12,288 bytes; each SDK counts an id's bytes as it encodes it, Python
+  are read together with `GET /sandboxes/batch-wait?ids=…` (at most 200
+  sandboxes and 11,000 URL-encoded id bytes per request, each id counted
+  with its 3-byte `%2C` separator, under the API's 12,288-byte query limit,
+  which refuses a longer query string; each SDK counts an id's bytes as it encodes it, Python
   `quote(id, safe="")`, TypeScript `encodeURIComponent`, Go
   `url.QueryEscape`, which agree on every character a canonical sandbox id
   can hold and differ only for punctuation such as `!'()*` or a space, each
@@ -1310,7 +1316,9 @@ TypeScript tool).
   registers while its query's batch is on the wire joins that batch: once
   1 s has passed since the request began (at once if it has), the request is
   cancelled and re-issued with the newcomers, so staggered waits still share
-  one held request per batch (at most 200 ids and 11,000 encoded id bytes)
+  one held request per batch (at most 200 sandboxes and 11,000 URL-encoded
+  id bytes, each id counted with its 3-byte `%2C` separator, under the API's
+  12,288-byte query limit)
   and query (Python `_BatchSlot.joined` /
   `_read_round`, TypeScript `raceJoin`, Go `batchSlot.joined` /
   `readJoinable`); a newcomer on a sandbox the request on the wire already
@@ -1491,8 +1499,8 @@ TypeScript tool).
   `starting` (a start or resume another caller sent) sends nothing and waits
   with `stopped` and `paused` as terminal states too; a `start()` that sends
   start keeps the default terminal states, since its first reads may still
-  show `stopped`. A closed client's waits raise `ClientClosedError`, the
-  events hub's included.
+  show `stopped`. A closed client's waits raise `ClientClosedError` (Go
+  `ErrClientClosed`), the events hub's included.
   Once the create or fork REQUEST has succeeded, `create*()` and `fork()`
   return the handle however their `wait_seconds` / `waitSeconds` wait ends
   with an SDK error: budget spent, terminal state, or a failed read (any

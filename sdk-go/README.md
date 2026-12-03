@@ -465,11 +465,15 @@ Every duration is a `time.Duration`:
   wait's own poll spacing (for batched sandbox reads 1 s, growing to 2 s as
   described next; for the reads after a macOS `Start` / `Resume` observed its
   target, 200 ms doubling to 2 s; 500 ms for Docker; 1 s for image and
-  snapshot readiness). Successive batched reads of sandbox
-  waits (with the events stream off or unavailable) start at least 1 s apart;
+  snapshot readiness). Sandbox waits that no events stream can decide (the
+  stream off or unavailable) are read together, up to 200 sandboxes and
+  11,000 bytes of URL-encoded ids per request (each id counted with its
+  3-byte `%2C` separator, under the API's 12,288-byte query limit);
+  successive batched reads start at least 1 s apart;
   the spacing grows to 2 s while none of the batch's sandboxes changes, and
-  returns to 1 s when one does. A read the server held longer than the
-  spacing is followed at once. A 429 or 503 with `RetryAfter` holds every
+  returns to 1 s when one does. A read the server held past the next one's
+  start is followed after that read's lengthening (at most 0.4 s), counted
+  from its answer. A 429 or 503 with `RetryAfter` holds every
   batch of the client back until it has passed; one without it holds its
   batch until the next round. The fallback batch rounds retry a transient
   failure within the budget; the confirming reads and the final check's read
@@ -537,7 +541,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   Confirming reads that fall due within 20 ms of each other for sandboxes on
   one stream (first reads and re-reads alike) go out together as one
   `GET /sandboxes/batch-wait` that is not held, up to 200 sandboxes and
-  11,000 bytes of URL-encoded ids per request (so fewer long ids share one);
+  11,000 bytes of URL-encoded ids per request, each id counted with its
+  3-byte `%2C` separator, under the API's 12,288-byte query limit (so fewer
+  long ids share one);
   a lone one stays a plain `GET /sandboxes/{id}`. A batched answer
   decides each sandbox as its plain read would. A sandbox it omits is
   missing only when the answer covered every region and carried no item the
@@ -600,8 +606,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   after which the reads surface the authentication failure and the stream
   is tried again 60–72 s later), that stream's waits (every wait, with events off) are read
   together, while other streams keep their own state and keep deciding
-  their waits; up to 200 sandboxes per request (fewer
-  for long ids), every 1–2 s, timed from when each request goes out (each
+  their waits; up to 200 sandboxes and 11,000 bytes of URL-encoded ids per
+  request, each id counted with its 3-byte `%2C` separator, under the API's
+  12,288-byte query limit (so fewer long ids share one), every 1–2 s, timed from when each request goes out (each
   interval lengthened by up to 20%, never shortened), separately per event endpoint and kind of wait. A wait for one
   target state holds its request up to 30 s for it; a request answered only
   after the next one was due (one held for its whole 30 s, say) is followed

@@ -1666,13 +1666,17 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   that is not an SDK error is raised as it is; refused credentials end it with
   their own error, a closed client with `ClientClosedError`, a missing
   sandbox with `NotFoundError`, except after a reported `destroyed`, and a
-  response that breaks the API contract with that `BadRequestError`). A wait
+  response that breaks the API contract with that `BadRequestError`; the
+  caller's cancellation propagates as `asyncio.CancelledError`, and the
+  shared read goes on for the sandbox's other waits). A wait
   whose target is `destroyed` (`delete()`) ends on a reported `destroyed`
   with no read, and `destroying` is not terminal for it.
   Confirming reads that fall due within 20 ms of each other for sandboxes on
   one stream (first reads and re-reads alike) go out together as one
   `GET /sandboxes/batch-wait` that is not held, up to 200 sandboxes and
-  11,000 bytes of URL-encoded ids per request (so fewer long ids share one);
+  11,000 bytes of URL-encoded ids per request, each id counted with its
+  3-byte `%2C` separator, under the API's 12,288-byte query limit (so fewer
+  long ids share one);
   a lone one stays a plain `GET /sandboxes/{id}`. A batched answer
   decides each sandbox as its plain read would. A sandbox it omits is
   missing only when the answer covered every region and carried no item the
@@ -1733,8 +1737,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   is tried again 60–72 s later, or after the server's retry hint when that
   is longer), that stream's waits (every wait, with events off) are read
   together, while other streams keep their own state and keep deciding
-  their waits; up to 200 sandboxes per request (fewer
-  for long ids), every 1–2 s, timed from when each request goes out (each
+  their waits; up to 200 sandboxes and 11,000 bytes of URL-encoded ids per
+  request, each id counted with its 3-byte `%2C` separator, under the API's
+  12,288-byte query limit (so fewer long ids share one), every 1–2 s, timed from when each request goes out (each
   interval lengthened by up to 20%, never shortened), separately per event endpoint and kind of wait. A wait for one
   target state holds its request up to 30 s for it; a request answered only
   after the next one was due (one held for its whole 30 s, say) is followed
@@ -1803,9 +1808,13 @@ within the same budget, and never sooner than the wait's own poll spacing
 (for batched sandbox reads 1 s, growing to 2 s as described next; for the
 reads after a macOS `start()` / `resume()` observed its target, 0.2 s doubling
 to 2 s; 0.5 s for Docker; 1 s for image and snapshot readiness). Sandbox waits that no events stream
-can decide (the stream off or unavailable) are read together, up to 200 per
-request; successive reads start at least 1 s apart, 2 s while none of their
-sandboxes changes, and a read the server held longer is followed at once. A
+can decide (the stream off or unavailable) are read together, up to 200
+sandboxes and 11,000 bytes of URL-encoded ids per request (each id counted
+with its 3-byte `%2C` separator, under the API's 12,288-byte query limit);
+successive reads start at least 1 s apart, 2 s while none of their
+sandboxes changes, and a read the server held past the next one's start is
+followed after that read's lengthening (at most 0.4 s), counted from its
+answer. A
 429 or 503 with a retry hint holds every such read of the client back until
 the hint has passed; one without a hint holds its batch until the next round.
 The fallback batch rounds retry a transient failure within the budget; the
