@@ -2994,3 +2994,47 @@ func TestWait_aRestartStepIsNotDecidedByASnapshotAlreadyOnItsWay(t *testing.T) {
 		require.Zero(t, reads.Load())
 	})
 }
+
+func TestWait_aFinalCheckAnswerTakenBeforeItsSendSignalStillCounts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the final check's re-subscribe is queued; it goes out, and
+		// the hub signals that send and then delivers its answer.
+		reads := 0
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			item := sandboxFixture("sbx")
+			item["status"] = "booting"
+			writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+		})
+		wait, err := sandbox.newWait([]SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		wait.deadline = time.Now().Add(10 * time.Second)
+		var sent time.Time
+		changed := make(chan struct{})
+		observer := &waitObserver{
+			w: wait, retry: &waitReadRetry{}, silence: time.Second,
+			watch: sandboxWatch{events: make(chan stateObservation, 1), activity: events.WatchLiveness{
+				SentAt:      func() (time.Time, <-chan struct{}) { return sent, changed },
+				Resubscribe: func() {},
+			}},
+		}
+		defer observer.stopReading()
+		observer.queueFinalResubscribe()
+		sent = time.Now()
+		close(changed)
+		// When: the step takes the answer before the send signal (both are
+		// ready, and select may pick either).
+		answer := stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 7, Answered: sent}
+		decided, err := observer.onWatch(t.Context(), answer, true)
+		require.False(t, decided)
+		require.NoError(t, err)
+		observer.checkResubscribeSent()
+		time.Sleep(time.Second)
+		_, err = observer.onTimer(t.Context())
+		require.NoError(t, err)
+		time.Sleep(10 * time.Millisecond)
+		synctest.Wait()
+		// Then: its own answer counts: no read.
+		require.Zero(t, reads)
+	})
+}

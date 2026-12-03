@@ -451,6 +451,11 @@ func (o *waitObserver) armLimited(sent time.Time) {
 // checkResubscribeSent starts the final check's silence window once its
 // re-subscribe has gone out: min(the pong deadline, half the budget left then).
 func (o *waitObserver) checkResubscribeSent() {
+	if o.queuedAt.IsZero() {
+		// Already learned of (an answer taken first did, noteFinalAnswer):
+		// a later look must not forget that answer.
+		return
+	}
 	sent, next := o.watch.activity.SentAt()
 	if sent.Before(o.queuedAt) {
 		// Not out yet: wake when the id's next subscribe goes out.
@@ -722,6 +727,12 @@ func unreadError(id string) error {
 func (o *waitObserver) noteFinalAnswer(event stateObservation) {
 	if o.checkMoved() {
 		return
+	}
+	if !o.queuedAt.IsZero() && o.watch.activity.SentAt != nil {
+		// The hub signals the send before it publishes the answer, but the
+		// step may take the answer first: learn of the send now, so the
+		// answer to it counts.
+		o.checkResubscribeSent()
 	}
 	if !o.resubscribedAt.IsZero() && !event.Answered.IsZero() && !event.Answered.Before(o.resubscribedAt) {
 		o.finalAnswered = true
