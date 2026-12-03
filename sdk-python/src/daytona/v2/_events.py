@@ -834,6 +834,11 @@ class _Confirm:
     # its requests answered, so ids read together fall due together and the
     # window gathers them again.
     factor: float = field(default_factory=lambda: _batch_spread())
+    # When the latest read's answer (or failure) arrived, a monotonic time:
+    # the next re-read is counted from it, the same instant for every sandbox
+    # one request read, so they fall due together however long their waits
+    # take to resume.
+    answered_at: Optional[float] = None
     # The waits that judged the latest read for themselves: a read belongs
     # to the report, and each wait judges it once against its own targets.
     judged: Set[_Waiter] = field(default_factory=set)
@@ -856,6 +861,16 @@ class _ConfirmEntry:
     # bound of its own), set when the window flushes from the waits on the
     # id then: the latest of their budgets.
     bound_at: float = math.inf
+    # When the request's answer (or failure) arrived, the same for every id it
+    # read (a monotonic time).
+    answered_at: Optional[float] = None
+
+
+def _answered(entries: Iterable[_ConfirmEntry]) -> None:
+    """Stamp the reads one request answered with one arrival time."""
+    now = _clock.monotonic()
+    for entry in entries:
+        entry.answered_at = now
 
 
 @dataclass(eq=False)
@@ -2836,9 +2851,23 @@ class WaitHub:
         new frame. They stop when the report changes (``_drop_confirm``), a
         read decides, or the last wait the report concerns leaves."""
         retry_at_once = False
+        began = _clock.monotonic()
         while True:
             if confirm.reads > 0 and not retry_at_once:
-                await _sleep(_confirm_reread_after(confirm.reads) * confirm.factor)
+                # Counted from when the last read's answer arrived, not from
+                # when this task resumed: ids one request read stay due at the
+                # same instant, so the next window gathers them again. Reads
+                # restarted after they stopped count from the restart.
+                answered = confirm.answered_at
+                if answered is None:
+                    base = _clock.monotonic()
+                else:
+                    base = max(answered, began)
+                await _sleep(
+                    max(
+                        0.0, base + _confirm_reread_after(confirm.reads) * confirm.factor - _clock.monotonic()
+                    )
+                )
                 if sock.confirms.get(sandbox_identity(sandbox_id)) is not confirm:
                     return
                 if not self._concerns_a_wait(confirm):
@@ -2868,7 +2897,7 @@ class WaitHub:
         waits remain (read again through one of theirs), else ``done``."""
         reader = self._reader_of(waiters[0])
         try:
-            detail, full_read = await self._confirm_fetch(sock, sandbox_id, reader)
+            detail, full_read = await self._confirm_fetch(sock, sandbox_id, reader, confirm)
         except asyncio.CancelledError:
             raise
         except _CutShort:
@@ -2908,7 +2937,7 @@ class WaitHub:
         return "refuted" if refuted else "done"
 
     async def _confirm_fetch(
-        self, sock: _SocketState, sandbox_id: str, reader: _Reader
+        self, sock: _SocketState, sandbox_id: str, reader: _Reader, reading: Optional[_Confirm] = None
     ) -> Tuple[JsonObject, bool]:
         """One confirming read of ``sandbox_id``: the sandbox and whether it
         came from a plain read. Reads that fall due within one collection
@@ -2928,7 +2957,11 @@ class WaitHub:
         if confirm is not None:
             confirm.factor = window.factor
         try:
-            return await future
+            try:
+                return await future
+            finally:
+                if reading is not None and future.done():
+                    reading.answered_at = entry.answered_at
         except asyncio.CancelledError:
             if not future.done():
                 future.cancel()
@@ -2991,7 +3024,7 @@ class WaitHub:
             await self._confirm_single(
                 window.reader,
                 group[0],
-                [entries[sandbox_id].future for sandbox_id in group],
+                [entries[sandbox_id] for sandbox_id in group],
                 self._bound_timeout(bound_at),
             )
             return
@@ -3025,12 +3058,13 @@ class WaitHub:
         self,
         reader: _Reader,
         sandbox_id: str,
-        futures: List[asyncio.Future[Tuple[JsonObject, bool]]],
+        group: List[_ConfirmEntry],
         timeout: Optional[float],
     ) -> None:
         """One plain read of a sandbox, answering every spelling's future."""
         from ._api_core import sandbox_detail_wire  # a cycle at import time
 
+        futures = [entry.future for entry in group]
         try:
             detail = sandbox_detail_wire(
                 expect_object(
@@ -3050,10 +3084,12 @@ class WaitHub:
                     future.cancel()
             raise
         except BaseException as error:  # handed to the confirming read
+            _answered(group)
             for future in futures:
                 if not future.done():
                     future.set_exception(error)
             return
+        _answered(group)
         for future in futures:
             if not future.done():
                 future.set_result((detail, True))
@@ -3089,10 +3125,12 @@ class WaitHub:
             raise
         except BaseException as error:  # handed to each confirming read
             mark_batch_request_failure(error)
+            _answered([entries[sandbox_id] for sandbox_id in members])
             for sandbox_id in members:
                 if not entries[sandbox_id].future.done():
                     entries[sandbox_id].future.set_exception(error)
             return
+        _answered([entries[sandbox_id] for sandbox_id in members])
         for sandbox_id in members:
             future = entries[sandbox_id].future
             if future.done():

@@ -287,7 +287,8 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   A read showing a state the wait goes on through refutes the
   report for that wait (`raw status @ version`, `reportKey`): frames and held
   states repeating it decide nothing, and while it repeats it is re-read on a
-  back-off from the end of the latest read (`confirmRereadAfter`, then every
+  back-off from when the latest read's answer arrived (`confirmFetch.answeredAt`,
+  the same for every report one request read; `confirmRereadAfter`, then every
   `confirmRereadMax`, each lengthened by 0-20%, never shortened) shared through `confirmBook` (keyed by
   `sandboxIdentity`; one `confirmReport` per report, so an older read on the
   wire never writes into a newer report). The re-reads stop when a read

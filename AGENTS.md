@@ -1177,8 +1177,10 @@ TypeScript tool).
   read, so reports read together at the same step fall due together and are
   gathered again: Python
   `_ConfirmWindow.factor`, TypeScript `ConfirmWindow.factor`, Go
-  `confirmFetch.factor`; counted from the end of the
-  last read; Python `_CONFIRM_REREAD_S` /
+  `confirmFetch.factor`; counted from when the last read's answer arrived,
+  the same instant for every sandbox one request read, not from when each
+  wait resumed: Python `_Confirm.answered_at`, TypeScript
+  `Confirm.answeredAtMs`, Go `confirmFetch.answeredAt`; Python `_CONFIRM_REREAD_S` /
   `_CONFIRM_REREAD_MAX_S`, TypeScript `CONFIRM_REREAD_MS` /
   `CONFIRM_REREAD_MAX_MS`, Go `confirmRereadAfter` / `confirmRereadMax`),
   shared by every wait on the id, because a read may have been answered

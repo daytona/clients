@@ -3487,3 +3487,34 @@ func TestWait_aConfirmingWindowReadsOneSandboxOnceWhateverItsSpellings(t *testin
 		<-firstDone
 	})
 }
+
+func TestConfirmRead_theReReadBackOffRunsFromWhenTheAnswerArrived(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a confirming read whose request answered one second before
+		// this wait took the result (its goroutine was slow to run).
+		sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
+		w, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		observer := &waitObserver{w: w, retry: &waitReadRetry{}}
+		book := sandbox.client.confirmations()
+		report := &confirmReport{key: "failed@1", version: 1}
+		fetch := &confirmFetch{
+			id: "sbx", done: make(chan struct{}), members: 1, factor: 1,
+			err: newSDKError(CodeServiceUnavailable, 503, "unavailable"), answeredAt: time.Now(),
+		}
+		close(fetch.done)
+		report.fetch = fetch
+		answered := fetch.answeredAt
+		time.Sleep(time.Second)
+		// When
+		decided, again, err := observer.await(t.Context(), book, report, fetch)
+		// Then: the back-off runs from the answer, the same instant for
+		// every report the request read, not from when this wait took it
+		// (the report is no longer the sandbox's, so the read decides
+		// nothing).
+		require.Equal(t, answered, report.lastAt)
+		require.False(t, decided)
+		require.False(t, again)
+		require.NoError(t, err)
+	})
+}

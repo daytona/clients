@@ -3000,31 +3000,66 @@ describe('review round 5', () => {
     }
   })
 
-  it('keeps a refuted burst batched through its re-reads', async () => {
+  it.each([0, 1])('keeps a refuted burst batched through its re-reads (%d ms for each wait to resume)', async (processingMs) => {
     // 500 waits (no deadline) see failed@1 at once; every read shows booting,
-    // so every report is refuted and re-read on the back-off. With the
-    // default 20 ms collection window, ids read together must fall due
-    // together: each back-off step costs at most ceil(500 / 200) requests (a
-    // little slack), with no plain read. Five minutes, scaled 1:50.
+    // so every report is refuted and re-read on the back-off. Each re-read is
+    // counted from when the read's answer arrived, the same instant for every
+    // sandbox one request read, so ids read together fall due together
+    // whatever time each wait takes to resume after it (here 1 ms per wait,
+    // as on a loaded client): every back-off step is ceil(500 / 200) batch
+    // requests, with no plain read. Five minutes on fake timers, the spread
+    // fixed.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    jest.spyOn(Math, 'random').mockReturnValue(0)
     const api = fakeApi(() => 'booting')
+    const sent: Array<{ at: number, ids: number }> = []
+    const original = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+      if (url === '/sandboxes/batch-wait') sent.push({ at: Date.now(), ids: String(config?.params?.['ids']).split(',').length })
+      return original(url, config)
+    })
     const ws = new FakeWebSocket()
-    const h = hub(api, [ws], { finalCheckReserveMs: 0, confirmRereadMs: [40, 80, 160, 320], confirmRereadMaxMs: 600 })
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, clientPingAfterMs: 1_000_000 })
+    // The re-read due times taken at the first back-off step (2 s). Each
+    // re-read timer is followed by the next wait's resumption, which takes
+    // `processingMs` (the clock moves; nothing falls due in that time).
+    const due: number[] = []
+    const timeout = globalThis.setTimeout
+    jest.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, ms?: number) => {
+      const timer = timeout(callback, ms)
+      if (ms !== undefined && ms > 1_000 && ms <= 40_000) {
+        if (ms <= 2_500) due.push(Date.now() + ms)
+        if (processingMs > 0) jest.advanceTimersByTime(processingMs)
+      }
+      return timer
+    }) as typeof setTimeout)
     const ids = Array.from({ length: 500 }, (_, index) => `sb${index}-regiona`)
     try {
       const waits = ids.map((id) => h.wait(id, started(), { timeout: 0, reader: api.instance }).catch(() => undefined))
-      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= 500)
+      await jest.advanceTimersByTimeAsync(100)
+      expect(ws.subscribed().reduce((total, frame) => total + frame.length, 0)).toBeGreaterThanOrEqual(500)
       for (const id of ids) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
-      await new Promise((r) => setTimeout(r, 6_000))
-      // The first read and the steps at 2, 6, 14, 30 s, then every 30 s.
-      const steps = 1 + 4 + Math.floor((300 - 30) / 30)
+      await jest.advanceTimersByTimeAsync(1_000)
+      // The first read, answered: every sandbox's next read is due at the
+      // same instant.
+      expect(due).toHaveLength(500)
+      expect(new Set(due).size).toBe(1)
+      await jest.advanceTimersByTimeAsync(300_000)
       expect(api.singleReads).toEqual([])
-      expect(api.batches.length).toBeLessThanOrEqual(steps * Math.ceil(500 / 200) + 6)
+      const steps = new Map<number, number[]>()
+      for (const { at, ids: count } of sent) steps.set(at, [...(steps.get(at) ?? []), count])
+      // The first read and the steps at 2, 6, 14, 30 s, then every 30 s.
+      expect(steps.size).toBeGreaterThanOrEqual(12)
+      for (const counts of steps.values()) expect([...counts].sort((a, b) => a - b)).toEqual([100, 200, 200])
       await h.detach()
       await Promise.all(waits)
     } finally {
       await h.detach()
+      // The setTimeout spy wraps the fake timer: restore it first.
+      jest.restoreAllMocks()
+      jest.useRealTimers()
     }
-  }, 20_000)
+  })
 
   it.each(['plain', 'batched'] as const)('fails a wait whose %s confirming read breaks the contract, with no floating rejection', async (readKind) => {
     // The confirming read returns a booting sandbox whose label value is not

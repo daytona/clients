@@ -4,6 +4,7 @@
 package daytona
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -65,7 +66,9 @@ type confirmReport struct {
 	key     string
 	version float64
 	reads   int
-	// lastAt is when the latest read ended: the re-read back-off runs from it,
+	// lastAt is when the latest read's answer arrived (confirmFetch.answeredAt,
+	// one instant for every report its request read): the re-read back-off
+	// runs from it,
 	// lengthened by factor (0-20%, never shortened), drawn by the window that
 	// read it.
 	lastAt time.Time
@@ -414,9 +417,12 @@ func (o *waitObserver) await(
 	case answerRead:
 	}
 	if r.fetch == fetch {
-		// The back-off runs from the read's end, so a slow read does not bring
-		// the next one forward.
-		r.has, r.fresh, r.err, r.lastAt, r.factor = true, fresh, readErr, time.Now(), fetch.factor
+		// The back-off runs from when the request's answer arrived: a slow
+		// read does not bring the next one forward, and every report one
+		// request read falls due at the same instant, whenever its waits take
+		// the result.
+		r.has, r.fresh, r.err, r.factor = true, fresh, readErr, fetch.factor
+		r.lastAt = cmp.Or(fetch.answeredAt, time.Now())
 		r.read = fetch
 		r.fetch = nil
 	}
@@ -493,8 +499,8 @@ func (o *waitObserver) refutedBy(r *confirmReport) {
 }
 
 // scheduleReread arms this wait's next re-read of a refuted report, on the
-// back-off from the end of the report's latest read (entered with the book
-// locked).
+// back-off from when the report's latest read was answered (entered with the
+// book locked).
 func (o *waitObserver) scheduleReread(r *confirmReport) {
 	factor := r.factor
 	if factor == 0 {

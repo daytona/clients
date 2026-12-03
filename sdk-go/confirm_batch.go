@@ -49,6 +49,9 @@ type confirmFetch struct {
 	// was had (a member that joined after the window closed, with budget
 	// left, reads again).
 	cut bool
+	// answeredAt is when the request's answer (or failure) arrived, the same
+	// for every read it answered: the re-read back-off runs from it.
+	answeredAt time.Time
 	// factor lengthens the back-off of the reports this window read (by
 	// 0-20%, never shorter), drawn once per window so reports read together
 	// fall due together.
@@ -384,6 +387,7 @@ func readConfirmChunk(ctx context.Context, client *Client, endpoint string, fetc
 	}
 	// Its result decides only the waits still waiting for it.
 	answer, err := client.batches().read(ctx, batchQuery{endpoint: endpoint}, members, ids, nil)
+	answeredAt := time.Now()
 	if ctx.Err() != nil && client.ctx.Err() == nil {
 		// The request's own bound or cancellation: no read was had.
 		for _, fetch := range fetches {
@@ -395,6 +399,7 @@ func readConfirmChunk(ctx context.Context, client *Client, endpoint string, fetc
 	// A failed request is a failed read of each id (a 404 of the request is
 	// batchRouteMissing already, never a missing sandbox).
 	for _, fetch := range fetches {
+		fetch.answeredAt = answeredAt
 		identity := sandboxIdentity(fetch.id)
 		switch {
 		case err != nil:
@@ -421,12 +426,14 @@ func readConfirmSolo(ctx context.Context, client *Client, fetches []*confirmFetc
 	var raw JSONValue
 	spec.Result = &raw
 	err := client.api().do(ctx, spec)
+	answeredAt := time.Now()
 	cut := ctx.Err() != nil && client.ctx.Err() == nil
 	var item sandboxObservation
 	if !cut && err == nil {
 		item, err = parseSandbox(raw)
 	}
 	for _, shared := range fetches {
+		shared.answeredAt = answeredAt
 		switch {
 		case cut:
 			// The request's own bound or cancellation: no read was had.

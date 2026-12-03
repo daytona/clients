@@ -4013,55 +4013,90 @@ async def test_a_failed_report_whose_confirming_read_shows_a_deletion_raises_the
 
 
 @pytest.mark.anyio
-@pytest.mark.timing
-async def test_a_refuted_burst_stays_batched_through_its_re_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("processing_ms", [0.0, 0.2])
+async def test_a_refuted_burst_stays_batched_through_its_re_reads(
+    monkeypatch: pytest.MonkeyPatch, processing_ms: float
+) -> None:
     # 500 waits (no deadline) see `failed`@1 at once; every read shows
-    # `booting`, so every report is refuted and re-read on the back-off. With
-    # the default 20 ms collection window, ids read together must fall due
-    # together: each back-off step costs at most ceil(500 / 200) requests (a
-    # little slack), with no plain read. Five minutes, scaled 1:50. The first
-    # reads go out together however long the 500 frames take to handle (on a
-    # slow runner, longer than one window, which would leave a late id alone in
-    # a window of its own): the first window waits for all of them.
-    scale = 0.02
-    _scaled_rereads(monkeypatch, scale)
+    # `booting`, so every report is refuted and re-read on the back-off. Each
+    # re-read is counted from when the read's answer arrived, the same
+    # instant for every sandbox one request read, so ids read together fall
+    # due together whatever time judging the answer takes (here 0.2 ms per
+    # sandbox, as on a loaded client): every back-off step is ceil(500 / 200)
+    # batch requests, with no plain read. Five minutes on virtual time, the
+    # spread fixed.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: 1.0)
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
     hub._final_check_reserve_s = 0
     hub._stale_sweep_tick_s = 0
-    flush = hub._flush_confirm_window
-    windows = 0
+    hub._client_ping_after_s = 1000.0
+    apply_read = hub._apply_read
 
-    async def first_window_takes_all(key: Tuple[int, str], window: events_module._ConfirmWindow) -> None:
-        nonlocal windows
-        windows += 1
-        if windows == 1:
-            await _until(lambda: len(window.entries) == 500)
-        await flush(key, window)
+    def judged_slowly(confirm: events_module._Confirm, waiters: List[events_module._Waiter]) -> bool:
+        clock.now += processing_ms / 1000
+        return apply_read(confirm, waiters)
 
-    hub._flush_confirm_window = first_window_takes_all  # type: ignore[method-assign]
+    hub._apply_read = judged_slowly  # type: ignore[method-assign]
+    # When each batch request went out, and the re-read due times taken.
+    sent: List[Tuple[float, int]] = []
+    batch_request = hub._batch_request
+
+    async def recorded(
+        reader: events_module._Reader,
+        ids: List[str],
+        query: events_module.ReadQuery,
+        *,
+        timeout: Optional[float] = None,
+    ) -> Tuple[Dict[str, events_module.JsonObject], bool, Dict[str, events_module.DaytonaError]]:
+        sent.append((clock.now, len(ids)))
+        return await batch_request(reader, ids, query, timeout=timeout)
+
+    hub._batch_request = recorded  # type: ignore[method-assign]
+    due: List[float] = []
+    sleep = clock.sleep
+
+    async def recording_sleep(delay: float) -> None:
+        if 1.0 < delay <= 2.5:  # the first back-off step (2 s)
+            due.append(clock.now + delay)
+        await sleep(delay)
+
+    monkeypatch.setattr(events_module, "_sleep", recording_sleep)
     ws = fc.prepare()
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     api = _Api(lambda _sid: "booting")
     ids = [f"sb{index}-region-a" for index in range(500)]
-    loop = asyncio.get_running_loop()
+    tasks: List[asyncio.Task[WaitOutcome]] = []
     try:
         with respx.mock(assert_all_called=False) as router:
             api.install(router, _ticket)
             tasks = [asyncio.create_task(hub.wait(sandbox_id, predicate, timeout=0)) for sandbox_id in ids]
-            await _until(lambda: sum(len(frame) for frame in _subscribed(ws)) >= 500)
-            began = loop.time()
+            await clock.advance(0.1)
+            assert sum(len(frame) for frame in _subscribed(ws)) >= 500
             for sandbox_id in ids:
                 ws.inject({"type": "event", "id": sandbox_id, "status": "failed", "version": 1})
-            await asyncio.sleep(max(0.0, began + 300 * scale - loop.time()))
-            # The first read and the steps at 2, 6, 14, 30 s, then every 30 s.
-            steps = 1 + 4 + (300 - 30) // 30
+            # Every report reaches the first collection window before its
+            # 20 ms pass (handling 500 frames takes no virtual time, but more
+            # loop passes on some Python versions than one advance runs).
+            await _until(lambda: sum(len(window.entries) for window in hub._confirm_windows.values()) == 500)
+            await clock.advance(1.0)
+            # The first read, answered: every sandbox's next read is due at
+            # the same instant.
+            assert len(due) == 500
+            assert len(set(due)) == 1
+            await clock.advance(300.0)
             assert api.single_reads == []
-            assert len(api.batches) <= steps * math.ceil(500 / 200) + 6, len(api.batches)
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            steps: Dict[float, List[int]] = {}
+            for at, count in sent:
+                steps.setdefault(round(at, 6), []).append(count)
+            # The first read and the steps at 2, 6, 14, 30 s, then every 30 s.
+            assert len(steps) >= 12
+            assert all(sorted(counts) == [100, 200, 200] for counts in steps.values()), steps
     finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await hub._close_hub()
 
 
@@ -4357,20 +4392,24 @@ async def test_a_refuted_reports_back_off_is_only_ever_lengthened(
         events_module.random, "uniform", (lambda a, b: a) if draw == "min" else (lambda a, b: b)
     )
     delays: List[float] = []
+    # A clock that moves only in the sleeps, so each step is exact.
+    now = [1000.0]
+    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: now[0])
 
     async def record(seconds: float) -> None:
         if seconds != events_module._CONFIRM_WINDOW_S:
             delays.append(seconds)
+        now[0] += seconds
         await asyncio.sleep(0)
 
     monkeypatch.setattr(events_module, "_sleep", record)
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
 
     async def booting(
-        _reader: object, _sandbox_id: str, futures: List[asyncio.Future[object]], _timeout: object
+        _reader: object, _sandbox_id: str, group: List[events_module._ConfirmEntry], _timeout: object
     ) -> None:
-        for future in futures:
-            future.set_result(({"status": "booting"}, True))
+        for entry in group:
+            entry.future.set_result(({"status": "booting"}, True))
 
     hub._confirm_single = booting  # type: ignore[method-assign,assignment]
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))

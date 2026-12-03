@@ -209,7 +209,10 @@ Reads in `_wait_for_state`:
   `(wire status, version)` goes into `refuted`, frames and held states
   repeating it decide nothing (`repeated_at` makes the final check still
   read), and while it repeats it is read again on the back-off of
-  `_CONFIRM_REREAD_S` then every `_CONFIRM_REREAD_MAX_S` (each lengthened
+  `_CONFIRM_REREAD_S` then every `_CONFIRM_REREAD_MAX_S`, counted from when
+  the last read's answer arrived (`_Confirm.answered_at`, one instant for
+  every sandbox the request read, so they fall due together however long
+  their waits take to resume) (each lengthened
   by 0-20%, never shortened, drawn once per collection window), until the
   stream reports another state (`_drop_confirm`), a read decides or the last
   wait the report is a target or terminal state of leaves

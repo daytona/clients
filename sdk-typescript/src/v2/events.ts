@@ -621,6 +621,8 @@ interface Confirm {
   done: boolean
   /** The back-off lengthening (1.0-1.2) for the next re-read, taken from the window that read the report (ConfirmWindow.factor). */
   factor: number
+  /** When the latest read's answer (or failure) arrived (epoch ms): the next re-read is counted from it, the same instant for every sandbox one request read, so they fall due together however long their waits take to resume. */
+  answeredAtMs?: number
   /** Called when the reads are cancelled (the report changed, or its id's last wait left). */
   onCancel?: () => void
   /** The waits that judged the latest read for themselves: a read belongs to the report, and each wait judges it once against its own targets. */
@@ -650,6 +652,12 @@ interface ConfirmWindow {
   /** Sandbox id → its read's settlement (the detail and whether a plain read gave it) and the read's own timeout. */
   readonly entries: Map<string, ConfirmEntry>
   timer?: ReturnType<typeof setTimeout>
+}
+
+/** Stamp the reads one request answered with one arrival time. */
+function answered(entries: Iterable<ConfirmEntry | undefined>): void {
+  const now = Date.now()
+  for (const entry of entries) if (entry !== undefined) entry.confirm.answeredAtMs = now
 }
 
 /** A confirming request cut short by a bound a wait still waiting did not set (it joined after the request went out): no read for it. */
@@ -3123,11 +3131,18 @@ export class WaitHub {
    */
   private async confirmReads(sock: SocketState, sandboxId: string, confirm: Confirm): Promise<void> {
     let retryAtOnce = false
+    const began = Date.now()
     for (;;) {
       if (confirm.reads > 0 && !retryAtOnce) {
         const base = this.confirmRereadMs[confirm.reads - 1] ?? this.confirmRereadMaxMs
+        // Counted from when the last read's answer arrived, not from when
+        // this task resumed: ids one request read stay due at the same
+        // instant, so the next window gathers them again. Reads restarted
+        // after they stopped count from the restart.
+        const answeredAt = confirm.answeredAtMs
+        const from = answeredAt === undefined ? Date.now() : Math.max(answeredAt, began)
         await new Promise<void>((resolve) => {
-          confirm.timer = setTimeout(resolve, base * confirm.factor)
+          confirm.timer = setTimeout(resolve, Math.max(0, from + base * confirm.factor - Date.now()))
           unrefTimer(confirm.timer)
         })
         confirm.timer = undefined
@@ -3281,8 +3296,10 @@ export class WaitHub {
         // contract fails the read before any wait shares it.
         assertSandboxResponse(response.data)
         metadataFromSandbox(response.data)
+        answered(group)
         for (const entry of group) entry.resolve([response.data, true])
       } catch (error) {
+        answered(group)
         for (const entry of group) entry.reject(error)
       }
       return
@@ -3326,9 +3343,11 @@ export class WaitHub {
       answer = await this.batchRequest(window.reader, ids, undefined, { timeoutMs, signal })
     } catch (error) {
       if (error !== null && typeof error === 'object') batchRequestFailures.add(error)
+      answered(members.map((id) => window.entries.get(id)))
       for (const id of members) window.entries.get(id)?.reject(error)
       return
     }
+    answered(members.map((id) => window.entries.get(id)))
     for (const id of members) {
       const entry = window.entries.get(id)
       if (entry === undefined) continue
