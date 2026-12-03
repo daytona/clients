@@ -2131,6 +2131,15 @@ async def test_a_busy_subscribe_budget_on_a_healthy_socket_reads_nothing(
     # windows. The connection is open: the checks wait for the send, and
     # nothing is read over HTTP. On virtual time.
     clock = _VirtualTime(monkeypatch)
+
+    async def settle_backlog() -> None:
+        # The answers to a whole frame are queued at once; on Python 3.11
+        # each frame read takes loop passes (its liveness timeout), so the
+        # backlog needs more passes than the default to drain at one instant.
+        for _ in range(2000):
+            await asyncio.sleep(0)
+
+    clock._settle = settle_backlog  # type: ignore[method-assign]
     monkeypatch.setattr(events_module, "_SUBSCRIBE_IDS_PER_S", 80)
     monkeypatch.setattr(events_module, "_SUBSCRIBE_BURST", 320)
     monkeypatch.setattr(events_module, "_STALE_SWEEP_IDS_PER_S", 15)
