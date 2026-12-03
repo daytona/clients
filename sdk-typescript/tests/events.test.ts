@@ -2568,7 +2568,7 @@ describe('eventDestinationFromHeaders', () => {
 
 describe('a terminal state the hub reports, on the real hub', () => {
   // A wait that rejects from a state the hub already holds for the sandbox
-  // carries the wire status of the snapshot that confirms it. The Python twin
+  // carries the reported wire status (its confirming read decides). The Python twin
   // is in tests/test_terminal_report.py.
   async function hold(state: string, api?: AxiosInstance) {
     const fc = makeFakeConnector()

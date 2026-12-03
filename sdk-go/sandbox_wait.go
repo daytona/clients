@@ -24,7 +24,8 @@ import (
 // socket, the macOS read after started) is described in the README's "How
 // waits work". A terminal report is confirmed only while budget remains: with
 // the budget spent, or when the confirming read fails (other than refused
-// credentials, a closed client or a missing sandbox, which a reported
+// credentials, a closed client, a response that breaks the API contract,
+// returned as ErrBadRequest, or a missing sandbox, which a reported
 // destroyed takes as its confirmation), the wait returns
 // *SandboxTerminalStateError for the reported state. The handle takes a
 // stream report's state and error message, keeping its other fields as of the

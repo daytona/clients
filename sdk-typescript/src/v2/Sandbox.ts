@@ -1347,10 +1347,15 @@ export class Sandbox {
    * batched reads with no stream, the macOS read after `started`) is described
    * in the README's "How waits work"; with the budget spent, or when the
    * confirming read fails, the reported state is thrown. Refused credentials,
-   * a closed client and a missing sandbox end the wait with their own error
-   * instead (a missing sandbox after a reported `destroyed` confirms it: that
-   * throws `SandboxTerminalStateError`). The same rules hold for the other lifecycle waits and the
-   * create and fork waits. The handle takes a stream report's state and error
+   * a closed client, a missing sandbox and a response that breaks the API
+   * contract (`BadRequestError`) end the wait with their own error instead (a
+   * missing sandbox after a reported `destroyed` confirms it: that throws
+   * `SandboxTerminalStateError`). A batched read that fails transiently is
+   * retried within the budget; the confirming read and the final check's one
+   * read are not. The same rules hold for the other lifecycle waits; the
+   * create and fork waits observe the same way, but once the request was
+   * accepted they return the handle when their wait ends with an SDK error.
+   * The handle takes a stream report's state and error
    * message, keeping its other fields as of the last read (`refreshData()`
    * reloads them); a batched read also replaces every field it carries.
    */

@@ -75,7 +75,7 @@ describe.each([
   { source: 'held state', observed: false },
 ])('a terminal report from a $source', ({ observed }) => {
   it.each(TERMINAL_REPORTS)('takes the frame\'s error message verbatim ($path)', async ({ before, frameReason, kept }) => {
-    // Given a report of `error` the hub confirmed (with a snapshot).
+    // Given a report of `error` the hub confirmed (with its confirming read).
     const api = createHttpClient('http://api.invalid')
     const hub = new WaitHub('http://api.invalid', 'key', { enabled: true }, async () => { throw new Error('unexpected socket') }, api)
     jest.spyOn(hub, 'wait').mockImplementation(async (_id, _predicate, options) => {

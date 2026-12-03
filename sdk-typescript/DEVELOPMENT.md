@@ -13,8 +13,11 @@ internal details — see `../AGENTS.md`.
 ### Delete completion and image or snapshot conflicts
 
 `Sandbox.delete({ timeoutSeconds })` requests deletion, then waits for
-`destroyed`. A typed 404 on any read during that wait also means completion;
-the handle is updated to `destroyed`. Ordinary `refreshData()` and other
+`destroyed`. A missing sandbox during that wait also means completion (a 404
+of a plain read, an id a complete batched read omits, or the events stream's
+not-found for a sandbox it knew); the handle is updated to `destroyed`. A 404
+of the batched-read request itself is a 501 `NotSupportedError`, never
+completion. Ordinary `refreshData()` and other
 waits still propagate 404. The private waiter treats `destroying` as progress
 when targeting `destroyed`. `stop()` similarly waits for `stopped`.
 
@@ -38,10 +41,14 @@ created a sandbox. A raised create or fork means the request itself failed, exce
 carry the idempotency key because a sandbox may exist), caller cancellation,
 and an unexpected non-SDK error during the wait.
 Create uses whole-second
-`waitSeconds`; fork permits fractions and uses `0` to skip waiting. Linux
-forks refresh the source before submission when waiting: running sources wait
-for `started`, paused sources retaining memory wait for `paused`, and other
-sources wait for `stopped`. macOS forks wait for `started` or `stopped`.
+`waitSeconds`; fork permits fractions and uses `0` to skip waiting. Forks
+refresh the source before submission when waiting (`forkWaitStates`): a
+`started` source waits for `started`; a `paused` one for `paused` when it is a
+Linux sandbox keeping memory (the default), else `stopped` (macOS, or
+`memory: false`); a `stopped` one for `stopped`. A source read while it moves
+counts as the state it moves to, and one read as `unknown`, `error`,
+`destroying` or `destroyed` waits for the first of `started`, `paused` and
+`stopped`.
 
 `createFromBuild()` always waits for the image build with its independent
 `buildTimeoutSeconds` budget (omitted or `0` is unbounded), then creates with

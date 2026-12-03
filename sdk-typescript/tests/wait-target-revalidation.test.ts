@@ -263,8 +263,8 @@ it('a macOS resume throws at once when the read after a target event shows a sta
 
 it.each([
   // A macOS resume whose read after the target report still shows `paused`.
-  // (A terminal report is confirmed by the events hub's snapshot, with no
-  // read: tests/terminal-report.test.ts.)
+  // (A terminal report is confirmed by the hub's shared confirming read:
+  // tests/terminal-report.test.ts.)
   { path: 'target report', method: 'resume', sandboxClass: 'macos', frame: 'running', statuses: ['paused', 'running'], target: 'started' },
 ] as const)('keeps the minimum spacing before the first long poll after a confirming read ($path)', async ({ method, sandboxClass, frame, statuses, target }) => {
   // The read that confirms an events report shows the state before the

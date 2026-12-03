@@ -705,7 +705,8 @@ async def test_a_terminal_report_takes_the_frames_error_message_verbatim(
     sandbox = lazy_sandbox(_client(), "sbx")
     state, raw_state, error = before
     sandbox._update(sandbox_class="linux", state=state, raw_state=raw_state, error=error)  # type: ignore[arg-type]
-    # The hub confirmed the report (with a snapshot); no read follows it.
+    # The hub confirmed the report (its shared confirming read); no further
+    # read follows it.
     api = _Api([])
     sandbox._api = api  # type: ignore[attr-defined]
     sandbox._hub = _TerminalHub("error", "failed", frame_reason, observed=observed)  # type: ignore[assignment]

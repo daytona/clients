@@ -637,15 +637,17 @@ class Sandbox:
         ``started``) is described in the README's "How waits work" section. A
         terminal state the stream reports is confirmed by one read only while
         budget remains; with the budget spent, or when that read fails, the
-        reported state is raised. Refused credentials, a closed client and a
-        missing sandbox end the wait with their own error instead (a missing
-        sandbox after a reported ``destroyed`` confirms it: that raises
-        :class:`SandboxTerminalStateError`). A
+        reported state is raised. Refused credentials, a closed client, a
+        missing sandbox and a response that breaks the API contract
+        (:class:`BadRequestError`) end the wait with their own error instead
+        (a missing sandbox after a reported ``destroyed`` confirms it: that
+        raises :class:`SandboxTerminalStateError`). A
         read that fails transiently (no response, a stalled read, HTTP 429
         other than ``LIMIT_EXCEEDED``, or a 5xx other than 501) is retried
         with back-off within the budget, and the timeout then carries the last
         failure as its cause; without a deadline (``timeout=0``) it is retried
-        until the server answers or the caller cancels. Any other failed read
+        until the server answers or the caller cancels. The confirming read
+        and the final check's one read are not retried. Any other failed read
         is raised at once.
         """
         self._bridge.call(lambda: self._impl.wait(until=until, timeout=timeout))
