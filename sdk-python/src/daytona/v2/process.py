@@ -626,7 +626,8 @@ class AsyncPtyConnection:
     in connection``) yields the same chunks until then. A lost connection, or
     a replay cursor the sandbox refuses, raises ``ConnectionError`` from the
     read that observes it. :meth:`close` (or leaving ``async with``)
-    disconnects without stopping the process; reads then end normally.
+    disconnects without stopping the process; reads then end normally, and
+    :meth:`write` raises ``ConnectionError`` once the connection has ended.
     """
 
     def __init__(
@@ -654,9 +655,10 @@ class AsyncPtyConnection:
         self._read_lock = anyio.Lock()
         # The close the socket raises (`websockets` is imported only once a
         # terminal is attached, not with the SDK).
-        from websockets.exceptions import ConnectionClosed
+        from websockets.exceptions import ConnectionClosed, WebSocketException
 
         self._closed_error = ConnectionClosed
+        self._socket_error = WebSocketException
 
     def __repr__(self) -> str:
         return f"AsyncPtyConnection(sandbox_id={self.handle.sandbox_id!r}, id={self.handle.id!r})"
@@ -704,15 +706,34 @@ class AsyncPtyConnection:
                     return data
 
     async def write(self, data: Union[str, bytes], /) -> None:
-        """Send input to the terminal: text as a text message, bytes exactly."""
+        """Send input to the terminal: text as a text message, bytes exactly.
+
+        Raises ``ConnectionError`` once the connection has ended (the terminal
+        closed, the connection was lost, or :meth:`close` was called): the
+        input is not sent. Once the client is closed it raises
+        ``ClientClosedError``.
+        """
         if isinstance(data, str):
-            await self._socket.send(data)
-            return
+            payload: Union[str, bytes] = data
+        else:
+            try:
+                payload = bytes(memoryview(data))
+            except TypeError:
+                raise create_error("data must be str or bytes", 400, "BAD_REQUEST", "SDK") from None
+        self._ensure_writable()
         try:
-            payload = bytes(memoryview(data))
-        except TypeError:
-            raise create_error("data must be str or bytes", 400, "BAD_REQUEST", "SDK") from None
-        await self._socket.send(payload)
+            await self._socket.send(payload)
+        except (self._socket_error, OSError) as exc:
+            # The client may have closed the connection while this was sent.
+            self._ensure_writable()
+            raise ConnectionError("the terminal connection has ended; the input was not sent") from exc
+
+    def _ensure_writable(self) -> None:
+        transport = self.handle._transport
+        if transport is not None:
+            transport.ensure_open()
+        if self._closed_locally:
+            raise ConnectionError("the terminal connection was closed; the input was not sent")
 
     async def resize(self, cols: int, rows: int, /) -> None:
         """Resize the terminal (:meth:`AsyncProcessHandle.resize`)."""

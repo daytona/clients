@@ -1184,7 +1184,10 @@ output bytes and `b""` once the terminal closes (`for chunk in connection`
 iterates them), `write()` sends text or bytes, `resize(cols, rows)` resizes
 the terminal, and `close()` (or leaving `with`) disconnects without stopping
 the process. A read raises `ConnectionError` when the connection is lost or
-the cursor is refused; a refused connection raises the process's own error
+the cursor is refused; a `write()` after the connection has ended (the
+terminal closed, the connection was lost or `close()` was called) raises
+`ConnectionError` without sending, and once the client is closed
+`ClientClosedError`. A refused connection raises the process's own error
 where there is one (`ProcessNotFoundError` for a process that does not exist).
 
 ```python

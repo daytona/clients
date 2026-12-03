@@ -192,7 +192,8 @@ class PtyConnection:
     in connection``) yields the same chunks until then. A lost connection, or
     a replay cursor the sandbox refuses, raises ``ConnectionError`` from the
     read that observes it. :meth:`close` (or leaving ``with``)
-    disconnects without stopping the process; reads then end normally.
+    disconnects without stopping the process; reads then end normally, and
+    :meth:`write` raises ``ConnectionError`` once the connection has ended.
     """
 
     _async_type = _async.AsyncPtyConnection
@@ -242,7 +243,13 @@ class PtyConnection:
         return self._bridge.call(lambda: self._impl.resize(cols, rows))
 
     def write(self, data: Union[str, bytes], /) -> None:
-        """Send input to the terminal: text as a text message, bytes exactly."""
+        """Send input to the terminal: text as a text message, bytes exactly.
+
+        Raises ``ConnectionError`` once the connection has ended (the terminal
+        closed, the connection was lost, or :meth:`close` was called): the
+        input is not sent. Once the client is closed it raises
+        ``ClientClosedError``.
+        """
         return self._bridge.call(lambda: self._impl.write(data))
 
 

@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Optional, Union
 from urllib.parse import parse_qs, urlsplit
 
+import anyio
 import httpx
 import pytest
 from websockets.datastructures import Headers
@@ -23,6 +24,7 @@ from websockets.http11 import Response
 from daytona.v2 import (
     AsyncPtyConnection,
     BadRequestError,
+    ClientClosedError,
     ConnectionError,
     DaytonaError,
     ProcessNotFoundError,
@@ -49,6 +51,8 @@ class FakeSocket:
         self.closed_by_client = False
         self._inbox: asyncio.Queue[Message] = asyncio.Queue()
         self._closed: Optional[Exception] = None
+        # The close the next send raises, once either side has closed.
+        self._send_closed: Optional[Exception] = None
 
     @property
     def query(self) -> dict[str, list[str]]:
@@ -59,7 +63,8 @@ class FakeSocket:
 
     def server_close(self, code: Optional[int], reason: str = "") -> None:
         if code is None:
-            self._inbox.put_nowait(ConnectionClosedError(None, None))
+            self._send_closed = ConnectionClosedError(None, None)
+            self._inbox.put_nowait(self._send_closed)
             return
         frame = Close(code, reason)
         error: Exception = (
@@ -67,6 +72,7 @@ class FakeSocket:
             if code in (1000, 1001, 1005)
             else ConnectionClosedError(frame, frame, True)
         )
+        self._send_closed = error
         self._inbox.put_nowait(error)
 
     async def recv(self) -> Union[str, bytes]:
@@ -79,6 +85,8 @@ class FakeSocket:
         return item
 
     async def send(self, message: Union[str, bytes]) -> None:
+        if self._send_closed is not None:
+            raise self._send_closed
         self.sent.append(message)
 
     async def close(self) -> None:
@@ -86,7 +94,8 @@ class FakeSocket:
             return
         self.closed_by_client = True
         frame = Close(1000, "")
-        self._inbox.put_nowait(ConnectionClosedOK(frame, frame, False))
+        self._send_closed = ConnectionClosedOK(frame, frame, False)
+        self._inbox.put_nowait(self._send_closed)
 
 
 class Sockets:
@@ -558,6 +567,85 @@ async def test_writes_text_as_text_and_bytes_exactly(process: AsyncProcessServic
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("code", [1005, 1008, None])
+async def test_a_write_after_the_terminal_ended_raises_connection_error(
+    process: AsyncProcessService, sockets: Sockets, code: Optional[int]
+) -> None:
+    # Given: the sandbox ended the connection (normally, with an error, or dropped).
+    connection = await process.connect("p").attach()
+    sockets.last.server_close(code)
+    # When / Then
+    with pytest.raises(ConnectionError, match="the input was not sent") as raised:
+        await connection.write("ls\n")
+    assert raised.value.source == "SDK"
+    assert isinstance(raised.value.__cause__, (ConnectionClosedOK, ConnectionClosedError))
+    assert sockets.last.sent == []
+
+
+@pytest.mark.anyio
+async def test_a_write_after_close_raises_connection_error(
+    process: AsyncProcessService, sockets: Sockets
+) -> None:
+    connection = await process.connect("p").attach()
+    await connection.close()
+    with pytest.raises(ConnectionError, match="was closed") as raised:
+        await connection.write(b"x")
+    assert raised.value.source == "SDK"
+    assert sockets.last.sent == []
+
+
+@pytest.mark.anyio
+async def test_a_write_raises_connection_error_when_the_send_fails(
+    process: AsyncProcessService, sockets: Sockets, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection = await process.connect("p").attach()
+
+    async def broken(_message: object) -> None:
+        raise OSError("broken pipe")
+
+    monkeypatch.setattr(sockets.last, "send", broken)
+    with pytest.raises(ConnectionError) as raised:
+        await connection.write("x")
+    assert isinstance(raised.value.__cause__, OSError)
+    await connection.close()
+
+
+@pytest.mark.anyio
+async def test_a_write_after_the_client_closed_raises_client_closed_error(sockets: Sockets) -> None:
+    # Given: a terminal attached through a sandbox scope of a root transport.
+    root = AsyncTransport(BASE, "token")
+    connection = await AsyncProcessService("sbx", root.scoped(BASE)).connect("p").attach()
+    # When
+    await root.close()
+    # Then
+    with pytest.raises(ClientClosedError):
+        await connection.write("x")
+    assert sockets.last.sent == []
+
+
+@pytest.mark.anyio
+async def test_the_client_closing_during_the_handshake_raises_client_closed_error(
+    sockets: Sockets, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given: the client closes while the WebSocket handshake is in flight.
+    root = AsyncTransport(BASE, "token")
+    connect = sockets.connect
+
+    async def closing_connect(
+        url: str, *, headers: Mapping[str, str], user_agent: str, max_size: Optional[int]
+    ) -> FakeSocket:
+        socket = await connect(url, headers=headers, user_agent=user_agent, max_size=max_size)
+        await root.close()
+        return socket
+
+    monkeypatch.setattr(_transport, "_websocket_connect", closing_connect)
+    # When / Then: the socket it opened is closed, and the error is the client's.
+    with pytest.raises(ClientClosedError):
+        await AsyncProcessService("sbx", root).connect("p").attach()
+    assert sockets.last.closed_by_client
+
+
+@pytest.mark.anyio
 async def test_resizes_the_terminal(process: AsyncProcessService, sockets: Sockets, toolbox: Toolbox) -> None:
     connection = await process.connect("p").attach()
     await connection.resize(120, 40)
@@ -709,6 +797,32 @@ class TestOverARealWebSocket:
         assert seen["text"] == "ls\n"
 
     @pytest.mark.anyio
+    async def test_delivers_every_message_the_sandbox_sent_before_it_closed(self) -> None:
+        # Given: a terminal that writes several messages, then ends with a close
+        # frame, all before the caller reads anything.
+        from websockets.asyncio.server import ServerConnection, serve
+
+        sent = [f"line {index}\r\n" for index in range(6)]
+
+        async def terminal(socket: ServerConnection) -> None:
+            for text in sent:
+                await socket.send(text.encode())
+            await socket.close()
+
+        async with serve(terminal, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            transport = AsyncTransport(f"http://127.0.0.1:{port}", "token")
+            try:
+                connection = await AsyncProcessService("sbx", transport).connect("p").attach()
+                # When: the caller reads only once the connection has closed.
+                with anyio.fail_after(5):
+                    await connection._socket.wait_closed()  # type: ignore[attr-defined]
+                # Then: nothing the sandbox sent before its close is lost.
+                assert await _read_all(connection) == "".join(sent)
+            finally:
+                await transport.close()
+
+    @pytest.mark.anyio
     async def test_ends_normally_on_a_normal_close(self) -> None:
         from websockets.asyncio.server import ServerConnection, serve
 
@@ -722,6 +836,25 @@ class TestOverARealWebSocket:
             try:
                 connection = await AsyncProcessService("sbx", transport).connect("p").attach()
                 assert await _read_all(connection) == "prompt$ "
+            finally:
+                await transport.close()
+
+    @pytest.mark.anyio
+    async def test_a_write_after_the_terminal_ended_raises_connection_error(self) -> None:
+        from websockets.asyncio.server import ServerConnection, serve
+
+        async def terminal(socket: ServerConnection) -> None:
+            await socket.close()
+
+        async with serve(terminal, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            transport = AsyncTransport(f"http://127.0.0.1:{port}", "token")
+            try:
+                connection = await AsyncProcessService("sbx", transport).connect("p").attach()
+                assert await connection.read() == b""
+                with pytest.raises(ConnectionError, match="the input was not sent") as raised:
+                    await connection.write("exit\n")
+                assert isinstance(raised.value.__cause__, ConnectionClosedOK)
             finally:
                 await transport.close()
 
@@ -753,3 +886,31 @@ class TestOverARealWebSocket:
                     await AsyncProcessService("sbx", transport).connect("p").attach()
             finally:
                 await transport.close()
+
+
+def test_the_sync_twin_raises_sdk_errors_from_write(toolbox: Toolbox, sockets: Sockets) -> None:
+    from daytona.v2._bridge import SyncBridge
+    from daytona.v2._sync.process import ProcessService
+
+    bridge = SyncBridge(name="ProcessService")
+    try:
+        root = bridge.call_sync(lambda: AsyncTransport(BASE, "token"))
+        service = ProcessService(AsyncProcessService("sbx", root), bridge)
+        # After the sandbox ended the terminal.
+        ended = service.connect("p").attach()
+        bridge.call_sync(lambda: sockets.last.server_close(1005))
+        assert ended.read() == b""
+        with pytest.raises(ConnectionError, match="the input was not sent"):
+            ended.write("x")
+        # After close().
+        closed = service.connect("p").attach()
+        closed.close()
+        with pytest.raises(ConnectionError, match="was closed"):
+            closed.write("x")
+        # After the client closed.
+        open_one = service.connect("p").attach()
+        bridge.call(root.close)
+        with pytest.raises(ClientClosedError):
+            open_one.write("x")
+    finally:
+        bridge.close()

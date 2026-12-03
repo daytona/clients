@@ -8,5 +8,7 @@ bytes (`b""` once the terminal closes, and iterating the connection yields
 them), `write()` sends input, `resize()` resizes the terminal and `close()` (or
 leaving `with` / `async with`) disconnects without stopping the process. A
 lost connection or a refused cursor raises `ConnectionError` from the read; a
-refused attach raises the process's own error (`ProcessNotFoundError` for a
-process that does not exist).
+`write()` after the connection has ended raises `ConnectionError` without
+sending (`ClientClosedError` once the client is closed); a refused attach
+raises the process's own error (`ProcessNotFoundError` for a process that does
+not exist).

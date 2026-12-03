@@ -886,8 +886,14 @@ class AsyncTransport:
         except Exception as exc:
             raise _websocket_failure(exc) from exc
 
+    def ensure_open(self) -> None:
+        """Raise ``ClientClosedError`` once the root client is closed."""
+        self._stream_owners.ensure_open()
+
     def track(self, resource: _AsyncClosable) -> None:
-        """Close ``resource`` with the root client (a terminal connection)."""
+        """Close ``resource`` with the root client (a terminal connection);
+        ``ClientClosedError`` when the client closed while it was opened."""
+        self._stream_owners.ensure_open()
         self._stream_owners.add(resource)
 
     def untrack(self, resource: _AsyncClosable) -> None:
