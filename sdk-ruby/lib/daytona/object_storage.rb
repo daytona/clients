@@ -9,9 +9,10 @@ require 'pathname'
 require 'tempfile'
 require 'zlib'
 require 'aws-sdk-s3'
+require_relative 'utils/docker_ignore'
 
 module Daytona
-  class ObjectStorage
+  class ObjectStorage # rubocop:disable Metrics/ClassLength
     # @return [String] The name of the S3 bucket used for object storage
     attr_reader :bucket_name
 
@@ -44,10 +45,16 @@ module Daytona
     # @param path [String] The path to the file to upload
     # @param organization_id [String] The organization ID to use
     # @param archive_base_path [String, nil] The base path to use for the archive
+    # @param dockerignore_path [String, nil] The `.dockerignore` of the build context the path belongs
+    #   to. Entries it excludes are left out of the archive and its hash.
     # @return [String] The hash of the uploaded file
     # @raise [Errno::ENOENT] If the path does not exist
-    def upload(path, organization_id, archive_base_path = nil)
+    # @raise [Sdk::Error] If the `.dockerignore` holds a pattern Docker rejects
+    def upload(path, organization_id, archive_base_path = nil, dockerignore_path: nil)
       raise Errno::ENOENT, "Path does not exist: #{path}" unless File.exist?(path)
+
+      dockerignore = Utils::DockerIgnore.load(dockerignore_path)
+      return upload_filtered(path, organization_id, archive_base_path, dockerignore) if dockerignore
 
       path_hash = compute_hash_for_path_md5(path, archive_base_path)
       s3_key = "#{organization_id}/#{path_hash}/context.tar"
@@ -161,6 +168,72 @@ module Daytona
         Aws::S3::TransferManager.new(client: s3_client)
                                 .upload_file(archive_path, bucket: bucket_name, key: s3_key, **UPLOAD_OPTIONS)
       ensure
+        temp_file.close
+        temp_file.unlink
+      end
+    end
+
+    # Uploads the entries of a path that the `.dockerignore` rules keep
+    #
+    # @param path [String] The path to upload
+    # @param organization_id [String] The organization ID to use
+    # @param archive_base_path [String, nil] The base path to use for the archive
+    # @param dockerignore [Utils::DockerIgnore] The rules whose exclusions to leave out
+    # @return [String] The hash of the uploaded entries
+    def upload_filtered(path, organization_id, archive_base_path, dockerignore)
+      entries = dockerignore.context_entries(path)
+      archive_base_path = self.class.compute_archive_base_path(path) if archive_base_path.nil?
+      path_hash = compute_hash_for_entries_md5(entries, archive_base_path)
+      s3_key = "#{organization_id}/#{path_hash}/context.tar"
+
+      upload_entries_as_tar(s3_key, File.dirname(File.expand_path(path)), entries) unless file_exists_in_s3(s3_key)
+
+      path_hash
+    end
+
+    # Computes the MD5 hash of exactly the entries `upload_entries_as_tar` archives
+    #
+    # @param entries [Array<Array(String, String)>] The local path and archive name of each entry
+    # @param archive_base_path [String] The base path to use for the archive
+    # @return [String] The MD5 hash
+    def compute_hash_for_entries_md5(entries, archive_base_path) # rubocop:disable Metrics/MethodLength
+      md5_hasher = Digest::MD5.new
+      md5_hasher.update(archive_base_path)
+      entries.each do |local_path, name|
+        if File.symlink?(local_path)
+          md5_hasher.update("l\0#{name}\0#{File.readlink(local_path)}\0")
+        elsif File.directory?(local_path)
+          md5_hasher.update("d\0#{name}\0")
+        else
+          md5_hasher.update("f\0#{name}\0#{File.size(local_path)}\0")
+          md5_hasher.file(local_path)
+        end
+      end
+      md5_hasher.hexdigest
+    end
+
+    # Uploads the given entries as a tar, without recursing into directories
+    #
+    # @param s3_key [String] The key to upload the archive to
+    # @param root [String] The directory the entry names are relative to
+    # @param entries [Array<Array(String, String)>] The local path and archive name of each entry
+    def upload_entries_as_tar(s3_key, root, entries) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+      temp_file = Tempfile.new(['context', '.tar'])
+      list_file = Tempfile.new(['context', '.list'])
+
+      begin
+        # NUL-separated names are read verbatim, so a name beginning with `-` is never an option.
+        list_file.binmode
+        list_file.write(entries.map { |_local_path, name| "#{name}\0" }.join)
+        list_file.close
+        unless system('tar', '-cf', temp_file.path, '-C', root, '--no-recursion', '--null', '-T', list_file.path)
+          raise Sdk::Error, "Failed to create tar archive for #{root}"
+        end
+
+        Aws::S3::TransferManager.new(client: s3_client)
+                                .upload_file(temp_file.path, bucket: bucket_name, key: s3_key, **UPLOAD_OPTIONS)
+      ensure
+        list_file.close!
         temp_file.close
         temp_file.unlink
       end

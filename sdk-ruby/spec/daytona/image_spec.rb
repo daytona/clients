@@ -335,6 +335,44 @@ RSpec.describe Daytona::Image do
   end
 
   describe '.from_dockerfile' do
+    it 'applies the .dockerignore of the Dockerfile directory to its contexts' do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'app.py'), "print('hello')")
+        File.write(File.join(dir, '.dockerignore'), ".venv/\n")
+        dockerfile = File.join(dir, 'Dockerfile')
+        File.write(dockerfile, "FROM python:3.12\nCOPY . /app\n")
+
+        image = described_class.from_dockerfile(dockerfile)
+
+        expect(image.context_list.map(&:dockerignore_path)).to eq([File.join(dir, '.dockerignore')])
+      end
+    end
+
+    it 'prefers the Dockerfile-specific .dockerignore' do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, '.dockerignore'), ".venv\n")
+        File.write(File.join(dir, 'app.Dockerfile.dockerignore'), "*.log\n")
+        dockerfile = File.join(dir, 'app.Dockerfile')
+        File.write(dockerfile, "FROM python:3.12\nCOPY . /app\n")
+
+        image = described_class.from_dockerfile(dockerfile)
+
+        expect(image.context_list.map(&:dockerignore_path)).to eq([File.join(dir, 'app.Dockerfile.dockerignore')])
+      end
+    end
+
+    it 'applies the context directory .dockerignore to dockerfile_commands but not to local additions' do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'app.py'), "print('hello')")
+
+        with_context = described_class.base('python:3.12').dockerfile_commands(['COPY app.py /app/'], context_dir: dir)
+        without_context = described_class.base('python:3.12').add_local_file(File.join(dir, 'app.py'), '/app/app.py')
+
+        expect(with_context.context_list.map(&:dockerignore_path)).to eq([File.join(dir, '.dockerignore')])
+        expect(without_context.context_list.map(&:dockerignore_path)).to eq([nil])
+      end
+    end
+
     it 'builds an image and extracts copy sources' do
       Dir.mktmpdir do |dir|
         src = File.join(dir, 'src')
