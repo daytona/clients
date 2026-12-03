@@ -606,7 +606,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   is tried again 60–72 s later, or after the server's retry hint when that
   is longer; or the stream refusing the credential three times in a row,
   after which the reads surface the authentication failure and the stream
-  is tried again 60–72 s later), that stream's waits (every wait, with events off) are read
+  is tried again 60–72 s later; or a stream ticket refused with 401 or 403,
+  after which the stream is not tried again and the reads surface the
+  API's own answer), that stream's waits (every wait, with events off) are read
   together, while other streams keep their own state and keep deciding
   their waits; up to 200 sandboxes and 11,000 bytes of URL-encoded ids per
   request, each id counted with its 3-byte `%2C` separator, under the API's

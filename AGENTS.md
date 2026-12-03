@@ -1277,7 +1277,10 @@ TypeScript tool).
   `UNAUTHORIZED`, source `SDK`) and read nothing (`_MAX_CREDENTIAL_REFUSALS` /
   `MAX_CREDENTIAL_REFUSALS`), while Go reads them in batches, where the API's
   own refusal ends them, and tries the stream again after the fallback window
-  (`reconnect.go`)), the waits
+  (`reconnect.go`); a mint refused with 401 or 403 ends the socket's waits
+  with that error in Python and TypeScript (`_AuthError` / `AuthErrorInternal`),
+  while Go marks the socket permanently unavailable and reads them in
+  batches, where the API's own refusal decides (`eventsFailure`)), the waits
   are read together with `GET /sandboxes/batch-wait?ids=…` (at most 200
   sandboxes and 11,000 URL-encoded id bytes per request, each id counted
   with its 3-byte `%2C` separator, under the API's 12,288-byte query limit,
