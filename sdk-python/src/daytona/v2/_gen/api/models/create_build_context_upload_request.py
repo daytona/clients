@@ -42,7 +42,7 @@ class CreateBuildContextUploadRequest(BaseModel):
     tree_hash: Optional[StrictStr] = Field(default=None, description="The canonical tree hash of the build context, as 64 lowercase hex characters. Optional: when set, the upload is refused unless the stored archive hashes to it.")
     __properties: ClassVar[List[str]] = ["bytes", "dockerfile", "region_id", "sha256", "tree_hash"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

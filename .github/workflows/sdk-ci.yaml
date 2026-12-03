@@ -514,3 +514,31 @@ jobs:
           uv pip install build twine
           python -m build
           python -m twine check dist/*
+
+  # The public type completeness of the package (`pyright --verifytypes
+  # daytona --ignoreexternal`, pyright pinned in the `typecheck` group of
+  # uv.lock), held to sdk-python/type-completeness.json: a new gap fails, and
+  # so does a fixed one the baseline still lists (scripts/python_type_completeness.py).
+  python-type-completeness:
+    name: Python public type completeness
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk-python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install with the pinned pyright from uv.lock
+        env:
+          UV_PYTHON: '3.12'
+        run: |
+          set -euo pipefail
+          uv sync --locked --group typecheck
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Type completeness against the baseline
+        run: python ../scripts/python_type_completeness.py

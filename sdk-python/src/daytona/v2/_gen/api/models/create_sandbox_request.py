@@ -67,7 +67,7 @@ class CreateSandboxRequest(BaseModel):
     wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds to wait before returning. Defaults to 3; `0` returns immediately.")
     __properties: ClassVar[List[str]] = ["cores_max", "cpu", "cpu_arch", "cpu_type", "create_timeout_seconds", "desktop", "disk_max_mib", "disk_mib", "env", "idempotency_key", "image", "labels", "lifecycle_policy", "memory_max_mib", "memory_mib", "name", "network_policy", "persistent", "ports", "region_id", "secrets", "spot", "user", "volumes", "wait_seconds"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

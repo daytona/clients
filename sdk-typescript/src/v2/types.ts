@@ -316,10 +316,26 @@ export interface PortMapping {
   readonly proto?: 'tcp' | 'udp'
 }
 
+/**
+ * The HTTP or HTTPS forward proxy a network policy sends web egress through.
+ * `url` is `http://` or `https://`, a host and an optional port.
+ * `credentialsSecret` names a project secret whose value is
+ * `username:password`, sent to the proxy as basic proxy authorization; it
+ * needs an `https` URL, and the secret's `allowedDomains` must include the
+ * proxy host (`['*']` for an IP address host). Omitted, `null` or `''` uses
+ * the proxy without credentials. macOS sandboxes refuse an outbound proxy.
+ */
+export interface OutboundProxyInput {
+  readonly url: string
+  readonly credentialsSecret?: string | null
+}
+
 export interface NetworkPolicyInput {
   readonly blockAll?: boolean | null
   readonly allowCidrs?: readonly string[]
   readonly allowDomains?: readonly string[] | null
+  /** Sends web egress through a forward proxy; macOS sandboxes refuse it. `null` sends an explicit "not proxied". */
+  readonly outboundProxy?: OutboundProxyInput | null
 }
 
 export interface VolumeMount {
@@ -339,11 +355,23 @@ export interface VolumeMount {
   readonly readOnly?: boolean
 }
 
+/**
+ * The forward proxy a policy sends egress through, as the API reports it:
+ * `url` is normalized (`<scheme>://<host>:<port>`), and `credentialsSecret`
+ * is absent when the proxy is used without credentials.
+ */
+export interface OutboundProxy {
+  readonly url: string
+  readonly credentialsSecret?: string
+}
+
 export interface NetworkPolicy {
   readonly version: number
   readonly blockAll: boolean
   readonly allowCidrs: readonly string[]
   readonly allowDomains?: readonly string[]
+  /** Absent when egress is not proxied. */
+  readonly outboundProxy?: OutboundProxy
 }
 
 export interface NetworkPolicyInfo {
@@ -856,7 +884,13 @@ export type SearchTimestamp = Date | string
  * timestamp ends are exclusive.
  */
 export interface SandboxSearchFilters {
-  /** Free text over name and image; also an exact match when it is a sandbox id. */
+  /**
+   * Free text, matched word by word: a sandbox matches when any word of `q` is
+   * a word of its name or image reference (whole words, no prefix matching:
+   * use `namePrefix` / `imageRefPrefix`). A `q` shaped like a sandbox id also
+   * matches that sandbox. Results follow `sort` / `order` (newest first by
+   * default), not relevance.
+   */
   readonly q?: string
   /** SDK lifecycle states; `creating` and `error` each match multiple server states. */
   readonly states?: Exclude<SandboxState, 'unknown'> | readonly Exclude<SandboxState, 'unknown'>[]

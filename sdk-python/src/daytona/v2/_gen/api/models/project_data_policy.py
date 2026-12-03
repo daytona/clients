@@ -47,7 +47,7 @@ class ProjectDataPolicy(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["data_policy", "effective_data_policy", "not_covered", "not_covered_count", "notice", "project_id", "status"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

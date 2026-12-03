@@ -414,7 +414,9 @@ make asynchronous callback work cancellation-aware when needed.
   older API); a `503 SEARCH_UNAVAILABLE` is raised, never a fallback. Use `search()` for
   eventually consistent, all-region filtering by `states`, `sandboxClass`,
   `region`, `labels`, `persistent`, resource/timestamp bounds, `sort`, `order`, and other
-  search options. `states` accepts a public state or array, for example
+  search options. An omitted option (or JavaScript `null`) selects everything; an empty `states`,
+  `sandboxClass` or `region` array, or empty `labels`, is a `BadRequestError`.
+  `states` accepts a public state or array, for example
   `{ states: ['started', 'paused'] }`; `unknown` is not searchable.
   `persistent: true` selects persistent sandboxes; `false` selects ephemeral
   sandboxes, and omitting it (or JavaScript `null`) leaves both kinds.
@@ -423,9 +425,12 @@ make asynchronous callback work cancellation-aware when needed.
   a `BadRequestError`. Timestamp filters are half-open:
   `createdStartAt` / `createdEndAt`, `updatedStartAt` / `updatedEndAt`, and
   `lastActivityStartAt` / `lastActivityEndAt`; each start is inclusive and
-  each end is exclusive. The query text matches sandbox names and image
-  references (or one sandbox exactly, by its id), and results come in `sort` order (creation time by default),
-  not by relevance. Search, and `findByName()` with it, can lag a create,
+  each end is exclusive. The query text `q` is matched word by word: a
+  sandbox matches when any word of `q` is a word of its name or image
+  reference (whole words, no prefix matching: use `namePrefix` /
+  `imageRefPrefix`), and a `q` shaped like a sandbox id also matches that
+  sandbox. Results come in `sort` / `order` order (creation time, newest
+  first, by default), not by relevance. Search, and `findByName()` with it, can lag a create,
   delete or label change by a few seconds: a sandbox just deleted can still
   appear, and one just labelled can still miss a label filter.
   `searchIter(options)` takes the same options and walks every page of the
@@ -459,8 +464,22 @@ make asynchronous callback work cancellation-aware when needed.
   `allowDomains` — `allowDomains: []` resolves no tenant name (a domain list,
   even an empty one, also denies TCP 80/443 to `allowCidrs` unless the name is
   listed); `blockAll: true` with no allow list refuses every lookup except
-  platform-reserved names. Unsupported sandbox configurations return
-  `UNSUPPORTED_OPERATION`.
+  platform-reserved names. `outboundProxy: { url, credentialsSecret }`
+  (`OutboundProxyInput`) sends the sandbox's web egress through an HTTP or
+  HTTPS forward proxy on create and on `updateNetworkPolicy`;
+  `credentialsSecret` names a project secret holding `username:password`
+  (sent to the proxy, never into the sandbox) and needs an `https` URL, which
+  the SDK checks before sending; an empty one means no credentials. The
+  secret's `allowedDomains` must include the proxy host (`['*']` for an IP
+  address host), or the API refuses it. An update replaces the whole policy:
+  one with only `outboundProxy` drops `blockAll` and the allow lists, opening
+  egress through the proxy, and one without `outboundProxy` (or with `null`)
+  removes the proxy. The policy reads it back as `outboundProxy`
+  (`OutboundProxy`, with the normalized URL; absent when egress is not
+  proxied). Linux only: macOS sandboxes refuse it on create and update
+  (`BadRequestError`), and where the
+  feature is not available the API answers `ServiceUnavailableError` (503).
+  Unsupported sandbox configurations return `UNSUPPORTED_OPERATION`.
 - **Runtime-managed sandbox secrets** (supported Linux sandbox configurations)
   — `sandbox.getSecrets()` and `sandbox.replaceSecrets([...], { ifMatch })` over
   `GET|PUT /sandboxes/{id}/secrets`.

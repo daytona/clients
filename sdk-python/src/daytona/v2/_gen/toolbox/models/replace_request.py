@@ -39,7 +39,7 @@ class ReplaceRequest(BaseModel):
     pattern: Optional[StrictStr] = Field(default=None, description="Literal substring to replace.")
     __properties: ClassVar[List[str]] = ["files", "newValue", "pattern"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

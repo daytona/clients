@@ -38,7 +38,7 @@ class EnvRequest(BaseModel):
     unset: Optional[List[StrictStr]] = Field(default=None, description="Names of previously added environment variables to remove. Keys must not also appear in `env`.")
     __properties: ClassVar[List[str]] = ["env", "unset"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

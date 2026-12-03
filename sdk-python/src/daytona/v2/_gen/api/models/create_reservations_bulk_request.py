@@ -41,7 +41,7 @@ class CreateReservationsBulkRequest(BaseModel):
     region_id: StrictStr = Field(description="Region slug whose Macs to reserve. Blank or `local` names no region: when this API serves exactly one region with Macs, the reservations are made there; otherwise the project, organization, then platform default applies.")
     __properties: ClassVar[List[str]] = ["auto_renew", "count", "min_count", "model", "region_id"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

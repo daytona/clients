@@ -87,7 +87,7 @@ class OrganizationApiKeyWithToken(BaseModel):
     __properties: ClassVar[List[str]] = ["created_at", "created_by", "expires_at", "id", "key_prefix", "key_suffix", "last_used_at", "name", "org_id", "org_permissions", "revoked_at", "token"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["token", ])
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

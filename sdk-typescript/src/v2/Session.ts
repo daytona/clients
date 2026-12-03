@@ -13,6 +13,7 @@ import type { Internal } from './internal.js'
 import { assertKnownOptions, optionKeys } from './options.js'
 import { refuseDotSegment } from './pathSegment.js'
 import { shellCommand } from './ProcessWire.js'
+import { identityText, inspectAsString } from '../diagnostics.js'
 
 /** A missing id must never degrade a session command into a plain, stateless exec. */
 export function requireSessionId(value: unknown, field: 'sandboxId' | 'sessionId'): string {
@@ -153,4 +154,10 @@ export class Session {
   public toJSON(): SessionJSON {
     return { sandboxId: this.sandboxId, sessionId: this.id }
   }
+
+  /** The session's identity, `Session(sandboxId='…', id='…')`; `util.inspect()` shows the same. */
+  public toString(): string {
+    return identityText('Session', { sandboxId: this.sandboxId, id: this.id })
+  }
 }
+inspectAsString(Session.prototype)

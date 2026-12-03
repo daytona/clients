@@ -58,7 +58,7 @@ class AuditLogEntry(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["action", "actor_created_by", "actor_email", "actor_key_id", "actor_key_prefix", "actor_kind", "actor_partner", "actor_service_account_id", "actor_user_id", "created_at", "error_message", "id", "ip_address", "metadata", "org_id", "project_id", "status_code", "target_id", "target_type", "user_agent"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -42,7 +42,7 @@ class RoleChangeImpact(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["affected_members", "affected_service_accounts", "pending_invitations", "revoked_api_keys"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

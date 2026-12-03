@@ -5,11 +5,12 @@
 
 import type { AxiosResponse } from 'axios'
 import { BadRequestError } from './errors/DaytonaError.js'
-import type { NetworkPolicy, NetworkPolicyInfo, NetworkPolicyInput } from './types.js'
-import { badRequest } from './options.js'
+import type { NetworkPolicy, NetworkPolicyInfo, NetworkPolicyInput, OutboundProxy } from './types.js'
+import { badRequest, enumerableKeys } from './options.js'
 import { deepFrozen } from './frozen.js'
 
-const INPUT_FIELDS = new Set(['blockAll', 'allowCidrs', 'allowDomains'])
+const INPUT_FIELDS = new Set(['blockAll', 'allowCidrs', 'allowDomains', 'outboundProxy'])
+const OUTBOUND_PROXY_FIELDS = new Set(['url', 'credentialsSecret'])
 
 export function createNetworkPolicyCreateField(options: { readonly networkPolicy?: NetworkPolicyInput | null }): Record<string, unknown> | null | undefined {
   if (!Object.prototype.hasOwnProperty.call(options, 'networkPolicy')) return undefined
@@ -22,7 +23,8 @@ export function serializeNetworkPolicyInput(input: unknown): Record<string, unkn
   if (!isRecord(input)) {
     throw new BadRequestError('networkPolicy must be an object', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   }
-  const unknownFields = Object.keys(input).filter((field) => !INPUT_FIELDS.has(field))
+  // An unknown inherited enumerable key or an enumerable symbol key is refused, as for options objects.
+  const unknownFields = enumerableKeys('networkPolicy', input).filter((field) => !INPUT_FIELDS.has(field))
   if (unknownFields.length > 0) {
     throw new BadRequestError(`networkPolicy contains unknown fields: ${unknownFields.join(', ')}`, { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   }
@@ -62,6 +64,41 @@ export function serializeNetworkPolicyInput(input: unknown): Record<string, unkn
   if (blockAll !== undefined) {
     body.block_all = blockAll
   }
+  if (input.outboundProxy !== undefined) {
+    body.outbound_proxy = input.outboundProxy === null ? null : serializeOutboundProxy(input.outboundProxy)
+  }
+  return body
+}
+
+function serializeOutboundProxy(input: unknown): Record<string, unknown> {
+  if (!isRecord(input)) {
+    throw badRequest('networkPolicy.outboundProxy must be an object')
+  }
+  // An unknown inherited enumerable key or an enumerable symbol key is refused, as for options objects.
+  const unknownFields = enumerableKeys('networkPolicy.outboundProxy', input).filter((field) => !OUTBOUND_PROXY_FIELDS.has(field))
+  if (unknownFields.length > 0) {
+    throw badRequest(`networkPolicy.outboundProxy contains unknown fields: ${unknownFields.join(', ')}`)
+  }
+  const url = input.url
+  if (typeof url !== 'string') {
+    throw badRequest('networkPolicy.outboundProxy.url must be a string')
+  }
+  const body: Record<string, unknown> = { url }
+  const secret = input.credentialsSecret
+  if (secret !== undefined) {
+    if (secret !== null && typeof secret !== 'string') {
+      throw badRequest('networkPolicy.outboundProxy.credentialsSecret must be a string')
+    }
+    // An empty secret is no credentials, as in Go, whose empty
+    // CredentialsSecret is omitted.
+    if (secret !== '') {
+      // The API sends credentials to the proxy only over TLS.
+      if (secret !== null && url.slice(0, 8).toLowerCase() !== 'https://') {
+        throw badRequest('networkPolicy.outboundProxy.url must use https when credentialsSecret is set')
+      }
+      body.credentials_secret = secret
+    }
+  }
   return body
 }
 
@@ -86,12 +123,27 @@ export function parseNetworkPolicyResponse(response: AxiosResponse<unknown>): Ne
 function optionalNetworkPolicy(value: unknown, fieldName: string): NetworkPolicy | undefined {
   if (value === undefined || value === null) return undefined
   const data = recordValue(value, fieldName)
-  return {
+  const policy: NetworkPolicy = {
     version: requiredInteger(data.version, `${fieldName}.version`),
     blockAll: requiredBoolean(data.block_all, `${fieldName}.block_all`),
     allowCidrs: responseStringArray(data.allow_cidrs, `${fieldName}.allow_cidrs`),
     allowDomains: optionalResponseStringArray(data.allow_domains, `${fieldName}.allow_domains`),
   }
+  const outboundProxy = optionalOutboundProxy(data.outbound_proxy, `${fieldName}.outbound_proxy`)
+  return outboundProxy === undefined ? policy : { ...policy, outboundProxy }
+}
+
+function optionalOutboundProxy(value: unknown, fieldName: string): OutboundProxy | undefined {
+  if (value === undefined || value === null) return undefined
+  const data = recordValue(value, fieldName)
+  if (typeof data.url !== 'string') {
+    throw badRequest(`${fieldName}.url must be a string`)
+  }
+  const secret = data.credentials_secret
+  if (secret !== undefined && secret !== null && typeof secret !== 'string') {
+    throw badRequest(`${fieldName}.credentials_secret must be a string`)
+  }
+  return typeof secret === 'string' ? { url: data.url, credentialsSecret: secret } : { url: data.url }
 }
 
 function requestStringArray(value: unknown, fieldName: string): string[] {

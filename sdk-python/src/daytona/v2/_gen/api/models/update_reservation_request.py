@@ -37,7 +37,7 @@ class UpdateReservationRequest(BaseModel):
     auto_renew: StrictBool = Field(description="Renew the reservation near each period end while a macOS sandbox is active on it; off lets it lapse at `period_end`.")
     __properties: ClassVar[List[str]] = ["auto_renew"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -39,7 +39,7 @@ class KillProcessesRequest(BaseModel):
     timeout_ms: Optional[Annotated[int, Field(le=60000, strict=True, ge=1)]] = Field(default=None, description="How long to wait for every killed process to exit, in milliseconds. 1-60000; default 10000.", alias="timeoutMs")
     __properties: ClassVar[List[str]] = ["tag", "timeoutMs"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

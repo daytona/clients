@@ -37,7 +37,7 @@ class UpdatePreviewWarningRequest(BaseModel):
     disabled: StrictBool = Field(description="`true` turns the preview warning page off for every sandbox preview of the organization (needs the `preview_warning_opt_out` entitlement); `false` turns it back on.")
     __properties: ClassVar[List[str]] = ["disabled"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

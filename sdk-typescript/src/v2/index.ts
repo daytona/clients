@@ -249,6 +249,8 @@ export type {
   NetworkPolicyInput,
   NetworkPolicy,
   NetworkPolicyInfo,
+  OutboundProxyInput,
+  OutboundProxy,
   SandboxSecretAttachment,
   SandboxSecretBinding,
   SandboxSecretsInfo,

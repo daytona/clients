@@ -39,7 +39,7 @@ class CreateRegionRegistrationTokenRequest(BaseModel):
     name: StrictStr = Field(description="The display name, 1 to 100 characters.")
     __properties: ClassVar[List[str]] = ["expires_in_seconds", "max_uses", "name"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

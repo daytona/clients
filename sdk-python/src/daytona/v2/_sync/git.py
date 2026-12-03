@@ -11,11 +11,16 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional, Sequence
 
 from .. import git as _async
 from .._bridge import SyncBridge
-from ..git import *
+from ..types import GitCommit, GitCommitResponse, GitConfigScope, GitRemote, GitStatus, ListResult
+
+if not TYPE_CHECKING:
+    # The async module's names stay readable here at run time; type checkers
+    # read only the explicit imports above, from the defining modules.
+    from ..git import *
 
 
 class GitService:

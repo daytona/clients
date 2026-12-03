@@ -84,7 +84,7 @@ class RegistrationTokenWithToken(BaseModel):
     __properties: ClassVar[List[str]] = ["created_at", "expires_at", "id", "max_uses", "name", "region_id", "updated_at", "uses", "token"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["token", ])
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

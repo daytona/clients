@@ -58,7 +58,7 @@ class CreateProcessRequest(BaseModel):
     user: Optional[StrictStr] = Field(default=None, description="Optional execution user. Not supported for `kind=code`; returns 400 `UNSUPPORTED_OPERATION`.")
     __properties: ClassVar[List[str]] = ["argv", "code", "cwd", "env", "keepLogs", "kind", "language", "login", "name", "sessionId", "shell", "shellCommand", "stdin", "tag", "terminal", "timeoutMs", "user"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -10,9 +10,12 @@ import httpx
 from . import _codes as codes
 from ._core import finite_number, parse_json_response
 from .errors import create_error
-from .types import JsonObject, JsonValue, NetworkPolicy, NetworkPolicyInfo, NetworkPolicyInput
+from .types import JsonObject, JsonValue, NetworkPolicy, NetworkPolicyInfo, NetworkPolicyInput, OutboundProxy
 
-_INPUT_FIELDS: Final[frozenset[str]] = frozenset({"block_all", "allow_cidrs", "allow_domains"})
+_INPUT_FIELDS: Final[frozenset[str]] = frozenset(
+    {"block_all", "allow_cidrs", "allow_domains", "outbound_proxy"}
+)
+_OUTBOUND_PROXY_FIELDS: Final[frozenset[str]] = frozenset({"url", "credentials_secret"})
 
 
 def serialize_network_policy_input(value: NetworkPolicyInput) -> JsonObject:
@@ -73,6 +76,48 @@ def serialize_network_policy_input(value: NetworkPolicyInput) -> JsonObject:
         )
     if block_all is not None:
         body["block_all"] = block_all
+    if "outbound_proxy" in value:
+        raw_proxy: object = value["outbound_proxy"]
+        body["outbound_proxy"] = None if raw_proxy is None else _serialize_outbound_proxy(raw_proxy)
+    return body
+
+
+def _serialize_outbound_proxy(value: object) -> JsonObject:
+    if not isinstance(value, dict):
+        raise create_error("network_policy.outbound_proxy must be an object", 400, "BAD_REQUEST", "SDK")
+    unknown = [str(name) for name in value if name not in _OUTBOUND_PROXY_FIELDS]
+    if unknown:
+        raise create_error(
+            f"network_policy.outbound_proxy contains unknown fields: {', '.join(unknown)}",
+            400,
+            "BAD_REQUEST",
+            "SDK",
+        )
+    url = value.get("url")
+    if not isinstance(url, str):
+        raise create_error("network_policy.outbound_proxy.url must be a string", 400, "BAD_REQUEST", "SDK")
+    body: JsonObject = {"url": url}
+    if "credentials_secret" in value:
+        secret = value["credentials_secret"]
+        if secret is not None and not isinstance(secret, str):
+            raise create_error(
+                "network_policy.outbound_proxy.credentials_secret must be a string",
+                400,
+                "BAD_REQUEST",
+                "SDK",
+            )
+        # An empty secret is no credentials, as in Go, whose empty
+        # CredentialsSecret is omitted.
+        if secret != "":
+            # The API sends credentials to the proxy only over TLS.
+            if secret is not None and url[:8].lower() != "https://":
+                raise create_error(
+                    "network_policy.outbound_proxy.url must use https when credentials_secret is set",
+                    400,
+                    "BAD_REQUEST",
+                    "SDK",
+                )
+            body["credentials_secret"] = secret
     return body
 
 
@@ -116,7 +161,24 @@ def _optional_policy(value: JsonValue, *, field_name: str) -> NetworkPolicy | No
                 field_name=f"{field_name}.allow_domains",
             )
         ),
+        outbound_proxy=_optional_outbound_proxy(
+            payload.get("outbound_proxy"),
+            field_name=f"{field_name}.outbound_proxy",
+        ),
     )
+
+
+def _optional_outbound_proxy(value: JsonValue, *, field_name: str) -> OutboundProxy | None:
+    if value is None:
+        return None
+    payload = _expect_response_object(value, field_name=field_name)
+    url = payload.get("url")
+    if not isinstance(url, str):
+        raise create_error(f"{field_name}.url must be a string", 400, "BAD_REQUEST", "SDK")
+    secret = payload.get("credentials_secret")
+    if secret is not None and not isinstance(secret, str):
+        raise create_error(f"{field_name}.credentials_secret must be a string", 400, "BAD_REQUEST", "SDK")
+    return OutboundProxy(url=url, credentials_secret=secret)
 
 
 def _tuple_or_none(values: list[str] | None) -> tuple[str, ...] | None:

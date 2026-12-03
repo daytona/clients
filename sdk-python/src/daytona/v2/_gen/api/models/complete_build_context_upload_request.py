@@ -37,7 +37,7 @@ class CompleteBuildContextUploadRequest(BaseModel):
     region_id: StrictStr = Field(description="The region the upload was created in, as `POST /build-contexts` returned it. Required: a multi-region deployment routes the request to that region's servers by it.")
     __properties: ClassVar[List[str]] = ["region_id"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

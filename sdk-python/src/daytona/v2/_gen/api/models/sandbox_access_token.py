@@ -81,7 +81,7 @@ class SandboxAccessToken(BaseModel):
     __properties: ClassVar[List[str]] = ["access_token", "expires_at", "operations", "ports", "token_type"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["access_token", ])
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

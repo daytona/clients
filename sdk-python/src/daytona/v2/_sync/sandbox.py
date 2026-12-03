@@ -11,14 +11,43 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from datetime import datetime
+from typing import TYPE_CHECKING, Literal, Mapping, Optional, Sequence, Union
 
 from typing_extensions import Self
 
 from .. import sandbox as _async
 from .._bridge import SyncBridge
-from ..sandbox import *
+from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCallback
+from ..types import (
+    Image,
+    ImageRef,
+    InterpreterContextJSON,
+    InterpreterResult,
+    LifecycleAction,
+    MacBootMode,
+    NetworkPolicyInfo,
+    NetworkPolicyInput,
+    ProcessResult,
+    RunKeepLogs,
+    SandboxAccessToken,
+    SandboxHandleJSON,
+    SandboxLifecycle,
+    SandboxSecretAttachment,
+    SandboxSecretsInfo,
+    SandboxState,
+    SandboxWaitState,
+    Snapshot,
+    SnapshotRef,
+    StdinMode,
+    SystemMetrics,
+)
 from . import _runtime as _rt
+
+if not TYPE_CHECKING:
+    # The async module's names stay readable here at run time; type checkers
+    # read only the explicit imports above, from the defining modules.
+    from ..sandbox import *
 
 
 class Sandbox:
@@ -602,6 +631,13 @@ class Sandbox:
     def update_network_policy(
         self, *, network_policy: NetworkPolicyInput, if_match: str
     ) -> NetworkPolicyInfo:
+        """Replace the sandbox's whole network policy.
+
+        Fields left out are not kept from the current policy: an update with
+        only ``outbound_proxy`` drops ``block_all`` and the allow lists (open
+        egress through the proxy), and one without ``outbound_proxy`` removes
+        the proxy. ``if_match`` is the ``etag`` of the last read or update.
+        """
         return self._bridge.call(
             lambda: self._impl.update_network_policy(network_policy=network_policy, if_match=if_match)
         )

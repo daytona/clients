@@ -244,6 +244,8 @@ ROOT_EXPORTS = [
     "NetworkPolicy",
     "NetworkPolicyInfo",
     "NetworkPolicyInput",
+    "OutboundProxy",
+    "OutboundProxyInput",
     "SandboxSecretAttachment",
     "SandboxSecretBinding",
     "SandboxSecretsInfo",

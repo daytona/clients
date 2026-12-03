@@ -40,7 +40,7 @@ class SignSandboxFileUrlRequest(BaseModel):
     path: StrictStr = Field(description="Sandbox file path the link addresses. The URL's `path` query parameter must match this string exactly.")
     __properties: ClassVar[List[str]] = ["expires_at", "method", "path"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

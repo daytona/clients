@@ -83,7 +83,7 @@ class CloneRequest(BaseModel):
     __properties: ClassVar[List[str]] = ["branch", "commit_id", "depth", "insecureSkipTls", "password", "path", "url", "username"]
     _daytona_redacted_fields: ClassVar[FrozenSet[str]] = frozenset(["password", "username", ])
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

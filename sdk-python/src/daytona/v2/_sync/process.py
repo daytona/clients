@@ -11,13 +11,36 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Iterator, Optional
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Iterator, List, Optional, Sequence, Union
 
 from typing_extensions import Self
 
 from .. import process as _async
 from .._bridge import SyncBridge
-from ..process import *
+from ..types import (
+    KeepLogs,
+    ListResult,
+    LogEncoding,
+    LogPage,
+    ProcessHandleJSON,
+    ProcessInfo,
+    ProcessKind,
+    ProcessResult,
+    ProcessSignal,
+    ProcessStateFilter,
+    RunKeepLogs,
+    SessionJSON,
+    StdinMode,
+    StreamLogEvent,
+    TerminalSize,
+    WaitResult,
+)
+
+if not TYPE_CHECKING:
+    # The async module's names stay readable here at run time; type checkers
+    # read only the explicit imports above, from the defining modules.
+    from ..process import *
 
 
 class ProcessHandle:

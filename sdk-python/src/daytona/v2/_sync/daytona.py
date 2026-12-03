@@ -11,15 +11,41 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Iterator, Optional
+from typing import TYPE_CHECKING, Iterator, Mapping, Optional, Sequence, Union
 
 from typing_extensions import Self
 
 from .. import daytona as _async
 from .._bridge import SyncBridge
-from ..daytona import *
 from ..daytona import _UNSET_NETWORK_POLICY
+from ..image import ImageBuilder
+from ..types import (
+    AuditActionList,
+    DaytonaConfig,
+    LifecyclePolicyOptions,
+    ListResult,
+    MacosResources,
+    NetworkPolicyInput,
+    OrganizationLimits,
+    PortMapping,
+    ProjectApiKey,
+    ProjectBudget,
+    Resources,
+    SandboxClass,
+    SandboxSecretAttachment,
+    SearchOrder,
+    SearchResult,
+    SearchSandboxState,
+    SearchSort,
+    SearchTimestamp,
+    VolumeMount,
+)
 from . import _runtime as _rt
+
+if not TYPE_CHECKING:
+    # The async module's names stay readable here at run time; type checkers
+    # read only the explicit imports above, from the defining modules.
+    from ..daytona import *
 
 
 class Daytona:
@@ -27,7 +53,7 @@ class Daytona:
 
     _async_type = _async.AsyncDaytona
 
-    def __init__(self, config: Optional[_async.DaytonaConfig] = None) -> None:
+    def __init__(self, config: Optional[DaytonaConfig] = None) -> None:
         self._bridge = SyncBridge(name="Daytona", on_exit=self.close)
         self._impl = _async.AsyncDaytona(config, _source="sdk-python")
 
@@ -186,7 +212,9 @@ class Daytona:
 
         ``network_policy`` sets the sandbox's egress policy from its first boot
         (``None`` sends an explicit "no policy"); change it later with
-        :meth:`Sandbox.update_network_policy`.
+        :meth:`Sandbox.update_network_policy`. Its ``outbound_proxy``
+        (:class:`OutboundProxyInput`) sends web egress through an HTTP or HTTPS
+        forward proxy; macOS sandboxes refuse it.
 
         ``secrets`` accepts project secret names or :class:`SandboxSecretAttachment`
         objects with ``name`` and an optional ``env`` alias.
@@ -620,8 +648,15 @@ class Daytona:
     ) -> SearchResult[Sandbox]:
         """Search sandboxes across every region (``GET /sandboxes/search``), one page.
 
-        Every parameter is optional and they combine as AND. ``q`` is free text
-        over name and image (or an exact id); ``name_prefix``/``id_prefix`` match
+        Every parameter is optional and they combine as AND; ``None`` omits a
+        filter, while an empty ``states`` / ``sandbox_class`` / ``region`` list
+        or empty ``labels`` is refused (:class:`BadRequestError`) rather than
+        read as "no filter". ``q`` is free text
+        matched word by word: a sandbox matches when any word of ``q`` is a
+        word of its name or image reference (whole words, no prefix matching),
+        and a ``q`` shaped like a sandbox id also matches that sandbox. Results
+        follow ``sort`` / ``order`` only, never relevance.
+        ``name_prefix``/``id_prefix`` match
         the start of the name or id; ``states``, ``sandbox_class`` and
         ``region`` accept a single value or a list (any-of). A ``region`` that
         contains other regions (a geo group, or ``earth``) matches every

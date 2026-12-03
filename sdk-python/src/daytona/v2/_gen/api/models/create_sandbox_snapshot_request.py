@@ -37,7 +37,7 @@ class CreateSandboxSnapshotRequest(BaseModel):
     name: StrictStr = Field(description="The project-unique snapshot name.")
     __properties: ClassVar[List[str]] = ["name"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

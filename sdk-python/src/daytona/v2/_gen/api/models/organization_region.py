@@ -50,7 +50,7 @@ class OrganizationRegion(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["created_at", "id", "name", "parent_region_id", "preview_domain", "runner_count", "sandbox_cidr", "status", "subnet_prefix_length", "toolbox_proxy_url", "updated_at"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

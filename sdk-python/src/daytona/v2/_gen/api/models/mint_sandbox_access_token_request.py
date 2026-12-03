@@ -40,7 +40,7 @@ class MintSandboxAccessTokenRequest(BaseModel):
     ttl_seconds: Optional[Annotated[int, Field(strict=True, ge=1)]] = Field(default=None, description="Token lifetime in seconds. Omitted = the deployment default (3600 unless the deployment overrides it); values above the deployment cap (86400 by default) are a 400. `expires_at` in the response is authoritative.")
     __properties: ClassVar[List[str]] = ["operations", "ports", "ttl_seconds"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

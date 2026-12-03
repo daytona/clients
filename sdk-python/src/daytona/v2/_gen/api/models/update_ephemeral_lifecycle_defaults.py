@@ -38,7 +38,7 @@ class UpdateEphemeralLifecycleDefaults(BaseModel):
     timeout_seconds: Optional[StrictInt] = Field(default=None, description="Maximum sandbox lifetime in seconds, or null to inherit it.")
     __properties: ClassVar[List[str]] = ["idle_timeout_seconds", "timeout_seconds"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -38,7 +38,7 @@ class UpdateMacosSettingsRequest(BaseModel):
     macos_auto_reserve_max_reservations: Optional[StrictInt] = Field(default=None, description="Maximum number of automatically created reservations.")
     __properties: ClassVar[List[str]] = ["macos_auto_reserve", "macos_auto_reserve_max_reservations"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

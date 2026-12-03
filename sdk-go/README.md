@@ -135,7 +135,12 @@ The window limits new retries; an admitted request keeps its normal request time
 
 `Search` / `SearchAll` accept `SearchSandboxesOptions.Persistent`: a pointer to
 `true` selects persistent sandboxes, a pointer to `false` selects ephemeral
-sandboxes, and `nil` omits the filter.
+sandboxes, and `nil` omits the filter. `SearchSandboxesOptions.Q` is matched
+word by word: a sandbox matches when any word of `Q` is a word of its name or
+image reference (whole words, no prefix matching: use `NamePrefix` /
+`ImageRefPrefix`), and a `Q` shaped like a sandbox ID also matches that
+sandbox. Results come in `Sort` / `Order` order (creation time, newest first,
+by default), not by relevance.
 
 ### Wake on request
 
@@ -411,6 +416,32 @@ alias. An alias other than the secret's name needs server support for aliases.
 each attached secret with the environment variable it is injected under
 (`SandboxSecretBinding{Name, Env}`); it is empty when the response carries
 none, which is also what an API that does not report bindings gives.
+
+**Outbound proxy.** `NetworkPolicySpec.OutboundProxy` sends a sandbox's web
+egress through an HTTP or HTTPS forward proxy, on create
+(`CreateOptions.NetworkPolicy`) and with `sandbox.UpdateNetworkPolicy`.
+`CredentialsSecret` names a project secret holding `username:password`, sent
+to the proxy and never into the sandbox; it needs an `https` URL, which the
+SDK checks before sending, and an empty one means no credentials. The
+secret's allowed domains must include the proxy host (`["*"]` for an IP
+address host), or the API refuses it. An update replaces the whole policy: a
+spec with only `OutboundProxy` drops `BlockAll` and the allow lists, opening
+egress through the proxy, and one with a nil `OutboundProxy` removes the
+proxy. `GetNetworkPolicy` reports it as
+`NetworkPolicy.OutboundProxy` with the normalized URL, nil when egress is not
+proxied. Linux only: macOS sandboxes refuse it on create and update
+(`ErrBadRequest`), and where the feature is
+not available the API answers `ErrServiceUnavailable`.
+
+```go
+domains := []string{"pypi.org"} // the rules to keep: an update replaces them all
+info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
+	AllowDomains:  &domains,
+	OutboundProxy: &daytona.OutboundProxySpec{
+		URL: "https://proxy.example.com:8443", CredentialsSecret: "PROXY_CREDENTIALS",
+	},
+}, &daytona.IfMatchOptions{IfMatch: current.ETag})
+```
 
 ## Errors
 

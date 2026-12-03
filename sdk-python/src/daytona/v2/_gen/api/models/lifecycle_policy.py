@@ -48,7 +48,7 @@ class LifecyclePolicy(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["idle_expiry_seconds", "idle_timeout_at", "last_activity_at", "last_activity_source", "on_idle_timeout", "on_timeout", "timeout_at", "timeout_seconds", "wake_on_request"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

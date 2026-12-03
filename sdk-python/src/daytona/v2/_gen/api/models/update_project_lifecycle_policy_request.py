@@ -40,7 +40,7 @@ class UpdateProjectLifecyclePolicyRequest(BaseModel):
     persistent: Optional[UpdatePersistentLifecycleDefaults] = Field(default=None, description="Replacement defaults for persistent sandboxes; null clears the block.")
     __properties: ClassVar[List[str]] = ["ephemeral", "persistent"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

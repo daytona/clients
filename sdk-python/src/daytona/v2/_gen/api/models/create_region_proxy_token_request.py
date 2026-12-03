@@ -40,7 +40,7 @@ class CreateRegionProxyTokenRequest(BaseModel):
     no_expiry: Optional[StrictBool] = Field(default=None, description="Whether the token never expires.")
     __properties: ClassVar[List[str]] = ["expires_at", "name", "no_expiry"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

@@ -48,7 +48,7 @@ class ComputerUseAccessibilityNode(BaseModel):
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["actions", "bounds", "children", "description", "id", "name", "role", "states", "value", "valueTruncated"]
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
         validate_assignment=True,
         protected_namespaces=(),

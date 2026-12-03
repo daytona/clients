@@ -107,17 +107,35 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import Iterator, Literal, Optional, overload
+from typing import TYPE_CHECKING, Iterator, Literal, Optional, overload
 
 from typing_extensions import Self
 
 from .. import {module} as _async
-from ..{module} import *  # noqa: F403 - annotation namespace of the async module
-{private_imports}from .._bridge import SyncBridge
+{name_imports}from .._bridge import SyncBridge
 from . import _runtime as _rt
+
+if not TYPE_CHECKING:
+    # The async module's names stay readable here at run time; type checkers
+    # read only the explicit imports above, from the defining modules.
+    from ..{module} import *  # noqa: F403
 
 '''
 )
+
+# Names the header above imports itself; never imported again from the async
+# module's namespace.
+_HEADER_NAMES = {
+    "TYPE_CHECKING",
+    "Iterator",
+    "Literal",
+    "Optional",
+    "overload",
+    "Self",
+    "SyncBridge",
+    "_async",
+    "_rt",
+}
 
 WRAPPED: set[str] = {name for names in TARGETS.values() for name in names}
 
@@ -458,7 +476,7 @@ def _emit_class(module: str, cls: type) -> str:
     lines.append(f"    _async_type = _async.{name}")
     lines.append("")
     if name == "AsyncDaytona":
-        lines.append("    def __init__(self, config: Optional[_async.DaytonaConfig] = None) -> None:")
+        lines.append("    def __init__(self, config: Optional[DaytonaConfig] = None) -> None:")
         lines.append("        self._bridge = SyncBridge(name='Daytona', on_exit=self.close)")
         # The sync facade drives the async client, so it must claim its own
         # X-Daytona-Source label or every sync Daytona request reads as async.
@@ -742,28 +760,152 @@ def _module_of(name: str) -> str:
     raise KeyError(name)
 
 
+def _module_file(qual: str) -> Path | None:
+    """The source file of an SDK module (``daytona.v2.types``), or None for a
+    module outside the package (``typing``)."""
+    parts = qual.split(".")
+    if parts[0] != "daytona":
+        return None
+    base = SRC.joinpath(*parts)
+    if (base / "__init__.py").is_file():
+        return base / "__init__.py"
+    if base.with_suffix(".py").is_file():
+        return base.with_suffix(".py")
+    raise SystemExit(f"gen_sync: no source for module {qual}")
+
+
+def _is_type_checking(test: object) -> bool:
+    import ast
+
+    return isinstance(test, (ast.Name, ast.Attribute)) and ast.unparse(test).endswith("TYPE_CHECKING")
+
+
+def _bindings(qual: str) -> dict[str, list[tuple[str, str | None, str, bool]]]:
+    """Every top-level binding of a module, by name: (kind, source module,
+    name there, bound only under TYPE_CHECKING). ``kind`` is "def" for a
+    name the module defines, "import" for a ``from x import y`` and "module"
+    for an ``import x``; blocks
+    under ``if TYPE_CHECKING`` and the import sections at the end of a module
+    are included."""
+    import ast
+
+    path = _module_file(qual)
+    assert path is not None
+    is_pkg = path.name == "__init__.py"
+    out: dict[str, list[tuple[str, str | None, str, bool]]] = {}
+
+    def walk(stmts: list[ast.stmt], guarded: bool) -> None:
+        for stmt in stmts:
+            if isinstance(stmt, ast.If):
+                walk(stmt.body, guarded or _is_type_checking(stmt.test))
+                walk(stmt.orelse, guarded)
+            elif isinstance(stmt, ast.Try):
+                walk(stmt.body, guarded)
+            elif isinstance(stmt, ast.ImportFrom):
+                if stmt.level:
+                    base = qual.split(".") if is_pkg else qual.split(".")[:-1]
+                    base = base[: len(base) - (stmt.level - 1)]
+                    source = ".".join([*base, *([stmt.module] if stmt.module else [])])
+                else:
+                    source = stmt.module or ""
+                for alias in stmt.names:
+                    if alias.name != "*":
+                        out.setdefault(alias.asname or alias.name, []).append(
+                            ("import", source, alias.name, guarded)
+                        )
+            elif isinstance(stmt, ast.Import):
+                for alias in stmt.names:
+                    target = alias.name if alias.asname else alias.name.split(".")[0]
+                    out.setdefault(alias.asname or target, []).append(("module", None, target, guarded))
+            elif isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                out.setdefault(stmt.name, []).append(("def", None, stmt.name, guarded))
+            elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        out.setdefault(target.id, []).append(("def", None, target.id, guarded))
+
+    walk(ast.parse(path.read_text()).body, False)
+    return out
+
+
+def _origin(qual: str, name: str, guarded: bool = False) -> tuple[str, str, bool]:
+    """Where ``name`` of module ``qual`` is defined: (module, name there,
+    reached only under TYPE_CHECKING). The sync twins import each annotation
+    name from there, because ``import *`` (and a ``from`` import of a name a
+    module only imported) gives nothing under mypy's ``no_implicit_reexport``
+    when the module has no ``__all__``, and the annotations read as ``Any``."""
+    if _module_file(qual) is None:
+        return qual, name, guarded
+    found = _bindings(qual).get(name)
+    if not found:
+        raise SystemExit(f"gen_sync: cannot find where {qual}.{name} comes from")
+    # A runtime binding wins over a TYPE_CHECKING one, a definition over an import.
+    kind, source, there, only_typing = min(found, key=lambda b: (b[3], b[0] != "def"))
+    if kind == "def":
+        return qual, name, guarded or only_typing
+    if kind == "module":  # `import os`: the module itself, imported by name
+        return "", there, guarded or only_typing
+    assert source is not None
+    return _origin(source, there, guarded or only_typing)
+
+
+def _name_imports(module: str, names: set[str]) -> str:
+    """``from <defining module> import <name>`` lines for the async module's
+    names the generated code uses; names the async module only imports under
+    TYPE_CHECKING stay under TYPE_CHECKING, so importing the sync twin loads
+    no module the async one does not."""
+    runtime: dict[str, list[str]] = {}
+    typing_only: dict[str, list[str]] = {}
+    plain: list[tuple[str, bool]] = []
+    for name in sorted(names):
+        source, there, guarded = _origin(f"daytona.v2.{module}", name)
+        if not source:
+            plain.append((f"import {there}" if there == name else f"import {there} as {name}", guarded))
+            continue
+        if source.startswith("daytona.v2."):
+            source = "." + source[len("daytona.v2") :]
+        elif source.startswith("daytona."):
+            source = ".." + source[len("daytona") :]
+        entry = name if there == name else f"{there} as {name}"
+        (typing_only if guarded else runtime).setdefault(source, []).append(entry)
+    lines = [line for line, guarded in plain if not guarded]
+    lines += [f"from {source} import {', '.join(entries)}" for source, entries in sorted(runtime.items())]
+    if typing_only or any(guarded for _, guarded in plain):
+        lines.append("")
+        lines.append("if TYPE_CHECKING:")
+        lines.extend(f"    {line}" for line, guarded in plain if guarded)
+        lines.extend(f"    from {s} import {', '.join(e)}" for s, e in sorted(typing_only.items()))
+        lines.append("")
+    return "".join(f"{line}\n" for line in lines)
+
+
 def render_module(module: str, names: list[str]) -> str:
     import re
 
     mod = importlib.import_module(f"daytona.v2.{module}")
     body = "\n\n".join(_emit_class(module, getattr(mod, n)) for n in names)
-    # Private annotation names (`_WatchCallback`, `_OMITTED`) are not reached
-    # by `import *`; import each from the async module explicitly.
-    privates = sorted(
-        {
-            n
-            for n in set(re.findall(r"(?<![\w.])(_[A-Za-z]\w*)", body))
-            if hasattr(mod, n) and n not in ("_async", "_rt")
-        }
-    )
-    private_imports = f"from ..{module} import {', '.join(privates)}\n" if privates else ""
+    # Docstrings are prose: a bare twin name there (``Sandbox``) is not a use.
+    code = re.sub(r'r?"""(?:[^"\\]|\\.|"(?!""))*"""', "", body)
+    # The async module's names the generated code uses (annotations, default
+    # values), each imported from the module that defines it: under mypy's
+    # no_implicit_reexport a star import (which the header keeps, for run time
+    # only) binds only the names the async module defines, so a type it
+    # imports would read as Any. A candidate the code does not
+    # really use (a keyword argument's name) is an unused import that ruff
+    # removes below.
+    twins = {_twin(w) for w in WRAPPED}
+    used = {
+        n
+        for n in set(re.findall(r"(?<![\w.])([A-Za-z_]\w*)", code))
+        if n in vars(mod) and not n.startswith("__") and n not in _HEADER_NAMES and n not in twins
+    }
+    name_imports = _name_imports(module, used)
     # Sync twins from OTHER modules that this module names. Imported at the
     # end of the module, after its own classes exist, so twin modules can name
     # each other and typing.get_type_hints() resolves the annotations. Method
     # bodies use the same module globals: the package is loaded before any
     # method runs.
-    # Docstrings are prose: a bare twin name there (``Sandbox``) is not a use.
-    code = re.sub(r'r?"""(?:[^"\\]|\\.|"(?!""))*"""', "", body)
     others = sorted(
         n for n in WRAPPED if n not in names and re.search(rf"(?<![\w.]){_twin(n)}(?![\w])", code)
     )
@@ -776,9 +918,7 @@ def render_module(module: str, names: list[str]) -> str:
         for m, ns in sorted(by_module.items()):
             lines.append(f"from .{m} import {', '.join(_twin(n) for n in ns)}")
         twin_imports = "\n".join(lines)
-    return (
-        HEADER.format(module=module, private_imports=private_imports) + body + twin_imports + "\n"
-    )
+    return HEADER.format(module=module, name_imports=name_imports) + body + twin_imports + "\n"
 
 
 def render_init() -> str:
