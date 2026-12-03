@@ -1,0 +1,21 @@
+mcp/sandboxtools/daemon_test.go
+  s_e46ef3d5f750b3::t_1b7ec89e79dfba 68-95
+mcp/sandboxtools/errors.go
+  s_e46ef3d5f750b3::t_c01a79182d5a15 58-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f8b7606fa93dd4c32be01b955f81f66f4376d431",
+  "prompts": {},
+  "sessions": {
+    "s_e46ef3d5f750b3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4f7c35fffeNJypx8O7avfD95",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
