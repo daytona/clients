@@ -299,6 +299,49 @@ async def _until(predicate: Callable[[], bool], timeout: float = 5.0) -> None:
     await asyncio.wait_for(poll(), timeout)
 
 
+class _VirtualTime:
+    """The SDK clock and its sleeps on virtual time: time moves only when the
+    test advances it, so a test does not depend on how fast the event loop
+    runs frames and tasks."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = 1000.0
+        self._sleepers: List[Tuple[float, int, asyncio.Future[None]]] = []
+        self._order = itertools.count()
+        monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: self.now)
+        monkeypatch.setattr(events_module, "_sleep", self.sleep)
+
+    async def sleep(self, delay: float) -> None:
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._sleepers.append((self.now + max(0.0, delay), next(self._order), future))
+        await future
+
+    @staticmethod
+    async def _settle() -> None:
+        # Let every task runnable now run to its next wait (a fixed number of
+        # loop passes, whatever the wall clock reads).
+        for _ in range(50):
+            await asyncio.sleep(0)
+
+    async def advance(self, seconds: float) -> None:
+        """Move the clock forward by ``seconds``, waking each sleep at its
+        own time, in order."""
+        end = self.now + seconds
+        while True:
+            await self._settle()
+            self._sleepers = [entry for entry in self._sleepers if not entry[2].done()]
+            due = [entry for entry in self._sleepers if entry[0] <= end]
+            if not due:
+                break
+            at = min(entry[0] for entry in due)
+            self.now = max(self.now, at)
+            for entry in due:
+                if entry[0] <= at:
+                    entry[2].set_result(None)
+        self.now = end
+        await self._settle()
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("count", [1, 450])
 async def test_a_refused_mint_reads_the_waits_in_batches_of_two_hundred(
@@ -3631,9 +3674,13 @@ async def test_a_batch_items_toolbox_url_is_adopted_when_present(monkeypatch: py
 
 
 @pytest.mark.anyio
-async def test_a_new_batch_gathers_its_first_read_but_not_past_its_earliest_budget() -> None:
+async def test_a_new_batch_gathers_its_first_read_but_not_past_its_earliest_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Final checks whose one reads fall due a few ms apart share a new batch's
     # first read; one with only a few ms left is read before its budget ends.
+    # On virtual time, so a slow runner cannot spend the short budget.
+    clock = _VirtualTime(monkeypatch)
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     loop = asyncio.get_running_loop()
@@ -3642,7 +3689,7 @@ async def test_a_new_batch_gathers_its_first_read_but_not_past_its_earliest_budg
     class Reader:
         async def send(self, spec: RequestSpec) -> Dict[str, object]:
             ids = str(spec.params["ids"]).split(",")
-            sent.append((loop.time(), ids))
+            sent.append((clock.now, ids))
             return {"sandboxes": [_sandbox_detail_payload(i, "running") for i in ids]}
 
     reader = Reader()
@@ -3664,12 +3711,17 @@ async def test_a_new_batch_gathers_its_first_read_but_not_past_its_earliest_budg
         futures = []
         for index in range(5):
             futures.append(final_check_read(f"s{index}-region-a", 10))
-            await asyncio.sleep(0.002)
-        await asyncio.wait_for(asyncio.gather(*futures), timeout=2)
+            await clock.advance(0.002)
+        await clock.advance(1)
+        assert all(future.done() for future in futures)
+        await asyncio.gather(*futures)
         assert len(sent) == 1 and len(sent[0][1]) == 5
         sent.clear()
-        began = loop.time()
-        await asyncio.wait_for(final_check_read("short-region-a", 0.006), timeout=1)
+        began = clock.now
+        short = final_check_read("short-region-a", 0.006)
+        await clock.advance(1)
+        assert short.done()
+        await short
         assert sent and sent[0][0] - began < 0.006
     finally:
         await hub._close_hub()
