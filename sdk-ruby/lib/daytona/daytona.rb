@@ -5,6 +5,7 @@
 
 require 'json'
 require 'uri'
+require_relative 'utils/raw_credential_warning'
 
 module Daytona
   class Daytona
@@ -365,6 +366,8 @@ module Daytona
             params.resources.gpu_type.is_a?(Array) ? params.resources.gpu_type : [params.resources.gpu_type]
         end
       end
+
+      RawCredentialWarning.warn(params.env_vars)
 
       response = request_sandbox_creation(create_sandbox, timeout, start_time)
       sandbox_id = response.id

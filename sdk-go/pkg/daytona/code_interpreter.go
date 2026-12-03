@@ -154,6 +154,8 @@ func (c *CodeInterpreterService) RunCode(ctx context.Context, code string, opts 
 				return
 			}
 
+			warnRawCredentialEnv(ctx, env)
+
 			// Create WebSocket connection
 			headers := c.buildHeaders(c.toolboxClient)
 			conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsURL, headers)

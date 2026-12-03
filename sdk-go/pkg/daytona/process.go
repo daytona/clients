@@ -180,6 +180,8 @@ func (p *ProcessService) ExecuteCommand(ctx context.Context, command string, opt
 		execClient, execCtx, cancel := p.execContext(ctx, execOpts.Timeout)
 		defer cancel()
 
+		warnRawCredentialEnv(ctx, execOpts.Env)
+
 		resp, httpResp, err := execClient.ProcessAPI.ExecuteCommand(execCtx).Request(*req).Execute()
 		if err != nil {
 			return nil, errors.ConvertToolboxError(err, httpResp)
@@ -258,6 +260,10 @@ func (p *ProcessService) CodeRun(ctx context.Context, code string, opts ...func(
 
 		execClient, execCtx, cancel := p.execContext(ctx, codeRunOpts.Timeout)
 		defer cancel()
+
+		if codeRunOpts.Params != nil {
+			warnRawCredentialEnv(ctx, codeRunOpts.Params.Env)
+		}
 
 		resp, httpResp, err := execClient.ProcessAPI.CodeRun(execCtx).Request(*req).Execute()
 		if err != nil {
@@ -865,6 +871,8 @@ func (p *ProcessService) CreatePtySession(ctx context.Context, id string, opts .
 			req.SetEnvs(sessionOpts.Env)
 		}
 
+		warnRawCredentialEnv(ctx, sessionOpts.Env)
+
 		resp, httpResp, err := p.toolboxClient.ProcessAPI.CreatePtySession(ctx).Request(*req).Execute()
 		if err != nil {
 			return nil, errors.ConvertToolboxError(err, httpResp)
@@ -1149,6 +1157,8 @@ func (p *ProcessService) CreatePty(ctx context.Context, id string, opts ...func(
 		// gorilla/websocket's DefaultDialer is a shared global; copy it before mutating.
 		dialer := *websocket.DefaultDialer
 		dialer.Subprotocols = subprotocols
+
+		warnRawCredentialEnv(ctx, createOpts.Env)
 
 		conn, _, err := dialer.DialContext(ctx, fmt.Sprintf("%s/process/pty/create-connect?%s", wsURL, values.Encode()), headers)
 		if err != nil {

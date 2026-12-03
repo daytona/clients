@@ -6,6 +6,7 @@
 require 'base64'
 require 'json'
 require 'uri'
+require_relative 'utils/raw_credential_warning'
 
 module Daytona
   class Process # rubocop:disable Metrics/ClassLength
@@ -77,8 +78,9 @@ module Daytona
     def exec(command:, cwd: nil, env: nil, timeout: nil)
       envs = env&.empty? ? nil : env
 
-      response = toolbox_api.execute_command(DaytonaToolboxApiClient::ExecuteRequest.new(command:, cwd:, envs:,
-                                                                                         timeout:))
+      request = DaytonaToolboxApiClient::ExecuteRequest.new(command:, cwd:, envs:, timeout:)
+      RawCredentialWarning.warn(request.envs)
+      response = toolbox_api.execute_command(request)
       result = response.result || ''
       ExecuteResponse.new(
         exit_code: response.exit_code,
@@ -105,11 +107,11 @@ module Daytona
     #   CODE
     #   puts response.artifacts.stdout  # Prints: Sum: 30
     def code_run(code:, params: nil, timeout: nil)
-      response = toolbox_api.code_run(
-        DaytonaToolboxApiClient::CodeRunRequest.new(
-          code:, language:, argv: params&.argv, envs: params&.env, timeout:
-        )
+      request = DaytonaToolboxApiClient::CodeRunRequest.new(
+        code:, language:, argv: params&.argv, envs: params&.env, timeout:
       )
+      RawCredentialWarning.warn(request.envs)
+      response = toolbox_api.code_run(request)
 
       ExecuteResponse.new(
         exit_code: response.exit_code,
@@ -484,6 +486,7 @@ module Daytona
     def create_pty_session(id:, cwd: nil, envs: nil, pty_size: nil) # rubocop:disable Metrics/MethodLength,Metrics/AbcSize
       cols = pty_size&.cols || 80
       rows = pty_size&.rows || 24
+      RawCredentialWarning.warn(envs)
 
       preview_link = get_preview_link.call(WS_PORT)
       url = URI.parse(preview_link.url)

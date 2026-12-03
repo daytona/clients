@@ -22,6 +22,7 @@ from daytona_toolbox_api_client_async import (
     SessionSendInputRequest,
 )
 
+from .._utils.credential_warning import warn_raw_credentials
 from .._utils.errors import intercept_errors
 from .._utils.otel_decorator import with_instrumentation
 from .._utils.stream import std_demux_stream_aio
@@ -141,10 +142,12 @@ class AsyncProcess:
             ```
         """
         execute_request = ExecuteRequest(command=command, cwd=cwd, timeout=timeout, envs=env)
+        request_timeout = http_timeout(timeout + 5 if timeout else None)
+        warn_raw_credentials(execute_request.envs)
 
         response = await self._api_client.execute_command(
             request=execute_request,
-            _request_timeout=http_timeout(timeout + 5 if timeout else None),
+            _request_timeout=request_timeout,
         )
 
         result = response.result or ""
@@ -240,10 +243,12 @@ class AsyncProcess:
             envs=code_run_params.env,
             timeout=timeout,
         )
+        request_timeout = http_timeout(timeout + 5 if timeout else None)
+        warn_raw_credentials(code_run_request.envs)
 
         response = await self._api_client.code_run(
             request=code_run_request,
-            _request_timeout=http_timeout(timeout + 5 if timeout else None),
+            _request_timeout=request_timeout,
         )
 
         stdout = response.result or ""
@@ -698,6 +703,7 @@ class AsyncProcess:
         if envs:
             encoded = base64.urlsafe_b64encode(json.dumps(envs).encode()).rstrip(b"=").decode()
             subprotocols.append(f"X-Daytona-Pty-Envs~{encoded}")
+        warn_raw_credentials(envs)
 
         try:
             ws = await self._open_ws(url, headers, subprotocols)

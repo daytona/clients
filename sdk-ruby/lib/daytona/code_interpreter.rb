@@ -6,6 +6,7 @@
 require 'json'
 require 'websocket-client-simple'
 require 'timeout'
+require_relative 'utils/raw_credential_warning'
 
 module Daytona
   # Handles code interpretation and execution within a Sandbox. Currently supports only Python.
@@ -95,6 +96,7 @@ module Daytona
       request[:contextId] = context.id if context
       request[:envs] = envs if envs
       request[:timeout] = timeout if timeout
+      RawCredentialWarning.warn(envs)
 
       # Build headers with preview token
       headers = @toolbox_api.api_client.default_headers.dup.merge(

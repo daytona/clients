@@ -690,6 +690,8 @@ func (c *Client) doCreate(ctx context.Context, params any, opts ...func(*options
 		}
 	}
 
+	warnRawCredentialEnv(ctx, baseParams.EnvVars)
+
 	// Make API request using api-client-go
 	authCtx := c.getAuthContext(ctx)
 	sandboxResp, httpResp, err := c.apiClient.SandboxAPI.CreateSandbox(authCtx).CreateSandbox(*createReq).Execute()

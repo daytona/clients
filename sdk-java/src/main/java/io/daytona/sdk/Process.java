@@ -119,6 +119,7 @@ public class Process {
         if (timeout != null) {
             request.timeout(timeout);
         }
+        RawCredentialWarning.warnIfPresent(env);
         io.daytona.toolbox.client.model.ExecuteResponse response = ExceptionMapper.callToolbox(() -> processApi.executeCommand(request));
         return toExecuteResponse(response);
     }
@@ -152,6 +153,7 @@ public class Process {
             request.timeout(timeout);
         }
 
+        RawCredentialWarning.warnIfPresent(env);
         CodeRunResponse response = ExceptionMapper.callToolbox(() -> processApi.codeRun(request));
         return toExecuteResponse(response);
     }
@@ -359,6 +361,7 @@ public class Process {
         }
         requestBuilder.addHeader("Sec-WebSocket-Protocol", String.join(", ", subprotocols));
         Request wsRequest = requestBuilder.build();
+        RawCredentialWarning.warnIfPresent(envs);
 
         PtyHandle handle = new PtyHandle(
                 toolboxClient.get().getHttpClient(),

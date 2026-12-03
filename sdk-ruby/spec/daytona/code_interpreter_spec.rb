@@ -100,6 +100,63 @@ RSpec.describe Daytona::CodeInterpreter do
       )
     end
 
+    context 'with structured environment variables' do
+      let(:socket) do
+        InterpreterWebSocket.new([
+                                   [:message, double(data: '{"type":"stdout","text":"ok"}')],
+                                   [:message, double(data: '{"type":"control","text":"completed"}')]
+                                 ])
+      end
+
+      before do
+        allow(Daytona::Common::WebSocketDialer).to receive(:connect).and_yield(socket).and_return(socket)
+      end
+
+      it 'warns once without disclosing caller data or changing the request, output, or callbacks' do
+        prefix = ['sk', 'ant', ''].join('-')
+        env = {
+          "custom-#{prefix}synthetic-name" => " #{prefix}synthetic-value ".freeze,
+          'OPENROUTER_API_KEY' => 'opaque-synthetic-value'
+        }.freeze
+        warning = 'A sandbox environment variable may contain a raw API key, token, password, or other secret. ' \
+                  'Raw environment values are readable by sandbox code and may be persisted. ' \
+                  'Prefer a Daytona Secret with an allowed host for supported HTTPS-header authentication; ' \
+                  'otherwise keep credentials outside the sandbox or use short-lived, scoped credentials. ' \
+                  'https://www.daytona.io/docs/en/secrets/'
+        context = double('InterpreterContext', id: 'ctx-warning')
+        stdout = []
+
+        expect do
+          result = interpreter.run_code('print("ok")', context: context, envs: env, timeout: 5,
+                                                       on_stdout: ->(message) { stdout << message.output })
+          expect(result).to have_attributes(stdout: 'ok', stderr: '', error: nil)
+        end.to output("#{warning}\n").to_stderr
+
+        expect(stdout).to eq(['ok'])
+        expect(socket.sent_messages.map { |message| JSON.parse(message) }).to eq(
+          [{ 'code' => 'print("ok")', 'contextId' => 'ctx-warning', 'envs' => env, 'timeout' => 5 }]
+        )
+      end
+
+      it 'does not warn for safe environment values or scan code source' do
+        env = {
+          'ANTHROPIC_API_KEY' => ' HTTPS://example.com/key ',
+          'ANTHROPIC_AUTH_TOKEN' => '.\\token',
+          'CLAUDE_CODE_OAUTH_TOKEN' => 'rlps_synthetic-placeholder',
+          'OPENROUTER_API_KEY' => 'dtns_synthetic-placeholder'
+        }.freeze
+        code = "print('#{['sk', 'ant', ''].join('-')}synthetic-value')"
+
+        expect do
+          expect(interpreter.run_code(code, envs: env, timeout: 5).stdout).to eq('ok')
+        end.to output('').to_stderr
+
+        expect(socket.sent_messages.map { |message| JSON.parse(message) }).to eq(
+          [{ 'code' => code, 'envs' => env, 'timeout' => 5 }]
+        )
+      end
+    end
+
     it 'raises TimeoutError when the websocket closes with the timeout code' do
       socket = InterpreterWebSocket.new([[:close,
                                           double(code: described_class::WEBSOCKET_TIMEOUT_CODE, reason: 'timeout')]])

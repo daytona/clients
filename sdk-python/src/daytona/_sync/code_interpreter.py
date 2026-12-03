@@ -12,6 +12,7 @@ from wsproto.events import BytesMessage, CloseConnection, TextMessage
 
 from daytona_toolbox_api_client import CreateContextRequest, InterpreterApi, InterpreterContext
 
+from .._utils.credential_warning import warn_raw_credentials
 from .._utils.errors import intercept_errors
 from .._utils.timeout import http_timeout
 from ..common.code_interpreter import ExecutionError, ExecutionResult, OutputMessage
@@ -120,16 +121,18 @@ class CodeInterpreter:
 
         result = ExecutionResult()
 
-        with httpx_ws.connect_ws(url, self._http_client, headers=headers) as ws:
-            request: dict[str, str | int | dict[str, str]] = {"code": code}
-            if context is not None:
-                request["contextId"] = context.id
-            if envs is not None:
-                request["envs"] = envs
-            if timeout is not None:
-                request["timeout"] = timeout
+        request: dict[str, str | int | dict[str, str]] = {"code": code}
+        if context is not None:
+            request["contextId"] = context.id
+        if envs is not None:
+            request["envs"] = envs
+        if timeout is not None:
+            request["timeout"] = timeout
+        payload = json.dumps(request)
+        warn_raw_credentials(envs)
 
-            ws.send_text(json.dumps(request))
+        with httpx_ws.connect_ws(url, self._http_client, headers=headers) as ws:
+            ws.send_text(payload)
 
             while True:
                 try:

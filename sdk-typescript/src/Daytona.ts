@@ -53,6 +53,7 @@ import {
 import { WithInstrumentation } from './utils/otel.decorator'
 import { context, trace, propagation, SpanStatusCode } from '@opentelemetry/api'
 import type { NodeSDK } from '@opentelemetry/sdk-node'
+import { warnIfRawCredentials } from './utils/rawCredentialWarning'
 
 export const CODE_TOOLBOX_LANGUAGE_LABEL = 'code-toolbox-language'
 
@@ -733,53 +734,52 @@ export class Daytona implements AsyncDisposable {
         resources = params.resources
       }
 
-      const response = await this.sandboxApi.createSandbox(
-        {
-          name: params.name,
-          snapshot: snapshot,
-          buildInfo,
-          user: params.user,
-          env: params.envVars || {},
-          labels: labels,
-          public: params.public,
-          target: params.target || this.target,
-          cpu: resources?.cpu,
-          cpuPerNode: resources?.cpuPerNode,
-          gpu: resources?.gpu,
-          gpuType:
-            resources?.gpuType === undefined
-              ? undefined
-              : Array.isArray(resources.gpuType)
-                ? resources.gpuType
-                : [resources.gpuType],
-          spot: params.spot,
-          memory: resources?.memory,
-          memoryPerNode: resources?.memoryPerNode,
-          disk: resources?.disk,
-          diskPerNode: resources?.diskPerNode,
-          autoStopInterval: params.autoStopInterval,
-          autoPauseInterval: params.autoPauseInterval,
-          autoArchiveInterval: params.autoArchiveInterval,
-          autoDeleteInterval: params.autoDeleteInterval,
-          ttlMinutes: params.ttlMinutes,
-          queueTimeout: params.queueTimeout,
-          volumes: params.volumes,
-          kvm: params.kvm,
-          networkBlockAll: params.networkBlockAll,
-          networkAllowList: params.networkAllowList,
-          domainAllowList: params.domainAllowList,
-          outboundProxyUrl: params.outboundProxyUrl,
-          otelEndpointOverride: params.otelEndpointOverride,
-          linkedSandbox: params.linkedSandbox,
-          secrets: params.secrets
-            ? Object.entries(params.secrets).map(([envVar, secretName]) => ({ [envVar]: secretName }))
-            : undefined,
-        },
-        undefined,
-        {
-          timeout: options.timeout * 1000,
-        },
-      )
+      const request = {
+        name: params.name,
+        snapshot: snapshot,
+        buildInfo,
+        user: params.user,
+        env: params.envVars || {},
+        labels: labels,
+        public: params.public,
+        target: params.target || this.target,
+        cpu: resources?.cpu,
+        cpuPerNode: resources?.cpuPerNode,
+        gpu: resources?.gpu,
+        gpuType:
+          resources?.gpuType === undefined
+            ? undefined
+            : Array.isArray(resources.gpuType)
+              ? resources.gpuType
+              : [resources.gpuType],
+        spot: params.spot,
+        memory: resources?.memory,
+        memoryPerNode: resources?.memoryPerNode,
+        disk: resources?.disk,
+        diskPerNode: resources?.diskPerNode,
+        autoStopInterval: params.autoStopInterval,
+        autoPauseInterval: params.autoPauseInterval,
+        autoArchiveInterval: params.autoArchiveInterval,
+        autoDeleteInterval: params.autoDeleteInterval,
+        ttlMinutes: params.ttlMinutes,
+        queueTimeout: params.queueTimeout,
+        volumes: params.volumes,
+        kvm: params.kvm,
+        networkBlockAll: params.networkBlockAll,
+        networkAllowList: params.networkAllowList,
+        domainAllowList: params.domainAllowList,
+        outboundProxyUrl: params.outboundProxyUrl,
+        otelEndpointOverride: params.otelEndpointOverride,
+        linkedSandbox: params.linkedSandbox,
+        secrets: params.secrets
+          ? Object.entries(params.secrets).map(([envVar, secretName]) => ({ [envVar]: secretName }))
+          : undefined,
+      }
+      request.env = { ...request.env }
+      warnIfRawCredentials(request.env)
+      const response = await this.sandboxApi.createSandbox(request, undefined, {
+        timeout: options.timeout * 1000,
+      })
 
       let sandboxInstance = response.data
       createdSandboxId = sandboxInstance.id
