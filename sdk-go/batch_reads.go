@@ -770,6 +770,17 @@ func (slot *batchSlot) answered(result batchAnswer, members []*batchMember) {
 	} else {
 		slot.interval = min(slot.interval*2, batchMaxInterval)
 	}
+	// Keep only the statuses of the slot's members, as Python and TypeScript
+	// do: a batch whose waits come and go must not grow without bound.
+	live := make(map[string]bool, len(slot.members))
+	for _, member := range slot.members {
+		live[member.id] = true
+	}
+	for id := range slot.statuses {
+		if !live[id] {
+			delete(slot.statuses, id)
+		}
+	}
 }
 
 func deliver(member *batchMember, result batchResult) {

@@ -808,3 +808,29 @@ func TestWaitAHeldReadIsRenewedAfterItsRoundsLengthening(t *testing.T) {
 		})
 	}
 }
+
+func TestBatchSlotKeepsOnlyItsMembersStatuses(t *testing.T) {
+	// Given: a slot with one long-lived member, through which 8 rounds of 150
+	// short-lived members pass (each round answered, then they leave).
+	stay := &batchMember{id: "stay"}
+	slot := &batchSlot{interval: batchMinInterval, statuses: map[string]string{}, members: []*batchMember{stay}}
+	observe := func(status string) sandboxObservation {
+		return sandboxObservation{info: SandboxInfo{RawState: status}}
+	}
+	for round := range 8 {
+		churn := make([]*batchMember, 0, 150)
+		found := map[string]sandboxObservation{sandboxIdentity("stay"): observe("booting")}
+		for n := range 150 {
+			id := "churn-" + strconv.Itoa(round) + "-" + strconv.Itoa(n)
+			churn = append(churn, &batchMember{id: id})
+			found[sandboxIdentity(id)] = observe("booting")
+		}
+		slot.members = append([]*batchMember{stay}, churn...)
+		// When: the round is answered, and its short-lived members leave.
+		slot.answered(batchAnswer{found: found}, slot.members)
+		slot.members = []*batchMember{stay}
+	}
+	// Then: only the members of the last answered round keep a status.
+	slot.answered(batchAnswer{found: map[string]sandboxObservation{sandboxIdentity("stay"): observe("booting")}}, slot.members)
+	require.Equal(t, map[string]string{"stay": "booting"}, slot.statuses)
+}
