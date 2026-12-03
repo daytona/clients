@@ -660,7 +660,7 @@ func TestValueDenseCallsAreChargedByTheirValues(t *testing.T) {
 		`"io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"t","version":"1"},"junk":` + arrays + `},` +
 		`"name":"sandbox_list","arguments":{}}}`
 	charge := int64(len(body)) + int64((&blockBody{blocks: [][]byte{[]byte(body)}}).values(requestValueLimit))*bodyBytesPerValue
-	statuses := make(chan int, 8)
+	answers := make(chan *httptest.ResponseRecorder, 8)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
@@ -670,7 +670,7 @@ func TestValueDenseCallsAreChargedByTheirValues(t *testing.T) {
 			request.Header.Set("Mcp-Name", "sandbox_list")
 			recorder := httptest.NewRecorder()
 			handler.ServeHTTP(recorder, request)
-			statuses <- recorder.Code
+			answers <- recorder
 		})
 	}
 	admitted := int(bodyBytesPerCaller / charge)
@@ -684,8 +684,9 @@ func TestValueDenseCallsAreChargedByTheirValues(t *testing.T) {
 	}
 	for range 8 - admitted {
 		select {
-		case status := <-statuses:
-			require.Equal(t, http.StatusTooManyRequests, status)
+		case answer := <-answers:
+			require.Equal(t, http.StatusTooManyRequests, answer.Code)
+			require.Equal(t, "1", answer.Header().Get("Retry-After"))
 			refused++
 		case <-time.After(20 * time.Second):
 			t.Fatal("calls past the share were not refused")

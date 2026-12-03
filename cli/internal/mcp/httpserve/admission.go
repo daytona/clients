@@ -211,11 +211,11 @@ const requestValueLimit = 1 << 14
 
 // bodyBytesPerValue is charged for each JSON value a body holds, beside its
 // bytes: the SDK keeps a request's decoded _meta until the call ends, up to
-// about 200 bytes per counted value (measured), so a small body of many values
-// would otherwise hold far more than its charge. At 128 bytes, such a body
-// holds at most about one and a half times its charge, less than a call keeps
-// of its bytes, and a caller's share still holds one body of 4 MiB and 16,384
-// values.
+// about 350 bytes per counted value for nested one-key objects (measured), so
+// a small body of many values would otherwise hold far more than its charge.
+// At 128 bytes, such a body holds at most about two and a half times its
+// charge, less than the three copies a call keeps of its body's bytes, and a
+// caller's share still holds one body of 4 MiB and 16,384 values.
 const bodyBytesPerValue = 128
 
 // values counts the JSON values the body holds, from above for valid JSON: one
