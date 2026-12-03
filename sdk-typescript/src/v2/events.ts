@@ -2829,8 +2829,10 @@ export class WaitHub {
    * not, travels apart from the snapshot answers and carries no order (the
    * server can write subscribe #2's `LIMIT` before subscribe #1's queued
    * snapshot), so it pops nothing: an extra old entry only delays a
-   * confirmation, while popping one could pair a snapshot with a newer
-   * subscribe. A retried subscribe appends its own send time.
+   * confirmation (or costs a later final check one read, its own answer
+   * pairing with the older send, as after a folded snapshot), while popping
+   * one could pair a snapshot with a newer subscribe. A retried subscribe
+   * appends its own send time.
    */
   private answeredSubscribe(sock: SocketState, sandboxId: string): number | undefined {
     const sent = sock.sentAt.get(sandboxId)

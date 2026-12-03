@@ -122,8 +122,10 @@ type entry[T any] struct {
 	// snapshots versus live events, which versions order.) Of the errors, only
 	// a per-id NOT_FOUND, ordered with the snapshots, pops; a LIMIT or
 	// MALFORMED (per id or not) travels apart from them with no order and pops
-	// nothing: an extra old entry only delays a confirmation, while popping one
-	// could pair a snapshot with a newer subscribe.
+	// nothing: an extra old entry only delays a confirmation (or costs a later
+	// final check one read, its own answer pairing with the older send, as
+	// after a folded snapshot), while popping one could pair a snapshot with a
+	// newer subscribe.
 	sentAt []time.Time
 	// lastSent is when the id's latest subscribe went out on this socket.
 	lastSent time.Time

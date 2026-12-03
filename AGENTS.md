@@ -1043,7 +1043,9 @@ skipping exist only in the TypeScript tool).
   the pairing never takes a snapshot as fresher than it is; a per-id
   `NOT_FOUND`, ordered with the snapshots, pops that id's entry, while a
   `LIMIT` or `MALFORMED`, which travels apart from them with no order, pops
-  nothing). Every terminal
+  nothing; that leftover entry, like one a folded snapshot leaves, can cost
+  a later final check of the id one read, its own answer pairing with the
+  older send). Every terminal
   state that is not the wait's target, `destroyed` included, whether a frame
   reports it or the hub held it when the wait registered, is provisional
   until the platform commits it: it is confirmed by ONE read while budget
