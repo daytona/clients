@@ -1233,6 +1233,7 @@ func TestSandboxUpdateEnv(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)
 		assert.Contains(t, r.URL.Path, "/env")
+		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 		// The daemon responds with a status message, not the resulting environment.
 		writeJSONResponse(t, w, http.StatusOK, map[string]string{"message": "Environment updated successfully"})

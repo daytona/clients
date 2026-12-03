@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import contextlib
 import sys
+import threading
 from collections.abc import Iterator
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
@@ -161,6 +164,71 @@ def mock_async_sandbox_api():
     """Return an AsyncMock for the async SandboxApi."""
     api = AsyncMock()
     return api
+
+
+@dataclass
+class RecordedRequest:
+    method: str
+    path: str
+    headers: dict[str, str]
+    body: bytes
+
+
+class RecordingHttpServer:
+    """A loopback HTTP server that records requests and answers each one with a canned JSON response."""
+
+    def __init__(self) -> None:
+        self.requests: list[RecordedRequest] = []
+        self.status: int = 200
+        self.response_body: bytes = b"{}"
+        recorder = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length") or 0)
+                recorder.requests.append(
+                    RecordedRequest(
+                        method=self.command,
+                        path=self.path,
+                        headers={key.lower(): value for key, value in self.headers.items()},
+                        body=self.rfile.read(length),
+                    )
+                )
+                self.send_response(recorder.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(recorder.response_body)))
+                self.end_headers()
+                _ = self.wfile.write(recorder.response_body)
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                pass
+
+        self._server: ThreadingHTTPServer = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._thread: threading.Thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    @property
+    def url(self) -> str:
+        host, port = cast(tuple[str, int], self._server.server_address)
+        return f"http://{host}:{port}"
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
+
+
+@pytest.fixture
+def recording_http_server() -> Iterator[RecordingHttpServer]:
+    """Serve a local HTTP endpoint for tests that exercise the generated clients' real transport."""
+    server = RecordingHttpServer()
+    server.start()
+    try:
+        yield server
+    finally:
+        server.stop()
 
 
 @pytest.fixture

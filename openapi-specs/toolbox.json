@@ -1468,6 +1468,7 @@
     "/env": {
       "post": {
         "description": "Update the daemon's process environment. Newly spawned processes, sessions and PTYs inherit the change; already-running processes keep their environment.",
+        "consumes": ["application/json"],
         "produces": ["application/json"],
         "tags": ["server"],
         "summary": "Update process environment",
@@ -2840,6 +2841,7 @@
     "/init": {
       "post": {
         "description": "Set the auth token and initialize telemetry for the toolbox server",
+        "consumes": ["application/json"],
         "produces": ["application/json"],
         "tags": ["server"],
         "summary": "Initialize toolbox server",

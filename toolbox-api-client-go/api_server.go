@@ -109,7 +109,7 @@ func (a *ServerAPIService) InitializeExecute(r ServerAPIInitializeRequest) (map[
 	}
 
 	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
+	localVarHTTPContentTypes := []string{"application/json"}
 
 	// set Content-Type header
 	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
@@ -220,7 +220,7 @@ func (a *ServerAPIService) UpdateEnvExecute(r ServerAPIUpdateEnvRequest) (map[st
 	}
 
 	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
+	localVarHTTPContentTypes := []string{"application/json"}
 
 	// set Content-Type header
 	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
