@@ -1254,7 +1254,9 @@ TypeScript tool).
   is shorter than the 50 ms subscribe flush delay flushes at once (Python
   `_enqueue_subscribe_ids(within=…)`, TypeScript `enqueueSubscribeIds(…,
   withinMs)`, Go `Resubscribe(within)`): the pending flush goes out now (ids
-  queued in the rest of those 50 ms go out with the next one). The window
+  queued in the rest of those 50 ms go out with the next one: no extra
+  rows, though staggered short-window checks may each take their own
+  frame). The window
   runs from the first queueing, and a move before the send keeps it while
   the new socket sends nothing; once the re-subscribe goes out on the new
   socket, Python and TypeScript start a new check there, with a new window,
