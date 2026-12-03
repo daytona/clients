@@ -1053,7 +1053,9 @@ skipping exist only in the TypeScript tool).
   until the platform commits it: it is confirmed by ONE read while budget
   remains, shared by every wait on the id in the client: Python and
   TypeScript keep it per socket (a move to another socket drops it, and
-  the new socket's report is confirmed again), Go per client, keyed by
+  the new socket's report is confirmed again; a merge that keeps held states
+  does not carry a held report a read refuted, so no wait registering on the
+  new socket before its own snapshot is decided by it), Go per client, keyed by
   `sandboxIdentity` (its report key, status and version, is the sandbox's,
   whatever socket carried it).
   Confirming reads (first reads and back-off re-reads alike) that fall due

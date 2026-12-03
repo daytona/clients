@@ -1358,7 +1358,18 @@ export class WaitHub {
       const waitedSince = source.waitedSince.get(sid)
       // The newer start of the two, as a new waiter would set it.
       if (waitedSince !== undefined) destination.waitedSince.set(sid, Math.max(waitedSince, destination.waitedSince.get(sid) ?? waitedSince))
-      if (preserveState) {
+      if (preserveState && source.refuted.get(sandboxIdentity(sid)) === reportKey(source.rawStates.get(sid) ?? '', sourceVersion ?? -1)) {
+        // A held report a read refuted on the source: the move drops that
+        // refutation (confirmations are per socket), so the state is not
+        // carried either; the destination's own snapshot decides, and is
+        // confirmed again if it repeats the report. Nothing older than the
+        // recorded version stays held there.
+        if (destination.versions.get(sid) === sourceVersion) {
+          destination.states.delete(sid)
+          destination.rawStates.delete(sid)
+          destination.reasons.delete(sid)
+        }
+      } else if (preserveState) {
         const sourceState = source.states.get(sid)
         if (sourceState !== undefined) destination.states.set(sid, sourceState)
         const sourceRawState = source.rawStates.get(sid)

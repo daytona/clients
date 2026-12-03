@@ -3322,6 +3322,43 @@ describe('review round 5', () => {
     }
   })
 
+  it('does not decide a new wait on a refuted held target a rekey moved to another socket', async () => {
+    // As above, but before the later wait registers its region learns an
+    // endpoint whose socket already exists (another region's): the region's
+    // socket merges into it, keeping its held states. The move drops the
+    // refutation (confirmations are per socket), so it must not carry the
+    // refuted deleted@9 either: the later wait for destroyed, registered in
+    // the same step as the merge, is not decided by it, and no read is made.
+    const api = fakeApi(() => 'booting')
+    const wsA = new FakeWebSocket()
+    const wsE = new FakeWebSocket()
+    const h = hub(api, [wsA, wsE], { finalCheckReserveMs: 0 })
+    const settled: string[] = []
+    const track = (name: string, promise: Promise<unknown>): void => {
+      void promise.then(() => settled.push(name), () => settled.push(name))
+    }
+    try {
+      track('first', h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['destroyed', 'error'])), { timeout: 0, reader: api.instance }))
+      await until(() => wsA.subscribed().flat().length === 1)
+      wsA.inject({ type: 'snapshot', id: 'abc-regiona', status: 'deleted', version: 9 })
+      const sockets = (h as unknown as { sockets: Map<string, { refuted: Map<string, unknown> }> }).sockets
+      await until(() => [...sockets.values()].some((sock) => sock.refuted.size === 1))
+      expect(api.singleReads).toEqual(['abc-regiona'])
+      // Another region's sandbox learns endpoint E: its socket exists.
+      h.learn('x-regionb', 'E')
+      track('other', h.wait('x-regionb', started(), { timeout: 0, reader: api.instance }))
+      // Region a learns the same endpoint (its socket merges into E), and the
+      // later wait registers in the same step.
+      h.learn('abc-regiona', 'E')
+      track('later', h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>(['error'])), { timeout: 0, reader: api.instance }))
+      for (let pass = 0; pass < 50; pass++) await new Promise((r) => setImmediate(r))
+      expect(settled).toEqual([])
+      expect(api.singleReads).toEqual(['abc-regiona'])
+    } finally {
+      await h.detach()
+    }
+  })
+
   it('keeps a confirmation when an older frame arrives under another spelling of the sandbox', async () => {
     // Waits on two spellings of one sandbox. failed@2 under the first starts
     // a confirming read; while it is on the wire, booting@1 arrives under the

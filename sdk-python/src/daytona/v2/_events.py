@@ -1223,7 +1223,20 @@ class WaitHub:
                 destination.waited_since[sandbox_id] = max(
                     waited_since, destination.waited_since.get(sandbox_id, waited_since)
                 )
-            if preserve_state:
+            if preserve_state and source.refuted.get(sandbox_identity(sandbox_id)) == (
+                source.raw_states.get(sandbox_id, ""),
+                source_version if source_version is not None else -1,
+            ):
+                # A held report a read refuted on the source: the move drops
+                # that refutation (confirmations are per socket), so the state
+                # is not carried either; the destination's own snapshot
+                # decides, and is confirmed again if it repeats the report.
+                # Nothing older than the recorded version stays held there.
+                if destination.versions.get(sandbox_id) == source_version:
+                    destination.states.pop(sandbox_id, None)
+                    destination.raw_states.pop(sandbox_id, None)
+                    destination.reasons.pop(sandbox_id, None)
+            elif preserve_state:
                 source_state = source.states.get(sandbox_id)
                 if source_state is not None:
                     destination.states[sandbox_id] = source_state

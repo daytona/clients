@@ -4357,6 +4357,60 @@ async def test_a_wait_registering_on_a_refuted_held_target_is_not_decided_by_it(
 
 
 @pytest.mark.anyio
+async def test_a_refuted_held_target_moved_by_a_rekey_does_not_decide_a_new_wait() -> None:
+    # As above, but before the later wait registers its region learns an
+    # endpoint whose socket already exists (another region's): the region's
+    # socket merges into it, keeping its held states. The move drops the
+    # refutation (confirmations are per socket), so it must not carry the
+    # refuted deleted@9 either: the later wait for destroyed is not decided
+    # by it, and no read is made for it before the new socket's own snapshot.
+    fc = FakeConnector()
+    ws_a = fc.prepare()
+    ws_e = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    api = _Api(lambda _sid: "booting")
+    started = _TargetPredicate(
+        states=frozenset({"started"}), terminal_states=frozenset({"destroyed", "error"})
+    )
+    gone = _TargetPredicate(states=frozenset({"destroyed"}), terminal_states=frozenset({"error"}))
+    sid = "abc-region-a"
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks.append(asyncio.create_task(hub.wait(sid, started, timeout=0)))
+            await _until(lambda: bool(_subscribed(ws_a)))
+            ws_a.inject({"type": "snapshot", "id": sid, "status": "deleted", "version": 9})
+            await _until(lambda: bool(hub._sockets[hub._socket_key_for(sid, None)[0]].refuted))
+            assert api.single_reads == [sid]
+            # Another region's sandbox learns endpoint E: its socket exists.
+            hub.learn("x-region-b", "E")
+            tasks.append(asyncio.create_task(hub.wait("x-region-b", started, timeout=0)))
+            await _until(lambda: bool(_subscribed(ws_e)))
+            # Region a learns the same endpoint: its socket merges into E,
+            # and the later wait registers in the same step, before E's
+            # re-subscribe of the moved id goes out (its snapshot is not yet
+            # on its way, so the held state is visible).
+
+            async def learn_then_wait() -> WaitOutcome:
+                hub.learn(sid, "E")
+                return await hub.wait(sid, gone, timeout=0)
+
+            later = asyncio.create_task(learn_then_wait())
+            tasks.append(later)
+            await _loop_passes()
+            assert not later.done()
+            assert not tasks[0].done()
+            assert api.single_reads == [sid]
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_an_older_frame_under_another_spelling_keeps_the_confirmation() -> None:
     # Waits on two spellings of one sandbox. failed@2 under the first starts
     # a confirming read; while it is on the wire, booting@1 arrives under the
