@@ -1,0 +1,79 @@
+sdk-ruby/spec/daytona/sandbox_get_metrics_spec.rb
+  s_663c8076fab05e::t_a34f8c44c56078 1-50
+sdk-typescript/src/__tests__/Sandbox.getMetrics.server.test.ts
+  s_663c8076fab05e::t_9b929669fdb262 1-109
+artifacts/sdk-docs/go-sdk/daytona.mdx
+  s_663c8076fab05e::t_4af428a6401c22 4993
+artifacts/sdk-docs/go-sdk/errors.mdx
+  s_663c8076fab05e::t_37a4445d4403d9 55,118,189-197
+artifacts/sdk-docs/java-sdk/errors.mdx
+  s_663c8076fab05e::t_bffe4440bfb4c3 277
+artifacts/sdk-docs/java-sdk/sandbox.mdx
+  s_663c8076fab05e::t_bd17b55dfdfe7f 408-411
+artifacts/sdk-docs/python-sdk/async/async-sandbox.mdx
+  s_663c8076fab05e::t_9ce6d25d3ff434 274-279
+artifacts/sdk-docs/python-sdk/common/errors.mdx
+  s_663c8076fab05e::t_35153f7b5e89c1 123
+artifacts/sdk-docs/python-sdk/sync/sandbox.mdx
+  s_663c8076fab05e::t_d9f85ec2f00fbc 273-278
+artifacts/sdk-docs/ruby-sdk/sandbox.mdx
+  s_663c8076fab05e::t_8636c0ca524a1f 1008-1012
+artifacts/sdk-docs/typescript-sdk/errors.mdx
+  s_663c8076fab05e::t_b3b46e6757dc89 111
+artifacts/sdk-docs/typescript-sdk/sandbox.mdx
+  s_663c8076fab05e::t_ac8be1c5b82fa2 412-419
+sdk-go/pkg/daytona/sandbox.go
+  s_663c8076fab05e::t_b27a05a58ed7ae 1266-1271,1305
+sdk-go/pkg/daytona/sandbox_test.go
+  s_663c8076fab05e::t_bedbe18b8b1d0b 1660-1707
+sdk-go/pkg/errors/errors.go
+  s_663c8076fab05e::t_b5d5c5dc883eae 51,180,326-341
+sdk-java/src/main/java/io/daytona/sdk/ExceptionMapper.java
+  s_663c8076fab05e::t_4e97412a55ba30 90-97,344-348
+sdk-java/src/main/java/io/daytona/sdk/Sandbox.java
+  s_663c8076fab05e::t_4ab9478d19fc37 24,637-643,653
+sdk-java/src/main/java/io/daytona/sdk/exception/DaytonaAuthenticationException.java
+  s_663c8076fab05e::t_10d597e026143b 9
+sdk-java/src/test/java/io/daytona/sdk/ExceptionMapperTest.java
+  s_663c8076fab05e::t_5418f9e8fbb894 46-67
+sdk-java/src/test/java/io/daytona/sdk/SandboxTest.java
+  s_663c8076fab05e::t_3f277f3e001ebe 1988-2032
+sdk-python/src/daytona/_async/sandbox.py
+  s_663c8076fab05e::t_99cd3354700515 741-746
+sdk-python/src/daytona/_sync/sandbox.py
+  s_663c8076fab05e::t_27c2b9fc84506c 774-779
+sdk-python/src/daytona/_utils/errors.py
+  s_663c8076fab05e::t_3f2e16bc92ae6c 17-18,44-49,57-58
+sdk-python/src/daytona/common/errors.py
+  s_663c8076fab05e::t_64ec3ebb08991a 125
+sdk-python/tests/conftest.py
+  s_663c8076fab05e::t_6caac2803434fe 184,188-190,203-204
+sdk-python/tests/test_async_sandbox.py
+  s_663c8076fab05e::t_71cb15ae2f2968 15,19,21,554-608
+sdk-python/tests/test_sandbox.py
+  s_663c8076fab05e::t_0c896262345b08 15,19,21,560-605
+sdk-ruby/lib/daytona/sandbox.rb
+  s_663c8076fab05e::t_f758d8c1fdc40e 530-534,542,550-551
+sdk-ruby/lib/daytona/sdk/errors.rb
+  s_663c8076fab05e::t_52c4ddd7e9af06 12-14,73
+sdk-typescript/src/Sandbox.ts
+  s_663c8076fab05e::t_12c7c2f3ac0dad 578-583
+sdk-typescript/src/errors/DaytonaError.ts
+  s_663c8076fab05e::t_dc8479d10f954e 69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a11b1a0a696ea2ee2eb45e8c7df57dfeefd332a",
+  "prompts": {},
+  "sessions": {
+    "s_663c8076fab05e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3818086ffestSx7DrQaVOstx",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
