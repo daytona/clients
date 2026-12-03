@@ -11,17 +11,23 @@ import { hasLoneSurrogate } from './pyText.js'
 
 const ATTACHMENT_KEYS = optionKeys<SandboxSecretAttachment>()({ name: true, env: true })
 
-export function serializeSandboxSecretsInput(secrets: readonly (string | SandboxSecretAttachment)[]): { secrets: (string | SandboxSecretAttachment)[] } {
+/**
+ * The `secrets` request field of a create or a replacement, checked before any
+ * request. Only create refuses empty names: replacement keeps accepting them.
+ */
+export function serializeSandboxSecretsInput(secrets: readonly (string | SandboxSecretAttachment)[], { creating = false } = {}): { secrets: (string | SandboxSecretAttachment)[] } {
   if (!Array.isArray(secrets)) throw badRequest('sandbox secrets must be an array of names or attachments')
   return {
     secrets: Array.from(secrets, (item: unknown) => {
       if (typeof item === 'string') {
+        if (creating && item === '') throw badRequest('sandbox secret names must not be empty')
         if (hasLoneSurrogate(item)) throw badRequest('sandbox secret names must not contain a lone surrogate')
         return item
       }
       if (typeof item !== 'object' || item === null || Array.isArray(item)) throw badRequest('sandbox secrets must contain names or attachments')
       const attachment = snapshotOptions('SandboxSecretAttachment', item as SandboxSecretAttachment, ATTACHMENT_KEYS)
       if (typeof attachment?.name !== 'string') throw badRequest('sandbox secret attachment name must be a string')
+      if (creating && attachment.name === '') throw badRequest('sandbox secret names must not be empty')
       if (attachment.env != null && typeof attachment.env !== 'string') throw badRequest('sandbox secret attachment env must be a string')
       if (hasLoneSurrogate(attachment.name)) throw badRequest('sandbox secret attachment name must not contain a lone surrogate')
       // An empty alias is no alias, as in Go, whose empty Env is omitted.
