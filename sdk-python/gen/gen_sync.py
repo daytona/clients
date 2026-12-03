@@ -62,7 +62,7 @@ if __name__ == "__main__":
 TARGETS: dict[str, list[str]] = {
     "daytona": ["AsyncDaytona"],
     "sandbox": ["AsyncSandbox"],
-    "process": ["AsyncProcessHandle", "AsyncProcessService", "AsyncPtyService"],
+    "process": ["AsyncProcessHandle", "AsyncPtyConnection", "AsyncProcessService", "AsyncPtyService"],
     "session": ["AsyncSession"],
     "filesystem": ["AsyncFileSystemService", "AsyncWatchHandle"],
     "git": ["AsyncGitService"],
@@ -263,7 +263,7 @@ def _members(cls: type) -> list[Method]:
     if not any(k[0] == module for k in _SOURCE_ANNOTATIONS):
         _index_source(module)
     for name, raw in vars(cls).items():
-        if not _is_public_name(name) and name not in ("__aenter__", "__aexit__"):
+        if not _is_public_name(name) and name not in ("__aenter__", "__aexit__", "__aiter__"):
             continue
         if isinstance(raw, property):
             out.append(Method(name, "property", inspect.Signature(), raw.__doc__, _ret_of(raw.fget)))
@@ -517,6 +517,13 @@ def _emit_class(module: str, cls: type) -> str:
             lines.append("")
             continue
         ret = _sync_src_type(m.src_returns) if m.src_returns is not None else _sync_type_str(m.returns)
+        if m.name == "__aiter__":
+            # `async for x in obj` becomes `for x in obj`: the twin drains the
+            # async iterator on the bridge loop.
+            lines.append(f"    def __iter__(self) -> {ret}:")
+            lines.append("        return self._bridge.iterate(self._impl.__aiter__())")
+            lines.append("")
+            continue
         if m.kind == "property":
             # A property on an async class is computed state the loop mutates
             # (a watch's exit_error / overflow_count): read it ON the loop, so

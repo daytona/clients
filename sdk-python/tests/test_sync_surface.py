@@ -97,7 +97,14 @@ def _pair_id(value: object) -> str:
 def _public_methods(cls: type) -> dict[str, object]:
     out: dict[str, object] = {}
     for name, raw in vars(cls).items():
-        if not _is_public_name(name) and name not in ("__aenter__", "__aexit__", "__enter__", "__exit__"):
+        if not _is_public_name(name) and name not in (
+            "__aenter__",
+            "__aexit__",
+            "__aiter__",
+            "__enter__",
+            "__exit__",
+            "__iter__",
+        ):
             continue
         if isinstance(raw, (property, classmethod, staticmethod)) or callable(raw):
             out[name] = raw
@@ -105,7 +112,7 @@ def _public_methods(cls: type) -> dict[str, object]:
 
 
 def _sync_name(name: str) -> str:
-    return {"__aenter__": "__enter__", "__aexit__": "__exit__"}.get(name, name)
+    return {"__aenter__": "__enter__", "__aexit__": "__exit__", "__aiter__": "__iter__"}.get(name, name)
 
 
 @pytest.mark.parametrize(("async_cls", "sync_cls"), _pairs(), ids=_pair_id)
@@ -216,7 +223,9 @@ def test_generator_has_no_per_method_knowledge_beyond_two_shared_rules() -> None
         source,
     )
     literal_names = {name.strip("\"' ") for group in comparisons for name in group.split(",")}
-    allowed = {"close", "__aenter__", "__aexit__"}  # the root client's lifecycle, wired by hand on purpose
+    # The root client's lifecycle, and the async protocols (`async with`,
+    # `async for`) that become their sync forms, wired by hand on purpose.
+    allowed = {"close", "__aenter__", "__aexit__", "__aiter__"}
     leaked = sorted(literal_names - allowed - set(_LOOP_FREE))
     assert "_LOOP_FREE" in source and "_is_internal_binder" in source
     assert leaked == [], f"generator mentions specific SDK methods: {leaked}"

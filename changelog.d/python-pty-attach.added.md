@@ -1,0 +1,12 @@
+**Python PTY attach** — the Python SDK connects to a PTY's terminal, as the
+TypeScript and Go SDKs do: `sandbox.pty.attach(...)` takes the arguments of
+`pty.start()`, starts the PTY and returns a `PtyConnection` (`AsyncPtyConnection`
+on `AsyncDaytona`) that delivers the terminal's output from its start, and
+`handle.attach()` connects to a running PTY, with live output only unless
+`cursor=` names a log position to replay from. `read()` returns the next output
+bytes (`b""` once the terminal closes, and iterating the connection yields
+them), `write()` sends input, `resize()` resizes the terminal and `close()` (or
+leaving `with` / `async with`) disconnects without stopping the process. A
+lost connection or a refused cursor raises `ConnectionError` from the read; a
+refused attach raises the process's own error (`ProcessNotFoundError` for a
+process that does not exist).
