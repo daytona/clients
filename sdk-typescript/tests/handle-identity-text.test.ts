@@ -54,6 +54,23 @@ describe('handle identity text', () => {
     }
   })
 
+  it.each([
+    ['a\nb', "'a\\nb'"],
+    ["it's", `"it's"`],
+    ['say "hi"', `'say "hi"'`],
+    [`both ' "`, `'both \\' "'`],
+    ['tab\there\\x', "'tab\\there\\\\x'"],
+    ['del\x7f\x85\u2028\x00', "'del\\x7f\\x85\\u2028\\x00'"],
+  ])('quotes %j as the Python repr() does, so it cannot split a log line', (id, quoted) => {
+    // Given
+    const process = new ProcessService(INTERNAL, toolbox(), 'sbx-1')
+    // When
+    const shown = String(process.connectSession(id))
+    // Then
+    expect(shown).toBe(`Session(sandboxId='sbx-1', id=${quoted})`)
+    expect(shown).not.toMatch(/[\n\r\u2028]/)
+  })
+
   it('follows the observed sandbox state', () => {
     // Given
     const sandbox = createSandbox('sbx-1')
