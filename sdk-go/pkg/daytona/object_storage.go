@@ -163,8 +163,13 @@ func (objStorage *objectStorage) uploadContext(
 	ctx context.Context, path, organizationID, archiveBasePath, dockerignorePath string,
 ) (string, error) {
 	// Check if path exists
-	if _, err := objStorage.statPath(path); err != nil {
+	info, err := objStorage.statPath(path)
+	if err != nil {
 		return "", errors.NewDaytonaError(fmt.Sprintf("Path does not exist: %s", path), 0, nil)
+	}
+	// Rejected with or without a .dockerignore, rather than uploaded as an empty context.
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return "", errors.NewDaytonaError(fmt.Sprintf("Path is not a regular file or directory: %s", path), 0, nil)
 	}
 
 	ignore, err := loadDockerignore(dockerignorePath)

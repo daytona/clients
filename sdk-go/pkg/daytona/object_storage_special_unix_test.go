@@ -8,6 +8,7 @@ package daytona
 import (
 	"context"
 	"net"
+	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -28,18 +29,18 @@ func makeSpecialFiles(t *testing.T, dir string) {
 	t.Cleanup(func() { _ = listener.Close() })
 }
 
-// withinDeadline fails the test instead of hanging when a FIFO is read.
-func withinDeadline(t *testing.T, run func()) {
+// withinDeadline runs run, failing the test instead of hanging when a FIFO is read. run must not
+// call t.FailNow (require.*): it runs on another goroutine, so it returns its error instead.
+func withinDeadline(t *testing.T, run func() error) error {
 	t.Helper()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		run()
-	}()
+	done := make(chan error, 1)
+	go func() { done <- run() }()
 	select {
-	case <-done:
+	case err := <-done:
+		return err
 	case <-time.After(10 * time.Second):
 		t.Fatal("the upload blocked on a special file")
+		return nil
 	}
 }
 
@@ -51,10 +52,11 @@ func TestUploadLeavesSpecialFilesOut(t *testing.T) {
 
 	for _, dockerignorePath := range []string{"", filepath.Join(contextDir, ".dockerignore")} {
 		store, storage := newContextStore(t)
-		withinDeadline(t, func() {
+		err := withinDeadline(t, func() error {
 			_, err := storage.uploadContext(context.Background(), contextDir, "org-1", "env", dockerignorePath)
-			require.NoError(t, err)
+			return err
 		})
+		require.NoError(t, err)
 		assert.Equal(t, []string{"env", "env/.dockerignore", "env/app.py"}, store.names(t), dockerignorePath)
 	}
 }
@@ -62,24 +64,32 @@ func TestUploadLeavesSpecialFilesOut(t *testing.T) {
 func TestUploadRejectsASpecialFileSource(t *testing.T) {
 	dir := t.TempDir()
 	makeSpecialFiles(t, dir)
-	_, storage := newContextStore(t)
+	writeTestFile(t, filepath.Join(dir, ".dockerignore"), "*.log\n")
 
-	withinDeadline(t, func() {
-		_, err := storage.Upload(context.Background(), filepath.Join(dir, "fifo"), "org-1", "fifo")
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "not a regular file or directory")
-	})
+	for _, name := range []string{"fifo", "sock"} {
+		for _, dockerignorePath := range []string{"", filepath.Join(dir, ".dockerignore")} {
+			store, storage := newContextStore(t)
+			err := withinDeadline(t, func() error {
+				_, err := storage.uploadContext(context.Background(), filepath.Join(dir, name), "org-1", name, dockerignorePath)
+				return err
+			})
+			require.Error(t, err, "%s %q", name, dockerignorePath)
+			assert.Contains(t, err.Error(), "not a regular file or directory")
+			assert.Zero(t, store.puts)
+		}
+	}
 }
 
 func TestFromDockerfilePathRejectsAFIFO(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "Dockerfile"), 0o644))
 
-	withinDeadline(t, func() {
+	err := withinDeadline(t, func() error {
 		_, err := FromDockerfilePath(filepath.Join(dir, "Dockerfile"))
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "is not a file")
+		return err
 	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is not a file")
 }
 
 func TestFromDockerfilePathMatchesTheContextDirectoryLiterally(t *testing.T) {
@@ -93,13 +103,48 @@ func TestFromDockerfilePathMatchesTheContextDirectoryLiterally(t *testing.T) {
 	img, err := FromDockerfilePath(dockerfile)
 
 	require.NoError(t, err)
-	sources := []string{}
-	for _, c := range img.Contexts() {
-		sources = append(sources, c.SourcePath)
-	}
 	assert.Equal(t, []string{
 		filepath.Join(root, "ctx[1]", "a.txt"),
 		filepath.Join(root, "ctx[1]", "a.txt"),
 		filepath.Join(root, "ctx[1]", "b.txt"),
-	}, sources)
+	}, contextSources(img))
+}
+
+func TestFromDockerfilePathKeepsAContextPathThatIsNotUTF8(t *testing.T) {
+	root := t.TempDir()
+	contextDir := filepath.Join(root, "ctx\xff[1]")
+	if err := os.MkdirAll(contextDir, 0o755); err != nil {
+		t.Skipf("the filesystem does not accept the name: %v", err)
+	}
+	writeTestFile(t, filepath.Join(contextDir, "a.txt"), "a")
+	dockerfile := writeDockerfile(t, filepath.Join(contextDir, "Dockerfile"), "FROM alpine\nCOPY *.txt /app/\n")
+
+	img, err := FromDockerfilePath(dockerfile)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{filepath.Join(contextDir, "a.txt")}, contextSources(img))
+}
+
+// A context source that is a symlink to a directory is archived as the link itself, with or
+// without a .dockerignore, as the Python SDK's tarfile.add archives it.
+func TestUploadArchivesASymlinkSourceAsTheLinkWithOrWithoutRules(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "real", "a.txt"), "a")
+	writeTestFile(t, filepath.Join(root, "ctx", ".dockerignore"), "*.log\n")
+	require.NoError(t, os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "ctx", "lnk")))
+
+	for _, dockerignorePath := range []string{"", filepath.Join(root, "ctx", ".dockerignore")} {
+		store, storage := newContextStore(t)
+		_, err := storage.uploadContext(context.Background(), filepath.Join(root, "ctx", "lnk"), "org-1", "lnk", dockerignorePath)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"lnk"}, store.names(t), dockerignorePath)
+	}
+}
+
+func contextSources(img *DockerImage) []string {
+	sources := []string{}
+	for _, c := range img.Contexts() {
+		sources = append(sources, c.SourcePath)
+	}
+	return sources
 }

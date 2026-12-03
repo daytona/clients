@@ -131,7 +131,10 @@ func TestFromDockerfilePathArchivesNestedSourcesAtTheirDockerfilePath(t *testing
 	writeTestFile(t, filepath.Join(dir, "src", "app.py"), "print(1)")
 	writeTestFile(t, filepath.Join(dir, "src", "lib", "util.py"), "print(2)")
 	writeTestFile(t, filepath.Join(dir, "src", "debug.log"), "log")
-	writeTestFile(t, filepath.Join(dir, ".dockerignore"), "src/*.log\n")
+	writeTestFile(t, filepath.Join(dir, "src", "lib", "trace.log"), "log")
+	writeTestFile(t, filepath.Join(dir, "src", "lib", "cache", "x.pyc"), "x")
+	// Rules for files inside the nested COPY directory apply as well.
+	writeTestFile(t, filepath.Join(dir, ".dockerignore"), "src/*.log\nsrc/lib/*.log\n**/cache\n")
 	dockerfile := writeDockerfile(t, filepath.Join(dir, "Dockerfile"), "FROM python:3.12\nCOPY src/app.py /app/\nCOPY src/lib /app/lib\n")
 	img, err := FromDockerfilePath(dockerfile)
 	require.NoError(t, err)

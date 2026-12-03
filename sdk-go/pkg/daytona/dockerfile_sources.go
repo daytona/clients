@@ -104,12 +104,13 @@ func escapeGlob(path string) string {
 	if filepath.Separator == '\\' {
 		return path
 	}
+	// Byte by byte, so that bytes which are not valid UTF-8 are copied unchanged.
 	var escaped strings.Builder
-	for _, char := range path {
-		if strings.ContainsRune(`*?[\`, char) {
-			escaped.WriteRune('\\')
+	for i := 0; i < len(path); i++ {
+		if strings.IndexByte(`*?[\`, path[i]) >= 0 {
+			escaped.WriteByte('\\')
 		}
-		escaped.WriteRune(char)
+		escaped.WriteByte(path[i])
 	}
 	return escaped.String()
 }
