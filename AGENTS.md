@@ -1059,15 +1059,15 @@ TypeScript tool).
   raising `RequestTimeoutError` (source `SDK`) or
   `SandboxTerminalStateError`. **While the events socket works, a wait reads
   the sandbox over HTTP only to confirm a terminal state, for the final
-  check's one batched read, and for a macOS `start()` / `resume()`'s read
-  after its target** (`client_rules` in
+  check's one batched read, and for the read after a macOS sandbox coming up
+  reaches `started`** (`client_rules` in
   `contract/sandbox-events-protocol.json`; Python `_events.py` `WaitHub`,
   TypeScript `events.ts` `WaitHub`, Go `internal/events` plus
   `sandbox_wait_events.go` / `sandbox_wait_confirm.go` / `batch_reads.go`;
   the user-facing statement of these rules is each SDK README's "How waits
   work", which the other docs point to): a target state the socket reports
-  ends the wait, except for a macOS `start()` / `resume()`, whose read after
-  the target (below) decides when it succeeds. A target the hub already held when the wait registered ends
+  ends the wait, except for a macOS sandbox coming up that reaches
+  `started`, whose read after the target (below) decides when it succeeds. A target the hub already held when the wait registered ends
   it too, unless it repeats a report a read refuted (then it decides nothing,
   and the new wait judges that stored read: Python `_judge_refuted_repeat`,
   TypeScript `judgeRefutedRepeat`, Go `repeatsRefuted`), and except under
@@ -1565,13 +1565,15 @@ TypeScript tool).
   among them those that do move on a transition: `spot_evicted_at` (set on an
   eviction, cleared by start and resume), the lifecycle-policy deadlines and
   the activity clock. The SDKs neither read for them nor clear them
-  themselves. The one exception is a macOS `start()` / `resume()` (Python
-  `read_after_target`, TypeScript `readAfterTarget`, Go
-  `sandboxWait.readAfterMacOSTarget`), whose boot mode and reservation change
-  and are in neither a frame nor a batch-wait item: one plain HTTP read
-  (`GET /sandboxes/{id}`, never batched) follows the target report, whether
-  a frame or a batched read reported it, while
-  budget remains (none after `destroyed`). The class is checked when the
+  themselves. The one exception is a macOS sandbox coming up: `start()` (its
+  wait for a stop or pause to settle included), `resume()`, and the create
+  and fork waits (Python `read_after_target`, TypeScript `readAfterTarget`,
+  Go `sandboxWait.readAfterMacOSTarget`), whose boot mode and reservation
+  change and are in neither a frame nor a batch-wait item: one plain HTTP
+  read (`GET /sandboxes/{id}`, never batched) follows a report of
+  `started`, whether a frame or a batched read reported it, while budget
+  remains (a settled `paused` or `stopped`, and `destroyed`, are not read;
+  neither is any target of `wait()`, and `restart()` is refused for macOS). The class is checked when the
   report arrives, so a handle built from an id alone (a by-id `resume()`)
   reads only when a read during the wait reported it macOS. Once the target
   was observed, a failed read there does not turn that success into an error;

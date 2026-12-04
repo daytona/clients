@@ -1628,9 +1628,11 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
 `create*()` and `fork()`) follows these rules; the rest of this README points here.
 
 - **A target state** the sandbox events stream reports ends the wait with no
-  further request. `start()` / `resume()` of a sandbox the handle knows is macOS when
-  the target arrives then read it once, while budget remains, for its boot
-  mode and reservation (`resume()` on a handle built from an id alone knows
+  further request. When `start()` (its wait for a stop or pause to settle
+  included), `resume()`, `create*()` or `fork()` sees a sandbox the handle
+  knows is macOS when the target arrives reach `started`, it then reads it
+  once, while budget remains, for its boot mode and reservation (a settled
+  `paused` or `stopped` is not read, nor is any target of `wait()`; `resume()` on a handle built from an id alone knows
   the class only when a read during the wait reported it). That read can
   change the outcome: when it shows another state, a terminal state no lag
   can show (`destroyed`, `error`, or `destroying`) raises
@@ -1702,8 +1704,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   snapshot or event of, is final: the wait ends with
   `NotFoundError` (for `delete()`, done).
 - **A target state the stream already held** when the wait began ends the
-  wait as it is (`start()` / `resume()` of a macOS sandbox still reads it once for
-  its boot mode and reservation, as above), except in the steps of `restart()`:
+  wait as it is (a macOS sandbox those calls see reach started is still
+  read once for its boot mode and reservation, as above), except in the steps of `restart()`:
   there a held target counts only once a fresh snapshot from the stream
   confirms it, since it may be from before the restart (a live event
   reporting the target, a new transition, decides at once). A held state that
@@ -1732,12 +1734,11 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   the client's 50 ms batching delay goes out at once, unless the client
   flushed its subscribes on that stream less than 50 ms ago: then it goes
   with the next flush. The client starts at most one subscribe flush every
-  50 ms on each stream; a flush sends one frame per 1,000 sandboxes for its
-  subscribes and as many for its unsubscribes, and one held back by the
+  50 ms on each stream; a flush sends its subscribes and its unsubscribes
+  in frames of at most 1,000 ids and 65,536 bytes, and one held back by the
   subscribe budget goes out right after the one before it. In every load
-  measured with sandbox ids up to 87 characters, the frames stayed under
-  the server's limit of 100 a second (longer ids split a flush into more
-  frames).
+  measured with sandbox ids up to 87 characters, no frame was refused by
+  the server's frame bucket (longer ids split a flush into more frames).
   That read
   is never
   retried: a transient
@@ -1836,7 +1837,7 @@ doubling to 5 s, or the server's retry hint when longer: the error's
 `retry_after_ms` / `retry_after_seconds`, else the `Retry-After` header)
 within the same budget, and never sooner than the wait's own poll spacing
 (for batched sandbox reads 1 s, growing to 2 s as described next; for the
-reads after a macOS `start()` / `resume()` observed its target, 0.2 s doubling
+reads after a macOS sandbox was seen reaching `started`, 0.2 s doubling
 to 2 s; 0.5 s for Docker; 1 s for image and snapshot readiness). Sandbox waits that no events stream
 can decide (the stream off or unavailable) are read together, up to 200
 sandboxes and 11,000 bytes of URL-encoded ids per request (each id counted

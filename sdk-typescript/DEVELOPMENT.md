@@ -118,7 +118,9 @@ response already reports `started` returns at once, with no wait and no
 read; and a waiting fork first reads the fork's detail (its metadata), and
 waits only if that read does not already show a target. The wait itself then
 follows the rules of every wait, so a target the events stream reports ends
-it with no further read.
+it with no further read, except that a macOS sandbox reaching `started` is
+read once more for its boot mode and reservation, as after a start
+(`waitUntilCreated`, and the fork's `readAfterTarget`).
 
 `createFromBuild()` always waits for the image build with its independent
 `buildTimeoutSeconds` budget (omitted or `0` is unbounded), then creates with

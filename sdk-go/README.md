@@ -399,9 +399,10 @@ Every duration is a `time.Duration`:
   `daytona.WaitForever` removes the SDK's wait deadline. When `Sandbox.Wait`
   or a lifecycle operation returns nil, `State()` reports the target it
   observed. They wait as described in [How waits work](#how-waits-work).
-  `Start` and `Resume` of a macOS sandbox read it once more after the target
-  is reported, while budget remains and never after destroyed, for the boot
-  mode and the reservation (`Start`, also by ID, reads the sandbox before it
+  `Start` (its wait for a stop or pause to settle included), `Resume`, and
+  the waits of `Create*` and `Fork` read a macOS sandbox once more after it
+  is reported started, while budget remains, for the boot mode and the
+  reservation (`Start`, also by ID, reads the sandbox before it
   acts, so it always knows the class; `Client.Resume` by ID knows the class
   only when a read during the wait reported it): a failed read keeps the
   observed success, and a read
@@ -467,8 +468,8 @@ Every duration is a `time.Duration`:
   5xx other than 501) with backoff (200 ms doubling to 5 s, or the server's
   `RetryAfter` when longer) within the same budget, and never sooner than the
   wait's own poll spacing (for batched sandbox reads 1 s, growing to 2 s as
-  described next; for the reads after a macOS `Start` / `Resume` observed its
-  target, 200 ms doubling to 2 s; 500 ms for Docker; 1 s for image and
+  described next; for the reads after a macOS sandbox was seen reaching
+  started, 200 ms doubling to 2 s; 500 ms for Docker; 1 s for image and
   snapshot readiness). Sandbox waits that no events stream can decide (the
   stream off or unavailable) are read together, up to 200 sandboxes and
   11,000 bytes of URL-encoded ids per request (each id counted with its
@@ -499,9 +500,11 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
 `Create*` and `Fork`) follows these rules; the rest of this README points here.
 
 - **A target state** the sandbox events stream reports ends the wait with no
-  further request. `Start` / `Resume` of a sandbox the handle knows is macOS when
-  the target arrives then read it once, while budget remains, for its boot
-  mode and reservation (`Resume` on a handle built from an id alone knows
+  further request. When `Start` (its wait for a stop or pause to settle
+  included), `Resume`, `Create*` or `Fork` sees a sandbox the handle knows
+  is macOS when the target arrives reach started, it then reads it once,
+  while budget remains, for its boot mode and reservation (a settled paused
+  or stopped is not read, nor is any target of `Sandbox.Wait`; `Resume` on a handle built from an id alone knows
   the class only when a read during the wait reported it). That read can
   change the outcome: when it shows another state, a terminal state no lag
   can show (`destroyed`, `error`, or `destroying`) returns
@@ -572,8 +575,8 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   snapshot or event of, is final: the wait ends with
   `daytona.ErrNotFound` (for `Delete`, done).
 - **A target state the stream already held** when the wait began ends the
-  wait as it is (`Start` / `Resume` of a macOS sandbox still reads it once for
-  its boot mode and reservation, as above), except in the steps of `Restart`:
+  wait as it is (a macOS sandbox those calls see reach started is still
+  read once for its boot mode and reservation, as above), except in the steps of `Restart`:
   there a held target counts only once a fresh snapshot from the stream
   confirms it, since it may be from before the restart (a live event
   reporting the target, a new transition, decides at once). A held state that
@@ -602,11 +605,10 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   the client's 50 ms batching delay goes out at once, unless the client
   flushed its subscribes on that stream less than 50 ms ago: then it goes
   with the next flush. The client flushes subscribes at most every 50 ms on
-  each stream; a flush sends one frame per 1,000 sandboxes for its
-  subscribes and as many for its unsubscribes. In every load measured
-  with sandbox ids up to 87 characters, the frames stayed under the
-  server's limit of 100 a second (longer ids split a flush into more
-  frames). That read
+  each stream; a flush sends its subscribes and its unsubscribes in frames
+  of at most 1,000 ids and 65,536 bytes. In every load measured with
+  sandbox ids up to 87 characters, no frame was refused by the server's
+  frame bucket (longer ids split a flush into more frames). That read
   is never
   retried: a transient
   failure leaves the wait to time out with it as the cause, and so does an

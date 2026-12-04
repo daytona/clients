@@ -245,8 +245,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   false while the socket decides; with a channel closed when that flips). The wait engine
   (`sandbox_wait_events.go`, `waitObserver`) follows the events contract's
   `client_rules`, as the README's "How waits work" states them: a target
-  report decides with no read (a macOS start or resume then reads once while
-  budget remains); while the socket decides, the sandbox is read only to
+  report decides with no read (a macOS sandbox coming up that reaches
+  started, in Start, its settling wait, Resume, Create* or Fork, then reads
+  once while budget remains); while the socket decides, the sandbox is read only to
   confirm a terminal report that is not a target (any of the wait's
   terminal states, an operation's own failure states such as `started` for
   a pause or `stopped` / `paused` for a joined start included), live or
@@ -296,7 +297,7 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   together at the same step fall due together and are gathered again. A target frame queued while a wait was busy with
   a read, newer than the report, wins over a read that would raise, and is
   decided as any target frame is (`queuedTargetWins` through `decide`: a
-  macOS start or resume reads once more after it, as it does after a
+  macOS sandbox coming up reads once more after started, as it does after a
   target a confirming read shows, own, shared or stored, `judge`; the other
   queued frames are handled next, `queued`),
   except for a restart step a held target or a snapshot answering a
@@ -323,8 +324,8 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   a due re-read, and the final check's LIMIT and unsent signals, take those
   frames before they start a read (`onReread`, `queueDelivered`).
   A close and a cancellation, the caller's own context deadline included,
-  still win at once; a macOS `start()` / `resume()`'s read after its target
-  decides on its own.
+  still win at once; the read after a macOS sandbox coming up reaches
+  started decides on its own.
   A read showing a state the wait goes on through refutes the
   report for that wait (`raw status @ version`, `reportKey`): frames and held
   states repeating it decide nothing, and while it repeats it is re-read on a

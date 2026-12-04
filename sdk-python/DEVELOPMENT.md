@@ -188,7 +188,7 @@ rules below. A fork's handle keeps its detail read, made before its wait.
 Reads in `_wait_for_state`:
 
 - A wait decided by a target event makes no further request, except
-  `start()` / `resume()` of a macOS sandbox (the last bullet)
+  a macOS sandbox coming up that reaches `started` (the last bullet)
   (`_on_observed` takes the frame's state and error message verbatim, so
   a frame without one clears the handle's; only `_observe_destroyed`, for a
   404 during a delete, keeps a message held with `destroyed` through
@@ -197,7 +197,7 @@ Reads in `_wait_for_state`:
 - The rules themselves are in the README's "How waits work"; this is where
   they live. While the socket works, the sandbox is read over HTTP only to
   confirm a terminal report, for the final check's one batched read, and for
-  a macOS `start()` / `resume()`'s read after its target (`WaitHub`,
+  the read after a macOS sandbox coming up reaches `started` (`WaitHub`,
   contract `client_rules`). A terminal report
   that is not a target (any of the wait's terminal states: `error`,
   `destroyed`, and `destroying` unless the wait targets `destroyed`, as a
@@ -330,10 +330,13 @@ Reads in `_wait_for_state`:
   batch failure is retried next round (again not for the final check), and
   any other fails the round's waiters, marked
   (`mark_batch_request_failure`) so a 404 there is never a missing sandbox.
-- The macOS post-target read: only `start()` / `resume()` pass
+- The macOS post-target read: `start()` (its settling wait included),
+  `resume()` and the create and fork waits
+  (`_wait_without_raising_for_its_end`) pass
   `read_after_target=self._is_macos`, checked when the report arrives, for
   the boot mode and the reservation. It happens while budget remains and
-  never after `destroyed`. A failed read is suppressed and the observed
+  only for `started` (not for a settled `paused` or `stopped`, nor
+  `destroyed`). A failed read is suppressed and the observed
   success stands, unless the client was closed or the call cancelled; a successful one decides (a target returns, `destroyed` /
   `error` raise, `destroying` raises unless the wait targets `destroyed`, any
   other state polls on under the same deadline).
@@ -346,10 +349,17 @@ server holds a loose
 slice, so such a failure is reported up to one 30-second slice later; a loose
 `wait=running` answers `stopped` at once, so a lagging `stopped` row can still
 fail a joined start (an accepted residual risk). Create uses whole-second `wait_seconds`;
-fork permits fractions and uses `0` to skip waiting. Linux forks refresh the
-source before submission when waiting: running sources wait for `started`,
-paused sources retaining memory wait for `paused`, and other sources wait for
-`stopped`. macOS forks wait for `started` or `stopped`.
+fork permits fractions and uses `0` to skip waiting. Forks refresh the source
+before submission when waiting (`_fork_wait_targets`, as TypeScript's
+`forkWaitStates` and Go's `forkWaitTargets`), and the source's read state
+picks the target:
+
+- `started`, `queued`, `creating` or `starting`: `started`;
+- `paused` or `pausing`: `paused` for a Linux source keeping memory (the
+  default), else `stopped` (a macOS source, or `memory=False`);
+- `stopped` or `stopping`: `stopped`;
+- `unknown`, `error`, `destroying` or `destroyed`: the first of `started`,
+  `paused` and `stopped`.
 
 `create_from_build()` submits the build as an ordinary request (bounded by
 `request_timeout`), then always waits for the image with its independent
