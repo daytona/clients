@@ -695,6 +695,10 @@ class _SocketState:
     reconnect_attempt: int = 0
     mint_refusals: int = 0
     permanent_fallback: bool = False
+    # The socket serves an endpoint learned from an API response, not a
+    # region's own stream: a NOT_FOUND from it is no answer, and its region's
+    # ids ask the region's stream (_retry_region).
+    learned: bool = False
     # The socket's waiters are read with batched reads (fallback, or a mint
     # refused) until the socket opens.
     reading: bool = False
@@ -1213,7 +1217,7 @@ class WaitHub:
         endpoint_sock = self._sockets.get(endpoint)
 
         if previous_endpoint_sock is not None and previous_endpoint != endpoint:
-            destination = endpoint_sock or self._ensure_socket(endpoint, region)
+            destination = endpoint_sock or self._ensure_socket(endpoint, region, learned=True)
             self._move_socket_subscriptions(
                 previous_endpoint, previous_endpoint_sock, destination, preserve_state=False
             )
@@ -1226,6 +1230,7 @@ class WaitHub:
             # Simple rename: region socket becomes endpoint socket
             del self._sockets[region]
             region_sock.key = endpoint
+            region_sock.learned = True
             self._sockets[endpoint] = region_sock
         else:
             self._move_socket_subscriptions(region, region_sock, endpoint_sock, preserve_state=True)
@@ -1355,9 +1360,9 @@ class WaitHub:
         hint = next((w.region_hint for w in self._waiters.get(sandbox_id, []) if w.region_hint), None)
         return self._socket_key_for(sandbox_id, hint)[1]
 
-    def _ensure_socket(self, key: str, region: str) -> _SocketState:
+    def _ensure_socket(self, key: str, region: str, *, learned: bool = False) -> _SocketState:
         if key not in self._sockets:
-            self._sockets[key] = _SocketState(key=key, region=region)
+            self._sockets[key] = _SocketState(key=key, region=region, learned=learned)
         return self._sockets[key]
 
     def _ensure_socket_task(self, sock: _SocketState) -> None:
@@ -1443,7 +1448,7 @@ class WaitHub:
             self._read_waiter(waiter)
         else:
             key, region = self._socket_key_for(sandbox_id, region_hint)
-            sock = self._ensure_socket(key, region)
+            sock = self._ensure_socket(key, region, learned=region in self._learned)
             sock.idle_since = None
             held = (
                 sock.states.get(sandbox_id)
@@ -3291,17 +3296,12 @@ class WaitHub:
 
     def _dispatch_not_found(self, sock: _SocketState, sandbox_id: str, *, was_known: bool) -> None:
         """Handle NOT_FOUND error frame."""
-        region = self._routing_region(sandbox_id)
-        endpoint = self._learned.get(region)
-        # Was this id assigned to a discovered service endpoint?
-        discovered_endpoint = endpoint is not None and sock.key == endpoint
-
-        if discovered_endpoint:
-            # Contradiction: a real id from a real response is unknown to the
-            # discovered endpoint. Evict the entry and retry once by region.
-            del self._learned[region]
-            self._release_subscription(sock, sandbox_id)
-            asyncio.get_running_loop().create_task(self._retry_via_region(sandbox_id, region))
+        if sock.learned:
+            # A socket chosen by a learned endpoint: its NOT_FOUND is no
+            # answer, whatever ``was_known`` says. Decided by the socket
+            # itself, not the region map, so every NOT_FOUND from it is
+            # handled alike, also after the first changed the map.
+            self._retry_region(sock, self._routing_region(sandbox_id))
             return
 
         # No discovered endpoint: apply was_known semantics.
@@ -3496,17 +3496,40 @@ class WaitHub:
             if not w.future.done():
                 w.future.set_exception(error)
 
-    async def _retry_via_region(self, sandbox_id: str, region: str) -> None:
-        """Retry subscription on a region-keyed socket after endpoint eviction."""
-        if not self._waiters.get(sandbox_id):
-            return
-        sock = self._ensure_socket(region, region)
-        self._subscribe_id(sock, sandbox_id)
-        self._ensure_socket_task(sock)
-        sock.wake.set()
+    def _retry_region(self, sock: _SocketState, region: str) -> None:
+        """A learned socket's NOT_FOUND for an id of ``region``: forget the
+        region's endpoint if it still points at ``sock``, and move every id
+        of that region waited on there to the region's own socket, which
+        subscribes them in its next flush (one batch). Ids of other regions
+        sharing ``sock`` stay. Nothing the old socket held about a moved id
+        goes with it, and a frame it sends for one later decides nothing:
+        the id is no longer its subscription."""
+        if self._learned.get(region) == sock.key:
+            del self._learned[region]
+        moving = [
+            sandbox_id
+            for sandbox_id in sock.subscriptions
+            if self._waiters.get(sandbox_id) and self._routing_region(sandbox_id) == region
+        ]
+        destination = self._ensure_socket(region, region)
+        for sandbox_id in moving:
+            self._release_subscription(sock, sandbox_id)
+            self._subscribe_id(destination, sandbox_id)
+        destination.idle_since = None
+        for sandbox_id in moving:
+            for waiter in self._waiters.get(sandbox_id, []):
+                if destination.reading:
+                    self._read_waiter(waiter)
+                elif not waiter.read_once:
+                    self._stop_reading(waiter)
+        if not destination.permanent_fallback:
+            self._ensure_socket_task(destination)
+        destination.wake.set()
+        # A final check waiting for its re-subscribe looks at its new socket.
         self._signal_subscribes()
-        if sock.ws is not None:
-            await self._send_subscribe_ids(sock, [sandbox_id])
+        if destination.ws is not None and self._has_any_waiter_for(destination):
+            self._ensure_stale_sweep(destination)
+        self._enqueue_subscribe_ids(destination, moving)
 
     # ------------------------------------------------------------------
     # Subscribe / unsubscribe helpers

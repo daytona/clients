@@ -6047,3 +6047,70 @@ async def test_a_newer_target_delivered_during_a_confirming_read_wins_over_its_a
             assert len(reads) == 1
     finally:
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("order", ["together", "second_after_the_move"])
+async def test_every_not_found_from_a_stale_learned_endpoint_asks_the_region(
+    monkeypatch: pytest.MonkeyPatch, order: str
+) -> None:
+    # Two accepted deletes of region a and a wait of region b ride one
+    # learned socket; the a sandboxes were seen (deleting). The learned
+    # socket answers NOT_FOUND (was_known=false) for both a ids, the second
+    # with the first or after the move, followed there by a deleted
+    # snapshot. Both a ids re-subscribe on the region's socket in one frame;
+    # neither delete completes, nothing is read, and the region's own
+    # snapshots decide them. The b wait stays on the learned socket.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
+    monkeypatch.delenv("DAYTONA_SANDBOX_EVENTS", raising=False)
+    fc = FakeConnector()
+    learned = fc.prepare()
+    regional = fc.prepare()
+    client = _client(monkeypatch, fc)
+    ids = ["abc-region-a", "def-region-a"]
+    api = _Api(lambda _sid: "deleting")
+    tasks: List[asyncio.Task[object]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            router.delete(url__regex=r"/sandboxes/[^/]+$").respond(202, json={})
+            handles = [lazy_sandbox(client, sid) for sid in ids]
+            other = lazy_sandbox(client, "ghi-region-b")
+            hub = handles[0]._events_hub()
+            hub.learn(ids[0], "shared")
+            hub.learn("ghi-region-b", "shared")
+            tasks = [asyncio.create_task(handle.delete(timeout=0)) for handle in handles]
+            tasks.append(asyncio.create_task(other.wait(timeout=0)))
+            await _advance_until(clock, lambda: sum(map(len, _subscribed(learned))) == 3)
+            for sid in ids:
+                learned.inject({"type": "snapshot", "id": sid, "status": "deleting", "version": 1})
+            learned.inject({"type": "snapshot", "id": "ghi-region-b", "status": "booting", "version": 1})
+            await clock.advance(0.0)
+            learned.inject({"type": "error", "id": ids[0], "code": "NOT_FOUND", "was_known": False})
+            if order == "together":
+                learned.inject({"type": "error", "id": ids[1], "code": "NOT_FOUND", "was_known": False})
+            await _advance_until(clock, lambda: bool(_subscribed(regional)))
+            if order != "together":
+                learned.inject({"type": "error", "id": ids[1], "code": "NOT_FOUND", "was_known": False})
+                learned.inject({"type": "snapshot", "id": ids[1], "status": "deleted", "version": 9})
+            await clock.advance(1.0)
+            assert [sorted(frame) for frame in _subscribed(regional)] == [sorted(ids)]
+            assert not any(task.done() for task in tasks)
+            assert api.batches == [] and api.single_reads == []
+            assert "region-a" not in hub._learned and hub._learned.get("region-b") == "shared"
+            # The region's own snapshots decide them.
+            for sid in ids:
+                regional.inject({"type": "snapshot", "id": sid, "status": "deleted", "version": 2})
+            await _advance_until(clock, lambda: all(task.done() for task in tasks[:2]))
+            assert [task.exception() for task in tasks[:2]] == [None, None]
+            assert [handle.state for handle in handles] == ["destroyed", "destroyed"]
+            # And the learned socket still decides the b wait.
+            learned.inject({"type": "event", "id": "ghi-region-b", "status": "running", "version": 2})
+            await _advance_until(clock, tasks[2].done)
+            assert tasks[2].exception() is None
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await client.close()
