@@ -1,0 +1,19 @@
+sdk-typescript/package-lock.json
+  s_22c385da9a60a8::t_f413da4ffef1b1 1732-1734,1752-1754,1772-1774,1792-1794,1812-1814,1832-1834,1852-1854,1872-1874,2092-2094,2116-2118,2140-2142,2164-2166,2188-2190,2212-2214,2692-2694,2709-2711,2726-2728,2743-2745,2760-2762,2777-2779,2794-2796,2811-2813,2828-2830,2845-2847
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4719ea73c91248be5431cf85824ec217eec07c79",
+  "prompts": {},
+  "sessions": {
+    "s_22c385da9a60a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb7f528ffetVZJUeyKUkXdpe",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
