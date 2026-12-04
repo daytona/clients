@@ -4391,3 +4391,60 @@ describe('a confirming read on the wire', () => {
     }
   })
 })
+
+describe('a stale learned destination', () => {
+  it.each(['together', 'second after the move'] as const)('sends every NOT_FOUND of its region to the region socket (%s)', async (order) => {
+    // Two waits of region a (for destroyed) and one of region b ride one
+    // learned socket; the a sandboxes were seen (deleting). The learned
+    // socket answers NOT_FOUND (was_known=false) for both a ids, the second
+    // with the first or after the move, followed there by a deleted
+    // snapshot. Both a ids re-subscribe on the region socket in one frame;
+    // neither wait ends, nothing is read, and the region's own snapshots
+    // decide them. The b wait stays on the learned socket.
+    useVirtualTime()
+    const api = fakeApi(() => 'deleting')
+    const learnedWs = new FakeWebSocket()
+    const regionalWs = new FakeWebSocket()
+    const h = hub(api, [learnedWs, regionalWs])
+    const ids = ['abc-regiona', 'def-regiona']
+    try {
+      h.learn(ids[0]!, 'shared')
+      h.learn('ghi-regionb', 'shared')
+      const destroyed = targetPredicate(new Set<SandboxState>(['destroyed']), new Set<SandboxState>(['error']))
+      const settled: Array<string | undefined> = [undefined, undefined, undefined]
+      const waits = [
+        ...ids.map((id) => h.wait(id, destroyed, { timeout: 0, reader: api.instance })),
+        h.wait('ghi-regionb', started(), { timeout: 0, reader: api.instance }),
+      ]
+      waits.forEach((w, index) => {
+        w.then((outcome) => { settled[index] = outcome.state }, (error: unknown) => { settled[index] = String(error) })
+      })
+      await advanceUntil(() => learnedWs.subscribed().flat().length === 3)
+      for (const id of ids) learnedWs.inject({ type: 'snapshot', id, status: 'deleting', version: 1 })
+      learnedWs.inject({ type: 'snapshot', id: 'ghi-regionb', status: 'booting', version: 1 })
+      await jest.advanceTimersByTimeAsync(0)
+      learnedWs.inject({ type: 'error', id: ids[0], code: 'NOT_FOUND', was_known: false })
+      if (order === 'together') learnedWs.inject({ type: 'error', id: ids[1], code: 'NOT_FOUND', was_known: false })
+      await advanceUntil(() => regionalWs.subscribed().length > 0)
+      if (order !== 'together') {
+        learnedWs.inject({ type: 'error', id: ids[1], code: 'NOT_FOUND', was_known: false })
+        learnedWs.inject({ type: 'snapshot', id: ids[1], status: 'deleted', version: 9 })
+      }
+      await jest.advanceTimersByTimeAsync(1_000)
+      expect(regionalWs.subscribed().map((frame) => [...frame].sort())).toEqual([[...ids].sort()])
+      expect(settled).toEqual([undefined, undefined, undefined])
+      expect(api.singleReads).toEqual([])
+      expect(api.batches).toEqual([])
+      // The region's own snapshots decide them.
+      for (const id of ids) regionalWs.inject({ type: 'snapshot', id, status: 'deleted', version: 2 })
+      await jest.advanceTimersByTimeAsync(0)
+      expect(settled.slice(0, 2)).toEqual(['destroyed', 'destroyed'])
+      // And the learned socket still decides the b wait.
+      learnedWs.inject({ type: 'event', id: 'ghi-regionb', status: 'running', version: 2 })
+      await jest.advanceTimersByTimeAsync(0)
+      expect(settled[2]).toBe('started')
+    } finally {
+      await h.detach()
+    }
+  })
+})

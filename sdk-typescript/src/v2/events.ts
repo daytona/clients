@@ -1010,6 +1010,8 @@ function timeoutError(sandboxId: string, cause?: unknown): RequestTimeoutError {
 interface SocketState {
   key: string
   readonly region: string
+  /** The socket serves a destination learned from an API response, not a region's own stream: a NOT_FOUND from it is no answer, and its region's ids ask the region's stream (retryRegion). */
+  learned: boolean
   readonly subscriptions: Set<string>
   /** How many of `subscriptions` have a live waiter: kept at every change of either (subscribeId, unsubscribeId, clearSubscriptions, the waiter add and remove paths), so hasAnyWaiterFor is O(1). A scan of a set that many waits just left walks the entries they left behind. */
   waiting: number
@@ -1390,7 +1392,7 @@ export class WaitHub {
     const destinationSocket = this.sockets.get(destination)
 
     if (previousSocket !== undefined && previousDestination !== destination) {
-      const targetSocket = destinationSocket ?? this.ensureSocket(destination, region)
+      const targetSocket = destinationSocket ?? this.ensureSocket(destination, region, true)
       this.moveSocketSubscriptions(previousSocket.key, previousSocket, targetSocket, false)
       return
     }
@@ -1401,6 +1403,7 @@ export class WaitHub {
       // Reuse the regional socket under the learned destination key.
       this.sockets.delete(region)
       regionalSocket.key = destination
+      regionalSocket.learned = true
       this.sockets.set(destination, regionalSocket)
     } else {
       this.moveSocketSubscriptions(region, regionalSocket, destinationSocket, true)
@@ -1513,12 +1516,13 @@ export class WaitHub {
     return this.socketKeyFor(sandboxId, hint)[1]
   }
 
-  private ensureSocket(key: string, region: string): SocketState {
+  private ensureSocket(key: string, region: string, learned = false): SocketState {
     let sock = this.sockets.get(key)
     if (sock === undefined) {
       sock = {
         key,
         region,
+        learned,
         subscriptions: new Set(),
         waiting: 0,
         consecutiveFailures: 0,
@@ -1639,7 +1643,7 @@ export class WaitHub {
       this.readWaiter(waiter)
     } else {
       const [key, region] = this.socketKeyFor(sandboxId, regionHint)
-      const sock = this.ensureSocket(key, region)
+      const sock = this.ensureSocket(key, region, this.learned.has(region))
       let held = sock.subscriptions.has(sandboxId) && !sock.snapshotPending.has(sandboxId)
         ? sock.states.get(sandboxId)
         : undefined
@@ -3525,20 +3529,16 @@ export class WaitHub {
   }
 
   private dispatchNotFound(sock: SocketState, sandboxId: string, wasKnown: boolean): void {
-    const region = this.routingRegion(sandboxId)
-    const destination = this.learned.get(region)
-    // A learned destination may become stale.
-    const mapRouted = destination !== undefined && sock.key === destination
-
-    if (mapRouted) {
-      // Forget the stale destination and retry through the sandbox's region.
-      this.learned.delete(region)
-      this.releaseSubscription(sock, sandboxId)
-      void this.retryViaRegion(sandboxId, region)
+    if (sock.learned) {
+      // A socket chosen by a learned destination: its NOT_FOUND is no answer,
+      // whatever `was_known` says. Decided by the socket itself, not the
+      // region map, so every NOT_FOUND from it is handled alike, also after
+      // the first changed the map.
+      this.retryRegion(sock, this.routingRegion(sandboxId))
       return
     }
 
-    // Not map-routed: apply was_known semantics.
+    // A region's own stream: apply was_known semantics.
     if (wasKnown || this.known.has(sandboxId)) {
       this.failWaiters(
         sandboxId,
@@ -3721,17 +3721,40 @@ export class WaitHub {
     }
   }
 
-  private async retryViaRegion(sandboxId: string, region: string): Promise<void> {
-    if ((this.waiters.get(sandboxId)?.length ?? 0) === 0) return
-    const sock = this.ensureSocket(region, region)
-    this.clearIdleClose(sock)
-    setLoopHold(sock.ws, true)
-    this.subscribeId(sock, sandboxId)
-    this.ensureSocketLoop(sock)
-    sock.wake?.()
-    if (sock.ws !== undefined && sock.ws.readyState === WS_OPEN) {
-      await this.sendSubscribeIds(sock, [sandboxId])
+  /**
+   * A learned socket's NOT_FOUND for an id of `region`: forget the region's
+   * destination if it still points at `sock`, and move every id of that
+   * region waited on there to the region's own socket, which subscribes them
+   * in its next flush (one batch). Ids of other regions sharing `sock` stay.
+   * Nothing the old socket held about a moved id goes with it, and a frame it
+   * sends for one later decides nothing: the id is no longer its subscription.
+   */
+  private retryRegion(sock: SocketState, region: string): void {
+    if (this.learned.get(region) === sock.key) this.learned.delete(region)
+    const moving = [...sock.subscriptions].filter(
+      (sid) => (this.waiters.get(sid)?.length ?? 0) > 0 && this.routingRegion(sid) === region,
+    )
+    const destination = this.ensureSocket(region, region)
+    for (const sid of moving) {
+      this.releaseSubscription(sock, sid)
+      this.subscribeId(destination, sid)
     }
+    this.clearIdleClose(destination)
+    setLoopHold(destination.ws, true)
+    for (const sid of moving) {
+      for (const waiter of this.waiters.get(sid) ?? []) {
+        if (destination.reading) this.readWaiter(waiter)
+        else if (!waiter.readOnce) this.stopReading(waiter)
+      }
+    }
+    if (!destination.permanentFallback) this.ensureSocketLoop(destination)
+    destination.wake?.()
+    // A final check waiting for its re-subscribe looks at its new socket.
+    this.notifySubscribes()
+    if (destination.ws !== undefined && destination.ws.readyState === WS_OPEN && this.hasAnyWaiterFor(destination)) {
+      this.armStaleSweep(destination)
+    }
+    this.enqueueSubscribeIds(destination, moving)
   }
 
   // ------------------------------------------------------------------
