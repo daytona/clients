@@ -27,6 +27,7 @@ import respx
 from _handles import lazy_sandbox
 from test_core import _sandbox_detail_payload, bind_api
 from test_events import _API_KEY, _API_URL, FakeConnector, FakeWS, ticket_mock
+from test_events_socket_only import _advance_until, _VirtualTime
 
 import daytona.v2._events as events_module
 from daytona.v2._core import RequestSpec
@@ -228,12 +229,25 @@ async def test_a_silent_socket_after_the_final_check_reads_once_in_a_batch(
 ) -> None:
     # The socket answers the first subscribe, then says nothing: the final
     # check's re-subscribe gets no frame within the pong deadline, so the
-    # sandbox is read once, with a batched read.
+    # sandbox is read once, with a batched read. On virtual time, no jitter
+    # and no stale sweep: the re-subscribe is queued at 1.5 s of the 2 s
+    # budget and flushed, and the read follows the 0.2 s window.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.0: value)
+    for name in ("_STALE_AFTER_MIN_S", "_STALE_AFTER_S", "_STALE_AFTER_SLOW_S"):
+        monkeypatch.setattr(events_module, name, 1000.0)
     sandbox = _Sandbox("booting", "running", 0.3)
     async with _client(monkeypatch, sandbox, answers=1) as (client, api):
         sandbox.move()
         handle = _handle(client)
-        await asyncio.wait_for(handle.wait(until="started", timeout=2), timeout=5)
+        began = clock.now
+        task = asyncio.create_task(handle.wait(until="started", timeout=2))
+        await _advance_until(clock, task.done, limit=2.0)
+        task.result()
+        settled = clock.now - began
+    assert settled == pytest.approx(
+        1.5 + events_module._SUBSCRIBE_FLUSH_S + 0.2 + events_module._BATCH_GATHER_QUIET_S, abs=0.002
+    )
     assert handle.state == "started"
     assert [(spec.method, spec.path) for spec in api.specs] == [("GET", "/sandboxes/batch-wait")]
     # Unheld: the sandbox as it is now, with no target and no hold.

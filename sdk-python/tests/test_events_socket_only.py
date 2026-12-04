@@ -227,22 +227,32 @@ async def test_a_thousand_waits_on_a_healthy_socket_read_nothing_over_http(
 async def test_the_final_check_snapshot_settles_a_transition_the_socket_missed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # On virtual time, no jitter and no stale sweep: the final check
+    # re-subscribes at 1.5 s of the 2 s budget, and its snapshot (running)
+    # settles the wait then.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.0: value)
+    for name in ("_STALE_AFTER_MIN_S", "_STALE_AFTER_S", "_STALE_AFTER_SLOW_S"):
+        monkeypatch.setattr(events_module, name, 1000.0)
     fc = FakeConnector()
     client = _client(monkeypatch, fc)
     state = {"status": "booting"}
     api = _Api(lambda _sid: state["status"])
     ws = fc.prepare()
+    _answer_on_send(ws, lambda _sid: state["status"])
     try:
         with respx.mock(assert_all_called=False) as router:
             api.install(router, _ticket)
-            answer = asyncio.create_task(_answer_subscribes(ws, lambda _sid: state["status"]))
             sandbox = lazy_sandbox(client, "abc-region-a")
+            began = clock.now
             task = asyncio.create_task(sandbox.wait(timeout=2.0))
-            await asyncio.sleep(0.3)
+            await clock.advance(0.3)
             # The transition happens, and its event is lost.
             state["status"] = "running"
-            await asyncio.wait_for(task, timeout=5)
-            answer.cancel()
+            await _advance_until(clock, task.done, limit=2.0)
+            task.result()
+            settled = clock.now - began
+        assert settled == pytest.approx(1.5 + events_module._SUBSCRIBE_FLUSH_S, abs=0.002)
         assert sandbox.state == "started"
         assert api.single_reads == []
         assert api.batches == []
@@ -492,6 +502,10 @@ async def test_a_rate_limited_mint_is_not_a_failed_connect(monkeypatch: pytest.M
     # in a row do not open the 60 s fallback window of failed connects. (The
     # batch minimum interval is scaled down so the 1 s hint counts as far
     # away: the waits read only while the next mint is more than that away.)
+    # On virtual time, every jitter drawn at 0: each mint is retried exactly
+    # 1 s after the one it follows.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module.random, "uniform", lambda low, _high: low)
     fc = FakeConnector()
     monkeypatch.setattr(events_module, "_backoff", lambda _attempt: 0.0)
     monkeypatch.setattr(events_module, "_BATCH_MIN_INTERVAL_S", 0.5)
@@ -499,10 +513,9 @@ async def test_a_rate_limited_mint_is_not_a_failed_connect(monkeypatch: pytest.M
     status = {"value": "booting"}
     api = _Api(lambda _sid: status["value"])
     mint_times: List[float] = []
-    loop = asyncio.get_running_loop()
 
     def mint() -> httpx.Response:
-        mint_times.append(loop.time())
+        mint_times.append(clock.now)
         if len(mint_times) <= 3:
             return httpx.Response(
                 429, headers={"Retry-After": "1"}, json={"code": "RATE_LIMITED", "message": "slow"}
@@ -515,19 +528,22 @@ async def test_a_rate_limited_mint_is_not_a_failed_connect(monkeypatch: pytest.M
             api.install(router, mint)
             sandbox = lazy_sandbox(client, "abc-region-a")
             task = asyncio.create_task(sandbox.wait(timeout=30))
-            await _until(lambda: len(api.batches) >= 1)
-            await _until(lambda: fc.connection_count() == 1, timeout=10)
+            await _advance_until(clock, lambda: len(api.batches) >= 1)
+            await _advance_until(clock, lambda: fc.connection_count() == 1)
             sock = next(iter(client._acquire_hub()._sockets.values()))  # type: ignore[union-attr]
             assert sock.consecutive_failures == 0
             # The socket is open: its waits are no longer read.
             batches = len(api.batches)
-            await _until(lambda: len(_subscribed(ws)) >= 1)
-            await asyncio.sleep(1.5)
+            await _advance_until(clock, lambda: len(_subscribed(ws)) >= 1)
+            await clock.advance(1.5)
             assert len(api.batches) <= batches + 1
             ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 9})
-            await asyncio.wait_for(task, timeout=5)
+            await _advance_until(clock, task.done, limit=1.0)
+            task.result()
         assert api.single_reads == []
-        assert all(later - earlier >= 0.99 for earlier, later in itertools.pairwise(mint_times))
+        assert [later - earlier for earlier, later in itertools.pairwise(mint_times)] == pytest.approx(
+            [1.0, 1.0, 1.0], abs=1e-9
+        )
     finally:
         await client.close()
 
@@ -774,7 +790,8 @@ async def test_an_id_a_partial_batch_omits_keeps_waiting_and_is_read_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The first answer could not read some endpoints and omits the sandbox:
-    # it is unknown, not missing. The next round finds it.
+    # it is unknown, not missing. The next round finds it. On virtual time.
+    clock = _VirtualTime(monkeypatch)
     monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
     monkeypatch.setattr(events_module, "_BATCH_MIN_INTERVAL_S", 0.01)
     fc = FakeConnector()
@@ -786,14 +803,18 @@ async def test_an_id_a_partial_batch_omits_keeps_waiting_and_is_read_again(
             api.install(router, _ticket)
             router.delete(url__regex=r"/sandboxes/[^/]+$").mock(return_value=httpx.Response(202, json={}))
             sandbox = lazy_sandbox(client, "abc-region-a")
-            await asyncio.wait_for(sandbox.wait(timeout=10), timeout=5)
+            task = asyncio.create_task(sandbox.wait(timeout=10))
+            await _advance_until(clock, task.done, limit=1.0)
+            task.result()
             assert sandbox.state == "started"
             assert len(api.batches) == 2
             # A delete wait does not report destroyed for an unknown id either.
             api.status = lambda _sid: None
             api.batch_headers = lambda _n: {"X-Daytona-Cells-Failed": "endpoint-b"}
+            deleting = asyncio.create_task(lazy_sandbox(client, "kept-region-a").delete(timeout=0.5))
+            await _advance_until(clock, deleting.done, limit=1.0)
             with pytest.raises(RequestTimeoutError):
-                await lazy_sandbox(client, "kept-region-a").delete(timeout=0.5)
+                deleting.result()
         assert api.single_reads == []
     finally:
         await client.close()
@@ -1202,39 +1223,50 @@ async def test_a_reconnect_inside_the_final_checks_window_does_not_skip_its_read
 ) -> None:
     # The socket goes silent after its first snapshot; right after the final
     # check's re-subscribe it is replaced, and the new socket is silent too.
-    # Opening it is no frame: the wait is read once. The reconnect and the
-    # read (about 0.25 s after the re-subscribe) race on a slow runner; the
-    # read's answer is held until the new socket has subscribed, so either
-    # order ends the same way, and the 6 s budget leaves it room.
+    # Opening it is no frame: the wait is read once. On virtual time, with
+    # no jitter and no stale sweep, the second subscribe on the first socket
+    # is the final check's (queued at 4.5 s of the 6 s budget, then flushed),
+    # and the read comes the window (the 0.3 s pong deadline) after it went
+    # out.
+    clock = _VirtualTime(monkeypatch)
     monkeypatch.setattr(events_module, "_backoff", lambda _attempt: 0.0)
+    monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.0: value)
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
     hub._client_ping_after_s = 60.0
     hub._pong_deadline_s = 0.3
-    first = fc.prepare()
-    second = fc.prepare()
+    _quiet_sweep(hub)
+    first = fc.prepare(_ClockedWS())
+    second = fc.prepare(_ClockedWS())
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     api = _Api(lambda _sid: "running")
+    read_at: List[float] = []
 
-    async def held_batch(request: httpx.Request) -> httpx.Response:
-        await _until(lambda: len(_subscribed(second)) >= 1, timeout=10)
-        api.batches.append(parse_qs(urlsplit(str(request.url)).query))
+    def batch(request: httpx.Request) -> httpx.Response:
+        read_at.append(clock.now)
         return httpx.Response(200, json={"sandboxes": [_sandbox_detail_payload("abc-region-a", "running")]})
 
     try:
         with respx.mock(assert_all_called=False) as router:
-            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=held_batch)
             api.install(router, _ticket)
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+            began = clock.now
             task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=6.0))
-            await _until(lambda: len(_subscribed(first)) == 1)
+            await _advance_until(clock, lambda: len(_subscribed(first)) == 1)
             first.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
             # The final check's re-subscribe, then the socket drops.
-            await _until(lambda: len(_subscribed(first)) == 2)
+            await _advance_until(clock, lambda: len(_subscribed(first)) == 2, limit=6.0)
+            resubscribed = [at for at, kind in first.at if kind == "subscribe"][1]
+            assert resubscribed - began == pytest.approx(4.5 + hub._subscribe_flush_s, abs=1e-6)
             first.inject_close()
-            await _until(lambda: len(_subscribed(second)) == 1)
-            outcome = await asyncio.wait_for(task, timeout=10)
+            await _advance_until(clock, lambda: len(_subscribed(second)) == 1)
+            await _advance_until(clock, task.done, limit=1.0)
+            outcome = task.result()
         assert outcome.state == "started"
-        assert len(api.batches) == 1
+        assert len(read_at) == 1
+        # The one read: the window after the re-subscribe went out, then the
+        # final reads' gathering.
+        assert read_at[0] - resubscribed == pytest.approx(0.3 + events_module._BATCH_GATHER_QUIET_S, abs=1e-6)
     finally:
         await hub._close_hub()
 
@@ -4621,23 +4653,28 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(
 
 
 @pytest.mark.anyio
-async def test_a_final_checks_read_is_not_answered_by_the_request_on_the_wire() -> None:
+async def test_a_final_checks_read_is_not_answered_by_the_request_on_the_wire(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # An unheld request carrying the sandbox (a wait for several states) is
     # answered 0.5 s after it went out, before a re-issue could cancel it (1 s
     # after it went out). A plain wait for `started`, which could ride
     # otherwise, makes its final check's read while that request is on the
     # wire: that answer, from before it read, does not end it; it is read in a
     # request sent after.
+    # On virtual time, every jitter drawn at 0: the request answers exactly
+    # 0.5 s after it went out, and the next goes out 1 s after it.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module.random, "uniform", lambda low, _high: low)
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
-    loop = asyncio.get_running_loop()
     sent_at: List[float] = []
 
     class Reader:
         async def send(self, spec: RequestSpec) -> Dict[str, object]:
             if spec.on_send is not None:
                 spec.on_send()
-            sent_at.append(loop.time())
-            await asyncio.sleep(0.5)
+            sent_at.append(clock.now)
+            await clock.sleep(0.5)
             ids = str((spec.params or {})["ids"]).split(",")
             return {"sandboxes": [_sandbox_detail_payload(sid, "running") for sid in ids]}
 
@@ -4653,35 +4690,43 @@ async def test_a_final_checks_read_is_not_answered_by_the_request_on_the_wire() 
     hub._read_waiter = read_once  # type: ignore[method-assign]
     first = asyncio.create_task(hub.wait("same-region-a", several, timeout=10, reader=reader))  # type: ignore[arg-type]
     try:
-        await _until(lambda: len(sent_at) == 1)
-        await asyncio.sleep(0.1)
-        read_at = loop.time()
+        await _advance_until(clock, lambda: len(sent_at) == 1)
+        await clock.advance(0.1)
+        read_at = clock.now
         second = asyncio.create_task(hub.wait("same-region-a", final_check, timeout=10, reader=reader))  # type: ignore[arg-type]
-        outcomes = await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
+        both = asyncio.gather(first, second)
+        await _advance_until(clock, both.done, limit=3.0)
+        outcomes = both.result()
         assert [outcome.state for outcome in outcomes] == ["started", "started"]
         assert len(sent_at) == 2
         assert sent_at[1] > read_at
+        assert [at - sent_at[0] for at in sent_at] == pytest.approx([0.0, 1.0], abs=1e-9)
     finally:
         await hub._close_hub()
 
 
 @pytest.mark.anyio
-async def test_a_newcomer_that_must_not_ride_is_not_answered_by_the_request_on_the_wire() -> None:
+async def test_a_newcomer_that_must_not_ride_is_not_answered_by_the_request_on_the_wire(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # A held request carrying the sandbox is answered 0.5 s after it went out,
     # before a re-issue could cancel it (1 s after it went out). A newcomer
     # that must not ride (a joined start: `stopped` is a terminal state a
     # lagging read can show) joins while it is on the wire: that answer, from
     # before it joined, does not end it; it is read in a request sent after.
+    # On virtual time, every jitter drawn at 0: the request answers exactly
+    # 0.5 s after it went out, and the next goes out 1 s after it.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module.random, "uniform", lambda low, _high: low)
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
-    loop = asyncio.get_running_loop()
     sent_at: List[float] = []
 
     class Reader:
         async def send(self, spec: RequestSpec) -> Dict[str, object]:
             if spec.on_send is not None:
                 spec.on_send()
-            sent_at.append(loop.time())
-            await asyncio.sleep(0.5)
+            sent_at.append(clock.now)
+            await clock.sleep(0.5)
             ids = str((spec.params or {})["ids"]).split(",")
             return {"sandboxes": [_sandbox_detail_payload(sid, "running") for sid in ids]}
 
@@ -4692,14 +4737,17 @@ async def test_a_newcomer_that_must_not_ride_is_not_answered_by_the_request_on_t
     )
     first = asyncio.create_task(hub.wait("same-region-a", plain, timeout=10, reader=reader))  # type: ignore[arg-type]
     try:
-        await _until(lambda: len(sent_at) == 1)
-        await asyncio.sleep(0.1)
-        joined_at = loop.time()
+        await _advance_until(clock, lambda: len(sent_at) == 1)
+        await clock.advance(0.1)
+        joined_at = clock.now
         second = asyncio.create_task(hub.wait("same-region-a", joined_start, timeout=10, reader=reader))  # type: ignore[arg-type]
-        outcomes = await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
+        both = asyncio.gather(first, second)
+        await _advance_until(clock, both.done, limit=3.0)
+        outcomes = both.result()
         assert [outcome.state for outcome in outcomes] == ["started", "started"]
         assert len(sent_at) == 2
         assert sent_at[1] > joined_at
+        assert [at - sent_at[0] for at in sent_at] == pytest.approx([0.0, 1.0], abs=1e-9)
     finally:
         await hub._close_hub()
 
