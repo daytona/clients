@@ -178,8 +178,12 @@ func (e *entry[T]) signalSent() {
 }
 
 type session[T any] struct {
-	hub       *Hub[T]
-	region    string
+	hub    *Hub[T]
+	region string
+	// learned: the session serves an endpoint learned from an API response
+	// (its key is learned), not a region's own stream. A NOT_FOUND from it
+	// is no answer: its region's ids ask the region's stream (retryRegion).
+	learned   bool
 	wake      chan struct{}
 	entries   map[string]*entry[T]
 	permanent bool

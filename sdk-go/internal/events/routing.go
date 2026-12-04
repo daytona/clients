@@ -15,7 +15,7 @@ func (h *Hub[T]) session(key endpointKey, region string) *session[T] {
 	s := h.regions[key]
 	if s == nil {
 		s = &session[T]{
-			hub: h, region: region, wake: make(chan struct{}, 1),
+			hub: h, region: region, learned: key.learned, wake: make(chan struct{}, 1),
 			entries: make(map[string]*entry[T]), dialCancel: func() {},
 			changes: make(chan struct{}), tokens: subscribeBurst, tokensAt: h.clock.Now(),
 		}
@@ -63,6 +63,7 @@ func (h *Hub[T]) Learn(region, destination string) {
 	if h.regions[destinationKey] == nil && previous == "" {
 		h.regions[destinationKey] = source
 		delete(h.regions, key)
+		source.learned = true
 		return
 	}
 	target := h.session(destinationKey, region)
@@ -136,15 +137,32 @@ func (s *session[T]) move(id string, target *session[T]) {
 	s.changed()
 }
 
+// retryRegion handles a NOT_FOUND from a session chosen by a learned
+// endpoint, which is no answer whatever was_known says: the hub forgets the
+// id's region's endpoint if it still points here, and moves every watched id
+// of that region on this session to the region's own session, which
+// subscribes them in its next flush. Ids of other regions sharing this
+// session stay. Decided by the session's own key, not the region map, so
+// every NOT_FOUND from it is handled alike, also after the first one changed
+// the map. False for a region's own session.
 func (s *session[T]) retryRegion(id string) bool {
-	e := s.entries[id]
-	destination := s.hub.destinations[e.region]
-	key := endpointKey{value: destination, learned: true}
-	if destination == "" || s.hub.regions[key] != s {
+	if !s.learned {
 		return false
 	}
-	delete(s.hub.destinations, e.region)
-	target := s.hub.session(endpointKey{value: e.region}, e.region)
-	s.move(id, target)
+	region := s.entries[id].region
+	if destination := s.hub.destinations[region]; destination != "" &&
+		s.hub.regions[endpointKey{value: destination, learned: true}] == s {
+		delete(s.hub.destinations, region)
+	}
+	target := s.hub.session(endpointKey{value: region}, region)
+	var moving []string
+	for other, e := range s.entries {
+		if e.region == region && len(e.listeners) > 0 {
+			moving = append(moving, other)
+		}
+	}
+	for _, other := range moving {
+		s.move(other, target)
+	}
 	return true
 }

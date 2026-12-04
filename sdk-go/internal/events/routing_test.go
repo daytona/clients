@@ -210,3 +210,68 @@ func TestMovingAWatchIntoAWatchedTargetWakesItsRefusalWaitAndKeepsTheTargetsRefu
 	expectClosed(t, signal)
 	require.Equal(t, targetRefused, got)
 }
+
+func TestEveryNotFoundFromAStaleLearnedEndpointAsksTheRegion(t *testing.T) {
+	for _, order := range []string{"together", "second after the move"} {
+		t.Run(order, func(t *testing.T) {
+			// Given: two ids of region a, and one of region b, on one learned
+			// socket; the a ids have been seen (deleting).
+			f := newFixture(t, 0)
+			f.hub.Learn("a", "shared")
+			f.hub.Learn("b", "shared")
+			first, releaseFirst := f.hub.Watch(t.Context(), "first", "a")
+			defer releaseFirst()
+			p := receive(t, f.accepted)
+			nextFrame(t, p, "subscribe")
+			second, releaseSecond := f.hub.Watch(t.Context(), "second", "a")
+			defer releaseSecond()
+			other, releaseOther := f.hub.Watch(t.Context(), "other", "b")
+			defer releaseOther()
+			f.clock.advance(flushDelay)
+			nextFrame(t, p, "subscribe")
+			send(t, p, `{"type":"snapshot","id":"first","status":"deleting","version":1}`)
+			send(t, p, `{"type":"snapshot","id":"second","status":"deleting","version":1}`)
+			send(t, p, `{"type":"snapshot","id":"other","status":"running","version":1}`)
+			require.Equal(t, "deleting", receive(t, first).Status)
+			require.Equal(t, "deleting", receive(t, second).Status)
+			require.Equal(t, "running", receive(t, other).Status)
+
+			// When: the learned socket answers NOT_FOUND for both a ids
+			// (was_known=false), the second together with the first or only
+			// after the move.
+			send(t, p, `{"type":"error","id":"first","code":"NOT_FOUND","was_known":false}`)
+			if order == "together" {
+				send(t, p, `{"type":"error","id":"second","code":"NOT_FOUND","was_known":false}`)
+			}
+			regional := receive(t, f.accepted)
+			frame := nextFrame(t, regional, "subscribe")
+			if order != "together" {
+				send(t, p, `{"type":"error","id":"second","code":"NOT_FOUND","was_known":false}`)
+				send(t, p, `{"type":"snapshot","id":"second","status":"destroyed","version":9}`)
+			}
+
+			// Then: both a ids re-subscribe on the region's socket, in one
+			// frame; neither watch ends nor learns anything from the old
+			// socket; the first frames from the region's socket decide them.
+			// (as ids the client has seen).
+			require.ElementsMatch(t, []subscription{{ID: "first", Known: true}, {ID: "second", Known: true}}, subscriptions(t, frame))
+			select {
+			case update := <-first:
+				t.Fatalf("first got %+v", update)
+			case update := <-second:
+				t.Fatalf("second got %+v", update)
+			default:
+			}
+			send(t, regional, `{"type":"snapshot","id":"first","status":"deleting","version":2}`)
+			send(t, regional, `{"type":"snapshot","id":"second","status":"deleting","version":2}`)
+			require.Equal(t, "deleting", receive(t, first).Status)
+			require.Equal(t, "deleting", receive(t, second).Status)
+			require.Empty(t, f.hub.Destination("a"))
+			// And the b id stays on the learned socket, which still decides
+			// it.
+			require.Equal(t, "shared", f.hub.Destination("b"))
+			send(t, p, `{"type":"event","id":"other","status":"paused","version":2}`)
+			require.Equal(t, "paused", receive(t, other).Status)
+		})
+	}
+}
