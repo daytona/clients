@@ -2095,11 +2095,11 @@ describe('review round 4', () => {
     const keyFor = (id: string, region?: string): [string, string] => (h as unknown as { socketKeyFor(id: string, region?: string): [string, string] }).socketKeyFor(id, region)
     h.learn(bare, 'endpoint-b', 'regiona')
     // A wait on it, and on a tagged id of its region, rides that endpoint.
-    expect(keyFor(bare, 'regiona')).toEqual(['endpoint-b', 'regiona'])
-    expect(keyFor('abc-regiona')).toEqual(['endpoint-b', 'regiona'])
+    expect(keyFor(bare, 'regiona')).toEqual(['l:endpoint-b', 'regiona'])
+    expect(keyFor('abc-regiona')).toEqual(['l:endpoint-b', 'regiona'])
     // An id with no tag and no known region learns nothing.
     h.learn('0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70', 'endpoint-c')
-    expect(keyFor('0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70')).toEqual(['_', '_'])
+    expect(keyFor('0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70')).toEqual(['r:_', '_'])
     await h.detach()
   })
 
@@ -4663,7 +4663,7 @@ describe('a flush at the subscription cap', () => {
   })
 })
 
-describe('a learned value equal to a region tag', () => {
+describe('learned values and region tags key sockets apart', () => {
   /** Answers every subscribe of `notFoundId` with a NOT_FOUND it did not know, the others with a booting snapshot. */
   function notFoundSocket(notFoundId: string): FakeWebSocket {
     const ws = new FakeWebSocket()
@@ -4680,66 +4680,237 @@ describe('a learned value equal to a region tag', () => {
     return ws
   }
 
-  it.each(['before the socket', 'after the socket'] as const)('of its own region retries once (learned %s)', async (learned) => {
-    // The learned value for regiona is "regiona" itself, so the region's
-    // socket is the learned one. Every subscribe of the id gets NOT_FOUND
-    // (was_known=false): the first is no answer and the id is subscribed
-    // again by its region tag, once; the second is decided by was_known (the
-    // batched reads take the wait). Over a minute, exactly two subscribes of
-    // the id, never a loop; the socket stays as it is.
+  interface Sock { readonly region: string; readonly subscriptions: Set<string>; readonly ws?: unknown }
+
+  /** A hub whose connections record the region each dials (the last segment of its URL); no liveness pings and no stale-sweep re-subscribes, so every connection and subscribe frame is one the test names. */
+  function dialHub(api: Api, sockets: FakeWebSocket[]) {
+    const queue = [...sockets]
+    const dialled: Array<[string, FakeWebSocket]> = []
+    const h = new WaitHub(
+      API_URL,
+      'key',
+      { enabled: true, reconcileIntervalMs: 0 },
+      (url: string) => {
+        const ws = queue.shift() ?? new FakeWebSocket()
+        dialled.push([url.split('/').pop() ?? '', ws])
+        return ws as unknown as WebSocket
+      },
+      api.instance,
+      { subscribeFlushMs: 5, staleSweepTickMs: 0, finalCheckReserveMs: 0, clientPingAfterMs: 1_000_000, staleAfterMinMs: 1_000_000, staleAfterMs: 1_000_000, staleAfterSlowMs: 1_000_000 },
+    )
+    return { h, dialled, sockets: () => (h as unknown as { sockets: Map<string, Sock> }).sockets }
+  }
+
+  const layout = (sockets: Map<string, Sock>): Record<string, [string, string[]]> =>
+    Object.fromEntries([...sockets].map(([key, sock]) => [key, [sock.region, [...sock.subscriptions].sort()]]))
+  const keyOf = (sockets: Map<string, Sock>, ws: FakeWebSocket): string | undefined => [...sockets].find(([, sock]) => sock.ws === ws)?.[0]
+  const unsubscribes = (ws: FakeWebSocket): unknown[] => ws.frames().filter((frame) => frame['type'] === 'unsubscribe').map((frame) => frame['ids'])
+  const learnedOf = (h: WaitHub): Map<string, string> => (h as unknown as { learned: Map<string, string> }).learned
+
+  it.each(['before the socket', 'after the socket'] as const)('a value equal to its own region tag retries by region once (learned %s)', async (learned) => {
+    // The learned value for regiona is "regiona" itself. The id rides the
+    // learned socket, not the region's. Both answer every subscribe of the id
+    // with NOT_FOUND (was_known=false): the learned socket's is no answer and
+    // the id is subscribed again on the region's socket, once; the region's
+    // is decided by was_known (the batched reads take the wait). Over a
+    // minute, one subscribe of the id on each, never a loop. Learned after
+    // the region's socket exists, that socket becomes the learned one, and
+    // the retry moves the region's other sandbox with the id, in one frame.
     useVirtualTime()
     const api = fakeApi(() => 'booting')
-    const ws = notFoundSocket('abc-regiona')
-    const h = hub(api, [ws, new FakeWebSocket()], { finalCheckReserveMs: 0 })
+    const first = notFoundSocket('abc-regiona')
+    const second = notFoundSocket('abc-regiona')
+    const { h, dialled, sockets } = dialHub(api, [first, second])
+    let keeperSettled = false
     try {
       if (learned === 'before the socket') h.learn('abc-regiona', 'regiona')
       else {
-        void h.wait('def-regiona', started(), { reader: api.instance }).catch(() => undefined)
-        await advanceUntil(() => ws.subscribed().length > 0)
+        void h.wait('def-regiona', started(), { reader: api.instance }).then(() => { keeperSettled = true }, () => { keeperSettled = true })
+        await advanceUntil(() => first.subscribed().length > 0)
         h.learn('abc-regiona', 'regiona')
       }
       let settled = false
       void h.wait('abc-regiona', started(), { reader: api.instance }).then(() => { settled = true }, () => { settled = true })
       await jest.advanceTimersByTimeAsync(60_000)
-      expect(ws.subscribed().filter((frame) => frame.includes('abc-regiona'))).toHaveLength(2)
+      expect(dialled).toEqual([['regiona', first], ['regiona', second]])
+      expect(first.subscribed().filter((frame) => frame.includes('abc-regiona'))).toEqual([['abc-regiona']])
+      if (learned === 'before the socket') expect(second.subscribed()).toEqual([['abc-regiona']])
+      else {
+        expect(second.subscribed().map((frame) => [...frame].sort())).toEqual([['abc-regiona', 'def-regiona']])
+        expect(keeperSettled).toBe(false)
+      }
       expect(settled).toBe(false)
       expect(api.batches.length).toBeGreaterThan(0)
-      if (learned === 'after the socket') {
-        const unsubscribedDef = ws.frames().some((frame) => frame['type'] === 'unsubscribe' && JSON.stringify(frame['ids']).includes('def-regiona'))
-        expect(unsubscribedDef).toBe(false)
-      }
+      expect(learnedOf(h).size).toBe(0)
+      // The id the region's socket did not know is read in batches now.
+      expect(layout(sockets())).toEqual({
+        'l:regiona': ['regiona', []],
+        'r:regiona': ['regiona', learned === 'after the socket' ? ['def-regiona'] : []],
+      })
     } finally {
       await h.detach()
     }
   })
 
-  it("of another region retries that region's id by its tag", async () => {
-    // Region b's learned value is "regiona", region a's own tag: the b id
-    // rides region a's socket. A NOT_FOUND for it (was_known=false) is no
-    // answer: it is subscribed again on region b's socket, once, and nothing
-    // is read. Region a's own id on that socket stays where it is.
+  it("a value equal to another region's tag keeps the id off that region's socket and retries it by region", async () => {
+    // Region b's learned value is "regiona", region a's own tag. The b id
+    // rides a learned socket of its own (dialling region b), never region
+    // a's. A NOT_FOUND for it there (was_known=false) is no answer: it is
+    // subscribed again on region b's socket, once, and nothing is read.
+    // Region a's socket never sees the b id, and its own id stays on it.
     useVirtualTime()
     const api = fakeApi(() => 'booting')
-    const shared = notFoundSocket('ghi-regionb')
+    const own = new FakeWebSocket()
+    const learned = notFoundSocket('ghi-regionb')
     const regional = new FakeWebSocket()
-    const h = hub(api, [shared, regional], { finalCheckReserveMs: 0 })
+    const { h, dialled, sockets } = dialHub(api, [own, learned, regional])
     try {
       const states: Array<string | undefined> = [undefined, undefined]
       void h.wait('abc-regiona', started(), { reader: api.instance }).then((o) => { states[0] = o.state }, () => undefined)
-      await advanceUntil(() => shared.subscribed().length > 0)
+      await advanceUntil(() => own.subscribed().length > 0)
       h.learn('ghi-regionb', 'regiona')
       void h.wait('ghi-regionb', started(), { reader: api.instance }).then((o) => { states[1] = o.state }, () => undefined)
       await advanceUntil(() => regional.subscribed().length > 0)
       await jest.advanceTimersByTimeAsync(1_000)
+      expect(dialled).toEqual([['regiona', own], ['regionb', learned], ['regionb', regional]])
+      expect(own.subscribed()).toEqual([['abc-regiona']])
+      expect(learned.subscribed()).toEqual([['ghi-regionb']])
       expect(regional.subscribed()).toEqual([['ghi-regionb']])
-      expect(shared.subscribed().filter((frame) => frame.includes('ghi-regionb'))).toEqual([['ghi-regionb']])
+      expect(unsubscribes(own)).toEqual([])
+      expect(keyOf(sockets(), own)).toBe('r:regiona')
+      expect(keyOf(sockets(), regional)).toBe('r:regionb')
       expect(api.batches).toEqual([])
       expect(api.singleReads).toEqual([])
+      // Each region's socket decides its own wait.
       regional.inject({ type: 'event', id: 'ghi-regionb', status: 'running', version: 2 })
-      shared.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
+      own.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
       await jest.advanceTimersByTimeAsync(0)
       expect(states).toEqual(['started', 'started'])
-      expect(regional.subscribed().flat()).not.toContain('abc-regiona')
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it("re-learning from a value equal to another region's tag moves only that region's ids", async () => {
+    // Region b learned "regiona" (region a's own tag), then learns "cell-x".
+    // Only b's id moves, to the "cell-x" socket (dialling region b); region
+    // a's socket keeps its tag key and its own id, and is never unsubscribed.
+    useVirtualTime()
+    const api = fakeApi(() => 'booting')
+    const own = new FakeWebSocket()
+    const firstLearned = new FakeWebSocket()
+    const secondLearned = new FakeWebSocket()
+    const { h, dialled, sockets } = dialHub(api, [own, firstLearned, secondLearned])
+    try {
+      const states: Array<string | undefined> = [undefined, undefined]
+      void h.wait('abc-regiona', started(), { reader: api.instance }).then((o) => { states[0] = o.state }, () => undefined)
+      await advanceUntil(() => own.subscribed().length > 0)
+      h.learn('ghi-regionb', 'regiona')
+      void h.wait('ghi-regionb', started(), { reader: api.instance }).then((o) => { states[1] = o.state }, () => undefined)
+      await jest.advanceTimersByTimeAsync(1_000)
+      h.learn('ghi-regionb', 'cell-x')
+      await jest.advanceTimersByTimeAsync(1_000)
+      expect(dialled).toEqual([['regiona', own], ['regionb', firstLearned], ['regionb', secondLearned]])
+      expect(own.subscribed()).toEqual([['abc-regiona']])
+      expect(firstLearned.subscribed()).toEqual([['ghi-regionb']])
+      expect(secondLearned.subscribed()).toEqual([['ghi-regionb']])
+      expect(unsubscribes(own)).toEqual([])
+      expect(layout(sockets())).toEqual({ 'r:regiona': ['regiona', ['abc-regiona']], 'l:cell-x': ['regionb', ['ghi-regionb']] })
+      expect(keyOf(sockets(), own)).toBe('r:regiona')
+      expect(keyOf(sockets(), secondLearned)).toBe('l:cell-x')
+      expect(api.batches).toEqual([])
+      expect(api.singleReads).toEqual([])
+      own.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
+      secondLearned.inject({ type: 'event', id: 'ghi-regionb', status: 'running', version: 2 })
+      await jest.advanceTimersByTimeAsync(0)
+      expect(states).toEqual(['started', 'started'])
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it('a region retry lands on a socket that dials the region', async () => {
+    // Region c learned "regionb" (region b's own tag); region b then learns
+    // "cell-x" (its socket becomes that learned socket). A NOT_FOUND for c's
+    // id on its learned socket re-places it on region c's socket and forgets
+    // c's value; a new c wait joins it there. A NOT_FOUND for b's id on
+    // "cell-x" re-places it on region b's own socket. Every id ends on a
+    // socket that dials its own region.
+    useVirtualTime()
+    const api = fakeApi(() => 'booting')
+    const bSocket = new FakeWebSocket()
+    const cLearned = new FakeWebSocket()
+    const cRegional = new FakeWebSocket()
+    const bRegional = new FakeWebSocket()
+    const { h, dialled, sockets } = dialHub(api, [bSocket, cLearned, cRegional, bRegional])
+    try {
+      const settled: boolean[] = []
+      const track = (id: string): void => {
+        const index = settled.push(false) - 1
+        void h.wait(id, started(), { reader: api.instance }).then(() => { settled[index] = true }, () => { settled[index] = true })
+      }
+      track('abc-regionb')
+      await advanceUntil(() => bSocket.subscribed().length > 0)
+      h.learn('def-regionc', 'regionb')
+      track('def-regionc')
+      await advanceUntil(() => cLearned.subscribed().length > 0)
+      h.learn('abc-regionb', 'cell-x')
+      await jest.advanceTimersByTimeAsync(1_000)
+      cLearned.inject({ type: 'error', id: 'def-regionc', code: 'NOT_FOUND', was_known: false })
+      await jest.advanceTimersByTimeAsync(1_000)
+      track('ghi-regionc')
+      await jest.advanceTimersByTimeAsync(1_000)
+      bSocket.inject({ type: 'error', id: 'abc-regionb', code: 'NOT_FOUND', was_known: false })
+      await jest.advanceTimersByTimeAsync(1_000)
+      expect(learnedOf(h).size).toBe(0)
+      expect(dialled).toEqual([['regionb', bSocket], ['regionc', cLearned], ['regionc', cRegional], ['regionb', bRegional]])
+      for (const sock of sockets().values()) {
+        for (const id of sock.subscriptions) expect([id, id.split('-').pop()]).toEqual([id, sock.region])
+      }
+      expect(Object.fromEntries([...sockets()].filter(([, sock]) => sock.subscriptions.size > 0).map(([key, sock]) => [key, [...sock.subscriptions].sort()]))).toEqual({
+        'r:regionc': ['def-regionc', 'ghi-regionc'],
+        'r:regionb': ['abc-regionb'],
+      })
+      expect(keyOf(sockets(), bSocket)).toBe('l:cell-x')
+      expect(bSocket.subscribed()).toEqual([['abc-regionb']])
+      expect(cLearned.subscribed()).toEqual([['def-regionc']])
+      expect(cRegional.subscribed()).toEqual([['def-regionc'], ['ghi-regionc']])
+      expect(bRegional.subscribed()).toEqual([['abc-regionb']])
+      expect(api.batches).toEqual([])
+      expect(api.singleReads).toEqual([])
+      expect(settled).toEqual([false, false, false])
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it("re-learning from a shared learned value moves only that region's ids", async () => {
+    // Regions a and b both learned "shared": their ids ride one learned
+    // socket. Region a then learns "cell-y": only a's id moves, to a socket
+    // dialling region a; b's stays on "shared".
+    useVirtualTime()
+    const api = fakeApi(() => 'booting')
+    const shared = new FakeWebSocket()
+    const moved = new FakeWebSocket()
+    const { h, dialled, sockets } = dialHub(api, [shared, moved])
+    try {
+      const states: Array<string | undefined> = [undefined, undefined]
+      h.learn('abc-regiona', 'shared')
+      h.learn('ghi-regionb', 'shared')
+      void h.wait('abc-regiona', started(), { reader: api.instance }).then((o) => { states[0] = o.state }, () => undefined)
+      void h.wait('ghi-regionb', started(), { reader: api.instance }).then((o) => { states[1] = o.state }, () => undefined)
+      await advanceUntil(() => shared.subscribed().flat().length === 2)
+      h.learn('abc-regiona', 'cell-y')
+      await jest.advanceTimersByTimeAsync(1_000)
+      expect(moved.subscribed()).toEqual([['abc-regiona']])
+      expect(unsubscribes(shared)).toEqual([['abc-regiona']])
+      expect(dialled.map(([region]) => region)).toEqual(['regiona', 'regiona'])
+      expect(layout(sockets())).toEqual({ 'l:shared': ['regiona', ['ghi-regionb']], 'l:cell-y': ['regiona', ['abc-regiona']] })
+      expect(Object.fromEntries(learnedOf(h))).toEqual({ regiona: 'cell-y', regionb: 'shared' })
+      shared.inject({ type: 'event', id: 'ghi-regionb', status: 'running', version: 2 })
+      moved.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
+      await jest.advanceTimersByTimeAsync(0)
+      expect(states).toEqual(['started', 'started'])
     } finally {
       await h.detach()
     }

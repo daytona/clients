@@ -1007,18 +1007,33 @@ function timeoutError(sandboxId: string, cause?: unknown): RequestTimeoutError {
 // Socket state
 // ---------------------------------------------------------------------------
 
+/**
+ * A socket's key: a learned destination (the `X-Daytona-Cell` value of a
+ * response) or a region tag. The two are kept apart, as the Go SDK's
+ * `endpointKey` keeps them: a learned value equal to a region tag is still its
+ * own socket, so a region tag's socket only ever serves that region. The
+ * string is injective: the kind's letter, a colon, then the value.
+ */
+type SocketKey = string & { readonly __socketKey: true }
+
+function regionKey(region: string): SocketKey {
+  // SAFETY: the brand marks a string built by a key constructor; the "r:" kind prefix keeps it apart from every learned key.
+  return `r:${region}` as SocketKey
+}
+
+function learnedKey(destination: string): SocketKey {
+  // SAFETY: the brand marks a string built by a key constructor; the "l:" kind prefix keeps it apart from every region key.
+  return `l:${destination}` as SocketKey
+}
+
+/** The socket serves a learned destination, not a region's own stream. */
+function isLearnedKey(key: SocketKey): boolean {
+  return key.startsWith('l:')
+}
+
 interface SocketState {
-  key: string
+  key: SocketKey
   readonly region: string
-  /**
-   * The ids of `subscriptions` placed here by a learned destination (the
-   * `X-Daytona-Cell` value of a response), not by their region tag: a
-   * NOT_FOUND for one is no answer, and it is placed again by its region tag
-   * once (retryRegion). A property of the subscription, not of the socket:
-   * socket keys are plain strings, so a learned value may equal a region tag
-   * and share that region's socket.
-   */
-  readonly learnedIds: Set<string>
   readonly subscriptions: Set<string>
   /** How many of `subscriptions` have a live waiter: kept at every change of either (subscribeId, unsubscribeId, clearSubscriptions, the waiter add and remove paths), so hasAnyWaiterFor is O(1). A scan of a set that many waits just left walks the entries they left behind. */
   waiting: number
@@ -1127,7 +1142,7 @@ function removeWaiter(waiters: Map<string, Waiter[]>, w: Waiter): boolean {
 export class WaitHub {
   private readonly api: AxiosInstance
   private readonly apiUrl: string
-  private readonly sockets: Map<string, SocketState>
+  private readonly sockets: Map<SocketKey, SocketState>
   /** Called whenever a subscribe frame goes out on any socket (a final check's re-subscribe may ride a socket created after it was queued). */
   private readonly subscribeSentListeners = new Set<() => void>()
   private readonly learned: Map<string, string>
@@ -1326,14 +1341,12 @@ export class WaitHub {
   }
 
   private unsubscribeId(sock: SocketState, sandboxId: string): void {
-    sock.learnedIds.delete(sandboxId)
     if (!sock.subscriptions.delete(sandboxId)) return
     if ((this.waiters.get(sandboxId)?.length ?? 0) > 0) sock.waiting--
   }
 
   private clearSubscriptions(sock: SocketState): void {
     sock.subscriptions.clear()
-    sock.learnedIds.clear()
     sock.waiting = 0
   }
 
@@ -1396,48 +1409,51 @@ export class WaitHub {
   }
 
   private rekeySocket(region: string, previousDestination: string | undefined, destination: string): void {
-    const regionalSocket = this.sockets.get(region)
-    const previousSocket = previousDestination === undefined ? undefined : this.sockets.get(previousDestination)
-    const destinationSocket = this.sockets.get(destination)
+    const destinationKey = learnedKey(destination)
+    const destinationSocket = this.sockets.get(destinationKey)
 
-    if (previousSocket !== undefined && previousDestination !== destination) {
-      const targetSocket = destinationSocket ?? this.ensureSocket(destination, region)
-      const placedByLearned = new Set(
-        [...previousSocket.subscriptions].filter((sid) => previousSocket.learnedIds.has(sid) || this.routingRegion(sid) === region),
-      )
-      this.moveSocketSubscriptions(previousSocket.key, previousSocket, targetSocket, false, placedByLearned)
+    if (previousDestination !== undefined) {
+      const previousKey = learnedKey(previousDestination)
+      const previousSocket = this.sockets.get(previousKey)
+      if (previousSocket === undefined) return // no wait rode the previous destination
+      const targetSocket = destinationSocket ?? this.ensureSocket(destinationKey, region)
+      if ([...this.learned.values()].includes(previousDestination)) {
+        // Another region still uses the previous destination: only this
+        // region's ids move, and that socket stays for the others.
+        const moving = [...previousSocket.subscriptions].filter(
+          (sid) => (this.waiters.get(sid)?.length ?? 0) > 0 && this.routingRegion(sid) === region,
+        )
+        this.moveIds(previousSocket, targetSocket, moving)
+      } else {
+        this.moveSocketSubscriptions(previousKey, previousSocket, targetSocket, false)
+      }
       return
     }
 
+    const regionalKey = regionKey(region)
+    const regionalSocket = this.sockets.get(regionalKey)
     if (regionalSocket === undefined) return
 
-    if (destinationSocket === regionalSocket) {
-      // The learned value is the region's own tag: the socket stays, and its
-      // ids are now placed by the learned value.
-      for (const sid of regionalSocket.subscriptions) regionalSocket.learnedIds.add(sid)
-    } else if (destinationSocket === undefined) {
+    if (destinationSocket === undefined) {
       // Reuse the regional socket under the learned destination key.
-      this.sockets.delete(region)
-      regionalSocket.key = destination
-      for (const sid of regionalSocket.subscriptions) regionalSocket.learnedIds.add(sid)
-      this.sockets.set(destination, regionalSocket)
+      this.sockets.delete(regionalKey)
+      regionalSocket.key = destinationKey
+      this.sockets.set(destinationKey, regionalSocket)
     } else {
-      this.moveSocketSubscriptions(region, regionalSocket, destinationSocket, true, new Set(regionalSocket.subscriptions))
+      this.moveSocketSubscriptions(regionalKey, regionalSocket, destinationSocket, true)
     }
   }
 
   private moveSocketSubscriptions(
-    sourceKey: string,
+    sourceKey: SocketKey,
     source: SocketState,
     destination: SocketState,
     preserveState: boolean,
-    placedByLearned: ReadonlySet<string>,
   ): void {
     const movedIds = [...source.subscriptions]
 
     for (const sid of movedIds) {
       this.subscribeId(destination, sid)
-      if (placedByLearned.has(sid)) destination.learnedIds.add(sid)
       const sourceVersion = source.versions.get(sid)
       const destinationVersion = destination.versions.get(sid)
       if (sourceVersion !== undefined && (destinationVersion === undefined || sourceVersion > destinationVersion)) {
@@ -1520,11 +1536,12 @@ export class WaitHub {
   // Routing
   // ------------------------------------------------------------------
 
-  private socketKeyFor(sandboxId: string, regionHint?: string): [string, string] {
+  /** The socket key for the id (its region's learned destination, else its region tag; the two kinds never alias) and the region its socket dials. */
+  private socketKeyFor(sandboxId: string, regionHint?: string): [SocketKey, string] {
     let region = regionOf(sandboxId)
     if (region === '_' && regionHint) region = regionHint
     const destination = this.learned.get(region)
-    const key = destination ?? region
+    const key = destination === undefined ? regionKey(region) : learnedKey(destination)
     return [key, region]
   }
 
@@ -1534,13 +1551,12 @@ export class WaitHub {
     return this.socketKeyFor(sandboxId, hint)[1]
   }
 
-  private ensureSocket(key: string, region: string): SocketState {
+  private ensureSocket(key: SocketKey, region: string): SocketState {
     let sock = this.sockets.get(key)
     if (sock === undefined) {
       sock = {
         key,
         region,
-        learnedIds: new Set(),
         subscriptions: new Set(),
         waiting: 0,
         consecutiveFailures: 0,
@@ -1700,7 +1716,6 @@ export class WaitHub {
       setLoopHold(sock.ws, true)
       const fresh = !sock.subscriptions.has(sandboxId)
       this.subscribeId(sock, sandboxId)
-      if (fresh && this.learned.has(region)) sock.learnedIds.add(sandboxId)
       // The newest waiter's start: a fresh wait (a start() next to an old
       // background wait, say) gets the young schedule, not the old wait's.
       // The young schedule re-subscribes sooner, so the older wait on the
@@ -3562,12 +3577,12 @@ export class WaitHub {
   }
 
   private dispatchNotFound(sock: SocketState, sandboxId: string, wasKnown: boolean): void {
-    if (sock.learnedIds.has(sandboxId)) {
-      // An id placed by a learned destination: its NOT_FOUND is no answer,
-      // whatever `was_known` says. Decided by the subscription itself, not
-      // the region map, so every such id is handled alike, also after the
-      // first NOT_FOUND changed the map; once placed again by its region tag,
-      // its next NOT_FOUND is decided normally.
+    if (isLearnedKey(sock.key)) {
+      // A learned destination's socket: its NOT_FOUND is no answer, whatever
+      // `was_known` says. Decided by the socket's key, not the region map, so
+      // every such id is handled alike, also after the first NOT_FOUND
+      // changed the map; once placed again by its region tag, on its region's
+      // socket, its next NOT_FOUND is decided normally.
       this.retryRegion(sock, this.routingRegion(sandboxId))
       return
     }
@@ -3760,25 +3775,32 @@ export class WaitHub {
   }
 
   /**
-   * A NOT_FOUND for an id of `region` placed on `sock` by a learned
-   * destination: forget the region's destination if it still points at
-   * `sock`, and place every id of that region placed there by the learned
-   * destination again by its region tag, on the region's own socket (the same
-   * socket when the learned value is the region's tag), which subscribes them
-   * in its next flush (one batch); none is placed by a learned destination
-   * any more, so this happens once. Other ids on `sock` stay. Nothing the old
-   * socket held about a moved id goes with it, and a frame it sends for one
-   * later decides nothing: the id is no longer its subscription (or, on the
-   * same socket, a new one).
+   * A NOT_FOUND for an id of `region` on `sock`, a learned destination's
+   * socket: forget the region's destination if it still is that socket's,
+   * and place every id of that region waited on there again by its region
+   * tag, on the region's own socket (a region-kind key, so it only ever
+   * serves that region), which subscribes them in its next flush (one batch).
+   * A region's socket decides its NOT_FOUND by `was_known`, so this happens
+   * once. Ids of other regions sharing `sock` stay. Nothing the old socket
+   * held about a moved id goes with it, and a frame it sends for one later
+   * decides nothing: the id is no longer its subscription.
    */
   private retryRegion(sock: SocketState, region: string): void {
-    if (this.learned.get(region) === sock.key) this.learned.delete(region)
-    const moving = [...sock.subscriptions].filter(
-      (sid) => sock.learnedIds.has(sid) && (this.waiters.get(sid)?.length ?? 0) > 0 && this.routingRegion(sid) === region,
-    )
-    const destination = this.ensureSocket(region, region)
+    const destination = this.learned.get(region)
+    if (destination !== undefined && this.sockets.get(learnedKey(destination)) === sock) this.learned.delete(region)
+    const moving = [...sock.subscriptions].filter((sid) => (this.waiters.get(sid)?.length ?? 0) > 0 && this.routingRegion(sid) === region)
+    this.moveIds(sock, this.ensureSocket(regionKey(region), region), moving)
+  }
+
+  /**
+   * Move the subscriptions `moving` from `source` to `destination`: released
+   * on `source` (unsubscribed there, with nothing it held about them kept) and
+   * subscribed on `destination` in its next flush, one batch; their waiters
+   * follow the destination's mode (batched reads or the stream).
+   */
+  private moveIds(source: SocketState, destination: SocketState, moving: readonly string[]): void {
     for (const sid of moving) {
-      this.releaseSubscription(sock, sid)
+      this.releaseSubscription(source, sid)
       this.subscribeId(destination, sid)
     }
     this.clearIdleClose(destination)

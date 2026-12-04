@@ -417,12 +417,12 @@ describe('WaitHub: snapshot then live', () => {
     }
     const internal = hub as unknown as {
       ensureSocket: (key: string, region: string) => InternalSocket
-      moveSocketSubscriptions: (sourceKey: string, source: InternalSocket, destination: InternalSocket, preserveState: boolean, placedByLearned: ReadonlySet<string>) => void
+      moveSocketSubscriptions: (sourceKey: string, source: InternalSocket, destination: InternalSocket, preserveState: boolean) => void
       ensureSocketLoop: (sock: InternalSocket) => void
     }
     internal.ensureSocketLoop = () => undefined
-    const source = internal.ensureSocket('regiona', 'regiona')
-    const destination = internal.ensureSocket('endpoint-a', 'regiona')
+    const source = internal.ensureSocket('r:regiona', 'regiona')
+    const destination = internal.ensureSocket('l:endpoint-a', 'regiona')
     for (const [sock, state, raw] of [[source, 'started', 'running'], [destination, 'error', 'failed']] as const) {
       sock.subscriptions.add(SANDBOX_ID)
       sock.states.set(SANDBOX_ID, state)
@@ -430,7 +430,7 @@ describe('WaitHub: snapshot then live', () => {
     }
     destination.reasons.set(SANDBOX_ID, 'the guest crashed')
 
-    internal.moveSocketSubscriptions('regiona', source, destination, true, new Set(source.subscriptions))
+    internal.moveSocketSubscriptions('r:regiona', source, destination, true)
 
     expect([destination.states.get(SANDBOX_ID), destination.rawStates.get(SANDBOX_ID)]).toEqual(['started', 'running'])
     expect(destination.reasons.has(SANDBOX_ID)).toBe(false)
@@ -962,7 +962,7 @@ describe('WaitHub: unsubscribe', () => {
       const unsubs = ws.sentFrames().filter((f) => f['type'] === 'unsubscribe')
       expect(unsubs.length).toBeGreaterThanOrEqual(1)
       expect((unsubs[0]!['ids'] as string[])).toContain(SANDBOX_ID)
-    expect((hub as unknown as { sockets: Map<string, { versions: Map<string, number> }> }).sockets.get('regiona')?.versions.has(SANDBOX_ID)).toBe(false)
+    expect((hub as unknown as { sockets: Map<string, { versions: Map<string, number> }> }).sockets.get('r:regiona')?.versions.has(SANDBOX_ID)).toBe(false)
     } finally {
       jest.useRealTimers()
     }
@@ -1024,7 +1024,7 @@ describe('WaitHub: unsubscribe', () => {
         takeWaiters: (sandboxId: string) => unknown[]
         waiters: Map<string, unknown[]>
       }
-    const sock = internal.ensureSocket('regiona', 'regiona')
+    const sock = internal.ensureSocket('r:regiona', 'regiona')
       sock.ws = ws as unknown as WebSocket
       const baseline = ws.sentFrameRecords().length
     const ids = Array.from({ length: 300 }, (_, index) => `steady-${index}-regiona`)
@@ -1391,12 +1391,12 @@ describe('WaitHub: stale sweep', () => {
     fc.prepare()
     const waiting = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5_000 }).catch(() => undefined)
     await drain()
-    const started = socketsOf(hub).get('destination-a')!.waitedSince.get(SANDBOX_ID)
+    const started = socketsOf(hub).get('l:destination-a')!.waitedSince.get(SANDBOX_ID)
     expect(started).toBeDefined()
     hub.learn(SANDBOX_ID, 'destination-b')
     await drain(30)
-    expect(socketsOf(hub).has('destination-a')).toBe(false)
-    expect(socketsOf(hub).get('destination-b')!.waitedSince.get(SANDBOX_ID)).toBe(started)
+    expect(socketsOf(hub).has('l:destination-a')).toBe(false)
+    expect(socketsOf(hub).get('l:destination-b')!.waitedSince.get(SANDBOX_ID)).toBe(started)
     await hub.detach()
     await waiting
   })
@@ -1418,7 +1418,7 @@ describe('WaitHub: stale sweep', () => {
     await until(() => subscribesFor(wsB, 'other-regionb') === 1)
     wsB.inject({ type: 'snapshot', id: 'other-regionb', status: 'running', version: 1 })
     await other
-    const sockB = (hub as unknown as { sockets: Map<string, { staleTimer: unknown }> }).sockets.get('destination-b')!
+    const sockB = (hub as unknown as { sockets: Map<string, { staleTimer: unknown }> }).sockets.get('l:destination-b')!
     await until(() => sockB.staleTimer === undefined)
 
     hub.learn(SANDBOX_ID, 'destination-a')
@@ -1670,7 +1670,7 @@ describe('WaitHub: NOT_FOUND on a learned destination evicts and retries', () =>
     wsDestination.inject({ type: 'error', id: SANDBOX_ID, code: 'NOT_FOUND', was_known: true })
     await drain(30)
     expect(
-        (hub as unknown as { sockets: Map<string, { subscriptions: Set<string> }> }).sockets.has('regiona'),
+        (hub as unknown as { sockets: Map<string, { subscriptions: Set<string> }> }).sockets.has('r:regiona'),
     ).toBe(false)
   })
 })
