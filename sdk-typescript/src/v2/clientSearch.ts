@@ -76,7 +76,7 @@ export function regionFilter(region: string): string {
 function searchClasses(values: string | readonly string[]): string {
   const joined = commaList('sandboxClass', values)
   if (joined.split(',').some((item) => !(SandboxClass as readonly string[]).includes(item))) {
-    throw createDaytonaError('sandboxClass entries must be "linux" or "macos"', 400, 'BAD_REQUEST', 'SDK')
+    throw createDaytonaError('sandboxClass entries must be "linux", "macos" or "gpu"', 400, 'BAD_REQUEST', 'SDK')
   }
   return joined
 }

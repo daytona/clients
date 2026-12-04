@@ -83,9 +83,10 @@ class SandboxListItem(BaseModel):
     toolbox_proxy_url: Optional[StrictStr] = Field(default=None, description="Base URL for sandbox tools.")
     updated_at: Optional[datetime] = Field(default=None, description="When the sandbox was last updated.")
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
+    gpu_count: Optional[StrictInt] = Field(default=None, description="Number of attached GPUs.")
     cursor: StrictStr = Field(description="Opaque token that resumes immediately after this sandbox.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "id", "image", "image_build_id", "image_ref", "imported_from", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "cursor"]
+    __properties: ClassVar[List[str]] = ["class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "id", "image", "image_build_id", "image_ref", "imported_from", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "gpu_count", "cursor"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -282,6 +283,11 @@ class SandboxListItem(BaseModel):
         if self.user is None and "user" in self.model_fields_set:
             _dict['user'] = None
 
+        # set to None if gpu_count (nullable) is None
+        # and model_fields_set contains the field
+        if self.gpu_count is None and "gpu_count" in self.model_fields_set:
+            _dict['gpu_count'] = None
+
         return _dict
 
     @classmethod
@@ -333,6 +339,7 @@ class SandboxListItem(BaseModel):
             **({"toolbox_proxy_url": obj["toolbox_proxy_url"]} if "toolbox_proxy_url" in obj else {}),
             **({"updated_at": obj["updated_at"]} if "updated_at" in obj else {}),
             **({"user": obj["user"]} if "user" in obj else {}),
+            **({"gpu_count": obj["gpu_count"]} if "gpu_count" in obj else {}),
             "cursor": obj.get("cursor")
         })
         # store additional fields in additional_properties

@@ -57,6 +57,7 @@ from daytona.v2._gen.api.models.cpu_catalog import CpuCatalog as CpuCatalog
 from daytona.v2._gen.api.models.cpu_catalog_region import CpuCatalogRegion as CpuCatalogRegion
 from daytona.v2._gen.api.models.cpu_type import CpuType as CpuType
 from daytona.v2._gen.api.models.create_build_context_upload_request import CreateBuildContextUploadRequest as CreateBuildContextUploadRequest
+from daytona.v2._gen.api.models.create_gpu_sandbox_request import CreateGpuSandboxRequest as CreateGpuSandboxRequest
 from daytona.v2._gen.api.models.create_image_request import CreateImageRequest as CreateImageRequest
 from daytona.v2._gen.api.models.create_invitation_request import CreateInvitationRequest as CreateInvitationRequest
 from daytona.v2._gen.api.models.create_macos_sandbox_request import CreateMacosSandboxRequest as CreateMacosSandboxRequest
@@ -98,6 +99,7 @@ from daytona.v2._gen.api.models.exchange_token_request import ExchangeTokenReque
 from daytona.v2._gen.api.models.external_bucket_origin import ExternalBucketOrigin as ExternalBucketOrigin
 from daytona.v2._gen.api.models.fork_sandbox_operation import ForkSandboxOperation as ForkSandboxOperation
 from daytona.v2._gen.api.models.fork_sandbox_request import ForkSandboxRequest as ForkSandboxRequest
+from daytona.v2._gen.api.models.gpu_type_selector import GpuTypeSelector as GpuTypeSelector
 from daytona.v2._gen.api.models.health import Health as Health
 from daytona.v2._gen.api.models.image import Image as Image
 from daytona.v2._gen.api.models.image_build import ImageBuild as ImageBuild

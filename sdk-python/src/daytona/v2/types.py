@@ -134,7 +134,24 @@ ProcessKeepLogs = Literal["until_cleanup", "on_exit_ttl", "none", "unknown"]
 ProcessStdinMode = Literal["closed", "open", "unknown"]
 ProcessReason = Literal["exited", "signaled", "timed_out", "lost", "failed", "unknown"]
 ProcessSignal = Literal["TERM", "KILL", "INT", "HUP", "QUIT", "USR1", "USR2"]
-SandboxClass = Literal["linux", "macos"]
+SandboxClass = Literal["linux", "macos", "gpu"]
+
+
+class GpuType(str, Enum):
+    """GPU types the platform offers, for :meth:`AsyncDaytona.create_gpu`.
+
+    Open: a ``str`` enum, so ``GpuType.GB10 == "gb10"``, and ``create_gpu``
+    also takes any other type name as a plain string, sent unchanged. A type
+    the platform adds later works before this SDK lists it.
+    """
+
+    GB10 = "gb10"
+    """NVIDIA DGX Spark (GB10): a whole Spark, one GPU."""
+
+    def __str__(self) -> str:
+        return self.value
+
+
 SnapshotClass = Literal["linux", "unknown"]
 ArtifactRetention = Literal["permanent", "idle", "unknown"]
 SnapshotKind = Literal["full", "unknown"]
@@ -612,12 +629,13 @@ class _SandboxInfo:
     memory_max: Optional[float] = None
     disk: Optional[float] = None
     disk_max: Optional[float] = None
-    sandbox_class: Optional[Literal["linux", "macos", "unknown"]] = None
+    sandbox_class: Optional[Literal["linux", "macos", "gpu", "unknown"]] = None
     raw_sandbox_class: Optional[str] = None
     mac_boot_mode: Optional[MacBootMode] = None
     persistent: Optional[bool] = None
     spot: Optional[bool] = None
     spot_evicted_at: Optional[datetime] = None
+    gpu_count: Optional[int] = None
     lifecycle_policy: Optional[SandboxLifecycle] = None
     forked_from: Optional[str] = None
     reservation_id: Optional[str] = None
@@ -681,7 +699,7 @@ class SandboxHandleJSON(TypedDict, total=False):
     memoryMax: float
     disk: float
     diskMax: float
-    sandboxClass: Literal["linux", "macos", "unknown"]
+    sandboxClass: Literal["linux", "macos", "gpu", "unknown"]
     rawSandboxClass: str
     persistent: bool
     spot: bool
