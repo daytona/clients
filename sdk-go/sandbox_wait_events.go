@@ -389,6 +389,13 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	if o.checkMoved() {
 		return false, nil
 	}
+	// Frames the hub handed to the watch before the window ended, some still
+	// on their way from the watch's backlog, are taken first (the next steps
+	// handle them, in order): the id's answer among them counts.
+	if pending := o.drainDelivered(ctx); len(pending) > 0 {
+		o.queued = pending
+		return false, nil
+	}
 	// Only this id's own answer counts: a snapshot answering the
 	// re-subscribe (a NOT_FOUND decides on its own). Another id's frame or a
 	// pong does not, and a snapshot repeating a refuted report answers

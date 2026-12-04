@@ -466,37 +466,33 @@ func (o *waitObserver) unread(r *confirmReport, fetch *confirmFetch) {
 }
 
 // queuedTargetWins takes the frames the watch queued while this wait was busy
-// with a confirming read: true when one reports a target newer than the
-// report, or correcting it at its own version (or, for a wait for destroyed, the sandbox's NOT_FOUND), which wins
-// over the read (the handle takes it), as Python and
-// TypeScript settle a target at once while a report is being confirmed. The
-// other frames are kept, in order, for the next steps (o.queued).
-func (o *waitObserver) queuedTargetWins() bool {
-	for o.watch.events != nil {
-		select {
-		case event, ok := <-o.watch.events:
-			o.watch.took(ok)
-			if !ok {
-				o.watch.events, o.watchEnded = nil, true
-				return false
-			}
-			if event.NotFound && o.w.missingIsDestroyed {
-				// The sandbox is gone: a wait for destroyed has its target.
-				o.w.sandbox.observeGone()
-				return true
-			}
-			// A newer version, or a correction of the report at its own
-			// version (another status).
-			newer := event.Version > o.report.Version ||
-				(event.Version == o.report.Version && event.RawState != o.report.RawState)
-			if !event.NotFound && newer && o.w.target(event.State) && !o.unconfirmedForStep(event) {
-				o.w.sandbox.observeWait(event)
-				return true
-			}
-			o.queued = append(o.queued, event)
-		default:
-			return false
+// with a confirming read, every one the hub has handed to the watch so far
+// (drainDelivered: some may still be on their way from the watch's backlog
+// into its channel): true when one reports a target newer than the report,
+// or correcting it at its own version (or, for a wait for destroyed, the
+// sandbox's NOT_FOUND), which wins over the read (the handle takes it), as
+// Python and TypeScript settle a target at once while a report is being
+// confirmed. The other frames are kept, in order, for the next steps
+// (o.queued); those queued before this call are not judged again.
+func (o *waitObserver) queuedTargetWins(ctx context.Context) bool {
+	earlier := len(o.queued)
+	pending := o.drainDelivered(ctx)
+	o.queued = pending[:earlier:earlier]
+	for _, event := range pending[earlier:] {
+		if event.NotFound && o.w.missingIsDestroyed {
+			// The sandbox is gone: a wait for destroyed has its target.
+			o.w.sandbox.observeGone()
+			return true
 		}
+		// A newer version, or a correction of the report at its own
+		// version (another status).
+		newer := event.Version > o.report.Version ||
+			(event.Version == o.report.Version && event.RawState != o.report.RawState)
+		if !event.NotFound && newer && o.w.target(event.State) && !o.unconfirmedForStep(event) {
+			o.w.sandbox.observeWait(event)
+			return true
+		}
+		o.queued = append(o.queued, event)
 	}
 	return false
 }
@@ -541,7 +537,7 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 		// context reports it): the caller's deadline wins, as cancellation.
 		return true, o.w.expiredAt(ctx, o.w.deadline)
 	}
-	if o.queuedTargetWins() {
+	if o.queuedTargetWins(ctx) {
 		return true, nil
 	}
 	if o.queuedSupersedes() || o.w.target(o.report.State) || o.reportSuperseded(nil) {
@@ -617,7 +613,7 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	// confirmed no longer stands, so its answer decides nothing (Python and
 	// TypeScript drop the confirmation when that frame arrives and ignore
 	// the read), and the queued frames decide next.
-	if o.queuedTargetWins() {
+	if o.queuedTargetWins(ctx) {
 		return true, nil
 	}
 	if o.queuedSupersedes() {

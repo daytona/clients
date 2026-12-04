@@ -3719,3 +3719,144 @@ func TestWait_atTheDeadlineTakesEveryUpdateTheHubHandedToTheWatch(t *testing.T) 
 		require.Equal(t, SandboxStateStarted, sandbox.State())
 	})
 }
+
+// trickleSource hands its frames to the wait as the hub's per-watch backlog
+// does: one slot in the channel, the rest forwarded one at a time, each
+// after a pause on the bubble's clock, so a frame counted as delivered may
+// still be on its way. Delivered counts every frame pushed.
+type trickleSource struct {
+	mu      sync.Mutex
+	backlog []stateObservation
+	wake    chan struct{}
+	pushed  atomic.Uint64
+}
+
+func newTrickleSource() *trickleSource {
+	return &trickleSource{wake: make(chan struct{}, 1)}
+}
+
+func (s *trickleSource) watch(ctx context.Context, _, _ string) (<-chan stateObservation, func(), events.WatchLiveness) {
+	out := make(chan stateObservation, 1)
+	done := make(chan struct{})
+	go func() {
+		for {
+			s.mu.Lock()
+			if len(s.backlog) == 0 {
+				s.mu.Unlock()
+				select {
+				case <-s.wake:
+					continue
+				case <-done:
+					return
+				case <-ctx.Done():
+					return
+				}
+			}
+			next := s.backlog[0]
+			s.backlog = s.backlog[1:]
+			s.mu.Unlock()
+			select {
+			case out <- next:
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			}
+			pause := time.NewTimer(time.Millisecond)
+			select {
+			case <-pause.C:
+			case <-done:
+				pause.Stop()
+				return
+			case <-ctx.Done():
+				pause.Stop()
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return out, func() { once.Do(func() { close(done) }) }, events.WatchLiveness{
+		Jitter:    func(d time.Duration) time.Duration { return d },
+		Delivered: s.pushed.Load,
+	}
+}
+
+func (s *trickleSource) push(frames ...stateObservation) {
+	s.mu.Lock()
+	s.backlog = append(s.backlog, frames...)
+	s.pushed.Add(uint64(len(frames)))
+	s.mu.Unlock()
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func TestWait_aNewerTargetDeliveredDuringAConfirmingReadWinsOverItsAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the wait's confirming read of failed@1 is on the wire; two
+		// repeats of the report, then running@2, are delivered meanwhile
+		// (one waits in the channel's slot, the rest are still being
+		// forwarded when the read answers).
+		gate := make(chan struct{})
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			<-gate
+			item := sandboxFixture("sbx")
+			item["status"] = "failed"
+			writeJSON(t, w, item)
+		})
+		source := newTrickleSource()
+		sandbox.client.stateSource = source
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute}) }()
+		synctest.Wait()
+		failed := stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+		source.push(failed)
+		time.Sleep(confirmWindow)
+		synctest.Wait()
+		require.Equal(t, 1, reads)
+		source.push(failed, failed, stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		// When: the read answers with the report's state.
+		close(gate)
+		// Then: the newer target already delivered wins over the read.
+		require.NoError(t, <-done)
+		require.Equal(t, SandboxStateStarted, sandbox.State())
+		require.Equal(t, 1, reads)
+	})
+}
+
+func TestWait_theFinalCheckTakesAnAnswerDeliveredBeforeItsWindowEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a 4 s wait (no jitter): its final check re-subscribes at
+		// 3 s with a 0.5 s window. Just before the window ends, a frame and
+		// then the id's answer to that re-subscribe are delivered; the answer
+		// is still being forwarded when the window's timer fires.
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			reads++
+			item := sandboxFixture("sbx")
+			item["status"] = "booting"
+			writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+		})
+		source := newTrickleSource()
+		sandbox.client.stateSource = source
+		began := time.Now()
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 4 * time.Second}) }()
+		time.Sleep(3500*time.Millisecond - 500*time.Microsecond)
+		synctest.Wait()
+		source.push(
+			stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2},
+			stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 3, Answered: began.Add(3 * time.Second)},
+		)
+		// When: the wait runs out.
+		err := <-done
+		// Then: the answer counted: nothing was read.
+		require.ErrorIs(t, err, ErrRequestTimeout)
+		require.Zero(t, reads)
+	})
+}
