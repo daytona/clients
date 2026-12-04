@@ -6114,3 +6114,45 @@ async def test_every_not_found_from_a_stale_learned_endpoint_asks_the_region(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_older_snapshot_answering_a_restart_steps_subscribe_replays_the_held_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The socket holds running@8. A restart-style step (confirm_held) waits
+    # for started: the held target confirms nothing, so it re-subscribes.
+    # The snapshot answering that subscribe is older (booting@7): the socket
+    # replays the newer state it holds as of that subscribe, which decides
+    # the step with no read.
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(
+        _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
+    )
+    hub._final_check_reserve_s = 0
+    api = _Api(lambda _sid: "booting")
+    keeper = _TargetPredicate(states=frozenset({"stopped"}), terminal_states=frozenset())
+    started = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks.append(asyncio.create_task(hub.wait("abc-region-a", keeper, timeout=60)))
+            await _advance_until(clock, lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 8})
+            await clock.advance(1.0)
+            step = asyncio.create_task(hub.wait("abc-region-a", started, timeout=60, confirm_held=True))
+            tasks.append(step)
+            await _advance_until(clock, lambda: len(_subscribed(ws)) == 2)
+            assert not step.done()
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 7})
+            await clock.advance(0.0)
+            assert step.done() and step.result().state == "started"
+            assert api.batches == [] and api.single_reads == []
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()

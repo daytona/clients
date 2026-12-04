@@ -4530,3 +4530,35 @@ describe('a retry hint longer than the longest timer', () => {
     }
   })
 })
+
+describe('an older snapshot answering a restart step', () => {
+  it("replays the held target as of the step's subscribe", async () => {
+    // The socket holds running@8. A restart-style step (confirmHeld) waits
+    // for started: the held target confirms nothing, so it re-subscribes.
+    // The snapshot answering that subscribe is older (booting@7): the socket
+    // replays the newer state it holds as of that subscribe, which decides
+    // the step with no read.
+    useVirtualTime()
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    try {
+      void h.wait('abc-regiona', targetPredicate(new Set<SandboxState>(['stopped']), new Set<SandboxState>()), { timeout: 60_000, reader: api.instance }).catch(() => undefined)
+      await advanceUntil(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 8 })
+      await jest.advanceTimersByTimeAsync(1_000)
+      let state: string | undefined
+      void h.wait('abc-regiona', started(), { timeout: 60_000, reader: api.instance, confirmHeld: true })
+        .then((outcome) => { state = outcome.state }, () => undefined)
+      await advanceUntil(() => ws.subscribed().length === 2)
+      expect(state).toBeUndefined()
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 7 })
+      await jest.advanceTimersByTimeAsync(0)
+      expect(state).toBe('started')
+      expect(api.singleReads).toEqual([])
+      expect(api.batches).toEqual([])
+    } finally {
+      await h.detach()
+    }
+  })
+})
