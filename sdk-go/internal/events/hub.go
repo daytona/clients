@@ -128,7 +128,7 @@ type entry[T any] struct {
 	watchedSince time.Time
 	// run numbers the id's current run of listeners: a subscribe frame built
 	// for an earlier run, written after its last listener left and a new one
-	// came, records no send time for the new run (markSent).
+	// came, records no send time for the new run (markSentEach).
 	run uint64
 	// sentAt holds when each unanswered subscribe of the id went out on this
 	// session's socket, oldest first (cleared when the socket closes or the id

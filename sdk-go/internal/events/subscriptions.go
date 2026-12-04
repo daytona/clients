@@ -111,25 +111,14 @@ func (s *session[T]) sweep(now time.Time) {
 	}
 }
 
-// markSent records when the subscribe frames of batches were written (under
-// the hub lock, after the write succeeded): the send time a snapshot answer
-// is paired with, and the SentAt a final check waits for. Recording it before
-// the write would let a blocked write start a final check's silence window
-// before the re-subscribe reached the server. The socket loop dispatches no
-// frame between the write and this call, so no answer is paired early.
-func (s *session[T]) markSent(batches []batch, at time.Time) {
-	stamps := make([][]time.Time, len(batches))
-	for index, b := range batches {
-		stamps[index] = make([]time.Time, len(b.ids))
-		for id := range b.ids {
-			stamps[index][id] = at
-		}
-	}
-	s.markSentEach(batches, stamps)
-}
-
-// markSentEach is markSent with each id's own send time (stamps, aligned with
-// each batch's ids): when its frame's write began.
+// markSentEach records when the subscribe frames of batches were written
+// (under the hub lock, after the write succeeded), each id with its own send
+// time (stamps, aligned with each batch's ids: when its frame's write began):
+// the send time a snapshot answer is paired with, and the SentAt a final
+// check waits for. Recording it before the write would let a blocked write
+// start a final check's silence window before the re-subscribe reached the
+// server. The socket loop dispatches no frame between the write and this
+// call, so no answer is paired early.
 func (s *session[T]) markSentEach(batches []batch, stamps [][]time.Time) {
 	for number, b := range batches {
 		if b.kind != "subscribe" {
@@ -200,7 +189,7 @@ func (s *session[T]) pending(now time.Time) []batch {
 			subscribe.ids = append(subscribe.ids, subscription{ID: id, Known: known})
 			subscribe.runs = append(subscribe.runs, e.run)
 			e.pending, e.sent, e.fresh, e.heardAt = true, true, false, now
-			// Its send time is recorded once the frame is written (markSent).
+			// Its send time is recorded once the frame is written (markSentEach).
 		}
 	}
 	if deferred > 0 {
