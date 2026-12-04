@@ -1,0 +1,33 @@
+sdk-typescript/tests/desktop-environment.test.ts
+  s_22c385da9a60a8::t_8e15e30e536d2b 18,37-39,43-44
+  s_22c385da9a60a8::t_6c73999c1063b1 8,20-32,40-42,55
+  s_22c385da9a60a8::t_1b18c788f95286 84,86,105,125,143
+  s_22c385da9a60a8::t_b2bdf7c5f012a0 19
+sdk-python/src/daytona/v2/computer_use.py
+  s_22c385da9a60a8::t_78cd8610ca5e3e 179
+sdk-typescript/src/v2/ComputerUseMappers.ts
+  s_22c385da9a60a8::t_78cd8610ca5e3e 136-138
+sdk-typescript/tests/computer-use-status-parse.test.ts
+  s_22c385da9a60a8::t_8e15e30e536d2b 80-101
+sdk-python/tests/test_desktop_environment.py
+  s_22c385da9a60a8::t_cdfec83d834c57 72-74,76,125,168,205,232
+  s_22c385da9a60a8::t_4c7c656d9b0ce9 6,18-24,36,40-41,88,92-93,137,141-142,179,183-184,215,219-220
+sdk-typescript/src/v2/ComputerUseNamespaces.ts
+  s_22c385da9a60a8::t_78cd8610ca5e3e 124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "606da05775d0d49887483e83c6f2cbd798ed81fd",
+  "prompts": {},
+  "sessions": {
+    "s_22c385da9a60a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb7f528ffetVZJUeyKUkXdpe",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
