@@ -441,6 +441,10 @@ describe('a held batch', () => {
 
 describe('a refused mint', () => {
   it('is no failed connect: waits are read in batches and the mint waits for its hint', async () => {
+    // On fake timers, every jitter drawn at 0: each refused mint waits its
+    // 200 ms hint exactly.
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0)
     let status = 'booting'
     const mintTimes: number[] = []
     const api = fakeApi(() => status)
@@ -452,20 +456,29 @@ describe('a refused mint', () => {
     })
     const ws = new FakeWebSocket()
     const h = hub(api, [ws], { batchMinIntervalMs: 20, batchMaxIntervalMs: 40 })
-    const waiting = h.wait('abc-regiona', started(), { timeout: 30_000, reader: api.instance })
-    await until(() => api.batches.length >= 1)
-    await until(() => ws.subscribed().length >= 1, 10_000)
-    // The socket opened and sent its first frame: its waits are no longer read.
-    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
-    await new Promise((r) => setTimeout(r, 50))
-    const batches = api.batches.length
-    await new Promise((r) => setTimeout(r, 200))
-    expect(api.batches.length).toBeLessThanOrEqual(batches + 1)
-    status = 'running'
-    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 9 })
-    await expect(waiting).resolves.toMatchObject({ state: 'started' })
-    expect(api.singleReads).toEqual([])
-    for (let index = 1; index < mintTimes.length; index++) expect(mintTimes[index]! - mintTimes[index - 1]!).toBeGreaterThanOrEqual(195)
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 30_000, reader: api.instance })
+      const outcome = waiting.then((o) => o.state, (error: unknown) => error)
+      await advanceUntil(() => api.batches.length >= 1)
+      await advanceUntil(() => ws.subscribed().length >= 1)
+      // Three refused mints, each retried when its hint has passed; the
+      // fourth opens the socket.
+      expect(mintTimes).toEqual([0, 200, 400, 600])
+      // The socket opened and sent its first frame: its waits are no longer read.
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      await jest.advanceTimersByTimeAsync(50)
+      const batches = api.batches.length
+      await jest.advanceTimersByTimeAsync(200)
+      expect(api.batches.length).toBeLessThanOrEqual(batches + 1)
+      status = 'running'
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 9 })
+      await jest.advanceTimersByTimeAsync(0)
+      expect(await outcome).toBe('started')
+      expect(api.singleReads).toEqual([])
+    } finally {
+      await h.detach()
+      jest.restoreAllMocks()
+    }
   })
 })
 
@@ -3894,24 +3907,33 @@ describe('review round 5', () => {
       return original(url, config)
     })
     const ws = new FakeWebSocket()
+    // On fake timers: the reads, A's budget and the second read's timing are
+    // exact whatever the runner's load.
+    useVirtualTime()
     const h = hub(api, [ws], { finalCheckReserveMs: 0 })
     try {
       const first = h.wait('abc-regiona', started(), { timeout: 300, reader: api.instance })
-      first.catch(() => undefined)
-      await until(() => ws.subscribed().length === 1)
+      let firstError: unknown
+      void first.then(() => { firstError = 'resolved' }, (error: unknown) => { firstError = error })
+      await advanceUntil(() => ws.subscribed().length === 1)
       ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
-      await new Promise((r) => setTimeout(r, 10))
+      await jest.advanceTimersByTimeAsync(10)
       ws.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 2 })
-      await new Promise((r) => setTimeout(r, joinAfterMs))
+      await jest.advanceTimersByTimeAsync(joinAfterMs)
       let secondDone = false
       const second = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
-      void second.then(() => { secondDone = true }, () => { secondDone = true })
-      await expect(first).rejects.toBeInstanceOf(SandboxTerminalStateError)
-      await until(() => timeouts.length >= (joinAfterMs < 20 ? 1 : 2), 3_000)
-      await new Promise((r) => setTimeout(r, 1_100))
+      const secondOutcome = second.then((o) => o.state, (error: unknown) => error)
+      void secondOutcome.then(() => { secondDone = true })
+      // A ends on the report with its own budget (300 ms), whatever B's read.
+      await advanceUntil(() => firstError !== undefined, 1_000)
+      expect(Date.now()).toBe(300)
+      expect(firstError).toBeInstanceOf(SandboxTerminalStateError)
+      await advanceUntil(() => timeouts.length >= (joinAfterMs < 20 ? 1 : 2), 1_000)
+      await jest.advanceTimersByTimeAsync(1_100)
       expect(secondDone).toBe(false)
       ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 3 })
-      await expect(second).resolves.toMatchObject({ state: 'started' })
+      await jest.advanceTimersByTimeAsync(0)
+      expect(await secondOutcome).toBe('started')
     } finally {
       await h.detach()
     }
@@ -4571,6 +4593,37 @@ describe('a retry hint longer than the longest timer', () => {
       expect(mints).toEqual([0])
       await jest.advanceTimersByTimeAsync(1)
       expect(mints).toEqual([0, 3_000_000_000])
+    } finally {
+      await h.detach()
+      jest.restoreAllMocks()
+    }
+  })
+
+  it('ends with the client: no loop and no timer is left', async () => {
+    // A client closed while its socket sleeps through a 3,000,000,000 ms
+    // mint hint: the sleep ends at once, its timer cleared, and the loop
+    // stops; nothing waits out the hint.
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0)
+    const api = fakeApi(() => 'booting')
+    let mints = 0
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      mints += 1
+      throw new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 3_000_000_000 })
+    })
+    ;(api.instance.get as jest.Mock).mockImplementation(() => new Promise(() => undefined))
+    const h = hub(api, [new FakeWebSocket()])
+    const sockets = (h as unknown as { sockets: Map<string, { loopRunning: boolean }> }).sockets
+    try {
+      void h.wait('huge-regiona', started(), { reader: api.instance }).catch(() => undefined)
+      await jest.advanceTimersByTimeAsync(1_000)
+      const sock = [...sockets.values()][0]!
+      expect(sock.loopRunning).toBe(true)
+      await h.detach()
+      await jest.advanceTimersByTimeAsync(0)
+      expect(sock.loopRunning).toBe(false)
+      expect(jest.getTimerCount()).toBe(0)
+      expect(mints).toBe(1)
     } finally {
       await h.detach()
       jest.restoreAllMocks()

@@ -2603,7 +2603,7 @@ export class WaitHub {
           // tried after the fallback window (jittered, never sooner), or
           // after the server's retry hint when that is longer.
           this.startSocketReads(sock)
-          await this.sleepFor(Math.max(fallbackRetryPauseMs(), hintMs))
+          await this.sleepFor(sock, Math.max(fallbackRetryPauseMs(), hintMs))
           sock.consecutiveFailures = 0
           continue
         }
@@ -2625,19 +2625,33 @@ export class WaitHub {
    */
   private async pauseBeforeConnect(sock: SocketState, pauseMs: number): Promise<void> {
     if (pauseMs > this.batchMinIntervalMs) this.startSocketReads(sock)
-    await this.sleepFor(pauseMs)
+    await this.sleepFor(sock, pauseMs)
   }
 
   /**
    * Sleep `ms` in timer-sized steps until the clock reads the end: a pause
    * longer than the longest timer (a retry hint of weeks) is kept whole, as
-   * Python and Go keep it, never cut to one timer; a closed hub ends it.
+   * Python and Go keep it, never cut to one timer. The socket's `wake` ends a
+   * step early, its timer cleared: closing the hub ends the sleep at once,
+   * and any other wake (a new waiter) re-arms it for what is left of the same
+   * end.
    */
-  private async sleepFor(ms: number): Promise<void> {
+  private async sleepFor(sock: SocketState, ms: number): Promise<void> {
     if (Number.isNaN(ms)) return
     const until = Date.now() + ms
     for (let left = ms; left > 0 && !this.closed; left = until - Date.now()) {
-      await sleepUnref(Math.min(Math.ceil(left), MAX_TIMER_DELAY_MS))
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          sock.wake = undefined
+          resolve()
+        }, Math.min(Math.ceil(left), MAX_TIMER_DELAY_MS))
+        unrefTimer(timer)
+        sock.wake = () => {
+          sock.wake = undefined
+          clearTimeout(timer)
+          resolve()
+        }
+      })
     }
   }
 
