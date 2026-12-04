@@ -46,6 +46,8 @@ type DesktopConfig struct {
 	// uses the server's default (XFCE).
 	Environment DesktopEnvironment
 	// Resolution is the desktop size; nil uses the server's default (1280x720).
+	// Each axis must be within 0..math.MaxInt32, or the create returns
+	// ErrBadRequest before any request.
 	Resolution *DesktopResolution
 }
 
@@ -75,8 +77,9 @@ type desktopResolutionWire struct {
 	Height int `json:"height"`
 }
 
-// desktopBody validates only what the wire cannot carry; supported
-// environments and resolutions are the server's to decide.
+// desktopBody refuses what the contract cannot carry (invalid UTF-8, an axis
+// outside the non-negative int32 range); supported environments and
+// resolutions are the server's to decide.
 func desktopBody(config *DesktopConfig) (*desktopWire, error) {
 	if config == nil {
 		return nil, nil //nolint:nilnil // No desktop is a valid, omitted option.
@@ -86,6 +89,15 @@ func desktopBody(config *DesktopConfig) (*desktopWire, error) {
 	}
 	body := &desktopWire{Environment: string(config.Environment)}
 	if config.Resolution != nil {
+		// The contract's non-negative int32; supported sizes are the server's call.
+		for _, axis := range []struct {
+			name  string
+			value int
+		}{{"Width", config.Resolution.Width}, {"Height", config.Resolution.Height}} {
+			if axis.value < 0 || int64(axis.value) > math.MaxInt32 {
+				return nil, badRequest("Desktop.Resolution." + axis.name + " must be a non-negative 32-bit integer")
+			}
+		}
 		body.Resolution = &desktopResolutionWire{Width: config.Resolution.Width, Height: config.Resolution.Height}
 	}
 	return body, nil

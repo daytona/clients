@@ -5,7 +5,10 @@ package daytona
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -77,6 +80,28 @@ func TestCreate_whenDesktopEnvironmentIsNotUTF8_refusesBeforeRequest(t *testing.
 	require.ErrorIs(t, err, ErrBadRequest)
 	require.ErrorContains(t, err, "Desktop.Environment")
 	require.Empty(t, fake.requests())
+}
+
+func TestCreate_whenDesktopResolutionIsOutsideInt32_refusesBeforeRequest(t *testing.T) {
+	resolutions := []DesktopResolution{{Width: -1, Height: 720}, {Width: 1280, Height: -1}}
+	if above := int64(math.MaxInt32) + 1; strconv.IntSize == 64 {
+		resolutions = append(resolutions, DesktopResolution{Width: int(above), Height: 720})
+	}
+	for _, resolution := range resolutions {
+		t.Run(fmt.Sprintf("%dx%d", resolution.Width, resolution.Height), func(t *testing.T) {
+			// Given a server that must not be reached.
+			fake := newFakeServer(t, map[string]http.HandlerFunc{})
+			client := newTestClient(t, fake.Server)
+			// When an axis is outside the contract's range.
+			_, err := client.Create(t.Context(), "", &CreateOptions{
+				Desktop: &DesktopConfig{Resolution: &resolution}, Wait: NoWait,
+			})
+			// Then it is an SDK BadRequest and nothing is sent.
+			require.ErrorIs(t, err, ErrBadRequest)
+			require.ErrorContains(t, err, "non-negative 32-bit integer")
+			require.Empty(t, fake.requests())
+		})
+	}
 }
 
 func TestCreate_whenDesktopCreatesAreDisabled_returnsFeatureNotEnabled(t *testing.T) {
@@ -173,23 +198,34 @@ func TestSandboxDesktop_whenReadFromADetail(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Given a detail, and a list whose items carry no desktop field.
+			// Given a detail; search items that omit the desktop, as they may;
+			// and plain list items that carry it.
+			item := desktopDetail("sbx", tc.desktop)
+			item["cursor"] = "c1"
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
 				"GET /sandboxes/sbx": jsonHandler(t, desktopDetail("sbx", tc.desktop)),
-				"GET /sandboxes":     jsonHandler(t, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}}),
+				"GET /sandboxes/search": jsonHandler(t, map[string]any{
+					"sandboxes": []any{sandboxFixture("sbx")}, "total": 1, "total_relation": "eq",
+				}),
+				"GET /sandboxes": jsonHandler(t, map[string]any{"sandboxes": []any{item}}),
 			})
 			client := newTestClient(t, fake.Server)
-			// When the sandbox is listed, then refreshed, and read by ID.
-			page, err := client.List(t.Context(), nil)
+			// When a search item is refreshed, the sandbox is read by ID, and
+			// listed where only the plain list is served.
+			page, err := client.Search(t.Context(), nil)
 			require.NoError(t, err)
-			listed := page.Items[0]
-			require.Nil(t, listed.Info().Desktop)
-			require.NoError(t, listed.Refresh(t.Context()))
+			searched := page.Items[0]
+			require.Nil(t, searched.Info().Desktop)
+			require.NoError(t, searched.Refresh(t.Context()))
 			got, err := client.Get(t.Context(), "sbx", nil)
 			require.NoError(t, err)
-			// Then both reads report the detail's settings, and copies are independent.
-			require.Equal(t, tc.expected, listed.Info().Desktop)
+			client.searchFallback.Store(true)
+			listed, err := client.List(t.Context(), nil)
+			require.NoError(t, err)
+			// Then every response that reports it is read, and copies are independent.
+			require.Equal(t, tc.expected, searched.Info().Desktop)
 			require.Equal(t, tc.expected, got.Info().Desktop)
+			require.Equal(t, tc.expected, listed.Items[0].Info().Desktop)
 			if tc.expected == nil {
 				require.Nil(t, got.ToJSON().Desktop)
 				return

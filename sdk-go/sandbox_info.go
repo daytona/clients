@@ -39,9 +39,10 @@ type SandboxInfo struct {
 	// Persistent reports disk persistence; nil means not reported.
 	Persistent *bool
 	// Desktop is the desktop the sandbox was created with (see
-	// DesktopSettings), as of the last read. Nil when the sandbox has no
-	// desktop, and until a read reports it: Create and Fork responses do not
-	// carry it, and list and search items omit it (Refresh reads it).
+	// DesktopSettings), read from every response that reports it; Get and
+	// Refresh always do. Nil when the sandbox has no desktop, and when the
+	// response did not report it: Create and Fork responses carry none, and
+	// List and Search items may omit it (Refresh reads it).
 	Desktop *DesktopSettings
 	// Spot reports interruptible capacity; nil means not reported.
 	Spot *bool
