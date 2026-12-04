@@ -31,7 +31,7 @@ from .computer_use_types import (
     ComputerUseRestartResponse,
     ComputerUseStatusResponse,
 )
-from .errors import UnsupportedOperationError
+from .errors import UnsupportedOperationError, create_error
 from .types import JsonValue
 
 
@@ -56,6 +56,12 @@ def _start_body(
     if resolution is not None:
         body["resolution"] = {"width": resolution.width, "height": resolution.height}
     if environment is not None:
+        # Typed callers cannot pass anything else; refuse it before a request,
+        # as the TypeScript SDK does.
+        if not isinstance(environment, str):
+            raise create_error(
+                f"environment must be a string, got {type(environment).__name__}", 400, "BAD_REQUEST", "SDK"
+            )
         body["environment"] = environment
     return body or None
 
@@ -80,10 +86,10 @@ class AsyncComputerUseService:
 
         ``resolution`` and, on Linux, ``environment`` are the running desktop's
         settings, otherwise the ones the next start uses. ``resolution`` is
-        absent on macOS and on Windows consoles that cannot change it,
-        ``environment`` on Windows and macOS, and both from guests that predate
-        them. An environment this SDK does not know reads as ``"unknown"``, with
-        the reported value in ``raw_environment``.
+        absent on macOS, and on Windows until the console is known to support
+        resolution changes; ``environment`` on Windows and macOS; and both from
+        guests that predate them. An environment this SDK does not know reads
+        as ``"unknown"``, with the reported value in ``raw_environment``.
         """
         return _parse_status(await self._send(RequestSpec("GET", "/computeruse/status")))
 
@@ -170,7 +176,7 @@ class AsyncComputerUseService:
         if environment is not None and runs_environment != environment:
             raise UnsupportedOperationError(
                 f"desktop runs {runs_environment or 'an unknown environment'}, not the requested {environment}; "
-                "the guest did not apply the environment selection",
+                "a guest that predates environment selection ignores it, or another start or restart changed it",
                 status_code=400,
                 code=codes.UNSUPPORTED_OPERATION,
                 source="SDK",
@@ -191,7 +197,7 @@ class AsyncComputerUseService:
         runs_at = "an unknown resolution" if actual is None else _format_resolution(actual)
         raise UnsupportedOperationError(
             f"desktop runs at {runs_at}, not the requested {_format_resolution(requested)}; "
-            "a guest that predates resolution selection ignores it",
+            "a guest that predates resolution selection ignores it, or another start or restart changed it",
             status_code=400,
             code=codes.UNSUPPORTED_OPERATION,
             source="SDK",

@@ -128,10 +128,10 @@ class ComputerUseService:
 
         ``resolution`` and, on Linux, ``environment`` are the running desktop's
         settings, otherwise the ones the next start uses. ``resolution`` is
-        absent on macOS and on Windows consoles that cannot change it,
-        ``environment`` on Windows and macOS, and both from guests that predate
-        them. An environment this SDK does not know reads as ``"unknown"``, with
-        the reported value in ``raw_environment``.
+        absent on macOS, and on Windows until the console is known to support
+        resolution changes; ``environment`` on Windows and macOS; and both from
+        guests that predate them. An environment this SDK does not know reads
+        as ``"unknown"``, with the reported value in ``raw_environment``.
         """
         return self._bridge.call(lambda: self._impl.status())
 

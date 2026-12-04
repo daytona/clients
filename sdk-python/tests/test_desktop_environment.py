@@ -15,7 +15,9 @@ from daytona.v2.errors import UnprocessableEntityError, UnsupportedOperationErro
 
 
 @pytest.mark.parametrize("verb", ["start", "restart"])
-@pytest.mark.parametrize(("reported", "runs"), [(None, "xfce"), ("xfce", "xfce"), ("future-desktop", "future-desktop")])
+@pytest.mark.parametrize(
+    ("reported", "runs"), [(None, "xfce"), ("xfce", "xfce"), ("future-desktop", "future-desktop")]
+)
 @pytest.mark.parametrize("with_resolution", [False, True])
 @pytest.mark.anyio
 async def test_environment_is_refused_when_guest_does_not_confirm_it(
@@ -56,6 +58,7 @@ async def test_environment_is_refused_when_guest_does_not_confirm_it(
         "SDK",
     )
     assert raised.value.message.startswith(f"desktop runs {runs}, not the requested gnome")
+    assert raised.value.message.endswith("or another start or restart changed it")
     assert requests == [f"/computeruse/{verb}", "/computeruse/status"]
 
 
@@ -145,7 +148,9 @@ async def test_guest_422_is_preserved_when_environment_is_unknown(
 
 @pytest.mark.parametrize("verb", ["start", "restart"])
 @pytest.mark.anyio
-async def test_xfce_is_confirmed_by_a_guest_that_reports_no_environment(verb: Literal["start", "restart"]) -> None:
+async def test_xfce_is_confirmed_by_a_guest_that_reports_no_environment(
+    verb: Literal["start", "restart"],
+) -> None:
     # Given a guest that predates environment selection: it ignores the body,
     # runs xfce, its only environment, and reports no environment.
     requests: list[str] = []
@@ -155,7 +160,11 @@ async def test_xfce_is_confirmed_by_a_guest_that_reports_no_environment(verb: Li
         if request.method == "POST":
             return httpx.Response(
                 200,
-                json={"message": "started", "status": {} if verb == "start" else "active", "desktop": "ready"},
+                json={
+                    "message": "started",
+                    "status": {} if verb == "start" else "active",
+                    "desktop": "ready",
+                },
             )
         return httpx.Response(200, json={"status": "active", "desktop": "ready"})
 
@@ -168,3 +177,28 @@ async def test_xfce_is_confirmed_by_a_guest_that_reports_no_environment(verb: Li
     # Then the start succeeds after one status read.
     assert result.message == "started"
     assert requests == [f"/computeruse/{verb}", "/computeruse/status"]
+
+
+@pytest.mark.parametrize("verb", ["start", "restart"])
+@pytest.mark.parametrize("environment", [7, b"gnome", ["gnome"]])
+@pytest.mark.anyio
+async def test_a_non_string_environment_is_refused_before_any_request(
+    verb: Literal["start", "restart"], environment: object
+) -> None:
+    from daytona.v2.errors import BadRequestError
+
+    requests: list[str] = []
+
+    def guest(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        return httpx.Response(500)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(guest)) as client:
+        service = AsyncComputerUseService(AsyncTransport("http://guest.invalid", client=client))
+
+        with pytest.raises(BadRequestError) as raised:
+            await getattr(service, verb)(environment=environment)
+
+    assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")
+    assert raised.value.message.startswith("environment must be a string")
+    assert requests == []
