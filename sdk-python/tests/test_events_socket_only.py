@@ -304,9 +304,10 @@ async def _until(predicate: Callable[[], bool], timeout: float = 5.0) -> None:
 
 
 class _VirtualTime:
-    """The SDK clock and its sleeps on virtual time: time moves only when the
-    test advances it, so a test does not depend on how fast the event loop
-    runs frames and tasks."""
+    """The SDK clock, its sleeps and its timeouts (a wait's budget, the
+    socket's read timeout: ``_VirtualDeadlines``) on virtual time: time moves
+    only when the test advances it, so a test does not depend on how fast
+    the event loop runs frames and tasks."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.now = 1000.0
@@ -314,6 +315,7 @@ class _VirtualTime:
         self._order = itertools.count()
         monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: self.now)
         monkeypatch.setattr(events_module, "_sleep", self.sleep)
+        monkeypatch.setattr(events_module, "asyncio", _VirtualDeadlines(self))
 
     async def sleep(self, delay: float) -> None:
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
@@ -2224,6 +2226,13 @@ class _VirtualDeadlines:
         timer = asyncio.ensure_future(self._clock.sleep(timeout))
         try:
             await asyncio.wait({future, timer}, return_when=asyncio.FIRST_COMPLETED)
+        except asyncio.CancelledError:
+            # As asyncio.wait_for: the caller's cancellation cancels the
+            # awaited operation too, and is raised once it has ended.
+            future.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await future
+            raise
         finally:
             timer.cancel()
         if future.done():
@@ -2234,11 +2243,26 @@ class _VirtualDeadlines:
         raise asyncio.TimeoutError
 
 
+@pytest.mark.anyio
+async def test_a_virtual_wait_for_cancelled_by_its_caller_cancels_what_it_awaits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As asyncio.wait_for: cancelling the caller cancels the awaited
+    # operation, and the cancellation is raised once it has ended.
+    clock = _VirtualTime(monkeypatch)
+    inner: asyncio.Future[object] = asyncio.get_running_loop().create_future()
+    outer = asyncio.ensure_future(_VirtualDeadlines(clock).wait_for(inner, timeout=10.0))
+    await clock.advance(1.0)
+    outer.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await outer
+    assert inner.cancelled()
+
+
 async def _frame_rate_scene(
     monkeypatch: pytest.MonkeyPatch, run: Callable[[WaitHub, _VirtualTime], asyncio.Future[object]]
 ) -> Tuple[_ClockedAnsweringWS, _Api]:
     clock = _VirtualTime(monkeypatch)
-    monkeypatch.setattr(events_module, "asyncio", _VirtualDeadlines(clock))
     clock._settle = _settle_until_idle  # type: ignore[method-assign]
     fc = FakeConnector()
     ws = fc.prepare(_ClockedAnsweringWS())
@@ -2368,34 +2392,43 @@ async def test_short_budgets_on_a_healthy_socket_read_nothing(
         await hub._close_hub()
 
 
-@pytest.mark.anyio
-async def test_a_busy_subscribe_budget_on_a_healthy_socket_reads_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def _busy_budget_scene(
+    monkeypatch: pytest.MonkeyPatch, *, final_check: bool
+) -> List[Tuple[float, int]]:
+    """The busy-budget scene below; returns its subscribe frames before the
+    deadline, as (seconds since the start, ids)."""
     # The socket answers every subscribe at once, but the subscribe budget
-    # (scaled down: 80 ids/s, burst 320) and the stale sweep share it with
-    # 400 waits' final checks, whose re-subscribes then go out after their
-    # windows. The connection is open: the checks wait for the send, and
-    # nothing is read over HTTP. On virtual time.
+    # (scaled down: 150 ids/s, burst 320) and the stale sweep (15 ids a tick)
+    # share it with 400 waits' final checks, whose one re-subscribe frame
+    # then goes out after their windows. The connection is open: the checks
+    # wait for the send, and nothing is read over HTTP. On virtual time,
+    # budgets included, with the jitter pinned, so every time is exact:
+    # - 0 s: the 400 first subscribes take the budget to -80: the frame goes
+    #   out at 80 / 150 = 0.533 s and is answered.
+    # - 2 s: the sweep's tick re-subscribes 15 ids silent for at least half
+    #   their wait's age (1 s): the budget, back at -80 + 300 = 220, is 205.
+    # - 3 s: the final checks' marks (budget 4 s, min(15 s, 4 / 4) = 1 s
+    #   left; windows of min(10 s, 1 / 2) = 0.5 s) queue all 400 ids, before
+    #   the sweep's tick (its sleep was set later), which then skips them.
+    # - 3.05 s: the flush takes 400 ids from the full 320: the frame goes out
+    #   at 3.05 + 80 / 150 = 3.583 s, after the windows (3.5 s), before the
+    #   4 s deadline, and is answered.
+    # Without the final check only the sweep re-subscribes: 15 ids at 2 s and
+    # 15 at 3 s.
     clock = _VirtualTime(monkeypatch)
-
-    async def settle_backlog() -> None:
-        # The answers to a whole frame are queued at once; on Python 3.11
-        # each frame read takes loop passes (its liveness timeout), so the
-        # backlog needs more passes than the default to drain at one instant.
-        for _ in range(2000):
-            await asyncio.sleep(0)
-
-    clock._settle = settle_backlog  # type: ignore[method-assign]
-    monkeypatch.setattr(events_module, "_SUBSCRIBE_IDS_PER_S", 80)
+    clock._settle = _settle_until_idle  # type: ignore[method-assign]
+    monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.0: value)
+    monkeypatch.setattr(events_module, "_SUBSCRIBE_IDS_PER_S", 150)
     monkeypatch.setattr(events_module, "_SUBSCRIBE_BURST", 320)
     monkeypatch.setattr(events_module, "_STALE_SWEEP_IDS_PER_S", 15)
     fc = FakeConnector()
-    ws = fc.prepare(_AnsweringWS())
+    ws = fc.prepare(_ClockedAnsweringWS())
     hub = WaitHub(
         _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
     )
     hub._client_ping_after_s = 1000.0
+    if not final_check:
+        hub._final_check_reserve_s = 0.0
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     api = _Api(lambda _sid: "booting")
     tasks: List[asyncio.Task[WaitOutcome]] = []
@@ -2408,17 +2441,38 @@ async def test_a_busy_subscribe_budget_on_a_healthy_socket_reads_nothing(
             ]
             for _ in range(50):
                 await clock.advance(0.1)
+            assert all(isinstance(task.exception(), RequestTimeoutError) for task in tasks)
             assert api.batches == []
             assert api.single_reads == []
-            # The final checks (marks at 3 s ±10%) did re-subscribe: most ids
-            # went out a second time, though the budget held them back.
-            sent = collections.Counter(sandbox_id for frame in _subscribed(ws) for sandbox_id in frame)
-            assert sum(1 for index in range(400) if sent[f"ab{index}-region-a"] >= 2) >= 200
+            return [
+                (round(at - 1000.0, 3), len(frame["ids"]))
+                for at, frame in zip(ws.at, ws.sent_frames())
+                if frame["type"] == "subscribe" and at - 1000.0 < 4.0
+            ]
     finally:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_busy_subscribe_budget_on_a_healthy_socket_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Every final check re-subscribed, in one frame of 400 ids sent after
+    # the windows and before the deadline; nothing was read.
+    assert await _busy_budget_scene(monkeypatch, final_check=True) == [(0.533, 400), (2.0, 15), (3.583, 400)]
+
+
+@pytest.mark.anyio
+async def test_the_busy_budget_scene_without_the_final_check_sends_only_the_sweep(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The control for the test above: with the final check off, only the
+    # sweep re-subscribes (15 ids at 2 s and 15 at 3 s), so its 400-id frame
+    # is the final checks'.
+    assert await _busy_budget_scene(monkeypatch, final_check=False) == [(0.533, 400), (2.0, 15), (3.0, 15)]
 
 
 @pytest.mark.anyio
