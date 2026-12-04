@@ -204,7 +204,7 @@ func (w *listener[T]) deliver(h *Hub[T], update T) {
 	if w.closed {
 		return
 	}
-	w.delivered++
+	w.delivered.Add(1)
 	if len(w.backlog) == 0 {
 		select {
 		case w.out <- update:

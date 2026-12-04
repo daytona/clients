@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"math/rand/v2"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -95,8 +96,9 @@ type listener[T any] struct {
 	forwarding bool
 	// delivered counts the updates handed to the consumer (into out or the
 	// backlog): every one reaches out, in order, unless the watch is
-	// abandoned (WatchLiveness.Delivered).
-	delivered uint64
+	// abandoned (WatchLiveness.Delivered). Written under the hub lock, read
+	// without it: a wait at its deadline needs no lock the socket loop holds.
+	delivered atomic.Uint64
 	closed    bool
 	abandoned bool
 	done      chan struct{}
@@ -282,7 +284,7 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 		// A held replay answers no subscribe of this listener.
 		held.Held, held.Answered = true, time.Time{}
 		w.out <- h.config.Observe(held)
-		w.delivered++
+		w.delivered.Add(1)
 	}
 	release := func() {
 		h.mu.Lock()
@@ -462,9 +464,7 @@ func (h *Hub[T]) liveness(w *listener[T], id string) WatchLiveness {
 			return w.session.reading, w.session.changes
 		},
 		Delivered: func() uint64 {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			return w.delivered
+			return w.delivered.Load()
 		},
 		Open: func() bool {
 			h.mu.Lock()
