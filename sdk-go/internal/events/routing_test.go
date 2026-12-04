@@ -4,6 +4,7 @@
 package events
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -328,4 +329,91 @@ func TestALearnedValueEqualToAnotherRegionsTagDoesNotShareThatRegionsSession(t *
 	require.Equal(t, "running", receive(t, ch).Status)
 	send(t, regionA, `{"type":"snapshot","id":"other","status":"running","version":1}`)
 	require.Equal(t, "running", receive(t, other).Status)
+}
+
+// watchedLayout is each session's region and watched ids, by key.
+func watchedLayout(h *Hub[Update]) map[endpointKey][]string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	layout := make(map[endpointKey][]string)
+	for key, s := range h.regions {
+		ids := []string{s.region}
+		for id, e := range s.entries {
+			if len(e.listeners) > 0 {
+				ids = append(ids, id)
+			}
+		}
+		slices.Sort(ids[1:])
+		layout[key] = ids
+	}
+	return layout
+}
+
+func TestRelearningFromAValueEqualToAnotherRegionsTagMovesOnlyThatRegionsIDs(t *testing.T) {
+	// Given: region a's own session holds "abc"; region b learned "a"
+	// (region a's tag), and its "ghi" rides a learned session of its own.
+	f := newFixture(t, 0)
+	_, releaseA := f.hub.Watch(t.Context(), "abc", "a")
+	defer releaseA()
+	regionA := receive(t, f.accepted)
+	nextFrame(t, regionA, "subscribe")
+	f.hub.Learn("b", "a")
+	chB, releaseB := f.hub.Watch(t.Context(), "ghi", "b")
+	defer releaseB()
+	learned := receive(t, f.accepted)
+	require.Equal(t, []subscription{{ID: "ghi"}}, subscriptions(t, nextFrame(t, learned, "subscribe")))
+
+	// When: region b learns "endpoint-x".
+	f.hub.Learn("b", "endpoint-x")
+
+	// Then: only ghi moves; region a's session keeps its key and abc.
+	replacement := receive(t, f.accepted)
+	require.Equal(t, []subscription{{ID: "ghi"}}, subscriptions(t, nextFrame(t, replacement, "subscribe")))
+	require.Equal(t, map[endpointKey][]string{
+		{value: "a"}:                         {"a", "abc"},
+		{value: "endpoint-x", learned: true}: {"b", "ghi"},
+	}, watchedLayout(f.hub))
+	send(t, replacement, `{"type":"snapshot","id":"ghi","status":"running","version":1}`)
+	require.Equal(t, "running", receive(t, chB).Status)
+}
+
+func TestARegionRetryLandsOnASessionThatDialsTheRegion(t *testing.T) {
+	// Given: region c learned "b" (region b's tag); region b then learns
+	// "endpoint-x", so its session becomes that learned one.
+	f := newFixture(t, 0)
+	_, releaseABC := f.hub.Watch(t.Context(), "abc", "b")
+	defer releaseABC()
+	regionB := receive(t, f.accepted)
+	nextFrame(t, regionB, "subscribe")
+	f.hub.Learn("c", "b")
+	_, releaseDEF := f.hub.Watch(t.Context(), "def", "c")
+	defer releaseDEF()
+	learnedC := receive(t, f.accepted)
+	nextFrame(t, learnedC, "subscribe")
+	f.hub.Learn("b", "endpoint-x")
+
+	// When: the learned sessions answer NOT_FOUND, and a new c watch starts
+	// in between.
+	send(t, learnedC, `{"type":"error","id":"def","code":"NOT_FOUND","was_known":false}`)
+	regionC := receive(t, f.accepted)
+	require.Equal(t, []subscription{{ID: "def"}}, subscriptions(t, nextFrame(t, regionC, "subscribe")))
+	_, releaseGHI := f.hub.Watch(t.Context(), "ghi", "c")
+	defer releaseGHI()
+	f.clock.advance(flushDelay)
+	require.Equal(t, []subscription{{ID: "ghi"}}, subscriptions(t, nextFrame(t, regionC, "subscribe")))
+	send(t, regionB, `{"type":"error","id":"abc","code":"NOT_FOUND","was_known":false}`)
+	retried := receive(t, f.accepted)
+	require.Equal(t, []subscription{{ID: "abc"}}, subscriptions(t, nextFrame(t, retried, "subscribe")))
+
+	// Then: every watched id is on a session of its own region.
+	require.Empty(t, f.hub.Destination("b"))
+	require.Empty(t, f.hub.Destination("c"))
+	layout := watchedLayout(f.hub)
+	require.Equal(t, []string{"c", "def", "ghi"}, layout[endpointKey{value: "c"}])
+	require.Equal(t, []string{"b", "abc"}, layout[endpointKey{value: "b"}])
+	for key, ids := range layout {
+		if key != (endpointKey{value: "c"}) && key != (endpointKey{value: "b"}) {
+			require.Len(t, ids, 1, "session %v still watches %v", key, ids[1:])
+		}
+	}
 }
