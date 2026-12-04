@@ -1887,11 +1887,12 @@ export class WaitHub {
         decide(true)
         return
       }
-      const t = setTimeout(() => decide(false), Math.max(0, resubscribedAt + Math.min(silenceMs, left) - Date.now()))
-      unrefTimer(t)
-      waiter.finalCheckTimer = t
+      // Re-armed until the clock reaches the window's end: a timer given a
+      // fractional delay can fire up to 1 ms early, and an answer in that
+      // last millisecond still counts.
+      armTimerUntilDeadline(resubscribedAt + Math.min(silenceMs, left), (t) => { waiter.finalCheckTimer = t }, () => decide(false))
       waiter.finalLimited = (): void => {
-        clearTimeout(t)
+        if (waiter.finalCheckTimer !== undefined) clearTimeout(waiter.finalCheckTimer)
         decide(true)
       }
     })

@@ -4448,3 +4448,50 @@ describe('a stale learned destination', () => {
     }
   })
 })
+
+describe('the final check window', () => {
+  it('counts an answer in its last fractional millisecond', async () => {
+    // A 20.001 s wait (the jitter pinned); the final check re-subscribes and its window ends at a
+    // fractional millisecond. The id's own answer arrives half a
+    // millisecond before that end: it counts, so nothing is read.
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0.123)
+    const api = fakeApi(() => 'failed')
+    const ws = new FakeWebSocket()
+    const plainSend = ws.send.bind(ws)
+    let subscribes = 0
+    let windowEnd = 0
+    let answerAt = 0
+    ws.send = (data: string): void => {
+      plainSend(data)
+      const frame = JSON.parse(data) as { type?: string }
+      if (frame.type !== 'subscribe') return
+      subscribes += 1
+      if (subscribes === 1) {
+        setTimeout(() => ws.inject({ type: 'snapshot', id: 'fraction-regiona', status: 'booting', version: 1 }), 1)
+        return
+      }
+      const sentAt = Date.now()
+      windowEnd = sentAt + Math.min(10_000, (20_001 - sentAt) / 2)
+      // Registered after the SDK arms its window timer: in that last
+      // millisecond the SDK's timer fires first.
+      void Promise.resolve().then(() => setTimeout(() => {
+        answerAt = Date.now()
+        ws.inject({ type: 'snapshot', id: 'fraction-regiona', status: 'booting', version: 2 })
+      }, Math.floor(windowEnd - sentAt)))
+    }
+    const h = hub(api, [ws], { clientPingAfterMs: 1_000_000 })
+    try {
+      const result = h.wait('fraction-regiona', started(), { timeout: 20_001, reader: api.instance }).catch((error: unknown) => error)
+      await jest.advanceTimersByTimeAsync(20_002)
+      expect(windowEnd % 1).toBe(0.5)
+      expect(windowEnd - answerAt).toBe(0.5)
+      expect(await result).toBeInstanceOf(RequestTimeoutError)
+      expect(api.singleReads).toEqual([])
+      expect(api.batches).toEqual([])
+    } finally {
+      await h.detach()
+      jest.restoreAllMocks()
+    }
+  })
+})
