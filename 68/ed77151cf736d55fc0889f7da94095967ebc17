@@ -1,0 +1,24 @@
+sdk-go/computer_use_status.go
+  s_22c385da9a60a8::t_c0f7ff06e6a743 136-144
+sdk-go/computer_use_settings_test.go
+  s_22c385da9a60a8::t_aec8b406af7ef1 138,144,153,158,164,348-391
+sdk-go/computer_use.go
+  s_22c385da9a60a8::t_ec8c0dc768199a 175-176
+  s_22c385da9a60a8::t_c0f7ff06e6a743 60-61,69-77,94-96,134-136,201,205-208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "68ed77151cf736d55fc0889f7da94095967ebc17",
+  "prompts": {},
+  "sessions": {
+    "s_22c385da9a60a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb7f528ffetVZJUeyKUkXdpe",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
