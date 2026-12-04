@@ -401,8 +401,12 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   socket's first frame, not when it opens, while the refused-mint count
   that `mintRefusedDelay` backs off by resets when a socket opens,
   `s.mints` in `socket.go`), when the
-  endpoint becomes permanently unavailable or refuses the credentials three
-  times (`releaseAll` closes the existing watches' channels; a permanently
+  endpoint becomes permanently unavailable (a ticket mint refused with 404,
+  401, 403 or 501 `WORKLOAD_PLANE_ELSEWHERE`: `eventsFailure`) or refuses
+  the credentials three times (`4401` closes in a row, `s.refusals`: the
+  batched reads then surface the API's own 401 or 403, while Python and
+  TypeScript end those waits with `AuthenticationError`, or the mint's own
+  error, without reading) (`releaseAll` closes the existing watches' channels; a permanently
   unavailable session also reads for good, so a watch routing later moves
   into it reads in batches, and its worker exits without minting again),
   and for events off or an endpoint already known to be permanently

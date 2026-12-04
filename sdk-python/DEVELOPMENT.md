@@ -286,7 +286,9 @@ Reads in `_wait_for_state`:
   is the exception: its waits end with `AuthenticationError` (401
   `UNAUTHORIZED`, source `SDK`, `_fail_socket_waiters`, which also drops the
   socket's confirmations and per-id answer state, as TypeScript does) and
-  are not read in batches. A batched read evaluates the
+  are not read in batches; a ticket mint refused with 401 or 403 ends them
+  with that error the same way (`_AuthError`). Go reads such waits in
+  batches instead, where the API's own 401 or 403 ends them. A batched read evaluates the
   state at once, with no confirming read (a target returns, a terminal state
   raises, any other state is read again next round), and the handle takes
   the item's state; every other field the item carries with a non-null value

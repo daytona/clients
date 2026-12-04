@@ -51,7 +51,15 @@ after the one before it (a fixed pace: `timings` is a test hook,
 and production builds the hub without it); the sweep and the refused-id
 retries send their own frames, once a second and one batch per 2 s. A new connection installs its frame
 handlers (`runWs`) before its resubscribe, which may wait for the subscribe
-budget. A refuted report's re-reads count from the last read's answer
+budget. Credential refusals end waits instead of reading them in
+batches: a socket closed with `4401` three times in a row
+(`MAX_CREDENTIAL_REFUSALS`; a socket's first frame, or a close or failure
+of another kind, resets the count)
+ends its waits with `AuthenticationError` (401 `UNAUTHORIZED`, source `SDK`,
+`failSocketWaiters`), and a ticket mint refused with 401 or 403 ends them
+with that error (`AuthErrorInternal`); Python does the same, while Go marks
+the socket unavailable and reads its waits in batches, where the API's own
+401 or 403 ends them. A refuted report's re-reads count from the last read's answer
 (`Confirm.answeredAtMs`), and re-reads a late wait restarts after they
 stopped from the later of that answer and the restart (Go counts from the
 last answer plus the step; both keep every step at least as long as stated). `stop()` similarly waits for `stopped`.
