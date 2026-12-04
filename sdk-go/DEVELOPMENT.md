@@ -221,10 +221,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   idempotent release and per-watch `events.WatchLiveness`. A nil channel means
   unavailable: use API reads. The producer owns closing the channel. The
   channel carries every observation, in order, as Python's and TypeScript's
-  waits judge every frame: what the consumer has not taken yet is held
-  (`listener.backlog`, moved into the channel by `forward`), never replaced
-  by a newer one, so a busy restart step still takes the stop before the
-  start. The backlog holds one entry per frame the stream sends for the id
+  waits judge every frame: what the consumer has not taken yet is held, in
+  order, in the channel's one slot (the oldest) plus `listener.backlog` (the
+  later ones, moved into the channel by `forward`), never replaced by a
+  newer one, so a busy restart step still takes the stop before the start.
+  That pending queue holds one entry per frame the stream sends for the id
   while its wait is busy (inside one of its own steps, a read it waits for:
   bounded by the wait's budget, or, with no deadline, by the client's
   request timeout, which bounds that unheld read, with no bound when it is
@@ -350,8 +351,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `standingReport`), and a
   terminal report still standing ends the wait by a stored read of it that
   ended before the deadline, else with that reported state, as
-  Python and TypeScript, which dispatch a frame when it arrives, do; a newer terminal report instead replaces the report being
-  confirmed (`confirmTerminal`, which ignores a report older than the one it
+  Python and TypeScript, which dispatch a frame when it arrives, do; a newer terminal report (another status, or the same status at a
+  higher version) instead replaces the report being confirmed
+  (`confirmTerminal`, which ignores a report older than the one it
   holds, so an older frame never stops a newer report's re-reads). At the
   final check a snapshot repeating a refuted report counts as no frame
   (`repeatedAt`). Under `confirmHeld` a held target re-subscribes, as does a
@@ -400,7 +402,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   regions stay, and the old session ignores later frames for the moved
   ids, which it now holds only as tombstones without listeners); otherwise one with
   `was_known=false`, for an id the hub has seen no snapshot or event of
-  (`remember`), moves the wait to the batched reads, and only one for a
+  under that spelling (`remember`, kept per spelling, as the subscribe
+  frame's `known` flag is), moves the wait to the batched reads, which match
+  answers by sandbox identity and so decide the same way, and only one for a
   known id ends it (`ErrNotFound`; for `Delete`, done). A session that reads
   in batches after a failure reads until a new socket's first frame; a
   permanently unavailable one reads for good (below).

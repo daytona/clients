@@ -135,7 +135,10 @@ deletion, then waits for `destroyed`. A 404 for the sandbox during that wait
 (a plain read's) also means completion, as do an id a complete batched read
 omits and the
 events stream's not-found when the stream reports it knew the sandbox
-(`was_known`) or the client has seen a snapshot or event of it (`_known`);
+(`was_known`) or the client has seen a snapshot or event under that spelling
+of the id (`_known`, kept per spelling, as the subscribe frame's `known` flag
+is; a not-found for a spelling it has not seen moves the wait to the batched
+reads, which match answers by sandbox identity and so decide the same way);
 a not-found from a learned endpoint's stream is no answer (socket keys,
 `_SocketKey(value, learned)`, keep learned endpoints and region tags apart,
 as in Go, so a region tag's stream serves only that region; decided by the
@@ -231,7 +234,9 @@ Reads in `_wait_for_state`:
   their waits take to resume; re-reads a late wait restarts after they
   stopped count from the later of that answer and the restart) (each lengthened
   by 0-20%, never shortened, drawn once per collection window), until the
-  stream reports another state (`_drop_confirm`), a read decides or the last
+  stream reports another state, or the same status at a higher version
+  (`_drop_confirm`: either is a new report, and a terminal one starts its
+  own confirmation), a read decides or the last
   wait the report is a target or terminal state of leaves
   (`_concerns_a_wait`, checked before each re-read); a later wait that joins
   on a repeat of the report and that it would end or fail restarts them

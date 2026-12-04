@@ -1066,7 +1066,8 @@ TypeScript tool).
   `sandbox_wait_events.go` / `sandbox_wait_confirm.go` / `batch_reads.go`;
   the user-facing statement of these rules is each SDK README's "How waits
   work", which the other docs point to): a target state the socket reports
-  ends the wait. A target the hub already held when the wait registered ends
+  ends the wait, except for a macOS `start()` / `resume()`, whose read after
+  the target (below) decides when it succeeds. A target the hub already held when the wait registered ends
   it too, unless it repeats a report a read refuted (then it decides nothing,
   and the new wait judges that stored read: Python `_judge_refuted_repeat`,
   TypeScript `judgeRefutedRepeat`, Go `repeatsRefuted`), and except under
@@ -1497,9 +1498,12 @@ TypeScript tool).
   region's own socket takes the rules that follow.
   A NOT_FOUND frame with `was_known=false` on a healthy socket moves that wait
   to the batched reads, unless the SDK itself has already seen a real
-  snapshot or event for the id (its own knowledge outranks a stale echo, as
-  the contract's `error_not_found` says): that NOT_FOUND is terminal (Python
-  `_known`, TypeScript `known`, Go the hub's `remember`). A batched read decides at once (target returns,
+  snapshot or event for the id under that spelling (its own knowledge
+  outranks a stale echo, as the contract's `error_not_found` says): that
+  NOT_FOUND is terminal (Python `_known`, TypeScript `known`, Go the hub's
+  `remember`, each kept per spelling, as the subscribe frame's `known` flag
+  is; for a spelling not seen, the batched reads match by sandbox identity
+  and decide the same way). A batched read decides at once (target returns,
   terminal raises with the read's state and reason); batch-wait items are
   sparse (no labels, lifecycle policy, spot fields, macOS boot mode or
   reservation; the run timestamps come as null), so the handle

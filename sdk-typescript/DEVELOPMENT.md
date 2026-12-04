@@ -16,7 +16,11 @@ internal details — see `../AGENTS.md`.
 `destroyed`. A missing sandbox during that wait also means completion (a 404
 of a plain read, an id a complete batched read omits, or the events stream's
 not-found when the stream reports it knew the sandbox (`was_known`) or the
-client has seen a snapshot or event of it (`known`; `dispatchNotFound`)); the handle is updated to `destroyed`. A
+client has seen a snapshot or event under that spelling of the id (`known`,
+kept per spelling, as the subscribe frame's `known` flag is;
+`dispatchNotFound`)); the handle is updated to `destroyed`. A not-found for
+a spelling the client has not seen moves the wait to the batched reads,
+which match answers by sandbox identity and so decide the same way. A
 not-found from a stream chosen from an earlier API response (a learned
 endpoint; socket keys, `SocketKey`, keep learned endpoints and region tags
 apart, as in Go, so a region tag's stream serves only that region; decided
@@ -67,7 +71,9 @@ ends its waits with `AuthenticationError` (401 `UNAUTHORIZED`, source `SDK`,
 with that error (`AuthErrorInternal`); Python does the same, while Go marks
 the socket unavailable and reads its waits in batches, where the API's own
 401 or 403 ends them. A refuted report is read again while the stream keeps
-repeating it, on a back-off of `CONFIRM_REREAD_MS` (2 s, 4 s, 8 s, 16 s),
+repeating it (another status, or the same status at a higher version, is a
+new report and ends them, `dropConfirm`; a terminal one starts its own
+confirmation), on a back-off of `CONFIRM_REREAD_MS` (2 s, 4 s, 8 s, 16 s),
 then every `CONFIRM_REREAD_MAX_MS` (30 s), each step lengthened by a random
 0–20% and never shortened (the factor drawn once per collection window,
 `ConfirmWindow.factor`, and taken by every report its requests read). The
