@@ -131,6 +131,8 @@ export function checkTsRewrites(mapping, sdkRoot) {
   const problems = [];
   const header = "import type * as V2 from './v2/index.js';\n";
   for (const [key, receiver] of Object.entries(mapping.v2Receivers ?? {})) {
+    // Every entry names its classes, whether or not a direct row uses it yet.
+    if (receiver.ts.types.length === 0) problems.push(`v2Receivers.${key} ts: no class`);
     for (const type of receiver.ts.types) {
       sources.push({ id: `v2Receivers.${key}`, form: type,
         text: `${header}export type Instance = InstanceType<typeof V2.${type}>;\n` });

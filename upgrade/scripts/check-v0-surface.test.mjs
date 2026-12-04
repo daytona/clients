@@ -60,6 +60,10 @@ for (const [name, mutate, expected] of [
     mapping.suggestions.find((row) => row.category === 'direct').rewrite.py = 'write_stdin({0})';
   }, /\$\.suggestions\[\d+\]\.rewrite\.py: invalid format/],
   ['a mapping without v2Receivers', (mapping) => { delete mapping.v2Receivers; }, /^\$: missing v2Receivers$/m],
+  ['an empty TypeScript type list on an unused v2 receiver', (mapping) => { mapping.v2Receivers.unused = { py: { types: ['ProcessHandle'] }, ts: { types: [] } }; },
+    /\$\.v2Receivers\.unused\.ts\.types: expected at least 1 items/],
+  ['an empty Python type list on an unused v2 receiver', (mapping) => { mapping.v2Receivers.unused = { py: { types: [] }, ts: { types: ['ProcessHandle'] } }; },
+    /\$\.v2Receivers\.unused\.py\.types: expected at least 1 items/],
   ['a v2 receiver without Python types', (mapping) => { delete mapping.v2Receivers.processHandle.py.types; },
     /\$\.v2Receivers\.processHandle\.py: missing types/],
 ]) {

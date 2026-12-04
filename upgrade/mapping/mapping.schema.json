@@ -552,7 +552,14 @@
           ],
           "properties": {
             "types": {
-              "$ref": "#/$defs/strings",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/strings"
+                },
+                {
+                  "minItems": 1
+                }
+              ],
               "description": "Classes daytona.v2 exports for this object."
             }
           }
@@ -565,7 +572,14 @@
           ],
           "properties": {
             "types": {
-              "$ref": "#/$defs/strings",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/strings"
+                },
+                {
+                  "minItems": 1
+                }
+              ],
               "description": "Classes @daytona/sdk/v2 exports for this object."
             }
           }

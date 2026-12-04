@@ -241,3 +241,16 @@ test('rejects a v2 receiver that names no Python class', (context) => {
   assert.match(result.stderr, /v2Receivers\.processHandle py: no class/);
   assert.match(result.stderr, /ptyHandle\.sendInput \(rewrite\) py: unknown v2 receiver processHandle/);
 });
+
+test('rejects an unused v2 receiver with an empty type list in either language', (context) => {
+  // Given: entries no direct row uses, one with no TypeScript and one with no Python class.
+  const v2Receivers = { ...structuredClone(mapping.v2Receivers),
+    noTs: { py: { types: ['ProcessHandle'] }, ts: { types: [] } },
+    noPy: { py: { types: [] }, ts: { types: ['ProcessHandle'] } } };
+  // When
+  const result = runMapping([...producers, sendInput], context, undefined, { ...shipped, v2Receivers });
+  // Then
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /v2Receivers\.noTs ts: no class/);
+  assert.match(result.stderr, /v2Receivers\.noPy py: no class/);
+});
