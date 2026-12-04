@@ -86,6 +86,7 @@ export type SignedPreviewUrlResponse = Schema<"SignedPreviewUrl">
 export type Snapshot = Schema<"Snapshot">
 export type UpdateReservationRequest = Schema<"UpdateReservationRequest">
 export type Sandbox = Schema<"Sandbox">
+export type DesktopSettings = Schema<"DesktopSettings">
 export type SandboxListItem = Schema<"SandboxListItem">
 export type CreateImageCaptureRequest = Schema<"CreateSandboxImageRequest">
 export type CreateSandboxRequest = Schema<"CreateSandboxRequest">

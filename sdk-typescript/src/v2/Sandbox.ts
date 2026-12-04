@@ -352,6 +352,10 @@ export class Sandbox {
   /** Whether the sandbox keeps writable state across stop/start and memory
    * across pause/resume; undefined until known. */
   public get persistent(): boolean | undefined { return this.observed.persistent }
+  /** Resolved create-time settings, not live status. Guest desktop restarts may
+   * change live settings; use computerUse.status(). Absent until reported;
+   * batch-wait omits this metadata. */
+  public get desktop(): SandboxHandleJSON['desktop'] { return this.observed.desktop }
   public get spot(): boolean | undefined { return this.observed.spot }
   public get spotEvictedAt(): string | undefined { return this.observed.spotEvictedAt }
   public get lifecyclePolicy(): SandboxLifecycle | undefined { return this.observed.lifecyclePolicy }

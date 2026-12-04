@@ -19,6 +19,7 @@ from typing_extensions import Self
 from .. import sandbox as _async
 from .._bridge import SyncBridge
 from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCallback
+from ..desktop import DesktopSettings
 from ..types import (
     Image,
     ImageRef,
@@ -715,6 +716,16 @@ class Sandbox:
         ``create*()`` or ``fork()`` handle whose wait read nothing).
         """
         return self._impl.created_at
+
+    @property
+    def desktop(self) -> DesktopSettings | None:
+        """Resolved create-time settings, not live status or current settings.
+
+        Guest restarts may change settings; ``computer_use.status()`` reports
+        live settings. ``None`` means no desktop was requested, except when
+        metadata is unknown or omitted (including batch-wait snapshots).
+        """
+        return self._impl.desktop
 
     @property
     def disk(self) -> Optional[float]:
