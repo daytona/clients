@@ -277,6 +277,9 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     // The target was observed, so neither a spent budget nor a failed read
     // turns that success into an error.
     if (resolved.state === 'destroyed' || options.readAfterTarget?.() !== true) return
+    // Read again after each await (a function, so the check is not narrowed
+    // away by the one above).
+    const closedNow = (): boolean => context.closed?.aborted === true
     const left = remaining()
     if (left !== undefined && left <= 0) return
     let outcome: SandboxReadOutcome
@@ -284,11 +287,14 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     try {
       outcome = await read(left === undefined ? undefined : Math.min(Math.ceil(left), MAX_TIMER_DELAY_MS))
     } catch (error) {
-      // A closed client ends the wait, whatever it observed; any other failed
+      // A closed client ends the wait, whatever it observed, and so does a
+      // close that began while the read was on the wire; any other failed
       // read keeps the observed success.
       if (error instanceof ClientClosedError || !(error instanceof DaytonaError)) throw error
+      if (closedNow()) throw new ClientClosedError()
       return
     }
+    if (closedNow()) throw new ClientClosedError()
     // The read the handle now carries decides: a lifecycle wait never returns
     // a handle outside its targets. A terminal state no lag can show throws;
     // any other state (a read behind the event, or a later transition) polls
@@ -296,7 +302,14 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     if (states.some((target) => target === outcome.state)) return
     if (confirmedTerminal.includes(outcome.state)) throw terminalError(outcome)
     spacing.observe(outcome.rawState || outcome.state, Date.now() - readStart)
-    await pollForState(readStart)
+    try {
+      await pollForState(readStart)
+    } catch (error) {
+      // A close that began while a poll was on the wire wins.
+      if (closedNow() && !(error instanceof ClientClosedError)) throw new ClientClosedError()
+      throw error
+    }
+    if (closedNow()) throw new ClientClosedError()
     return
   }
 

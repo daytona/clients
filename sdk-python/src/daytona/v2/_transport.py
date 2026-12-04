@@ -593,6 +593,12 @@ class _StreamOwners:
         if self._closed:
             raise ClientClosedError()
 
+    @property
+    def closing(self) -> bool:
+        """Whether the owning client has started closing (set synchronously
+        when its close begins, before any task woken by it runs)."""
+        return self._closing
+
     def begin_close(self) -> None:
         """Wake every retry pause; loop-confined like the rest of this class."""
         self._closing = True
@@ -1090,6 +1096,12 @@ class AsyncTransport:
     async def until_closed(self) -> None:
         """Wait until the client starts closing; then :class:`ClientClosedError`."""
         await self._stream_owners.until_closed()
+
+    @property
+    def closing(self) -> bool:
+        """Whether the client has started closing (synchronous: a wait that
+        ends in the same turn as the close began still sees it)."""
+        return self._owns_streams and self._stream_owners.closing
 
     async def close(self) -> None:
         try:

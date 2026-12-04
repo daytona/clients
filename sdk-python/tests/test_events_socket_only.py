@@ -50,6 +50,7 @@ from daytona.v2.errors import (
     AuthenticationError,
     BadRequestError,
     ClientClosedError,
+    DaytonaError,
     ForbiddenError,
     NotFoundError,
     NotSupportedError,
@@ -6722,3 +6723,110 @@ async def test_batched_reads_regroup_by_endpoint_after_a_routing_move(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("ticks", range(13))
+@pytest.mark.parametrize("ending", ["target", "malformed"])
+async def test_a_close_that_began_before_the_wait_returns_wins(
+    monkeypatch: pytest.MonkeyPatch, ticks: int, ending: str
+) -> None:
+    # A frame ends a public wait (its target, or a malformed id), and the
+    # client's real close() begins `ticks` loop turns later. Whenever the
+    # close began before the wait returned, the wait raises ClientClosedError.
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
+    monkeypatch.delenv("DAYTONA_SANDBOX_EVENTS", raising=False)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    client = _client(monkeypatch, fc)
+    sandbox = lazy_sandbox(client, "abc-region-a")
+    order: List[str] = []
+    outcome: List[str] = []
+
+    async def waiting() -> None:
+        try:
+            await sandbox.wait(timeout=0)
+        except DaytonaError as error:
+            outcome.append(type(error).__name__)
+        else:
+            outcome.append("success")
+        order.append("returned")
+
+    async def closing() -> None:
+        for _ in range(ticks):
+            await asyncio.sleep(0)
+        order.append("close_started")
+        await client.close()
+
+    tasks: List[asyncio.Task[None]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "booting").install(router, _ticket)
+            tasks.append(asyncio.create_task(waiting()))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            if ending == "target":
+                ws.inject({"type": "event", "id": sandbox.id, "status": "running", "version": 1})
+            else:
+                ws.inject({"type": "error", "id": sandbox.id, "code": "MALFORMED"})
+            tasks.append(asyncio.create_task(closing()))
+            await asyncio.wait_for(asyncio.gather(*tasks), 3)
+        if order[0] == "close_started":
+            assert outcome == ["ClientClosedError"]
+        else:
+            assert outcome == (["success"] if ending == "target" else ["BadRequestError"])
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("answer", ["running", "booting", "deleted", "503"])
+async def test_a_close_during_the_macos_read_after_the_target_wins(
+    monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    # A macOS resume saw its target and makes its read after it. The client
+    # closes while that read is on the wire; the read then answers (a target,
+    # a state that would poll on, a terminal state, or a 503): the resume
+    # raises ClientClosedError, whatever the answer.
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
+    monkeypatch.delenv("DAYTONA_SANDBOX_EVENTS", raising=False)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    client = _client(monkeypatch, fc)
+    sid = "abc-region-a"
+    sandbox = lazy_sandbox(client, sid)
+    sandbox._update(sandbox_class="macos", raw_sandbox_class="macos", state="paused", raw_state="paused")
+    entered, release = asyncio.Event(), asyncio.Event()
+    reads = [0]
+
+    async def read(_request: httpx.Request) -> httpx.Response:
+        reads[0] += 1
+        entered.set()
+        await release.wait()
+        if answer == "503":
+            return httpx.Response(503, json={"message": "unavailable"})
+        return httpx.Response(200, json={**_sandbox_detail_payload(sid, answer), "class": "macos"})
+
+    task: Optional[asyncio.Task[None]] = None
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "booting").install(router, _ticket)
+            router.post(url__regex=r"/sandboxes/[^/]+/resume$").respond(202, json={})
+            router.get(url__regex=r"/sandboxes/[^/?]+(\?.*)?$").mock(side_effect=read)
+            task = asyncio.create_task(sandbox.resume(timeout=30))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": sid, "status": "running", "version": 1})
+            await asyncio.wait_for(entered.wait(), 3)
+            await client.close()
+            release.set()
+            with pytest.raises(ClientClosedError):
+                await asyncio.wait_for(task, 3)
+        assert reads[0] == 1
+    finally:
+        release.set()
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await client.close()

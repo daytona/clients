@@ -1911,6 +1911,44 @@ it('rethrows a closed client from the macOS read after the target', async () => 
   await expect(waitForSandboxState(context, ['started'], { timeoutSeconds: 10, readAfterTarget: () => true })).rejects.toBeInstanceOf(ClientClosedError)
 })
 
+it.each([
+  ['a target', 'running'],
+  ['a terminal state', 'deleted'],
+  ['a failure', '503'],
+  ['a state that polls on, then a target', 'booting'],
+  ['a state that polls on, then a failure', 'booting-503'],
+] as const)('lets a close that began during the macOS read after the target win over %s', async (_name, answer) => {
+  // The batched reads decide the target; the read after it (and, for a
+  // state behind the target, the poll after that) is on the wire when the
+  // client starts closing; it then answers. The wait throws
+  // ClientClosedError, whatever the answer.
+  const api = fakeApi(() => 'running')
+  const h = hub(api, [], {}, { enabled: false })
+  const closed = new AbortController()
+  let reads = 0
+  const context: SandboxWaitContext = {
+    id: 'abc-regiona', hub: h, api: api.instance, closed: closed.signal,
+    read: async () => {
+      reads += 1
+      const first = reads === 1
+      if (first || !answer.startsWith('booting')) closed.abort()
+      if (answer === '503' || (answer === 'booting-503' && !first)) {
+        throw createDaytonaError('busy', 503, 'SERVICE_UNAVAILABLE', 'DAYTONA_API')
+      }
+      const status = answer.startsWith('booting') ? (first ? 'booting' : 'running') : answer
+      return { state: status === 'running' ? 'started' : status === 'deleted' ? 'destroyed' : 'starting', rawState: status }
+    },
+    current: () => ({ state: 'starting', rawState: 'booting' }),
+    observe: () => {},
+    adopt: () => {},
+  }
+  try {
+    await expect(waitForSandboxState(context, ['started'], { timeoutSeconds: 10, readAfterTarget: () => true })).rejects.toBeInstanceOf(ClientClosedError)
+  } finally {
+    await h.detach()
+  }
+})
+
 describe('review round 4', () => {
   it.each([
     // The older snapshot still answers the final check's re-subscribe: nothing is read.

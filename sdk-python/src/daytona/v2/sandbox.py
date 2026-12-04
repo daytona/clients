@@ -1329,7 +1329,12 @@ class AsyncSandbox:
             # A closed client ends the wait, whatever it observed.
             raise
         except DaytonaError:
+            if _client_closing(api):
+                # A close that began while the read was on the wire wins.
+                raise ClientClosedError() from None
             return
+        if _client_closing(api):
+            raise ClientClosedError()
         # The read the handle now carries decides: a lifecycle wait never
         # returns a handle outside its targets. A terminal state no lag can show
         # raises; any other state (a read behind the event, or a later
@@ -1342,14 +1347,24 @@ class AsyncSandbox:
             )
         spacing = PollSpacing(WAIT_FOR_STATE_MIN_INTERVAL_S, WAIT_FOR_STATE_MAX_INTERVAL_S)
         spacing.observe(self.raw_state or self.state, _clock.monotonic() - read_started)
-        await self._poll_for_state(
-            target_states,
-            effective_terminal,
-            wait_target,
-            deadline,
-            last_read_start=read_started,
-            spacing=spacing,
-        )
+        try:
+            await self._poll_for_state(
+                target_states,
+                effective_terminal,
+                wait_target,
+                deadline,
+                last_read_start=read_started,
+                spacing=spacing,
+            )
+        except ClientClosedError:
+            raise
+        except DaytonaError:
+            if _client_closing(api):
+                # A close that began while a poll was on the wire wins.
+                raise ClientClosedError() from None
+            raise
+        if _client_closing(api):
+            raise ClientClosedError()
 
     async def _poll_for_state(
         self,
@@ -3016,6 +3031,11 @@ def _wait_deadline(timeout: Optional[float]) -> Optional[float]:
     return None if budget == 0 else _clock.monotonic() + budget
 
 
+def _client_closing(api: object) -> bool:
+    """Whether the client ``api`` belongs to has started closing."""
+    return getattr(api, "closing", False) is True
+
+
 async def _until_client_closes(api: object, wait: Awaitable[WaitOutcome]) -> WaitOutcome:
     """Run a hub wait until it ends or the owning client starts closing; a
     close ends it at once with :class:`ClientClosedError` (the transport's
@@ -3032,12 +3052,12 @@ async def _until_client_closes(api: object, wait: Awaitable[WaitOutcome]) -> Wai
             if not task.done():
                 task.cancel()
     # A close that began wins, even over a wait that ended at the same time:
-    # the watcher completes (``until_closed`` raises ClientClosedError) only
-    # once closing began.
-    closed = watcher.done() and not watcher.cancelled()
+    # the transport's closing state is set when the close begins, before the
+    # watcher (``until_closed`` raises ClientClosedError) has run.
+    closed = _client_closing(api) or (watcher.done() and not watcher.cancelled())
     if not closed and waiting.done() and not waiting.cancelled():
         return waiting.result()
-    if closed:
+    if watcher.done() and not watcher.cancelled():
         # Retrieved, so asyncio never reports it as unretrieved.
         watcher.exception()
     if waiting.done():
