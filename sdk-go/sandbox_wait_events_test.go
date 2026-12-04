@@ -4288,3 +4288,53 @@ func TestWait_aRestartStepWhoseDeadlinePassedWithAHeldTarget_reportsTheBindingDe
 		})
 	}
 }
+
+func TestResume_aCloseDuringTheMacOSReadAfterTheTargetWins(t *testing.T) {
+	for _, answer := range []string{"running", "booting", "deleted", "503"} {
+		t.Run(answer, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a macOS Resume saw its target; its read after the
+				// target is on the wire.
+				gate, started := make(chan struct{}), make(chan struct{})
+				reads := 0
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodGet {
+						writeJSON(t, w, map[string]string{})
+						return
+					}
+					reads++
+					if reads == 1 {
+						close(started)
+						<-gate
+					}
+					if answer == "503" {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusServiceUnavailable)
+						writeJSON(t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "message": "busy", "source": "API"})
+						return
+					}
+					item := sandboxFixture("sbx")
+					item["class"], item["status"] = "macos", answer
+					writeJSON(t, w, item)
+				})
+				sandbox.info.Class = SandboxClassMacOS
+				source := newTrickleSource()
+				sandbox.client.stateSource = source
+				result := make(chan error, 1)
+				go func() { result <- sandbox.Resume(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute}) }()
+				synctest.Wait()
+				source.push(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 1})
+				<-started
+				// When: the client closes while the read is on the wire, and
+				// the read then answers.
+				closed := make(chan error, 1)
+				go func() { closed <- sandbox.client.Close() }()
+				synctest.Wait()
+				close(gate)
+				// Then: the close wins, whatever the answer.
+				require.ErrorIs(t, <-result, ErrClientClosed)
+				require.NoError(t, <-closed)
+			})
+		})
+	}
+}
