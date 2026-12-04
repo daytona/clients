@@ -2118,6 +2118,168 @@ async def test_answers_to_a_resubscribe_still_waiting_for_budget_are_handled_as_
         await hub._close_hub()
 
 
+class _ClockedAnsweringWS(_AnsweringWS):
+    """An answering socket that records when (on the SDK clock) each frame
+    went out."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.at: List[float] = []
+
+    async def send(self, data: str) -> None:
+        self.at.append(events_module._clock.monotonic())
+        await super().send(data)
+
+
+def _most_frames_in_a_second(at: List[float]) -> int:
+    most, first = 0, 0
+    for last, when in enumerate(at):
+        while when - at[first] >= 1.0:
+            first += 1
+        most = max(most, last - first + 1)
+    return most
+
+
+class _VirtualDeadlines:
+    """The events module's ``asyncio`` with ``wait_for`` on the virtual
+    clock: a wait's budget then runs out on virtual time too, however long
+    the test's real loop takes to run a thousand waits."""
+
+    def __init__(self, clock: _VirtualTime) -> None:
+        self._clock = clock
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(asyncio, name)
+
+    async def wait_for(self, awaitable: asyncio.Future[object], timeout: Optional[float]) -> object:
+        future = asyncio.ensure_future(awaitable)
+        if timeout is None:
+            return await future
+        timer = asyncio.ensure_future(self._clock.sleep(timeout))
+        try:
+            await asyncio.wait({future, timer}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            timer.cancel()
+        if future.done():
+            return future.result()
+        future.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await future
+        raise asyncio.TimeoutError
+
+
+async def _frame_rate_scene(
+    monkeypatch: pytest.MonkeyPatch, run: Callable[[WaitHub, _VirtualTime], asyncio.Future[object]]
+) -> Tuple[_ClockedAnsweringWS, _Api]:
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "asyncio", _VirtualDeadlines(clock))
+
+    async def settle_until_idle() -> None:
+        # A thousand answers queued at one instant take as many loop passes
+        # to read (one frame a pass): run until nothing else is ready.
+        loop = asyncio.get_running_loop()
+        for passes in range(100_000):
+            await asyncio.sleep(0)
+            if passes >= 50 and not loop._ready:  # type: ignore[attr-defined]
+                return
+
+    clock._settle = settle_until_idle  # type: ignore[method-assign]
+    fc = FakeConnector()
+    ws = fc.prepare(_ClockedAnsweringWS())
+    hub = WaitHub(
+        _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
+    )
+    hub._client_ping_after_s = 1000.0
+    api = _Api(lambda _sid: "booting")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            await run(hub, clock)
+    finally:
+        await hub._close_hub()
+    assert fc.connection_count() == 1
+    return ws, api
+
+
+_SHORT_PREDICATE = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+
+
+@pytest.mark.anyio
+async def test_short_final_check_windows_together_keep_the_flush_pace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1,000 waits with a 300 ms budget start together on a healthy socket:
+    # their final checks' windows (about 37 ms) are shorter than the flush
+    # delay. The flushes they bring forward stay one flush delay apart: a
+    # handful of frames, as before short windows flushed early, and none of
+    # the server's frame limit. On virtual time.
+    async def run(hub: WaitHub, clock: _VirtualTime) -> None:
+        tasks = [
+            asyncio.create_task(hub.wait(f"ab{index}-region-a", _SHORT_PREDICATE, timeout=0.3))
+            for index in range(1000)
+        ]
+        await clock.advance(1.0)
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    ws, api = await _frame_rate_scene(monkeypatch, run)  # type: ignore[arg-type]
+    assert api.batches == [] and api.single_reads == []
+    subscribes = [at for at, frame in zip(ws.at, ws.sent_frames()) if frame["type"] == "subscribe"]
+    assert len(subscribes) <= 3
+    assert sum(len(frame) for frame in _subscribed(ws)) == 2000
+
+
+@pytest.mark.anyio
+async def test_staggered_short_final_check_windows_keep_the_flush_pace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 10,000 waits with a 300 ms budget, one a millisecond: the short windows'
+    # flushes never come closer than the flush delay, so at most 20 subscribe
+    # frames go out in any second (the server allows 100 frames a second).
+    async def run(hub: WaitHub, clock: _VirtualTime) -> None:
+        tasks = []
+        for index in range(10_000):
+            tasks.append(asyncio.create_task(hub.wait(f"ab{index}-region-a", _SHORT_PREDICATE, timeout=0.3)))
+            await clock.advance(0.001)
+        await clock.advance(1.0)
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    ws, api = await _frame_rate_scene(monkeypatch, run)  # type: ignore[arg-type]
+    assert api.batches == [] and api.single_reads == []
+    subscribes = [at for at, frame in zip(ws.at, ws.sent_frames()) if frame["type"] == "subscribe"]
+    assert _most_frames_in_a_second(subscribes) <= 21
+    assert _most_frames_in_a_second(ws.at) <= 100
+
+
+@pytest.mark.anyio
+async def test_waits_in_a_loop_with_short_budgets_keep_the_flush_pace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 50 tasks each call wait(timeout=0.2) back to back on their own sandbox
+    # for 5 s: every final check has a short window. Subscribe frames stay at
+    # one flush per flush delay at most.
+    async def run(hub: WaitHub, clock: _VirtualTime) -> None:
+        stop = [False]
+
+        async def loop_one(sandbox_id: str) -> None:
+            while not stop[0]:
+                with contextlib.suppress(RequestTimeoutError):
+                    await hub.wait(sandbox_id, _SHORT_PREDICATE, timeout=0.2)
+
+        tasks = [asyncio.create_task(loop_one(f"ab{index}-region-a")) for index in range(50)]
+        for _ in range(50):
+            await clock.advance(0.1)
+        stop[0] = True
+        await clock.advance(1.0)
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    ws, api = await _frame_rate_scene(monkeypatch, run)  # type: ignore[arg-type]
+    assert api.batches == [] and api.single_reads == []
+    subscribes = [at for at, frame in zip(ws.at, ws.sent_frames()) if frame["type"] == "subscribe"]
+    assert len(subscribes) >= 40
+    assert _most_frames_in_a_second(subscribes) <= 21
+    assert _most_frames_in_a_second(ws.at) <= 100
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("budget", [0.05, 0.2, 0.39, 0.5])
 async def test_short_budgets_on_a_healthy_socket_read_nothing(

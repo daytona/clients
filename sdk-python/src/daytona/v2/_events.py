@@ -725,6 +725,11 @@ class _SocketState:
     # unsubscribe can never overtake an earlier flush's subscribe of the id.
     flush_send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     subscribe_flush_task: Optional[asyncio.Task[None]] = None
+    # When the flush task is due, and when a flush last ran: a flush brought
+    # forward for a short final-check window never runs sooner than one flush
+    # delay after the last one (_enqueue_subscribe_ids).
+    subscribe_flush_due: float = 0.0
+    last_flush_at: float = float("-inf")
     last_frame_at: float = field(default_factory=_clock.monotonic)
     # When the liveness ping went out, if one is unanswered.
     ping_sent_at: Optional[float] = None
@@ -3331,10 +3336,13 @@ class WaitHub:
     def _enqueue_subscribe_ids(
         self, sock: _SocketState, ids: List[str], *, within: Optional[float] = None
     ) -> None:
-        """Queue subscribes for ``ids``, batched into the next flush. One that
-        must go out ``within`` less than the flush delay flushes at once: a
-        flush still waiting out its delay is brought forward (the pending
-        ids go out together, in the same frame, now)."""
+        """Queue subscribes for ``ids``, batched into the next flush, one
+        flush delay away. One that must go out ``within`` less than the flush
+        delay brings the next flush forward, to now, but never sooner than
+        one flush delay after the last flush: flushes stay at most one per
+        flush delay, as before, so a burst of short windows sends no more
+        than 20 subscribe frames a second (each split at the id limit), far
+        under the server's inbound frame limit."""
         if not ids:
             return
         for sandbox_id in ids:
@@ -3342,17 +3350,21 @@ class WaitHub:
                 sock.pending_unsubscribe_ids.discard(sandbox_id)
                 sock.unsubscribe_replaced_ids.add(sandbox_id)
             sock.pending_subscribe_ids.add(sandbox_id)
-        soon = within is not None and 0 < within < self._subscribe_flush_s
+        now = _clock.monotonic()
+        due = now + self._subscribe_flush_s
+        if within is not None and 0 < within < self._subscribe_flush_s:
+            due = max(now, sock.last_flush_at + self._subscribe_flush_s)
         waiting = sock.subscribe_flush_task is not None and not sock.subscribe_flush_task.done()
-        if waiting and soon:
+        if waiting and sock.subscribe_flush_due <= due:
+            return
+        if waiting:
             # Still in its delay (the task releases its handle before it
             # sends): it has read nothing yet.
             sock.subscribe_flush_task.cancel()  # type: ignore[union-attr]
-            waiting = False
-        if not waiting:
-            sock.subscribe_flush_task = asyncio.get_running_loop().create_task(
-                self._flush_pending_subscription_ids(sock, delay=0.0 if soon else None)
-            )
+        sock.subscribe_flush_due = due
+        sock.subscribe_flush_task = asyncio.get_running_loop().create_task(
+            self._flush_pending_subscription_ids(sock, delay=due - now)
+        )
 
     def _enqueue_unsubscribe_ids(
         self, sock: _SocketState, ids: List[str], held: AbstractSet[str] = frozenset()
@@ -3374,6 +3386,7 @@ class WaitHub:
                 sock.unsubscribe_replaced_ids.discard(sandbox_id)
             sock.pending_unsubscribe_ids.add(sandbox_id)
         if sock.subscribe_flush_task is None or sock.subscribe_flush_task.done():
+            sock.subscribe_flush_due = _clock.monotonic() + self._subscribe_flush_s
             sock.subscribe_flush_task = asyncio.get_running_loop().create_task(
                 self._flush_pending_subscription_ids(sock)
             )
@@ -3383,6 +3396,7 @@ class WaitHub:
     ) -> None:
         try:
             await _sleep(self._subscribe_flush_s if delay is None else delay)
+            sock.last_flush_at = _clock.monotonic()
             if self._closed:
                 sock.pending_subscribe_ids.clear()
                 sock.pending_unsubscribe_ids.clear()
