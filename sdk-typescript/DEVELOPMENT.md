@@ -40,8 +40,10 @@ and move, its guard armed again when a timer fires before a fractional
 deadline); on an open connection it waits for the send, whose window then
 runs. A window shorter than the flush delay brings the flush forward to
 now, never sooner than one flush delay after the last flush
-(`enqueueSubscribeIds(…, withinMs)` with `lastFlushAt`), so flushes stay at
-most one per 50 ms. A new connection installs its frame
+(`enqueueSubscribeIds(…, withinMs)` with `lastFlushAt`), so each socket
+flushes at most once per 50 ms (a fixed pace: `timings` is a test hook,
+and production builds the hub without it); the sweep and the refused-id
+retries send their own frames, once a second and one batch per 2 s. A new connection installs its frame
 handlers (`runWs`) before its resubscribe, which may wait for the subscribe
 budget. A refuted report's re-reads count from the last read's answer
 (`Confirm.answeredAtMs`), and re-reads a late wait restarts after they

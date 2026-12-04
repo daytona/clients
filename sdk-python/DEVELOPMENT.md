@@ -247,8 +247,9 @@ Reads in `_wait_for_state`:
   or a move; on an open connection it waits for the send, the client's own
   pacing; a window shorter than the flush delay brings the flush forward
   to now, never sooner than one flush delay after the last flush,
-  `_enqueue_subscribe_ids(within=…)` with `last_flush_at`, so flushes stay
-  at most one per 50 ms),
+  `_enqueue_subscribe_ids(within=…)` with `last_flush_at`, so each socket
+  flushes at most once per 50 ms; the sweep and the refused-id retries send
+  their own frames, once a second and one batch per 2 s),
   or at once when the id is refused with `LIMIT` meanwhile (`final_check_schedule`,
   `_subscribe_sent`, `limited_at`, `_final_check_refused`), on the socket
   that holds the id then; other ids' frames and pongs do not count, and

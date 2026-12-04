@@ -224,8 +224,15 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   waits judge every frame: what the consumer has not taken yet is held
   (`listener.backlog`, moved into the channel by `forward`), never replaced
   by a newer one, so a busy restart step still takes the stop before the
-  start. A watch the hub ends (a not-found, a permanent endpoint) delivers
-  its backlog before the channel closes; one the consumer releases drops it.
+  start. The backlog holds one entry per frame the stream sends for the id
+  while its wait is busy (inside one of its own steps, which the wait's
+  budget bounds); a forwarder goroutine exists only while it is non-empty,
+  and `Hub.Close` abandons every forwarder (`Hub.forwarding`). A watch the
+  hub ends (a not-found, a permanent endpoint) delivers its backlog before
+  the channel closes; one the consumer releases drops it. A batched read's
+  result reaches the wait by pointer (`batchMember.results`): a value would
+  sit in every wait goroutine's frame and double its stack (about 3.5 KB a
+  wait at 40,000 waits).
   Liveness includes registration time and a lock-protected snapshot of the
   current socket's last incoming frame, following routing changes. Ping/pong,
   errors and frames for other IDs count even without a state transition.
@@ -361,9 +368,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   connection's opening and closing close too, wakes the step; on an open
   connection `sendLate` waits for the send, the client's own pacing; a
   window shorter than the flush delay asks for the flush at once,
-  `Resubscribe(within)` → `flushNow`, never sooner than `flushDelay` after
-  the last flush, `session.lastFlushAt`, so flushes stay at most one per
-  50ms), or that
+  `Resubscribe(within)` → `flushNow`; `session.flushDue` runs every flush,
+  whatever asked for it, no sooner than `flushDelay` after the connection's
+  last, `session.lastFlushAt`, reset on a new connection, and the loop wakes
+  at that time; so a connection flushes at most once per 50ms), or that
   snapshot repeats a refuted report (`repeatedAt`); only a `LIMIT` for the id meanwhile reads
   at once (`finalCheckSchedule`; `WatchLiveness.SentAt`;
   `WatchLiveness.Limited`, which a reconnect keeps while it clears the

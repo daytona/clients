@@ -1255,14 +1255,27 @@ TypeScript tool).
   forward to now, but never sooner than 50 ms after the socket's last flush
   (Python `_enqueue_subscribe_ids(within=…)` with `last_flush_at`,
   TypeScript `enqueueSubscribeIds(…, withinMs)` with `lastFlushAt`, Go
-  `Resubscribe(within)` → `flushNow` with `lastFlushAt`): an isolated short
-  window goes out at once, and a burst keeps the old cadence. Flushes stay
-  at most one per 50 ms, as before, so subscribe frames stay at most 20 a
-  second plus the id-limit splits (which the 8,000-ids-a-second subscribe
-  budget bounds), and every frame kind together (unsubscribes,
-  the sweep, the refused-id retries, pings) stays well under the server's
-  100 inbound frames a second. No extra rows; a burst can take one more
-  frame than it would have without the forward flush. The window
+  `Resubscribe(within)` → `flushNow`): an isolated short window goes out at
+  once, and a burst keeps the old cadence. Each connection runs at most one
+  subscribe flush per 50 ms, whatever asked for it (Go gates every flush
+  path in one place, `session.flushDue`: new watches, the subscribe
+  budget's deferral, the stale sweep, the refused-id retries, reconcile, a
+  final check; a new connection starts unpaced, the server's frame bucket
+  being per connection; Python and TypeScript pace the flush itself and
+  send the sweep, once a second, and the refused-id retries, one batch per
+  2 s, as their own frames). A flush's subscribes and unsubscribes go out
+  in frames of at most 1,000 ids; the subscribe budget (a 32,000-id burst,
+  then 8,000 ids a second) bounds the subscribe frames past the first
+  burst, and only ids subscribed earlier are unsubscribed (a new connection
+  sends none: the server forgot the old one's). Measured against a fake
+  server that enforces its bucket: at most about 85 frames in any second
+  for the worst mix driven (20,000 leaving waits, 20,000 arriving 300 ms
+  waits and 1,500 due refused-id retries, Go), about 40 for 40,000 waits
+  arriving with 1,000 short waits after them (32 of them in one 100 ms, the
+  first burst; Python and TypeScript), and 20 for 10,000 short waits a
+  millisecond apart (all three): under the server's 100 a second with its
+  100-frame burst, and nothing refused. No extra rows; a burst can take one
+  more frame than it would have without the forward flush. The window
   runs from the first queueing, and a move before the send keeps it while
   the new socket sends nothing; once the re-subscribe goes out on the new
   socket, Python and TypeScript start a new check there, with a new window,
