@@ -1,0 +1,61 @@
+sdk-python/src/daytona/v2/sandbox.py
+  s_452c5947994872::t_f29292dac6c6d7 542,544-547
+sdk-python/tests/test_desktop_settings.py
+  s_452c5947994872::t_d0cba3e6183523 4,23,27,31-32,55-60,64,66-75,79-80,83,89-90,95-101,106-148,151-152,155-156,158-162,164-165,171-178,184,188,191-204,207,209,232,234,244,251-253,255,258,262,264-265,268-270,272-273,275,278-296,302,304-306,319-334
+  s_452c5947994872::t_d53e709e76536d 102-105
+sdk-python/src/daytona/v2/daytona.py
+  s_452c5947994872::t_185391b7632775 81,440,471,497-498,751,2060
+  s_452c5947994872::t_f29292dac6c6d7 338-343
+sdk-python/src/daytona/v2/_desktop_core.py
+  s_452c5947994872::t_cff5dc51d99a68 4,6,11-15,22-59
+  s_452c5947994872::t_d2e3e49cd7ac11 60-61
+sdk-typescript/src/v2/Sandbox.ts
+  s_452c5947994872::t_f6f0138e076b2a 355,357-361
+  s_452c5947994872::t_d5bf7c383e8414 356
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_452c5947994872::t_606f6b281348aa 154-159
+sdk-typescript/tests/desktop-metadata.test.ts
+  s_452c5947994872::t_dbb8f08806e5e9 32,57
+  s_452c5947994872::t_9306577b0236c8 25-27,29-31,33,36,40-45,65-83
+sdk-typescript/src/v2/clientCreateRequests.ts
+  s_452c5947994872::t_84aa8a52ee1acd 16,21
+  s_452c5947994872::t_e6dd42294342b9 15,74
+sdk-python/tests/fixtures/sandbox-handle-json.json
+  s_452c5947994872::t_75c05ff149bce0 20-26,74-81
+sdk-typescript/src/v2/clientOptionKeys.ts
+  s_452c5947994872::t_e6dd42294342b9 7,60,146
+sdk-typescript/src/v2/types.ts
+  s_452c5947994872::t_f6f0138e076b2a 190,627-632,801
+sdk-typescript/src/v2/desktop.ts
+  s_452c5947994872::t_354f111fce08cf 22-36,44-50,58-63,70-76,79,83-85,87,89-94,96
+  s_452c5947994872::t_ee2068a753619e 78,80-82,86,88,95,97
+sdk-python/README.md
+  s_452c5947994872::t_24a092d81809d7 805-810,813-820,823-829
+sdk-typescript/tests/desktop-create.test.ts
+  s_452c5947994872::t_bc28ea0f5c75a4 6,81-89,95,104-149,170
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_452c5947994872::t_606f6b281348aa 722,724-727
+sdk-typescript/README.md
+  s_452c5947994872::t_95c3195518d5af 700-723
+changelog.d/sandbox-desktop.added.md
+  s_452c5947994872::t_d0404bab00e993 1-9
+sdk-python/src/daytona/v2/desktop.py
+  s_452c5947994872::t_f29292dac6c6d7 4,22-38,47,55-59,63
+  s_452c5947994872::t_3e3e47a30a2b0c 60-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "62c279dc3754fd6c45f2ca3487fea11ced28e1e1",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
