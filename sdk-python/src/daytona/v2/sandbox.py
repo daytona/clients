@@ -1198,7 +1198,8 @@ class AsyncSandbox:
         ``confirm_held``, for restart, a held target is confirmed by the
         snapshot of a fresh subscribe. A spent budget raises
         :class:`RequestTimeoutError`, and the handle keeps the last state it
-        was told. A bounded wait re-subscribes once when min(15 s, budget / 4)
+        was told. A bounded wait the event stream decides (a wait read in
+        batches has none) re-subscribes once when min(15 s, budget / 4)
         (±10%) is left, and is read once, in a batch, if the id's own answer
         to that re-subscribe does not arrive in time (or the re-subscribe
         cannot go out in that time, or the id is refused with ``LIMIT``). When the socket cannot open, or events are off, the hub reads

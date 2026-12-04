@@ -358,8 +358,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   only a snapshot whose `Update.Answered` (the send time of the subscribe it
   answers, `entry.sentAt` in the hub, paired oldest first; a per-id `LIMIT`
   drops the newest, `entry.refused`) is no earlier than
-  the confirmation decides. The final check re-subscribes at min(15s,
-  budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one unheld
+  the confirmation decides. The final check, for a bounded wait the event
+  stream decides (none while the wait is a batch member: a wait read in
+  batches has none), re-subscribes at min(15s, budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one unheld
   batched read (`waitObserver.unheld`: no target, the sandbox as it is now)
   only if the id's own answer to it, a snapshot (`Update.Answered` no
   earlier than the re-subscribe) or the id's own `NOT_FOUND`, does not

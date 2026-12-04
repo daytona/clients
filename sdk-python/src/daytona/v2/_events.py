@@ -113,8 +113,9 @@ _CLIENT_PING_AFTER_S: Final = 5.0
 #: closed and replaced, its waiters still registered. The final check waits
 #: as long for this id's own answer after its re-subscribe.
 _PONG_DEADLINE_S: Final = 10.0
-#: The final check (``client_rules.final_check``): a bounded wait still pending
-#: with min(this, budget / 4) of its budget left re-subscribes its id, and is
+#: The final check (``client_rules.final_check``): a bounded wait the event
+#: stream decides (a wait read in batches has none), still pending with
+#: min(this, budget / 4) of its budget left, re-subscribes its id, and is
 #: read once (unheld, in a batch) if this id's own answer does not arrive
 #: within min(the pong deadline, half the budget then left); another id's
 #: frame or a pong does not count. See the README's "How waits work".
@@ -1397,7 +1398,8 @@ class WaitHub:
         decides; a report it refuted decides nothing when repeated, held or
         not. With ``confirm_held``, a held target is confirmed by
         re-subscribing the id, whose snapshot decides. A
-        bounded wait still pending when min(15 s, budget / 4) (±10%) is left
+        bounded wait the event stream decides (a wait read in batches has
+        none), still pending when min(15 s, budget / 4) (±10%) is left,
         re-subscribes its id once (the final check), and is read once through
         the batched reads, unheld, if this id's own answer does not arrive
         within min(the pong deadline, half the budget then left), counted

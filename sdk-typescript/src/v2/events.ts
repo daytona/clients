@@ -124,8 +124,9 @@ const DEFAULT_CLIENT_PING_AFTER_MS = 5_000
  *  and replaced, its waiters still registered. The final check waits as long
  *  for this id's own answer after its re-subscribe. */
 const DEFAULT_PONG_DEADLINE_MS = 10_000
-/** The final check: a bounded wait still pending with min(this, budget / 4)
- *  of its budget left re-subscribes its id, and is read once (unheld, in a
+/** The final check: a bounded wait the event stream decides (a wait read in
+ *  batches has none), still pending with min(this, budget / 4) of its budget
+ *  left, re-subscribes its id, and is read once (unheld, in a
  *  batch) if this id's own answer does not arrive within min(the pong
  *  deadline, half the budget then left); another id's frame or a pong does
  *  not count. See the README's "How waits work". */
@@ -1591,8 +1592,8 @@ export class WaitHub {
    * alone: `reportTerminal`), and that read decides; a report it refuted
    * decides nothing when repeated, held or not. With `confirmHeld`, a held
    * target is confirmed by re-subscribing the id, whose snapshot decides. A
-   * bounded wait still pending when min(15 s, budget / 4) is left
-   * re-subscribes its id once (the final check), and is read once through the
+   * bounded wait the event stream decides (a wait read in batches has none),
+   * still pending when min(15 s, budget / 4) is left, re-subscribes its id once (the final check), and is read once through the
    * batched reads, unheld, if this id's own answer does not arrive within
    * min(the pong deadline, half the budget left). The README's "How waits
    * work" states the full rules. When the socket cannot

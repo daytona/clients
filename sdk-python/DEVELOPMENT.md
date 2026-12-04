@@ -238,8 +238,9 @@ Reads in `_wait_for_state`:
   id: only a snapshot answering a subscribe sent since `confirm_since`
   decides (`sent_at` keeps each id's unanswered subscribe times, paired
   oldest first: `_answered_subscribe`; a per-id `LIMIT` drops the newest,
-  `_refused_subscribe`). A target decides at once. The final check
-  re-subscribes at min(15 s, budget / 4) left (±10%) and joins one batched
+  `_refused_subscribe`). A target decides at once. The final check, for a
+  bounded wait the event stream decides (`_final_check` returns while the
+  socket reads in batches: a wait read in batches has none), re-subscribes at min(15 s, budget / 4) left (±10%) and joins one batched
   read only when the id's own answer to it (a snapshot or a per-id
   NOT_FOUND: `answered_at`) does not arrive within min(the pong deadline,
   half the budget left) of the re-subscribe going out, or when the

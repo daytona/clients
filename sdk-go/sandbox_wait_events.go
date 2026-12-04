@@ -123,7 +123,8 @@ type waitObserver struct {
 // others that fall due together (a plain read when alone: confirmTerminal);
 // a report that read refuted decides nothing when repeated, held or not.
 // Under confirmHeld, a held target is confirmed by re-subscribing the id: the
-// snapshot that answers decides. A bounded wait re-subscribes once more when
+// snapshot that answers decides. A bounded wait the event stream decides (a
+// wait read in batches has none) re-subscribes once more when
 // min(15 s, budget/4) (±10%) is left, and is read once in a batch, unheld,
 // when this id's own answer does not arrive within min(the pong deadline,
 // half the budget left), inside the budget; another id's frame or a pong does

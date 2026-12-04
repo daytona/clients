@@ -38,8 +38,9 @@ import (
 // reports ends it with no further request; a terminal report gets a first
 // confirming read while budget remains (none with the budget spent, and a
 // failed read keeps the reported state), and a report that read refutes is
-// read again on a back-off while the stream repeats it; a bounded wait's final
-// check may read once; and the batched reads poll while no socket can decide.
+// read again on a back-off while the stream repeats it; the final check of a
+// bounded wait the stream decides may read once; and the batched reads poll
+// while no socket can decide (a wait read in batches has no final check).
 // A plain read it makes (a confirming read made alone) refreshes every detail
 // field; a batched read (confirming reads made together included) updates
 // only the fields its item carries, so detail fields it omits stay
