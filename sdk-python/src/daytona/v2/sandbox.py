@@ -116,6 +116,7 @@ from .errors import (
 from .filesystem import AsyncFileSystemService
 from .git import AsyncGitService
 from .interpreter import AsyncInterpreterService
+from .mcp import AsyncSandboxMcpService
 from .network_policy import parse_network_policy_response, serialize_network_policy_input
 from .ports import AsyncPortsService
 from .process import AsyncProcessService, AsyncPtyService
@@ -763,6 +764,11 @@ class AsyncSandbox:
                 _mint_preview_token=self._mint_preview_token,
             )
         return self._ports
+
+    @property
+    def mcp(self) -> AsyncSandboxMcpService:
+        """Sandbox MCP connections for agent frameworks."""
+        return AsyncSandboxMcpService(self)
 
     @property
     def volumes(self) -> AsyncSandboxVolumesService:

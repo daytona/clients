@@ -1,0 +1,199 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+// Package httpserve hosts the stateless Daytona MCP with per-request credentials.
+package httpserve
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/daytona/clients/mcp/v2/sandboxtools"
+
+	"github.com/daytona/clients/cli/internal/mcp/creds"
+	"github.com/daytona/clients/cli/internal/mcp/relay"
+	"github.com/daytona/clients/cli/internal/mcp/toolbox"
+	"github.com/daytona/clients/cli/internal/mcp/tools"
+	"github.com/daytona/clients/cli/internal/workload"
+)
+
+// Handler owns the process-wide caches and pools. Close it after requests drain.
+type Handler struct {
+	config    Config
+	mux       *http.ServeMux
+	policy    *Policy
+	auth      *creds.Authenticator
+	metrics   *Metrics
+	observer  *callObserver
+	state     *sandboxtools.State
+	pool      *toolbox.Pool
+	transport http.RoundTripper
+	limits    *creds.Cache[string, int64]
+	catalogs  *creds.Cache[string, *workload.CatalogCache]
+	workdirs  *creds.Cache[string, tools.WorkingDirectory]
+	challenge string
+	dispatch  chan struct{}
+	receipts  callerReceipts
+	requests  requestSlots
+	close     sync.Once
+}
+
+func New(ctx context.Context, config Config) (*Handler, error) {
+	if config.Policy.Listen == "" {
+		config.Policy.Listen = "127.0.0.1:8080"
+	}
+	resource, err := resourceURL(config.Policy)
+	if err != nil {
+		return nil, fmt.Errorf("%w: --public-url must be an HTTP(S) /mcp URL without query or credentials", err)
+	}
+	policy, err := NewPolicy(config.Policy)
+	if err != nil {
+		return nil, err
+	}
+	base, err := url.Parse(config.APIURL)
+	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" ||
+		base.Fragment != "" || (base.Scheme != "https" && base.Scheme != "http") {
+		return nil, fmt.Errorf("%w: API URL", ErrConfiguration)
+	}
+	if config.Now == nil {
+		config.Now = time.Now
+	}
+	if config.Logger == nil {
+		config.Logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
+	}
+	if config.OAuth.Issuer != "" && config.RelaySecret == "" {
+		return nil, fmt.Errorf("%w: hosted OAuth requires DAYTONA_MCP_RELAY_SECRET", ErrConfiguration)
+	}
+	transport := config.Transport
+	if transport == nil {
+		transport = newHTTPTransport()
+	}
+	metrics := newMetrics()
+	factory := apiTransportFactory{base: transport, secret: config.RelaySecret, now: config.Now}
+	// Fail startup on malformed configured secrets or API bases, not on the
+	// first user's request. Regional constructor errors fail closed on use.
+	if config.RelaySecret != "" {
+		if _, err := relay.NewTransport(transport, relay.Config{SecretHex: config.RelaySecret, APIBaseURLs: []string{config.APIURL}}); err != nil {
+			return nil, err
+		}
+	}
+	auth, err := creds.NewAuthenticator(creds.AuthenticatorOptions{
+		APIBase: config.APIURL, OAuthIssuer: config.OAuth.Issuer, OAuthClientID: config.OAuth.ClientID,
+		OAuthClientSecret: config.OAuth.ClientSecret, APIResource: config.OAuth.APIResource,
+		MCPAudience: resource, APITransport: factory.forBase, OAuthTransport: transport, Now: config.Now,
+		ObserveCache: metrics.cache,
+		ObserveAuth: func(kind creds.Kind, outcome string) {
+			label := string(kind)
+			if label == "" {
+				label = "unknown"
+			}
+			metrics.check(label, outcome)
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	h := &Handler{
+		config: config, mux: http.NewServeMux(), policy: policy, auth: auth,
+		metrics: metrics, transport: transport, dispatch: make(chan struct{}, 64),
+		state: sandboxtools.NewState(sandboxtools.StateConfig{Now: config.Now, Logger: config.Logger}),
+		pool: toolbox.NewPool(ctx, toolbox.Config{
+			APIURL: config.APIURL, Version: config.Version,
+			AllowPrivateDial: config.AllowPrivateDial,
+			WrapTransport: func(next http.RoundTripper) http.RoundTripper {
+				return TraceTransport{Base: next}
+			},
+		}),
+		limits:   creds.NewCache[string, int64](10000),
+		catalogs: creds.NewCache[string, *workload.CatalogCache](10000),
+		workdirs: creds.NewCache[string, tools.WorkingDirectory](10000),
+	}
+	h.observer = &callObserver{active: make(map[[32]byte]int), metrics: metrics, logger: config.Logger, now: config.Now}
+	h.challenge = "Bearer"
+	if config.OAuth.Issuer != "" {
+		h.challenge = fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp"`, strings.TrimSuffix(resource, "/mcp"))
+	}
+	h.mount(resource)
+	return h, nil
+}
+
+func (h *Handler) mount(resource string) {
+	h.mux.Handle("/mcp", h.policy.Wrap(http.HandlerFunc(h.serveMCP)))
+	issuers := []string{}
+	if h.config.OAuth.Issuer != "" {
+		issuers = append(issuers, h.config.OAuth.Issuer)
+		metadata := &metadataCache{
+			issuer: h.config.OAuth.Issuer, now: h.config.Now, observe: h.metrics.cache, logger: h.config.Logger,
+			client: &http.Client{
+				Transport: h.transport, Timeout: 10 * time.Second,
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			},
+		}
+		h.mux.Handle("GET /.well-known/oauth-authorization-server", h.policy.Wrap(metadata))
+	}
+	document := protectedResource{
+		Resource: resource, AuthorizationServers: issuers,
+		BearerMethods: []string{"header"}, Name: "Daytona", Documentation: "https://www.daytona.io/docs/en/mcp/",
+	}
+	metadata := h.policy.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		if err := json.NewEncoder(w).Encode(document); err != nil {
+			return
+		}
+	}))
+	h.mux.Handle("GET /.well-known/oauth-protected-resource/mcp", metadata)
+	h.mux.Handle("GET /.well-known/oauth-protected-resource", metadata)
+	h.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	h.mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if !h.auth.Ready() {
+			http.Error(w, "authorization keys are not ready", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, request *http.Request) {
+	h.mux.ServeHTTP(w, request)
+}
+
+func (h *Handler) Close() {
+	h.close.Do(func() {
+		h.state.Close()
+		h.pool.CloseIdleConnections()
+		if closer, ok := h.transport.(interface{ CloseIdleConnections() }); ok {
+			closer.CloseIdleConnections()
+		}
+	})
+}
+
+func (h *Handler) warmup(ctx context.Context) {
+	if h.config.OAuth.Issuer == "" {
+		return
+	}
+	for {
+		if err := h.auth.Warmup(ctx); err != nil && ctx.Err() == nil {
+			h.config.Logger.ErrorContext(ctx, "mcp authorization keys unavailable")
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		// Warmup reuses fresh keys; keep checking so idle instances refresh at TTL.
+		timer := time.NewTimer(30 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+}

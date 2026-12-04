@@ -45,6 +45,9 @@
 /scripts/contract_deployed.py              @MDzaja
 /scripts/contract_deployed_test.py         @MDzaja
 
+# Shared sandbox tools are imported by the server side (supply-chain review).
+/mcp/                                      @MDzaja
+
 # Legal and community files
 /LICENSE                                   @MDzaja @aprojic
 /NOTICE                                    @MDzaja @aprojic

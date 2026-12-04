@@ -118,7 +118,7 @@ export PATH="$tmp/bin:$PATH" RUNNER_TEMP="$tmp"
 export GITHUB_REPOSITORY=daytona/clients SOURCE_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 export GO_VERSION=v2.1.0 GO_TAG=sdk-go/v2.1.0 GO_MODULE=go.daytona.com/sdk/v2
 export PYPI_VERSION="" NPM_VERSION="" CLI_VERSION="" UPGRADE_VERSION="" UPGRADE_NPM="" UPGRADE_PYPI="" NPM_DIST_TAG=""
-export PY_BUILD=skipped NPM_BUILD=skipped CLI_BUILD=skipped UPGRADE_BUILD=skipped
+export PY_BUILD=skipped NPM_BUILD=skipped CLI_BUILD=skipped UPGRADE_BUILD=skipped MCP_BUILD=skipped MCP_VERSION=""
 export GITHUB_STEP_SUMMARY="$tmp/summary" CALLS="$tmp/calls"
 export PUBLISH_PYPI=false PUBLISH_NPM=false PUBLISH_CLI=false PUBLISH_UPGRADE=false
 export VANITY_CODE=404 VANITY_EXIT=0
@@ -267,37 +267,11 @@ done
 # Expire only the clock in the extracted shell, not the retry implementation.
 # shellcheck disable=SC2016 # Literal shell code, executed by the child bash.
 sed -E 's/deadline=\$\(\( SECONDS \+ [0-9]+ \)\)/deadline=$(( SECONDS - 1 ))/' "$tmp/publish" > "$tmp/publish-expired"
+# shellcheck disable=SC2016 # Match literal shell code, not the current clock.
 grep -qF 'deadline=$(( SECONDS - 1 ))' "$tmp/publish-expired" || fail 'could not expire the publish deadline'
 export GO_LIST=fail
 run_case failure "$tmp/publish-expired"
 export GO_LIST=ok
 
-# The go-proxy job waits for the module proxy and checks the version it reports.
-export TAG_STATE=absent
-for PROXY_CODE in 200 retry; do
-  export PROXY_CODE PROXY_BODY='{"Version":"v2.1.0"}'
-  run_case success "$tmp/proxy"
-  grep -qF 'https://proxy.golang.org/go.daytona.com/sdk/v2/@v/v2.1.0.info' "$CALLS" || fail 'proxy not asked for the version'
-  if [ "$PROXY_CODE" = retry ]; then grep -q '^sleep$' "$CALLS" || fail 'proxy was not retried'; fi
-done
-export PROXY_CODE=200
-for body_kind in wrong malformed missing; do
-  case "$body_kind" in
-    wrong) PROXY_BODY='{"Version":"v2.1.1"}' ;;
-    malformed) PROXY_BODY='not JSON' ;;
-    missing) PROXY_BODY='{}' ;;
-  esac
-  export PROXY_BODY
-  run_case failure "$tmp/proxy"
-done
-# shellcheck disable=SC2016 # Literal shell code, executed by the child bash.
-sed -E 's/deadline=\$\(\( SECONDS \+ [0-9]+ \)\)/deadline=$(( SECONDS - 1 ))/' "$tmp/proxy" > "$tmp/expired"
-grep -qF 'deadline=$(( SECONDS - 1 ))' "$tmp/expired" || fail 'could not expire the proxy deadline'
-export PROXY_BODY='{"Version":"v2.1.0"}'
-for PROXY_CODE in 404 410 429 500 403; do
-  export PROXY_CODE
-  run_case failure "$tmp/expired"
-done
-export PROXY_CODE=200 CURL_EXIT=18
-run_case failure "$tmp/expired"
+source scripts/sdk-go-publish-proxy-cases.sh
 echo 'sdk-go-publish: all workflow shell tests passed'

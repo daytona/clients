@@ -1,0 +1,644 @@
+{
+  "tools": [
+    {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 80000
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read an operation from daytona_api_search. Returns filtered JSON, etag and next_cursor; follow that cursor to continue.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "description": "ID from daytona_api_search.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "path_params": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "description": "Path values (scalars).",
+            "type": "object"
+          },
+          "query_params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "items": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "description": "Query values (scalars or arrays).",
+            "type": "object"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "type": "object"
+      },
+      "name": "daytona_api_read",
+      "outputSchema": {
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 80000
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Find workload operations and schemas. Writes need api_writes. Dedicated sandbox tools cover lists/deletes; credentials, secret values and purchases are excluded.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "default": 5,
+            "description": "Result count (1-10, default 5).",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "description": "Workload operation to find.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "daytona_api_search",
+      "outputSchema": {
+        "required": [
+          "operations"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 80000
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Run a write from daytona_api_search. May delete resources, expose ports, change secret bindings or revoke links. Creates get cleanup defaults. Cannot buy Mac reservations; read first for if_match.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "JSON body. Environment values reach the model; use named project secrets for credentials."
+          },
+          "if_match": {
+            "description": "ETag from an earlier read; required for conditional writes.",
+            "type": "string"
+          },
+          "operation": {
+            "description": "ID from daytona_api_search.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "path_params": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "description": "Path values (scalars).",
+            "type": "object"
+          },
+          "query_params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "items": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "description": "Query values (scalars or arrays).",
+            "type": "object"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "type": "object"
+      },
+      "name": "daytona_api_write",
+      "outputSchema": {
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 80000
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Create Linux sandbox. Registry imports are stored/billed until 7 idle days. Timeouts delete the sandbox.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu": {
+            "description": "Reserved cores (2 vCPUs each).",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "disk_mib": {
+            "description": "Disk MiB.",
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Model-visible env; use secrets for credentials.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "idle_timeout_seconds": {
+            "description": "Delete after idle seconds; default 1800, 0 uses project defaults.",
+            "minimum": 0,
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "image": {
+            "description": "Project image name/ID; / or : imports registry. Default: platform image.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "created_by defaults to daytona-mcp.",
+            "maxProperties": 99,
+            "type": "object"
+          },
+          "lifetime_seconds": {
+            "description": "Delete after start; default min(14400, org cap), 0 uses project defaults.",
+            "minimum": 0,
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "memory_mib": {
+            "description": "Reserved MiB.",
+            "maximum": 2147483647,
+            "minimum": -2147483648,
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "name": {
+            "description": "Name; default generated.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "region": {
+            "description": "Region ID; default project/snapshot region.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secrets": {
+            "description": "Secret names; any-host scope requires API writes.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "snapshot": {
+            "description": "Restore; excludes image, sizing, env, secrets.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "sandbox_create",
+      "outputSchema": {
+        "required": [
+          "id",
+          "name",
+          "status",
+          "region"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 80000
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Delete sandbox and contents asynchronously; not_found may mean deleted or wrong ID.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "sandbox": {
+            "description": "Sandbox ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandbox"
+        ],
+        "type": "object"
+      },
+      "name": "sandbox_delete",
+      "outputSchema": {
+        "required": [
+          "id",
+          "status"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 80000
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Download one file: POSIX command (PowerShell: curl.exe/raw url), or browser link. Archive directories first with sandbox_exec.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_seconds": {
+            "description": "Link TTL; default 900.",
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          },
+          "path": {
+            "description": "File path; relative to workdir only when running.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
+            "type": "string"
+          },
+          "sandbox": {
+            "description": "Sandbox ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "sandbox"
+        ],
+        "type": "object"
+      },
+      "name": "sandbox_download_url",
+      "outputSchema": {
+        "required": [
+          "url",
+          "expires_at",
+          "command"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 80000
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Find sandboxes. May lag changes by seconds; without search, filtered pages can be short with next_cursor.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Previous next_cursor.",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "All pairs must match.",
+            "type": "object"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Page size.",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "description": "Name/image text or exact ID; max 256 UTF-8 bytes.",
+            "type": "string"
+          },
+          "status": {
+            "description": "API statuses, such as queued, pending, assigned, booting, running, pausing, paused, stopping, stopped, deleting, deleted, failed, lost; default excludes deleted.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "sandbox_list",
+      "outputSchema": {
+        "required": [
+          "sandboxes"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 80000
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "App link anyone holding it can open until expiry. Keeps existing port visibility.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_seconds": {
+            "description": "Link TTL; default 3600.",
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          },
+          "port": {
+            "description": "TCP port except 2280, 2281, 22220.",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sandbox": {
+            "description": "Sandbox ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "port",
+          "sandbox"
+        ],
+        "type": "object"
+      },
+      "name": "sandbox_preview_url",
+      "outputSchema": {
+        "required": [
+          "url",
+          "access",
+          "listening"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 80000
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Upload one file: POSIX command (PowerShell: curl.exe/raw url). Needs local shell; without one use sandbox_write_file for text.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_seconds": {
+            "description": "Link TTL; default 900.",
+            "maximum": 3600,
+            "minimum": 60,
+            "type": "integer"
+          },
+          "path": {
+            "description": "File path; relative to workdir only when running.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
+            "type": "string"
+          },
+          "sandbox": {
+            "description": "Sandbox ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "sandbox"
+        ],
+        "type": "object"
+      },
+      "name": "sandbox_upload_url",
+      "outputSchema": {
+        "required": [
+          "url",
+          "expires_at",
+          "command"
+        ],
+        "type": "object"
+      }
+    }
+  ],
+  "error_codes": [
+    {
+      "code": "BAD_REQUEST",
+      "description": "Arguments do not satisfy the tool contract."
+    },
+    {
+      "code": "UNAUTHORIZED",
+      "description": "The credential was rejected; mint a new sandbox token."
+    },
+    {
+      "code": "FORBIDDEN",
+      "description": "The credential does not grant the required operation."
+    },
+    {
+      "code": "NOT_FOUND",
+      "description": "The sandbox or requested resource was not found."
+    },
+    {
+      "code": "SANDBOX_NOT_RUNNING",
+      "description": "The sandbox owner must resume or recreate the sandbox."
+    },
+    {
+      "code": "SANDBOX_START_FAILED",
+      "description": "The sandbox failed to start."
+    },
+    {
+      "code": "SANDBOX_WAKING",
+      "description": "The sandbox is starting; call the tool again."
+    },
+    {
+      "code": "SERVICE_UNAVAILABLE",
+      "description": "Daytona is busy; retry shortly."
+    },
+    {
+      "code": "BAD_GATEWAY",
+      "description": "The daemon could not be reached; delivery may be unknown."
+    },
+    {
+      "code": "CONNECTION_FAILED",
+      "description": "The daemon connection failed; delivery may be unknown."
+    },
+    {
+      "code": "RATE_LIMITED",
+      "description": "Daytona is busy; retry after the indicated delay."
+    },
+    {
+      "code": "OVERLOADED",
+      "description": "Daytona is busy; retry shortly."
+    },
+    {
+      "code": "LIMIT_EXCEEDED",
+      "description": "A platform limit was reached."
+    },
+    {
+      "code": "IMAGE_TOO_LARGE",
+      "description": "The image exceeds the platform's size limit."
+    },
+    {
+      "code": "REQUEST_TIMEOUT",
+      "description": "The call deadline was reached."
+    },
+    {
+      "code": "REQUEST_CANCELLED",
+      "description": "The caller cancelled the request."
+    },
+    {
+      "code": "BINARY_FILE",
+      "description": "The file is not supported text or an image within the size limit."
+    },
+    {
+      "code": "PAYLOAD_TOO_LARGE",
+      "description": "A request, response or result exceeds its bounded size."
+    },
+    {
+      "code": "INVALID_RESPONSE",
+      "description": "The daemon returned malformed or unsupported data."
+    },
+    {
+      "code": "OLDER_DAEMON",
+      "description": "The sandbox daemon does not serve a required route."
+    },
+    {
+      "code": "INTERNAL_SERVER_ERROR",
+      "description": "The server could not complete the tool call."
+    }
+  ],
+  "jsonrpc_errors": [
+    {
+      "code": -31001,
+      "description": "The requested MCP server configuration is invalid."
+    }
+  ]
+}

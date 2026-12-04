@@ -48,11 +48,13 @@ function executable(path, body) {
   chmodSync(path, 0o755);
 }
 
-// The Go SDK target's variables, as GitHub defines them when it is not
-// requested: every `env:` entry exists, empty. The Go paths are tested by
-// scripts/sdk-go-publish_test.sh.
+// The Go SDK and sandbox-tools module targets' variables, as GitHub defines
+// them when they are not requested: every `env:` entry exists, empty. Their
+// paths are tested by scripts/sdk-go-publish_test.sh and
+// scripts/mcp-publish_test.sh.
 const goTargetOff = {
   PUBLISH_GO: 'false', GO_VERSION: '', GO_TAG: '', GO_MODULE: '', GO_BUILD: 'skipped', GO_PUBLISH: '',
+  MCP_VERSION: '', MCP_TAG: '', MCP_MODULE: '', MCP_BUILD: 'skipped', MCP_PUBLISH: '', MCP_PROXY: 'skipped',
 };
 
 function run(root, script, env) {

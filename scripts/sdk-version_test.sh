@@ -112,6 +112,51 @@ if [ "$rc" -ne 1 ] || [ -n "$out" ] || ! grep -q '::error::' "$TMP_ERR"; then fa
 grep -qF 'sdk-go/go.mod' "$TMP_ERR" && grep -qF 'untick publish_go' "$TMP_ERR" \
   || fail "Go missing module must tell the operator to untick publish_go: $(cat "$TMP_ERR")"
 
+# Given: a source module with the release major, including trailing comments.
+for version in v2.1.0 2.2.0-alpha.1 v2.1.0-beta.2 v2.1.0-rc.2 v3.0.0 v10.20.30; do
+  bare=${version#v} major=${version#v}; major=${major%%.*}
+  printf 'module github.com/daytona/clients/mcp/v%s // shared tools\n\ngo 1.26.0\n' "$major" > "$TMP_MOD"
+  # When: deriving the sandbox-tools release independently of publish_go.
+  out=$(./sdk-version.sh --mcp "$version" "$TMP_MOD") || fail "MCP $version"
+  # Then: its immutable subdirectory tag and import path match that release.
+  want=$(printf 'mcp=v%s\nmcp_tag=mcp/v%s\nmcp_module=github.com/daytona/clients/mcp/v%s' "$bare" "$bare" "$major")
+  [ "$out" = "$want" ] || fail "MCP $version: got $out, want $want"
+done
+for declaration in \
+  'module github.com/daytona/clients/mcp/v3' \
+  'module go.daytona.com/sdk/v2' \
+  'module github.com/daytona/clients/mcp' \
+  'module github.com/daytona/clients/mcp/v02' \
+  'module github.com/daytona/clients/mcp/v2/extra' \
+  'module "github.com/daytona/clients/mcp/v2"' \
+  'module github.com/daytona/clients/mcp/v2 extra // invalid' \
+  'module github.com/daytona/clients/mcp/v2//not-a-comment' \
+  $'module github.com/daytona/clients/mcp/v2\nmodule github.com/daytona/clients/mcp/v2' \
+  ''; do
+  # Given: a missing, mismatched or malformed module declaration.
+  printf '%s\n' "$declaration" > "$TMP_MOD"
+  # When: validating it for a 2.x release.
+  rc=0; out=$(./sdk-version.sh --mcp v2.1.0 "$TMP_MOD" 2>"$TMP_ERR") || rc=$?
+  # Then: fail without half-populating the workflow outputs.
+  [ "$rc" -eq 1 ] && [ -z "$out" ] && grep -q '::error::' "$TMP_ERR" \
+    || fail "MCP must reject '$declaration': rc=$rc stdout=$out"
+done
+for version in v0.233.0 v1.0.0; do
+  # Given: a matching declaration below the supported major.
+  major=${version#v}; major=${major%%.*}
+  printf 'module github.com/daytona/clients/mcp/v%s\n' "$major" > "$TMP_MOD"
+  # When: deriving the release.
+  rc=0; out=$(./sdk-version.sh --mcp "$version" "$TMP_MOD" 2>"$TMP_ERR") || rc=$?
+  # Then: the major floor is enforced independently of the module path.
+  [ "$rc" -eq 1 ] && [ -z "$out" ] && grep -q 'major >= 2' "$TMP_ERR" \
+    || fail "MCP must reject $version: rc=$rc stdout=$out"
+done
+# Given: an absent source module; when: explicitly deriving an MCP release.
+rc=0; out=$(./sdk-version.sh --mcp v2.1.0 "$TMP_MOD.missing" 2>"$TMP_ERR") || rc=$?
+# Then: the failure names the module and its owning publish target.
+[ "$rc" -eq 1 ] && [ -z "$out" ] && grep -qF 'mcp/go.mod' "$TMP_ERR" \
+  && grep -qF 'publish_cli' "$TMP_ERR" || fail 'MCP missing module'
+
 # ── Usage errors ──────────────────────────────────────────────────────────────
 rc=0; ./sdk-version.sh >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "no argument: exit $rc (want 2)"

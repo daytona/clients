@@ -39,6 +39,8 @@ header:
       - 'sdk-typescript/**/*.cjs'
       - 'sdk-go/**/*.go'
       - 'sdk-go/**/*.sh'
+      - 'mcp/**/*.go'
+      - 'mcp/**/*.sh'
       - 'scripts/**/*.py'
       - 'scripts/**/*.sh'
       - 'upgrade/**/*.py'

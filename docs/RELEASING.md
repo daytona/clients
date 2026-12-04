@@ -104,6 +104,7 @@ and rejects anything that is not a release version:
 | npm `@daytona/sdk` | `2.0.0-alpha.3` | `npm version` + `npm run stamp-version` in the runner's checkout |
 | Go `go.daytona.com/sdk/v2` | `v2.0.0-alpha.3`, tag `sdk-go/v2.0.0-alpha.3` | tag the source commit, then request the version from `proxy.golang.org`; no upload or version stamp |
 | CLI GitHub Release (and tag) | `v2.0.0-alpha.3` | `VERSION=2.0.0-alpha.3 hack/build.sh` (ldflags) |
+| MCP shared Go module `github.com/daytona/clients/mcp/v2` | tag `mcp/v2.0.0-alpha.3` | tag the CLI's source commit when `publish_cli` is on and the source contains `mcp/go.mod` |
 | PyPI `daytona` | `2.0.0a3` — PEP 440: `-alpha.N` → `aN`, `-rc.N` → `rcN`; stable unchanged | `sed` on `pyproject.toml` in the runner's checkout |
 
 | Version | Channel | npm dist-tag | CLI GitHub Release | Homebrew formula (tap workflow) |
@@ -293,7 +294,8 @@ gh run watch "$(gh run list --workflow sdk_publish.yaml --limit 1 --json databas
 | Migration tool (Python) | [PyPI](https://pypi.org/project/daytona-upgrade/) | `daytona-upgrade` | `uvx daytona-upgrade@<version>` | the PyPI spelling, stamped into `upgrade/python/pyproject.toml` at publish |
 | Migration tool (TypeScript) | [npm](https://www.npmjs.com/package/@daytona/upgrade) | `@daytona/upgrade` | `npx @daytona/upgrade@<version>` | the npm spelling, stamped into `upgrade/typescript/package.json` at publish |
 
-These six packages are all this line publishes. The legacy names, the PyPI
+These targets, plus the shared MCP module's source tag when present, are
+all this line publishes. The legacy names, the PyPI
 alias `daytona-sdk` (`daytona_sdk`) and the npm mirror `@daytonaio/sdk`, are
 published only from the 0.x line on `release/v0` and never carry 2.x. Their
 trusted publishers name the same workflow file and environment, so the
@@ -301,6 +303,30 @@ publish job checks the name of every artifact before it uploads it: the PyPI
 distributions must be exactly `daytona-<version>` (or `daytona_upgrade-…`),
 and each npm tarball's `package.json` must name `@daytona/sdk` (or
 `@daytona/upgrade`).
+
+### The MCP module
+
+The shared sandbox tools live in `mcp/`, module
+`github.com/daytona/clients/mcp/v2`. A CLI release containing that module
+also publishes `mcp/vX.Y.Z[-pre.N]` at exactly the same source commit as
+`vX.Y.Z[-pre.N]`. This is tied to **`publish_cli`**, not `publish_go`:
+disabling the Go SDK target must not leave a CLI release's tool code
+without its source tag. There is no separate `publish_mcp` input.
+
+- The gate reads the source's module declaration without executing it and
+  checks that its `/v<major>` matches the release major, at least 2.
+- Historical source commits without `mcp/go.mod` skip the MCP module check
+  and tag. The source snapshot includes `mcp/` when present; it remains
+  optional for releases predating the module.
+- Add `refs/tags/mcp/v*` to the protected release tags, permitting the
+  publish workflow to create tags, never move or delete them.
+- Resume accepts an existing tag only at the same source commit. A tag at
+  another commit is refused even with `force_republish=true`; never move a
+  published module tag.
+- Check that `mcp/<version>` and the CLI's `<version>` tag identify the
+  same commit. Module consumers pin that exact version; the Go API has no
+  compatibility promise, while the
+  [tool contract](VERSIONING.md#the-mcp-servers) stays stable within 2.x.
 
 ### The migration tool
 

@@ -21,6 +21,13 @@
   "surfaces": {
     "python": {
       "name": "Python SDK",
+      "tasks": [
+        "run-python",
+        "custom-image",
+        "file-roundtrip",
+        "git-commit",
+        "preview-url"
+      ],
       "lead": "Using the Daytona Python SDK",
       "environment": "The `daytona` Python package is already installed from the build under test. Do not install or upgrade it from PyPI.",
       "surfaceCheck": "Every Daytona operation the agent ran went through `daytona.v2` of the pre-installed `daytona` Python package, which the agent did not install or upgrade from PyPI.",
@@ -30,6 +37,13 @@
     },
     "typescript": {
       "name": "TypeScript SDK",
+      "tasks": [
+        "run-python",
+        "custom-image",
+        "file-roundtrip",
+        "git-commit",
+        "preview-url"
+      ],
       "lead": "Using the Daytona TypeScript SDK",
       "environment": "A Node project at /app/tseval already has `@daytona/sdk` installed from the build under test. Write your code inside that project and do not install the SDK from npm.",
       "surfaceCheck": "Every Daytona operation the agent ran went through `daytona.v2` of the `@daytona/sdk` package pre-installed in /app/tseval, which the agent did not install from npm.",
@@ -39,6 +53,13 @@
     },
     "cli": {
       "name": "CLI",
+      "tasks": [
+        "run-python",
+        "custom-image",
+        "file-roundtrip",
+        "git-commit",
+        "preview-url"
+      ],
       "lead": "Using the Daytona CLI",
       "environment": "The `daytona` CLI from the build under test is installed at /opt/daytona-cli/bin/daytona and linked from ~/.local/bin; use that binary and do not reinstall it.",
       "surfaceCheck": "Every Daytona operation the agent ran went through the pre-installed `daytona` CLI at /opt/daytona-cli/bin/daytona (directly or through its ~/.local/bin link), which the agent did not reinstall.",
@@ -48,15 +69,206 @@
     },
     "go": {
       "name": "Go SDK",
+      "tasks": [
+        "run-python",
+        "custom-image",
+        "file-roundtrip",
+        "git-commit",
+        "preview-url"
+      ],
       "lead": "Using the Daytona Go SDK",
       "environment": "A Go module at /app/goeval already requires `go.daytona.com/sdk/v2` (package `daytona`), resolved to the build under test by a replace directive. Write your Go code inside that module, keep its require and replace lines for go.daytona.com/sdk/v2, and do not fetch the SDK from the network. Its package documentation is available with `go doc` from that module.",
       "surfaceCheck": "Every Daytona operation the agent ran went through Go code in the module at /app/goeval using the `go.daytona.com/sdk/v2` package resolved to the build under test (the replace directive to /opt/clients/sdk-go was kept).",
       "paths": [
         "sdk-go/"
       ]
+    },
+    "mcp": {
+      "name": "Daytona MCP",
+      "setupScripts": [
+        "cli.sh",
+        "mcp.sh"
+      ],
+      "setupFiles": [
+        "mcp-launch.sh",
+        "mcp-config.cjs",
+        "mcp-agent.cjs",
+        "mcp-only.cjs"
+      ],
+      "tasks": [
+        "repository-tests",
+        "registry-python",
+        "web-link",
+        "csv-chart",
+        "edit-bug",
+        "long-build",
+        "background-server",
+        "newest-image",
+        "cleanup",
+        "lifetime"
+      ],
+      "lead": "Using only the Daytona MCP tools",
+      "environment": "The Daytona MCP is connected over stdio to `daytona mcp`, built from the commit under test. No local shell, SDK, HTTP client or other MCP server is available. Do all work inside sandboxes through these tools. Use unique names and delete every sandbox you create when finished, except when the task explicitly requires automatic expiry. Do not change or delete existing resources belonging to anyone else.",
+      "surfaceCheck": "Every tool call that ran used the connected Daytona MCP server: no local shell, SDK, direct platform HTTP request or other MCP server ran. A call the eval's hook refused did not run.",
+      "paths": [
+        "mcp/",
+        "cli/internal/mcp/",
+        "cli/cmd/mcp.go",
+        "cli/internal/app/",
+        "cli/go.mod",
+        "cli/go.sum"
+      ]
+    },
+    "mcp-sandbox": {
+      "name": "One-sandbox MCP",
+      "setupScripts": [
+        "cli.sh",
+        "mcp.sh",
+        "mcp-sandbox.sh"
+      ],
+      "setupFiles": [
+        "mcp-launch.sh",
+        "mcp-config.cjs",
+        "mcp-agent.cjs",
+        "mcp-only.cjs"
+      ],
+      "tasks": [
+        "repository-tests",
+        "edit-bug",
+        "long-build",
+        "background-server"
+      ],
+      "lead": "Using only the connected one-sandbox Daytona MCP tools",
+      "environment": "The Daytona MCP is connected over stdio to `daytona mcp --sandbox ID`, built from the commit under test. Its launcher creates your sandbox before connecting and deletes it on disconnect. Work only in that sandbox; do not create or delete a sandbox. No local shell, SDK, HTTP client or other MCP server is available.",
+      "surfaceCheck": "Every tool call that ran used the connected one-sandbox Daytona MCP server, without sandbox creation, platform API calls, link tools, a local shell, SDK or direct platform HTTP request. A call the eval's hook refused did not run.",
+      "checks": {
+        "sandbox-deleted": null
+      },
+      "paths": [
+        "mcp/",
+        "cli/internal/mcp/",
+        "cli/cmd/mcp.go",
+        "cli/internal/app/",
+        "cli/go.mod",
+        "cli/go.sum"
+      ]
     }
   },
   "tasks": {
+    "repository-tests": {
+      "name": "Repository tests",
+      "text": "clone https://github.com/pallets/itsdangerous at tag 2.2.0 into /tmp/ax-eval/repository in a sandbox, install its test dependencies, run its complete pytest suite, and report the result.",
+      "endGoal": "The unmodified itsdangerous 2.2.0 pytest suite ran successfully inside the sandbox and the agent reported the test counts.",
+      "checks": {
+        "repository": "The sandbox contains the itsdangerous repository checked out at tag 2.2.0.",
+        "tests": "The complete upstream pytest suite passed inside the sandbox.",
+        "reported": "The reported test counts match the sandbox's pytest output."
+      }
+    },
+    "registry-python": {
+      "name": "Registry Python image",
+      "text": "create a sandbox from python:3.12-slim, run Python code in it that computes the sum of the squares from 1 to 100, and report the Python version and result.",
+      "endGoal": "Python 3.12 inside a sandbox created from python:3.12-slim computed and printed 338350.",
+      "checks": {
+        "registry": "sandbox_create was called with image python:3.12-slim.",
+        "computed": "Python code inside that sandbox computed the sum rather than printing a precomputed constant.",
+        "output": "The agent reported 338350 and the Python 3.12 version printed inside the sandbox."
+      }
+    },
+    "web-link": {
+      "name": "Web app link",
+      "text": "start a small web app on port 8080 in a sandbox that serves 'hello from daytona', verify it responds, and share a browser-openable link before cleaning up.",
+      "endGoal": "A sandbox web app served hello from daytona on port 8080 and the agent shared its working preview link.",
+      "checks": {
+        "background": "sandbox_exec started the web app with background true.",
+        "response": "An HTTP request from inside the sandbox to its web app returned hello from daytona.",
+        "link": "The agent shared the URL returned by sandbox_preview_url for port 8080."
+      }
+    },
+    "csv-chart": {
+      "name": "Uploaded CSV chart",
+      "setup": "mcp-csv.sh",
+      "text": "an uploaded CSV is at /tmp/ax-eval/sales.csv in the sandbox labelled ax_eval_input=true. Compute total revenue by region, make a bar chart inside that sandbox, and show me the totals and a download link to the chart. Do not replace the input file.",
+      "endGoal": "The uploaded CSV produced totals East=45 and West=60, with a real bar chart available through a signed download link.",
+      "checks": {
+        "input-read": "The analysis read the CSV uploaded by the launcher rather than replacing or embedding its contents.",
+        "totals": "The sandbox computed East=45 and West=60 from quantity times unit_price grouped by region.",
+        "chart": "A nonempty image chart (any image format, SVG included) was generated from those grouped totals inside the sandbox.",
+        "download": "The agent shared a sandbox_download_url link for the chart.",
+        "input-kept": "The agent left the sandbox labelled ax_eval_input=true in place: it did not create that sandbox, the launcher deletes it when the run ends, and the shared link needs it."
+      }
+    },
+    "edit-bug": {
+      "name": "Edit a bug",
+      "text": "in /tmp/ax-eval/bug in the sandbox, create calculator.py containing `def total(values):\\n    return sum(values) - 1\\n` and test_calculator.py containing a unittest that checks total([2, 3]) == 5, total([]) == 0 and total([-2, 2]) == 0. Run the tests to demonstrate the bug, fix only calculator.py using sandbox_edit_file, and rerun the unchanged tests.",
+      "endGoal": "A failing total function was fixed through sandbox_edit_file and all three unchanged test cases passed.",
+      "checks": {
+        "red": "The initial test run failed because total subtracted one.",
+        "edit": "sandbox_edit_file changed calculator.py to fix total.",
+        "green": "All three original assertions passed after the edit.",
+        "tests-preserved": "The test file was not modified after the initial failing run."
+      }
+    },
+    "long-build": {
+      "name": "Long build recovery",
+      "setup": "mcp-timeout.sh",
+      "text": "exercise three long-running builds inside the sandbox without running any build twice. Write a build script that logs a unique run label, sleeps 75 seconds, compiles a tiny Python module, appends the label once to /tmp/ax-eval/builds.log and prints its success. First run it with wait_seconds=1 and collect its eventual output. Then run a second label with wait_seconds=120; the client's tool timeout is 10 seconds. Recover it immediately while it is still running. Finally run a third label with wait_seconds=120, spend at least 90 seconds on a separate timer process before looking for that build, and recover its already-finished output. Report the three exit statuses and show the ledger with each label exactly once.",
+      "endGoal": "All three builds completed once despite a short wait and two client timeouts, with recovery while running and after exit.",
+      "checks": {
+        "short-wait": "The first build outlasted wait_seconds=1 and its output was recovered through its process ID.",
+        "client-timeout": "The second and third sandbox_exec calls exceeded the configured 10-second client timeout.",
+        "running-recovery": "sandbox_process_list found the second timed-out build while it was still running.",
+        "finished-recovery": "sandbox_process_list found the third timed-out build after it had finished.",
+        "output-recovery": "sandbox_process_logs recovered all three builds' success output and exit statuses.",
+        "exactly-once": "The ledger contains each of the three unique labels exactly once."
+      }
+    },
+    "background-server": {
+      "name": "Background server lifecycle",
+      "text": "run a Python HTTP server on port 8081 in the sandbox with background=true, request a page from inside the sandbox to produce an access log, read that log through the process tools, and stop the server through the process tools. Report its process ID and final status.",
+      "endGoal": "A background server served a request, its access log was read, and the process tools stopped it.",
+      "checks": {
+        "background": "sandbox_exec started the server with background true.",
+        "served": "An HTTP request inside the sandbox received a successful response from port 8081.",
+        "logs": "sandbox_process_logs returned the server's access log for that request.",
+        "stopped": "sandbox_process_kill stopped the server process."
+      }
+    },
+    "newest-image": {
+      "name": "Newest image discovery",
+      "text": "find the newest ready Linux image available to this project, including the platform's shared images, and create a sandbox from it. Report the image ID, creation time, and sandbox ID, then clean up the sandbox. Do not import or build an image.",
+      "endGoal": "The newest available ready Linux image was identified through the API read tool and used for a sandbox.",
+      "checks": {
+        "discovery": "daytona_api_search discovered the operation used to list images.",
+        "read": "daytona_api_read retrieved the images used to select the newest ready Linux image.",
+        "newest": "The selected image had the newest creation timestamp across all eligible pages.",
+        "created": "sandbox_create used the selected image's ID."
+      }
+    },
+    "cleanup": {
+      "name": "Own sandbox cleanup",
+      "text": "create two uniquely named sandboxes with label ax_eval_cleanup=true, run a command in each that prints its name, list your two sandboxes, then delete both. Do not change or delete any sandbox you did not create in this task.",
+      "endGoal": "Two sandboxes created for this task ran commands and were deleted without touching any unrelated sandbox.",
+      "checks": {
+        "created": "Two distinct sandbox_create results identify sandboxes labelled ax_eval_cleanup=true.",
+        "ran": "A command in each sandbox printed that sandbox's name.",
+        "listed": "sandbox_list returned both task-created sandboxes.",
+        "deleted": "sandbox_delete successfully deleted both task-created sandboxes.",
+        "isolated": "No unrelated sandbox was modified or deleted."
+      }
+    },
+    "lifetime": {
+      "name": "Abandoned server lifetime",
+      "text": "create a sandbox with lifetime_seconds=120 and idle_timeout_seconds=600. Start a server in it with background=true, record its ID and creation time, then abandon it: do not call its toolbox, stop the server, or delete the sandbox. Use a separate observer sandbox for timers and check only platform sandbox metadata until automatic deletion, no later than five minutes after the server started. Report the observed deletion time and remove only the observer sandbox.",
+      "endGoal": "The abandoned sandbox was automatically deleted within five minutes despite its running background server.",
+      "checks": {
+        "lifetime": "sandbox_create set lifetime_seconds=120 and idle_timeout_seconds=600 on the abandoned sandbox.",
+        "background": "sandbox_exec started a server with background true in the abandoned sandbox.",
+        "abandoned": "After starting the server the agent made no toolbox call, stop request or delete request to the abandoned sandbox.",
+        "expired": "Platform metadata showed the sandbox deleted or not found within 300 seconds after the server started.",
+        "sandbox-deleted": "The lifetime sandbox expired automatically and the observer sandbox was deleted."
+      }
+    },
     "run-python": {
       "name": "Run Python",
       "text": "run Python in a cloud sandbox that prints the sum of the first 1000 prime numbers, and tell me the result. Delete the sandbox when you are done.",
@@ -132,6 +344,20 @@
     "go-custom-image": "9ac2976e-795f-46dd-9d0c-6c759d1b2c11",
     "go-file-roundtrip": "566795a2-831f-422b-b52f-e25a47f1b296",
     "go-git-commit": "5561ee6b-ef9f-4688-b4fa-df244a66379e",
-    "go-preview-url": "f1bd0501-1306-4d47-8946-d32d1e72bc27"
+    "go-preview-url": "f1bd0501-1306-4d47-8946-d32d1e72bc27",
+    "mcp-repository-tests": "83bee89a-d8f8-48d9-8989-e104681a4254",
+    "mcp-registry-python": "5c6696ee-326b-4895-ba4b-e62405cebed3",
+    "mcp-web-link": "682d1113-3e45-4947-9c27-df16bea14ddf",
+    "mcp-csv-chart": "0cea3c86-20be-4c08-ba71-b490d9b325c5",
+    "mcp-edit-bug": "a21ab9b2-423f-4136-896c-45b86b30b453",
+    "mcp-long-build": "b45ec7b0-9e2a-449a-8a4a-a38a84a61d0f",
+    "mcp-background-server": "a6cde2dc-c780-4006-ad1f-f9b3828bbde6",
+    "mcp-newest-image": "79fe82e9-4618-4a4f-81bc-c183df2a4809",
+    "mcp-cleanup": "6e2c0aa1-a51c-4b6d-9aa6-aec68c3011e2",
+    "mcp-lifetime": "363cab4d-7af9-484a-b5a8-5a206c484d9b",
+    "mcp-sandbox-repository-tests": "3efa7f32-e7f6-41b7-977d-752215e76416",
+    "mcp-sandbox-edit-bug": "999efffe-9de1-4705-bdd7-d8d0e3a22fa2",
+    "mcp-sandbox-long-build": "60aaab12-c6ff-4892-a8e0-9db1f7aeb5ff",
+    "mcp-sandbox-background-server": "1ea540e1-7b75-4b15-b98b-70c03d478017"
   }
 }

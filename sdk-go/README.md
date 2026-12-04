@@ -262,6 +262,64 @@ link, err := sandbox.Ports().SignedPreviewLink(ctx, 8080,
 
 Pass `nil` options or zero `ExpiresIn` for the server's default lifetime.
 
+**Delegated access and Sandbox MCP.** `CreateAccessToken` mints a credential
+for one sandbox without changing the handle's own authentication. For an
+agent framework, use:
+
+```go
+endpoint, err := sandbox.MCPEndpoint(ctx, &daytona.MCPEndpointOptions{
+	TTL: 15 * time.Minute,
+})
+if err != nil {
+	return err
+}
+// Pass endpoint.URL and endpoint.Headers to a Streamable HTTP MCP client.
+// Set its call timeout to endpoint.RecommendedTimeout (660 seconds).
+```
+
+The regional toolbox proxy must run a platform release that serves `/mcp`
+and have Sandbox MCP enabled; an older or disabled deployment returns 403
+or 404. Minting an endpoint does not check availability.
+
+The helper grants exactly `toolbox:exec` and `toolbox:fs`, with no preview
+ports. Its eight tools are `sandbox_exec`, `sandbox_process_list`,
+`sandbox_process_logs`, `sandbox_process_kill`, `sandbox_read_file`,
+`sandbox_write_file`, `sandbox_edit_file` and `sandbox_list_files`.
+It cannot create sandboxes or mint preview, upload or download links; your
+backend makes those links with its own credential.
+
+Set an explicit client approval policy for `sandbox_exec`,
+`sandbox_process_kill`, `sandbox_write_file` and `sandbox_edit_file`:
+tool annotations alone do not guarantee approval prompts. Use the returned
+660-second recommended timeout, not a framework's shorter default. Long
+commands return a process ID to follow. To wait longer than the normal
+45-second call deadline, send an MCP progress token (`_meta.progressToken`)
+with the tool call and set `wait_seconds` to the desired wait, at most 600;
+without a progress token the server keeps its 45-second deadline.
+
+`TTL` must be whole seconds, at most one hour. Nil options or a zero `TTL`
+omit the lifetime and use the deployment default (normally one hour).
+Ask for a new endpoint before `ExpiresAt` for longer runs. A delegated token
+lives until its expiry even if its minting API key is revoked, plus any
+server clock-skew allowance. It cannot renew itself or resume a paused
+sandbox: resume with your backend credential before handing it to an agent,
+unless the sandbox is configured to wake on request.
+Never log `Headers` or pass a project API key to Sandbox MCP.
+
+For fewer tools, use `CreateAccessToken` with explicit `Operations` containing
+`toolbox:fs`, `toolbox:exec` or both, and `Ports: []int{}`. Never omit
+`Operations` or use the bare `toolbox` wildcard for MCP: older deployments
+must refuse the request rather than pass it into the sandbox. Connect with
+the `URL` of an endpoint from `MCPEndpoint` and the narrower token's
+`AccessToken` as the bearer (`Authorization: Bearer <token>`), in place of the
+endpoint's `Headers`. The URL does not depend on the token, so mint that
+endpoint with a short `TTL`: its own broader token goes unused. The narrower
+token lives for the `TTL` you give `CreateAccessToken` (zero keeps the
+deployment default). File-only
+access is not a code-execution boundary inside the guest: a written script
+can be run by a later process. When connecting multiple sandbox servers,
+namespace their identically named tools in your framework.
+
 **Images.** Use `CreateFromBuild` to build an anonymous image and boot a
 sandbox in one call:
 
