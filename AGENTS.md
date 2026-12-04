@@ -1291,10 +1291,11 @@ TypeScript tool).
   answered, peaks at 60 (TypeScript) and 61 (Python, Go) with 33-character
   sandbox ids. The highest measured per SDK: about 85 (Go), 61 (Python),
   60 (TypeScript); under the server's 100 a second with its 100-frame
-  burst, and nothing refused. These figures hold for sandbox ids up to 87
-  characters: a frame carries at most 65,536 bytes, so longer ids split
-  every flush into more frames, and the same churn reaches 97 to 99 frames
-  a second at 87 characters in every SDK, 100 at 88 (Go), and 146 to 160
+  burst, and nothing refused. The figures above are with 33-character
+  sandbox ids. The frames stay under the server's limit, with nothing
+  refused, for sandbox ids up to 87 characters: a frame carries at most
+  65,536 bytes, so longer ids split every flush into more frames, and the
+  same churn reaches 96 to 99 frames a second at 87 characters in every SDK, 100 at 88 (Go), and 146 to 160
   at 155 characters, where the server refuses 10 to 12 frames (the SDKs
   pace subscribe ids, not frames). No extra rows; a burst can take one
   more frame than it would have without the forward flush. The window
@@ -1470,22 +1471,29 @@ TypeScript tool).
   not-found; Python `_batch_route_missing`, TypeScript `batchRouteMissing`,
   Go `batchRouteMissing`), so a delete never reports `destroyed` and a wait
   never raises not-found because of it.
-  A NOT_FOUND frame from a socket chosen by a learned endpoint (an
-  `X-Daytona-Cell` value) is no answer, whatever `was_known` says. Whether
-  the socket was chosen so is the socket's own (Python / TypeScript
-  `learned` on the socket state, set when it is opened or re-keyed for a
-  learned endpoint; Go `session.learned`), never the region map, so every
-  NOT_FOUND from it is handled alike, also after the first one changed the
-  map: the client forgets the region's endpoint if it still names that
-  socket, and moves every subscription of the NOT_FOUND id's region on that
-  socket to the region's own socket, which subscribes them in its next
-  flush (one batch, no per-id frames); subscriptions of other regions
-  sharing the socket stay (Python `_dispatch_not_found` / `_retry_region`,
-  TypeScript `dispatchNotFound` / `retryRegion`, Go `session.retryRegion`).
-  Nothing the old socket held about a moved id goes with it, and a later
-  frame of the old socket for one (a NOT_FOUND, a snapshot) decides
-  nothing: the id is no longer its subscription. Only a NOT_FOUND from a
-  socket chosen by region takes the rules that follow.
+  A NOT_FOUND frame for a sandbox placed by a learned endpoint (an
+  `X-Daytona-Cell` value) is no answer, whatever `was_known` says. How the
+  sandbox was placed is recorded with its subscription (Python
+  `_SocketState.learned_ids`, TypeScript `SocketState.learnedIds`: socket
+  keys there are plain strings, so a learned value may equal a region tag
+  and share that region's socket; Go keys sessions `endpointKey{value,
+  learned}`, which keeps the two apart, and tests the session's
+  `learned`), never the region map, so every such NOT_FOUND is handled
+  alike, also after the first one changed the map: the client forgets the
+  region's endpoint if it still names that socket, and places every
+  subscription of the NOT_FOUND id's region placed there by the learned
+  endpoint again by its region tag, on the region's own socket (the same
+  socket when the learned value is the region's tag), which subscribes
+  them in its next flush (one batch, no per-id frames); other
+  subscriptions on the socket stay (Python `_dispatch_not_found` /
+  `_retry_region`, TypeScript `dispatchNotFound` / `retryRegion`, Go
+  `session.retryRegion`). A re-placed sandbox is no longer placed by a
+  learned endpoint, so this happens once: its next NOT_FOUND takes the
+  rules that follow. Nothing the old socket held about a moved id goes
+  with it, and a later frame of the old socket for one (a NOT_FOUND, a
+  snapshot) decides nothing: the id is no longer its subscription. Only a
+  NOT_FOUND for a sandbox placed by its region tag takes the rules that
+  follow.
   A NOT_FOUND frame with `was_known=false` on a healthy socket moves that wait
   to the batched reads, unless the SDK itself has already seen a real
   snapshot or event for the id (its own knowledge outranks a stale echo, as

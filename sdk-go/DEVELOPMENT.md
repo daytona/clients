@@ -389,7 +389,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   check over there (`checkMoved`). A `NOT_FOUND` decides the wait only when
   it is final: from a session the hub chose from a learned endpoint (the
   session's own `learned`, set when it is created or re-keyed for one; not
-  the region map, so every NOT_FOUND from it is handled alike) it is no
+  the region map, so every NOT_FOUND from it is handled alike; session keys
+  are `endpointKey{value, learned}`, so a learned value equal to a region
+  tag is still its own session, and a re-placed id's next NOT_FOUND, on the
+  region's session, is decided normally: the retry happens once) it is no
   answer: the hub forgets the region's endpoint if it still names that
   session, and moves every watched id of that region there to the region's
   session, which subscribes them in its next flush (`session.retryRegion`,

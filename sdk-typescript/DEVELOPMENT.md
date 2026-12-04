@@ -17,13 +17,13 @@ internal details — see `../AGENTS.md`.
 of a plain read, an id a complete batched read omits, or the events stream's
 not-found when the stream reports it knew the sandbox (`was_known`) or the
 client has seen a snapshot or event of it (`known`; `dispatchNotFound`)); the handle is updated to `destroyed`. A
-not-found from a stream chosen from an earlier API response (a learned
-endpoint, `SocketState.learned`, the socket's own, never the region map) is
-no answer, whatever `was_known` says: the client forgets that endpoint for
-the region and moves every sandbox of that region waited on there to the
-region's stream in one batch (`retryRegion`); sandboxes of other regions
-stay, the old stream's later frames for the moved ones decide nothing, and
-only the region stream's not-found counts. A 404
+not-found for a sandbox placed by an earlier API response (a learned
+endpoint, `SocketState.learnedIds`, recorded with the subscription, never
+the region map) is no answer, whatever `was_known` says: the client forgets
+that endpoint for the region and places every sandbox of that region placed
+there by it again by its region tag, once, in one batch (`retryRegion`);
+other sandboxes on the stream stay, the old stream's later frames for the
+moved ones decide nothing, and the sandbox's next not-found counts. A 404
 of the batched-read request itself is a 501 `NotSupportedError`, never
 completion. A transient failure of that request (no response, a client
 timeout, a 429, a 5xx other than 501) is retried next round (not the final

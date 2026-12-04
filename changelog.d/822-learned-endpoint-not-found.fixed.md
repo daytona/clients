@@ -6,6 +6,8 @@ took its not-found as final, so `delete()` could return with the sandbox
 reported `destroyed` while it was still being deleted, and other waits raised
 a not-found error for a live sandbox. Every not-found from such a stream is
 now no answer: the client stops using that stream for the region and asks
-about all of that region's sandboxes waited on there on the region's stream
-at once; sandboxes of other regions on the same stream stay on it. Python,
+about all of that region's sandboxes it placed there on the region's stream
+at once, and a later not-found from the region's stream is final as usual
+(once, also when the stream the response named has the region's own name);
+sandboxes of other regions on the same stream stay on it. Python,
 TypeScript and Go.
