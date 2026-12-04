@@ -4495,3 +4495,38 @@ describe('the final check window', () => {
     }
   })
 })
+
+describe('a retry hint longer than the longest timer', () => {
+  it.each([
+    ['refused mint (429)', (): Error => new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 3_000_000_000 })],
+    ['failed connect (503)', (): Error => new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API', retryAfterMs: 3_000_000_000 })],
+  ] as const)('is waited out whole: %s', async (_name, refusal) => {
+    // A 3,000,000,000 ms hint (about 34.7 days, over the 2,147,483,647 ms
+    // timer maximum); every jitter drawn at 0. The next mint goes out when
+    // the hint has passed, never after only one timer's worth.
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0)
+    const mints: number[] = []
+    const api = fakeApi(() => 'booting')
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      mints.push(Date.now())
+      if (mints.length === 1) throw refusal()
+      return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+    })
+    // The batched reads meanwhile stay on the wire.
+    ;(api.instance.get as jest.Mock).mockImplementation(() => new Promise(() => undefined))
+    const h = hub(api, [new FakeWebSocket()])
+    try {
+      void h.wait('huge-regiona', started(), { reader: api.instance }).catch(() => undefined)
+      await jest.advanceTimersByTimeAsync(2_147_483_648)
+      expect(mints).toEqual([0])
+      await jest.advanceTimersByTimeAsync(3_000_000_000 - 2_147_483_648 - 1)
+      expect(mints).toEqual([0])
+      await jest.advanceTimersByTimeAsync(1)
+      expect(mints).toEqual([0, 3_000_000_000])
+    } finally {
+      await h.detach()
+      jest.restoreAllMocks()
+    }
+  })
+})

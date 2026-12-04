@@ -2542,7 +2542,7 @@ export class WaitHub {
           // (pauseBeforeConnect).
           const pause = mintRefusedPauseMs(err.retryAfterMs, sock.mintRefusals)
           sock.mintRefusals++
-          await this.pauseBeforeConnect(sock, Math.min(pause, MAX_TIMER_DELAY_MS))
+          await this.pauseBeforeConnect(sock, pause)
           continue
         }
         if (err instanceof ReconnectError && err.credentialRefused) {
@@ -2569,13 +2569,13 @@ export class WaitHub {
           // tried after the fallback window (jittered, never sooner), or
           // after the server's retry hint when that is longer.
           this.startSocketReads(sock)
-          await sleepUnref(Math.min(Math.max(fallbackRetryPauseMs(), hintMs), MAX_TIMER_DELAY_MS))
+          await this.sleepFor(Math.max(fallbackRetryPauseMs(), hintMs))
           sock.consecutiveFailures = 0
           continue
         }
         const pauseMs = backoffMs(sock.reconnectAttempt)
         sock.reconnectAttempt++
-        await this.pauseBeforeConnect(sock, Math.min(Math.max(pauseMs, hintMs), MAX_TIMER_DELAY_MS))
+        await this.pauseBeforeConnect(sock, Math.max(pauseMs, hintMs))
       }
     }
     sock.ws = undefined
@@ -2591,7 +2591,20 @@ export class WaitHub {
    */
   private async pauseBeforeConnect(sock: SocketState, pauseMs: number): Promise<void> {
     if (pauseMs > this.batchMinIntervalMs) this.startSocketReads(sock)
-    await sleepUnref(pauseMs)
+    await this.sleepFor(pauseMs)
+  }
+
+  /**
+   * Sleep `ms` in timer-sized steps until the clock reads the end: a pause
+   * longer than the longest timer (a retry hint of weeks) is kept whole, as
+   * Python and Go keep it, never cut to one timer; a closed hub ends it.
+   */
+  private async sleepFor(ms: number): Promise<void> {
+    if (Number.isNaN(ms)) return
+    const until = Date.now() + ms
+    for (let left = ms; left > 0 && !this.closed; left = until - Date.now()) {
+      await sleepUnref(Math.min(Math.ceil(left), MAX_TIMER_DELAY_MS))
+    }
   }
 
   private async connectAndRun(sock: SocketState): Promise<void> {
