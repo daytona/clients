@@ -245,8 +245,10 @@ Reads in `_wait_for_state`:
   `sock.ws is None`: a dropped socket whose reconnect hangs; checked at
   `send_by` and again when `_signal_subscribes` reports a closed connection
   or a move; on an open connection it waits for the send, the client's own
-  pacing; a window shorter than the flush delay flushes at once,
-  `_enqueue_subscribe_ids(within=…)`),
+  pacing; a window shorter than the flush delay brings the flush forward
+  to now, never sooner than one flush delay after the last flush,
+  `_enqueue_subscribe_ids(within=…)` with `last_flush_at`, so flushes stay
+  at most one per 50 ms),
   or at once when the id is refused with `LIMIT` meanwhile (`final_check_schedule`,
   `_subscribe_sent`, `limited_at`, `_final_check_refused`), on the socket
   that holds the id then; other ids' frames and pongs do not count, and

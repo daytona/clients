@@ -1251,12 +1251,18 @@ TypeScript tool).
   send, and its window runs from it, so an open, answering socket makes no
   read (one stuck in write back-pressure is replaced by the liveness ping,
   and then has no open connection). A final-check re-subscribe whose window
-  is shorter than the 50 ms subscribe flush delay flushes at once (Python
-  `_enqueue_subscribe_ids(within=…)`, TypeScript `enqueueSubscribeIds(…,
-  withinMs)`, Go `Resubscribe(within)`): the pending flush goes out now (ids
-  queued in the rest of those 50 ms go out with the next one: no extra
-  rows, though staggered short-window checks may each take their own
-  frame). The window
+  is shorter than the 50 ms subscribe flush delay brings the next flush
+  forward to now, but never sooner than 50 ms after the socket's last flush
+  (Python `_enqueue_subscribe_ids(within=…)` with `last_flush_at`,
+  TypeScript `enqueueSubscribeIds(…, withinMs)` with `lastFlushAt`, Go
+  `Resubscribe(within)` → `flushNow` with `lastFlushAt`): an isolated short
+  window goes out at once, and a burst keeps the old cadence. Flushes stay
+  at most one per 50 ms, as before, so subscribe frames stay at most 20 a
+  second plus the id-limit splits (which the 8,000-ids-a-second subscribe
+  budget bounds), and every frame kind together (unsubscribes,
+  the sweep, the refused-id retries, pings) stays well under the server's
+  100 inbound frames a second. No extra rows; a burst can take one more
+  frame than it would have without the forward flush. The window
   runs from the first queueing, and a move before the send keeps it while
   the new socket sends nothing; once the re-subscribe goes out on the new
   socket, Python and TypeScript start a new check there, with a new window,

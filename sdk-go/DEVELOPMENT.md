@@ -359,7 +359,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `checkUnsent` with `WatchLiveness.Open`: a dropped socket whose reconnect
   hangs; checked at `sendBy` and again when the Reading channel, which the
   connection's opening and closing close too, wakes the step; on an open
-  connection `sendLate` waits for the send, the client's own pacing), or that
+  connection `sendLate` waits for the send, the client's own pacing; a
+  window shorter than the flush delay asks for the flush at once,
+  `Resubscribe(within)` → `flushNow`, never sooner than `flushDelay` after
+  the last flush, `session.lastFlushAt`, so flushes stay at most one per
+  50ms), or that
   snapshot repeats a refuted report (`repeatedAt`); only a `LIMIT` for the id meanwhile reads
   at once (`finalCheckSchedule`; `WatchLiveness.SentAt`;
   `WatchLiveness.Limited`, which a reconnect keeps while it clears the

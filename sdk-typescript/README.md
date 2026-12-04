@@ -1652,7 +1652,10 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   request the client itself holds back (its subscribe budget) is waited
   for, and the time for its answer counts from when it goes out: an open,
   answering stream makes no read. A request that must go out sooner than
-  the client's 50 ms batching delay goes out at once. That read is never
+  the client's 50 ms batching delay goes out at once, unless the stream sent
+  a batch less than 50 ms ago: then it goes with the next one, so the client
+  never sends batches more often than every 50 ms (far under the server's
+  frame limit). That read is never
   retried: a transient
   failure leaves the wait to time out with it as the cause, and so does an
   answer that could not cover every region; any other failure ends the wait
