@@ -3704,12 +3704,12 @@ export class WaitHub {
   private enqueueUnsubscribeIds(sock: SocketState, ids: readonly string[], held: ReadonlySet<string> = new Set()): void {
     if (ids.length === 0) return
     for (const id of ids) {
-      if (sock.pendingSubscribeIds.delete(id)) {
-        // Never sent, so nothing to undo — unless the server holds the id
-        // from an earlier subscribe, or it had replaced a pending
-        // unsubscribe for an id the server still holds.
-        if (!sock.unsubscribeReplacedIds.delete(id) && !held.has(id)) continue
-      }
+      const replaced = sock.unsubscribeReplacedIds.delete(id)
+      sock.pendingSubscribeIds.delete(id)
+      // Never sent (pending, or waiting for budget), so nothing to undo —
+      // unless the server holds the id from an earlier subscribe, or it had
+      // replaced a pending unsubscribe for an id the server still holds.
+      if (!replaced && !held.has(id)) continue
       sock.pendingUnsubscribeIds.add(id)
     }
     this.scheduleSubscribeFlush(sock)
@@ -3961,9 +3961,10 @@ export class WaitHub {
   }
 
   private releaseSubscription(sock: SocketState, sandboxId: string): void {
-    // A subscribe of the id already went out on this socket (it is stamped
-    // when one is sent, or when a frame for it arrives).
-    const held = sock.heardAt.has(sandboxId) ? new Set([sandboxId]) : new Set<string>()
+    // A subscribe of the id went out on this connection: the server holds it
+    // (a send still waiting for budget is dropped instead, and sends nothing
+    // to undo).
+    const held = sock.lastSent.has(sandboxId) ? new Set([sandboxId]) : new Set<string>()
     this.unsubscribeId(sock, sandboxId)
     sock.heardAt.delete(sandboxId)
     sock.waitedSince.delete(sandboxId)

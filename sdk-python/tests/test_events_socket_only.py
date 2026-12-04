@@ -6830,3 +6830,40 @@ async def test_a_close_during_the_macos_read_after_the_target_wins(
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         await client.close()
+
+
+@pytest.mark.anyio
+async def test_no_unsubscribe_is_sent_for_an_id_whose_first_subscribe_never_went_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A second wait's first subscribe waits for subscribe budget (scaled to a
+    # one-id burst and one id a second); the wait leaves before it goes out.
+    # Nothing was sent for its id, so nothing is undone: no subscribe and no
+    # unsubscribe of it.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_SUBSCRIBE_BURST", 1)
+    monkeypatch.setattr(events_module, "_SUBSCRIBE_IDS_PER_S", 1.0)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    _quiet_sweep(hub)
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "booting").install(router, _ticket)
+            tasks.append(asyncio.create_task(hub.wait("anchor-region-a", predicate, timeout=0)))
+            await _advance_until(clock, lambda: _subscribed(ws) == [["anchor-region-a"]])
+            tasks.append(asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0)))
+            await clock.advance(0.06)
+            assert _subscribed(ws) == [["anchor-region-a"]]
+            tasks[-1].cancel()
+            await asyncio.gather(tasks[-1], return_exceptions=True)
+            await clock.advance(1.1)
+            assert [frame for frame in ws.sent_frames() if frame["type"] == "unsubscribe"] == []
+            assert _subscribed(ws) == [["anchor-region-a"]]
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()

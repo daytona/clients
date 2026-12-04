@@ -3444,14 +3444,15 @@ class WaitHub:
         if not ids:
             return
         for sandbox_id in ids:
-            if sandbox_id in sock.pending_subscribe_ids:
-                sock.pending_subscribe_ids.discard(sandbox_id)
-                # Never sent, so nothing to undo — unless the server holds the
-                # id from an earlier subscribe, or it had replaced a pending
-                # unsubscribe for an id the server still holds.
-                if sandbox_id not in sock.unsubscribe_replaced_ids and sandbox_id not in held:
-                    continue
-                sock.unsubscribe_replaced_ids.discard(sandbox_id)
+            replaced = sandbox_id in sock.unsubscribe_replaced_ids
+            sock.unsubscribe_replaced_ids.discard(sandbox_id)
+            sock.pending_subscribe_ids.discard(sandbox_id)
+            # Never sent (pending, or waiting for budget), so nothing to undo —
+            # unless the server holds the id from an earlier subscribe, or it
+            # had replaced a pending unsubscribe for an id the server still
+            # holds.
+            if not replaced and sandbox_id not in held:
+                continue
             sock.pending_unsubscribe_ids.add(sandbox_id)
         if sock.subscribe_flush_task is None or sock.subscribe_flush_task.done():
             sock.subscribe_flush_due = _clock.monotonic() + self._subscribe_flush_s
@@ -3736,9 +3737,10 @@ class WaitHub:
         self._release_subscription(sock, sandbox_id)
 
     def _release_subscription(self, sock: _SocketState, sandbox_id: str) -> None:
-        # A subscribe of the id already went out on this socket (it is stamped
-        # when one is sent, or when a frame for it arrives).
-        held = {sandbox_id} if sandbox_id in sock.heard_at else set()
+        # A subscribe of the id went out on this connection, or is being
+        # written: the server holds it (a send still waiting for budget is
+        # dropped instead, and sends nothing to undo).
+        held = {sandbox_id} if sandbox_id in sock.last_sent or sandbox_id in sock.writing else set()
         if sandbox_id in sock.writing:
             sock.released_while_writing.add(sandbox_id)
         self._unsubscribe_id(sock, sandbox_id)

@@ -5094,3 +5094,32 @@ describe('batched reads after a routing move', () => {
     jest.restoreAllMocks()
   })
 })
+
+it('sends no unsubscribe for an id whose first subscribe never went out', async () => {
+  // A second wait's first subscribe waits for subscribe budget; the wait
+  // leaves before it goes out. Nothing was sent for its id, so nothing is
+  // undone: no subscribe and no unsubscribe of it.
+  useVirtualTime()
+  const api = fakeApi(() => 'booting')
+  const ws = new FakeWebSocket()
+  const h = hub(api, [ws], { finalCheckReserveMs: 0, staleAfterMinMs: 1_000_000, staleAfterMs: 1_000_000, staleAfterSlowMs: 1_000_000 })
+  try {
+    void h.wait('anchor-regiona', started(), { reader: api.instance }).catch(() => undefined)
+    await advanceUntil(() => ws.subscribed().length === 1)
+    const sock = [...(h as unknown as { sockets: Map<string, { subscribeTokens: number; subscribeTokensAt: number }> }).sockets.values()][0]!
+    sock.subscribeTokens = -8_000
+    sock.subscribeTokensAt = Date.now()
+    // A 100 ms wait: its subscribe is flushed and waits for budget (one
+    // second of it), and the wait's budget runs out first.
+    let left = false
+    void h.wait('abc-regiona', started(), { timeout: 100, reader: api.instance }).catch(() => { left = true })
+    await jest.advanceTimersByTimeAsync(60)
+    expect(ws.subscribed()).toEqual([['anchor-regiona']])
+    await jest.advanceTimersByTimeAsync(2_000)
+    expect(left).toBe(true)
+    expect(ws.frames().filter((frame) => frame['type'] === 'unsubscribe')).toEqual([])
+    expect(ws.subscribed()).toEqual([['anchor-regiona']])
+  } finally {
+    await h.detach()
+  }
+})
