@@ -225,8 +225,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   (`listener.backlog`, moved into the channel by `forward`), never replaced
   by a newer one, so a busy restart step still takes the stop before the
   start. The backlog holds one entry per frame the stream sends for the id
-  while its wait is busy (inside one of its own steps, which the wait's
-  budget bounds); a forwarder goroutine exists only while it is non-empty,
+  while its wait is busy (inside one of its own steps, a read it waits for:
+  bounded by the wait's budget, or, with no deadline, by the client's
+  request timeout, which bounds that unheld read, with no bound when it is
+  0, and always by the caller's context); a forwarder goroutine exists only while it is non-empty,
   and `Hub.Close` abandons every forwarder (`Hub.forwarding`). A watch the
   hub ends (a not-found, a permanent endpoint) delivers its backlog before
   the channel closes; one the consumer releases drops it. A batched read's

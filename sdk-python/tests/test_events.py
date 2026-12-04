@@ -216,38 +216,6 @@ async def _wait_for(predicate: Callable[[], bool]) -> None:
         await asyncio.sleep(0.01)
 
 
-class _FakeClock:
-    """Stands in for the hub's ``_clock.monotonic`` and ``_sleep``: time moves
-    only on ``advance()``, which wakes the sleeps that are due."""
-
-    def __init__(self) -> None:
-        self.now = 1000.0
-        self._sleeps: List[Tuple[float, asyncio.Future[None]]] = []
-
-    def monotonic(self) -> float:
-        return self.now
-
-    async def sleep(self, delay: float) -> None:
-        if delay <= 0:
-            await asyncio.sleep(0)
-            return
-        wake: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        self._sleeps.append((self.now + delay, wake))
-        await wake
-
-    def pending_sleeps(self) -> int:
-        return sum(1 for _, wake in self._sleeps if not wake.done())
-
-    async def advance(self, seconds: float) -> None:
-        self.now += seconds
-        due = [wake for at, wake in self._sleeps if at <= self.now]
-        self._sleeps = [(at, wake) for at, wake in self._sleeps if at > self.now and not wake.done()]
-        for wake in due:
-            if not wake.done():
-                wake.set_result(None)
-        await drain()
-
-
 def _subscribes(ws: FakeWS) -> int:
     return sum(1 for f in ws.sent_frames() if f.get("type") == "subscribe")
 
