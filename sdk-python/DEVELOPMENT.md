@@ -234,8 +234,9 @@ Reads in `_wait_for_state`:
   their waits take to resume; re-reads a late wait restarts after they
   stopped count from the later of that answer and the restart) (each lengthened
   by 0-20%, never shortened, drawn once per collection window), until the
-  stream applies a frame (under the contract's `version_rule`) with another
-  wire status, or the same status at a higher version (`_drop_confirm`:
+  stream applies a frame (under the contract's `version_rule`) at least as
+  new as the report with another wire status, or the same status at a
+  higher version (`_dispatch_state` → `_drop_confirm`:
   either is a new report, and a terminal one starts its own confirmation),
   a read decides or the last
   wait the report is a target or terminal state of leaves

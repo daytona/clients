@@ -51,8 +51,13 @@ func (s *Sandbox) Start(ctx context.Context, opts *LifecycleWaitOptions) error {
 			if err = settling.run(ctx); err != nil {
 				return err
 			}
-			if err = w.check(ctx); err != nil {
-				return err
+			// Observed started is the call's success, even when its read
+			// after the target spent the budget (startObserved still lets a
+			// close win).
+			if s.State() != SandboxStateStarted {
+				if err = w.check(ctx); err != nil {
+					return err
+				}
 			}
 		}
 	case SandboxStateQueued, SandboxStateCreating, SandboxStateStarting, SandboxStateStarted,

@@ -248,3 +248,29 @@ it('a start that finds the sandbox already started still ends with a close that 
   await expect(sandbox.start({ timeoutSeconds: 5 })).rejects.toBeInstanceOf(ClientClosedError)
   expect(post).not.toHaveBeenCalled()
 })
+
+it.each(['answers', 'fails'] as const)('a macOS start whose settling wait sees started succeeds when its read after the target spends the budget (%s)', async (read) => {
+  // Given a macOS start that finds the sandbox stopping, a settling wait the
+  // events hub ends on started, and a read after the target that is still on
+  // the wire when the budget runs out.
+  jest.useFakeTimers({ now: 0 })
+  const api = createHttpClient('http://api.invalid')
+  const hub = new WaitHub('http://api.invalid', 'key', { enabled: true }, async () => { throw new Error('unexpected socket') }, api)
+  jest.spyOn(hub, 'wait').mockResolvedValue({ state: 'started', rawState: 'running' })
+  const post = jest.spyOn(api, 'post')
+  const get = jest.spyOn(api, 'get')
+    .mockResolvedValueOnce(macosDetail('stopping'))
+    .mockImplementationOnce(async () => {
+      jest.setSystemTime(60_000)
+      if (read === 'fails') throw new ConnectionError('refresh unavailable')
+      return macosDetail('running', { mac_boot_mode: 'warm' })
+    })
+  const sandbox = createSandbox(MACOS, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+  // When the start runs with a 30 s budget.
+  await sandbox.start({ timeoutSeconds: 30 })
+  // Then the observed target is the success: no timeout, no start request.
+  expect(sandbox.state).toBe('started')
+  expect(get).toHaveBeenCalledTimes(2)
+  expect(post).not.toHaveBeenCalled()
+  expect(sandbox.macBootMode).toBe(read === 'answers' ? 'warm' : undefined)
+})

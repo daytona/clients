@@ -7237,3 +7237,117 @@ async def test_a_wait_that_reenters_the_batched_reads_keeps_its_unheld_query(
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("read", ["answers", "fails"])
+async def test_a_macos_start_whose_settling_read_after_started_spends_the_budget_still_succeeds(
+    monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    # The settling wait of a macOS start() sees started; its read after the
+    # target is still on the wire when the budget runs out, then answers or
+    # fails. The target was observed: start() succeeds, as a start's own wait
+    # does after its read (a failed read after the target keeps the success).
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    client = _client(monkeypatch, fc)
+    handle = lazy_sandbox(client, "abc-region-a")
+    reads: List[str] = []
+    posts: List[str] = []
+
+    def single(request: httpx.Request) -> httpx.Response:
+        reads.append(request.url.path)
+        if len(reads) == 1:
+            return httpx.Response(
+                200, json={**_sandbox_detail_payload(handle.id, "stopping"), "class": "macos"}
+            )
+        # The read after the target: the budget runs out while it is on the wire.
+        clock.now += 60.0
+        if read == "fails":
+            return httpx.Response(503, json={"message": "unavailable"})
+        return httpx.Response(
+            200,
+            json={
+                **_sandbox_detail_payload(handle.id, "running"),
+                "class": "macos",
+                "reservation_id": "after",
+            },
+        )
+
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "stopping").install(router, _ticket)
+            router.get(url__regex=r"/sandboxes/[^/?]+(\?.*)?$").mock(side_effect=single)
+            router.post(url__regex=r"/sandboxes/[^/]+/(start|resume)$").mock(
+                side_effect=lambda request: (posts.append(request.url.path), httpx.Response(200, json={}))[1]
+            )
+            task = asyncio.create_task(handle.start(timeout=30))
+            await _advance_until(clock, lambda: bool(_subscribed(ws)))
+            ws.inject({"type": "event", "id": handle.id, "status": "running", "version": 1})
+            await _advance_until(clock, task.done, limit=5.0)
+            assert task.exception() is None
+        assert len(reads) == 2
+        assert posts == []
+        assert handle.state == "started"
+        assert handle.reservation_id == ("after" if read == "answers" else None)
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("confirming", ["plain read", "batched read"])
+async def test_a_terminal_report_whose_confirming_read_fails_names_no_earlier_reason(
+    monkeypatch: pytest.MonkeyPatch, confirming: str
+) -> None:
+    # The handle holds an explanation from an earlier read ("an earlier start
+    # failure"). The stream reports failed with no message; the confirming
+    # read (a plain read for one sandbox, a batched read for two reported
+    # together) fails, so the report itself raises: with no reason, since
+    # the wait read none, and the frame's missing message clears the
+    # handle's.
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    client = _client(monkeypatch, fc)
+    ids = ["abc-region-a"] if confirming == "plain read" else ["abc-region-a", "def-region-a"]
+    handles = [lazy_sandbox(client, sid) for sid in ids]
+    api = _Api(lambda _sid: "failed")
+    api.reason = lambda _sid: "an earlier start failure"
+    batches: List[str] = []
+
+    def batch(request: httpx.Request) -> httpx.Response:
+        batches.append(request.url.params["ids"])
+        return httpx.Response(503, json={"message": "unavailable"})
+
+    tasks: List[asyncio.Task[object]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            # Replaces the fake API's batched reads: every one fails.
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+            for handle in handles:
+                await handle.refresh_data()
+                assert handle.error == "an earlier start failure"
+            api.single_reads.clear()
+            api.single_status = 503
+            tasks = [asyncio.create_task(handle.wait(until="destroyed", timeout=30)) for handle in handles]
+            await _advance_until(clock, lambda: sum(len(sent) for sent in _subscribed(ws)) == len(ids))
+            for sid in ids:
+                ws.inject({"type": "event", "id": sid, "status": "failed", "version": 1})
+            await _advance_until(clock, lambda: all(task.done() for task in tasks), limit=5.0)
+        if confirming == "plain read":
+            assert (api.single_reads, batches) == (ids, [])
+        else:
+            assert (api.single_reads, batches) == ([], [",".join(ids)])
+        for handle, task in zip(handles, tasks):
+            error = task.exception()
+            assert isinstance(error, SandboxTerminalStateError)
+            assert (error.state, error.raw_state, error.reason) == ("error", "failed", None)
+            assert str(error) == f"wait did not complete: sandbox {handle.id} is error"
+            assert handle.error is None
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await client.close()

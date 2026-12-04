@@ -1587,6 +1587,10 @@ class AsyncSandbox:
                 await self._wait_for_state(
                     ["started", "paused", "stopped"], timeout=timeout, read_after_target=self._is_macos
                 )
+                # Observed started is the call's success, even when its read
+                # after the target spent the budget.
+                if self.state == "started":
+                    return
                 if deadline is not None:
                     timeout = deadline - _clock.monotonic()
                     if timeout <= 0:

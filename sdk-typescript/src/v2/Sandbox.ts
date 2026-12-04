@@ -856,6 +856,9 @@ export class Sandbox {
       // Settling `started` (another caller started it) ends the call: a macOS
       // sandbox is read once more, as after a start.
       await this.waitForState(['started', 'paused', 'stopped'], { timeoutSeconds, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'start' })
+      // Observed started is the call's success, even when its read after the
+      // target spent the budget. (The wait moved the state: read it anew.)
+      if ((this.state as SandboxState | undefined) === 'started') return
       if (deadline !== undefined) {
         timeoutSeconds = (deadline - Date.now()) / 1000
         if (timeoutSeconds <= 0) {

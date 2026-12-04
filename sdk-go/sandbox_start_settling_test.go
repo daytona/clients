@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -187,4 +188,53 @@ func TestStart_aSandboxAlreadyStartedStillEndsWithACloseDuringItsRead(t *testing
 	require.NoError(t, <-closed)
 	require.ErrorIs(t, err, ErrClientClosed)
 	require.Empty(t, posts)
+}
+
+func TestStart_aMacOSStartWhoseSettlingReadAfterStartedSpendsTheBudgetStillSucceeds(t *testing.T) {
+	for _, read := range []string{"answers", "fails"} {
+		t.Run(read, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a macOS sandbox read stopping; the settling wait sees
+				// started, and the read after the target is still on the wire
+				// when the 10 s budget runs out.
+				var mu sync.Mutex
+				var reads, posts int
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					if r.Method == http.MethodPost {
+						posts++
+						mu.Unlock()
+						writeJSON(t, w, map[string]string{})
+						return
+					}
+					reads++
+					n := reads
+					mu.Unlock()
+					detail := sandboxFixture("sbx")
+					detail["class"], detail["status"] = "macos", "stopping"
+					if n > 1 {
+						time.Sleep(time.Minute)
+						if read == "fails" {
+							w.WriteHeader(http.StatusServiceUnavailable)
+							return
+						}
+						detail["status"], detail["reservation_id"] = "running", "after"
+					}
+					writeJSON(t, w, detail)
+				})
+				source := &waitTestSource{events: make(chan stateObservation, 1)}
+				source.events <- stateObservation{State: SandboxStateStarted, RawState: "running"}
+				sandbox.client.stateSource = source
+				// When
+				err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: 10 * time.Second})
+				// Then: the observed target is the success.
+				require.NoError(t, err)
+				require.Equal(t, SandboxStateStarted, sandbox.State())
+				mu.Lock()
+				defer mu.Unlock()
+				require.Equal(t, 2, reads)
+				require.Zero(t, posts)
+			})
+		})
+	}
 }

@@ -531,9 +531,10 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   shortened, one draw shared by every sandbox read together (by the requests of one collection window), so those at the same step fall due together and are read together again; counted from when the last read's answer arrived), shared the same way and batched the same way as the first read: a
   read can predate the platform's commit, and the
   commit of a status the stream already shows sends nothing new. The
-  re-reads stop when the stream applies a frame with another wire status
-  or a higher version (`failed@8` after `failed@7` ends them too, and is
-  confirmed afresh), a read decides, or the last wait the report would end
+  re-reads stop when the stream applies a frame at least as new as the
+  report with another wire status, or with the same status and a higher
+  version (`failed@8` after `failed@7` ends them too, and is confirmed
+  afresh), a read decides, or the last wait the report would end
   or fail ends (the stream decides the others); a wait the report would end
   or fail that starts while it still repeats starts them again. With no budget
   left the read is skipped, and when it fails the wait ends with the reported

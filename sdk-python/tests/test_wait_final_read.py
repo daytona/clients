@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import dataclasses
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Optional
@@ -312,7 +311,10 @@ class _MacosApi(_Api):
 
     async def send(self, spec: RequestSpec) -> object:
         if spec.method == "POST" and spec.path == "/sandboxes/macos":
-            spec = dataclasses.replace(spec, path="/sandboxes")
+            # Recorded as sent: the test checks the macOS create route.
+            self.specs.append(spec)
+            self.sandbox.move()
+            return {"id": _ID, "status": self.sandbox.status(), "wait_cap_seconds": 0}
         result = await super().send(spec)
         if isinstance(result, dict) and spec.method == "GET" and spec.path == f"/sandboxes/{_ID}":
             result = {**result, "class": "macos", "reservation_id": "reservation-1"}
@@ -334,6 +336,6 @@ async def test_a_macos_create_that_comes_up_started_reads_after_the_target(
     assert created.state == "started"
     assert created.reservation_id == "reservation-1"
     assert [(spec.method, spec.path) for spec in macos.specs] == [
-        ("POST", "/sandboxes"),
+        ("POST", "/sandboxes/macos"),
         ("GET", f"/sandboxes/{_ID}"),
     ]

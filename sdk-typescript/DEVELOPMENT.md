@@ -71,8 +71,9 @@ ends its waits with `AuthenticationError` (401 `UNAUTHORIZED`, source `SDK`,
 with that error (`AuthErrorInternal`); Python does the same, while Go marks
 the socket unavailable and reads its waits in batches, where the API's own
 401 or 403 ends them. A refuted report is read again while the stream keeps
-repeating it (a frame applied under the contract's `version_rule` with
-another wire status, or the same status at a higher version, is a new report
+repeating it (a frame applied under the contract's `version_rule`, at least
+as new as the report, with another wire status, or the same status at a
+higher version, is a new report
 and ends them, `dropConfirm`; a terminal one starts its own confirmation), on a back-off of `CONFIRM_REREAD_MS` (2 s, 4 s, 8 s, 16 s),
 then every `CONFIRM_REREAD_MAX_MS` (30 s), each step lengthened by a random
 0–20% and never shortened (the factor drawn once per collection window,

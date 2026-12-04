@@ -373,8 +373,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `standingReport`), and a
   terminal report still standing ends the wait by a stored read of it that
   ended before the deadline, else with that reported state, as
-  Python and TypeScript, which dispatch a frame when it arrives, do; a newer terminal report (another status, or the same status at a
-  higher version) instead replaces the report being confirmed
+  Python and TypeScript, which dispatch a frame when it arrives, do; a newer terminal report (another status at a version no lower than
+  the report's, or the same status at a higher version: `dropShared`)
+  instead replaces the report being confirmed
   (`confirmTerminal`, which ignores a report older than the one it
   holds, so an older frame never stops a newer report's re-reads). At the
   final check a snapshot repeating a refuted report counts as no frame
