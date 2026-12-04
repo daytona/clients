@@ -2290,6 +2290,11 @@ class _VirtualDeadlines:
         future = asyncio.ensure_future(awaitable)
         if timeout is None:
             return await future
+        if timeout <= 0:
+            # As asyncio.wait_for: no time left times out at once.
+            if future.done():
+                return future.result()
+            return await self._expire(future)
         timer = asyncio.ensure_future(self._clock.sleep(timeout))
         try:
             await asyncio.wait({future, timer}, return_when=asyncio.FIRST_COMPLETED)
@@ -2304,10 +2309,62 @@ class _VirtualDeadlines:
             timer.cancel()
         if future.done():
             return future.result()
+        return await self._expire(future)
+
+    @staticmethod
+    async def _expire(future: asyncio.Future[object]) -> object:
+        """Cancel the awaited operation at the deadline. As asyncio.wait_for,
+        one that swallows its cancellation returns its value (or raises its
+        error) instead of the timeout."""
         future.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await future
-        raise asyncio.TimeoutError
+        if future.cancelled():
+            raise asyncio.TimeoutError
+        return future.result()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("timeout", [0.0, -1.0])
+async def test_a_virtual_wait_for_with_no_time_left_times_out_at_once(
+    monkeypatch: pytest.MonkeyPatch, timeout: float
+) -> None:
+    # As asyncio.wait_for: no time left times out without waiting for the
+    # clock to move, and cancels the pending operation.
+    clock = _VirtualTime(monkeypatch)
+    inner: asyncio.Future[object] = asyncio.get_running_loop().create_future()
+    shim = asyncio.ensure_future(_VirtualDeadlines(clock).wait_for(inner, timeout=timeout))
+    # Nothing advances the clock: the shim must end on its own.
+    await asyncio.wait({shim}, timeout=5)
+    assert shim.done()
+    assert isinstance(shim.exception(), asyncio.TimeoutError)
+    assert inner.cancelled()
+    done: asyncio.Future[object] = asyncio.get_running_loop().create_future()
+    done.set_result("value")
+    assert await _VirtualDeadlines(clock).wait_for(done, timeout=timeout) == "value"
+
+
+@pytest.mark.anyio
+async def test_a_virtual_wait_for_returns_the_value_of_an_operation_that_swallows_its_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As asyncio.wait_for: an operation that catches its cancellation at the
+    # deadline and returns a value gives that value, not a timeout.
+    clock = _VirtualTime(monkeypatch)
+    started = asyncio.Event()
+
+    async def stubborn() -> str:
+        started.set()
+        try:
+            await asyncio.get_running_loop().create_future()
+        except asyncio.CancelledError:
+            return "kept"
+        return "unreachable"
+
+    outer = asyncio.ensure_future(_VirtualDeadlines(clock).wait_for(stubborn(), timeout=1.0))
+    await asyncio.wait_for(started.wait(), 5)
+    await clock.advance(2.0)
+    assert await asyncio.wait_for(outer, 5) == "kept"
 
 
 @pytest.mark.anyio
