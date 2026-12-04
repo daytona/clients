@@ -2118,6 +2118,17 @@ async def test_answers_to_a_resubscribe_still_waiting_for_budget_are_handled_as_
         await hub._close_hub()
 
 
+async def _settle_until_idle() -> None:
+    """Run the loop until nothing else is ready: a thousand answers queued at
+    one instant take as many loop passes to read (one frame a pass, more on
+    Python 3.11)."""
+    loop = asyncio.get_running_loop()
+    for passes in range(100_000):
+        await asyncio.sleep(0)
+        if passes >= 50 and not loop._ready:  # type: ignore[attr-defined]
+            return
+
+
 class _CountedSet(set):  # type: ignore[type-arg]
     """A set that counts the times it is iterated."""
 
@@ -2138,6 +2149,7 @@ async def test_whether_a_socket_has_waiters_is_known_without_scanning_its_subscr
     # change: it never walks the subscriptions (a set many waits just left
     # keeps their dead slots, which made the walk quadratic).
     clock = _VirtualTime(monkeypatch)
+    clock._settle = _settle_until_idle  # type: ignore[method-assign]
     fc = FakeConnector()
     ws = fc.prepare()
     hub = WaitHub(
@@ -2227,17 +2239,7 @@ async def _frame_rate_scene(
 ) -> Tuple[_ClockedAnsweringWS, _Api]:
     clock = _VirtualTime(monkeypatch)
     monkeypatch.setattr(events_module, "asyncio", _VirtualDeadlines(clock))
-
-    async def settle_until_idle() -> None:
-        # A thousand answers queued at one instant take as many loop passes
-        # to read (one frame a pass): run until nothing else is ready.
-        loop = asyncio.get_running_loop()
-        for passes in range(100_000):
-            await asyncio.sleep(0)
-            if passes >= 50 and not loop._ready:  # type: ignore[attr-defined]
-                return
-
-    clock._settle = settle_until_idle  # type: ignore[method-assign]
+    clock._settle = _settle_until_idle  # type: ignore[method-assign]
     fc = FakeConnector()
     ws = fc.prepare(_ClockedAnsweringWS())
     hub = WaitHub(
