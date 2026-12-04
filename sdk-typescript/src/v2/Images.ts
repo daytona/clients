@@ -146,6 +146,8 @@ export class ImagesService {
    * A submission that would start a new Dockerfile build throws
    * `OrgSuspendedError` for a suspended organization and
    * `ProjectBudgetExceededError` for a project at its monthly budget.
+   * A bare registry builder (`ImageBuilder.fromRegistry(...)` with no further
+   * steps) is an import, which starts no build and is not refused.
    */
   public async build(builder: ImageBuilder, options: BuildImageOptions = {}): Promise<Image> {
     if (!isImageBuilder(builder)) throw badRequest('images.build() takes an ImageBuilder (ImageBuilder.fromDockerfile(...), .fromRegistry(...))')
@@ -177,8 +179,8 @@ export class ImagesService {
    * anonymous images. `timeoutSeconds` bounds the build request after the
    * upload (see {@link BuildFromContextOptions}). Resolves once the build is
    * submitted; wait with `get(id, { wait: 'ready' })`. A suspended
-   * organization or a project at its monthly budget refuses a new build, as
-   * in {@link build}.
+   * organization or a project at its monthly budget refuses a new Dockerfile
+   * build, as in {@link build}.
    */
   public async buildFromContext(context: BuildContext, options: BuildFromContextOptions = {}): Promise<Image> {
     assertKnownOptions('BuildFromContextOptions', options, BUILD_FROM_CONTEXT_OPTION_KEYS)

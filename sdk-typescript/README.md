@@ -80,7 +80,9 @@ A request that would start a new Dockerfile build (`images.build()`,
 `images.buildFromContext()`, `createFromBuild()`) throws `OrgSuspendedError`
 (402 `ORG_SUSPENDED`) for a suspended organization and
 `ProjectBudgetExceededError` (402 `PROJECT_BUDGET_EXCEEDED`) for a project at
-its monthly budget.
+its monthly budget. A registry import (`images.pull()`, or a bare
+`ImageBuilder.fromRegistry(...)` with no further steps) starts no build and is
+not refused.
 
 The root client is the only way to build a client: `daytona.v2` and
 `daytona.v0` are its namespace clients. `@daytona/sdk/v2` exports v2's resource
@@ -725,7 +727,9 @@ a failed build throws `ImageBuildFailedError`, and an expired build budget
 throws `ImageBuildTimeoutError` (a `RequestTimeoutError`); both carry the
 image's `imageId`. A timed-out build keeps running: follow, wait on or delete
 it by that id. A suspended organization or a project at its monthly budget
-refuses the build (`OrgSuspendedError` / `ProjectBudgetExceededError`). The
+refuses a new Dockerfile build (`OrgSuspendedError` /
+`ProjectBudgetExceededError`); a bare registry builder is an import, which only
+the sandbox create can refuse. The
 sandbox then gets the full, independent
 `waitSeconds` budget.
 

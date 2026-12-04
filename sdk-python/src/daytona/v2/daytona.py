@@ -691,7 +691,8 @@ class AsyncDaytona:
         in both cases no sandbox exists (the timed-out build keeps running).
         A suspended organization (:class:`OrgSuspendedError`) or a project at
         its monthly budget (:class:`ProjectBudgetExceededError`) refuses a new
-        build. Then the sandbox is created exactly as by :meth:`create` with the same
+        Dockerfile build; a bare registry builder is an import, not refused
+        there, and only the sandbox create can refuse it. Then the sandbox is created exactly as by :meth:`create` with the same
         keywords — ``wait_seconds`` is the create's
         own wait, and the create never raises because of how that wait ended.
 

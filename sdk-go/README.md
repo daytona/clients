@@ -289,8 +289,10 @@ separately (zero or `WaitForever` means no SDK deadline); the sandbox then
 receives its full `Wait`.
 Build failures return `*ImageBuildFailedError` without creating a sandbox.
 A suspended organization (`ErrOrgSuspended`) or a project at its monthly budget
-(`ErrProjectBudgetExceeded`) refuses the build, also in `Images().Build`,
-`BuildFromContext` and `BuildAndWait`.
+(`ErrProjectBudgetExceeded`) refuses a new Dockerfile build, also in
+`Images().Build`, `BuildFromContext`, `BuildFromContextReader` and
+`BuildAndWait`; a bare registry builder is an import, which starts no build and
+is not refused (only the sandbox create can refuse it).
 An exhausted `BuildTimeout` returns `*ImageBuildTimeoutError` (it matches
 `ErrRequestTimeout`), whose `ImageID` names the image that keeps building.
 Anonymous images expire under their idle-retention policy.

@@ -48,7 +48,8 @@ func (s *Images) Pull(ctx context.Context, ref string, opts *PullImageOptions) (
 // An exhausted Timeout returns ImageBuildTimeoutError with the image ID (the
 // build keeps running); it matches ErrRequestTimeout. A suspended organization
 // (ErrOrgSuspended) or a project at its monthly budget (ErrProjectBudgetExceeded)
-// refuses a new build.
+// refuses a new Dockerfile build; a bare registry builder is an import and is
+// not refused.
 // Its readiness timeout starts after Build, so context upload keeps its own
 // bounds. A subsequent sandbox create should use image.ID and the same region.
 func (s *Images) BuildAndWait(ctx context.Context, builder *ImageBuilder, opts *BuildImageWaitOptions) (*Image, error) {

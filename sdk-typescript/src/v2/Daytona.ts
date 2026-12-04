@@ -292,7 +292,9 @@ export class Daytona {
    * completion attempt uses the greater of that timeout and 600 seconds (0: no
    * bound). No total deadline bounds the upload. A suspended organization
    * (`OrgSuspendedError`) or a project at its monthly budget
-   * (`ProjectBudgetExceededError`) refuses a new build.
+   * (`ProjectBudgetExceededError`) refuses a new Dockerfile build; a bare
+   * registry builder is an import, not refused there, and only the sandbox
+   * create can refuse it.
    */
   public async createFromBuild(builder: ImageBuilder, options: CreateFromBuildOptions = {}): Promise<Sandbox> {
     const { image, createOptions } = await buildSandboxImage(this.images, builder, options)
