@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, TypedDict
+from typing import Literal, Optional, TypedDict
 
 DesktopEnvironment = Literal["xfce", "gnome", "unknown"]
 
@@ -39,8 +39,8 @@ class DesktopConfig(TypedDict, total=False):
     desktop.
     """
 
-    environment: Literal["xfce", "gnome"]
-    resolution: DesktopResolutionConfig
+    environment: Optional[Literal["xfce", "gnome"]]
+    resolution: Optional[DesktopResolutionConfig]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

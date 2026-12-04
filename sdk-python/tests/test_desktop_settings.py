@@ -9,6 +9,7 @@ import dataclasses
 import json
 from typing import Literal
 
+import httpx
 import pytest
 import respx
 from _handles import lazy_sandbox
@@ -108,6 +109,14 @@ async def test_create_sends_desktop_as_given(
         ({"resolution": {"width": 1280}}, "desktop.resolution.height must be an integer"),
         ({"resolution": {"width": None, "height": 720}}, "desktop.resolution.width must be an integer"),
         ({"environment": "\ud800"}, "desktop.environment must not contain a lone surrogate"),
+        (
+            {"resolution": {"width": -1, "height": 720}},
+            "desktop.resolution.width must be a non-negative 32-bit integer",
+        ),
+        (
+            {"resolution": {"width": 1280, "height": 2147483648}},
+            "desktop.resolution.height must be a non-negative 32-bit integer",
+        ),
     ],
 )
 @respx.mock
@@ -151,28 +160,28 @@ async def test_create_surfaces_a_disabled_desktop_as_feature_not_enabled() -> No
 @pytest.mark.parametrize("operation", ["get", "refresh", "wait", "list", "search", "create"])
 @pytest.mark.parametrize("environment", [None, "xfce", "gnome", "future-desktop"])
 @respx.mock
-async def test_desktop_is_read_from_sandbox_details(
+async def test_desktop_is_read_from_every_response_that_reports_it(
     operation: Literal["get", "refresh", "wait", "list", "search", "create"],
     environment: str | None,
 ) -> None:
-    # Given: details carry the desktop; list and search items and the create
-    # response do not (their contract shapes have no such field).
+    # Given: details carry the desktop; these list and search items carry it
+    # too (they may omit it, as the refresh case's item does), and the create
+    # response has no such field.
     desktop = _desktop(environment) if environment is not None else None
     respx.get(f"{_API}/sandboxes/sbx").respond(200, json=_detail(desktop))
-    item = _detail(None)
-    respx.get(f"{_API}/sandboxes").respond(200, json={"sandboxes": [item], "next_cursor": None})
+    item = {**_detail(None if operation == "refresh" else desktop), "cursor": "c1"}
     respx.get(f"{_API}/sandboxes/search").respond(
         200, json={"sandboxes": [item], "next_cursor": None, "total": 1, "total_relation": "eq"}
     )
     respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx", "status": "pending"})
-    reads_detail = operation in ("get", "refresh", "wait")
+    reported = operation != "create"
     # When
     async with AsyncDaytona(DaytonaConfig(api_key="key", events=SandboxEventsConfig(enabled=False))) as root:
         match operation:
             case "get":
                 sandbox = await root.v2.get("sbx")
             case "refresh":
-                sandbox = (await root.v2.list()).items[0]
+                sandbox = (await root.v2.search()).items[0]
                 assert sandbox.desktop is None
                 await sandbox.refresh_data()
             case "wait":
@@ -188,7 +197,7 @@ async def test_desktop_is_read_from_sandbox_details(
             case unreachable:
                 assert_never(unreachable)
     # Then
-    if environment is None or not reads_detail:
+    if environment is None or not reported:
         assert sandbox.desktop is None
         assert "desktop" not in sandbox.to_json()
         return
@@ -337,3 +346,42 @@ async def test_build_refuses_a_malformed_desktop_before_building() -> None:
                 wait_seconds=0,
             )
     assert not build.called
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_build_sends_the_desktop_it_checked_before_building() -> None:
+    # Given a desktop the caller changes while the image builds.
+    desktop: DesktopConfig = {"environment": "gnome", "resolution": {"width": 1920, "height": 1080}}
+
+    def build(request: httpx.Request) -> httpx.Response:
+        desktop["environment"] = "xfce"
+        desktop["resolution"]["width"] = -1  # type: ignore[index]
+        return httpx.Response(200, json={"id": "img_built", "status": "pending"})
+
+    respx.post(f"{_API}/images").mock(side_effect=build)
+    respx.get(f"{_API}/images/img_built").respond(200, json=_IMAGE)
+    create = respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx"})
+    # When
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        await root.v2.create_from_build(
+            ImageBuilder.from_registry("python:3.12"), desktop=desktop, wait_seconds=0
+        )
+    # Then the create sends the value checked before the build.
+    assert json.loads(create.calls[0].request.content)["desktop"] == {
+        "environment": "gnome",
+        "resolution": {"width": 1920, "height": 1080},
+    }
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_create_accepts_none_members_as_typed() -> None:
+    # Given members typed Optional, as the docs say None omits them.
+    route = respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx"})
+    desktop: DesktopConfig = {"environment": None, "resolution": None}
+    # When
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        await root.v2.create(desktop=desktop, wait_seconds=0)
+    # Then
+    assert json.loads(route.calls[0].request.content)["desktop"] == {}

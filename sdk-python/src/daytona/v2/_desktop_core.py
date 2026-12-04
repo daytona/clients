@@ -6,7 +6,7 @@
 from typing import Final, Literal, TypeGuard, get_args
 
 from . import _gen
-from ._core import _expect_model_from_dict, has_surrogate, int32_field
+from ._core import INT32_MAX, _expect_model_from_dict, has_surrogate, int32_field
 from .desktop import DesktopEnvironment, DesktopResolution, DesktopSettings
 from .errors import create_error
 from .types import JsonObject, JsonValue
@@ -64,6 +64,14 @@ def desktop_config_body(value: object) -> JsonObject | None:
             size = axes.get(axis)
             if not isinstance(size, int) or isinstance(size, bool):
                 raise create_error(f"desktop.resolution.{axis} must be an integer", 400, "BAD_REQUEST", "SDK")
+            # The contract's non-negative int32; supported sizes are the server's call.
+            if not 0 <= size <= INT32_MAX:
+                raise create_error(
+                    f"desktop.resolution.{axis} must be a non-negative 32-bit integer",
+                    400,
+                    "BAD_REQUEST",
+                    "SDK",
+                )
             wire[axis] = size
         body["resolution"] = wire
     return body

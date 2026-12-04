@@ -542,9 +542,11 @@ class AsyncSandbox:
         """The desktop settings the sandbox was created with (:class:`DesktopSettings`).
 
         Not live state: ``computer_use.display.info()`` reports the live
-        display size. ``None`` when the sandbox has no desktop, and until a
-        read reports it: the create and fork responses do not carry it, and
-        list and search items omit it (``refresh_data()`` reads it).
+        display size. Read from every sandbox response that reports it;
+        ``get()`` and ``refresh_data()`` always do. ``None`` when the sandbox
+        has no desktop, and when the response did not report it: the create
+        and fork responses carry none, and ``list()`` and ``search()`` items
+        may omit it (``refresh_data()`` reads it).
         """
         return self._info.desktop
 

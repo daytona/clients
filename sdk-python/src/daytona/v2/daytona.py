@@ -494,8 +494,11 @@ class AsyncDaytona:
         )
         if network_policy is not _UNSET_NETWORK_POLICY:
             config["network_policy"] = network_policy
-        if desktop is not None:
-            config["desktop"] = desktop
+        # A checked copy, read once: later changes to the caller's object reach
+        # neither the check nor the request.
+        desktop_body = desktop_config_body(desktop)
+        if desktop_body is not None:
+            config["desktop"] = desktop_body
         return config
 
     async def create_from_snapshot(
@@ -728,29 +731,28 @@ class AsyncDaytona:
         _validate_wait(wait_seconds)
         # Every create option is validated before the (billed) build: a caller
         # error must not cost a build first. The image id is not known yet.
-        _create_body(
-            self._linux_create_config(
-                "img_pending",
-                name=name,
-                env=env,
-                labels=labels,
-                resources=resources,
-                ports=ports,
-                volumes=volumes,
-                secrets=secrets,
-                spot=spot,
-                persistent=persistent,
-                user=user,
-                lifecycle_policy=lifecycle_policy,
-                network_policy=network_policy,
-                cpu_arch=cpu_arch,
-                cpu_type=cpu_type,
-                region=region,
-                wait_seconds=wait_seconds,
-                create_timeout_seconds=create_timeout_seconds,
-                desktop=desktop,
-            )
+        checked = self._linux_create_config(
+            "img_pending",
+            name=name,
+            env=env,
+            labels=labels,
+            resources=resources,
+            ports=ports,
+            volumes=volumes,
+            secrets=secrets,
+            spot=spot,
+            persistent=persistent,
+            user=user,
+            lifecycle_policy=lifecycle_policy,
+            network_policy=network_policy,
+            cpu_arch=cpu_arch,
+            cpu_type=cpu_type,
+            region=region,
+            wait_seconds=wait_seconds,
+            create_timeout_seconds=create_timeout_seconds,
+            desktop=desktop,
         )
+        _create_body(checked)
         _resolve_idempotency_key(idempotency_key, name)
         image_options_body(idle_expiry_seconds=idle_expiry_seconds, region=region, cpu_arch=cpu_arch)
         # 0, None or above the timer maximum (a huge integer included) is no limit.
@@ -819,13 +821,14 @@ class AsyncDaytona:
                 image_id=image.id,
                 build_error=image.error,
             )
-        return await self.create(
-            image.id,
+        # Created as create() creates it, with the desktop copy checked above.
+        built = _require_image_source(image.id)
+        config = self._linux_create_config(
+            built,
             name=name,
             env=env,
             labels=labels,
             resources=resources,
-            desktop=desktop,
             ports=ports,
             volumes=volumes,
             secrets=secrets,
@@ -837,9 +840,17 @@ class AsyncDaytona:
             cpu_arch=cpu_arch,
             cpu_type=cpu_type,
             region=region,
-            idempotency_key=idempotency_key,
             wait_seconds=wait_seconds,
             create_timeout_seconds=create_timeout_seconds,
+        )
+        if "desktop" in checked:
+            config["desktop"] = checked["desktop"]
+        return await self._create_with_wait(
+            config,
+            idempotency_key=idempotency_key,
+            sandbox_class="linux",
+            image_ref=_source_image_ref(built),
+            snapshot_ref=None,
         )
 
     async def _create_with_wait(
