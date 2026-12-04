@@ -275,3 +275,57 @@ func TestEveryNotFoundFromAStaleLearnedEndpointAsksTheRegion(t *testing.T) {
 		})
 	}
 }
+
+func TestALearnedValueEqualToItsOwnRegionTagRetriesByRegionOnce(t *testing.T) {
+	// Given: region a's learned value is "a", its own tag. Learned values
+	// and region tags key sessions apart, so the id rides a learned session
+	// distinct from region a's own.
+	f := newFixture(t, 0)
+	f.hub.Learn("a", "a")
+	ch, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	learned := receive(t, f.accepted)
+	nextFrame(t, learned, "subscribe")
+
+	// When: the learned session answers NOT_FOUND, then so does the region's.
+	send(t, learned, `{"type":"error","id":"sbx","code":"NOT_FOUND","was_known":false}`)
+	regional := receive(t, f.accepted)
+	nextFrame(t, regional, "subscribe")
+	send(t, regional, `{"type":"error","id":"sbx","code":"NOT_FOUND","was_known":false}`)
+
+	// Then: the second is decided (an unknown id: the watch closes for the
+	// batched reads), not retried: no third session.
+	expectClosed(t, ch)
+	require.Empty(t, f.hub.Destination("a"))
+	select {
+	case p := <-f.accepted:
+		t.Fatalf("a third connection: %v", p)
+	default:
+	}
+}
+
+func TestALearnedValueEqualToAnotherRegionsTagDoesNotShareThatRegionsSession(t *testing.T) {
+	// Given: region a's own session holds one id; region b's learned value
+	// is "a", region a's tag.
+	f := newFixture(t, 0)
+	other, releaseOther := f.hub.Watch(t.Context(), "other", "a")
+	defer releaseOther()
+	regionA := receive(t, f.accepted)
+	nextFrame(t, regionA, "subscribe")
+	f.hub.Learn("b", "a")
+
+	// When: a b id is watched, and its learned session answers NOT_FOUND.
+	ch, release := f.hub.Watch(t.Context(), "sbx", "b")
+	defer release()
+	learned := receive(t, f.accepted)
+	require.Equal(t, []subscription{{ID: "sbx"}}, subscriptions(t, nextFrame(t, learned, "subscribe")))
+	send(t, learned, `{"type":"error","id":"sbx","code":"NOT_FOUND","was_known":false}`)
+
+	// Then: it is retried on region b's own session; region a's id stays.
+	regionB := receive(t, f.accepted)
+	require.Equal(t, []subscription{{ID: "sbx"}}, subscriptions(t, nextFrame(t, regionB, "subscribe")))
+	send(t, regionB, `{"type":"snapshot","id":"sbx","status":"running","version":1}`)
+	require.Equal(t, "running", receive(t, ch).Status)
+	send(t, regionA, `{"type":"snapshot","id":"other","status":"running","version":1}`)
+	require.Equal(t, "running", receive(t, other).Status)
+}
