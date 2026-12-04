@@ -334,6 +334,22 @@ def exported_class(surface: Surface, name: str) -> str:
     raise Unresolved(f"{name} is not a daytona.v2 class")
 
 
+def rewrite_call(source: str) -> tuple[str, str, list[str]] | None:
+    """(receiver, method, argument names) of source when it is exactly one
+    call `name.method(a, b, ...)` with plain-name positional arguments."""
+    try:
+        tree = ast.parse(source, mode="eval")
+    except SyntaxError:
+        return None
+    match tree.body:
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=receiver), attr=method), args=args, keywords=[]) if all(
+            isinstance(argument, ast.Name) for argument in args
+        ):
+            return receiver, method, [argument.id for argument in args if isinstance(argument, ast.Name)]
+        case _:
+            return None
+
+
 def check_rewrites(value: Json, surface: Surface) -> list[str]:
     """Hold v2Receivers and every direct row's Python rewrite to the SDK source.
 
@@ -378,11 +394,18 @@ def check_rewrites(value: Json, surface: Surface) -> list[str]:
         ):
             problems.append(f"{identifier} py: expected {{receiver}} then {{0}}, {{1}}, ... each once, in order | {template}")
             continue
-        # The rewrite and the row's v2 form name the same v2 method.
-        method = re.match(r"\{receiver\}\.([A-Za-z_]\w*)\(", template)
+        # A rewrite is exactly `{receiver}.method({0}, {1}, ...)`: every
+        # argument carried through as written, nothing added or transformed,
+        # and the method the row's v2 form calls with as many arguments.
+        arity = len(slots) - 1
+        shape = rewrite_call(re.sub(r"\{(\d+)\}", r"arg\1", template.replace("{receiver}", "receiver")))
+        if shape is None or shape[0] != "receiver" or shape[2] != [f"arg{index}" for index in range(arity)]:
+            problems.append(f"{identifier} py: expected {{receiver}}.method({{0}}, {{1}}, ...) with each argument passed through | {template}")
+            continue
         form = row.get("v2", {}).get("py") if isinstance(row.get("v2"), dict) else None
-        if method is None or not isinstance(form, str) or f".{method.group(1)}(" not in form:
-            problems.append(f"{identifier} py: calls another method than the v2 form {form} | {template}")
+        expected = rewrite_call(form) if isinstance(form, str) else None
+        if expected is None or expected[1] != shape[1] or len(expected[2]) != arity:
+            problems.append(f"{identifier} py: is not the v2 form's call {form} with the same arguments | {template}")
             continue
         targets = classes.get(str(rewrite.get("receiver")), set())
         if not targets:

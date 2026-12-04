@@ -101,6 +101,21 @@ export function checkTsForms(mapping, sdkRoot) {
   return { count: sources.length, problems: compile(sources, sdkRoot) };
 }
 
+/**
+ * `{ receiver, method, args }` of source when it is exactly one call
+ * `name.method(a, b, ...)` with plain identifier arguments, else undefined.
+ */
+export function rewriteCall(source) {
+  const file = ts.createSourceFile('rewrite.ts', source, ts.ScriptTarget.Latest, true);
+  if (file.statements.length !== 1 || !ts.isExpressionStatement(file.statements[0])) return undefined;
+  const call = file.statements[0].expression;
+  if (!ts.isCallExpression(call) || call.typeArguments || call.questionDotToken) return undefined;
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee) || callee.questionDotToken || !ts.isIdentifier(callee.expression) ||
+    !ts.isIdentifier(callee.name) || !call.arguments.every(ts.isIdentifier)) return undefined;
+  return { receiver: callee.expression.text, method: callee.name.text, args: call.arguments.map((argument) => argument.text) };
+}
+
 /** A rewrite template with its receiver and positional arguments as identifiers. */
 export function renderedRewrite(template) {
   return template.replaceAll('{receiver}', 'receiver').replace(/\{(\d+)\}/g, 'arg$1');
@@ -135,10 +150,18 @@ export function checkTsRewrites(mapping, sdkRoot) {
       problems.push(`${entry.id} (rewrite) ts: expected {receiver} then {0}, {1}, ... each once, in order | ${entry.rewrite.ts}`);
       continue;
     }
-    // The rewrite and the row's v2 form name the same v2 method.
-    const method = /^\{receiver\}\.([A-Za-z_$][\w$]*)\(/.exec(entry.rewrite.ts)?.[1];
-    if (method === undefined || typeof entry.v2.ts !== 'string' || !entry.v2.ts.includes(`.${method}(`)) {
-      problems.push(`${entry.id} (rewrite) ts: calls another method than the v2 form ${entry.v2.ts} | ${entry.rewrite.ts}`);
+    // A rewrite is exactly `{receiver}.method({0}, {1}, ...)`: every argument
+    // carried through as written, nothing added or transformed, and the
+    // method the row's v2 form calls with as many arguments.
+    const shape = rewriteCall(renderedRewrite(entry.rewrite.ts));
+    if (shape === undefined || shape.receiver !== 'receiver' ||
+      shape.args.join() !== Array.from({ length: arity }, (_, index) => `arg${index}`).join()) {
+      problems.push(`${entry.id} (rewrite) ts: expected {receiver}.method({0}, {1}, ...) with each argument passed through | ${entry.rewrite.ts}`);
+      continue;
+    }
+    const expected = typeof entry.v2.ts === 'string' ? rewriteCall(entry.v2.ts) : undefined;
+    if (expected === undefined || expected.method !== shape.method || expected.args.length !== arity) {
+      problems.push(`${entry.id} (rewrite) ts: is not the v2 form's call ${entry.v2.ts} with the same arguments | ${entry.rewrite.ts}`);
       continue;
     }
     if (types.length === 0) {
