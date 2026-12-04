@@ -1,0 +1,19 @@
+sdk-typescript/tests/artifact-models.test.ts
+  s_785f90382eceb8::t_695c92b5a6bcfb 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6859c2603e579108453e8b8e3e942d0f1f84d7b2",
+  "prompts": {},
+  "sessions": {
+    "s_785f90382eceb8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbebbbaa2ffe4yb3UCjE1RgVND",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
