@@ -1,0 +1,19 @@
+changelog.d/560.fixed.md
+  s_4e3f9dcca99e0b::t_93c7bf7eb555ba 13-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "386ba4c26057e26943c6bacae9352fe10fa4bb61",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
