@@ -803,21 +803,37 @@ class TestHubReconnect:
     async def test_a_rate_limited_ticket_mint_reads_waits_in_batches_and_mints_after_the_hint(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        from test_events_socket_only import _VirtualTime
+
         import daytona.v2._events as events_module
 
+        # On virtual time, with the hint's lengthening pinned to none, so the
+        # times are exact.
+        clock = _VirtualTime(monkeypatch)
         monkeypatch.setattr(events_module, "_backoff", lambda attempt: 0.0)
+        monkeypatch.setattr(events_module.random, "uniform", lambda low, _high: low)
         fc = FakeConnector()
         hub = make_hub(fc)
         # Scaled down so the 600 ms hint is further away than the minimum
         # interval: the waits read only then.
         hub._batch_min_interval_s = 0.3
         ws = fc.prepare()
-        loop = asyncio.get_running_loop()
         mint_times: List[float] = []
         read_params: List[Dict[str, str]] = []
 
+        async def advance_until(predicate: Callable[[], bool]) -> None:
+            for _ in range(5_000):
+                if predicate():
+                    return
+                await clock.advance(0.001)
+            assert predicate()
+
+        async def waited(task: asyncio.Task[WaitOutcome]) -> WaitOutcome:
+            await advance_until(task.done)
+            return task.result()
+
         def mint_response(request: httpx.Request) -> httpx.Response:
-            mint_times.append(loop.time())
+            mint_times.append(clock.now)
             if len(mint_times) == 1:
                 return httpx.Response(
                     429,
@@ -840,15 +856,15 @@ class TestHubReconnect:
             respx.post(f"{_API_URL}/events/region-a/ticket").mock(side_effect=mint_response)
             respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
             # A wait registered when the mint is refused is read at once...
-            started = loop.time()
-            first = await asyncio.wait_for(
-                hub.wait("abc-region-a", _started_predicate(), timeout=30), timeout=5
+            started = clock.now
+            first = await waited(
+                asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=30))
             )
             assert first.state == "started"
-            assert loop.time() - started < 0.3
+            assert clock.now - started < 0.3
             # ...as is one that arrives during the pause, which mints nothing.
-            second = await asyncio.wait_for(
-                hub.wait("abc-region-a", _started_predicate(), timeout=30), timeout=5
+            second = await waited(
+                asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=30))
             )
             assert second.state == "started"
             assert len(mint_times) == 1
@@ -859,18 +875,17 @@ class TestHubReconnect:
             (sock,) = hub._sockets.values()
             assert sock.consecutive_failures == 0
             third = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=30))
-            await asyncio.wait_for(_wait_for(lambda: len(mint_times) == 2), timeout=5)
-            await asyncio.wait_for(_wait_for(lambda: bool(ws.sent_frames())), timeout=5)
+            await advance_until(lambda: len(mint_times) == 2 and bool(ws.sent_frames()))
             ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
-            assert (await asyncio.wait_for(third, timeout=5)).state == "started"
+            assert (await waited(third)).state == "started"
             # The third wait was read during the pause; once the socket
             # opened, nothing was read any more.
             reads = len(read_params)
             assert reads >= 3
-            await asyncio.sleep(0.5)
+            await clock.advance(0.5)
             assert len(read_params) == reads
-        # The next mint waits for the hint.
-        assert 0.6 <= mint_times[1] - mint_times[0] < 1.1
+        # The next mint waits for the hint, and no longer.
+        assert mint_times[1] - mint_times[0] == pytest.approx(0.6)
         await hub._close_hub()
 
     async def test_a_session_frame_resets_the_reconnect_backoff_to_the_first_attempt(

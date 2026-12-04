@@ -1211,16 +1211,19 @@ async def test_refused_mints_back_off_with_the_retry_hint_as_the_floor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Consecutive 429s on the mint back off (reconnect_backoff, here without
-    # its jitter) with the retry hint as the floor, not hint + jitter.
+    # its jitter) with the retry hint as the floor, not hint + jitter. On
+    # virtual time, with the hint's lengthening pinned (0.4 of its 20%), so
+    # the gaps are exact.
+    clock = _VirtualTime(monkeypatch)
     monkeypatch.setattr(events_module, "_backoff", lambda attempt: 0.05 * (2**attempt))
     monkeypatch.setattr(events_module, "retry_after_seconds", lambda _error: 0.1)
+    monkeypatch.setattr(events_module.random, "uniform", lambda low, high: low + 0.4 * (high - low))
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
-    loop = asyncio.get_running_loop()
     mints: List[float] = []
 
     def mint(_request: httpx.Request) -> httpx.Response:
-        mints.append(loop.time())
+        mints.append(clock.now)
         if len(mints) <= 4:
             return httpx.Response(
                 429, headers={"Retry-After": "0"}, json={"code": "RATE_LIMITED", "message": "x"}
@@ -1238,13 +1241,19 @@ async def test_refused_mints_back_off_with_the_retry_hint_as_the_floor(
                 )
             )
             task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
-            await _until(lambda: len(_subscribed(ws)) == 1)
+            for _ in range(300):
+                if _subscribed(ws):
+                    break
+                await clock.advance(0.01)
+            assert len(_subscribed(ws)) == 1
             ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
-            await asyncio.wait_for(task, timeout=5)
+            await clock.advance(0.0)
+            assert task.done()
+            task.result()
         gaps = [later - earlier for earlier, later in itertools.pairwise(mints)]
-        # max(hint 0.1, back-off 0.05 / 0.1 / 0.2 / 0.4), not their sum.
-        assert [round(gap, 2) >= floor for gap, floor in zip(gaps, (0.1, 0.1, 0.2, 0.4))] == [True] * 4
-        assert gaps[0] < 0.14
+        # max(hint 0.108, back-off 0.05 / 0.1 / 0.2 / 0.4), never their sum
+        # (0.158 / 0.208 / 0.308 / 0.508).
+        assert gaps == pytest.approx([0.108, 0.108, 0.2, 0.4], abs=1e-9)
         sock = next(iter(hub._sockets.values()))
         assert sock.mint_refusals == 0
     finally:

@@ -155,12 +155,28 @@ function hub(
   })
 }
 
+afterEach(() => {
+  jest.useRealTimers()
+})
+
 async function until(condition: () => boolean, timeoutMs = 5_000): Promise<void> {
   const end = Date.now() + timeoutMs
   while (!condition()) {
     if (Date.now() > end) throw new Error('condition not met in time')
     await new Promise((r) => setTimeout(r, 5))
   }
+}
+
+/** Fake timers for a test that measures time: its gaps are then exact,
+ *  whatever the load on the machine running it. */
+function useVirtualTime(): void {
+  jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+}
+
+/** On fake timers: advance in 1 ms steps until the condition holds. */
+async function advanceUntil(condition: () => boolean, timeoutMs = 5_000): Promise<void> {
+  for (let elapsed = 0; elapsed < timeoutMs && !condition(); elapsed++) await jest.advanceTimersByTimeAsync(1)
+  if (!condition()) throw new Error('condition not met in time')
 }
 
 /** A socket that answers every subscribed id at once with a booting snapshot. */
@@ -258,6 +274,7 @@ describe('a healthy socket', () => {
   })
 
   it('does not reset the liveness clock when a wait registers on a held state', async () => {
+    useVirtualTime()
     // The socket's last frame is the snapshot; a second wait registers on the
     // held state mid-silence. The ping still goes out one silence window after
     // that frame, not after the second wait registered.
@@ -267,14 +284,14 @@ describe('a healthy socket', () => {
     try {
       const first = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
       first.catch(() => undefined)
-      await until(() => ws.subscribed().length === 1)
+      await advanceUntil(() => ws.subscribed().length === 1)
       ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
       const framedAt = Date.now()
-      await new Promise((r) => setTimeout(r, 200))
+      await jest.advanceTimersByTimeAsync(200)
       const second = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
       second.catch(() => undefined)
-      await until(() => ws.frames().some((frame) => (frame as { type?: string }).type === 'ping'), 2_000)
-      expect(Date.now() - framedAt).toBeLessThan(450)
+      await advanceUntil(() => ws.frames().some((frame) => (frame as { type?: string }).type === 'ping'), 2_000)
+      expect(Date.now() - framedAt).toBe(300)
       ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
       await expect(first).resolves.toMatchObject({ state: 'started' })
       await expect(second).resolves.toMatchObject({ state: 'started' })
@@ -895,24 +912,27 @@ describe('review round', () => {
       return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
     })
     const ws = new FakeWebSocket()
-    // A fixed draw: back-off windows 250, 500, 1000 ms give 100, 200, 400 ms.
+    // On fake timers, with a fixed draw: the hint, 100 ms lengthened by
+    // 0.4 x 20%, is 108 ms; the back-off windows 250, 500, 1000 ms give 100,
+    // 200, 400 ms.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
     const random = jest.spyOn(Math, 'random').mockReturnValue(0.4)
     try {
       const h = hub(api, [ws], { batchMinIntervalMs: 20 })
       const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
-      await until(() => ws.subscribed().length === 1)
+      for (let step = 0; step < 300 && ws.subscribed().length === 0; step++) await jest.advanceTimersByTimeAsync(10)
+      expect(ws.subscribed()).toHaveLength(1)
       ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'running', version: 1 })
+      await jest.advanceTimersByTimeAsync(0)
       await waiting
+      await h.detach()
     } finally {
+      jest.useRealTimers()
       random.mockRestore()
     }
     const gaps = mints.slice(1).map((at, index) => at - mints[index]!)
-    // max(hint 100, back-off), not hint + back-off (200, 300, 500).
-    expect(gaps).toHaveLength(3)
-    for (const [index, floor] of [100, 200, 400].entries()) {
-      expect(gaps[index]).toBeGreaterThanOrEqual(floor - 5)
-      expect(gaps[index]).toBeLessThan(floor + 60)
-    }
+    // max(hint, back-off): 108, 200, 400; never hint + back-off (208, 308, 508).
+    expect(gaps).toEqual([108, 200, 400])
   })
 
   it('moves an id the server answers at once out of the held batch', async () => {
@@ -1724,6 +1744,7 @@ describe('review round 3', () => {
   }, 10_000)
 
   it('reads a wait that joins a batch just after a re-issue within about a second', async () => {
+    useVirtualTime()
     // A held at 0, C at 20 ms (re-issue at 1 s with both), B just after:
     // B's first read follows within about a second, not after the 30 s hold.
     const api = fakeApi(() => 'booting')
@@ -1740,13 +1761,13 @@ describe('review round 3', () => {
     const h = hub(api, [], {}, { enabled: false })
     const began = Date.now()
     const waits = [h.wait('a-regiona', started(), { timeout: 30_000, reader: api.instance }).catch(() => undefined)]
-    await new Promise((r) => setTimeout(r, 20))
+    await jest.advanceTimersByTimeAsync(20)
     waits.push(h.wait('c-regiona', started(), { timeout: 30_000, reader: api.instance }).catch(() => undefined))
-    await until(() => reads['c-regiona'] !== undefined, 3_000)
-    await new Promise((r) => setTimeout(r, 1))
+    await advanceUntil(() => reads['c-regiona'] !== undefined, 3_000)
+    await jest.advanceTimersByTimeAsync(1)
     const joined = Date.now()
     waits.push(h.wait('b-regiona', started(), { timeout: 30_000, reader: api.instance }).catch(() => undefined))
-    await until(() => reads['b-regiona'] !== undefined, 3_000)
+    await advanceUntil(() => reads['b-regiona'] !== undefined, 3_000)
     expect(reads['b-regiona']! - joined).toBeLessThan(1_500)
     expect(reads['c-regiona']! - began).toBeGreaterThanOrEqual(995)
     await h.detach()
@@ -2016,6 +2037,7 @@ describe('review round 4', () => {
   })
 
   it.each([30, 2])('reads waits in batches while the next connect is far away (Retry-After %s)', async (retryAfter) => {
+    useVirtualTime()
     // The mint answers 503 with a retry hint: the next connect is more than
     // the batch minimum interval away, so the wait is read in batches within
     // about a second. Once a socket opens, its first frame stops the reads.
@@ -2030,15 +2052,15 @@ describe('review round 4', () => {
     const h = hub(api, [ws], { finalCheckReserveMs: 0 })
     const began = Date.now()
     const waiting = h.wait('abc-regiona', started(), { timeout: 60_000, reader: api.instance }).catch(() => undefined)
-    await until(() => api.batches.length >= 1, 3_000)
+    await advanceUntil(() => api.batches.length >= 1, 3_000)
     expect(Date.now() - began).toBeLessThan(1_500)
     expect(ws.subscribed()).toHaveLength(0)
     if (retryAfter === 2) {
-      await until(() => ws.subscribed().length === 1, 5_000)
+      await advanceUntil(() => ws.subscribed().length === 1, 5_000)
       ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
-      await new Promise((r) => setTimeout(r, 50))
+      await jest.advanceTimersByTimeAsync(50)
       const afterFrame = api.batches.length
-      await new Promise((r) => setTimeout(r, 2_500))
+      await jest.advanceTimersByTimeAsync(2_500)
       expect(api.batches).toHaveLength(afterFrame)
     }
     await h.detach()
@@ -2202,8 +2224,9 @@ describe('review round 5', () => {
   }
 
   it('re-reads a refuted report on a back-off shared by its waits', async () => {
+    useVirtualTime()
     // Every snapshot repeats `failed`; every read shows `booting`. The report
-    // is read again on a back-off (2, 4, 8, 16 s, then every 30 s, ±10%;
+    // is read again on a back-off (2, 4, 8, 16 s, then every 30 s, each lengthened by 0-20%;
     // scaled 1:25), each counted from the end of the previous read, never on
     // a repeated snapshot, and the three waits share the reads. A slow read
     // pushes every later one back, so the test waits for the reads and
@@ -2221,15 +2244,17 @@ describe('review round 5', () => {
     const stop = answerAllRefuted(ws)
     const waits = [0, 1, 2].map(() => h.wait('abc-regiona', started(), { reader: api.instance }).catch(() => undefined))
     try {
-      await until(() => readAt.length > delays.length, 30_000)
+      await advanceUntil(() => readAt.length > delays.length, 30_000)
       // Snapshots kept repeating the report meanwhile; none read.
       expect(ws.subscribed().length).toBeGreaterThan(20)
       delays.forEach((delay, index) => {
         const gap = readAt[index + 1]! - readAt[index]!
-        // Never sooner than the jittered back-off (one read for the three
-        // waits); later by at most the collection window and scheduling.
-        expect(gap).toBeGreaterThanOrEqual(Math.floor(delay * (1 - CONFIRM_RULES.jitter)))
-        expect(gap).toBeLessThanOrEqual(delay * (1 + CONFIRM_RULES.jitter) + 500)
+        // Never sooner than the back-off step (lengthened, never shortened;
+        // one read for the three waits), and later by at most its
+        // lengthening and the collection window: on fake timers nothing
+        // else delays it.
+        expect(gap).toBeGreaterThanOrEqual(delay)
+        expect(gap).toBeLessThanOrEqual(Math.ceil(delay * (1 + CONFIRM_RULES.rereadSpreadMax)) + CONFIRM_RULES.windowMs)
       })
     } finally {
       stop()
@@ -2422,6 +2447,7 @@ describe('review round 5', () => {
   })
 
   it('pulls an idle batch round in to the minimum interval when a newcomer joins', async () => {
+    useVirtualTime()
     // The batch's interval has grown (nothing changed for several rounds); a
     // wait that joins right after a round starts is read at that round's
     // start + 1 s, not after the grown interval (up to 2.4 s).
@@ -2438,10 +2464,10 @@ describe('review round 5', () => {
     try {
       const first = h.wait('a-regiona', multi, { timeout: 30_000, reader: api.instance }).catch(() => undefined)
       // Rounds at 0, ~1.2, ~3.6 s: the interval is now 2 s (+20%).
-      await until(() => starts.length === 3, 10_000)
-      await new Promise((r) => setTimeout(r, 20))
+      await advanceUntil(() => starts.length === 3, 10_000)
+      await jest.advanceTimersByTimeAsync(20)
       const second = h.wait('b-regiona', multi, { timeout: 30_000, reader: api.instance }).catch(() => undefined)
-      await until(() => starts.length === 4, 5_000)
+      await advanceUntil(() => starts.length === 4, 5_000)
       expect(starts[3]!.ids).toContain('b-regiona')
       expect(starts[3]!.at - starts[2]!.at).toBeLessThan(1_300)
       await h.detach()
@@ -2815,6 +2841,7 @@ describe('review round 5', () => {
   })
 
   it('resubscribes at once on a new socket after a LIMIT cooldown on the old one', async () => {
+    useVirtualTime()
     const api = fakeApi(() => 'booting')
     const first = new FakeWebSocket()
     const second = new FakeWebSocket()
@@ -2822,12 +2849,12 @@ describe('review round 5', () => {
     try {
       const waiting = h.wait('abc-regiona', started(), { timeout: 10_000, reader: api.instance })
       waiting.catch(() => undefined)
-      await until(() => first.subscribed().length === 1)
+      await advanceUntil(() => first.subscribed().length === 1)
       first.inject({ type: 'error', id: 'abc-regiona', code: 'LIMIT', message: 'retry' })
-      await new Promise((resolve) => setTimeout(resolve, 50))
+      await jest.advanceTimersByTimeAsync(50)
       const dropped = Date.now()
       first.close(1006)
-      await until(() => second.subscribed().length >= 1, 1_500)
+      await advanceUntil(() => second.subscribed().length >= 1, 1_500)
       expect(Date.now() - dropped).toBeLessThan(1_500)
       expect(second.subscribed()[0]).toEqual(['abc-regiona'])
     } finally {
@@ -2836,6 +2863,7 @@ describe('review round 5', () => {
   })
 
   it('aborts a confirming batch once every wait riding it has left', async () => {
+    useVirtualTime()
     // Two waits' confirming reads share one batch request the server never
     // answers. The waits run out at 300 ms (the reports raise); the request
     // is aborted then, not left to the client's request timeout.
@@ -2858,10 +2886,11 @@ describe('review round 5', () => {
     try {
       const waits = ['a1-regiona', 'a2-regiona'].map((id) => h.wait(id, started(), { timeout: 300, reader: api.instance }))
       for (const waiting of waits) waiting.catch(() => undefined)
-      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= 2)
+      await advanceUntil(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= 2)
       for (const id of ['a1-regiona', 'a2-regiona']) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
-      for (const waiting of waits) await expect(waiting).rejects.toBeInstanceOf(SandboxTerminalStateError)
-      await until(() => aborted.length === 1, 1_000)
+      const settled = waits.map((waiting) => waiting.then(() => undefined, (error: unknown) => error))
+      await advanceUntil(() => aborted.length === 1, 1_000)
+      for (const outcome of settled) expect(await outcome).toBeInstanceOf(SandboxTerminalStateError)
       expect(api.batches).toHaveLength(1)
       expect(aborted[0]! - sentAt).toBeLessThan(500)
     } finally {
