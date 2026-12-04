@@ -151,11 +151,12 @@ class Daytona:
         pauses persistent Linux sandboxes after 300 seconds (not an idle timeout);
         delete erases their writable state.
 
-        ``desktop`` overrides desktop settings on image/default creates only;
-        ``{}`` is sent unchanged to select XFCE at 1280x720. See
-        :class:`DesktopConfig` for supported resolutions, boot LIMITS floors
-        and server 400 cases. The returned ``sandbox.desktop`` reports resolved
-        create-time settings, not live desktop status. Batch-wait omits them.
+        ``desktop`` (:class:`DesktopConfig`) provisions a Linux desktop;
+        ``{}`` asks for the server's default, XFCE at 1280x720. Whether desktop
+        creates are available depends on the deployment: where they are not,
+        the create raises :class:`FeatureNotEnabledError` (403
+        ``FEATURE_NOT_ENABLED``). Read the settings back with
+        ``sandbox.desktop`` after :meth:`Sandbox.refresh_data`.
 
         **Waiting.** The server holds this create briefly, so a sandbox that
         reaches ``started`` within that hold returns in one round trip; the SDK

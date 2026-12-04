@@ -4,7 +4,6 @@
  */
 
 import type { DesktopSettings, Sandbox } from '../src/v2/index'
-import type * as api from '../src/v2/gen/api-types'
 import { clientAt } from './helpers/client'
 import { createSandbox } from './helpers/sandbox'
 import { createHttpClient } from '../src/v2/http'
@@ -23,24 +22,27 @@ const configs = [
   undefined, null,
 ] as const
 
-describe.each(['get', 'list', 'search', 'create', 'wait'] as const)('%s desktop metadata', (operation) => {
-  it.each(configs)('maps resolved configuration %j without inventing defaults', async (desktop) => {
-    // Given a detail, list item, create operation, or waited detail response.
+describe.each(['get', 'refresh', 'wait'] as const)('%s desktop metadata', (operation) => {
+  it.each(configs)('maps the detail\'s settings %j without inventing defaults', async (desktop) => {
+    // Given a sandbox detail (a list item first, for a refresh).
     const wire = { ...detail, desktop }
-    const bodies = {
-      get: wire, list: { sandboxes: [wire] }, create: wire, wait: wire,
-      search: { sandboxes: [wire], total: 1, total_relation: 'eq' },
-    }
-    const api = await startFakeApi([{ status: 200, body: bodies[operation] }])
+    const responses = operation === 'refresh'
+      ? [{ status: 200, body: { sandboxes: [detail] } }, { status: 200, body: wire }]
+      : [{ status: 200, body: wire }]
+    const expectedRequests = responses.length
+    const api = await startFakeApi(responses)
     const client = clientAt(api.url)
     try {
-      // When a public acquisition path reads the response.
+      // When a public read path reads the detail.
       let sandbox: Sandbox | undefined
       switch (operation) {
         case 'get': sandbox = await client.v2.get('sandbox'); break
-        case 'list': sandbox = (await client.v2.list()).items[0]; break
-        case 'search': sandbox = (await client.v2.search()).items[0]; break
-        case 'create': sandbox = await client.v2.create({ waitSeconds: 0 }); break
+        case 'refresh': {
+          sandbox = (await client.v2.list()).items[0]
+          expect(sandbox?.desktop).toBeUndefined()
+          await sandbox?.refreshData()
+          break
+        }
         case 'wait': sandbox = await createSandbox('sandbox', createHttpClient(api.url)).wait({ until: 'started' }); break
         default: assertNever(operation)
       }
@@ -52,7 +54,7 @@ describe.each(['get', 'list', 'search', 'create', 'wait'] as const)('%s desktop 
       expect(sandbox?.desktop).toEqual(expected)
       expect(sandbox?.toJSON().desktop).toEqual(expected)
       if (expected === undefined) expect(sandbox?.toJSON()).not.toHaveProperty('desktop')
-      expect(api.requests).toHaveLength(1)
+      expect(api.requests).toHaveLength(expectedRequests)
     } finally {
       await client.close()
       await api.close()
@@ -60,16 +62,25 @@ describe.each(['get', 'list', 'search', 'create', 'wait'] as const)('%s desktop 
   })
 })
 
-it('leaves desktop unknown when a batch-wait snapshot omits it without enriching the snapshot', () => {
-  // Given the batch-wait response schema's snapshot, which omits desktop.
-  // The SDK uses WebSocket state snapshots/per-sandbox reads, not this route;
-  // exercise the shared snapshot mapper without inventing an HTTP consumer.
-  const batch = { sandboxes: [detail] satisfies [api.Sandbox] } satisfies api.SandboxList
-  // When an existing Sandbox snapshot is mapped to a handle.
-  const sandbox = createSandbox(batch.sandboxes[0])
-  // Then omission remains unknown, never an inferred disabled/default desktop.
-  expect(sandbox.desktop).toBeUndefined()
-  expect(sandbox.toJSON()).not.toHaveProperty('desktop')
+it.each(['list', 'search', 'create'] as const)('leaves desktop unknown on a %s handle, whose response does not carry it', async (operation) => {
+  // Given list and search items and a create response, none of which has a desktop field.
+  const body = operation === 'list' ? { sandboxes: [detail] }
+    : operation === 'search' ? { sandboxes: [detail], total: 1, total_relation: 'eq' }
+      : { id: 'sandbox', status: 'running' }
+  const api = await startFakeApi([{ status: operation === 'create' ? 202 : 200, body }])
+  const client = clientAt(api.url)
+  try {
+    // When the handle is built.
+    const sandbox = operation === 'list' ? (await client.v2.list()).items[0]
+      : operation === 'search' ? (await client.v2.search()).items[0]
+        : await client.v2.create({ desktop: {}, waitSeconds: 0 })
+    // Then the desktop is unknown, never inferred from the request.
+    expect(sandbox?.desktop).toBeUndefined()
+    expect(sandbox?.toJSON()).not.toHaveProperty('desktop')
+  } finally {
+    await client.close()
+    await api.close()
+  }
 })
 
 it('learns resolved desktop settings from the detail after an abbreviated create response', async () => {
@@ -136,20 +147,4 @@ describe('malformed detail desktop', () => {
       await api.close()
     }
   })
-})
-
-it.each(malformed)('refuses malformed nested desktop on create: %j', async (desktop) => {
-  // Given an accepted sandbox ID with malformed optional response metadata.
-  const api = await startFakeApi([{ status: 202, body: { ...detail, desktop } }])
-  const client = clientAt(api.url)
-  try {
-    // When the create mapper reads the optional structured metadata.
-    const pending = client.v2.create({ waitSeconds: 0 })
-    // Then the nested response contract is enforced, as for detail reads.
-    await expect(pending).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining('desktop') })
-    expect(api.requests).toHaveLength(1)
-  } finally {
-    await client.close()
-    await api.close()
-  }
 })

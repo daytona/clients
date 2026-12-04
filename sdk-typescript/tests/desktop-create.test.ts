@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ImageBuilder } from '../src/v2/index'
+import { FeatureNotEnabledError, ImageBuilder } from '../src/v2/index'
 import type { CreateSandboxOptions, DesktopConfig } from '../src/v2/index'
 import { clientAt } from './helpers/client'
 import { createSandbox } from './helpers/sandbox'
@@ -78,18 +78,69 @@ it('delegates desktop unchanged when creating from a built image', async () => {
 it.each([
   { desktop: { enviroment: 'xfce' } },
   { desktop: { resolution: { width: 1280, height: 720, depth: 24 } } },
-  { desktop: null },
-  { desktop: { resolution: null } },
-])('refuses malformed desktop option keys/objects before a build: %j', async (options) => {
-  // Given a plain-JavaScript options object with unknown keys or null objects.
+  { desktop: 'xfce' },
+  { desktop: [] },
+  { desktop: { environment: 1 } },
+  { desktop: { resolution: [1280, 720] } },
+  { desktop: { resolution: { width: '1280', height: 720 } } },
+  { desktop: { resolution: { width: 1280, height: 720.5 } } },
+  { desktop: { resolution: { width: 1280, height: true } } },
+])('refuses a malformed desktop before a build: %j', async (options) => {
+  // Given a plain-JavaScript options object with unknown keys or wrong types.
   const api = await startFakeApi([])
   const client = clientAt(api.url)
   try {
     // When validating the public input boundary, before any build or create.
     const pending = client.v2.createFromBuild(ImageBuilder.fromRegistry('alpine'), Object.assign<CreateSandboxOptions, object>({}, options))
-    // Then the established nested-options mechanism refuses it without I/O.
+    // Then it is refused without I/O.
     await expect(pending).rejects.toMatchObject({ code: 'BAD_REQUEST', source: 'SDK' })
     expect(api.requests).toEqual([])
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it.each([
+  [null, undefined],
+  [{ environment: null }, {}],
+  [{ resolution: null }, {}],
+  [{ environment: 'gnome', resolution: { width: 1920, height: null } }, { environment: 'gnome', resolution: { width: 1920 } }],
+])('omits null in %j, as Python omits None', async (desktop, sent) => {
+  // Given a desktop whose null members mean "omitted".
+  const api = await startFakeApi([{ status: 202, body: { id: 'sandbox', status: 'running' } }])
+  const client = clientAt(api.url)
+  const options: CreateSandboxOptions = { waitSeconds: 0 }
+  Reflect.set(options, 'desktop', desktop)
+  try {
+    // When creating.
+    await client.v2.create(options)
+    // Then the nulls are not sent.
+    const body = jsonBody(sentRequest(api, 1))
+    if (sent === undefined) expect(body).not.toHaveProperty('desktop')
+    else expect(body).toHaveProperty('desktop', sent)
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it('surfaces a disabled desktop as FeatureNotEnabledError', async () => {
+  // Given a deployment where desktop creates are not enabled.
+  const api = await startFakeApi([{
+    status: 403,
+    body: { code: 'FEATURE_NOT_ENABLED', source: 'DAYTONA_API', message: "feature 'desktop' is not enabled for this organization", feature: 'desktop' },
+  }])
+  const client = clientAt(api.url)
+  try {
+    // When a desktop create is sent.
+    const pending = client.v2.create({ desktop: {}, waitSeconds: 0 })
+    // Then the refusal names the feature.
+    await expect(pending).rejects.toBeInstanceOf(FeatureNotEnabledError)
+    await expect(pending).rejects.toMatchObject({
+      statusCode: 403, code: 'FEATURE_NOT_ENABLED', feature: 'desktop',
+      message: "feature 'desktop' is not enabled for this organization",
+    })
   } finally {
     await client.close()
     await api.close()
@@ -116,9 +167,8 @@ it.each(['snapshot', 'fork', 'macos'] as const)('refuses desktop on %s through i
 })
 
 it.each([
-  { environment: 'invalid' }, { environment: null },
+  { environment: 'invalid' },
   { resolution: { width: 800, height: 600 } },
-  { resolution: { width: null, height: 720 } },
 ])('leaves desktop value validation to the server for %j', async (desktop) => {
   // Given a plain-JavaScript value outside the typed supported configurations.
   const api = await startFakeApi([{ status: 400, body: { code: 'BAD_REQUEST', message: 'invalid desktop' } }])

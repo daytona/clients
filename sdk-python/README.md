@@ -802,30 +802,31 @@ linux = d.v2.create("py312", wait_seconds=60)
 snapshot = d.v2.create_from_snapshot("worker-after-setup", wait_seconds=60)
 ```
 
-Image/default `create()` also takes `desktop: DesktopConfig`. Its optional
-`environment` is `"xfce"` or `"gnome"`; its optional `resolution` carries
-`width` and `height` in pixels. Supported pairs are 1024×768, 1280×720 and
-1920×1080. `desktop={}` is sent unchanged to select XFCE at 1280×720;
-omitting it (or passing `None`) sends no desktop override.
+`create()` and `create_from_build()` can provision a Linux desktop with
+`desktop` (`DesktopConfig`): `environment` is `"xfce"` or `"gnome"`, and
+`resolution` is 1024×768, 1280×720 or 1920×1080. An omitted member uses the
+default, so `desktop={}` gives XFCE at 1280×720. GNOME needs limits of at
+least 2 cores and 8 GiB (XFCE: 1 core and 2 GiB); lower limits are refused
+with `BadRequestError`.
 
 ```python
-sandbox = d.v2.create(desktop={"environment": "gnome", "resolution": {"width": 1920, "height": 1080}})
+from daytona.v2 import Resources
+
+sandbox = d.v2.create(
+    desktop={"environment": "gnome", "resolution": {"width": 1920, "height": 1080}},
+    resources=Resources(cpu_max=2, memory_max=8),
+)
+sandbox.refresh_data()
+print(sandbox.desktop)  # DesktopSettings(environment='gnome', ...)
 ```
 
-The server returns 403 `FEATURE_NOT_ENABLED` if desktop support is disabled on the deployment.
-It returns 400 `BAD_REQUEST` if values or resolutions are invalid, unknown members
-or explicit JSON nulls are supplied, or the boot **resource limits** are below the desktop floor:
-XFCE needs 1 CPU and 2048 MiB, GNOME 2 CPUs and 8192 MiB. These floors apply
-to boot limits, not the guaranteed resource requests.
-
-`sandbox.desktop` is immutable, resolved **create-time metadata**, not live
-desktop status or current settings. Desktop restarts may change settings; use
-`sandbox.computer_use.display.info()` for the live display size. An unrecognized
-environment becomes `"unknown"`, with the original in `raw_environment`.
-Absent metadata is `None` when no desktop was requested (or the API omitted
-metadata, including batch-wait snapshots). Snapshot creates, forks and macOS
-creates do not take desktop overrides. `create_from_build()` forwards them
-to the final image-based sandbox create, not the image build.
+Desktop creates are available only where the deployment enables them;
+elsewhere the create raises `FeatureNotEnabledError` (403
+`FEATURE_NOT_ENABLED`). `sandbox.desktop` is the desktop the sandbox was
+created with (for a restored or forked sandbox, the one captured from its
+source), not live state: `sandbox.computer_use.display.info()` reports the
+live display size. It is `None` for a sandbox without a desktop and until a
+read reports it (`refresh_data()`, `get()`); list and search items omit it.
 
 `d.v2.create_from_build()` is the slow path: it builds an anonymous image
 first, always waits for that image to become ready, then creates the sandbox

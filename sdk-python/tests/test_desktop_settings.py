@@ -1,7 +1,7 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Desktop create bodies and immutable create-time sandbox metadata."""
+"""The desktop create option and the desktop settings a sandbox was created with."""
 
 from __future__ import annotations
 
@@ -20,12 +20,15 @@ from daytona.v2 import (
     DesktopConfig,
     DesktopResolution,
     DesktopSettings,
+    FeatureNotEnabledError,
     ImageBuilder,
     SandboxEventsConfig,
 )
-from daytona.v2._gen.api import Sandbox, SandboxList, SandboxListItem
+from daytona.v2._gen.api import Sandbox
 from daytona.v2.sandbox import AsyncSandbox
 from daytona.v2.types import JsonObject, JsonValue
+
+_API = "https://api.invalid"
 
 
 def _desktop(environment: str = "gnome") -> JsonObject:
@@ -49,101 +52,161 @@ def _detail(desktop: JsonValue) -> JsonObject:
     }
 
 
+@pytest.fixture(autouse=True)
+def _api_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API)
+    monkeypatch.delenv("DAYTONA_API_URL", raising=False)
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("image", [None, "base-image"])
 @pytest.mark.parametrize(
-    "desktop",
+    ("desktop", "sent"),
     [
-        None,
-        {},
-        {"environment": "gnome"},
-        {"resolution": {"width": 1024, "height": 768}},
-        {"environment": "xfce", "resolution": {"width": 1280, "height": 720}},
+        (None, None),
+        ({}, {}),
+        ({"environment": "gnome"}, {"environment": "gnome"}),
+        ({"resolution": {"width": 1024, "height": 768}}, {"resolution": {"width": 1024, "height": 768}}),
+        (
+            {"environment": "xfce", "resolution": {"width": 1280, "height": 720}},
+            {"environment": "xfce", "resolution": {"width": 1280, "height": 720}},
+        ),
+        # A None member is omitted, as every create option is.
+        ({"environment": None, "resolution": None}, {}),
     ],
 )
 @respx.mock
-async def test_create_preserves_desktop_body(
-    monkeypatch: pytest.MonkeyPatch, image: str | None, desktop: DesktopConfig | None
+async def test_create_sends_desktop_as_given(
+    image: str | None, desktop: DesktopConfig | None, sent: JsonObject | None
 ) -> None:
     # Given
-    monkeypatch.setenv("DAYTONA_V2_API_URL", "https://api.invalid")
-    route = respx.post("https://api.invalid/sandboxes").respond(200, json={"id": "sbx"})
+    route = respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx"})
     # When
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         await root.v2.create(image, desktop=desktop, wait_seconds=0)
     # Then
     body = json.loads(route.calls[0].request.content)
-    assert ("desktop" in body) is (desktop is not None)
-    if desktop is not None:
-        assert body["desktop"] == desktop
+    assert body.get("desktop") == sent
+    assert ("desktop" in body) is (sent is not None)
     assert ("image" in body) is (image is not None)
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("operation", ["get", "list", "search", "create", "wait"])
-@pytest.mark.parametrize("environment", [None, "xfce", "gnome", "future-desktop"])
+@pytest.mark.parametrize(
+    ("desktop", "message"),
+    [
+        ("xfce", "desktop must be an object"),
+        ({"env": "xfce"}, "desktop contains unknown fields: env"),
+        ({"environment": 1}, "desktop.environment must be a string"),
+        ({"resolution": [1280, 720]}, "desktop.resolution must be an object"),
+        (
+            {"resolution": {"width": 1280, "height": 720, "dpi": 96}},
+            "desktop.resolution contains unknown fields: dpi",
+        ),
+        ({"resolution": {"width": "1280", "height": 720}}, "desktop.resolution.width must be an integer"),
+        ({"resolution": {"width": 1280, "height": True}}, "desktop.resolution.height must be an integer"),
+    ],
+)
 @respx.mock
-async def test_metadata_mapping_across_api_seams(
-    monkeypatch: pytest.MonkeyPatch,
-    operation: Literal["get", "list", "search", "create", "wait"],
-    environment: str | None,
-) -> None:
+async def test_create_refuses_malformed_desktop_before_any_request(desktop: object, message: str) -> None:
     # Given
-    monkeypatch.setenv("DAYTONA_V2_API_URL", "https://api.invalid")
-    desktop = _desktop(environment) if environment is not None else None
-    detail = _detail(desktop)
-    respx.get("https://api.invalid/sandboxes/sbx").respond(200, json=detail)
-    respx.get("https://api.invalid/sandboxes/search").respond(
-        200, json={"sandboxes": [detail], "next_cursor": None, "total": 1, "total_relation": "eq"}
-    )
-    respx.post("https://api.invalid/sandboxes").respond(
-        200,
+    route = respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx"})
+    # When / Then
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(BadRequestError, match=message) as caught:
+            await root.v2.create(desktop=desktop, wait_seconds=0)  # type: ignore[arg-type]
+    assert caught.value.source == "SDK"
+    assert caught.value.code == "BAD_REQUEST"
+    assert not route.called
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_create_surfaces_a_disabled_desktop_as_feature_not_enabled() -> None:
+    # Given: a deployment where desktop creates are not enabled.
+    respx.post(f"{_API}/sandboxes").respond(
+        403,
         json={
-            "id": "sbx",
-            "status": "pending" if operation == "wait" else "running",
-            **({"desktop": desktop} if desktop and operation != "wait" else {}),
+            "code": "FEATURE_NOT_ENABLED",
+            "source": "DAYTONA_API",
+            "message": "feature 'desktop' is not enabled for this organization",
+            "feature": "desktop",
         },
     )
+    # When
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(FeatureNotEnabledError) as caught:
+            await root.v2.create(desktop={}, wait_seconds=0)
+    # Then
+    assert caught.value.status_code == 403
+    assert caught.value.code == "FEATURE_NOT_ENABLED"
+    assert caught.value.feature == "desktop"
+    assert str(caught.value) == "feature 'desktop' is not enabled for this organization"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("operation", ["get", "refresh", "wait", "list", "search", "create"])
+@pytest.mark.parametrize("environment", [None, "xfce", "gnome", "future-desktop"])
+@respx.mock
+async def test_desktop_is_read_from_sandbox_details(
+    operation: Literal["get", "refresh", "wait", "list", "search", "create"],
+    environment: str | None,
+) -> None:
+    # Given: details carry the desktop; list and search items and the create
+    # response do not (their contract shapes have no such field).
+    desktop = _desktop(environment) if environment is not None else None
+    respx.get(f"{_API}/sandboxes/sbx").respond(200, json=_detail(desktop))
+    item = _detail(None)
+    respx.get(f"{_API}/sandboxes").respond(200, json={"sandboxes": [item], "next_cursor": None})
+    respx.get(f"{_API}/sandboxes/search").respond(
+        200, json={"sandboxes": [item], "next_cursor": None, "total": 1, "total_relation": "eq"}
+    )
+    respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx", "status": "pending"})
+    reads_detail = operation in ("get", "refresh", "wait")
     # When
     async with AsyncDaytona(DaytonaConfig(api_key="key", events=SandboxEventsConfig(enabled=False))) as root:
         match operation:
             case "get":
                 sandbox = await root.v2.get("sbx")
+            case "refresh":
+                sandbox = (await root.v2.list()).items[0]
+                assert sandbox.desktop is None
+                await sandbox.refresh_data()
+            case "wait":
+                sandbox = await root.v2.create(desktop={}, wait_seconds=0)
+                assert sandbox.desktop is None
+                await sandbox.wait(until="started", timeout=1)
             case "list":
                 sandbox = (await root.v2.list()).items[0]
             case "search":
                 sandbox = (await root.v2.search()).items[0]
             case "create":
-                sandbox = await root.v2.create(wait_seconds=0)
-            case "wait":
-                sandbox = await root.v2.create(wait_seconds=0)
-                await sandbox.wait(until="started", timeout=1)
+                sandbox = await root.v2.create(desktop={}, wait_seconds=0)
             case unreachable:
                 assert_never(unreachable)
     # Then
-    if environment is None:
+    if environment is None or not reads_detail:
         assert sandbox.desktop is None
         assert "desktop" not in sandbox.to_json()
-    else:
-        expected = environment if environment in ("xfce", "gnome") else "unknown"
-        assert sandbox.desktop == DesktopSettings(
-            environment=expected,
-            raw_environment=environment,
-            resolution=DesktopResolution(width=1920, height=1080),
-        )
-        assert sandbox.to_json()["desktop"] == {
-            "environment": expected,
-            "rawEnvironment": environment,
-            "resolution": {"width": 1920, "height": 1080},
-        }
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            sandbox.desktop.resolution.width = 1
+        return
+    expected = environment if environment in ("xfce", "gnome") else "unknown"
+    assert sandbox.desktop == DesktopSettings(
+        environment=expected,
+        raw_environment=environment,
+        resolution=DesktopResolution(width=1920, height=1080),
+    )
+    assert sandbox.to_json()["desktop"] == {
+        "environment": expected,
+        "rawEnvironment": environment,
+        "resolution": {"width": 1920, "height": 1080},
+    }
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        sandbox.desktop.resolution.width = 1  # type: ignore[misc]
 
 
-@pytest.mark.parametrize("dto", [Sandbox, SandboxListItem])
-def test_generated_dto_conversion_preserves_desktop(dto: type[Sandbox | SandboxListItem]) -> None:
+def test_generated_detail_model_keeps_desktop() -> None:
     # Given
-    wire = dto.from_dict({**_detail(_desktop("future-desktop")), "cursor": "next"})
+    wire = Sandbox.from_dict(_detail(_desktop("future-desktop")))
     assert wire is not None
     # When
     sandbox = AsyncSandbox._from_api(wire, None, None)
@@ -166,10 +229,9 @@ def test_generated_dto_conversion_preserves_desktop(dto: type[Sandbox | SandboxL
     ],
 )
 @respx.mock
-async def test_detail_rejects_malformed_desktop(monkeypatch: pytest.MonkeyPatch, desktop: JsonValue) -> None:
+async def test_detail_refuses_malformed_desktop(desktop: JsonValue) -> None:
     # Given
-    monkeypatch.setenv("DAYTONA_V2_API_URL", "https://api.invalid")
-    respx.get("https://api.invalid/sandboxes/sbx").respond(200, json=_detail(desktop))
+    respx.get(f"{_API}/sandboxes/sbx").respond(200, json=_detail(desktop))
     # When / Then
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         with pytest.raises(BadRequestError, match="desktop|environment|width") as caught:
@@ -177,100 +239,71 @@ async def test_detail_rejects_malformed_desktop(monkeypatch: pytest.MonkeyPatch,
     assert caught.value.source == "SDK"
 
 
-@pytest.mark.anyio
-@respx.mock
-async def test_create_rejects_malformed_desktop_metadata(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Given
-    monkeypatch.setenv("DAYTONA_V2_API_URL", "https://api.invalid")
-    respx.post("https://api.invalid/sandboxes").respond(200, json={"id": "sbx", "desktop": {}})
-    # When
-    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
-        with pytest.raises(BadRequestError, match="desktop") as caught:
-            await root.v2.create(wait_seconds=0)
-    # Then
-    assert caught.value.source == "SDK"
-
-
 @pytest.mark.parametrize("sync", [False, True])
 @respx.mock
-def test_snapshot_and_fork_refuse_desktop_keyword(sync: bool) -> None:
+def test_snapshot_macos_and_fork_creates_take_no_desktop(sync: bool) -> None:
     # Given
     client = Daytona if sync else AsyncDaytona
     root = client(DaytonaConfig(api_key="key"))
     sandbox = lazy_sandbox(root.v2, "sbx")
     # When / Then: Python's explicit signatures reject unsupported keywords.
     with pytest.raises(TypeError, match="desktop"):
-        root.v2.create_from_snapshot("snap", desktop={})
+        root.v2.create_from_snapshot("snap", desktop={})  # type: ignore[call-arg]
     with pytest.raises(TypeError, match="desktop"):
-        sandbox.fork(desktop={})
+        root.v2.create_macos(desktop={})  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="desktop"):
+        sandbox.fork(desktop={})  # type: ignore[call-arg]
     assert not respx.calls
     if sync:
-        root.close()
+        root.close()  # type: ignore[union-attr]
 
 
 @respx.mock
-def test_sync_create_exposes_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sync_create_sends_desktop_and_refresh_reads_it() -> None:
     # Given
-    monkeypatch.setenv("DAYTONA_V2_API_URL", "https://api.invalid")
-    route = respx.post("https://api.invalid/sandboxes").respond(
-        200, json={"id": "sbx", "desktop": _desktop()}
-    )
+    route = respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx"})
+    respx.get(f"{_API}/sandboxes/sbx").respond(200, json=_detail(_desktop()))
     # When
     with Daytona(DaytonaConfig(api_key="key")) as root:
-        sandbox = root.v2.create(desktop={}, wait_seconds=0)
+        sandbox = root.v2.create(desktop={"environment": "gnome"}, wait_seconds=0)
+        before = sandbox.desktop
+        sandbox.refresh_data()
     # Then
-    assert json.loads(route.calls[0].request.content)["desktop"] == {}
+    assert json.loads(route.calls[0].request.content)["desktop"] == {"environment": "gnome"}
+    assert before is None
     assert sandbox.desktop is not None
-    assert sandbox.desktop.raw_environment == "gnome"
+    assert sandbox.desktop.environment == "gnome"
 
 
-def test_batch_wait_snapshot_without_desktop_keeps_it_absent() -> None:
-    # Given: GET /sandboxes/batch-wait returns SandboxList, not a new SDK route.
-    snapshot = SandboxList.from_dict({"sandboxes": [_detail(None)]})
-    assert snapshot is not None
-    # When: use the same generated Sandbox -> handle conversion seam.
-    sandbox = AsyncSandbox._from_api(snapshot.sandboxes[0], None, None)
-    # Then
-    assert sandbox.desktop is None
-    assert "desktop" not in sandbox.to_json()
+_IMAGE = {
+    "id": "img_built",
+    "name": "built",
+    "anonymous": True,
+    "class": "linux",
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "status": "ready",
+    "origin": "registry",
+    "source": {"type": "registry", "ref": "python:3.12"},
+    "region_id": "region-a",
+    "region_ids": ["region-a"],
+    "retention": "permanent",
+    "format_outdated": False,
+    "format_version": 2,
+    "platform": False,
+    "default": False,
+    "deprecated": False,
+}
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("desktop", [{}, {"environment": "gnome"}])
 @respx.mock
-async def test_build_forwards_desktop_only_to_final_image_create(
-    monkeypatch: pytest.MonkeyPatch, desktop: DesktopConfig
-) -> None:
+async def test_build_forwards_desktop_only_to_the_sandbox_create(desktop: DesktopConfig) -> None:
     # Given
-    monkeypatch.setenv("DAYTONA_V2_API_URL", "https://api.invalid")
-    build = respx.post("https://api.invalid/images").respond(
-        200, json={"id": "img_built", "status": "pending"}
-    )
-    respx.get("https://api.invalid/images/img_built").respond(
-        200,
-        json={
-            "id": "img_built",
-            "name": "built",
-            "anonymous": True,
-            "class": "linux",
-            "created_at": "2026-01-01T00:00:00Z",
-            "updated_at": "2026-01-01T00:00:00Z",
-            "status": "ready",
-            "origin": "registry",
-            "source": {"type": "registry", "ref": "python:3.12"},
-            "region_id": "region-a",
-            "region_ids": ["region-a"],
-            "retention": "permanent",
-            "format_outdated": False,
-            "format_version": 2,
-            "platform": False,
-            "default": False,
-            "deprecated": False,
-        },
-    )
-    create = respx.post("https://api.invalid/sandboxes").respond(200, json={"id": "sbx"})
+    build = respx.post(f"{_API}/images").respond(200, json={"id": "img_built", "status": "pending"})
+    respx.get(f"{_API}/images/img_built").respond(200, json=_IMAGE)
+    create = respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx"})
     # When
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         await root.v2.create_from_build(
@@ -283,3 +316,19 @@ async def test_build_forwards_desktop_only_to_final_image_create(
         "desktop": desktop,
         "wait_seconds": 0,
     }
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_build_refuses_a_malformed_desktop_before_building() -> None:
+    # Given
+    build = respx.post(f"{_API}/images").respond(200, json={"id": "img_built", "status": "pending"})
+    # When / Then
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(BadRequestError, match="desktop contains unknown fields"):
+            await root.v2.create_from_build(
+                ImageBuilder.from_registry("python:3.12"),
+                desktop={"environment": "xfce", "size": "large"},  # type: ignore[typeddict-unknown-key]
+                wait_seconds=0,
+            )
+    assert not build.called

@@ -17,6 +17,13 @@
     "spot": true,
     "spot_evicted_at": "2026-01-02T03:04:05.5Z",
     "forked_from": "src",
+    "desktop": {
+      "environment": "gnome",
+      "resolution": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
     "user": "daytona",
     "created_at": "2026-01-01T00:00:00.000000001Z",
     "updated_at": "2026-01-02T05:04:05+02:00",
@@ -64,6 +71,14 @@
       "wakeOnRequest": false
     },
     "forkedFrom": "src",
+    "desktop": {
+      "environment": "gnome",
+      "rawEnvironment": "gnome",
+      "resolution": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
     "user": "daytona",
     "createdAt": "2026-01-01T00:00:00.000000001Z",
     "updatedAt": "2026-01-02T05:04:05+02:00",

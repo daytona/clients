@@ -539,11 +539,12 @@ class AsyncSandbox:
 
     @property
     def desktop(self) -> DesktopSettings | None:
-        """Resolved create-time settings, not live status or current settings.
+        """The desktop settings the sandbox was created with (:class:`DesktopSettings`).
 
-        Desktop restarts may change settings; ``computer_use.display.info()``
-        reports the live display size. ``None`` means no desktop was requested,
-        except when metadata is unknown or omitted (including batch-wait snapshots).
+        Not live state: ``computer_use.display.info()`` reports the live
+        display size. ``None`` when the sandbox has no desktop, and until a
+        read reports it: the create and fork responses do not carry it, and
+        list and search items omit it (``refresh_data()`` reads it).
         """
         return self._info.desktop
 

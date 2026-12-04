@@ -352,9 +352,13 @@ export class Sandbox {
   /** Whether the sandbox keeps writable state across stop/start and memory
    * across pause/resume; undefined until known. */
   public get persistent(): boolean | undefined { return this.observed.persistent }
-  /** Resolved create-time settings, not live status. Guest desktop restarts may
-   * change live settings; use computerUse.display.info() for the live display size.
-   * Absent until reported; batch-wait omits this metadata. */
+  /**
+   * The desktop settings the sandbox was created with (`DesktopSettings`).
+   * Not live state: `computerUse.display.info()` reports the live display size.
+   * Undefined when the sandbox has no desktop, and until a read reports it: the
+   * create and fork responses do not carry it, and list and search items omit it
+   * (`refreshData()` reads it).
+   */
   public get desktop(): SandboxHandleJSON['desktop'] { return this.observed.desktop }
   public get spot(): boolean | undefined { return this.observed.spot }
   public get spotEvictedAt(): string | undefined { return this.observed.spotEvictedAt }

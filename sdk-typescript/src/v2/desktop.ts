@@ -19,16 +19,21 @@ export interface DesktopResolution {
 }
 
 /**
- * Opt into a desktop on image/default Linux creates, including createFromBuild.
- * An empty object is sent unchanged; the server defaults to XFCE at 1280x720.
- * The server returns 403 FEATURE_NOT_ENABLED when desktop is disabled.
- * It returns 400 BAD_REQUEST when an environment or resolution is invalid,
- * an object has unknown members, or a supplied desktop/environment/resolution/dimension
- * is explicitly null.
- * Boot LIMITS (`resources.cpuMax` / `resources.memoryMax`, or server defaults),
- * not resource guarantees, must be at least 1 CPU / 2048 MiB
- * for XFCE, or 2 CPUs / 8192 MiB for GNOME; lower limits also return 400.
- * Snapshot creates and forks do not accept this option.
+ * A desktop for a Linux sandbox created from an image (`create()`,
+ * `createFromBuild()`).
+ *
+ * `environment` is `'xfce'` or `'gnome'` and `resolution` one of 1024x768,
+ * 1280x720 or 1920x1080; an omitted member uses the server's default (XFCE,
+ * 1280x720), so `{}` asks for XFCE at 1280x720. A `null` member is omitted.
+ * Unknown keys and wrong types throw `BadRequestError` before any request.
+ *
+ * Desktop creates are available only where the deployment enables them;
+ * elsewhere the create rejects with `FeatureNotEnabledError` (403
+ * `FEATURE_NOT_ENABLED`). The server rejects with `BadRequestError` (400) an
+ * unsupported environment or resolution, and limits below the desktop's
+ * floor: `resources.cpuMax` / `resources.memoryMax` (or their defaults) of at
+ * least 1 core and 2 GiB for XFCE, 2 cores and 8 GiB for GNOME. Snapshot,
+ * macOS and fork creates take no desktop.
  */
 export interface DesktopConfig {
   readonly environment?: DesktopEnvironment
@@ -36,15 +41,24 @@ export interface DesktopConfig {
 }
 
 /**
- * Resolved create-time configuration, not live desktop status. Restarting
- * desktop services inside the guest may change the live settings; read
- * `sandbox.computerUse.display.info()` for the live display size. Absent when no
- * desktop was requested; batch-wait snapshots omit it even for enabled desktops.
+ * The desktop settings a sandbox was created with: for a sandbox created with
+ * `desktop`, the request with the server's defaults filled in; for one
+ * restored from a snapshot or forked, the settings captured from its source.
+ * This is not live state: restarting the desktop with other settings changes
+ * what the sandbox runs, not this record; `sandbox.computerUse.display.info()`
+ * reports the live display size. An environment this SDK does not know is
+ * `'unknown'`, with the server's value in `rawEnvironment`.
  */
 export interface DesktopSettings {
   readonly environment: DesktopEnvironment | 'unknown'
   readonly rawEnvironment: string
   readonly resolution: DesktopResolution
+}
+
+/** @internal The create request's `desktop` object. */
+export interface DesktopBody {
+  readonly environment?: string
+  readonly resolution?: { readonly width?: number; readonly height?: number }
 }
 
 const DESKTOP_KEYS = optionKeys<DesktopConfig>()({ environment: true, resolution: true })
@@ -53,10 +67,34 @@ const DESKTOP_FIELDS = {
   environment: 'string', resolution: nested({ width: 'int32', height: 'int32' }),
 } as const
 
-/** @internal */
-export function assertDesktopOptions(options: DesktopConfig | undefined): void {
+/**
+ * @internal The create request's `desktop`, or undefined to omit it. Unknown
+ * keys and wrong types are refused; `null` members are omitted. Supported
+ * environments and resolutions are the server's to decide.
+ */
+export function desktopBody(options: DesktopConfig | null | undefined): DesktopBody | undefined {
+  if (options === undefined || options === null) return undefined
   assertKnownOptions('DesktopConfig', options, DESKTOP_KEYS)
-  assertKnownOptions('DesktopResolution', options?.resolution, RESOLUTION_KEYS)
+  const body: { environment?: string; resolution?: { width?: number; height?: number } } = {}
+  const environment: unknown = Reflect.get(options, 'environment')
+  if (environment !== undefined && environment !== null) {
+    if (typeof environment !== 'string') throw badRequest('desktop.environment must be a string')
+    body.environment = environment
+  }
+  const resolution: unknown = Reflect.get(options, 'resolution')
+  if (resolution !== undefined && resolution !== null) {
+    // SAFETY: assertKnownOptions refuses anything that is not an options object.
+    assertKnownOptions('DesktopResolution', resolution as DesktopResolution, RESOLUTION_KEYS)
+    const size: { width?: number; height?: number } = {}
+    for (const axis of ['width', 'height'] as const) {
+      const value: unknown = Reflect.get(resolution, axis)
+      if (value === undefined || value === null) continue
+      if (typeof value !== 'number' || !Number.isInteger(value)) throw badRequest(`desktop.resolution.${axis} must be an integer`)
+      size[axis] = value
+    }
+    body.resolution = size
+  }
+  return body
 }
 
 /** @internal */

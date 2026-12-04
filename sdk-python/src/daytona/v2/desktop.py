@@ -1,7 +1,7 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Desktop create options and resolved create-time metadata, not live status."""
+"""The desktop create option and the desktop settings a sandbox was created with."""
 
 from __future__ import annotations
 
@@ -19,16 +19,23 @@ class DesktopResolutionConfig(TypedDict):
 
 
 class DesktopConfig(TypedDict, total=False):
-    """Desktop overrides for image/default creates only; ``{}`` selects XFCE 1280x720.
+    """A desktop for a Linux sandbox created from an image (``create()``,
+    ``create_from_build()``).
 
-    Omitted fields use XFCE and 1280x720. The server returns 403 ``FEATURE_NOT_ENABLED``
-    when desktop support is disabled. It returns 400 ``BAD_REQUEST`` when a value
-    or resolution is invalid, an unknown member or explicit JSON null is
-    supplied, or boot resource LIMITS are too low. XFCE
-    requires at least 1 CPU and 2048 MiB; GNOME requires 2 CPUs and 8192 MiB.
-    These are boot limits, not guaranteed resource requests. Resolutions are
-    1024x768, 1280x720 or 1920x1080. Snapshot creates and forks do not accept
-    desktop overrides. ``None`` on ``create(desktop=None)`` omits the option.
+    ``environment`` is ``"xfce"`` or ``"gnome"`` and ``resolution`` one of
+    1024x768, 1280x720 or 1920x1080; an omitted member uses the server's
+    default (XFCE, 1280x720), so ``{}`` asks for XFCE at 1280x720. A ``None``
+    member is omitted. Unknown fields and wrong types raise
+    :class:`BadRequestError` before any request.
+
+    Desktop creates are available only where the deployment enables them;
+    elsewhere the create raises :class:`FeatureNotEnabledError` (403
+    ``FEATURE_NOT_ENABLED``). The server raises :class:`BadRequestError` (400)
+    for an unsupported environment or resolution, and when the sandbox's
+    limits are below the desktop's floor: ``Resources.cpu_max`` /
+    ``memory_max`` (or their defaults) of at least 1 core and 2 GiB for XFCE,
+    2 cores and 8 GiB for GNOME. Snapshot, macOS and fork creates take no
+    desktop.
     """
 
     environment: Literal["xfce", "gnome"]
@@ -37,7 +44,7 @@ class DesktopConfig(TypedDict, total=False):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DesktopResolution:
-    """Resolved desktop dimensions at creation, in pixels."""
+    """Desktop dimensions in pixels."""
 
     width: int
     height: int
@@ -45,11 +52,15 @@ class DesktopResolution:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DesktopSettings:
-    """Resolved CREATE-TIME settings, not the live desktop or readiness status.
+    """The desktop settings a sandbox was created with.
 
-    A future environment is ``"unknown"`` with its value in ``raw_environment``.
-    Desktop restarts may change settings. Read the live display size through
-    ``sandbox.computer_use.display.info()`` instead.
+    For a sandbox created with ``desktop``, the request with the server's
+    defaults filled in; for one restored from a snapshot or forked, the
+    settings captured from its source. This is not live state: restarting the
+    desktop with other settings changes what the sandbox runs, not this
+    record; ``sandbox.computer_use.display.info()`` reports the live display
+    size. An environment this SDK does not know is
+    ``"unknown"``, with the server's value in ``raw_environment``.
     """
 
     environment: DesktopEnvironment

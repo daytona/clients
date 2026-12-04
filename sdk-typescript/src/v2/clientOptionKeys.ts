@@ -4,7 +4,7 @@
  */
 
 import { isBlank } from './pyText.js'
-import { assertDesktopOptions } from './desktop.js'
+import { desktopBody } from './desktop.js'
 import type { DesktopConfig } from './desktop.js'
 import { assertKnownOptions, assertLabels, assertOptionsObject, badRequest, envKey, envValue, isPlainStringRecord, optionKeys } from './options.js'
 import type {
@@ -57,7 +57,7 @@ export const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ time
  */
 export const NULL_MEANS_OMITTED: ReadonlySet<string> = new Set([
   'name', 'labels', 'ports', 'lifecyclePolicy', 'region', 'createTimeoutSeconds', 'idempotencyKey',
-  'volumes', 'env', 'resources', 'secrets', 'spot', 'user', 'cpuArch', 'cpuType', 'persistent',
+  'volumes', 'env', 'resources', 'secrets', 'spot', 'user', 'cpuArch', 'cpuType', 'persistent', 'desktop',
   'reservation', 'autoRenew', 'idleExpirySeconds', 'buildTimeoutSeconds', 'memory',
 ])
 
@@ -143,7 +143,7 @@ function arrayOf(value: unknown, message: string): readonly unknown[] | undefine
  * forwarded. Nested entries must be options objects with known keys.
  */
 export function assertCreateNestedOptions(options: CreateValueOptions): void {
-  assertDesktopOptions(options.desktop)
+  desktopBody(options.desktop)
   // `null` means no policy, and a non-object value gets the lifecycle
   // validator's own message; only an options object has keys to check.
   const policy = options.lifecyclePolicy

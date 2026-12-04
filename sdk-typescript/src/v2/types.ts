@@ -187,7 +187,7 @@ export interface SandboxHandleJSON {
   readonly labels?: Readonly<Record<string, string>>
   readonly region?: string
   readonly persistent?: boolean
-  /** Resolved create-time desktop configuration, not live status; batch-wait omits it. */
+  /** The desktop settings the sandbox was created with, when a read reported them. */
   readonly desktop?: DesktopSettings
   readonly spot?: boolean
   readonly spotEvictedAt?: string
@@ -624,7 +624,12 @@ export interface CreateSandboxOptions extends CreateRequestBaseOptions {
    * Omitted or null uses the server default (false).
    */
   readonly persistent?: boolean
-  /** Desktop opt-in; see DesktopConfig for server validation and boot-limit floors. */
+  /**
+   * Provision a Linux desktop ({@link DesktopConfig}); `{}` asks for the
+   * server's default, XFCE at 1280x720. Whether desktop creates are available
+   * depends on the deployment: where they are not, the create rejects with
+   * `FeatureNotEnabledError` (403 `FEATURE_NOT_ENABLED`).
+   */
   readonly desktop?: DesktopConfig
   readonly volumes?: readonly VolumeMount[]
   readonly env?: Readonly<Record<string, string>>
@@ -793,7 +798,7 @@ export interface SandboxDto {
   /** Whether writable state survives stop/start and, on Linux, memory survives
    * pause/resume; absent on `GET /sandboxes/batch-wait` items. */
   persistent?: boolean | null
-  /** Resolved create-time configuration; omitted by batch-wait. */
+  /** The desktop settings the sandbox was created with; absent without a desktop. */
   desktop?: { readonly environment: string; readonly resolution: { readonly width: number; readonly height: number } } | null
   lifecycle_policy?: SandboxLifecycleDto | null
   /**
