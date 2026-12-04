@@ -4432,3 +4432,82 @@ func TestWait_aFinalCheckLimitReadsOnceAfterAFrameThatIsNoAnswer(t *testing.T) {
 		require.Less(t, time.Since(start), time.Second)
 	})
 }
+
+func TestWait_aFailedReReadOfARefutedTargetReportArmsTheNextReRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: running@1, this wait's target, repeats a report a read
+		// refuted (it showed booting); its re-read is due. That re-read fails
+		// with a 503; the platform then commits running with no new frame.
+		var at []time.Duration
+		start := time.Now()
+		o, _ := deliveredObserver(t, func(w http.ResponseWriter, _ *http.Request) {
+			at = append(at, time.Since(start))
+			if len(at) == 1 {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				writeJSON(t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "message": "busy", "source": "API"})
+				return
+			}
+			item := sandboxFixture("sbx")
+			item["status"] = "running"
+			writeJSON(t, w, item)
+		})
+		running := stateObservation{State: SandboxStateStarted, RawState: "running", Version: 1}
+		o.report, o.reportKey = running, reportKey(running)
+		r := &confirmReport{
+			key: o.reportKey, version: 1, has: true, refuted: true, reads: 1,
+			lastAt: start.Add(-3 * time.Second), fresh: stateObservation{State: SandboxStateStarting, RawState: "booting"},
+		}
+		o.w.sandbox.client.confirmations().ids[sandboxIdentity("sbx")].report = r
+		o.judged, o.judgedReads = r, 1
+		o.rereadAt = start
+		// When
+		var err error
+		for {
+			done, stepErr := o.step(t.Context())
+			if done {
+				err = stepErr
+				break
+			}
+		}
+		// Then: the failed re-read armed the next one on the back-off (4 s
+		// after its answer), which sees the commit.
+		require.NoError(t, err)
+		require.Equal(t, []time.Duration{20 * time.Millisecond, 4*time.Second + 40*time.Millisecond}, at)
+	})
+}
+
+func TestWait_aSocketThatReadsInBatchesDuringTheFinalChecksSendWindowReadsHeld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the final check's re-subscribe is queued; the socket then
+		// reads in batches (its next connect is far away) before it goes out.
+		var queries []string
+		start := time.Now()
+		o, _ := deliveredObserver(t, func(w http.ResponseWriter, r *http.Request) {
+			queries = append(queries, r.URL.RawQuery)
+			item := sandboxFixture("sbx")
+			item["status"] = "running"
+			writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+		})
+		o.report, o.reportKey = stateObservation{}, ""
+		o.w.deadline = start.Add(10 * time.Second)
+		o.silence = 5 * time.Second
+		o.queuedAt, o.sendBy = start, start.Add(2*time.Second)
+		o.watch.activity.Reading = func() (bool, <-chan struct{}) { return true, make(chan struct{}) }
+		// When: the change wakes the wait.
+		o.followReading(t.Context())
+		var err error
+		for {
+			done, stepErr := o.step(t.Context())
+			if done {
+				err = stepErr
+				break
+			}
+		}
+		// Then: the batched reads take the wait, as the contract has it (a
+		// wait read in batches has no final check): one read held for the
+		// target over the budget left, which answers at once.
+		require.NoError(t, err)
+		require.Equal(t, []string{"ids=sbx&timeout_ms=10000&wait=running"}, queries)
+	})
+}

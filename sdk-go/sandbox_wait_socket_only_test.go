@@ -2386,3 +2386,43 @@ func TestSocketOnly_aRoutingMoveRegroupsTheBatchedReadsByEndpoint(t *testing.T) 
 		}
 	})
 }
+
+func TestSocketOnly_aFailedConfirmingBatchRaisesTheReportNeverANotFound(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusNotImplemented, http.StatusServiceUnavailable} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: two Deletes on one socket; their failed reports fall
+				// due together, so one batch-wait request confirms them.
+				api := newSocketOnlyAPI(t, func(string) string { return "booting" })
+				client := api.pipeClient(t)
+				client.confirmBatches().random = func() float64 { return 0 }
+				ids := []string{"a-region-a", "b-region-a"}
+				done := make(chan error, len(ids))
+				for _, id := range ids {
+					sandbox, err := client.lifecycleSandbox(id)
+					require.NoError(t, err)
+					go func() { done <- sandbox.Delete(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second}) }()
+				}
+				time.Sleep(time.Second)
+				synctest.Wait()
+				// When: the request fails (a 404 of the route itself, a 501, a 503).
+				api.mu.Lock()
+				api.batchStatus = status
+				api.mu.Unlock()
+				for _, id := range ids {
+					api.frames <- `{"type":"event","id":"` + id + `","status":"failed","version":100000}`
+				}
+				// Then: a failed confirming read leaves the report standing: each
+				// Delete returns the reported state, never a completed delete.
+				for range ids {
+					var terminal *SandboxTerminalStateError
+					require.ErrorAs(t, <-done, &terminal)
+					require.Equal(t, SandboxStateError, terminal.State)
+				}
+				single, batches, _, _ := api.counts()
+				require.Zero(t, single)
+				require.Equal(t, 1, batches)
+			})
+		})
+	}
+}
