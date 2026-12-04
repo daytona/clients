@@ -1197,19 +1197,23 @@ TypeScript tool).
   lower version) is no report: it triggers no read and leaves the back-off
   as it is.
   At the final check a snapshot repeating a refuted report counts as no
-  frame. With no budget left, or when the read
-  fails with an SDK error other than a 401 / 403 / 404, a closed client or a
-  response that breaks the contract (the SDK's own 400, raised as itself:
-  Python `_breaks_contract`, TypeScript `BadRequestError` of source `SDK`,
-  Go `breaksContract`), the report itself raises (a 404 after a reported
-  `destroyed` confirms it); the caller's cancellation propagates instead
-  (Python `asyncio.CancelledError`; Go the context's error, the caller's own
-  context deadline included, which also wins over a spent budget:
-  `judge`, `reportDecides`; TypeScript waits take no cancellation signal);
-  an unexpected error that is not an SDK error is raised as it is, to every
-  wait on the report (Python / TypeScript `_apply_failure` /
-  `applyFailure`, which also hands a failed read to a wait that registers
-  later). A wait
+  frame. With no budget left, or when the read fails with any other
+  error, the report itself raises. These raise their own error instead:
+  refused credentials and a closed client (Python `AuthenticationError` /
+  `ForbiddenError` / `ClientClosedError`, TypeScript the same names, Go
+  `ErrAuthentication` / `ErrForbidden` / `ErrClientClosed`), for the waits
+  reading through that client, the others reading again through theirs; a
+  404 (Python / TypeScript `NotFoundError`, Go `ErrNotFound`), except after
+  a reported `destroyed`, which it confirms; the SDK's own 400 for a
+  response that breaks the contract (Python `_breaks_contract`, TypeScript
+  `BadRequestError` of source `SDK`, Go `breaksContract`); and, in Python
+  and TypeScript, an unexpected error that is not an SDK error, as it is, to
+  every wait on the report (`_apply_failure` / `applyFailure`, which also
+  hands a failed read to a wait that registers later). The caller's
+  cancellation propagates (Python `asyncio.CancelledError`; Go the
+  context's error, the caller's own context deadline included, which also
+  wins over a spent budget: `judge`, `reportDecides`; TypeScript waits take
+  no cancellation signal). A wait
   whose target is `destroyed` ends on it with no read. A
   bounded
   wait whose socket is deciding it (a wait read in batches then, events off

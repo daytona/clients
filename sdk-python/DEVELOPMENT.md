@@ -187,8 +187,10 @@ Reads in `_wait_for_state`:
   `_kept_error`; `spot_evicted_at`, the lifecycle-policy deadlines and the
   activity clock stay as of the last read).
 - The rules themselves are in the README's "How waits work"; this is where
-  they live. While the socket works, the sandbox is read only to confirm a
-  terminal report (`WaitHub`, contract `client_rules`). A terminal report
+  they live. While the socket works, the sandbox is read over HTTP only to
+  confirm a terminal report, for the final check's one batched read, and for
+  a macOS `start()` / `resume()`'s read after its target (`WaitHub`,
+  contract `client_rules`). A terminal report
   that is not a target (any of the wait's terminal states: `error`,
   `destroyed`, and `destroying` unless the wait targets `destroyed`, as a
   delete does, plus an operation's own failure states, such as `started`
