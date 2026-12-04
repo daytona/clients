@@ -233,5 +233,5 @@ _RESOURCE_ID_COLLECTION_SEGMENTS: Final[frozenset[str]] = frozenset(
 _COLLECTION_STATIC_SEGMENTS: Final[dict[str, frozenset[str]]] = {
     "api-keys": frozenset({"current"}),
     "invitations": frozenset({"accept", "decline", "lookup"}),
-    "sandboxes": frozenset({"from-snapshot", "macos", "search"}),
+    "sandboxes": frozenset({"from-snapshot", "gpu", "macos", "search"}),
 }

@@ -17,6 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 from daytona.v2._gen import api as api_models
 from daytona.v2._gen import toolbox as toolbox_models
+from daytona.v2._gen.api.models.create_gpu_sandbox_request import CreateGpuSandboxRequest
 from daytona.v2._gen.api.models.create_image_request import CreateImageRequest
 from daytona.v2._gen.api.models.create_macos_sandbox_request import CreateMacosSandboxRequest
 from daytona.v2._gen.api.models.create_sandbox_request import CreateSandboxRequest
@@ -99,6 +100,13 @@ _IMAGE: Dict[str, Any] = {
 # Every generated oneOf wrapper: a parent model and field that hold it, the
 # parent's other required fields, and one wire value per member.
 WIRE_VALUES: Dict[str, Tuple[type, str, Dict[str, Any], bool, List[Any]]] = {
+    "GpuTypeSelector": (
+        CreateGpuSandboxRequest,
+        "gpu_type",
+        {"image": "base", "gpu": 1},
+        False,
+        ["gb10", ["gb10", "h100"]],
+    ),
     "SandboxSecretAttachment": (
         SetSandboxSecretsRequest,
         "secrets",

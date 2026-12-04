@@ -22,6 +22,7 @@ from ..image import ImageBuilder
 from ..types import (
     AuditActionList,
     DaytonaConfig,
+    GpuType,
     LifecyclePolicyOptions,
     ListResult,
     MacosResources,
@@ -378,6 +379,79 @@ class Daytona:
                     labels=labels,
                     lifecycle_policy=lifecycle_policy,
                     ports=ports,
+                    region=region,
+                    idempotency_key=idempotency_key,
+                    wait_seconds=wait_seconds,
+                    create_timeout_seconds=create_timeout_seconds,
+                )
+            ),
+            self._bridge,
+        )
+
+    def create_gpu(
+        self,
+        image: str,
+        /,
+        *,
+        gpu_type: Optional[Union[GpuType, str, Sequence[Union[GpuType, str]]]] = None,
+        gpu_count: int = 1,
+        name: Optional[str] = None,
+        env: Optional[Mapping[str, str]] = None,
+        labels: Optional[Mapping[str, str]] = None,
+        resources: Optional[Resources] = None,
+        ports: Optional[Sequence[PortMapping]] = None,
+        volumes: Optional[Sequence[VolumeMount]] = None,
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
+        user: Optional[str] = None,
+        lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
+        network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
+        region: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+        wait_seconds: int = 60,
+        create_timeout_seconds: Optional[int] = None,
+    ) -> Sandbox:
+        """Create a GPU sandbox from a registered image name or ``img_…`` id.
+
+        ``gpu_type`` picks the accelerator: a :class:`GpuType` such as
+        ``GpuType.GB10``, any other type name as a string (sent unchanged, so
+        a type newer than this SDK works without an upgrade), or a list of
+        them in order of preference. Omitted, the platform's default type is
+        used. ``gpu_count`` is the number of GPUs to attach (default 1).
+        The API validates types and counts and answers ``400`` with the valid
+        values; this method does not check them.
+
+        ``GpuType.GB10`` takes a whole DGX Spark: ``gpu_count`` must be 1, the
+        image must be imported from a registry, and ``env``, ``secrets``,
+        ``user``, ``ports`` and ``volumes`` are refused for now. When every
+        Spark in the region is busy the create raises
+        :class:`ServiceUnavailableError`, which is retryable.
+
+        GPU sandboxes are never persistent and run on fixed hardware, so this
+        method has no ``persistent``, ``spot``, ``cpu_arch`` or ``cpu_type``;
+        a lifecycle policy with ``on_timeout="stop"`` or ``"pause"`` is
+        refused. Every other option, the wait, and the returned handle behave
+        as on :meth:`create`.
+
+        Creating GPU sandboxes requires GPU access enabled for the
+        organization; otherwise the API answers ``403``
+        ``FEATURE_NOT_ENABLED`` (raised as :class:`FeatureNotEnabledError`).
+        """
+        return Sandbox(
+            self._bridge.call(
+                lambda: self._impl.create_gpu(
+                    image,
+                    gpu_type=gpu_type,
+                    gpu_count=gpu_count,
+                    name=name,
+                    env=env,
+                    labels=labels,
+                    resources=resources,
+                    ports=ports,
+                    volumes=volumes,
+                    secrets=secrets,
+                    user=user,
+                    lifecycle_policy=lifecycle_policy,
+                    network_policy=network_policy,
                     region=region,
                     idempotency_key=idempotency_key,
                     wait_seconds=wait_seconds,

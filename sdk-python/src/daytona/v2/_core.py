@@ -2609,10 +2609,10 @@ def search_params(query: SearchSandboxesOptions) -> Dict[str, JsonValue]:
             joined = _comma_list(f.name, value)
             # The contract's classes only: SDK inputs are closed.
             if f.name == "sandbox_class" and any(
-                item not in ("linux", "macos") for item in joined.split(",")
+                item not in ("linux", "macos", "gpu") for item in joined.split(",")
             ):
                 raise create_error(
-                    'sandbox_class entries must be "linux" or "macos"', 400, "BAD_REQUEST", "SDK"
+                    'sandbox_class entries must be "linux", "macos" or "gpu"', 400, "BAD_REQUEST", "SDK"
                 )
             params[wire] = query_text(joined, f.name)
         elif f.name == "labels":

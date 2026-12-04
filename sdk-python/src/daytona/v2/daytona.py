@@ -121,6 +121,7 @@ from .services import (
 from .types import (
     AuditActionList,
     DaytonaConfig,
+    GpuType,
     Image,
     ImageRef,
     JsonObject,
@@ -643,6 +644,85 @@ class AsyncDaytona:
             config,
             idempotency_key=idempotency_key,
             sandbox_class="macos",
+            image_ref=_source_image_ref(resolved_image),
+            snapshot_ref=None,
+        )
+
+    async def create_gpu(
+        self,
+        image: str,
+        /,
+        *,
+        gpu_type: Optional[Union[GpuType, str, Sequence[Union[GpuType, str]]]] = None,
+        gpu_count: int = 1,
+        name: Optional[str] = None,
+        env: Optional[Mapping[str, str]] = None,
+        labels: Optional[Mapping[str, str]] = None,
+        resources: Optional[Resources] = None,
+        ports: Optional[Sequence[PortMapping]] = None,
+        volumes: Optional[Sequence[VolumeMount]] = None,
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
+        user: Optional[str] = None,
+        lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
+        network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
+        region: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+        wait_seconds: int = 60,
+        create_timeout_seconds: Optional[int] = None,
+    ) -> AsyncSandbox:
+        """Create a GPU sandbox from a registered image name or ``img_…`` id.
+
+        ``gpu_type`` picks the accelerator: a :class:`GpuType` such as
+        ``GpuType.GB10``, any other type name as a string (sent unchanged, so
+        a type newer than this SDK works without an upgrade), or a list of
+        them in order of preference. Omitted, the platform's default type is
+        used. ``gpu_count`` is the number of GPUs to attach (default 1).
+        The API validates types and counts and answers ``400`` with the valid
+        values; this method does not check them.
+
+        ``GpuType.GB10`` takes a whole DGX Spark: ``gpu_count`` must be 1, the
+        image must be imported from a registry, and ``env``, ``secrets``,
+        ``user``, ``ports`` and ``volumes`` are refused for now. When every
+        Spark in the region is busy the create raises
+        :class:`ServiceUnavailableError`, which is retryable.
+
+        GPU sandboxes are never persistent and run on fixed hardware, so this
+        method has no ``persistent``, ``spot``, ``cpu_arch`` or ``cpu_type``;
+        a lifecycle policy with ``on_timeout="stop"`` or ``"pause"`` is
+        refused. Every other option, the wait, and the returned handle behave
+        as on :meth:`create`.
+
+        Creating GPU sandboxes requires GPU access enabled for the
+        organization; otherwise the API answers ``403``
+        ``FEATURE_NOT_ENABLED`` (raised as :class:`FeatureNotEnabledError`).
+        """
+        resolved_image = _require_image_source(image, "create_gpu")
+        _validate_wait(wait_seconds)  # None is refused, not the default
+        config = _merge_create_params(
+            route="gpu",
+            source_kind="image",
+            source=resolved_image,
+            gpu_count=gpu_count,
+            gpu_type=_gpu_type_wire(gpu_type),
+            name=name,
+            env=_create_env(env),
+            labels=_dict_or_none(labels, "labels"),
+            resources=resources,
+            ports=ports,
+            volumes=volumes,
+            secrets=secrets,
+            user=user,
+            lifecycle_policy=lifecycle_policy,
+            target=region if region is not None else self._target,
+            wait_seconds=wait_seconds,
+            create_timeout_seconds=create_timeout_seconds,
+        )
+        if network_policy is not _UNSET_NETWORK_POLICY:
+            config["network_policy"] = network_policy
+        return await self._create_with_wait(
+            config,
+            idempotency_key=idempotency_key,
+            sandbox_class="gpu",
             image_ref=_source_image_ref(resolved_image),
             snapshot_ref=None,
         )
@@ -2035,7 +2115,7 @@ def _create_body(config: CreateConfig) -> CreateBody:
     name = config.get("name")
     if isinstance(name, str):
         body["name"] = name
-    if source_kind == "image":
+    if source_kind == "image" and route != "gpu":
         persistent = config.get("persistent")
         if isinstance(persistent, bool):
             body["persistent"] = persistent
@@ -2055,7 +2135,7 @@ def _create_body(config: CreateConfig) -> CreateBody:
     target = region_selector(config.get("target"))
     if target is not None:
         body["region_id"] = target
-    if resources is not None and route == "linux" and source_kind == "image":
+    if resources is not None and route in ("linux", "gpu") and source_kind == "image":
         if not isinstance(resources, Resources):
             raise create_error("resources must be Resources(...)", 400, "BAD_REQUEST", "SDK")
         for cores, wire, label in (
@@ -2090,13 +2170,13 @@ def _create_body(config: CreateConfig) -> CreateBody:
                     )
                 body[wire] = mib
     user = config.get("user")
-    if isinstance(user, str) and route == "linux" and source_kind == "image":
+    if isinstance(user, str) and route in ("linux", "gpu") and source_kind == "image":
         body["user"] = user
     ports = _port_requests(config.get("ports"))
     if ports is not None:
         body["ports"] = [{"port": port.port, "proto": port.proto} for port in ports]
     volumes = _volume_mounts(config.get("volumes"))
-    if route in ("linux", "macos") and source_kind == "image" and volumes is not None:
+    if route in ("linux", "macos", "gpu") and source_kind == "image" and volumes is not None:
         body["volumes"] = [_volume_mount(volume) for volume in volumes]
     secrets = config.get("secrets")
     if secrets is not None and source_kind == "image":
@@ -2105,7 +2185,7 @@ def _create_body(config: CreateConfig) -> CreateBody:
     if labels:
         body["labels"] = labels
     network_policy = config.get("network_policy")
-    if route in ("linux", "macos") and source_kind == "image" and "network_policy" in config:
+    if route in ("linux", "macos", "gpu") and source_kind == "image" and "network_policy" in config:
         body["network_policy"] = (
             None if network_policy is None else serialize_network_policy_input(network_policy)
         )
@@ -2120,6 +2200,11 @@ def _create_body(config: CreateConfig) -> CreateBody:
             amount = config.get(axis)
             if isinstance(amount, int) and not isinstance(amount, bool):
                 body[axis] = amount
+    if route == "gpu":
+        body["gpu"] = _gpu_count(config.get("gpu_count"))
+        gpu_type = config.get("gpu_type")
+        if gpu_type is not None:
+            body["gpu_type"] = gpu_type
     if lifecycle:
         body["lifecycle_policy"] = lifecycle
     if "wait_seconds" in config:
@@ -2149,6 +2234,36 @@ def _create_body(config: CreateConfig) -> CreateBody:
     return body
 
 
+def _gpu_count(value: object) -> int:
+    """The contract's ``gpu``. Only its type is checked; the API owns the range."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise create_error("gpu_count must be an integer", 400, "BAD_REQUEST", "SDK")
+    return value
+
+
+def _gpu_type_wire(value: object) -> Optional[Union[str, list[str]]]:
+    """The contract's ``GpuTypeSelector``: one type name, or several in preference order.
+
+    Open: any string is sent unchanged (a :class:`GpuType` as its slug), and the
+    API checks it against the types it offers.
+    """
+    if value is None:
+        return None
+
+    def one(item: object) -> str:
+        if isinstance(item, GpuType):
+            return item.value
+        if isinstance(item, str):
+            return item
+        raise create_error("gpu_type must be a string or a list of strings", 400, "BAD_REQUEST", "SDK")
+
+    if isinstance(value, str):
+        return one(value)
+    if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
+        return [one(item) for item in value]
+    raise create_error("gpu_type must be a string or a list of strings", 400, "BAD_REQUEST", "SDK")
+
+
 def _create_path(config: CreateConfig) -> str:
     match (_create_route(config), _create_source_kind(config)):
         case ("linux", "image"):
@@ -2157,13 +2272,15 @@ def _create_path(config: CreateConfig) -> str:
             return "/sandboxes/from-snapshot"
         case ("macos", "image"):
             return "/sandboxes/macos"
+        case ("gpu", "image"):
+            return "/sandboxes/gpu"
         case _ as unreachable:
             raise AssertionError(f"unexpected route: {unreachable}")
 
 
-def _create_route(config: CreateConfig) -> Literal["linux", "macos"]:
+def _create_route(config: CreateConfig) -> Literal["linux", "macos", "gpu"]:
     route = config.get("route")
-    if route in ("linux", "macos"):
+    if route in ("linux", "macos", "gpu"):
         return route
     raise AssertionError(f"unexpected route: {route}")
 
@@ -2216,6 +2333,8 @@ def _require_image_source(image: str | Image | ImageBuilder, method: str = "crea
         hint = (
             "macOS sandboxes boot registered macOS images and do not build one"
             if method == "create_macos"
+            else "GPU sandboxes boot registered images; register the build first"
+            if method == "create_gpu"
             else "use create_from_build(...) for an ImageBuilder"
         )
         raise create_error(f"{expected}; {hint}", 400, "BAD_REQUEST", "SDK")
