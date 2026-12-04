@@ -385,10 +385,13 @@ describe('the batched reads', () => {
     // Two waits in separate batches (an unheld query and a held one). The
     // first batch's request is refused with 429 and a 300 ms hint: from then
     // on neither batch sends anything until the hint has passed, though the
-    // second one's own interval (20 ms) is shorter.
+    // second one's own interval (20 ms) is shorter. On fake timers, every
+    // jitter drawn at 0: the times are exact whatever the runner's load.
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0)
     const api = fakeApi(() => 'running')
     const requests: Array<{ at: number; ids: string }> = []
-    let refusedAt = 0
+    let refusedAt: number | undefined
     let unheldCalls = 0
     ;(api.instance.get as jest.Mock).mockImplementation(async (_url: string, config: { params: Record<string, unknown> }) => {
       const ids = String(config.params['ids'])
@@ -398,20 +401,25 @@ describe('the batched reads', () => {
         throw new RateLimitError('slow', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 300 })
       }
       // The held batch answers `booting` until the pause has passed.
-      const status = ids === 'b-regiona' && (refusedAt === 0 || Date.now() < refusedAt + 300) ? 'booting' : 'running'
+      const status = ids === 'b-regiona' && (refusedAt === undefined || Date.now() < refusedAt + 300) ? 'booting' : 'running'
       return { data: { sandboxes: [detail(ids, status)] }, headers: {} }
     })
     const h = hub(api, [], { batchMinIntervalMs: 20, batchMaxIntervalMs: 20 }, { enabled: false })
     const unheld = h.wait('a-regiona', targetPredicate(new Set<SandboxState>(['started', 'stopped']), new Set()), { timeout: 10_000, reader: api.instance })
     const held = h.wait('b-regiona', started(), { timeout: 10_000, reader: api.instance })
-    await Promise.all([unheld, held])
-    expect(refusedAt).toBeGreaterThan(0)
-    const during = requests.filter((request) => request.at > refusedAt + 5 && request.at < refusedAt + 295)
-    expect(during).toEqual([])
-    // Both batches read again once the pause ended.
-    expect(requests.some((request) => request.ids === 'a-regiona' && request.at >= refusedAt + 295)).toBe(true)
-    expect(requests.some((request) => request.ids === 'b-regiona' && request.at >= refusedAt + 295)).toBe(true)
+    const both = Promise.all([unheld, held])
+    let done = false
+    void both.then(() => { done = true })
+    await advanceUntil(() => done, 1_000)
+    expect(refusedAt).toBeDefined()
+    // Nothing between the refusal and the end of its hint; then both read.
+    const refused = refusedAt!
+    expect(requests.filter((request) => request.at > refused && request.at < refused + 300)).toEqual([])
+    const after = requests.filter((request) => request.at >= refused + 300)
+    expect(after.map((request) => request.ids).sort()).toEqual(['a-regiona', 'b-regiona'])
+    expect(after.every((request) => request.at === refused + 300)).toBe(true)
     await h.detach()
+    jest.restoreAllMocks()
   })
 })
 
