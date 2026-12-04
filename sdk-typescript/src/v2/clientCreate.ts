@@ -22,6 +22,7 @@ import type { PreparedSandboxCreate } from './clientCreateRequests.js'
 import type { SandboxClientContext } from './clientSandboxes.js'
 import type { CreateFromBuildOptions, CreateSandboxOptions, CreateSandboxResponse } from './types.js'
 import { WAIT_READ_SLACK_MS } from './ProcessWire.js'
+import { desktopBody } from './desktop.js'
 
 /** @internal */
 export async function createSandbox(context: SandboxClientContext, request: PreparedSandboxCreate): Promise<Sandbox> {
@@ -138,7 +139,10 @@ export async function buildSandboxImage(images: ImagesService, builder: ImageBui
   assertCreateNestedOptions(options)
   const region = createRegion(options)
   createWaitSeconds(options.waitSeconds)
-  const { buildTimeoutSeconds, idleExpirySeconds, ...createOptions } = options
+  const { buildTimeoutSeconds, idleExpirySeconds, ...rest } = options
+  // The desktop is read once, before the build: the copy is what is checked
+  // and what the create sends.
+  const createOptions: CreateSandboxOptions = { ...rest, desktop: desktopBody(rest.desktop) }
   // `null` is Python's `None`: no build bound.
   const budget = optionalSeconds('buildTimeoutSeconds', buildTimeoutSeconds === null ? undefined : buildTimeoutSeconds)
   // Every create option is validated before the (billed) build: a caller

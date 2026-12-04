@@ -4,7 +4,7 @@
  */
 
 import { FeatureNotEnabledError, ImageBuilder } from '../src/v2/index'
-import type { CreateSandboxOptions, DesktopConfig } from '../src/v2/index'
+import type { CreateSandboxOptions, DesktopConfig, DesktopEnvironment } from '../src/v2/index'
 import { clientAt } from './helpers/client'
 import { createSandbox } from './helpers/sandbox'
 import { imageWire } from './artifactFixtures'
@@ -87,6 +87,7 @@ it.each([
   { desktop: { resolution: { width: 1280, height: true } } },
   { desktop: { resolution: { width: 1280 } } },
   { desktop: { resolution: { width: 1280, height: null } } },
+  { desktop: { environment: '\ud800' } },
 ])('refuses a malformed desktop before a build: %j', async (options) => {
   // Given a plain-JavaScript options object with unknown keys or wrong types.
   const api = await startFakeApi([])
@@ -141,6 +142,30 @@ it('reads each desktop member once, so what is checked is what is sent', async (
     // Then the one value read is the one sent.
     expect(reads).toBe(1)
     expect(jsonBody(sentRequest(api, 1))).toHaveProperty('desktop', { environment: 'gnome' })
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it('reads each desktop member once on createFromBuild, so what is checked before the build is what is sent', async () => {
+  // Given a desktop whose environment getter answers differently on each read.
+  const api = await startFakeApi([
+    { status: 202, body: { id: 'img_built' } },
+    { status: 200, body: imageWire({ id: 'img_built', status: 'ready' }) },
+    { status: 202, body: { id: 'sandbox', status: 'running' } },
+  ])
+  const client = clientAt(api.url)
+  let reads = 0
+  const desktop = Object.defineProperty({}, 'environment', {
+    enumerable: true, get: () => (++reads === 1 ? 'gnome' : 42),
+  }) as DesktopConfig
+  try {
+    // When building and creating.
+    await client.v2.createFromBuild(ImageBuilder.fromRegistry('alpine'), { desktop, waitSeconds: 0 })
+    // Then the value checked before the build is the one the create sends.
+    expect(reads).toBe(1)
+    expect(jsonBody(sentRequest(api, 3, 2))).toHaveProperty('desktop', { environment: 'gnome' })
   } finally {
     await client.close()
     await api.close()
@@ -207,4 +232,14 @@ it.each([
     await client.close()
     await api.close()
   }
+})
+
+it('types the environment as the contract\'s values, with unknown only on read', () => {
+  // Given the public types.
+  const known: readonly DesktopEnvironment[] = ['xfce', 'gnome', 'unknown']
+  // @ts-expect-error a create cannot ask for an unknown environment
+  const refused: DesktopConfig = { environment: 'unknown' }
+  // Then reads may report unknown, creates may not ask for it.
+  expect(known).toHaveLength(3)
+  expect(refused.environment).toBe('unknown')
 })

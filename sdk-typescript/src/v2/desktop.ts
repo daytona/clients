@@ -7,10 +7,11 @@ import { DesktopEnvironment as DESKTOP_ENVIRONMENTS } from './gen/api-enums.js'
 import { knownOrUnknown } from './knownValue.js'
 import { checkResponse, nested } from './responseFields.js'
 import { assertKnownOptions, badRequest, optionKeys } from './options.js'
+import { hasLoneSurrogate } from './pyText.js'
 import type * as api from './gen/api-types.js'
 
-/** Desktop environment selected at creation. */
-export type DesktopEnvironment = typeof DESKTOP_ENVIRONMENTS[number]
+/** A Linux desktop environment; `'unknown'` is one this SDK does not know (see `DesktopSettings.rawEnvironment`). */
+export type DesktopEnvironment = (typeof DESKTOP_ENVIRONMENTS)[number] | 'unknown'
 
 /** Desktop dimensions in pixels. Supported sizes: 1024x768, 1280x720, 1920x1080. */
 export interface DesktopResolution {
@@ -37,7 +38,7 @@ export interface DesktopResolution {
  * macOS and fork creates take no desktop.
  */
 export interface DesktopConfig {
-  readonly environment?: DesktopEnvironment
+  readonly environment?: Exclude<DesktopEnvironment, 'unknown'>
   readonly resolution?: DesktopResolution
 }
 
@@ -51,16 +52,17 @@ export interface DesktopConfig {
  * `'unknown'`, with the server's value in `rawEnvironment`.
  */
 export interface DesktopSettings {
-  readonly environment: DesktopEnvironment | 'unknown'
+  readonly environment: DesktopEnvironment
   readonly rawEnvironment: string
   readonly resolution: DesktopResolution
 }
 
-/** @internal The create request's `desktop` object. */
-export interface DesktopBody {
-  readonly environment?: string
-  readonly resolution?: { readonly width: number; readonly height: number }
-}
+/**
+ * @internal The create request's `desktop` object: a frozen copy of the
+ * caller's option. Its environment is sent as given, so it may be one the
+ * public type does not list.
+ */
+export type DesktopBody = DesktopConfig
 
 const DESKTOP_KEYS = optionKeys<DesktopConfig>()({ environment: true, resolution: true })
 const RESOLUTION_KEYS = optionKeys<DesktopResolution>()({ width: true, height: true })
@@ -77,10 +79,11 @@ const DESKTOP_FIELDS = {
 export function desktopBody(options: DesktopConfig | null | undefined): DesktopBody | undefined {
   if (options === undefined || options === null) return undefined
   assertKnownOptions('DesktopConfig', options, DESKTOP_KEYS)
-  const body: { environment?: string; resolution?: { width: number; height: number } } = {}
+  const body: { environment?: string; resolution?: DesktopResolution } = {}
   const environment: unknown = Reflect.get(options, 'environment')
   if (environment !== undefined && environment !== null) {
     if (typeof environment !== 'string') throw badRequest('desktop.environment must be a string')
+    if (hasLoneSurrogate(environment)) throw badRequest('desktop.environment must not contain a lone surrogate')
     body.environment = environment
   }
   const resolution: unknown = Reflect.get(options, 'resolution')
@@ -94,9 +97,11 @@ export function desktopBody(options: DesktopConfig | null | undefined): DesktopB
       if (typeof value !== 'number' || !Number.isInteger(value)) throw badRequest(`desktop.resolution.${axis} must be an integer`)
       size[axis] = value
     }
-    body.resolution = size
+    body.resolution = Object.freeze(size)
   }
-  return body
+  // SAFETY: the environment is a checked string, sent as given: the server
+  // decides which environments it supports.
+  return Object.freeze(body) as DesktopBody
 }
 
 /** @internal */
