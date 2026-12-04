@@ -1,6 +1,6 @@
 **Desktop resolution in status** — computer use `status()` reports the
 `resolution` the desktop runs at, or, when it is not running, the one the next
-start uses (TypeScript and Python `status.resolution`, Go
+plain start or restart uses (TypeScript and Python `status.resolution`, Go
 `ComputerUseStatus.Resolution`); it is absent on macOS, on Windows until the
 console is known to support resolution changes, and from older sandboxes.
 `start()` and `restart()` with a `resolution` now read back the size the
