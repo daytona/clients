@@ -475,6 +475,7 @@ func (o *waitObserver) queuedTargetWins() bool {
 	for o.watch.events != nil {
 		select {
 		case event, ok := <-o.watch.events:
+			o.watch.took(ok)
 			if !ok {
 				o.watch.events, o.watchEnded = nil, true
 				return false

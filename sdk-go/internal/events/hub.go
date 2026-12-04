@@ -93,10 +93,14 @@ type listener[T any] struct {
 	// the consumer released the watch, or the hub is closing.
 	backlog    []T
 	forwarding bool
-	closed     bool
-	abandoned  bool
-	done       chan struct{}
-	session    *session[T]
+	// delivered counts the updates handed to the consumer (into out or the
+	// backlog): every one reaches out, in order, unless the watch is
+	// abandoned (WatchLiveness.Delivered).
+	delivered uint64
+	closed    bool
+	abandoned bool
+	done      chan struct{}
+	session   *session[T]
 	// moves counts the times routing moved the listener to another session
 	// (WatchLiveness.Moves).
 	moves uint64
@@ -272,6 +276,7 @@ func (h *Hub[T]) WatchWithLiveness(ctx context.Context, id, region string) (<-ch
 		// A held replay answers no subscribe of this listener.
 		held.Held, held.Answered = true, time.Time{}
 		w.out <- h.config.Observe(held)
+		w.delivered++
 	}
 	release := func() {
 		h.mu.Lock()
@@ -442,6 +447,11 @@ func (h *Hub[T]) liveness(w *listener[T], id string) WatchLiveness {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			return w.session.reading, w.session.changes
+		},
+		Delivered: func() uint64 {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return w.delivered
 		},
 		Open: func() bool {
 			h.mu.Lock()

@@ -38,6 +38,16 @@ func finalCheckSchedule(
 type sandboxWatch struct {
 	events   <-chan stateObservation
 	activity events.WatchLiveness
+	// received counts the updates taken from events (WatchLiveness.Delivered
+	// counts those handed to it).
+	received uint64
+}
+
+// took records an update taken from the watch: ok false means it ended.
+func (s *sandboxWatch) took(ok bool) {
+	if ok {
+		s.received++
+	}
 }
 
 // waitObserver is one wait's view of its sources: the events socket while it
@@ -295,6 +305,7 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 		}
 		return o.onRead(ctx, result)
 	case event, ok := <-o.watch.events:
+		o.watch.took(ok)
 		return o.onWatch(ctx, event, ok)
 	}
 }
@@ -648,7 +659,7 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 // that reported state. Otherwise the wait times out.
 func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 	w := o.w
-	pending := o.drainDelivered()
+	pending := o.drainDelivered(ctx)
 	if stopped := w.ended(ctx); stopped != nil {
 		return true, stopped
 	}
@@ -727,16 +738,36 @@ func (o *waitObserver) unjudgedReadOf(event stateObservation) bool {
 	return r.key == reportKey(event) && r.has && r.fetch == nil && (o.judged != r || o.judgedReads != r.reads)
 }
 
-// drainDelivered takes the frames queued for the wait and those the watch has
-// ready, in order, without waiting.
-func (o *waitObserver) drainDelivered() []stateObservation {
+// drainDelivered takes the frames queued for the wait and every one the hub
+// has handed to the watch so far, in order. Some may still be on their way
+// from the hub's backlog into the channel: it waits for exactly those
+// (WatchLiveness.Delivered), and stops if the watch ends or the client
+// closes. A source that does not count takes what is ready.
+func (o *waitObserver) drainDelivered(ctx context.Context) []stateObservation {
 	pending := o.queued
 	o.queued = nil
+	var delivered uint64
+	if o.watch.activity.Delivered != nil {
+		delivered = o.watch.activity.Delivered()
+	}
 	for o.watch.events != nil {
-		event, ok, ready := receiveReady(o.watch.events)
-		if !ready {
-			break
+		var event stateObservation
+		var ok bool
+		if o.watch.received < delivered {
+			select {
+			case event, ok = <-o.watch.events:
+			case <-ctx.Done():
+				return pending
+			case <-o.w.sandbox.client.ctx.Done():
+				return pending
+			}
+		} else {
+			var ready bool
+			if event, ok, ready = receiveReady(o.watch.events); !ready {
+				break
+			}
 		}
+		o.watch.took(ok)
 		if !ok {
 			o.watch.events, o.watchEnded = nil, true
 			break

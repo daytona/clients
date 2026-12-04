@@ -3609,3 +3609,37 @@ func TestConfirmRead_aWaitThatJoinsAnAnsweredReadNotYetTakenIsDecidedByItAtOnce(
 		require.Zero(t, reads.Load())
 	})
 }
+
+func TestWait_atTheDeadlineTakesEveryUpdateTheHubHandedToTheWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the hub has handed the watch three updates, the target last;
+		// only the first is in the channel, and the others are still on their
+		// way from the hub's backlog (a forwarder hands them over one by one).
+		sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
+			t.Error("no read is made")
+		})
+		wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		wait.deadline = time.Now().Add(-time.Millisecond)
+		updates := make(chan stateObservation, 1)
+		updates <- stateObservation{State: SandboxStateStopped, RawState: "stopped", Version: 1}
+		go func() {
+			for _, next := range []stateObservation{
+				{State: SandboxStateStarting, RawState: "booting", Version: 2},
+				{State: SandboxStateStarted, RawState: "running", Version: 3},
+			} {
+				time.Sleep(time.Millisecond)
+				updates <- next
+			}
+		}()
+		observer := &waitObserver{w: wait, watch: sandboxWatch{events: updates, activity: events.WatchLiveness{
+			Delivered: func() uint64 { return 3 },
+		}}}
+		// When: the deadline hits.
+		decided, err := observer.atDeadline(t.Context())
+		// Then: the target the hub delivered decides, with no read.
+		require.True(t, decided)
+		require.NoError(t, err)
+		require.Equal(t, SandboxStateStarted, sandbox.State())
+	})
+}

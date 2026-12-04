@@ -26,6 +26,11 @@ type WatchLiveness struct {
 	Resubscribe func(within time.Duration)
 	Reading     func() (bool, <-chan struct{})
 	Open        func() bool
+	// Delivered counts the updates the hub has handed to the watch so far.
+	// Each reaches the channel, in order, while the watch lives: a consumer
+	// that has received fewer can wait for the rest without missing one (an
+	// update may still be on its way from the backlog into the channel).
+	Delivered func() uint64
 	// SentAt is when the latest subscribe of the watched id went out on the
 	// watch's current socket (zero before one has), and a channel closed when
 	// the next one goes out or routing moves the watch to another session

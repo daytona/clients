@@ -62,3 +62,48 @@ func TestAReleasedWatchDropsWhatItsConsumerHasNotTaken(t *testing.T) {
 	}
 	require.LessOrEqual(t, len(statuses), 2)
 }
+
+func TestDeliveredCountsEveryUpdateHandedToTheWatch(t *testing.T) {
+	// Given: a watch whose consumer takes nothing while three updates arrive
+	// (one in the channel, two held behind it).
+	f := newFixture(t, 0)
+	ch, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	for _, frame := range []string{
+		`{"type":"snapshot","id":"sbx","status":"stopped","version":1}`,
+		`{"type":"event","id":"sbx","status":"booting","version":2}`,
+		`{"type":"event","id":"sbx","status":"running","version":3}`,
+	} {
+		send(t, p, frame)
+	}
+	send(t, p, `{"type":"ping"}`)
+	nextFrame(t, p, "pong")
+
+	// When / Then: the count covers all three, and that many arrive.
+	require.Equal(t, uint64(3), live.Delivered())
+	for _, status := range []string{"stopped", "booting", "running"} {
+		require.Equal(t, status, receive(t, ch).Status)
+	}
+	require.Equal(t, uint64(3), live.Delivered())
+}
+
+func TestDeliveredCountsAHeldReplay(t *testing.T) {
+	// Given: one watch saw the id's state; a second watch joins it.
+	f := newFixture(t, 0)
+	first, releaseFirst := f.hub.Watch(t.Context(), "sbx", "a")
+	defer releaseFirst()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"running","version":1}`)
+	receive(t, first)
+
+	// When
+	second, releaseSecond, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer releaseSecond()
+
+	// Then: the held replay is one delivered update.
+	require.Equal(t, uint64(1), live.Delivered())
+	require.True(t, receive(t, second).Held)
+}
