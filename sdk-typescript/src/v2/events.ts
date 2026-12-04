@@ -3673,8 +3673,12 @@ export class WaitHub {
       return
     }
 
-    if (subscribeIds.length > 0) await this.sendSubscribeIds(sock, subscribeIds)
+    // The unsubscribes go first: they free the server's per-socket
+    // subscription capacity the new subscribes need. The two sets are
+    // disjoint, and both go through the socket's one serialized sender
+    // (sendChain), so no unsubscribe overtakes an earlier subscribe of its id.
     if (unsubscribeIds.length > 0) await this.sendUnsubscribeIds(sock, ws, unsubscribeIds)
+    if (subscribeIds.length > 0) await this.sendSubscribeIds(sock, subscribeIds)
   }
 
   private clearPendingSubscribeFlush(sock: SocketState): void {

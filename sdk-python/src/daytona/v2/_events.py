@@ -3447,11 +3447,16 @@ class WaitHub:
             bound = sock.ws
             if bound is None:
                 return
+            # The unsubscribes go first: they free the server's per-socket
+            # subscription capacity the new subscribes need. The two sets are
+            # disjoint, and both go through the socket's one serialized
+            # sender, so no unsubscribe overtakes an earlier subscribe of
+            # its id.
             async with sock.flush_send_lock:
-                if subscribe_ids:
-                    await self._send_subscribe_ids(sock, subscribe_ids, bound=bound)
                 if unsubscribe_ids:
                     await self._send_unsubscribe_ids(sock, unsubscribe_ids, bound=bound)
+                if subscribe_ids:
+                    await self._send_subscribe_ids(sock, subscribe_ids, bound=bound)
         finally:
             with contextlib.suppress(RuntimeError):
                 if sock.subscribe_flush_task is asyncio.current_task():

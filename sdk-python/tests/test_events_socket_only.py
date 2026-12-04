@@ -6156,3 +6156,80 @@ async def test_an_older_snapshot_answering_a_restart_steps_subscribe_replays_the
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await hub._close_hub()
+
+
+class _CappedWS(FakeWS):
+    """A socket that holds at most ``cap`` subscriptions, as the server does
+    per socket: an id over the cap is refused with a per-id LIMIT; the others
+    are answered with a booting snapshot."""
+
+    def __init__(self, cap: int) -> None:
+        super().__init__()
+        self.cap = cap
+        self.live: set[str] = set()
+        self.refused: List[str] = []
+
+    async def send(self, data: str) -> None:
+        await super().send(data)
+        frame = json.loads(data)
+        if frame.get("type") == "unsubscribe":
+            self.live.difference_update(frame["ids"])
+        elif frame.get("type") == "subscribe":
+            for entry in frame["ids"]:
+                sandbox_id = entry["id"]
+                if sandbox_id not in self.live and len(self.live) >= self.cap:
+                    self.refused.append(sandbox_id)
+                    self.inject(
+                        {"type": "error", "id": sandbox_id, "code": "LIMIT", "message": "subscriptions"}
+                    )
+                    continue
+                self.live.add(sandbox_id)
+                self.inject({"type": "snapshot", "id": sandbox_id, "status": "booting", "version": 1})
+
+
+@pytest.mark.anyio
+async def test_a_flush_frees_the_subscriptions_it_drops_before_it_subscribes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A socket at its subscription cap (scaled down to 200): every waited-on
+    # sandbox starts, and 200 new waits register before the next flush, so
+    # one flush carries 200 unsubscribes and 200 subscribes. The unsubscribes
+    # go first: no subscribe meets the cap, and every new id is subscribed.
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    ws = _CappedWS(cap=200)
+    fc.prepare(ws)
+    hub = WaitHub(
+        _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
+    )
+    hub._final_check_reserve_s = 0
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    old_ids = [f"old{index}-region-a" for index in range(200)]
+    new_ids = [f"new{index}-region-a" for index in range(200)]
+    api = _Api(lambda _sid: "booting")
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks = [asyncio.create_task(hub.wait(sid, predicate, timeout=0)) for sid in old_ids]
+            await _advance_until(clock, lambda: ws.live == set(old_ids))
+            await clock.advance(1.0)
+            for sid in old_ids:
+                ws.inject({"type": "event", "id": sid, "status": "running", "version": 2})
+            # Every frame is dispatched within the instant (their releases
+            # queue the unsubscribes for the next flush).
+            for _ in range(500):
+                if all(task.done() for task in tasks):
+                    break
+                await clock._settle()
+            assert all(task.done() for task in tasks)
+            tasks += [asyncio.create_task(hub.wait(sid, predicate, timeout=0)) for sid in new_ids]
+            await clock.advance(1.0)
+            assert ws.refused == []
+            assert ws.live == set(new_ids)
+            assert api.batches == [] and api.single_reads == []
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()

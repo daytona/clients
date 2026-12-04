@@ -4562,3 +4562,56 @@ describe('an older snapshot answering a restart step', () => {
     }
   })
 })
+
+describe('a flush at the subscription cap', () => {
+  it('frees the subscriptions it drops before it subscribes', async () => {
+    // A socket at its subscription cap (scaled down to 200): every waited-on
+    // sandbox starts, and 200 new waits register before the next flush, so
+    // one flush carries 200 unsubscribes and 200 subscribes. The unsubscribes
+    // go first: no subscribe meets the cap, and every new id is subscribed.
+    useVirtualTime()
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const live = new Set<string>()
+    const refused: string[] = []
+    const plainSend = ws.send.bind(ws)
+    ws.send = (data: string): void => {
+      plainSend(data)
+      const frame = JSON.parse(data) as { type?: string; ids?: Array<string | { id: string }> }
+      if (frame.type === 'unsubscribe') for (const id of frame.ids ?? []) live.delete(String(id))
+      if (frame.type !== 'subscribe') return
+      for (const entry of frame.ids ?? []) {
+        const id = typeof entry === 'string' ? entry : entry.id
+        if (!live.has(id) && live.size >= 200) {
+          refused.push(id)
+          ws.inject({ type: 'error', id, code: 'LIMIT', message: 'subscriptions' })
+          continue
+        }
+        live.add(id)
+        ws.inject({ type: 'snapshot', id, status: 'booting', version: 1 })
+      }
+    }
+    const h = hub(api, [ws], { finalCheckReserveMs: 0, subscribeFlushMs: 50 })
+    const oldIds = Array.from({ length: 200 }, (_, index) => `old${index}-regiona`)
+    const newIds = Array.from({ length: 200 }, (_, index) => `new${index}-regiona`)
+    try {
+      const done: boolean[] = oldIds.map(() => false)
+      oldIds.forEach((id, index) => {
+        void h.wait(id, started(), { reader: api.instance }).then(() => { done[index] = true }, () => undefined)
+      })
+      await advanceUntil(() => live.size === 200)
+      await jest.advanceTimersByTimeAsync(1_000)
+      for (const id of oldIds) ws.inject({ type: 'event', id, status: 'running', version: 2 })
+      await jest.advanceTimersByTimeAsync(0)
+      expect(done.every(Boolean)).toBe(true)
+      for (const id of newIds) void h.wait(id, started(), { reader: api.instance }).catch(() => undefined)
+      await jest.advanceTimersByTimeAsync(1_000)
+      expect(refused).toEqual([])
+      expect([...live].sort()).toEqual([...newIds].sort())
+      expect(api.singleReads).toEqual([])
+      expect(api.batches).toEqual([])
+    } finally {
+      await h.detach()
+    }
+  })
+})
