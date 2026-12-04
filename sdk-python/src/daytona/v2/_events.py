@@ -1222,6 +1222,7 @@ class WaitHub:
             return
         self._learned[region] = endpoint
         self._rekey_socket(region, previous_endpoint, endpoint)
+        self._regroup_moved()
 
     def _rekey_socket(self, region: str, previous_endpoint: Optional[str], endpoint: str) -> None:
         """Upgrade a region-keyed socket to an endpoint key after discovery."""
@@ -1824,6 +1825,30 @@ class WaitHub:
             return False
         return waiter.deadline_at is None or waiter.deadline_at >= slot.sent_at + slot.hold_s
 
+    def _regroup_moved(self) -> None:
+        """After a routing move, every batch's moved waiters are placed again
+        at once (:meth:`_replace_moved`), so they share their new endpoint's
+        next request."""
+        for slots in list(self._slots.values()):
+            for slot in list(slots):
+                self._replace_moved(slot)
+
+    def _replace_moved(self, slot: _BatchSlot) -> None:
+        """Before a round, place again every waiter of ``slot`` whose socket
+        endpoint changed since it joined (a routing move: a learned endpoint,
+        a region retry), so one request never holds sandboxes of two
+        endpoints and the waits of one endpoint share its batch (Go's
+        ``prepare``). The final check's one read stays where it is: it is
+        never re-sent."""
+        endpoint = slot.key[1]
+        for waiter in list(slot.waiters):
+            if waiter.read_once or waiter.future.done():
+                continue
+            if self._socket_key_for(waiter.sandbox_id, waiter.region_hint)[0] == endpoint:
+                continue
+            self._stop_reading(waiter)
+            self._place(waiter, waiter.read_query())
+
     def _stop_reading(self, waiter: _Waiter) -> None:
         slot = waiter.read_slot
         waiter.read_slot = None
@@ -1962,6 +1987,7 @@ class WaitHub:
                     error = _timeout_error(waiter.sandbox_id)
                     error.__cause__ = waiter.last_error
                     self._fail_waiter(waiter, error)
+            self._replace_moved(slot)
             self._absorb_siblings(slot)
             waiters = [w for w in slot.waiters if not w.future.done()]
             if not waiters:
@@ -3550,6 +3576,7 @@ class WaitHub:
             if self._waiters.get(sandbox_id) and self._routing_region(sandbox_id) == region
         ]
         self._move_ids(sock, self._ensure_socket(_region_key(region), region), moving)
+        self._regroup_moved()
 
     def _move_ids(self, source: _SocketState, destination: _SocketState, moving: List[str]) -> None:
         """Move the subscriptions ``moving`` from ``source`` to
@@ -3729,6 +3756,11 @@ class WaitHub:
         identity = sandbox_identity(sandbox_id)
         confirm = sock.confirms.get(identity)
         if confirm is not None and sandbox_id in confirm.ids:
+            # The spelling's waits leave this socket's confirmation (a move
+            # takes them elsewhere): its report is pending for them no more,
+            # as when _drop_confirm drops it; the socket they move to decides.
+            for w in self._waiters.get(sandbox_id, []):
+                w.pending_report = None
             confirm.ids.remove(sandbox_id)
         if confirm is None or not confirm.ids:
             # The sandbox's last spelling on this socket left: its report goes.

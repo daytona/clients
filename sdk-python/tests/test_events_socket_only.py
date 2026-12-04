@@ -36,7 +36,15 @@ from test_events import FakeConnector, FakeWS
 
 import daytona.v2._events as events_module
 from daytona.v2._core import RequestSpec
-from daytona.v2._events import WaitHub, WaitOutcome, _learned_key, _region_key, _TargetPredicate, region_of
+from daytona.v2._events import (
+    WaitHub,
+    WaitOutcome,
+    _learned_key,
+    _region_key,
+    _SocketKey,
+    _TargetPredicate,
+    region_of,
+)
 from daytona.v2.daytona import AsyncDaytona
 from daytona.v2.errors import (
     AuthenticationError,
@@ -4402,49 +4410,75 @@ _PENDING_ID = "abc-region-a"
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("move", [True, False])
+@pytest.mark.parametrize("move", ["reconnect", "whole-socket", "not-found", "relearn-shared"])
 async def test_a_report_superseded_after_a_reconnect_or_a_move_is_not_raised_at_the_deadline(
-    move: bool,
+    monkeypatch: pytest.MonkeyPatch, move: str
 ) -> None:
-    # `failed`@2 arrives and its confirming read is on the wire; the socket
-    # reconnects, or the id moves to another socket, whose snapshot shows
-    # `booting`. The report is no longer pending: the wait times out.
+    # `failed`@2 arrives and its confirming read is on the wire. Then the
+    # socket reconnects, or the id moves to another socket: the whole socket
+    # (a re-learn nothing else shares), or only this region's ids (a
+    # learned-endpoint NOT_FOUND, or a re-learn while another region stays on
+    # the shared endpoint). The new socket's snapshot shows `booting`. The
+    # report is no longer pending: the wait times out. On virtual time.
+    clock = _VirtualTime(monkeypatch)
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
-    hub._stale_after_min_s = hub._stale_after_s = hub._stale_after_slow_s = 100
+    _quiet_sweep(hub)
+    hub._client_ping_after_s = 60.0
     first, second = fc.prepare(), fc.prepare()
-    _answer_on_send(second, lambda _: "booting")
+    _answer_on_send(second, lambda _: "booting", fixed_version=3)
     api = _Api(lambda _: "booting")
     reading = asyncio.Event()
     target = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    partial = move in ("not-found", "relearn-shared")
+    if partial:
+        hub.learn(_PENDING_ID, "shared")
+        hub.learn("other-region-b", "shared")
 
     async def held_read(_: httpx.Request) -> httpx.Response:
         reading.set()
         await asyncio.Event().wait()
         raise AssertionError("unreachable")
 
+    tasks: List[asyncio.Task[WaitOutcome]] = []
     try:
         with respx.mock(assert_all_called=False) as router:
             api.install(router, _ticket)
             router.routes[-1].mock(side_effect=held_read)
-            task = asyncio.create_task(hub.wait(_PENDING_ID, target, timeout=1.5))
-            await _until(lambda: len(_subscribed(first)) == 1)
+            tasks.append(asyncio.create_task(hub.wait(_PENDING_ID, target, timeout=1.5)))
+            if partial:
+                tasks.append(asyncio.create_task(hub.wait("other-region-b", target, timeout=0)))
+            await _advance_until(clock, lambda: sum(map(len, _subscribed(first))) == len(tasks))
             first.inject({"type": "snapshot", "id": _PENDING_ID, "status": "booting", "version": 1})
             first.inject({"type": "event", "id": _PENDING_ID, "status": "failed", "version": 2})
-            await asyncio.wait_for(reading.wait(), 1)
-            if move:
+            await _advance_until(clock, reading.is_set)
+            assert hub._waiters[_PENDING_ID][0].pending_report is not None
+            if move == "reconnect":
+                first.inject_close()
+            elif move == "whole-socket":
                 hub.learn(_PENDING_ID, "endpoint-one")
                 hub.learn(_PENDING_ID, "endpoint-two")
+            elif move == "not-found":
+                first.inject({"type": "error", "id": _PENDING_ID, "code": "NOT_FOUND", "was_known": True})
             else:
-                first.inject_close()
-            await _until(lambda: len(_subscribed(second)) >= 1)
-            await _until(
-                lambda: hub._find_socket_for_sandbox(_PENDING_ID).states.get(_PENDING_ID) == "starting"
+                hub.learn(_PENDING_ID, "replacement")
+            await _advance_until(clock, lambda: len(_subscribed(second)) >= 1)
+            await _advance_until(
+                clock, lambda: hub._find_socket_for_sandbox(_PENDING_ID).states.get(_PENDING_ID) == "starting"
             )
             assert hub._waiters[_PENDING_ID][0].pending_report is None
+            if partial:
+                # The other region's wait stayed on the shared socket.
+                assert hub._find_socket_for_sandbox("other-region-b") is not hub._find_socket_for_sandbox(
+                    _PENDING_ID
+                )
+            await _advance_until(clock, tasks[0].done, limit=2.0)
             with pytest.raises(RequestTimeoutError):
-                await task
+                tasks[0].result()
     finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await hub._close_hub()
 
 
@@ -6608,6 +6642,81 @@ async def test_relearning_from_a_shared_learned_value_moves_only_that_regions_id
             moved.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 2})
             await _advance_until(clock, lambda: all(task.done() for task in tasks))
             assert [task.result().state for task in tasks] == ["started", "started"]
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("move", ["whole-socket", "partial", "rename"])
+async def test_batched_reads_regroup_by_endpoint_after_a_routing_move(
+    monkeypatch: pytest.MonkeyPatch, move: str
+) -> None:
+    # Every socket reads in batches (the mints answer 404). A routing move
+    # changes the endpoint some waits ride: their next round reads them with
+    # the waits of their new endpoint, in one held request, and no request
+    # holds sandboxes of two endpoints.
+    #   whole-socket: a's endpoint "old" (a alone) moves to "new", where c is.
+    #   partial: a and b share "old"; a moves to "new", b stays.
+    #   rename: a reads on its region's socket; its region learns "new" (the
+    #   socket is renamed), and a new wait of the region joins a there.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: 1.0)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
+    a, b, c, d = "moving-region-a", "staying-region-b", "destination-region-c", "joining-region-a"
+    if move != "rename":
+        hub.learn(a, "old")
+        hub.learn(c, "new")
+    if move == "partial":
+        hub.learn(b, "old")
+    ids = {"whole-socket": [a, c], "partial": [a, b, c], "rename": [a]}[move]
+    api = _Api(lambda _sid: "booting")
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    requests: List[Tuple[float, List[str], List[_SocketKey]]] = []
+
+    def batch(request: httpx.Request) -> httpx.Response:
+        named = request.url.params["ids"].split(",")
+        endpoints = sorted({hub._socket_key_for(sid)[0] for sid in named})
+        requests.append((clock.now, sorted(named), endpoints))
+        return httpx.Response(
+            200, json={"sandboxes": [_sandbox_detail_payload(sid, "booting") for sid in named]}
+        )
+
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, lambda: httpx.Response(404, json={"code": "NOT_FOUND"}))
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+            tasks = [asyncio.create_task(hub.wait(sid, predicate, timeout=0)) for sid in ids]
+            await clock.advance(0.1)
+            assert all(sock.reading for sock in hub._sockets.values())
+            assert len(requests) == (1 if move == "rename" else 2)
+            hub.learn(a, "new")
+            if move == "rename":
+                tasks.append(asyncio.create_task(hub.wait(d, predicate, timeout=0)))
+            moved_at = clock.now
+            await clock.advance(2.3)
+            later = [(named, endpoints) for at, named, endpoints in requests if at > moved_at]
+            assert later
+            # One endpoint per request.
+            assert all(len(endpoints) == 1 for _, endpoints in later)
+            new_reads = [named for named, endpoints in later if endpoints == [_learned_key("new")]]
+            expected = {"whole-socket": [a, c], "partial": [a, c], "rename": [d, a]}[move]
+            assert new_reads and all(named == sorted(expected) for named in new_reads)
+            # The rounds of the new endpoint are one request each.
+            rounds = sorted(
+                {
+                    round(at, 6)
+                    for at, _, endpoints in requests
+                    if at > moved_at and endpoints == [_learned_key("new")]
+                }
+            )
+            assert len(new_reads) == len(rounds)
+            if move == "partial":
+                assert all(named == [b] for named, endpoints in later if endpoints == [_learned_key("old")])
+            assert api.single_reads == []
     finally:
         for task in tasks:
             task.cancel()

@@ -890,6 +890,8 @@ function refusedSubscribe(sock: SocketState, sandboxId: string): void {
 /** Waiters read together: one transport, one query, at most `BATCH_MAX_IDS` ids. */
 interface BatchSlot {
   readonly key: string
+  /** The socket endpoint its waiters rode when they joined: one request never holds sandboxes of two endpoints. */
+  readonly endpoint: SocketKey
   readonly reader: AxiosInstance
   readonly query: ReadQuery
   readonly waiters: Waiter[]
@@ -1292,7 +1294,12 @@ export class WaitHub {
         }
       }
     }
-    for (const slots of this.slots.values()) for (const slot of slots) slot.abort?.abort()
+    for (const slots of this.slots.values()) {
+      for (const slot of slots) {
+        slot.abort?.abort()
+        slot.wake?.()
+      }
+    }
     for (const byReader of this.confirmWindows.values()) {
       for (const window of byReader.values()) {
         if (window.timer !== undefined) clearTimeout(window.timer)
@@ -1406,6 +1413,7 @@ export class WaitHub {
     if (previousDestination === destination) return
     this.learned.set(region, destination)
     this.rekeySocket(region, previousDestination, destination)
+    this.regroupMoved()
   }
 
   private rekeySocket(region: string, previousDestination: string | undefined, destination: string): void {
@@ -2065,7 +2073,7 @@ export class WaitHub {
     let slot = slots.find((each) => each.ids.has(identity)) ?? slots.find((each) => slotCost(each, waiter) !== undefined)
     if (slot === undefined) {
       const now = Date.now()
-      slot = { key, reader: waiter.reader, query, waiters: [], ids: new Map(), asked: new Set(), riders: new Set(), holdMs: 0, idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map(), joinedDuringRound: false, gather: waiter.readOnce, createdAt: now, joinedAt: now }
+      slot = { key, endpoint, reader: waiter.reader, query, waiters: [], ids: new Map(), asked: new Set(), riders: new Set(), holdMs: 0, idBytes: 0, running: false, inFlight: false, intervalMs: this.batchMinIntervalMs, statuses: new Map(), joinedDuringRound: false, gather: waiter.readOnce, createdAt: now, joinedAt: now }
       slots.push(slot)
     }
     slotAdd(slot, waiter)
@@ -2126,6 +2134,27 @@ export class WaitHub {
     })
   }
 
+  /**
+   * Before a round, place again every waiter of `slot` whose socket endpoint
+   * changed since it joined (a routing move: a learned endpoint, a region
+   * retry), so one request never holds sandboxes of two endpoints and the
+   * waits of one endpoint share its batch (the Go SDK's `prepare`). The final
+   * check's one read stays where it is: it is never re-sent.
+   */
+  /** After a routing move, every batch's moved waiters are placed again at once (replaceMoved), so they share their new endpoint's next request. */
+  private regroupMoved(): void {
+    for (const slots of [...this.slots.values()]) for (const slot of [...slots]) this.replaceMoved(slot)
+  }
+
+  private replaceMoved(slot: BatchSlot): void {
+    for (const waiter of [...slot.waiters]) {
+      if (waiter.readOnce || waiter.settled) continue
+      if (this.socketKeyFor(waiter.sandboxId, waiter.regionHint)[0] === slot.endpoint) continue
+      this.stopReading(waiter)
+      this.place(waiter, waiter.readQuery())
+    }
+  }
+
   private stopReading(waiter: Waiter): void {
     const slot = waiter.slot
     waiter.slot = undefined
@@ -2144,6 +2173,8 @@ export class WaitHub {
     }
     if (slot.waiters.length === 0) {
       slot.abort?.abort()
+      // Its pause between rounds ends now: the loop sees it has no waiter.
+      slot.wake?.()
       const slots = this.slots.get(slot.key)
       if (slots !== undefined) {
         const at = slots.indexOf(slot)
@@ -2214,6 +2245,7 @@ export class WaitHub {
           // Spent: no read is sent for it.
           if (waiter.deadlineAtMs !== undefined && waiter.deadlineAtMs <= now) this.failWaiter(waiter, timeoutError(waiter.sandboxId, waiter.lastError))
         }
+        this.replaceMoved(slot)
         this.absorbSiblings(slot)
         const waiters = slot.waiters.filter((waiter) => !waiter.settled)
         if (waiters.length === 0) break
@@ -3804,6 +3836,7 @@ export class WaitHub {
     if (destination !== undefined && this.sockets.get(learnedKey(destination)) === sock) this.learned.delete(region)
     const moving = [...sock.subscriptions].filter((sid) => (this.waiters.get(sid)?.length ?? 0) > 0 && this.routingRegion(sid) === region)
     this.moveIds(sock, this.ensureSocket(regionKey(region), region), moving)
+    this.regroupMoved()
   }
 
   /**
@@ -3945,7 +3978,13 @@ export class WaitHub {
     sock.limitedAt.delete(sandboxId)
     const identity = sandboxIdentity(sandboxId)
     const confirm = sock.confirms.get(identity)
-    if (confirm !== undefined && confirm.ids.includes(sandboxId)) confirm.ids.splice(confirm.ids.indexOf(sandboxId), 1)
+    if (confirm !== undefined && confirm.ids.includes(sandboxId)) {
+      // The spelling's waits leave this socket's confirmation (a move takes
+      // them elsewhere): its report is pending for them no more, as when
+      // dropConfirm drops it; the socket they move to decides.
+      for (const w of this.waiters.get(sandboxId) ?? []) w.pendingReport = undefined
+      confirm.ids.splice(confirm.ids.indexOf(sandboxId), 1)
+    }
     if (confirm === undefined || confirm.ids.length === 0) {
       // The sandbox's last spelling on this socket left: its report goes.
       sock.refuted.delete(identity)

@@ -3213,10 +3213,13 @@ describe('review round 5', () => {
     }
   })
 
-  it.each(['reconnect', 'move'] as const)('does not raise a report superseded after a %s at the deadline', async (mode) => {
+  it.each(['reconnect', 'move', 'not-found move', 'shared re-learn'] as const)('does not raise a report superseded after a %s at the deadline', async (mode) => {
     // failed@2 arrives and its confirming read is on the wire; the socket
     // reconnects, or the id moves to another socket, whose snapshot shows
-    // booting. The report is no longer pending: the wait times out.
+    // booting: the whole socket (a re-learn nothing else shares), or only
+    // this region's ids (a learned-endpoint NOT_FOUND, or a re-learn while
+    // another region stays on the shared endpoint). The report is no longer
+    // pending: the wait times out.
     const api = fakeApi(() => 'booting')
     const first = new FakeWebSocket()
     const second = new FakeWebSocket()
@@ -3238,15 +3241,25 @@ describe('review round 5', () => {
       reading = true
       return new Promise(() => undefined)
     })
+    const partial = mode === 'not-found move' || mode === 'shared re-learn'
+    if (partial) {
+      h.learn('abc-regiona', 'shared')
+      h.learn('other-regionb', 'shared')
+    }
     try {
       const result = h.wait('abc-regiona', started(), { timeout: 1_500, reader: api.instance }).catch((error: unknown) => error)
-      await advanceUntil(() => first.subscribed().length === 1)
+      if (partial) void h.wait('other-regionb', started(), { reader: api.instance }).catch(() => undefined)
+      await advanceUntil(() => first.subscribed().flat().length === (partial ? 2 : 1))
       first.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
       first.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 2 })
       await advanceUntil(() => reading)
       if (mode === 'move') {
         h.learn('abc-regiona', 'endpoint-one')
         h.learn('abc-regiona', 'endpoint-two')
+      } else if (mode === 'not-found move') {
+        first.inject({ type: 'error', id: 'abc-regiona', code: 'NOT_FOUND', was_known: true })
+      } else if (mode === 'shared re-learn') {
+        h.learn('abc-regiona', 'replacement')
       } else {
         first.close(1006)
       }
@@ -4967,5 +4980,79 @@ describe('learned values and region tags key sockets apart', () => {
     } finally {
       await h.detach()
     }
+  })
+})
+
+describe('batched reads after a routing move', () => {
+  it.each(['whole socket', 'partial', 'rename'] as const)('regroup by endpoint (%s)', async (move) => {
+    // Every socket reads in batches (the mints answer 404). A routing move
+    // changes the endpoint some waits ride: their next round reads them with
+    // the waits of their new endpoint, in one held request, and no request
+    // holds sandboxes of two endpoints.
+    //   whole socket: a's endpoint "old" (a alone) moves to "new", where c is.
+    //   partial: a and b share "old"; a moves to "new", b stays.
+    //   rename: a reads on its region's socket; its region learns "new" (the
+    //   socket is renamed), and a new wait of the region joins a there.
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0)
+    const api = fakeApi(() => 'booting')
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      throw new NotFoundError('no socket', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' })
+    })
+    const h = hub(api, [])
+    const [a, b, c, d] = ['moving-regiona', 'staying-regionb', 'destination-regionc', 'joining-regiona']
+    if (move !== 'rename') {
+      h.learn(a, 'old')
+      h.learn(c, 'new')
+    }
+    if (move === 'partial') h.learn(b, 'old')
+    const ids = { 'whole socket': [a, c], partial: [a, b, c], rename: [a] }[move]
+    const keyFor = (id: string): string => (h as unknown as { socketKeyFor(id: string): [string, string] }).socketKeyFor(id)[0]
+    try {
+      for (const id of ids) void h.wait(id, started(), { reader: api.instance }).catch(() => undefined)
+      await jest.advanceTimersByTimeAsync(100)
+      expect(api.batches).toHaveLength(move === 'rename' ? 1 : 2)
+      h.learn(a, 'new')
+      if (move === 'rename') void h.wait(d, started(), { reader: api.instance }).catch(() => undefined)
+      const before = api.batches.length
+      await jest.advanceTimersByTimeAsync(2_300)
+      const later = api.batches.slice(before).map((params) => String(params['ids']).split(',').sort())
+      expect(later.length).toBeGreaterThan(0)
+      // One endpoint per request.
+      for (const named of later) expect(new Set(named.map(keyFor)).size).toBe(1)
+      const expected = { 'whole socket': [a, c], partial: [a, c], rename: [a, d] }[move].sort()
+      const onNew = later.filter((named) => keyFor(named[0]!) === 'l:new')
+      expect(onNew.length).toBeGreaterThan(0)
+      for (const named of onNew) expect(named).toEqual(expected)
+      if (move === 'partial') for (const named of later.filter((each) => keyFor(each[0]!) === 'l:old')) expect(named).toEqual([b])
+      expect(api.singleReads).toEqual([])
+    } finally {
+      await h.detach()
+      jest.restoreAllMocks()
+    }
+  })
+
+  it('closing the client ends a batch pause with no timer left', async () => {
+    // A batch paused by a very long shared retry hint (3,000,000,000 ms): the
+    // client closes; the pause ends at once and leaves no timer behind.
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0)
+    const api = fakeApi(() => 'booting')
+    ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+      throw new NotFoundError('no socket', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' })
+    })
+    ;(api.instance.get as jest.Mock).mockImplementation(async () => {
+      throw new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API', retryAfterMs: 3_000_000_000 })
+    })
+    const h = hub(api, [])
+    let error: unknown
+    void h.wait('abc-regiona', started(), { reader: api.instance }).catch((caught: unknown) => { error = caught })
+    await jest.advanceTimersByTimeAsync(1_000)
+    expect(jest.getTimerCount()).toBeGreaterThan(0)
+    await h.detach()
+    await jest.advanceTimersByTimeAsync(0)
+    expect(error).toBeInstanceOf(ClientClosedError)
+    expect(jest.getTimerCount()).toBe(0)
+    jest.restoreAllMocks()
   })
 })
