@@ -1721,7 +1721,7 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   is retried in the next round; any other failure ends the waits it read with
   that error, never as a missing sandbox (a 404 of the request itself, from
   an API or a proxy that serves no batched reads, is a 501
-  `NOT_IMPLEMENTED`, `NotSupportedError`, not a not-found). The final check's one read is the
+  `NOT_IMPLEMENTED`, `NotSupportedError`, not a not-found). The event-stream final check's one read is the
   exception: it is never retried (see above), and once sent it is had even
   if the stream stops deciding, or recovers, before its answer; the batched
   reads follow it only if no stream can decide then.
@@ -1774,7 +1774,7 @@ retrying until the server answers or the client is closed (which ends it with
 `ClientClosedError`); `images.get()` / `snapshots.get()` with
 `wait: 'ready'` but no `timeoutSeconds` make a single server-default hold and
 do not retry. Any other failure, such as an authentication error, is thrown
-at once. The one read of a sandbox wait's final check (see
+at once. The one read of an event-stream wait's final check (see
 [How waits work](#how-waits-work)) is not retried: a transient failure of it
 leaves the wait to time out, with that failure as its cause.
 

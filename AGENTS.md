@@ -1396,7 +1396,7 @@ TypeScript tool).
   operation: one confirming held states (`restart()`'s steps) or one with a
   terminal state a lagging read can show (an operation's own failure state,
   such as `started` for a pause or `stopped` for a joined start), and the
-  final check's one read, which reads the sandbox as it is after its
+  event-stream final check's one read, which reads the sandbox as it is after its
   re-subscribe went unanswered; those re-issue as before (Go
   `sandboxWait.mayRide`, or a final read's `noRide`; Python / TypeScript
   `read_once` / `readOnce`); a Go answer also takes the
@@ -1441,7 +1441,7 @@ TypeScript tool).
   answers `LIMIT_EXCEEDED`) is retried in the next round after the shared
   retry hint; any other answer that is not 2xx (401, 403, any other 4xx,
   501) ends that batch's waits at once with that error, the
-  final check's included, and is never a not-found: a 404 of the request
+  event-stream final check's read included, and is never a not-found: a 404 of the request
   itself (an API or a proxy that serves no batched reads) is raised as a
   501 `NOT_IMPLEMENTED` of source `SDK` (Python `NotSupportedError`,
   TypeScript `NotSupportedError`, Go `ErrNotImplemented`, none of them a

@@ -33,8 +33,9 @@ it with a plain `GET /sandboxes/{id}`. Ordinary `refreshData()` and other
 waits still propagate 404. The private waiter treats `destroying` as progress
 when targeting `destroyed`.
 
-The final check's re-subscribe that has not gone out within its window
-reads once only while its socket has no open connection (`whenSubscribeSent`
+The event-stream final check (a wait the fallback batched reads decide has
+none): its re-subscribe that has not gone out within its window reads once
+only while its socket has no open connection (`whenSubscribeSent`
 with `isOpen`, woken by `notifySubscribes` on every send, connection close
 and move, its guard armed again when a timer fires before a fractional
 deadline); on an open connection it waits for the send, whose window then

@@ -293,8 +293,8 @@ Reads in `_wait_for_state`:
   by every wait and lifecycle call before any request
   (`refuse_unreadable_id`). An id omitted under `X-Daytona-Cells-Failed`, or
   next to an item that names no id (skipped), is read again in the next
-  ordinary round, its unread read kept as the timeout's cause (the final
-  check's one read is not retried: it stops there and the wait runs out); a
+  ordinary round, its unread read kept as the timeout's cause (the
+  event-stream final check's one read is not retried: it stops there and the wait runs out); a
   transient
   batch failure is retried next round (again not for the final check), and
   any other fails the round's waiters, marked

@@ -439,7 +439,7 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   either rides the request (`batchSlot.rides`: the request already carries
   its sandbox, has gone out, its hold ends within the wait's budget, and the
   wait may take an answer that predates it, `sandboxWait.mayRide`, which
-  the final check's one read never may: `startReading` joins it with
+  the event-stream final check's one read never may: `startReading` joins it with
   `noRide`), taking
   its answer with no re-issue (`answeredMembers`), or signals
   `batchSlot.joined`; then `readJoinable` cancels the request once 1s,
