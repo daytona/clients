@@ -483,7 +483,9 @@ class TestHubSnapshotThenLive:
             sock.raw_states["abc-region-a"] = raw
         destination.reasons["abc-region-a"] = "the guest crashed"
 
-        hub._move_socket_subscriptions("region-a", source, destination, preserve_state=True)
+        hub._move_socket_subscriptions(
+            "region-a", source, destination, preserve_state=True, placed_by_learned={"abc-region-a"}
+        )
 
         # The moved state carried no error message: none labels it.
         assert (destination.states["abc-region-a"], destination.raw_states["abc-region-a"]) == (
