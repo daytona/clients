@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -16,11 +16,11 @@ const receivers = {
   ptyHandle: { py: { types: ['PtyHandle', 'AsyncPtyHandle'] }, ts: { types: ['PtyHandle'] }, producedBy: ['connect-pty'] },
 };
 
-function runMapping(suggestions, context, files) {
+function runMapping(suggestions, context, files, extra = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'v2-surface-'));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
   const path = join(directory, 'mapping.json');
-  writeFileSync(path, JSON.stringify({ receivers, suggestions }));
+  writeFileSync(path, JSON.stringify({ receivers, suggestions, ...extra }));
   let entryScript = script;
   if (files) {
     entryScript = join(directory, 'upgrade/scripts/check-v2-surface.mjs');
@@ -47,7 +47,7 @@ test('binds every current form when checked through the CLI', () => {
   const result = spawnSync(process.execPath, [script], { encoding: 'utf8' });
   // Then: all non-null forms bind successfully.
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^v2 surface bound: \d+ py forms, \d+ ts forms\n$/);
+  assert.match(result.stdout, /^v2 surface bound: \d+ py forms, \d+ ts forms, [1-9]\d* direct rewrites\n$/);
 });
 
 test('binds typed handles when forms contain local declarations and opaque user data', (context) => {
@@ -160,4 +160,59 @@ test('accepts visible parameters when they belong to the resolved class', (conte
   // Then: both forms bind through their concrete receiver.
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, 'v2 surface bound: 1 py forms, 1 ts forms\n');
+});
+
+const mapping = JSON.parse(readFileSync(new URL('../mapping/mapping.json', import.meta.url), 'utf8'));
+const sendInput = mapping.suggestions.find((entry) => entry.id === 'ptyHandle.sendInput');
+// The rows that produce a PTY handle, which the form check binds `handle` through.
+const producers = mapping.suggestions.filter((entry) => mapping.receivers.ptyHandle.producedBy.includes(entry.id));
+const shipped = { receivers: mapping.receivers };
+
+test('accepts the shipped direct rewrites and v2 receivers', (context) => {
+  // Given: the shipped direct row and v2 receiver table.
+  // When: the checker binds them.
+  const result = runMapping([...producers, sendInput], context, undefined, { ...shipped, v2Receivers: mapping.v2Receivers });
+  // Then
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /1 direct rewrites/);
+});
+
+test('rejects direct rewrites and v2 receivers the SDK does not have', (context) => {
+  // Given: each kind of broken rewrite or receiver.
+  const v2Receivers = structuredClone(mapping.v2Receivers);
+  v2Receivers.processHandle.py.types.push('NoSuchService');
+  v2Receivers.processHandle.ts.types.push('NoSuchService');
+  const rows = [
+    { ...sendInput, id: 'renamed', rewrite: { ...sendInput.rewrite, py: '{receiver}.write_stdinx({0})', ts: '{receiver}.writeStdinx({0})' } },
+    { ...sendInput, id: 'arity', rewrite: { ...sendInput.rewrite, py: '{receiver}.write_stdin()', ts: '{receiver}.writeStdin({0}, {1}, {2})' } },
+    { ...sendInput, id: 'order', rewrite: { ...sendInput.rewrite, py: '{receiver}.write_stdin({1})', ts: '{receiver}.writeStdin({1})' } },
+    { ...sendInput, id: 'unclosed', rewrite: { ...sendInput.rewrite, py: '{receiver}.write_stdin({0}, {1)', ts: '{receiver}.writeStdin({0}, {1)' } },
+    { ...sendInput, id: 'unknown-receiver', rewrite: { ...sendInput.rewrite, receiver: 'nowhere' } },
+    { ...sendInput, id: 'v2-name', v0: { py: 'resize', ts: 'resize' } },
+    { ...sendInput, id: 'not-direct', category: 'differs' },
+  ];
+  // When
+  const result = runMapping([...producers, ...rows], context, undefined, { ...shipped, v2Receivers });
+  // Then: every problem is reported against its row or receiver.
+  assert.equal(result.status, 1, result.stdout);
+  for (const expected of [
+    /v2Receivers\.processHandle py daytona\.v2 does not export NoSuchService/,
+    /v2Receivers\.processHandle ts TS\d+: .*NoSuchService/,
+    /renamed \(rewrite\) py .*write_stdinx/,
+    /renamed \(rewrite\) ts TS\d+: .*writeStdinx/,
+    /arity \(rewrite\) py .*missing arguments data/,
+    /arity \(rewrite\) ts TS\d+/,
+    /order \(rewrite\) py: expected \{receiver\} then/,
+    /order \(rewrite\) ts: expected \{receiver\} then/,
+    /unclosed \(rewrite\) py: expected \{receiver\} then/,
+    /unclosed \(rewrite\) ts: expected \{receiver\} then/,
+    /unknown-receiver \(rewrite\) py: unknown v2 receiver nowhere/,
+    /unknown-receiver \(rewrite\) ts: v2Receivers\.nowhere names no TypeScript class/,
+    /v2-name \(rewrite\) py .*has a member resize/,
+    /v2-name \(rewrite\) ts TS2578/,
+    /not-direct \(rewrite\) py: only a direct row has a rewrite/,
+    /not-direct \(rewrite\) ts: only a direct row has a rewrite/,
+  ]) assert.match(result.stderr, expected);
+  // Only the broken parts are reported: the producers and the forms bind.
+  assert.doesNotMatch(result.stderr, /unresolved receiver/);
 });
