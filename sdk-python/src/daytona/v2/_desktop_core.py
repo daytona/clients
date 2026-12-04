@@ -31,8 +31,8 @@ def _object_fields(value: object, name: str, known: frozenset[str]) -> dict[str,
 def desktop_config_body(value: object) -> JsonObject | None:
     """The create request's ``desktop`` object, or ``None`` to omit it.
 
-    Unknown fields and wrong types are refused before any request; ``None``
-    members are omitted, as every create option is. Supported environments and
+    Unknown fields, wrong types and a resolution without both axes are refused
+    before any request; ``None`` members are omitted, as every create option is. Supported environments and
     resolutions are the server's to decide, so values are sent as given.
     """
     if value is None:
@@ -48,10 +48,9 @@ def desktop_config_body(value: object) -> JsonObject | None:
     if resolution is not None:
         axes = _object_fields(resolution, "desktop.resolution", _RESOLUTION_FIELDS)
         wire: JsonObject = {}
+        # The contract requires both axes.
         for axis in ("width", "height"):
             size = axes.get(axis)
-            if size is None:
-                continue
             if not isinstance(size, int) or isinstance(size, bool):
                 raise create_error(f"desktop.resolution.{axis} must be an integer", 400, "BAD_REQUEST", "SDK")
             wire[axis] = size

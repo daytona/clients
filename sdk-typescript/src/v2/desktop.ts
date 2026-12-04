@@ -25,7 +25,8 @@ export interface DesktopResolution {
  * `environment` is `'xfce'` or `'gnome'` and `resolution` one of 1024x768,
  * 1280x720 or 1920x1080; an omitted member uses the server's default (XFCE,
  * 1280x720), so `{}` asks for XFCE at 1280x720. A `null` member is omitted.
- * Unknown keys and wrong types throw `BadRequestError` before any request.
+ * Unknown keys, wrong types and a resolution without both `width` and
+ * `height` throw `BadRequestError` before any request.
  *
  * Desktop creates are available only where the deployment enables them;
  * elsewhere the create rejects with `FeatureNotEnabledError` (403
@@ -58,7 +59,7 @@ export interface DesktopSettings {
 /** @internal The create request's `desktop` object. */
 export interface DesktopBody {
   readonly environment?: string
-  readonly resolution?: { readonly width?: number; readonly height?: number }
+  readonly resolution?: { readonly width: number; readonly height: number }
 }
 
 const DESKTOP_KEYS = optionKeys<DesktopConfig>()({ environment: true, resolution: true })
@@ -68,14 +69,15 @@ const DESKTOP_FIELDS = {
 } as const
 
 /**
- * @internal The create request's `desktop`, or undefined to omit it. Unknown
- * keys and wrong types are refused; `null` members are omitted. Supported
- * environments and resolutions are the server's to decide.
+ * @internal The create request's `desktop`, or undefined to omit it, read once.
+ * Unknown keys, wrong types and a resolution without both axes are refused;
+ * `null` members are omitted. Supported environments and resolutions are the
+ * server's to decide.
  */
 export function desktopBody(options: DesktopConfig | null | undefined): DesktopBody | undefined {
   if (options === undefined || options === null) return undefined
   assertKnownOptions('DesktopConfig', options, DESKTOP_KEYS)
-  const body: { environment?: string; resolution?: { width?: number; height?: number } } = {}
+  const body: { environment?: string; resolution?: { width: number; height: number } } = {}
   const environment: unknown = Reflect.get(options, 'environment')
   if (environment !== undefined && environment !== null) {
     if (typeof environment !== 'string') throw badRequest('desktop.environment must be a string')
@@ -85,10 +87,10 @@ export function desktopBody(options: DesktopConfig | null | undefined): DesktopB
   if (resolution !== undefined && resolution !== null) {
     // SAFETY: assertKnownOptions refuses anything that is not an options object.
     assertKnownOptions('DesktopResolution', resolution as DesktopResolution, RESOLUTION_KEYS)
-    const size: { width?: number; height?: number } = {}
+    // The contract requires both axes.
+    const size = { width: 0, height: 0 }
     for (const axis of ['width', 'height'] as const) {
       const value: unknown = Reflect.get(resolution, axis)
-      if (value === undefined || value === null) continue
       if (typeof value !== 'number' || !Number.isInteger(value)) throw badRequest(`desktop.resolution.${axis} must be an integer`)
       size[axis] = value
     }

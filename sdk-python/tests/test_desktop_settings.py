@@ -105,6 +105,8 @@ async def test_create_sends_desktop_as_given(
         ),
         ({"resolution": {"width": "1280", "height": 720}}, "desktop.resolution.width must be an integer"),
         ({"resolution": {"width": 1280, "height": True}}, "desktop.resolution.height must be an integer"),
+        ({"resolution": {"width": 1280}}, "desktop.resolution.height must be an integer"),
+        ({"resolution": {"width": None, "height": 720}}, "desktop.resolution.width must be an integer"),
     ],
 )
 @respx.mock

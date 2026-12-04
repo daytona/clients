@@ -85,6 +85,8 @@ it.each([
   { desktop: { resolution: { width: '1280', height: 720 } } },
   { desktop: { resolution: { width: 1280, height: 720.5 } } },
   { desktop: { resolution: { width: 1280, height: true } } },
+  { desktop: { resolution: { width: 1280 } } },
+  { desktop: { resolution: { width: 1280, height: null } } },
 ])('refuses a malformed desktop before a build: %j', async (options) => {
   // Given a plain-JavaScript options object with unknown keys or wrong types.
   const api = await startFakeApi([])
@@ -105,7 +107,7 @@ it.each([
   [null, undefined],
   [{ environment: null }, {}],
   [{ resolution: null }, {}],
-  [{ environment: 'gnome', resolution: { width: 1920, height: null } }, { environment: 'gnome', resolution: { width: 1920 } }],
+  [{ environment: null, resolution: { width: 1920, height: 1080 } }, { resolution: { width: 1920, height: 1080 } }],
 ])('omits null in %j, as Python omits None', async (desktop, sent) => {
   // Given a desktop whose null members mean "omitted".
   const api = await startFakeApi([{ status: 202, body: { id: 'sandbox', status: 'running' } }])
@@ -119,6 +121,26 @@ it.each([
     const body = jsonBody(sentRequest(api, 1))
     if (sent === undefined) expect(body).not.toHaveProperty('desktop')
     else expect(body).toHaveProperty('desktop', sent)
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it('reads each desktop member once, so what is checked is what is sent', async () => {
+  // Given a desktop whose environment getter answers differently on each read.
+  const api = await startFakeApi([{ status: 202, body: { id: 'sandbox', status: 'running' } }])
+  const client = clientAt(api.url)
+  let reads = 0
+  const desktop = Object.defineProperty({}, 'environment', {
+    enumerable: true, get: () => (++reads === 1 ? 'gnome' : 42),
+  }) as DesktopConfig
+  try {
+    // When creating.
+    await client.v2.create({ desktop, waitSeconds: 0 })
+    // Then the one value read is the one sent.
+    expect(reads).toBe(1)
+    expect(jsonBody(sentRequest(api, 1))).toHaveProperty('desktop', { environment: 'gnome' })
   } finally {
     await client.close()
     await api.close()

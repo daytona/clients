@@ -4,7 +4,6 @@
  */
 
 import { isBlank } from './pyText.js'
-import { desktopBody } from './desktop.js'
 import type { DesktopConfig } from './desktop.js'
 import { assertKnownOptions, assertLabels, assertOptionsObject, badRequest, envKey, envValue, isPlainStringRecord, optionKeys } from './options.js'
 import type {
@@ -143,7 +142,6 @@ function arrayOf(value: unknown, message: string): readonly unknown[] | undefine
  * forwarded. Nested entries must be options objects with known keys.
  */
 export function assertCreateNestedOptions(options: CreateValueOptions): void {
-  desktopBody(options.desktop)
   // `null` means no policy, and a non-object value gets the lifecycle
   // validator's own message; only an options object has keys to check.
   const policy = options.lifecyclePolicy
