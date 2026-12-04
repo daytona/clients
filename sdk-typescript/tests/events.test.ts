@@ -615,7 +615,8 @@ describe('WaitHub: NOT_FOUND', () => {
 describe('WaitHub: timeout', () => {
   test('deadline fires RequestTimeoutError', async () => {
     const fc = makeFakeConnector()
-    // No final check: its read would decide the wait.
+    // No final check: the socket never answers, so the final check's read
+    // (made once its re-subscribe went unanswered) would decide the wait.
     const hub = makeHub(fc, { timings: { finalCheckReserveMs: 0 } })
     fc.prepare()
     await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 50 })).rejects.toBeInstanceOf(RequestTimeoutError)
@@ -1656,7 +1657,8 @@ describe('WaitHub: NOT_FOUND on a learned destination evicts and retries', () =>
 
   test('a late NOT_FOUND does not re-subscribe an id whose waiter already left', async () => {
     const fc = makeFakeConnector()
-    // No final check: its read would decide the 50 ms wait.
+    // No final check: the socket never answers the re-subscribe, so the
+    // final check's read would decide the 50 ms wait.
     const hub = makeHub(fc, { timings: { finalCheckReserveMs: 0 } })
     hub.learn(SANDBOX_ID, 'destination-1')
     const wsDestination = fc.prepare()
@@ -2429,7 +2431,8 @@ describe('WaitHub: idle close', () => {
       await gate
       return original?.(...args)
     })
-    // No final check: its read would decide the 30 ms wait.
+    // No final check: with the mint held the socket has no open connection,
+    // so the final check's unsent read would run and decide the 30 ms wait.
     const hub = makeHub(fc, { api, timings: { finalCheckReserveMs: 0 } })
     const ws = fc.prepare()
     const calls: string[] = []
@@ -2444,7 +2447,8 @@ describe('WaitHub: idle close', () => {
   test('a socket stays open past the client ping armed for a waiter that timed out', async () => {
     const fc = makeFakeConnector()
     const api = mockAxios()
-    // No final check: its read would decide the 100 ms wait.
+    // No final check: the socket never answers the re-subscribe, so the
+    // final check's read would decide the 100 ms wait.
     const hub = makeHub(fc, { api, idleCloseMs: 0, timings: { clientPingAfterMs: 150, finalCheckReserveMs: 0 } })
     const ws = fc.prepare()
     const first = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 100 })

@@ -1339,8 +1339,9 @@ describe('review round 2', () => {
     // The socket answers every subscribe at once; each final check's window
     // is shorter than the subscribe flush delay, so its re-subscribe goes out
     // at once and is answered. Default flush delay and stale sweep. On fake
-    // timers.
+    // timers, with the mark's jitter fixed (whole-millisecond windows).
     jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    jest.spyOn(Math, 'random').mockReturnValue(0.5)
     const api = fakeApi(() => 'booting')
     const ws = answeringSocket()
     const h = hub(api, [ws], { subscribeFlushMs: undefined, staleSweepTickMs: undefined })
@@ -1353,6 +1354,7 @@ describe('review round 2', () => {
     } finally {
       await h.detach()
       jest.useRealTimers()
+      jest.restoreAllMocks()
     }
   })
 
