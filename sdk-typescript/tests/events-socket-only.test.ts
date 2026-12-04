@@ -1457,6 +1457,10 @@ describe('review round 2', () => {
     }, 120_000)
 
     it('50 loops of 200 ms waits send at most 21 subscribe frames in any second', async () => {
+      // A bound check, not the guard of the paced short-window flush: it also
+      // held before the pace (about 13 frames a second, these loops' final
+      // checks rarely sharing an instant). The 10,000 staggered waits above
+      // are the guard.
       jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
       const api = fakeApi(() => 'booting')
       const { ws, at } = clocked()
