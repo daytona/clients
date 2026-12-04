@@ -4630,3 +4630,86 @@ describe('a flush at the subscription cap', () => {
     }
   })
 })
+
+describe('a learned value equal to a region tag', () => {
+  /** Answers every subscribe of `notFoundId` with a NOT_FOUND it did not know, the others with a booting snapshot. */
+  function notFoundSocket(notFoundId: string): FakeWebSocket {
+    const ws = new FakeWebSocket()
+    const plainSend = ws.send.bind(ws)
+    ws.send = (data: string): void => {
+      plainSend(data)
+      const frame = JSON.parse(data) as { type?: string; ids?: Array<{ id: string }> }
+      if (frame.type !== 'subscribe') return
+      for (const { id } of frame.ids ?? []) {
+        if (id === notFoundId) ws.inject({ type: 'error', id, code: 'NOT_FOUND', was_known: false })
+        else ws.inject({ type: 'snapshot', id, status: 'booting', version: 1 })
+      }
+    }
+    return ws
+  }
+
+  it.each(['before the socket', 'after the socket'] as const)('of its own region retries once (learned %s)', async (learned) => {
+    // The learned value for regiona is "regiona" itself, so the region's
+    // socket is the learned one. Every subscribe of the id gets NOT_FOUND
+    // (was_known=false): the first is no answer and the id is subscribed
+    // again by its region tag, once; the second is decided by was_known (the
+    // batched reads take the wait). Over a minute, exactly two subscribes of
+    // the id, never a loop; the socket stays as it is.
+    useVirtualTime()
+    const api = fakeApi(() => 'booting')
+    const ws = notFoundSocket('abc-regiona')
+    const h = hub(api, [ws, new FakeWebSocket()], { finalCheckReserveMs: 0 })
+    try {
+      if (learned === 'before the socket') h.learn('abc-regiona', 'regiona')
+      else {
+        void h.wait('def-regiona', started(), { reader: api.instance }).catch(() => undefined)
+        await advanceUntil(() => ws.subscribed().length > 0)
+        h.learn('abc-regiona', 'regiona')
+      }
+      let settled = false
+      void h.wait('abc-regiona', started(), { reader: api.instance }).then(() => { settled = true }, () => { settled = true })
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(ws.subscribed().filter((frame) => frame.includes('abc-regiona'))).toHaveLength(2)
+      expect(settled).toBe(false)
+      expect(api.batches.length).toBeGreaterThan(0)
+      if (learned === 'after the socket') {
+        const unsubscribedDef = ws.frames().some((frame) => frame['type'] === 'unsubscribe' && JSON.stringify(frame['ids']).includes('def-regiona'))
+        expect(unsubscribedDef).toBe(false)
+      }
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it("of another region retries that region's id by its tag", async () => {
+    // Region b's learned value is "regiona", region a's own tag: the b id
+    // rides region a's socket. A NOT_FOUND for it (was_known=false) is no
+    // answer: it is subscribed again on region b's socket, once, and nothing
+    // is read. Region a's own id on that socket stays where it is.
+    useVirtualTime()
+    const api = fakeApi(() => 'booting')
+    const shared = notFoundSocket('ghi-regionb')
+    const regional = new FakeWebSocket()
+    const h = hub(api, [shared, regional], { finalCheckReserveMs: 0 })
+    try {
+      const states: Array<string | undefined> = [undefined, undefined]
+      void h.wait('abc-regiona', started(), { reader: api.instance }).then((o) => { states[0] = o.state }, () => undefined)
+      await advanceUntil(() => shared.subscribed().length > 0)
+      h.learn('ghi-regionb', 'regiona')
+      void h.wait('ghi-regionb', started(), { reader: api.instance }).then((o) => { states[1] = o.state }, () => undefined)
+      await advanceUntil(() => regional.subscribed().length > 0)
+      await jest.advanceTimersByTimeAsync(1_000)
+      expect(regional.subscribed()).toEqual([['ghi-regionb']])
+      expect(shared.subscribed().filter((frame) => frame.includes('ghi-regionb'))).toEqual([['ghi-regionb']])
+      expect(api.batches).toEqual([])
+      expect(api.singleReads).toEqual([])
+      regional.inject({ type: 'event', id: 'ghi-regionb', status: 'running', version: 2 })
+      shared.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
+      await jest.advanceTimersByTimeAsync(0)
+      expect(states).toEqual(['started', 'started'])
+      expect(regional.subscribed().flat()).not.toContain('abc-regiona')
+    } finally {
+      await h.detach()
+    }
+  })
+})

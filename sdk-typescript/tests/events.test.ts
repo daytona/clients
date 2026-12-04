@@ -417,7 +417,7 @@ describe('WaitHub: snapshot then live', () => {
     }
     const internal = hub as unknown as {
       ensureSocket: (key: string, region: string) => InternalSocket
-      moveSocketSubscriptions: (sourceKey: string, source: InternalSocket, destination: InternalSocket, preserveState: boolean) => void
+      moveSocketSubscriptions: (sourceKey: string, source: InternalSocket, destination: InternalSocket, preserveState: boolean, placedByLearned: ReadonlySet<string>) => void
       ensureSocketLoop: (sock: InternalSocket) => void
     }
     internal.ensureSocketLoop = () => undefined
@@ -430,7 +430,7 @@ describe('WaitHub: snapshot then live', () => {
     }
     destination.reasons.set(SANDBOX_ID, 'the guest crashed')
 
-    internal.moveSocketSubscriptions('regiona', source, destination, true)
+    internal.moveSocketSubscriptions('regiona', source, destination, true, new Set(source.subscriptions))
 
     expect([destination.states.get(SANDBOX_ID), destination.rawStates.get(SANDBOX_ID)]).toEqual(['started', 'running'])
     expect(destination.reasons.has(SANDBOX_ID)).toBe(false)

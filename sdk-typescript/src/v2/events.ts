@@ -1010,8 +1010,15 @@ function timeoutError(sandboxId: string, cause?: unknown): RequestTimeoutError {
 interface SocketState {
   key: string
   readonly region: string
-  /** The socket serves a destination learned from an API response, not a region's own stream: a NOT_FOUND from it is no answer, and its region's ids ask the region's stream (retryRegion). */
-  learned: boolean
+  /**
+   * The ids of `subscriptions` placed here by a learned destination (the
+   * `X-Daytona-Cell` value of a response), not by their region tag: a
+   * NOT_FOUND for one is no answer, and it is placed again by its region tag
+   * once (retryRegion). A property of the subscription, not of the socket:
+   * socket keys are plain strings, so a learned value may equal a region tag
+   * and share that region's socket.
+   */
+  readonly learnedIds: Set<string>
   readonly subscriptions: Set<string>
   /** How many of `subscriptions` have a live waiter: kept at every change of either (subscribeId, unsubscribeId, clearSubscriptions, the waiter add and remove paths), so hasAnyWaiterFor is O(1). A scan of a set that many waits just left walks the entries they left behind. */
   waiting: number
@@ -1319,12 +1326,14 @@ export class WaitHub {
   }
 
   private unsubscribeId(sock: SocketState, sandboxId: string): void {
+    sock.learnedIds.delete(sandboxId)
     if (!sock.subscriptions.delete(sandboxId)) return
     if ((this.waiters.get(sandboxId)?.length ?? 0) > 0) sock.waiting--
   }
 
   private clearSubscriptions(sock: SocketState): void {
     sock.subscriptions.clear()
+    sock.learnedIds.clear()
     sock.waiting = 0
   }
 
@@ -1392,21 +1401,28 @@ export class WaitHub {
     const destinationSocket = this.sockets.get(destination)
 
     if (previousSocket !== undefined && previousDestination !== destination) {
-      const targetSocket = destinationSocket ?? this.ensureSocket(destination, region, true)
-      this.moveSocketSubscriptions(previousSocket.key, previousSocket, targetSocket, false)
+      const targetSocket = destinationSocket ?? this.ensureSocket(destination, region)
+      const placedByLearned = new Set(
+        [...previousSocket.subscriptions].filter((sid) => previousSocket.learnedIds.has(sid) || this.routingRegion(sid) === region),
+      )
+      this.moveSocketSubscriptions(previousSocket.key, previousSocket, targetSocket, false, placedByLearned)
       return
     }
 
     if (regionalSocket === undefined) return
 
-    if (destinationSocket === undefined) {
+    if (destinationSocket === regionalSocket) {
+      // The learned value is the region's own tag: the socket stays, and its
+      // ids are now placed by the learned value.
+      for (const sid of regionalSocket.subscriptions) regionalSocket.learnedIds.add(sid)
+    } else if (destinationSocket === undefined) {
       // Reuse the regional socket under the learned destination key.
       this.sockets.delete(region)
       regionalSocket.key = destination
-      regionalSocket.learned = true
+      for (const sid of regionalSocket.subscriptions) regionalSocket.learnedIds.add(sid)
       this.sockets.set(destination, regionalSocket)
     } else {
-      this.moveSocketSubscriptions(region, regionalSocket, destinationSocket, true)
+      this.moveSocketSubscriptions(region, regionalSocket, destinationSocket, true, new Set(regionalSocket.subscriptions))
     }
   }
 
@@ -1415,11 +1431,13 @@ export class WaitHub {
     source: SocketState,
     destination: SocketState,
     preserveState: boolean,
+    placedByLearned: ReadonlySet<string>,
   ): void {
     const movedIds = [...source.subscriptions]
 
     for (const sid of movedIds) {
       this.subscribeId(destination, sid)
+      if (placedByLearned.has(sid)) destination.learnedIds.add(sid)
       const sourceVersion = source.versions.get(sid)
       const destinationVersion = destination.versions.get(sid)
       if (sourceVersion !== undefined && (destinationVersion === undefined || sourceVersion > destinationVersion)) {
@@ -1516,13 +1534,13 @@ export class WaitHub {
     return this.socketKeyFor(sandboxId, hint)[1]
   }
 
-  private ensureSocket(key: string, region: string, learned = false): SocketState {
+  private ensureSocket(key: string, region: string): SocketState {
     let sock = this.sockets.get(key)
     if (sock === undefined) {
       sock = {
         key,
         region,
-        learned,
+        learnedIds: new Set(),
         subscriptions: new Set(),
         waiting: 0,
         consecutiveFailures: 0,
@@ -1643,7 +1661,7 @@ export class WaitHub {
       this.readWaiter(waiter)
     } else {
       const [key, region] = this.socketKeyFor(sandboxId, regionHint)
-      const sock = this.ensureSocket(key, region, this.learned.has(region))
+      const sock = this.ensureSocket(key, region)
       let held = sock.subscriptions.has(sandboxId) && !sock.snapshotPending.has(sandboxId)
         ? sock.states.get(sandboxId)
         : undefined
@@ -1682,6 +1700,7 @@ export class WaitHub {
       setLoopHold(sock.ws, true)
       const fresh = !sock.subscriptions.has(sandboxId)
       this.subscribeId(sock, sandboxId)
+      if (fresh && this.learned.has(region)) sock.learnedIds.add(sandboxId)
       // The newest waiter's start: a fresh wait (a start() next to an old
       // background wait, say) gets the young schedule, not the old wait's.
       // The young schedule re-subscribes sooner, so the older wait on the
@@ -3543,11 +3562,12 @@ export class WaitHub {
   }
 
   private dispatchNotFound(sock: SocketState, sandboxId: string, wasKnown: boolean): void {
-    if (sock.learned) {
-      // A socket chosen by a learned destination: its NOT_FOUND is no answer,
-      // whatever `was_known` says. Decided by the socket itself, not the
-      // region map, so every NOT_FOUND from it is handled alike, also after
-      // the first changed the map.
+    if (sock.learnedIds.has(sandboxId)) {
+      // An id placed by a learned destination: its NOT_FOUND is no answer,
+      // whatever `was_known` says. Decided by the subscription itself, not
+      // the region map, so every such id is handled alike, also after the
+      // first NOT_FOUND changed the map; once placed again by its region tag,
+      // its next NOT_FOUND is decided normally.
       this.retryRegion(sock, this.routingRegion(sandboxId))
       return
     }
@@ -3740,17 +3760,21 @@ export class WaitHub {
   }
 
   /**
-   * A learned socket's NOT_FOUND for an id of `region`: forget the region's
-   * destination if it still points at `sock`, and move every id of that
-   * region waited on there to the region's own socket, which subscribes them
-   * in its next flush (one batch). Ids of other regions sharing `sock` stay.
-   * Nothing the old socket held about a moved id goes with it, and a frame it
-   * sends for one later decides nothing: the id is no longer its subscription.
+   * A NOT_FOUND for an id of `region` placed on `sock` by a learned
+   * destination: forget the region's destination if it still points at
+   * `sock`, and place every id of that region placed there by the learned
+   * destination again by its region tag, on the region's own socket (the same
+   * socket when the learned value is the region's tag), which subscribes them
+   * in its next flush (one batch); none is placed by a learned destination
+   * any more, so this happens once. Other ids on `sock` stay. Nothing the old
+   * socket held about a moved id goes with it, and a frame it sends for one
+   * later decides nothing: the id is no longer its subscription (or, on the
+   * same socket, a new one).
    */
   private retryRegion(sock: SocketState, region: string): void {
     if (this.learned.get(region) === sock.key) this.learned.delete(region)
     const moving = [...sock.subscriptions].filter(
-      (sid) => (this.waiters.get(sid)?.length ?? 0) > 0 && this.routingRegion(sid) === region,
+      (sid) => sock.learnedIds.has(sid) && (this.waiters.get(sid)?.length ?? 0) > 0 && this.routingRegion(sid) === region,
     )
     const destination = this.ensureSocket(region, region)
     for (const sid of moving) {
