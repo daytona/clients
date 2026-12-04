@@ -1299,7 +1299,9 @@ TypeScript tool).
   same churn reaches 96 to 99 frames a second at 87 characters in every SDK, 100 at 88 (Go)
   (counting Go's own control frames, pongs and pings, and 1,500 LIMIT
   retries as well: 109 and 111 frames in a sliding second at 87 and 88
-  characters, inside the server's 100-frame burst, with nothing refused), and 146 to 160
+  characters, with nothing refused: the server's bucket holds a 100-frame
+  burst and refills at 100 frames a second, so one sliding second can
+  carry up to about 200 frames when the burst was full at its start), and 146 to 160
   at 155 characters, where the server refuses 10 to 12 frames (the SDKs
   pace subscribe ids, not frames); a churn of 200 ms waits at 155
   characters refuses more (measured: 34 frames in Python, 10 to 33 in
