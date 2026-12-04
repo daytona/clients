@@ -378,6 +378,12 @@ def check_rewrites(value: Json, surface: Surface) -> list[str]:
         ):
             problems.append(f"{identifier} py: expected {{receiver}} then {{0}}, {{1}}, ... each once, in order | {template}")
             continue
+        # The rewrite and the row's v2 form name the same v2 method.
+        method = re.match(r"\{receiver\}\.([A-Za-z_]\w*)\(", template)
+        form = row.get("v2", {}).get("py") if isinstance(row.get("v2"), dict) else None
+        if method is None or not isinstance(form, str) or f".{method.group(1)}(" not in form:
+            problems.append(f"{identifier} py: calls another method than the v2 form {form} | {template}")
+            continue
         targets = classes.get(str(rewrite.get("receiver")), set())
         if not targets:
             problems.append(f"{identifier} py: unknown v2 receiver {rewrite.get('receiver')} | {template}")

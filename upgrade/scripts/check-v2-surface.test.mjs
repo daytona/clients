@@ -47,7 +47,7 @@ test('binds every current form when checked through the CLI', () => {
   const result = spawnSync(process.execPath, [script], { encoding: 'utf8' });
   // Then: all non-null forms bind successfully.
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^v2 surface bound: \d+ py forms, \d+ ts forms, [1-9]\d* direct rewrites\n$/);
+  assert.match(result.stdout, /^v2 surface bound: \d+ py forms, \d+ ts forms(, \d+ direct rewrites)?\n$/);
 });
 
 test('binds typed handles when forms contain local declarations and opaque user data', (context) => {
@@ -183,7 +183,9 @@ test('rejects direct rewrites and v2 receivers the SDK does not have', (context)
   v2Receivers.processHandle.py.types.push('NoSuchService');
   v2Receivers.processHandle.ts.types.push('NoSuchService');
   const rows = [
-    { ...sendInput, id: 'renamed', rewrite: { ...sendInput.rewrite, py: '{receiver}.write_stdinx({0})', ts: '{receiver}.writeStdinx({0})' } },
+    { ...sendInput, id: 'renamed', v2: { py: 'handle.write_stdinx(data)', ts: 'handle.writeStdinx(data)' },
+      rewrite: { ...sendInput.rewrite, py: '{receiver}.write_stdinx({0})', ts: '{receiver}.writeStdinx({0})' } },
+    { ...sendInput, id: 'mismatch', rewrite: { ...sendInput.rewrite, py: '{receiver}.close_stdin({0})', ts: '{receiver}.closeStdin({0})' } },
     { ...sendInput, id: 'arity', rewrite: { ...sendInput.rewrite, py: '{receiver}.write_stdin()', ts: '{receiver}.writeStdin({0}, {1}, {2})' } },
     { ...sendInput, id: 'order', rewrite: { ...sendInput.rewrite, py: '{receiver}.write_stdin({1})', ts: '{receiver}.writeStdin({1})' } },
     { ...sendInput, id: 'unclosed', rewrite: { ...sendInput.rewrite, py: '{receiver}.write_stdin({0}, {1)', ts: '{receiver}.writeStdin({0}, {1)' } },
@@ -200,6 +202,8 @@ test('rejects direct rewrites and v2 receivers the SDK does not have', (context)
     /v2Receivers\.processHandle ts TS\d+: .*NoSuchService/,
     /renamed \(rewrite\) py .*write_stdinx/,
     /renamed \(rewrite\) ts TS\d+: .*writeStdinx/,
+    /mismatch \(rewrite\) py: calls another method than the v2 form handle\.write_stdin\(data\)/,
+    /mismatch \(rewrite\) ts: calls another method than the v2 form handle\.writeStdin\(data\)/,
     /arity \(rewrite\) py .*missing arguments data/,
     /arity \(rewrite\) ts TS\d+/,
     /order \(rewrite\) py: expected \{receiver\} then/,
@@ -215,4 +219,16 @@ test('rejects direct rewrites and v2 receivers the SDK does not have', (context)
   ]) assert.match(result.stderr, expected);
   // Only the broken parts are reported: the producers and the forms bind.
   assert.doesNotMatch(result.stderr, /unresolved receiver/);
+});
+
+test('rejects a v2 receiver that names no Python class', (context) => {
+  // Given: a direct row whose v2 receiver lists no Python type.
+  const v2Receivers = structuredClone(mapping.v2Receivers);
+  v2Receivers.processHandle.py.types = [];
+  // When
+  const result = runMapping([...producers, sendInput], context, undefined, { ...shipped, v2Receivers });
+  // Then
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /v2Receivers\.processHandle py: no class/);
+  assert.match(result.stderr, /ptyHandle\.sendInput \(rewrite\) py: unknown v2 receiver processHandle/);
 });

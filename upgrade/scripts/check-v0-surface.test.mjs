@@ -59,6 +59,7 @@ for (const [name, mutate, expected] of [
   ['a rewrite template not on its receiver', (mapping) => {
     mapping.suggestions.find((row) => row.category === 'direct').rewrite.py = 'write_stdin({0})';
   }, /\$\.suggestions\[\d+\]\.rewrite\.py: invalid format/],
+  ['a mapping without v2Receivers', (mapping) => { delete mapping.v2Receivers; }, /^\$: missing v2Receivers$/m],
   ['a v2 receiver without Python types', (mapping) => { delete mapping.v2Receivers.processHandle.py.types; },
     /\$\.v2Receivers\.processHandle\.py: missing types/],
 ]) {

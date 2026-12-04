@@ -135,6 +135,12 @@ export function checkTsRewrites(mapping, sdkRoot) {
       problems.push(`${entry.id} (rewrite) ts: expected {receiver} then {0}, {1}, ... each once, in order | ${entry.rewrite.ts}`);
       continue;
     }
+    // The rewrite and the row's v2 form name the same v2 method.
+    const method = /^\{receiver\}\.([A-Za-z_$][\w$]*)\(/.exec(entry.rewrite.ts)?.[1];
+    if (method === undefined || typeof entry.v2.ts !== 'string' || !entry.v2.ts.includes(`.${method}(`)) {
+      problems.push(`${entry.id} (rewrite) ts: calls another method than the v2 form ${entry.v2.ts} | ${entry.rewrite.ts}`);
+      continue;
+    }
     if (types.length === 0) {
       problems.push(`${entry.id} (rewrite) ts: v2Receivers.${entry.rewrite.receiver} names no TypeScript class | ${entry.rewrite.ts}`);
       continue;
