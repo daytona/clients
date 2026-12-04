@@ -1298,7 +1298,9 @@ TypeScript tool).
   65,536 bytes, so longer ids split every flush into more frames, and the
   same churn reaches 96 to 99 frames a second at 87 characters in every SDK, 100 at 88 (Go), and 146 to 160
   at 155 characters, where the server refuses 10 to 12 frames (the SDKs
-  pace subscribe ids, not frames). No extra rows; a burst can take one
+  pace subscribe ids, not frames); a churn of 200 ms waits at 155
+  characters refuses more (measured: 34 frames in Python, 33 in
+  TypeScript, 50 in Go). No extra rows; a burst can take one
   more frame than it would have without the forward flush. The window
   runs from the first queueing, and a move before the send keeps it while
   the new socket sends nothing; once the re-subscribe goes out on the new

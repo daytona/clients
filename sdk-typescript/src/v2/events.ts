@@ -74,8 +74,10 @@ export interface EventsHubConfig {
 
 /**
  * The hub settings for a public {@link SandboxEventsConfig} (seconds → ms).
- * `null` reads as Python reads `None`: `enabled` and `idleCloseSeconds` keep
- * their defaults, and `reconcileIntervalSeconds` disables the timer, as `0`.
+ * `null` is unset: `enabled` and `idleCloseSeconds` keep their defaults (as
+ * Python's `None` does for `idle_close`; Python's `enabled=None` turns events
+ * off instead, the documented exception), and `reconcileIntervalSeconds`
+ * disables the timer, as `0` (as Python's `reconcile_interval=None` does).
  */
 export function eventsHubConfig(config: SandboxEventsConfig | null | undefined): EventsHubConfig {
   // Validated (finite, non-negative) here, at construction; large values clamp

@@ -294,8 +294,10 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   0-20%, never shortened, drawn once per collection window
   (`confirmFetch.factor`, `confirmBatcher.random`), so reports read
   together at the same step fall due together and are gathered again. A target frame queued while a wait was busy with
-  a read, newer than the report, wins over a read that would raise
-  (`queuedTargetWins`; the other queued frames are handled next, `queued`),
+  a read, newer than the report, wins over a read that would raise, and is
+  decided as any target frame is (`queuedTargetWins` through `decide`: a
+  macOS start or resume reads once more after it; the other queued frames
+  are handled next, `queued`),
   except for a restart step a held target or a snapshot answering a
   subscribe sent before its confirmation began (`unconfirmedForStep`,
   applied on every path that takes a frame: `onEvent`, `queuedTargetWins`
@@ -304,8 +306,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   nothing, whether it showed a target or a terminal state, and the queued
   frames decide next, as Python and TypeScript ignore a read whose
   confirmation a newer frame dropped. A confirming read refused (401, 403,
-  a 404 that confirms nothing, a response that breaks the contract) takes
-  those frames first in the same way (`judge`). No read's answer and no
+  a 404, a response that breaks the contract) takes those frames first in
+  the same way (`judgeFailed`), so a 404 answering a report a newer frame
+  superseded does not complete a `Delete`. No read's answer and no
   timer decides a wait before the frames the hub handed to the watch until
   then (some still on their way from the watch's backlog,
   `drainDelivered`): a batched read's answer, its failure included, is
@@ -313,7 +316,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `judgeDelivered`), and a spent budget decides through `atDeadline`
   wherever it is found (the deadline's timer, a batched answer that arrives
   after it, a stored read reached past it, a report a newer frame no longer
-  lets stand), as Python and TypeScript dispatch a frame when it arrives.
+  lets stand), as Python and TypeScript dispatch a frame when it arrives;
+  a due re-read, and the final check's LIMIT and unsent signals, take those
+  frames before they start a read (`onReread`, `queueDelivered`).
   A close and a cancellation, the caller's own context deadline included,
   still win at once; a macOS `start()` / `resume()`'s read after its target
   decides on its own.
