@@ -2335,3 +2335,54 @@ func TestSocketOnly_onTheRealHubATargetDeliveredBeforeTheFinalChecksReadAnswersW
 	_, batches, _, _ := api.counts()
 	require.Equal(t, 1, batches)
 }
+
+func TestSocketOnly_aRoutingMoveRegroupsTheBatchedReadsByEndpoint(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the mints answer 404, so every wait is read in batches; a's
+		// region learned "old" and c's "new".
+		api := newSocketOnlyAPI(t, func(string) string { return "booting" })
+		api.mint = func(int) (int, http.Header) { return http.StatusNotFound, nil }
+		client := api.pipeClient(t)
+		source, ok := client.stateSource.(*eventsStateSource)
+		require.True(t, ok)
+		hub := source.hub
+		hub.Learn("region-a", "old")
+		hub.Learn("region-c", "new")
+		ended := make(chan error, 2)
+		for _, id := range []string{"a-region-a", "c-region-c"} {
+			sandbox, err := client.lifecycleSandbox(id)
+			require.NoError(t, err)
+			go func() { ended <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second}) }()
+		}
+		time.Sleep(500 * time.Millisecond)
+		synctest.Wait()
+		api.mu.Lock()
+		before := len(api.batches)
+		api.mu.Unlock()
+		require.Equal(t, 2, before)
+		// When: a's region learns "new".
+		hub.Learn("region-a", "new")
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		// Then: from a's next round on, a and c are read together (Go
+		// re-places a member before its batch's next round, so c's batch may
+		// send once more alone before that); no request mixes endpoints.
+		api.mu.Lock()
+		later := slices.Clone(api.batches[before:])
+		api.mu.Unlock()
+		require.GreaterOrEqual(t, len(later), 3)
+		for index, batch := range later {
+			ids := strings.Split(batch["ids"][0], ",")
+			slices.Sort(ids)
+			if index == 0 && len(ids) == 1 {
+				require.Equal(t, []string{"c-region-c"}, ids)
+				continue
+			}
+			require.Equal(t, []string{"a-region-a", "c-region-c"}, ids)
+		}
+		// The waits run out.
+		for range 2 {
+			require.ErrorIs(t, <-ended, ErrRequestTimeout)
+		}
+	})
+}
