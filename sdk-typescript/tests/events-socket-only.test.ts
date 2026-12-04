@@ -4792,8 +4792,8 @@ describe('learned values and region tags key sockets apart', () => {
   })
 
   it("re-learning from a value equal to another region's tag moves only that region's ids", async () => {
-    // Region b learned "regiona" (region a's own tag), then learns "cell-x".
-    // Only b's id moves, to the "cell-x" socket (dialling region b); region
+    // Region b learned "regiona" (region a's own tag), then learns "endpoint-x".
+    // Only b's id moves, to the "endpoint-x" socket (dialling region b); region
     // a's socket keeps its tag key and its own id, and is never unsubscribed.
     useVirtualTime()
     const api = fakeApi(() => 'booting')
@@ -4808,16 +4808,16 @@ describe('learned values and region tags key sockets apart', () => {
       h.learn('ghi-regionb', 'regiona')
       void h.wait('ghi-regionb', started(), { reader: api.instance }).then((o) => { states[1] = o.state }, () => undefined)
       await jest.advanceTimersByTimeAsync(1_000)
-      h.learn('ghi-regionb', 'cell-x')
+      h.learn('ghi-regionb', 'endpoint-x')
       await jest.advanceTimersByTimeAsync(1_000)
       expect(dialled).toEqual([['regiona', own], ['regionb', firstLearned], ['regionb', secondLearned]])
       expect(own.subscribed()).toEqual([['abc-regiona']])
       expect(firstLearned.subscribed()).toEqual([['ghi-regionb']])
       expect(secondLearned.subscribed()).toEqual([['ghi-regionb']])
       expect(unsubscribes(own)).toEqual([])
-      expect(layout(sockets())).toEqual({ 'r:regiona': ['regiona', ['abc-regiona']], 'l:cell-x': ['regionb', ['ghi-regionb']] })
+      expect(layout(sockets())).toEqual({ 'r:regiona': ['regiona', ['abc-regiona']], 'l:endpoint-x': ['regionb', ['ghi-regionb']] })
       expect(keyOf(sockets(), own)).toBe('r:regiona')
-      expect(keyOf(sockets(), secondLearned)).toBe('l:cell-x')
+      expect(keyOf(sockets(), secondLearned)).toBe('l:endpoint-x')
       expect(api.batches).toEqual([])
       expect(api.singleReads).toEqual([])
       own.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
@@ -4831,10 +4831,10 @@ describe('learned values and region tags key sockets apart', () => {
 
   it('a region retry lands on a socket that dials the region', async () => {
     // Region c learned "regionb" (region b's own tag); region b then learns
-    // "cell-x" (its socket becomes that learned socket). A NOT_FOUND for c's
+    // "endpoint-x" (its socket becomes that learned socket). A NOT_FOUND for c's
     // id on its learned socket re-places it on region c's socket and forgets
     // c's value; a new c wait joins it there. A NOT_FOUND for b's id on
-    // "cell-x" re-places it on region b's own socket. Every id ends on a
+    // "endpoint-x" re-places it on region b's own socket. Every id ends on a
     // socket that dials its own region.
     useVirtualTime()
     const api = fakeApi(() => 'booting')
@@ -4854,7 +4854,7 @@ describe('learned values and region tags key sockets apart', () => {
       h.learn('def-regionc', 'regionb')
       track('def-regionc')
       await advanceUntil(() => cLearned.subscribed().length > 0)
-      h.learn('abc-regionb', 'cell-x')
+      h.learn('abc-regionb', 'endpoint-x')
       await jest.advanceTimersByTimeAsync(1_000)
       cLearned.inject({ type: 'error', id: 'def-regionc', code: 'NOT_FOUND', was_known: false })
       await jest.advanceTimersByTimeAsync(1_000)
@@ -4871,7 +4871,7 @@ describe('learned values and region tags key sockets apart', () => {
         'r:regionc': ['def-regionc', 'ghi-regionc'],
         'r:regionb': ['abc-regionb'],
       })
-      expect(keyOf(sockets(), bSocket)).toBe('l:cell-x')
+      expect(keyOf(sockets(), bSocket)).toBe('l:endpoint-x')
       expect(bSocket.subscribed()).toEqual([['abc-regionb']])
       expect(cLearned.subscribed()).toEqual([['def-regionc']])
       expect(cRegional.subscribed()).toEqual([['def-regionc'], ['ghi-regionc']])
@@ -4886,7 +4886,7 @@ describe('learned values and region tags key sockets apart', () => {
 
   it("re-learning from a shared learned value moves only that region's ids", async () => {
     // Regions a and b both learned "shared": their ids ride one learned
-    // socket. Region a then learns "cell-y": only a's id moves, to a socket
+    // socket. Region a then learns "endpoint-y": only a's id moves, to a socket
     // dialling region a; b's stays on "shared".
     useVirtualTime()
     const api = fakeApi(() => 'booting')
@@ -4900,13 +4900,13 @@ describe('learned values and region tags key sockets apart', () => {
       void h.wait('abc-regiona', started(), { reader: api.instance }).then((o) => { states[0] = o.state }, () => undefined)
       void h.wait('ghi-regionb', started(), { reader: api.instance }).then((o) => { states[1] = o.state }, () => undefined)
       await advanceUntil(() => shared.subscribed().flat().length === 2)
-      h.learn('abc-regiona', 'cell-y')
+      h.learn('abc-regiona', 'endpoint-y')
       await jest.advanceTimersByTimeAsync(1_000)
       expect(moved.subscribed()).toEqual([['abc-regiona']])
       expect(unsubscribes(shared)).toEqual([['abc-regiona']])
       expect(dialled.map(([region]) => region)).toEqual(['regiona', 'regiona'])
-      expect(layout(sockets())).toEqual({ 'l:shared': ['regiona', ['ghi-regionb']], 'l:cell-y': ['regiona', ['abc-regiona']] })
-      expect(Object.fromEntries(learnedOf(h))).toEqual({ regiona: 'cell-y', regionb: 'shared' })
+      expect(layout(sockets())).toEqual({ 'l:shared': ['regiona', ['ghi-regionb']], 'l:endpoint-y': ['regiona', ['abc-regiona']] })
+      expect(Object.fromEntries(learnedOf(h))).toEqual({ regiona: 'endpoint-y', regionb: 'shared' })
       shared.inject({ type: 'event', id: 'ghi-regionb', status: 'running', version: 2 })
       moved.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
       await jest.advanceTimersByTimeAsync(0)

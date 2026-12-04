@@ -6395,8 +6395,8 @@ async def test_a_learned_value_equal_to_another_regions_tag_retries_by_region(
 async def test_relearning_from_a_value_equal_to_another_regions_tag_moves_only_that_regions_ids(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Region b learned "region-a" (region a's own tag), then learns "cell-x".
-    # Only b's id moves, to the "cell-x" socket (dialling region b); region
+    # Region b learned "region-a" (region a's own tag), then learns "endpoint-x".
+    # Only b's id moves, to the "endpoint-x" socket (dialling region b); region
     # a's socket keeps its tag key and its own id, and is never unsubscribed.
     clock = _VirtualTime(monkeypatch)
     fc = FakeConnector()
@@ -6419,14 +6419,14 @@ async def test_relearning_from_a_value_equal_to_another_regions_tag_moves_only_t
             hub.learn("ghi-region-b", "region-a")
             tasks.append(asyncio.create_task(hub.wait("ghi-region-b", predicate, timeout=0)))
             await clock.advance(1.0)
-            hub.learn("ghi-region-b", "cell-x")
+            hub.learn("ghi-region-b", "endpoint-x")
             await clock.advance(1.0)
             assert {key: (sock.region, sorted(sock.subscriptions)) for key, sock in hub._sockets.items()} == {
                 _region_key("region-a"): ("region-a", ["abc-region-a"]),
-                _learned_key("cell-x"): ("region-b", ["ghi-region-b"]),
+                _learned_key("endpoint-x"): ("region-b", ["ghi-region-b"]),
             }
             assert _socket_of(hub, own).key == _region_key("region-a")
-            assert _socket_of(hub, second_learned).key == _learned_key("cell-x")
+            assert _socket_of(hub, second_learned).key == _learned_key("endpoint-x")
             assert _dialled(fc) == [
                 ("region-a", own),
                 ("region-b", first_learned),
@@ -6453,10 +6453,10 @@ async def test_a_region_retry_lands_on_a_socket_that_dials_the_region(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Region c learned "region-b" (region b's own tag); region b then learns
-    # "cell-x" (its socket becomes that learned socket). A NOT_FOUND for c's
+    # "endpoint-x" (its socket becomes that learned socket). A NOT_FOUND for c's
     # id on its learned socket re-places it on region c's socket and forgets
     # c's value; a new c wait joins it there. A NOT_FOUND for b's id on
-    # "cell-x" re-places it on region b's own socket. Every id ends on a
+    # "endpoint-x" re-places it on region b's own socket. Every id ends on a
     # socket that dials its own region.
     clock = _VirtualTime(monkeypatch)
     fc = FakeConnector()
@@ -6480,7 +6480,7 @@ async def test_a_region_retry_lands_on_a_socket_that_dials_the_region(
             hub.learn("def-region-c", "region-b")
             tasks.append(asyncio.create_task(hub.wait("def-region-c", predicate, timeout=0)))
             await _advance_until(clock, lambda: bool(_subscribed(c_learned)))
-            hub.learn("abc-region-b", "cell-x")
+            hub.learn("abc-region-b", "endpoint-x")
             await clock.advance(1.0)
             c_learned.inject({"type": "error", "id": "def-region-c", "code": "NOT_FOUND", "was_known": False})
             await clock.advance(1.0)
@@ -6503,7 +6503,7 @@ async def test_a_region_retry_lands_on_a_socket_that_dials_the_region(
                 _region_key("region-c"): ["def-region-c", "ghi-region-c"],
                 _region_key("region-b"): ["abc-region-b"],
             }
-            assert _socket_of(hub, b_socket).key == _learned_key("cell-x")
+            assert _socket_of(hub, b_socket).key == _learned_key("endpoint-x")
             assert _subscribed(b_socket) == [["abc-region-b"]]
             assert _subscribed(c_learned) == [["def-region-c"]]
             assert _subscribed(c_regional) == [["def-region-c"], ["ghi-region-c"]]
@@ -6522,7 +6522,7 @@ async def test_relearning_from_a_shared_learned_value_moves_only_that_regions_id
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Regions a and b both learned "shared": their ids ride one learned
-    # socket. Region a then learns "cell-y": only a's id moves, to a socket
+    # socket. Region a then learns "endpoint-y": only a's id moves, to a socket
     # dialling region a; b's stays on "shared", which is never unsubscribed.
     clock = _VirtualTime(monkeypatch)
     fc = FakeConnector()
@@ -6544,18 +6544,18 @@ async def test_relearning_from_a_shared_learned_value_moves_only_that_regions_id
             tasks.append(asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0)))
             tasks.append(asyncio.create_task(hub.wait("ghi-region-b", predicate, timeout=0)))
             await _advance_until(clock, lambda: sum(map(len, _subscribed(shared))) == 2)
-            hub.learn("abc-region-a", "cell-y")
+            hub.learn("abc-region-a", "endpoint-y")
             await clock.advance(1.0)
             assert {key: (sock.region, sorted(sock.subscriptions)) for key, sock in hub._sockets.items()} == {
                 _learned_key("shared"): ("region-a", ["ghi-region-b"]),
-                _learned_key("cell-y"): ("region-a", ["abc-region-a"]),
+                _learned_key("endpoint-y"): ("region-a", ["abc-region-a"]),
             }
             assert [region for region, _ in _dialled(fc)] == ["region-a", "region-a"]
             assert _subscribed(moved) == [["abc-region-a"]]
             assert [frame["ids"] for frame in shared.sent_frames() if frame.get("type") == "unsubscribe"] == [
                 ["abc-region-a"]
             ]
-            assert hub._learned == {"region-a": "cell-y", "region-b": "shared"}
+            assert hub._learned == {"region-a": "endpoint-y", "region-b": "shared"}
             shared.inject({"type": "event", "id": "ghi-region-b", "status": "running", "version": 2})
             moved.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 2})
             await _advance_until(clock, lambda: all(task.done() for task in tasks))
