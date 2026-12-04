@@ -1,0 +1,28 @@
+sdk-python/tests/test_desktop_settings.py
+  s_452c5947994872::t_de6b21ebc816d4 108-109
+sdk-python/src/daytona/v2/_desktop_core.py
+  s_452c5947994872::t_de6b21ebc816d4 34-35,51
+sdk-typescript/src/v2/desktop.ts
+  s_452c5947994872::t_de6b21ebc816d4 28-29,62,72-75,80,90-91
+sdk-typescript/tests/desktop-create.test.ts
+  s_452c5947994872::t_de6b21ebc816d4 88-89,110
+  s_452c5947994872::t_2607a7531671e6 130-149
+sdk-python/src/daytona/v2/desktop.py
+  s_452c5947994872::t_de6b21ebc816d4 28-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "44d595ea78c33a573ab1789ef25902937397d3f6",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
