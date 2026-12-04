@@ -18,9 +18,12 @@ of a plain read, an id a complete batched read omits, or the events stream's
 not-found when the stream reports it knew the sandbox (`was_known`) or the
 client has seen a snapshot or event of it (`known`; `dispatchNotFound`)); the handle is updated to `destroyed`. A
 not-found from a stream chosen from an earlier API response (a learned
-endpoint) is no answer, whatever `was_known` says: the client forgets that
-endpoint for the region and asks once more on the stream of the sandbox's
-region, and only that stream's not-found counts. A 404
+endpoint, `SocketState.learned`, the socket's own, never the region map) is
+no answer, whatever `was_known` says: the client forgets that endpoint for
+the region and moves every sandbox of that region waited on there to the
+region's stream in one batch (`retryRegion`); sandboxes of other regions
+stay, the old stream's later frames for the moved ones decide nothing, and
+only the region stream's not-found counts. A 404
 of the batched-read request itself is a 501 `NotSupportedError`, never
 completion, and any other failure of that request is marked
 (`batchRequestFailures`) and ends the wait with its error. Batched reads (`events.ts`) carry at most `BATCH_MAX_IDS` (200)

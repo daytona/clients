@@ -136,8 +136,11 @@ deletion, then waits for `destroyed`. A 404 for the sandbox during that wait
 omits and the
 events stream's not-found when the stream reports it knew the sandbox
 (`was_known`) or the client has seen a snapshot or event of it (`_known`);
-a not-found from a stream chosen from a learned endpoint is no answer (the
-client asks once more on the sandbox's region stream); the handle is updated to `destroyed` (raw state
+a not-found from a stream chosen from a learned endpoint is no answer
+(`_SocketState.learned`, the socket's own, never the region map: every
+sandbox of that region waited on there moves to the region's stream in one
+batch, `_retry_region`, and the old stream's later frames for them decide
+nothing); the handle is updated to `destroyed` (raw state
 `deleted`). A failed batched-read request is never one: its 404 is a 501
 `NotSupportedError` (`_batch_route_missing`), and any other failure of it is
 marked (`mark_batch_request_failure`), so `delete()` raises it

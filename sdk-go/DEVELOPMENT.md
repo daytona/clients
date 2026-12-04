@@ -385,10 +385,15 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   socket's per-id cooldown; `finalAnswered`). Other ids' frames and pongs do
   not count, and a move to another session (`WatchLiveness.Moves`) starts the
   check over there (`checkMoved`). A `NOT_FOUND` decides the wait only when
-  it is final: from a session the hub chose from a learned endpoint, it
-  forgets that endpoint for the region and moves the id to the region's
-  session, which is asked once more (`session.retryRegion`, from
-  `dispatch.go`; the move starts the check over); otherwise one with
+  it is final: from a session the hub chose from a learned endpoint (the
+  session's own `learned`, set when it is created or re-keyed for one; not
+  the region map, so every NOT_FOUND from it is handled alike) it is no
+  answer: the hub forgets the region's endpoint if it still names that
+  session, and moves every watched id of that region there to the region's
+  session, which subscribes them in its next flush (`session.retryRegion`,
+  from `dispatch.go`; the move starts each one's check over; ids of other
+  regions stay, and the old session ignores later frames for the moved
+  ids, which it now holds only as tombstones without listeners); otherwise one with
   `was_known=false`, for an id the hub has seen no snapshot or event of
   (`remember`), moves the wait to the batched reads, and only one for a
   known id ends it (`ErrNotFound`; for `Delete`, done). A session that reads

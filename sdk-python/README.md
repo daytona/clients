@@ -1692,9 +1692,11 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   reads the sandbox in batches, as below, instead of failing. Any not-found
   from a stream the client chose for that sandbox from an earlier API
   response, rather than by its region, is not taken as an answer, whatever
-  `was_known` says: the client forgets that stream for every sandbox of
-  that region (until a later API response names it again) and asks once
-  more on the stream of the sandbox's region. Otherwise a not-found for a sandbox
+  `was_known` says, for every sandbox of that region on that stream: the
+  client forgets that stream for the region (until a later API response
+  names it again) and asks once more about all of them, together, on the
+  stream of the region; sandboxes of other regions on the same stream stay
+  on it. Otherwise a not-found for a sandbox
   the stream knew (`was_known=true`), or one the client has already seen a
   snapshot or event of, is final: the wait ends with
   `NotFoundError` (for `delete()`, done).
