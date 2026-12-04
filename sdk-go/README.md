@@ -288,6 +288,9 @@ provides `CPUArchAMD64` and `CPUArchARM64` for both sandbox and image options.
 separately (zero or `WaitForever` means no SDK deadline); the sandbox then
 receives its full `Wait`.
 Build failures return `*ImageBuildFailedError` without creating a sandbox.
+A suspended organization (`ErrOrgSuspended`) or a project at its monthly budget
+(`ErrProjectBudgetExceeded`) refuses the build, also in `Images().Build`,
+`BuildFromContext` and `BuildAndWait`.
 An exhausted `BuildTimeout` returns `*ImageBuildTimeoutError` (it matches
 `ErrRequestTimeout`), whose `ImageID` names the image that keeps building.
 Anonymous images expire under their idle-retention policy.

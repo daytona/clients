@@ -33,7 +33,9 @@ type CreateFromBuildOptions struct {
 // Wait budget. A failed build returns ImageBuildFailedError, including its image
 // ID; an exhausted build budget returns ImageBuildTimeoutError, which names
 // the still-building image and matches ErrRequestTimeout. Neither creates a
-// sandbox. Caller context cancellation applies to both stages.
+// sandbox. A suspended organization (ErrOrgSuspended) or a project at its
+// monthly budget (ErrProjectBudgetExceeded) refuses a new build. Caller context
+// cancellation applies to both stages.
 //
 // After image readiness, errors and returned handles behave exactly as Create:
 // an accepted create returns its last observed handle even when its wait fails.

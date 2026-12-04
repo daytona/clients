@@ -293,7 +293,9 @@ class Daytona:
         ``build_timeout`` raises :class:`ImageBuildTimeoutError` (a
         :class:`RequestTimeoutError`); both carry the image's ``image_id``, and
         in both cases no sandbox exists (the timed-out build keeps running).
-        Then the sandbox is created exactly as by :meth:`create` with the same
+        A suspended organization (:class:`OrgSuspendedError`) or a project at
+        its monthly budget (:class:`ProjectBudgetExceededError`) refuses a new
+        build. Then the sandbox is created exactly as by :meth:`create` with the same
         keywords — ``wait_seconds`` is the create's
         own wait, and the create never raises because of how that wait ended.
 
@@ -565,8 +567,9 @@ class Daytona:
         An unset budget is returned with nullable limit and period fields. The key needs the
         ``read:spending`` permission. Spend is calculated at list price, before
         credits, and lags usage by several minutes. While the project is over
-        its budget, creating or starting a sandbox in it, or starting a
-        Dockerfile image build, raises ``ProjectBudgetExceededError``.
+        its budget, creating, starting, resuming, restarting or forking a
+        sandbox in it, reserving or renewing a Mac, or starting a Dockerfile
+        image build raises ``ProjectBudgetExceededError``.
         """
         return self._bridge.call(lambda: self._impl.get_project_budget())
 

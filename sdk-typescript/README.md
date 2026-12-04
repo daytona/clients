@@ -76,6 +76,12 @@ options (source, region, CPU architecture) throws `ImageNameTakenError` (409
 image (a failed one is imported again). Capturing or promoting to a name that
 exists throws `ImageNameTakenError` too.
 
+A request that would start a new Dockerfile build (`images.build()`,
+`images.buildFromContext()`, `createFromBuild()`) throws `OrgSuspendedError`
+(402 `ORG_SUSPENDED`) for a suspended organization and
+`ProjectBudgetExceededError` (402 `PROJECT_BUDGET_EXCEEDED`) for a project at
+its monthly budget.
+
 The root client is the only way to build a client: `daytona.v2` and
 `daytona.v0` are its namespace clients. `@daytona/sdk/v2` exports v2's resource
 types, builders and errors, but not a client (`import { Daytona } from
@@ -718,7 +724,9 @@ pass (`$PATH` is not expanded); a blank value, or one with a control character
 a failed build throws `ImageBuildFailedError`, and an expired build budget
 throws `ImageBuildTimeoutError` (a `RequestTimeoutError`); both carry the
 image's `imageId`. A timed-out build keeps running: follow, wait on or delete
-it by that id. The sandbox then gets the full, independent
+it by that id. A suspended organization or a project at its monthly budget
+refuses the build (`OrgSuspendedError` / `ProjectBudgetExceededError`). The
+sandbox then gets the full, independent
 `waitSeconds` budget.
 
 In Node.js, a builder can copy local files into the image. `addLocalFile`,
