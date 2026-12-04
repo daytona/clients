@@ -1205,7 +1205,12 @@ class AsyncSandbox:
         cannot go out in that time, or the id is refused with ``LIMIT``). When the socket cannot open, or events are off, the hub reads
         the sandbox with the batched reads; a read decides at once, and the
         handle takes its state and error message and every other field it
-        carries, keeping the ones it omits.
+        carries, keeping the ones it omits. The socket's own credential
+        refusals are the exception: three closes in a row refusing the
+        credential (close code 4401) end the socket's waits with
+        :class:`AuthenticationError` (401, ``UNAUTHORIZED``, source ``SDK``),
+        and a stream ticket refused with 401 or 403 ends them with that API
+        error; neither is read in batches.
         ``read_after_target`` (a macOS start or resume, whose boot mode and
         reservation change; asked when the report arrives, since a read during
         the wait may have learned the class) follows a reported target with one
@@ -1508,7 +1513,11 @@ class AsyncSandbox:
         missing sandbox and a response that breaks the API contract
         (:class:`BadRequestError`) end the wait with their own error instead
         (a missing sandbox after a reported ``destroyed`` confirms it: that
-        raises :class:`SandboxTerminalStateError`). A
+        raises :class:`SandboxTerminalStateError`). The events stream's own
+        credential refusals end the wait without batched reads: three closes
+        in a row refusing the credential raise :class:`AuthenticationError`
+        (401, ``UNAUTHORIZED``), and a stream ticket refused with 401 or 403
+        raises that API error. A
         read that fails transiently (no response, a stalled read, HTTP 429
         other than ``LIMIT_EXCEEDED``, or a 5xx other than 501) is retried
         with back-off within the budget, and the timeout then carries the last

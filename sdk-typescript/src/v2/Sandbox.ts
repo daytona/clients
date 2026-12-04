@@ -1363,9 +1363,13 @@ export class Sandbox {
    * a closed client, a missing sandbox and a response that breaks the API
    * contract (`BadRequestError`) end the wait with their own error instead (a
    * missing sandbox after a reported `destroyed` confirms it: that throws
-   * `SandboxTerminalStateError`). A batched read that fails transiently is
-   * retried within the budget; the confirming read and the final check's one
-   * read are not. The same rules hold for the other lifecycle waits; the
+   * `SandboxTerminalStateError`). The events stream's own credential refusals
+   * end the wait without batched reads: three closes in a row refusing the
+   * credential throw `AuthenticationError` (401, `UNAUTHORIZED`), and a
+   * stream ticket refused with 401 or 403 throws that API error. A batched
+   * read that fails transiently is retried within the budget; the confirming
+   * read and the final check's one read are not. The same rules hold for the
+   * other lifecycle waits; the
    * create and fork waits observe the same way, but once the request was
    * accepted they return the handle when their wait ends with an SDK error.
    * The handle takes a stream report's state and error

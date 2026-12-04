@@ -641,7 +641,11 @@ class Sandbox:
         missing sandbox and a response that breaks the API contract
         (:class:`BadRequestError`) end the wait with their own error instead
         (a missing sandbox after a reported ``destroyed`` confirms it: that
-        raises :class:`SandboxTerminalStateError`). A
+        raises :class:`SandboxTerminalStateError`). The events stream's own
+        credential refusals end the wait without batched reads: three closes
+        in a row refusing the credential raise :class:`AuthenticationError`
+        (401, ``UNAUTHORIZED``), and a stream ticket refused with 401 or 403
+        raises that API error. A
         read that fails transiently (no response, a stalled read, HTTP 429
         other than ``LIMIT_EXCEEDED``, or a 5xx other than 501) is retried
         with back-off within the budget, and the timeout then carries the last

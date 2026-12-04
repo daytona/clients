@@ -30,7 +30,10 @@ import (
 // *SandboxTerminalStateError for the reported state. The handle takes a
 // stream report's state and error message, keeping its other fields as of the
 // last read (Refresh reloads them); a batched read also replaces every field
-// it carries. Caller cancellation is never hidden.
+// it carries. Caller cancellation is never hidden. The events socket's own
+// credential refusals (three closes in a row refusing the credential, or a
+// stream ticket refused with 401 or 403) move its waits to the batched reads,
+// where the API's own refusal (ErrAuthentication, ErrForbidden) ends them.
 // A transient failure of a polling or batched read (no response, a client
 // read timeout, HTTP 429 other than LIMIT_EXCEEDED, or a 5xx other than 501)
 // is retried after a backoff of 200 ms doubling to 5 s, or RetryAfter when
