@@ -1934,7 +1934,14 @@ class AsyncSandbox:
         remains; with the budget spent, or when that read fails, the reported
         state is raised; a batched read decides at once, with no further
         read). Refused credentials and a closed client end the wait with their
-        own error instead. A sandbox the server no longer finds while waiting counts as destroyed. Deleting the sandbox's image or snapshot
+        own error instead. A sandbox the server no longer finds while waiting
+        counts as destroyed: a plain read of it answering 404, a complete
+        batched read whose successful answer omits it, or the events stream's
+        not-found as the README describes. A batched read request that fails
+        is never a missing sandbox and never completes the delete: a transient
+        failure is retried within the budget, and any other ends the wait with
+        its error (the request's own 404 as :class:`NotSupportedError`, 501).
+        Deleting the sandbox's image or snapshot
         right afterwards may still be refused with 409 for a while:
         ``images.delete()`` and ``snapshots.delete()`` retry it when the API
         answers ``SANDBOX_TRANSITION_IN_PROGRESS``, and raise a plain

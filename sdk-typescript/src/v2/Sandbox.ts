@@ -1184,7 +1184,13 @@ export class Sandbox {
    * reports is confirmed with one read first, while the wait has budget left
    * and unless it already came from a full read; with the budget spent, or
    * when that read fails, the reported state is thrown. Refused credentials
-   * and a closed client end the wait with their own error instead.
+   * and a closed client end the wait with their own error instead. "No
+   * longer found" is a plain read of the sandbox answering 404, a complete
+   * batched read whose successful answer omits it, or the events stream's
+   * not-found as the README describes. A batched read request that fails is
+   * never a missing sandbox and never completes the delete: a transient
+   * failure is retried within the budget, and any other ends the wait with
+   * its error (the request's own 404 as `NotSupportedError`, 501).
    * Deleting the sandbox's image or snapshot right afterwards may still be
    * refused with 409 for a while: `images.delete()` and `snapshots.delete()`
    * retry it when the API answers `SANDBOX_TRANSITION_IN_PROGRESS`, and throw a

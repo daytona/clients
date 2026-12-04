@@ -141,6 +141,13 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 // Timeout defaults to 60 seconds; NoWait returns after acceptance. A failed
 // completion returns ErrRequestTimeout or *SandboxTerminalStateError.
 //
+// The sandbox counts as gone when a plain read of it answers 404, when a
+// complete batched read's successful answer omits it, or on the events
+// socket's not-found as the README describes. A batched read request that
+// fails is never a missing sandbox and never completes the delete: a
+// transient failure is retried within the budget, and any other ends the wait
+// with its error (the request's own 404 as ErrNotImplemented, 501).
+//
 // The platform releases the sandbox's image and volumes a few seconds after it
 // is destroyed: deleting them right away can return ErrConflict for a short
 // while, so retry such a delete after a moment.
