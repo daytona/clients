@@ -77,7 +77,9 @@ class DesktopResolutionJSON(TypedDict):
 
 
 class DesktopSettingsJSON(TypedDict):
-    """Create-time desktop metadata in a serialized sandbox handle."""
+    """:class:`DesktopSettings` in a serialized sandbox handle: the settings the
+    sandbox was created with, or for a restored or forked sandbox the ones
+    captured from its source."""
 
     environment: DesktopEnvironment
     rawEnvironment: str
