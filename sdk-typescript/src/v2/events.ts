@@ -33,6 +33,7 @@ import { MAX_TIMER_DELAY_MS, badRequest, optionalSeconds } from './options.js'
 import { READ_RETRY_MAX_DELAY_MS, READ_RETRY_MIN_DELAY_MS, isRetryableReadError, retryAfterMs } from './readRetry.js'
 import { assertSandboxResponse, metadataFromSandbox } from './sandboxMetadata.js'
 import { ambientText, hasLoneSurrogate, strip } from './pyText.js'
+import { pathSegment } from './pathSegment.js'
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -539,9 +540,10 @@ export function otherKind(sandboxId: string): string | undefined {
 
 /** Throws the `BadRequestError` a read of `sandboxId` would give when no request can carry it, or it is a well-formed id of another kind: every wait and lifecycle call refuses it before any request. */
 export function refuseUnreadableId(sandboxId: string): void {
-  // A lone surrogate cannot be URL-encoded: no request path or query can
-  // carry it (the rule of every path id, `pathSegment`).
-  if (hasLoneSurrogate(sandboxId)) throw badRequest('sandbox id must not contain a surrogate code point')
+  // The rule of every path id (`pathSegment`): not blank, not `.` or `..`
+  // (either would resolve to another path), and no lone surrogate (it cannot
+  // be URL-encoded: no request path or query can carry it).
+  pathSegment(sandboxId, 'sandbox id')
   // No request can carry it (a subscribe frame or a batched read).
   if (idCost(sandboxId) > BATCH_MAX_ID_BYTES) throw idTooLong(sandboxId)
   // The API refuses a read of an id of another kind with 400, and a batched

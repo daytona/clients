@@ -917,3 +917,50 @@ it.each(['', '  '])('refuses a volumes.create() response whose id is %j', async 
     await api.close()
   }
 })
+
+it.each([
+  ['get', '.'],
+  ['get', '..'],
+  ['list', '.'],
+  ['list', '..'],
+] as const)('%s refuses a sandbox named %s, which no request path can carry, and sends nothing after it', async (via, id) => {
+  // A handle with such an id would send its lifecycle requests to another
+  // path (`/sandboxes/../stop` is `/stop`).
+  const sandbox = { id, class: 'linux', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, port_map: [], region_id: 'regiona' }
+  const api = await startFakeApi([{ status: 200, body: via === 'get' ? sandbox : { items: [sandbox], sandboxes: [sandbox], next_cursor: null } }])
+  const client = clientAt(api.url)
+  try {
+    const call = via === 'get' ? client.v2.get('sbx') : client.v2.list()
+    const error = await call.then(() => undefined, (failure: unknown) => failure)
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: 'sandbox response has an unusable id' })
+    expect(api.requests).toHaveLength(1)
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it.each(['.', '..', '', '  '])('refuses a lifecycle call or wait on a handle named %p before any request', async (id) => {
+  // The lifecycle and wait preflight applies the path-id rule.
+  const api = await startFakeApi([])
+  const sandbox = createSandbox({ id, class: 'linux', status: 'stopped' }, createHttpClient(api.url, 'key'))
+  try {
+    for (const call of [
+      () => sandbox.start({ timeoutSeconds: 5 }),
+      () => sandbox.stop({ timeoutSeconds: 5 }),
+      () => sandbox.pause({ timeoutSeconds: 5 }),
+      () => sandbox.resume({ timeoutSeconds: 5 }),
+      () => sandbox.restart({ timeoutSeconds: 5 }),
+      () => sandbox.delete({ timeoutSeconds: 5 }),
+      () => sandbox.wait({ timeoutSeconds: 5 }),
+    ]) {
+      const error = await call().then(() => undefined, (failure: unknown) => failure)
+      expect(error).toBeInstanceOf(BadRequestError)
+      expect((error as Error).message).toMatch(/^sandbox id must/)
+    }
+    expect(api.requests).toHaveLength(0)
+  } finally {
+    await api.close()
+  }
+})

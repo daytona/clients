@@ -52,8 +52,8 @@ from ._core import (
     RequestSpec,
     ambient_text,
     expect_object,
-    has_surrogate,
     loads_json,
+    path_segment,
     sandbox_state,
 )
 from ._read_retry import (
@@ -402,10 +402,10 @@ def refuse_unreadable_id(sandbox_id: str) -> None:
     """Raise the ``BadRequestError`` a read of ``sandbox_id`` would give when
     no request can carry it, or it is a well-formed id of another kind: every
     wait and lifecycle call refuses it before any request."""
-    if has_surrogate(sandbox_id):
-        # No UTF-8 form: no request path or query can carry it (the rule of
-        # every path id, ``path_segment``).
-        raise create_error("sandbox id must not contain a surrogate code point", 400, "BAD_REQUEST", "SDK")
+    # The rule of every path id (``path_segment``): not blank, not ``.`` or
+    # ``..`` (either would resolve to another path), and no surrogate (no
+    # UTF-8 form: no request path or query can carry it).
+    path_segment(sandbox_id, "sandbox id")
     if len(quote(sandbox_id, safe="")) + 3 > _BATCH_MAX_ID_BYTES:
         # No request can carry it (a subscribe frame or a batched read).
         raise _id_too_long(sandbox_id)

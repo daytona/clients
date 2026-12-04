@@ -6982,3 +6982,66 @@ async def test_a_routing_move_sends_no_held_request_for_a_batched_wait(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("bad", [".", ".."])
+@pytest.mark.parametrize("via", ["get", "list"])
+async def test_a_sandbox_response_whose_id_no_request_path_can_carry_is_refused(
+    monkeypatch: pytest.MonkeyPatch, via: str, bad: str
+) -> None:
+    # A get or list answer naming the sandbox `.` or `..`: a handle with it
+    # would send its lifecycle requests to another path (`POST /stop`). The
+    # answer is refused, and nothing follows it.
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    client = _client(monkeypatch, FakeConnector())
+    paths: List[str] = []
+    detail = {**_sandbox_detail_payload("abc-region-a", "running"), "id": bad}
+
+    def route(request: httpx.Request) -> httpx.Response:
+        paths.append(f"{request.method} {request.url.raw_path.decode()}")
+        if request.url.path == "/sandboxes/abc-region-a":
+            return httpx.Response(200, json=detail)
+        return httpx.Response(200, json={"items": [detail], "sandboxes": [detail], "next_cursor": None})
+
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.route().mock(side_effect=route)
+            with pytest.raises(BadRequestError, match="sandbox detail response has an unusable id"):
+                if via == "get":
+                    await client.get("abc-region-a")
+                else:
+                    await client.list()
+        assert paths == (["GET /sandboxes/abc-region-a"] if via == "get" else ["GET /sandboxes/search"])
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("bad", [".", "..", "", "  "])
+async def test_a_handle_whose_id_no_request_path_can_carry_is_refused_before_any_request(
+    monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    # The lifecycle and wait preflight applies the path-id rule: a blank,
+    # `.` or `..` id is refused before any request.
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    client = _client(monkeypatch, FakeConnector())
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            anything = router.route().mock(return_value=httpx.Response(500))
+            handle = lazy_sandbox(client, bad)
+            for call in (
+                handle.start,
+                handle.stop,
+                handle.pause,
+                handle.resume,
+                handle.restart,
+                handle.delete,
+            ):
+                with pytest.raises(BadRequestError, match="sandbox id must"):
+                    await call(timeout=5)
+            with pytest.raises(BadRequestError, match="sandbox id must"):
+                await handle.wait(timeout=5)
+            assert anything.calls.call_count == 0
+    finally:
+        await client.close()
