@@ -107,6 +107,7 @@ async def test_create_sends_desktop_as_given(
         ({"resolution": {"width": 1280, "height": True}}, "desktop.resolution.height must be an integer"),
         ({"resolution": {"width": 1280}}, "desktop.resolution.height must be an integer"),
         ({"resolution": {"width": None, "height": 720}}, "desktop.resolution.width must be an integer"),
+        ({"environment": "\ud800"}, "desktop.environment must not contain a lone surrogate"),
     ],
 )
 @respx.mock
@@ -228,6 +229,8 @@ def test_generated_detail_model_keeps_desktop() -> None:
         {"environment": 1, "resolution": {"width": 1, "height": 1}},
         {"environment": "xfce", "resolution": {"width": "1280", "height": 720}},
         {"environment": "xfce", "resolution": {"width": -1, "height": 720}},
+        {"environment": "xfce", "resolution": {"width": 2147483648, "height": 720}},
+        {"environment": "xfce", "resolution": {"width": 1280, "height": 2147483648}},
     ],
 )
 @respx.mock

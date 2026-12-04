@@ -3,20 +3,27 @@
 
 """Desktop create option and metadata boundary mapping."""
 
-from typing import Final, Literal, TypeGuard
+from typing import Final, Literal, TypeGuard, get_args
 
 from . import _gen
-from ._core import _expect_model_from_dict
-from .desktop import DesktopResolution, DesktopSettings
+from ._core import _expect_model_from_dict, has_surrogate, int32_field
+from .desktop import DesktopEnvironment, DesktopResolution, DesktopSettings
 from .errors import create_error
-from .types import JsonObject, JsonValue, _enum_values
+from .types import JsonObject, JsonValue
 
 _CONFIG_FIELDS: Final[frozenset[str]] = frozenset({"environment", "resolution"})
 _RESOLUTION_FIELDS: Final[frozenset[str]] = frozenset({"width", "height"})
 
 
+# The public type's values decide what is known, so a value a contract refresh
+# adds stays `unknown` until the type lists it (a drift test pins the two).
+_KNOWN_ENVIRONMENTS: Final[frozenset[str]] = frozenset(
+    value for value in get_args(DesktopEnvironment) if value != "unknown"
+)
+
+
 def _known_environment(value: str) -> TypeGuard[Literal["xfce", "gnome"]]:
-    return value in _enum_values(_gen.api.DesktopEnvironment)
+    return value in _KNOWN_ENVIRONMENTS
 
 
 def _object_fields(value: object, name: str, known: frozenset[str]) -> dict[str, object]:
@@ -43,6 +50,10 @@ def desktop_config_body(value: object) -> JsonObject | None:
     if environment is not None:
         if not isinstance(environment, str):
             raise create_error("desktop.environment must be a string", 400, "BAD_REQUEST", "SDK")
+        if has_surrogate(environment):
+            raise create_error(
+                "desktop.environment must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK"
+            )
         body["environment"] = environment
     resolution = fields.get("resolution")
     if resolution is not None:
@@ -66,6 +77,9 @@ def desktop_settings_from_wire(value: JsonValue) -> DesktopSettings | None:
         value, _gen.api.DesktopSettings, "sandbox desktop", _gen.api.DesktopSettings.from_dict
     )
     environment = str(wire.environment.value)
+    # The contract's int32 axes (the generated model checks only the minimum).
+    for axis, size in (("width", wire.resolution.width), ("height", wire.resolution.height)):
+        int32_field(size, f"resolution.{axis}", "sandbox desktop", non_negative=True)
     return DesktopSettings(
         environment=environment if _known_environment(environment) else "unknown",
         raw_environment=environment,
