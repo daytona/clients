@@ -18,6 +18,7 @@ from typing_extensions import Self
 from .. import daytona as _async
 from .._bridge import SyncBridge
 from ..daytona import _UNSET_NETWORK_POLICY
+from ..desktop import DesktopConfig
 from ..image import ImageBuilder
 from ..types import (
     AuditActionList,
@@ -114,6 +115,7 @@ class Daytona:
         env: Optional[Mapping[str, str]] = None,
         labels: Optional[Mapping[str, str]] = None,
         resources: Optional[Resources] = None,
+        desktop: DesktopConfig | None = None,
         ports: Optional[Sequence[PortMapping]] = None,
         volumes: Optional[Sequence[VolumeMount]] = None,
         secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
@@ -148,6 +150,13 @@ class Daytona:
         a project lifecycle default overrides it, the platform lifetime timeout
         pauses persistent Linux sandboxes after 300 seconds (not an idle timeout);
         delete erases their writable state.
+
+        ``desktop`` (:class:`DesktopConfig`) provisions a Linux desktop;
+        ``{}`` asks for the server's default, XFCE at 1280x720. Whether desktop
+        creates are available depends on the deployment: where they are not,
+        the create raises :class:`FeatureNotEnabledError` (403
+        ``FEATURE_NOT_ENABLED``). Read the settings back with
+        ``sandbox.desktop`` after :meth:`Sandbox.refresh_data`.
 
         **Waiting.** The server holds this create briefly, so a sandbox that
         reaches ``started`` within that hold returns in one round trip; the SDK
@@ -232,6 +241,7 @@ class Daytona:
                     env=env,
                     labels=labels,
                     resources=resources,
+                    desktop=desktop,
                     ports=ports,
                     volumes=volumes,
                     secrets=secrets,
@@ -260,6 +270,7 @@ class Daytona:
         env: Optional[Mapping[str, str]] = None,
         labels: Optional[Mapping[str, str]] = None,
         resources: Optional[Resources] = None,
+        desktop: DesktopConfig | None = None,
         ports: Optional[Sequence[PortMapping]] = None,
         volumes: Optional[Sequence[VolumeMount]] = None,
         secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
@@ -322,6 +333,7 @@ class Daytona:
                     env=env,
                     labels=labels,
                     resources=resources,
+                    desktop=desktop,
                     ports=ports,
                     volumes=volumes,
                     secrets=secrets,

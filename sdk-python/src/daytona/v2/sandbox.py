@@ -72,6 +72,7 @@ from ._core import (
     sandbox_state,
     wait_budget_seconds,
 )
+from ._desktop_core import desktop_settings_from_wire
 from ._events import (
     WaitHub,
     WaitOutcome,
@@ -101,6 +102,7 @@ from .build_logs import (
     read_build_logs,
 )
 from .computer_use import AsyncComputerUseService
+from .desktop import DesktopSettings
 from .docker import AsyncDockerService
 from .errors import (
     AuthenticationError,
@@ -254,6 +256,7 @@ class AsyncSandbox:
             "raw_sandbox_class",
             "mac_boot_mode",
             "persistent",
+            "desktop",
             "spot",
             "spot_evicted_at",
             "lifecycle_policy",
@@ -533,6 +536,19 @@ class AsyncSandbox:
         pause/resume; ``None`` until known.
         """
         return self._info.persistent
+
+    @property
+    def desktop(self) -> DesktopSettings | None:
+        """The desktop settings the sandbox was created with (:class:`DesktopSettings`).
+
+        Not live state: ``computer_use.display.info()`` reports the live
+        display size. Read from every sandbox response that reports it;
+        ``get()`` and ``refresh_data()`` always do. ``None`` when the sandbox
+        has no desktop, and when the response did not report it: the create
+        and fork responses carry none, and ``list()`` and ``search()`` items
+        may omit it (``refresh_data()`` reads it).
+        """
+        return self._info.desktop
 
     @property
     def spot(self) -> Optional[bool]:
@@ -911,6 +927,15 @@ class AsyncSandbox:
             payload["rawSandboxClass"] = info.raw_sandbox_class
         if info.persistent is not None:
             payload["persistent"] = info.persistent
+        if info.desktop is not None:
+            payload["desktop"] = {
+                "environment": info.desktop.environment,
+                "rawEnvironment": info.desktop.raw_environment,
+                "resolution": {
+                    "width": info.desktop.resolution.width,
+                    "height": info.desktop.resolution.height,
+                },
+            }
         if info.spot is not None:
             payload["spot"] = info.spot
         if info.spot_evicted_at is not None:
@@ -2714,6 +2739,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         raw_sandbox_class=raw_class,
         mac_boot_mode=_wire_text(data.get("mac_boot_mode")),
         persistent=persistent if isinstance(persistent, bool) else None,
+        desktop=desktop_settings_from_wire(data.get("desktop")),
         spot=spot if isinstance(spot, bool) else None,
         spot_evicted_at=parse_timestamp(data.get("spot_evicted_at")),
         lifecycle_policy=parse_lifecycle(lifecycle) if isinstance(lifecycle, dict) else None,

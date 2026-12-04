@@ -19,6 +19,7 @@ from typing_extensions import Self
 from .. import sandbox as _async
 from .._bridge import SyncBridge
 from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCallback
+from ..desktop import DesktopSettings
 from ..types import (
     Image,
     ImageRef,
@@ -715,6 +716,19 @@ class Sandbox:
         ``create*()`` or ``fork()`` handle whose wait read nothing).
         """
         return self._impl.created_at
+
+    @property
+    def desktop(self) -> DesktopSettings | None:
+        """The desktop settings the sandbox was created with (:class:`DesktopSettings`).
+
+        Not live state: ``computer_use.display.info()`` reports the live
+        display size. Read from every sandbox response that reports it;
+        ``get()`` and ``refresh_data()`` always do. ``None`` when the sandbox
+        has no desktop, and when the response did not report it: the create
+        and fork responses carry none, and ``list()`` and ``search()`` items
+        may omit it (``refresh_data()`` reads it).
+        """
+        return self._impl.desktop
 
     @property
     def disk(self) -> Optional[float]:

@@ -4,6 +4,8 @@
  */
 
 import type { OtelApiLike } from './http.js'
+import type { DesktopConfig, DesktopSettings } from './desktop.js'
+export type { DesktopConfig, DesktopEnvironment, DesktopSettings, DesktopResolution } from './desktop.js'
 import { optionKeys } from './options.js'
 /** Public V2 SDK types. */
 
@@ -185,6 +187,8 @@ export interface SandboxHandleJSON {
   readonly labels?: Readonly<Record<string, string>>
   readonly region?: string
   readonly persistent?: boolean
+  /** The desktop settings the sandbox was created with, when a response reported them (create and fork responses do not; list and search items may not). */
+  readonly desktop?: DesktopSettings
   readonly spot?: boolean
   readonly spotEvictedAt?: string
   readonly lifecyclePolicy?: SandboxLifecycleJSON
@@ -620,6 +624,13 @@ export interface CreateSandboxOptions extends CreateRequestBaseOptions {
    * Omitted or null uses the server default (false).
    */
   readonly persistent?: boolean
+  /**
+   * Provision a Linux desktop ({@link DesktopConfig}); `{}` asks for the
+   * server's default, XFCE at 1280x720. Whether desktop creates are available
+   * depends on the deployment: where they are not, the create rejects with
+   * `FeatureNotEnabledError` (403 `FEATURE_NOT_ENABLED`).
+   */
+  readonly desktop?: DesktopConfig
   readonly volumes?: readonly VolumeMount[]
   readonly env?: Readonly<Record<string, string>>
   readonly resources?: Resources
@@ -787,6 +798,10 @@ export interface SandboxDto {
   /** Whether writable state survives stop/start and, on Linux, memory survives
    * pause/resume; absent on `GET /sandboxes/batch-wait` items. */
   persistent?: boolean | null
+  /** The desktop settings the sandbox was created with; absent when it has no
+   * desktop, may be absent on `GET /sandboxes/search` items, and is absent on
+   * `GET /sandboxes/batch-wait` snapshots. */
+  desktop?: { readonly environment: string; readonly resolution: { readonly width: number; readonly height: number } } | null
   lifecycle_policy?: SandboxLifecycleDto | null
   /**
    * Present on `GET /sandboxes/search` items; absent

@@ -42,6 +42,8 @@ type SandboxHandleJSON struct {
 	RawSandboxClass string `json:"rawSandboxClass,omitempty"`
 	// Persistent reports disk persistence.
 	Persistent *bool `json:"persistent,omitempty"`
+	// Desktop is the desktop the sandbox was created with, when a read reported it.
+	Desktop *SandboxDesktopJSON `json:"desktop,omitempty"`
 	// Spot reports interruptible capacity.
 	Spot *bool `json:"spot,omitempty"`
 	// SpotEvictedAt is the server's RFC 3339 timestamp verbatim.
@@ -74,6 +76,24 @@ type SandboxArtifactJSON struct {
 	ID string `json:"id"`
 	// Name is omitted unless reported.
 	Name *string `json:"name,omitempty"`
+}
+
+// SandboxDesktopJSON is DesktopSettings in SandboxHandleJSON.
+type SandboxDesktopJSON struct {
+	// Environment is the normalized environment.
+	Environment DesktopEnvironment `json:"environment"`
+	// RawEnvironment is the server's environment verbatim.
+	RawEnvironment string `json:"rawEnvironment"`
+	// Resolution is the desktop size in pixels.
+	Resolution SandboxDesktopResolutionJSON `json:"resolution"`
+}
+
+// SandboxDesktopResolutionJSON is a desktop size in SandboxHandleJSON.
+type SandboxDesktopResolutionJSON struct {
+	// Width is the width in pixels.
+	Width int `json:"width"`
+	// Height is the height in pixels.
+	Height int `json:"height"`
 }
 
 // SandboxLifecycleJSON is the shared camelCase lifecycle snapshot. Durations

@@ -297,8 +297,8 @@ export class Daytona {
    * create can refuse it.
    */
   public async createFromBuild(builder: ImageBuilder, options: CreateFromBuildOptions = {}): Promise<Sandbox> {
-    const { image, createOptions } = await buildSandboxImage(this.images, builder, options)
-    return this.create(image.id, createOptions)
+    const { image, createOptions, desktop } = await buildSandboxImage(this.images, builder, options)
+    return createSandbox(this.sandboxContext, linuxCreateRequest(image.id, createOptions, desktop))
   }
 
   private get sandboxContext(): SandboxClientContext {

@@ -38,6 +38,12 @@ type SandboxInfo struct {
 	MacBootMode MacBootMode
 	// Persistent reports disk persistence; nil means not reported.
 	Persistent *bool
+	// Desktop is the desktop the sandbox was created with (see
+	// DesktopSettings), read from every response that reports it; Get and
+	// Refresh always do. Nil when the sandbox has no desktop, and when the
+	// response did not report it: Create and Fork responses carry none, and
+	// List and Search items may omit it (Refresh reads it).
+	Desktop *DesktopSettings
 	// Spot reports interruptible capacity; nil means not reported.
 	Spot *bool
 	// SpotEvictedAt is zero until an eviction is reported.
