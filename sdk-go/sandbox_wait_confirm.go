@@ -433,6 +433,16 @@ func (o *waitObserver) await(
 	case answerCut:
 		o.unread(r, fetch)
 		book.mu.Unlock()
+		// No read was had for this wait. The frames delivered meanwhile come
+		// before another read, as for an answer: a newer target decides, and
+		// a newer state (or one applied under another spelling) means the
+		// report no longer stands, so it is not read again.
+		if handled, won, queuedErr := o.queuedFirst(ctx); handled {
+			return won, false, queuedErr
+		}
+		if o.reportSuperseded(r) {
+			return false, false, nil
+		}
 		return false, true, nil
 	case answerRead:
 	}
@@ -608,6 +618,14 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 		return decided, queuedErr
 	}
 	if target {
+		// A confirming read that shows a target decides as any target does: a
+		// macOS start or resume reads once more after it (a batch item
+		// carries neither the boot mode nor the reservation), as Python and
+		// TypeScript read after whatever resolved the wait.
+		if fresh.State != SandboxStateDestroyed && w.needsReadAfterTarget() {
+			o.stopReading()
+			return o.readAfterTarget(ctx)
+		}
 		return true, nil
 	}
 	return true, w.terminalError(fresh)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -4509,5 +4510,188 @@ func TestWait_aSocketThatReadsInBatchesDuringTheFinalChecksSendWindowReadsHeld(t
 		// target over the budget left, which answers at once.
 		require.NoError(t, err)
 		require.Equal(t, []string{"ids=sbx&timeout_ms=10000&wait=running"}, queries)
+	})
+}
+
+func TestResume_aMacOSTargetAConfirmingReadShowsIsFollowedByTheReadAfterTheTarget(t *testing.T) {
+	for _, count := range []int{1, 2} {
+		t.Run(strconv.Itoa(count), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: macOS sandboxes being resumed; the stream reports each
+				// failed@1, and the confirming read shows running: one batch for
+				// two sandboxes (sparse items, with neither the boot mode nor the
+				// reservation), a plain read for one.
+				var plain, batches atomic.Int32
+				base := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodGet {
+						writeJSON(t, w, map[string]string{})
+						return
+					}
+					if r.URL.Path == "/sandboxes/batch-wait" {
+						batches.Add(1)
+						ids := strings.Split(r.URL.Query().Get("ids"), ",")
+						items := make([]map[string]any, 0, len(ids))
+						for _, id := range ids {
+							item := sandboxFixture(id)
+							item["class"], item["status"], item["error"] = "macos", "running", nil
+							delete(item, "mac_boot_mode")
+							delete(item, "reservation_id")
+							items = append(items, item)
+						}
+						writeJSON(t, w, map[string]any{"sandboxes": items})
+						return
+					}
+					plain.Add(1)
+					item := sandboxFixture(strings.TrimPrefix(r.URL.Path, "/sandboxes/"))
+					item["class"], item["status"] = "macos", "running"
+					item["mac_boot_mode"], item["reservation_id"] = "warm", "new-reservation"
+					writeJSON(t, w, item)
+				})
+				source := &idSource{}
+				base.client.stateSource = source
+				results := make(chan error, count)
+				handles := make([]*Sandbox, 0, count)
+				for _, id := range []string{"a-region-a", "b-region-a"}[:count] {
+					sandbox, err := base.client.lifecycleSandbox(id)
+					require.NoError(t, err)
+					sandbox.info.Class, sandbox.info.MacBootMode = SandboxClassMacOS, MacBootMode("cold")
+					sandbox.info.ReservationID = "old-reservation"
+					handles = append(handles, sandbox)
+					go func() { results <- sandbox.Resume(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute}) }()
+				}
+				synctest.Wait()
+				// When
+				for _, sandbox := range handles {
+					source.send(sandbox.id, stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+				}
+				for range handles {
+					require.NoError(t, <-results)
+				}
+				// Then: each Resume makes its read after the target.
+				if count == 2 {
+					require.Equal(t, int32(1), batches.Load())
+					require.Equal(t, int32(2), plain.Load())
+				} else {
+					require.Zero(t, batches.Load())
+					require.Equal(t, int32(2), plain.Load()) // the confirming read, then the read after the target
+				}
+				for _, sandbox := range handles {
+					require.Equal(t, MacBootMode("warm"), sandbox.Info().MacBootMode)
+					require.Equal(t, "new-reservation", sandbox.Info().ReservationID)
+				}
+			})
+		})
+	}
+}
+
+func TestResume_aStoredConfirmingReadShowingTheTargetIsFollowedByTheReadAfterTheTarget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a macOS Resume step whose report another wait's confirming
+		// read, stored, showed running (a batch item: no boot mode).
+		plain := 0
+		o, _ := deliveredObserver(t, func(w http.ResponseWriter, _ *http.Request) {
+			plain++
+			item := sandboxFixture("sbx")
+			item["class"], item["status"] = "macos", "running"
+			item["mac_boot_mode"], item["reservation_id"] = "warm", "new-reservation"
+			writeJSON(t, w, item)
+		})
+		o.w.readAfterMacOSTarget = true
+		o.w.sandbox.info.Class, o.w.sandbox.info.MacBootMode = SandboxClassMacOS, MacBootMode("cold")
+		r := &confirmReport{
+			key: o.reportKey, version: 1, reads: 1, has: true,
+			fresh: stateObservation{State: SandboxStateStarted, RawState: "running"}, lastAt: time.Now(),
+		}
+		book := o.w.sandbox.client.confirmations()
+		// When: the wait takes the stored read.
+		decided, err := o.takeShared(t.Context(), book, r, sharedRead{fresh: r.fresh, at: r.lastAt}, false)
+		// Then: one read after the target fills the boot mode in.
+		require.True(t, decided)
+		require.NoError(t, err)
+		require.Equal(t, 1, plain)
+		require.Equal(t, MacBootMode("warm"), o.w.sandbox.Info().MacBootMode)
+	})
+}
+
+func TestWait_aConfirmingReadCutShortTakesTheFramesDeliveredBeforeReadingAgain(t *testing.T) {
+	for _, path := range []string{"target", "newer state", "shared report dropped", "nothing new"} {
+		t.Run(path, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: this wait's confirming read ended cut short at a bound
+				// another member set (no read was had for it), after frames were
+				// delivered, or another spelling's state dropped the report.
+				o, source := deliveredObserver(t, func(http.ResponseWriter, *http.Request) {})
+				finished := make(chan struct{})
+				close(finished)
+				fetch := &confirmFetch{done: finished, cut: true}
+				report := &confirmReport{key: o.reportKey, version: 1, reads: 1, fetch: fetch}
+				book := o.w.sandbox.client.confirmations()
+				book.ids[sandboxIdentity("sbx")].report = report
+				switch path {
+				case "target":
+					source.push(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
+				case "newer state":
+					source.push(stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2})
+				case "shared report dropped":
+					o.dropShared(stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2})
+				}
+				synctest.Wait()
+				// When
+				decided, again, err := o.await(t.Context(), book, report, fetch)
+				// Then: the report is read again only when nothing superseded it.
+				require.NoError(t, err)
+				require.Equal(t, path == "target", decided)
+				require.Equal(t, path == "nothing new", again)
+				if path == "target" {
+					require.Equal(t, SandboxStateStarted, o.w.sandbox.State())
+				}
+			})
+		})
+	}
+}
+
+func TestWait_aLateJoinerOfACutConfirmingReadTakesTheTargetDeliveredMeanwhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a 50 ms Wait sent the confirming read of failed@1; a 1 min
+		// Wait joined it after it went out; the short one is then cancelled.
+		started := make(chan struct{})
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			reads++
+			if reads == 1 {
+				close(started)
+				<-r.Context().Done()
+				return
+			}
+			time.Sleep(30 * time.Second)
+			item := sandboxFixture("sbx")
+			item["status"] = "failed"
+			writeJSON(t, w, item)
+		})
+		source := &broadcastSource{}
+		sandbox.client.stateSource = source
+		short, cancelShort := context.WithCancel(t.Context())
+		defer cancelShort()
+		first, later := make(chan error, 1), make(chan error, 1)
+		began := time.Now()
+		go func() { first <- sandbox.Wait(short, &WaitOptions{Timeout: 50 * time.Millisecond}) }()
+		synctest.Wait()
+		report := stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+		source.send(report)
+		<-started
+		go func() { later <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute}) }()
+		synctest.Wait()
+		source.send(report)
+		synctest.Wait()
+		cancelShort()
+		require.ErrorIs(t, <-first, context.Canceled)
+		// When: a newer target is delivered before the request's bound cuts it.
+		source.send(stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2})
+		source.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 9})
+		// Then: the longer Wait takes the target when the cut read ends,
+		// with no second confirming read.
+		require.NoError(t, <-later)
+		require.Equal(t, 1, reads)
+		require.Equal(t, 50*time.Millisecond, time.Since(began))
 	})
 }
