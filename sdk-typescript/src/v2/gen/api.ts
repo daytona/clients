@@ -3021,6 +3021,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sandboxes/gpu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a GPU sandbox
+         * @description Creates a GPU sandbox when GPU sandboxes are available to the organization.
+         */
+        post: operations["create_gpu_sandbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     "v2.image.created": {
@@ -7769,6 +7789,11 @@ export interface components {
             updated_at?: string | null;
             /** @description Default operating-system user. */
             user?: string | null;
+            /**
+             * Format: int32
+             * @description Number of attached GPUs.
+             */
+            gpu_count?: number | null;
         };
         /** @description `POST …/access-token` response. */
         SandboxAccessToken: {
@@ -7796,7 +7821,7 @@ export interface components {
              */
             token_type: string;
         };
-        SandboxClass: ("linux" | "macos") | (string & {});
+        SandboxClass: ("linux" | "macos" | "gpu") | (string & {});
         /** @description The result of an accepted sandbox create. */
         SandboxCreateOperation: {
             /**
@@ -9652,6 +9677,113 @@ export interface components {
              */
             updated_at?: string | null;
         };
+        /** @description Settings for creating a GPU sandbox from an image. */
+        CreateGpuSandboxRequest: {
+            /**
+             * Format: double
+             * @description Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots
+             *     at. A positive multiple of 0.5, at most the per-card bound (8 cores by
+             *     default) times `gpu`; absent => that maximum. With `gpu_type` `gb10`,
+             *     the CPU sandbox cap instead. Set equal to `cpu` for a fixed shape.
+             */
+            cores_max?: number | null;
+            /**
+             * Format: double
+             * @description Reserved CPU, in cores (1 core = 2 vCPUs). Absent => 8 (16 vCPUs);
+             *     with `gpu_type` `gb10`, the CPU sandbox default.
+             */
+            cpu?: number | null;
+            /**
+             * Format: int64
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+             */
+            create_timeout_seconds?: number | null;
+            /**
+             * Format: int32
+             * @description Disk limit in MiB: the writable layer's size, at most the per-card
+             *     bound (1048576, 1 TiB, by default) times `gpu`; absent => that maximum.
+             *     With `gpu_type` `gb10`, the CPU sandbox cap instead. When the image is a
+             *     disk capture, it must equal the captured disk size or be absent.
+             */
+            disk_max_mib?: number | null;
+            /**
+             * Format: int32
+             * @description Reserved disk in MiB. Absent => 524288 (512 GiB); with `gpu_type`
+             *     `gb10`, the CPU sandbox default.
+             */
+            disk_mib?: number | null;
+            /** @description Environment variables defined when the sandbox is created. */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int32
+             * @description Number of GPUs passed through to the sandbox's virtual machine. Each
+             *     one is a whole card that no other sandbox uses. Must be 1 with
+             *     `gpu_type` `gb10`, which takes a whole DGX Spark.
+             */
+            gpu: number;
+            /**
+             * @description The GPU type to run on, or several in order of preference. Absent means
+             *     any type the platform offers by default. An unknown type is a 400 that
+             *     lists the valid ones. `gb10` takes a whole DGX Spark (one container
+             *     with its one GPU) and cannot be listed with other types.
+             */
+            gpu_type?: null | components["schemas"]["GpuTypeSelector"];
+            /** @description Key used to replay the same create operation safely. */
+            idempotency_key?: string | null;
+            /** @description Image ID or name. */
+            image: string;
+            /** @description User-defined labels. */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Automatic timeout and idle-expiry behavior. */
+            lifecycle_policy?: null | components["schemas"]["UpdateSandboxLifecyclePolicyRequest"];
+            /**
+             * Format: int32
+             * @description Memory limit in MiB. The guest holds all of its memory from boot, so its
+             *     limit is `memory_mib`: when given, it must equal an explicit
+             *     `memory_mib`.
+             */
+            memory_max_mib?: number | null;
+            /**
+             * Format: int32
+             * @description Reserved memory in MiB: the guest's size, at least 2048 per GPU card by
+             *     default. Absent => 196608 (192 GiB); with `gpu_type` `gb10`, the CPU
+             *     sandbox default and no per-card minimum.
+             */
+            memory_mib?: number | null;
+            /** @description Sandbox name. A name is generated when omitted. */
+            name?: string | null;
+            /** @description Outbound network rules applied to the sandbox. */
+            network_policy?: null | components["schemas"]["SetSandboxNetworkPolicyRequest"];
+            /** @description Ports exposed when the sandbox starts. */
+            ports?: components["schemas"]["PortMapping"][];
+            /**
+             * @description The region to create the sandbox in. Any listed region, including
+             *     `earth` (anywhere). When omitted: the project's default region, then
+             *     the organization's, then `earth`.
+             */
+            region_id?: string | null;
+            /**
+             * @description Project secrets to attach. Each is a secret name, injected under an
+             *     environment variable of the same name, or an object that names the
+             *     variable: `{"name": "tenant-a-openai", "env": "OPENAI_API_KEY"}`.
+             */
+            secrets?: components["schemas"]["SandboxSecretAttachment"][];
+            /** @description Default operating-system user. */
+            user?: string | null;
+            /** @description Bucket volumes to mount before the sandbox's entrypoint starts. A disk volume is a 400. */
+            volumes?: components["schemas"]["VolumeMount"][];
+            /**
+             * Format: int64
+             * @description Seconds to wait before returning. Defaults to 3; `0` returns immediately.
+             */
+            wait_seconds?: number | null;
+        };
+        /** @description A GPU type slug, or several slugs in order of preference. */
+        GpuTypeSelector: string | string[];
     };
     responses: {
         /** @description The organization's plan does not include this feature (`ENTITLEMENT_REQUIRED`) */
@@ -22758,6 +22890,124 @@ export interface operations {
             /** @description The bucket could not be deleted (`BUCKET_DELETE_FAILED`) */
             502: {
                 headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_gpu_sandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGpuSandboxRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted: the GPU sandbox create */
+            202: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxCreateOperation"];
+                };
+            };
+            /** @description The body, create timeout, or wait duration is invalid, the GPU type is unknown, the GPU count is above what the type allows, the memory request is below the per-GPU minimum, or no GPU machine in the region could ever hold the request (`BAD_REQUEST` or `CREATE_TTL_OUT_OF_RANGE`), or the network policy's domain rules explicitly disable default deny (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description The organization is suspended (`ORG_SUSPENDED`), the project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`), or the organization has no paid balance that covers GPU usage (`INSUFFICIENT_BALANCE`) */
+            402: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The organization does not have GPU sandboxes available (`FEATURE_NOT_ENABLED`), or its GPU access is under review (`GPU_ACCESS_UNDER_REVIEW`) */
+            403: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Image not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The image or requested sandbox configuration conflicts with the request (`CONFLICT`) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The create operation is unavailable (`CREATE_OPERATION_RETIRED`) */
+            410: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request body is too large (`CREATE_BODY_TOO_LARGE`). The request metadata is too large (`PAYLOAD_TOO_LARGE`) */
+            413: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description The organization GPU limit could not be verified (`BAD_GATEWAY`) */
+            502: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Sandbox creation is temporarily unavailable, or every DGX Spark in the region holds a sandbox: a DGX Spark runs one sandbox at a time, so retry after one is deleted (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
                 };

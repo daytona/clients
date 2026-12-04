@@ -1,0 +1,197 @@
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+"""GPU creation: POST /sandboxes/gpu, GpuType, and the gpu_count / gpu_type fields."""
+
+import json
+from typing import Any, Union
+
+import httpx
+import pytest
+import respx
+
+from daytona import AsyncDaytona, Daytona, DaytonaConfig
+from daytona.v2 import (
+    BadRequestError,
+    FeatureNotEnabledError,
+    GpuType,
+    GpuTypeV2,
+    Resources,
+    ServiceUnavailableError,
+)
+
+BASE = "https://api.invalid"
+CREATED = {"id": "sbx", "status": "running", "wait_cap_seconds": 3}
+
+
+@pytest.fixture(autouse=True)
+def _api_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DAYTONA_V2_API_URL", BASE)
+
+
+def _body(route: respx.Route) -> dict[str, Any]:
+    return json.loads(route.calls[0].request.content)
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_create_gpu_posts_the_gpu_route_with_one_gpu_by_default() -> None:
+    route = respx.post(f"{BASE}/sandboxes/gpu").mock(return_value=httpx.Response(202, json=CREATED))
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = await root.v2.create_gpu("img_abc", region="gpu-region")
+    assert _body(route) == {"image": "img_abc", "region_id": "gpu-region", "gpu": 1, "wait_seconds": 60}
+    assert route.calls[0].request.headers["x-daytona-region"] == "gpu-region"
+    # The route fixes the class until a detail read says otherwise.
+    assert (sandbox.sandbox_class, sandbox.raw_sandbox_class) == ("gpu", "gpu")
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize(
+    ("gpu_type", "wire"),
+    [
+        (GpuType.GB10, "gb10"),
+        ("gb10", "gb10"),
+        # Open: a type this SDK does not list is sent unchanged.
+        ("future-gpu", "future-gpu"),
+        ([GpuType.GB10, "h100"], ["gb10", "h100"]),
+        (("h100", "gb10"), ["h100", "gb10"]),
+    ],
+)
+async def test_create_gpu_sends_gpu_count_and_type(
+    gpu_type: Union[GpuType, str, list[Union[GpuType, str]]], wire: Union[str, list[str]]
+) -> None:
+    route = respx.post(f"{BASE}/sandboxes/gpu").mock(return_value=httpx.Response(202, json=CREATED))
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        await root.v2.create_gpu("img_abc", gpu_type=gpu_type, gpu_count=2)
+    raw = route.calls[0].request.content
+    body = _body(route)
+    assert (body["gpu"], body["gpu_type"]) == (2, wire)
+    assert b"GpuType" not in raw  # the slug, never the enum's repr
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize("kwargs", [{"gpu_count": 0}, {"gpu_count": 9}, {"gpu_type": []}, {"gpu_type": ""}])
+async def test_create_gpu_leaves_counts_and_types_to_the_api(kwargs: dict[str, Any]) -> None:
+    # No client-side GPU rules: the API owns them and its 400 explains them.
+    route = respx.post(f"{BASE}/sandboxes/gpu").mock(
+        return_value=httpx.Response(
+            400, json={"code": "BAD_REQUEST", "message": "unknown gpu_type; valid types: gb10"}
+        )
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(BadRequestError, match="valid types: gb10"):
+            await root.v2.create_gpu("img_abc", **kwargs)
+    assert route.call_count == 1
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize(
+    ("status", "code", "error"),
+    [
+        (403, "FEATURE_NOT_ENABLED", FeatureNotEnabledError),
+        (503, "SERVICE_UNAVAILABLE", ServiceUnavailableError),
+    ],
+)
+async def test_create_gpu_raises_the_typed_api_errors(status: int, code: str, error: type[Exception]) -> None:
+    respx.post(f"{BASE}/sandboxes/gpu").mock(
+        return_value=httpx.Response(status, json={"code": code, "source": "DAYTONA_API", "message": "nope"})
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(error):
+            await root.v2.create_gpu("img_abc", gpu_type=GpuType.GB10)
+
+
+def test_gpu_type_is_an_open_str_enum() -> None:
+    assert GpuType.GB10 == "gb10"
+    assert str(GpuType.GB10) == "gb10"
+    assert [member.value for member in GpuType] == ["gb10"]
+    assert GpuTypeV2 is GpuType
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_create_gpu_sends_linux_sizing_and_never_linux_only_fields() -> None:
+    route = respx.post(f"{BASE}/sandboxes/gpu").mock(return_value=httpx.Response(202, json=CREATED))
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        await root.v2.create_gpu(
+            "img_abc",
+            resources=Resources(cpu=4, cpu_max=8, memory=16, disk=50),
+            user="root",
+            network_policy={"block_all": True},
+        )
+    body = _body(route)
+    assert (body["cpu"], body["cores_max"], body["memory_mib"], body["disk_mib"]) == (4, 8, 16384, 51200)
+    assert body["user"] == "root"
+    assert body["network_policy"] == {"block_all": True}
+    # CreateGpuSandboxRequest is closed (additionalProperties: false).
+    assert not {"persistent", "spot", "cpu_arch", "cpu_type", "desktop"} & set(body)
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"gpu_count": True}, "gpu_count must be an integer"),
+        ({"gpu_count": 1.0}, "gpu_count must be an integer"),
+        ({"gpu_type": 10}, "gpu_type must be a string or a list of strings"),
+        ({"gpu_type": ["gb10", 10]}, "gpu_type must be a string or a list of strings"),
+        ({"lifecycle_policy": {"on_timeout": "stop"}}, "lifecycle_policy.on_timeout=stop"),
+        ({"lifecycle_policy": {"on_timeout": "pause"}}, "lifecycle_policy.on_timeout=pause"),
+    ],
+)
+async def test_create_gpu_refuses_invalid_input_before_any_request(
+    kwargs: dict[str, Any], message: str
+) -> None:
+    route = respx.post(f"{BASE}/sandboxes/gpu")
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(BadRequestError, match=message):
+            await root.v2.create_gpu("img_abc", **kwargs)
+    assert route.call_count == 0
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_gpu_sandbox_detail_reports_class_and_gpu_count() -> None:
+    detail = {
+        "id": "sbx",
+        "name": "sbx",
+        "class": "gpu",
+        "status": "running",
+        "region_id": "gpu-region",
+        "cpu": 4,
+        "cores_max": 8,
+        "memory_mib": 16384,
+        "disk_mib": 51200,
+        "port_map": [],
+        "gpu_count": 1,
+    }
+    respx.get(f"{BASE}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=detail))
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = await root.v2.get("sbx")
+    assert (sandbox.sandbox_class, sandbox.gpu_count) == ("gpu", 1)
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_search_accepts_the_gpu_class() -> None:
+    route = respx.get(f"{BASE}/sandboxes/search").mock(
+        return_value=httpx.Response(
+            200, json={"sandboxes": [], "next_cursor": None, "total": 0, "total_relation": "eq"}
+        )
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        await root.v2.search(sandbox_class="gpu")
+    assert route.calls[0].request.url.params["class"] == "gpu"
+
+
+@respx.mock
+def test_sync_create_gpu_forwards_to_the_async_client() -> None:
+    route = respx.post(f"{BASE}/sandboxes/gpu").mock(return_value=httpx.Response(202, json=CREATED))
+    with Daytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = root.v2.create_gpu("img_abc", gpu_type=GpuType.GB10, gpu_count=1)
+    assert _body(route)["gpu_type"] == "gb10"
+    assert sandbox.sandbox_class == "gpu"

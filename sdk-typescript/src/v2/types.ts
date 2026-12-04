@@ -273,7 +273,7 @@ export type SnapshotClass = 'linux' | 'unknown'
 export type ImageOrigin = 'registry' | 'dockerfile' | 'capture' | (string & {})
 export type SnapshotKind = (typeof API_SNAPSHOT_KINDS)[number] | 'unknown'
 
-export type SandboxClass = 'linux' | 'macos'
+export type SandboxClass = 'linux' | 'macos' | 'gpu'
 
 export interface ImageRef {
   readonly id: string
