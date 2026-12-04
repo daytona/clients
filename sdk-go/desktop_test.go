@@ -235,3 +235,29 @@ func TestSandboxDesktop_whenTheDetailIsMalformed_refusesIt(t *testing.T) {
 		})
 	}
 }
+
+func TestDesktopEnvironment_whenTheContractChanges_detectsDrift(t *testing.T) {
+	// Given the contract's environment enum.
+	var contract struct {
+		Components struct {
+			Schemas struct {
+				DesktopEnvironment struct {
+					Enum []string `json:"enum"`
+				} `json:"DesktopEnvironment"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	require.NoError(t, json.Unmarshal(readRouteSibling(t, "../contract/api-openapi.json"), &contract))
+	// When the SDK's known environments are listed.
+	known := []string{string(DesktopEnvironmentXFCE), string(DesktopEnvironmentGNOME)}
+	// Then they are the contract's, so a new value gets a constant (and a
+	// known reading) before it is released.
+	require.ElementsMatch(t, contract.Components.Schemas.DesktopEnvironment.Enum, known)
+	for _, environment := range known {
+		settings, err := parseDesktopSettings(jsonObject{
+			"desktop": json.RawMessage(`{"environment":"` + environment + `","resolution":{"width":1280,"height":720}}`),
+		})
+		require.NoError(t, err)
+		require.Equal(t, DesktopEnvironment(environment), settings.Environment)
+	}
+}
