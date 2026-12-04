@@ -4530,7 +4530,9 @@ async def test_a_newcomer_reissue_keeps_the_floor_from_when_the_read_was_sent() 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("kind", ["same", "other", "confirm_held", "lagging_terminal"])
-async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: str) -> None:
+async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
     # A held request (2 s, the first wait's budget) is on the wire; a new wait
     # arrives every 0.1 s for 1.5 s. On the same sandbox each rides that
     # request (no re-issue) and takes its answer; on other sandboxes they are
@@ -4538,9 +4540,12 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: s
     # answer could mislead because it may predate the newcomer's operation
     # never rides: one confirming held states (restart), and one with a
     # terminal state a lagging read can show (stopped for a joined start).
+    # On virtual time, with every 0-20% lengthening pinned at 5%: the
+    # re-issue goes out at exactly 1.05 s.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module.random, "uniform", lambda low, high: low + 0.25 * (high - low))
     same_id = kind != "other"
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=False), connector=FakeConnector())
-    loop = asyncio.get_running_loop()
     release = asyncio.Event()
     sent: List[List[str]] = []
     sent_at: List[float] = []
@@ -4553,7 +4558,7 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: s
                 spec.on_send()
             ids = str((spec.params or {})["ids"]).split(",")
             sent.append(ids)
-            sent_at.append(loop.time())
+            sent_at.append(clock.now)
             await release.wait()
             return {"sandboxes": [_sandbox_detail_payload(sid, "running") for sid in ids]}
 
@@ -4561,10 +4566,10 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: s
     reader = Reader()
     tasks = [asyncio.create_task(hub.wait("same-region-a", predicate, timeout=2, reader=reader))]  # type: ignore[arg-type]
     try:
-        await _until(lambda: len(sent) == 1)
-        began = loop.time()
+        await _advance_until(clock, lambda: len(sent) == 1)
+        began = clock.now
         for index in range(15):
-            await asyncio.sleep(0.1)
+            await clock.advance(0.1)
             sandbox_id = "same-region-a" if same_id else f"sb{index}-region-a"
             newcomer = predicate
             if kind == "lagging_terminal":
@@ -4582,28 +4587,29 @@ async def test_a_newcomer_on_a_sandbox_the_held_request_carries_rides_it(kind: s
                     )
                 )
             )
-            await asyncio.sleep(0)
-            registered[sandbox_id] = loop.time()
-        await asyncio.sleep(max(0.0, 1.6 - (loop.time() - began)))
+            registered[sandbox_id] = clock.now
+        await clock.advance(began + 1.6 - clock.now)
         while_held = len(sent)
         release.set()
-        outcomes = await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
+        await _advance_until(clock, lambda: all(task.done() for task in tasks))
+        outcomes = [task.result() for task in tasks]
         assert [outcome.state for outcome in outcomes] == ["started"] * 16
         if kind == "same":
             assert sent == [["same-region-a"]]
         else:
-            # Newcomers on other sandboxes, and those that never ride, still
-            # re-issue it.
-            assert len(sent) >= 2
+            # Newcomers on other sandboxes, and those that never ride,
+            # re-issue it once while it is held, at exactly 1.05 s.
+            assert while_held == 2
+            assert sent_at[1] - began == pytest.approx(1.05)
         if kind == "other":
-            # Each re-issue while the request was held carries every newcomer
-            # registered before it went out (a 20 ms margin for the
-            # scheduler), sb0 included.
-            assert "sb0-region-a" in sent[1]
-            for request in range(1, while_held):
-                for sandbox_id, at in registered.items():
-                    if at < sent_at[request] - 0.02:
-                        assert sandbox_id in sent[request], (request, sandbox_id)
+            # The re-issue carries the first sandbox and every newcomer
+            # registered by then (0.1 s to 1.0 s), and none registered after.
+            assert sorted(sent[1]) == sorted(
+                ["same-region-a"] + [sid for sid, at in registered.items() if at < sent_at[1]]
+            )
+            assert sorted(sent[1]) == sorted(
+                ["same-region-a"] + [f"sb{index}-region-a" for index in range(10)]
+            )
     finally:
         for task in tasks:
             task.cancel()
