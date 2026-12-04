@@ -46,8 +46,11 @@ export interface PreparedSandboxCreate {
   }
 }
 
-/** @internal */
-export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions | undefined, maybeOptions: CreateSandboxOptions | undefined): PreparedSandboxCreate {
+/**
+ * @internal `checkedDesktop` is a desktop already read and checked
+ * (`createFromBuild` reads it before the build); it replaces `desktop` in the options.
+ */
+export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions | undefined, maybeOptions: CreateSandboxOptions | undefined, checkedDesktop?: DesktopBody): PreparedSandboxCreate {
   const { source, options: given } = linuxCreateArguments(imageOrOptions, maybeOptions)
   rejectV0Target(given)
   assertKnownOptions('CreateSandboxOptions', given, CREATE_KEYS)
@@ -71,7 +74,7 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
     name: options.name,
     ...(source !== undefined ? { image: source } : {}),
     env: createEnv(options.env),
-    desktop: desktopBody(options.desktop),
+    desktop: checkedDesktop ?? desktopBody(options.desktop),
     region_id: createRegion(options),
     cpu: options.resources?.cpu,
     cores_max: options.resources?.cpuMax,

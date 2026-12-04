@@ -23,6 +23,7 @@ import type { SandboxClientContext } from './clientSandboxes.js'
 import type { CreateFromBuildOptions, CreateSandboxOptions, CreateSandboxResponse } from './types.js'
 import { WAIT_READ_SLACK_MS } from './ProcessWire.js'
 import { desktopBody } from './desktop.js'
+import type { DesktopBody } from './desktop.js'
 
 /** @internal */
 export async function createSandbox(context: SandboxClientContext, request: PreparedSandboxCreate): Promise<Sandbox> {
@@ -129,7 +130,7 @@ function isSendableToken(token: string): boolean {
 }
 
 /** @internal */
-export async function buildSandboxImage(images: ImagesService, builder: ImageBuilder, options: CreateFromBuildOptions): Promise<{ readonly image: Image; readonly createOptions: CreateSandboxOptions }> {
+export async function buildSandboxImage(images: ImagesService, builder: ImageBuilder, options: CreateFromBuildOptions): Promise<{ readonly image: Image; readonly createOptions: CreateSandboxOptions; readonly desktop: DesktopBody | undefined }> {
   if (!isImageBuilder(builder)) throw badRequest('createFromBuild expects an ImageBuilder')
   rejectV0Target(options)
   assertKnownOptions('CreateFromBuildOptions', options, BUILD_CREATE_KEYS, { timeout: 'buildTimeoutSeconds' })
@@ -139,15 +140,15 @@ export async function buildSandboxImage(images: ImagesService, builder: ImageBui
   assertCreateNestedOptions(options)
   const region = createRegion(options)
   createWaitSeconds(options.waitSeconds)
-  const { buildTimeoutSeconds, idleExpirySeconds, ...rest } = options
+  const { buildTimeoutSeconds, idleExpirySeconds, desktop: givenDesktop, ...createOptions } = options
   // The desktop is read once, before the build: the copy is what is checked
   // and what the create sends.
-  const createOptions: CreateSandboxOptions = { ...rest, desktop: desktopBody(rest.desktop) }
+  const desktop = desktopBody(givenDesktop)
   // `null` is Python's `None`: no build bound.
   const budget = optionalSeconds('buildTimeoutSeconds', buildTimeoutSeconds === null ? undefined : buildTimeoutSeconds)
   // Every create option is validated before the (billed) build: a caller
   // error must not cost a build first. The image id is not known yet.
-  linuxCreateRequest('img_pending', createOptions)
+  linuxCreateRequest('img_pending', createOptions, desktop)
   // The name-derived key too (it can need Web Crypto), as Python resolves it before the build.
   await createIdempotencyKey({ name: createOptions.name, idempotency_key: createOptions.idempotencyKey })
   // The options the build takes are checked before the (billed) build too.
@@ -156,7 +157,7 @@ export async function buildSandboxImage(images: ImagesService, builder: ImageBui
   // Omitted, 0, or above the timer maximum (about 24.8 days): no deadline.
   const deadline = waitDeadline(budget)
   const readyImage = await waitForBuiltImage(images, image, deadline)
-  return { image: readyImage, createOptions }
+  return { image: readyImage, createOptions, desktop }
 }
 
 /** The build budget ran out; the server keeps building, and the id lets the caller follow, wait on or delete the image. */

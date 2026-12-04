@@ -59,10 +59,13 @@ export interface DesktopSettings {
 
 /**
  * @internal The create request's `desktop` object: a frozen copy of the
- * caller's option. Its environment is sent as given, so it may be one the
- * public type does not list.
+ * caller's option. Its environment is any string, sent as given (the server
+ * decides support), so it may be one the public type does not list.
  */
-export type DesktopBody = DesktopConfig
+export interface DesktopBody {
+  readonly environment?: string
+  readonly resolution?: DesktopResolution
+}
 
 const INT32_MAX = 2_147_483_647
 const DESKTOP_KEYS = optionKeys<DesktopConfig>()({ environment: true, resolution: true })
@@ -102,9 +105,7 @@ export function desktopBody(options: DesktopConfig | null | undefined): DesktopB
     }
     body.resolution = Object.freeze(size)
   }
-  // SAFETY: the environment is a checked string, sent as given: the server
-  // decides which environments it supports.
-  return Object.freeze(body) as DesktopBody
+  return Object.freeze(body)
 }
 
 /** @internal */

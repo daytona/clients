@@ -4,7 +4,7 @@
  */
 
 import { FeatureNotEnabledError, ImageBuilder } from '../src/v2/index'
-import type { CreateSandboxOptions, DesktopConfig, DesktopEnvironment } from '../src/v2/index'
+import type { CreateFromBuildOptions, CreateSandboxOptions, DesktopConfig, DesktopEnvironment } from '../src/v2/index'
 import { clientAt } from './helpers/client'
 import { createSandbox } from './helpers/sandbox'
 import { imageWire } from './artifactFixtures'
@@ -168,6 +168,27 @@ it('reads each desktop member once on createFromBuild, so what is checked before
     // Then the value checked before the build is the one the create sends.
     expect(reads).toBe(1)
     expect(jsonBody(sentRequest(api, 3, 2))).toHaveProperty('desktop', { environment: 'gnome' })
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it('sends an environment the SDK does not list as given on createFromBuild', async () => {
+  // Given a ready build and an environment outside the public type.
+  const api = await startFakeApi([
+    { status: 202, body: { id: 'img_built' } },
+    { status: 200, body: imageWire({ id: 'img_built', status: 'ready' }) },
+    { status: 202, body: { id: 'sandbox', status: 'running' } },
+  ])
+  const client = clientAt(api.url)
+  const options: CreateFromBuildOptions = { waitSeconds: 0 }
+  Reflect.set(options, 'desktop', { environment: 'kde' })
+  try {
+    // When building and creating.
+    await client.v2.createFromBuild(ImageBuilder.fromRegistry('alpine'), options)
+    // Then the server, not the SDK, decides whether it is supported.
+    expect(jsonBody(sentRequest(api, 3, 2))).toHaveProperty('desktop', { environment: 'kde' })
   } finally {
     await client.close()
     await api.close()
