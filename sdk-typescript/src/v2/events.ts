@@ -2136,6 +2136,11 @@ export class WaitHub {
     })
   }
 
+  /** After a routing move, every batch's moved waiters are placed again at once (replaceMoved), so they share their new endpoint's next request. */
+  private regroupMoved(): void {
+    for (const slots of [...this.slots.values()]) for (const slot of [...slots]) this.replaceMoved(slot)
+  }
+
   /**
    * Before a round, place again every waiter of `slot` whose socket endpoint
    * changed since it joined (a routing move: a learned endpoint, a region
@@ -2143,11 +2148,6 @@ export class WaitHub {
    * waits of one endpoint share its batch (the Go SDK's `prepare`). The final
    * check's one read stays where it is: it is never re-sent.
    */
-  /** After a routing move, every batch's moved waiters are placed again at once (replaceMoved), so they share their new endpoint's next request. */
-  private regroupMoved(): void {
-    for (const slots of [...this.slots.values()]) for (const slot of [...slots]) this.replaceMoved(slot)
-  }
-
   private replaceMoved(slot: BatchSlot): void {
     for (const waiter of [...slot.waiters]) {
       if (waiter.readOnce || waiter.settled) continue
