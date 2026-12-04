@@ -525,7 +525,7 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   frames repeating that report decide nothing, for any wait on the sandbox (also one whose target that state is, which judges the read instead). While the stream keeps
   repeating a refuted report, it is read again on a back-off of 2 s, 4 s,
   8 s and 16 s, then every 30 s (each lengthened by a random 0–20%, never
-  shortened, counted from when the last read's answer arrived), shared the same way and batched the same way as the first read: a
+  shortened, one draw shared by every sandbox read in the same confirming requests, so those at the same step fall due together and are read together again; counted from when the last read's answer arrived), shared the same way and batched the same way as the first read: a
   read can predate the platform's commit, and the
   commit of a status the stream already shows sends nothing new. The
   re-reads stop when the stream applies a frame with another wire status
