@@ -538,7 +538,8 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   `daytona.ErrNotFound`, except after a reported `destroyed`, a response
   that breaks the API contract with that `daytona.ErrBadRequest`, and the
   caller's cancellation or context deadline during the read with the
-  context's error). A wait whose
+  context's error; `Create*` and `Fork` return their handle instead, as
+  below). A wait whose
   target is `destroyed` (`Delete`) ends on a reported `destroyed` with no
   read, and `destroying` is not terminal for it.
   Confirming reads that fall due within 20 ms of each other for sandboxes on

@@ -1596,7 +1596,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   their own error, a closed client with `ClientClosedError`, a missing
   sandbox with `NotFoundError`, except after a reported `destroyed`, and a
   response that breaks the API contract with that `BadRequestError`; waits
-  take no cancellation signal, so only a closed client ends one early). A wait
+  take no cancellation signal, so only a closed client ends one early;
+  `create*()` and `fork()` return their handle instead, as below). A wait
   whose target is `destroyed` (`delete()`) ends on a reported `destroyed`
   with no read, and `destroying` is not terminal for it.
   Confirming reads that fall due within 20 ms of each other for sandboxes on

@@ -1668,7 +1668,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   sandbox with `NotFoundError`, except after a reported `destroyed`, and a
   response that breaks the API contract with that `BadRequestError`; the
   caller's cancellation propagates as `asyncio.CancelledError`, and the
-  shared read goes on for the sandbox's other waits). A wait
+  shared read goes on for the sandbox's other waits; `create*()` and
+  `fork()` return their handle instead, as below). A wait
   whose target is `destroyed` (`delete()`) ends on a reported `destroyed`
   with no read, and `destroying` is not terminal for it.
   Confirming reads that fall due within 20 ms of each other for sandboxes on
