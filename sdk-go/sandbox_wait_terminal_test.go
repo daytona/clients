@@ -49,7 +49,7 @@ func TestWait_whenDestroyedEvent_aTargetDecidesAndAnotherWaitReadsOnce(t *testin
 		{"refuted", SandboxStateStarted, "running", 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			// Given: a live destroyed event. A runner's report is provisional
+			// Given: a live destroyed event. A terminal report is provisional
 			// until the platform commits it: a wait whose target it is not
 			// confirms it with one read.
 			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {

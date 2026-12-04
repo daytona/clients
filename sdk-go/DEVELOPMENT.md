@@ -296,8 +296,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   together at the same step fall due together and are gathered again. A target frame queued while a wait was busy with
   a read, newer than the report, wins over a read that would raise, and is
   decided as any target frame is (`queuedTargetWins` through `decide`: a
-  macOS start or resume reads once more after it; the other queued frames
-  are handled next, `queued`),
+  macOS start or resume reads once more after it, as it does after a
+  target a confirming read shows, own, shared or stored, `judge`; the other
+  queued frames are handled next, `queued`),
   except for a restart step a held target or a snapshot answering a
   subscribe sent before its confirmation began (`unconfirmedForStep`,
   applied on every path that takes a frame: `onEvent`, `queuedTargetWins`
@@ -317,6 +318,8 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   wherever it is found (the deadline's timer, a batched answer that arrives
   after it, a stored read reached past it, a report a newer frame no longer
   lets stand), as Python and TypeScript dispatch a frame when it arrives;
+  a confirming read cut short at another member's bound takes them before
+  this wait reads the report again (`await`'s `answerCut`);
   a due re-read, and the final check's LIMIT and unsent signals, take those
   frames before they start a read (`onReread`, `queueDelivered`).
   A close and a cancellation, the caller's own context deadline included,

@@ -1296,11 +1296,14 @@ TypeScript tool).
   sandbox ids. The frames stay under the server's limit, with nothing
   refused, for sandbox ids up to 87 characters: a frame carries at most
   65,536 bytes, so longer ids split every flush into more frames, and the
-  same churn reaches 96 to 99 frames a second at 87 characters in every SDK, 100 at 88 (Go), and 146 to 160
+  same churn reaches 96 to 99 frames a second at 87 characters in every SDK, 100 at 88 (Go)
+  (counting Go's own control frames, pongs and pings, and 1,500 LIMIT
+  retries as well: 109 and 111 frames in a sliding second at 87 and 88
+  characters, inside the server's 100-frame burst, with nothing refused), and 146 to 160
   at 155 characters, where the server refuses 10 to 12 frames (the SDKs
   pace subscribe ids, not frames); a churn of 200 ms waits at 155
-  characters refuses more (measured: 34 frames in Python, 33 in
-  TypeScript, 50 in Go). No extra rows; a burst can take one
+  characters refuses more (measured: 34 frames in Python, 10 to 33 in
+  TypeScript, 12 to 50 in Go). No extra rows; a burst can take one
   more frame than it would have without the forward flush. The window
   runs from the first queueing, and a move before the send keeps it while
   the new socket sends nothing; once the re-subscribe goes out on the new

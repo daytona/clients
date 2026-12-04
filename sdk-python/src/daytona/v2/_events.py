@@ -1846,8 +1846,11 @@ class WaitHub:
                 continue
             if self._socket_key_for(waiter.sandbox_id, waiter.region_hint)[0] == endpoint:
                 continue
+            # With the query it was read with (one its last read may have made
+            # unheld): a move changes no state, so it sends no held request.
+            query = slot.key[2]
             self._stop_reading(waiter)
-            self._place(waiter, waiter.read_query())
+            self._place(waiter, query)
 
     def _stop_reading(self, waiter: _Waiter) -> None:
         slot = waiter.read_slot

@@ -6926,3 +6926,59 @@ async def test_a_target_delivered_while_the_final_checks_read_is_on_the_wire_win
     finally:
         release.set()
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_routing_move_sends_no_held_request_for_a_batched_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Every socket reads in batches (the mints answer 404). Both waits' last
+    # read showed stopped, which a loose held read for running would answer at
+    # once, so they read unheld. A routing move regroups a with c: it keeps
+    # the unheld query, and the move itself sends nothing.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: 1.0)
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
+    a, c = "moving-region-a", "destination-region-c"
+    hub.learn(a, "old")
+    hub.learn(c, "new")
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    requests: List[Dict[str, str]] = []
+
+    def batch(request: httpx.Request) -> httpx.Response:
+        requests.append(dict(request.url.params))
+        named = request.url.params["ids"].split(",")
+        return httpx.Response(
+            200, json={"sandboxes": [_sandbox_detail_payload(sid, "stopped") for sid in named]}
+        )
+
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "stopped").install(
+                router, lambda: httpx.Response(404, json={"code": "NOT_FOUND"})
+            )
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+            tasks = [
+                asyncio.create_task(
+                    hub.wait(sid, predicate, timeout=0, read_query=lambda: ("wait", "running"))
+                )
+                for sid in (a, c)
+            ]
+            await clock.advance(1.5)
+            before = len(requests)
+            assert all("wait" not in params for params in requests[-2:])
+            hub.learn(a, "new")
+            await clock.advance(0.001)
+            assert len(requests) == before
+            await clock.advance(2.0)
+            later = requests[before:]
+            assert later
+            for params in later:
+                assert "wait" not in params
+                assert sorted(params["ids"].split(",")) == sorted([a, c])
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()

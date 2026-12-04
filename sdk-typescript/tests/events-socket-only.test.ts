@@ -5179,3 +5179,40 @@ it.each([200, 401, 503] as const)('lets a target delivered while the final check
     jest.restoreAllMocks()
   }
 })
+
+it('sends no held request for a batched wait a routing move regroups', async () => {
+  // Every socket reads in batches (the mints answer 404). Both waits' last
+  // read showed stopped, which a loose held read for running would answer at
+  // once, so they read unheld. A routing move regroups a with c: it keeps the
+  // unheld query, and the move itself sends nothing.
+  useVirtualTime()
+  jest.spyOn(Math, 'random').mockReturnValue(0)
+  const api = fakeApi(() => 'stopped')
+  ;(api.instance.post as jest.Mock).mockImplementation(async () => {
+    throw new NotFoundError('no socket', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' })
+  })
+  const h = hub(api, [])
+  const [a, c] = ['moving-regiona', 'destination-regionc']
+  h.learn(a, 'old')
+  h.learn(c, 'new')
+  const keyFor = (id: string): string => (h as unknown as { socketKeyFor(id: string): [string, string] }).socketKeyFor(id)[0]
+  try {
+    for (const id of [a, c]) void h.wait(id, started(), { reader: api.instance, readQuery: () => ['wait', 'running'] }).catch(() => undefined)
+    await jest.advanceTimersByTimeAsync(1_500)
+    const before = api.batches.length
+    expect(api.batches.slice(-2).every((params) => params['wait'] === undefined)).toBe(true)
+    h.learn(a, 'new')
+    await jest.advanceTimersByTimeAsync(1)
+    expect(api.batches.length).toBe(before)
+    await jest.advanceTimersByTimeAsync(2_000)
+    const later = api.batches.slice(before)
+    expect(later.length).toBeGreaterThan(0)
+    for (const params of later) {
+      expect(params['wait']).toBeUndefined()
+      expect(String(params['ids']).split(',').map(keyFor)).toEqual(['l:new', 'l:new'])
+    }
+  } finally {
+    await h.detach()
+    jest.restoreAllMocks()
+  }
+})

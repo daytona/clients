@@ -425,6 +425,9 @@ func (s *session[T]) release(id string, w *listener[T], drain bool) {
 	}
 }
 
+// active reports whether any entry has a watch. It stops at the first one, so
+// it is cheap in steady state; while many departed entries wait for their
+// paced unsubscribe it scans them, which is O(entries) until the flush.
 func (s *session[T]) active() bool {
 	for _, e := range s.entries {
 		s.visits++

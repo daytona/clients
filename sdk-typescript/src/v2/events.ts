@@ -2152,8 +2152,10 @@ export class WaitHub {
     for (const waiter of [...slot.waiters]) {
       if (waiter.readOnce || waiter.settled) continue
       if (this.socketKeyFor(waiter.sandboxId, waiter.regionHint)[0] === slot.endpoint) continue
+      // With the query it was read with (one its last read may have made
+      // unheld): a move changes no state, so it sends no held request.
       this.stopReading(waiter)
-      this.place(waiter, waiter.readQuery())
+      this.place(waiter, slot.query)
     }
   }
 
