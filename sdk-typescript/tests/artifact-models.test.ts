@@ -46,7 +46,7 @@ it.each([
     started_at: '2026-01-01T00:00:00Z', duration_seconds: 192,
     created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:03:12Z', ...build,
   }
-  const { http } = artifactApi(imageWire({ last_build: lastBuild as never }))
+  const { http } = artifactApi(imageWire({ last_build: lastBuild }))
   const image = await new ImagesService(INTERNAL, http).get('img-one')
   expect(image).toMatchObject({ id: 'img-one', status: 'ready' })
   expect(image).not.toHaveProperty('last_build')
