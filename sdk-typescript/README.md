@@ -1654,9 +1654,12 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   answering stream makes no read. A request that must go out sooner than
   the client's 50 ms batching delay goes out at once, unless the client
   flushed its subscribes on that stream less than 50 ms ago: then it goes
-  with the next flush. The client flushes subscribes at most every 50 ms on
-  each stream; a flush may carry several frames, one per 1,000 sandboxes,
-  and its frames stay under the server's limit of 100 a second. That read
+  with the next flush. The client starts at most one subscribe flush every
+  50 ms on each stream; a flush sends one frame per 1,000 sandboxes for its
+  subscribes and as many for its unsubscribes, and one held back by the
+  subscribe budget goes out right after the one before it. In every load
+  measured, the frames stayed under the server's limit of 100 a second.
+  That read
   is never
   retried: a transient
   failure leaves the wait to time out with it as the cause, and so does an

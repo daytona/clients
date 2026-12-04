@@ -597,8 +597,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   the client's 50 ms batching delay goes out at once, unless the client
   flushed its subscribes on that stream less than 50 ms ago: then it goes
   with the next flush. The client flushes subscribes at most every 50 ms on
-  each stream; a flush may carry several frames, one per 1,000 sandboxes,
-  and its frames stay under the server's limit of 100 a second. That read
+  each stream; a flush sends one frame per 1,000 sandboxes for its
+  subscribes and as many for its unsubscribes. In every load measured, the
+  frames stayed under the server's limit of 100 a second. That read
   is never
   retried: a transient
   failure leaves the wait to time out with it as the cause, and so does an

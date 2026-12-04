@@ -41,8 +41,12 @@ and move, its guard armed again when a timer fires before a fractional
 deadline); on an open connection it waits for the send, whose window then
 runs. A window shorter than the flush delay brings the flush forward to
 now, never sooner than one flush delay after the last flush
-(`enqueueSubscribeIds(…, withinMs)` with `lastFlushAt`), so each socket
-flushes at most once per 50 ms (a fixed pace: `timings` is a test hook,
+(`enqueueSubscribeIds(…, withinMs)` with `lastFlushAt`, set when the flush
+timer fires and the flush takes its pending ids), so each socket starts at
+most one flush per 50 ms. That bounds flush starts, not frames: a flush
+sends its subscribe frames, then its unsubscribe frames, through
+`sendChain`, and one that waited there for the subscribe budget sends right
+after the one before it (a fixed pace: `timings` is a test hook,
 and production builds the hub without it); the sweep and the refused-id
 retries send their own frames, once a second and one batch per 2 s. A new connection installs its frame
 handlers (`runWs`) before its resubscribe, which may wait for the subscribe

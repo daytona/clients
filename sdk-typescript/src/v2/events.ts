@@ -3575,9 +3575,11 @@ export class WaitHub {
    * away. One that must go out within `withinMs`, less than the flush delay,
    * brings the next flush forward, to now, but never sooner than one flush
    * delay after the last flush: flushes stay at most one per flush delay, as
-   * before, so a burst of short windows sends no more than 20 subscribe
-   * frames a second (each split at the id limit), far under the server's
-   * inbound frame limit.
+   * before, so a burst of short windows starts no more than 20 flushes a
+   * second. The pace bounds flush starts, not frames: a flush sends its
+   * subscribe frames, then its unsubscribe frames (each split at the id
+   * limit), and one that waited for the subscribe budget sends right after
+   * the one before it.
    */
   private enqueueSubscribeIds(sock: SocketState, ids: readonly string[], withinMs?: number): void {
     if (ids.length === 0) return
