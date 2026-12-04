@@ -88,6 +88,8 @@ it.each([
   { desktop: { resolution: { width: 1280 } } },
   { desktop: { resolution: { width: 1280, height: null } } },
   { desktop: { environment: '\ud800' } },
+  { desktop: { resolution: { width: -1, height: 720 } } },
+  { desktop: { resolution: { width: 1280, height: 2147483648 } } },
 ])('refuses a malformed desktop before a build: %j', async (options) => {
   // Given a plain-JavaScript options object with unknown keys or wrong types.
   const api = await startFakeApi([])

@@ -187,7 +187,7 @@ export interface SandboxHandleJSON {
   readonly labels?: Readonly<Record<string, string>>
   readonly region?: string
   readonly persistent?: boolean
-  /** The desktop settings the sandbox was created with, when a read reported them. */
+  /** The desktop settings the sandbox was created with, when a response reported them (create and fork responses do not; list and search items may not). */
   readonly desktop?: DesktopSettings
   readonly spot?: boolean
   readonly spotEvictedAt?: string
@@ -798,7 +798,9 @@ export interface SandboxDto {
   /** Whether writable state survives stop/start and, on Linux, memory survives
    * pause/resume; absent on `GET /sandboxes/batch-wait` items. */
   persistent?: boolean | null
-  /** The desktop settings the sandbox was created with; absent without a desktop. */
+  /** The desktop settings the sandbox was created with; absent when it has no
+   * desktop, may be absent on `GET /sandboxes/search` items, and is absent on
+   * `GET /sandboxes/batch-wait` snapshots. */
   desktop?: { readonly environment: string; readonly resolution: { readonly width: number; readonly height: number } } | null
   lifecycle_policy?: SandboxLifecycleDto | null
   /**

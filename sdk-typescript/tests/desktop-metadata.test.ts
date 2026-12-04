@@ -22,18 +22,21 @@ const configs = [
   undefined, null,
 ] as const
 
-describe.each(['get', 'refresh', 'wait'] as const)('%s desktop metadata', (operation) => {
+describe.each(['get', 'refresh', 'wait', 'list', 'search'] as const)('%s desktop metadata', (operation) => {
   it.each(configs)('maps the detail\'s settings %j without inventing defaults', async (desktop) => {
-    // Given a sandbox detail (a list item first, for a refresh).
+    // Given a detail, or list and search items that carry the desktop (a
+    // refresh starts from an item that omits it, as items may).
     const wire = { ...detail, desktop }
     const responses = operation === 'refresh'
       ? [{ status: 200, body: { sandboxes: [detail] } }, { status: 200, body: wire }]
-      : [{ status: 200, body: wire }]
+      : operation === 'list' ? [{ status: 200, body: { sandboxes: [wire] } }]
+        : operation === 'search' ? [{ status: 200, body: { sandboxes: [wire], total: 1, total_relation: 'eq' } }]
+          : [{ status: 200, body: wire }]
     const expectedRequests = responses.length
     const api = await startFakeApi(responses)
     const client = clientAt(api.url)
     try {
-      // When a public read path reads the detail.
+      // When a public read path reads the response.
       let sandbox: Sandbox | undefined
       switch (operation) {
         case 'get': sandbox = await client.v2.get('sandbox'); break
@@ -44,6 +47,8 @@ describe.each(['get', 'refresh', 'wait'] as const)('%s desktop metadata', (opera
           break
         }
         case 'wait': sandbox = await createSandbox('sandbox', createHttpClient(api.url)).wait({ until: 'started' }); break
+        case 'list': sandbox = (await client.v2.list()).items[0]; break
+        case 'search': sandbox = (await client.v2.search()).items[0]; break
         default: assertNever(operation)
       }
       // Then the raw environment survives forward-compatible normalization.
@@ -62,8 +67,8 @@ describe.each(['get', 'refresh', 'wait'] as const)('%s desktop metadata', (opera
   })
 })
 
-it.each(['list', 'search', 'create'] as const)('leaves desktop unknown on a %s handle, whose response does not carry it', async (operation) => {
-  // Given list and search items and a create response, none of which has a desktop field.
+it.each(['list', 'search', 'create'] as const)('leaves desktop unknown on a %s handle whose response does not carry it', async (operation) => {
+  // Given list and search items that omit the desktop, and a create response, which has no such field.
   const body = operation === 'list' ? { sandboxes: [detail] }
     : operation === 'search' ? { sandboxes: [detail], total: 1, total_relation: 'eq' }
       : { id: 'sandbox', status: 'running' }

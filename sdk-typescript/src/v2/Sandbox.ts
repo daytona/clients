@@ -355,9 +355,10 @@ export class Sandbox {
   /**
    * The desktop settings the sandbox was created with (`DesktopSettings`).
    * Not live state: `computerUse.display.info()` reports the live display size.
-   * Undefined when the sandbox has no desktop, and until a read reports it: the
-   * create and fork responses do not carry it, and list and search items omit it
-   * (`refreshData()` reads it).
+   * Read from every sandbox response that reports it; `get()` and
+   * `refreshData()` always do. Undefined when the sandbox has no desktop, and
+   * when the response did not report it: the create and fork responses carry
+   * none, and `list()` and `search()` items may omit it (`refreshData()` reads it).
    */
   public get desktop(): SandboxHandleJSON['desktop'] { return this.observed.desktop }
   public get spot(): boolean | undefined { return this.observed.spot }

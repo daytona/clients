@@ -64,6 +64,7 @@ export interface DesktopSettings {
  */
 export type DesktopBody = DesktopConfig
 
+const INT32_MAX = 2_147_483_647
 const DESKTOP_KEYS = optionKeys<DesktopConfig>()({ environment: true, resolution: true })
 const RESOLUTION_KEYS = optionKeys<DesktopResolution>()({ width: true, height: true })
 const DESKTOP_FIELDS = {
@@ -95,6 +96,8 @@ export function desktopBody(options: DesktopConfig | null | undefined): DesktopB
     for (const axis of ['width', 'height'] as const) {
       const value: unknown = Reflect.get(resolution, axis)
       if (typeof value !== 'number' || !Number.isInteger(value)) throw badRequest(`desktop.resolution.${axis} must be an integer`)
+      // The contract's non-negative int32; supported sizes are the server's call.
+      if (value < 0 || value > INT32_MAX) throw badRequest(`desktop.resolution.${axis} must be a non-negative 32-bit integer`)
       size[axis] = value
     }
     body.resolution = Object.freeze(size)
