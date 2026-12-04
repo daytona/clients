@@ -1,7 +1,9 @@
 **Desktop resolution in status** — computer use `status()` reports the
 `resolution` the desktop runs at, or, when it is not running, the one the next
-start uses (TypeScript `status.resolution`, Python `status.resolution`, a
-`ComputerUseResolution`); it is absent on Windows and macOS and from older
-sandboxes. `start()` and `restart()` with a `resolution` now read back the size
-the desktop runs at and raise `UnsupportedOperationError` when it differs: a
-sandbox whose guest predates resolution selection ignores the request.
+start uses (TypeScript and Python `status.resolution`, Go
+`ComputerUseStatus.Resolution`); it is absent on macOS, on Windows consoles
+that cannot change it, and from older sandboxes. `start()` and `restart()` with
+a `resolution` now read back the size the desktop runs at (from the status, or
+the first display when the status has none) and raise
+`UnsupportedOperationError` when it differs: a sandbox whose guest predates
+resolution selection accepts the request and ignores it.
