@@ -3353,8 +3353,8 @@ class WaitHub:
         one flush delay after the last flush: flushes stay at most one per
         flush delay, as before, so a burst of short windows starts no more
         than 20 flushes a second. The pace bounds flush starts, not frames:
-        a flush sends its subscribe frames, then its unsubscribe frames
-        (each split at the id limit), and one that waited for the subscribe
+        a flush sends its unsubscribe frames, then its subscribe frames
+        (each split at the id and byte limits), and one that waited for the subscribe
         budget sends right after the one before it."""
         if not ids:
             return

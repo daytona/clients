@@ -601,8 +601,10 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   flushed its subscribes on that stream less than 50 ms ago: then it goes
   with the next flush. The client flushes subscribes at most every 50 ms on
   each stream; a flush sends one frame per 1,000 sandboxes for its
-  subscribes and as many for its unsubscribes. In every load measured, the
-  frames stayed under the server's limit of 100 a second. That read
+  subscribes and as many for its unsubscribes. In every load measured
+  with sandbox ids up to 87 characters, the frames stayed under the
+  server's limit of 100 a second (longer ids split a flush into more
+  frames). That read
   is never
   retried: a transient
   failure leaves the wait to time out with it as the cause, and so does an

@@ -1266,8 +1266,10 @@ TypeScript tool).
   refused-id retries, one batch per 2 s, as their own frames; there a flush
   that then waits for the subscribe budget sends right after the one before
   it, so the pace bounds flush starts, not frames). A flush's subscribes
-  and unsubscribes go out in frames of at most 1,000 ids, its subscribe
-  frames first and its unsubscribe frames right after; the subscribe budget (a 32,000-id burst,
+  and unsubscribes go out in frames of at most 1,000 ids (and at most
+  65,536 bytes), its unsubscribe frames first, freeing the server's
+  per-socket subscription capacity, and its subscribe frames right after;
+  the subscribe budget (a 32,000-id burst,
   then 8,000 ids a second) bounds the subscribe frames past the first
   burst, and only ids subscribed earlier are unsubscribed (a new connection
   sends none: the server forgot the old one's). Measured against a fake
@@ -1278,8 +1280,17 @@ TypeScript tool).
   100 ms, the first burst, when the short waits arrive together, Python and
   TypeScript; up to 52 when they arrive 1 to 5 ms apart, Python), and 20
   subscribe frames, about 40 with their unsubscribes, for 10,000 short
-  waits a millisecond apart (all three): under the server's 100 a second with its
-  100-frame burst, and nothing refused. No extra rows; a burst can take one
+  waits a millisecond apart (all three); a churn of 20,000 leaving and
+  20,000 arriving waits just after the 60 s reconcile, with pings
+  answered, peaks at 60 (TypeScript) and 61 (Python, Go) with 33-character
+  sandbox ids. The highest measured per SDK: about 85 (Go), 61 (Python),
+  60 (TypeScript); under the server's 100 a second with its 100-frame
+  burst, and nothing refused. These figures hold for sandbox ids up to 87
+  characters: a frame carries at most 65,536 bytes, so longer ids split
+  every flush into more frames, and the same churn reaches 97 to 99 frames
+  a second at 87 characters in every SDK, 100 at 88 (Go), and 146 to 160
+  at 155 characters, where the server refuses 10 to 12 frames (the SDKs
+  pace subscribe ids, not frames). No extra rows; a burst can take one
   more frame than it would have without the forward flush. The window
   runs from the first queueing, and a move before the send keeps it while
   the new socket sends nothing; once the re-subscribe goes out on the new

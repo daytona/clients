@@ -262,7 +262,8 @@ Reads in `_wait_for_state`:
   `_enqueue_subscribe_ids(within=…)` with `last_flush_at`, set when the
   flush wakes and takes its pending ids, so each socket starts at most one
   flush per 50 ms; that bounds flush starts, not frames: a flush sends its
-  subscribe frames, then its unsubscribe frames, under `flush_send_lock`,
+  unsubscribe frames, then its subscribe frames, under `flush_send_lock`
+  (the unsubscribes free the server's per-socket capacity first),
   and one that waited there for the subscribe budget sends right after the
   one before it; the sweep and the refused-id retries send
   their own frames, once a second and one batch per 2 s),

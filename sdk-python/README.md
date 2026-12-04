@@ -1733,7 +1733,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   50 ms on each stream; a flush sends one frame per 1,000 sandboxes for its
   subscribes and as many for its unsubscribes, and one held back by the
   subscribe budget goes out right after the one before it. In every load
-  measured, the frames stayed under the server's limit of 100 a second.
+  measured with sandbox ids up to 87 characters, the frames stayed under
+  the server's limit of 100 a second (longer ids split a flush into more
+  frames).
   That read
   is never
   retried: a transient
