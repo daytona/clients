@@ -32,7 +32,7 @@ module Daytona
     # @param value [String] Plaintext value of the Secret. Write-only; never returned by the API.
     # @param description [String, nil] Optional description of the Secret.
     # @param hosts [Array<String>, nil] Allowed hosts this Secret may be sent to. Accepts exact
-    #   hostnames and +*.+ wildcards (no ports); +*+ permits any host. Omitted or empty hosts permit
+    #   hostnames and `*.` wildcards (no ports); `*` permits any host. Omitted or empty hosts permit
     #   any HTTPS destination. Set a narrow list of exact provider hostnames.
     # @return [Daytona::Secret]
     def create(name, value, description: nil, hosts: nil)
@@ -93,7 +93,7 @@ module Daytona
     # @param value [String, nil] New plaintext value. Write-only; never returned by the API.
     # @param description [String, nil] New description of the Secret.
     # @param hosts [Array<String>, nil] Allowed hosts this Secret may be sent to. Accepts exact
-    #   hostnames and +*.+ wildcards (no ports); +*+ permits any host. Omit to leave unchanged;
+    #   hostnames and `*.` wildcards (no ports); `*` permits any host. Omit to leave unchanged;
     #   an empty array removes host restrictions. Set a narrow list of exact provider hostnames.
     # @return [Daytona::Secret]
     # @raise [DaytonaApiClient::ApiError] If no Secret with the given ID exists (404).

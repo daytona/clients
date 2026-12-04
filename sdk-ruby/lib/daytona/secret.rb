@@ -33,7 +33,7 @@ module Daytona
     attr_reader :placeholder
 
     # @return [Array<String>] Allowed hosts this secret may be sent to. Accepts exact hostnames
-    #   and +*.+ wildcards (no ports); +*+ permits any host. An empty list is unrestricted.
+    #   and `*.` wildcards (no ports); `*` permits any host. An empty list is unrestricted.
     attr_reader :hosts
 
     # @return [String]
