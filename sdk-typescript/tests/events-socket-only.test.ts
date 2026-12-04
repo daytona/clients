@@ -836,27 +836,43 @@ describe('review round', () => {
     // within the check's window: the one read is still had, once. The
     // reconnect back-off (up to 250 ms) and the read (about 250 ms after the
     // re-subscribe) race; the read's answer is held until the new socket has
-    // subscribed, so either order ends the same way, whatever the runner's
-    // speed; the 6 s budget leaves the held answer over a second of room.
+    // subscribed, so either order ends the same way. On fake timers, the
+    // mark's jitter and the reconnect back-off pinned (0.5): the
+    // re-subscribe is queued at 4.5 s and goes out with the next flush (5 ms).
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0.5)
     const api = fakeApi(() => 'running')
     const first = new FakeWebSocket()
     const second = new FakeWebSocket()
     const answer = (api.instance.get as jest.Mock).getMockImplementation()!
+    const readAt: number[] = []
     ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: unknown) => {
+      readAt.push(Date.now())
       await until(() => second.subscribed().length >= 1)
       return answer(url, config)
     })
     const h = hub(api, [first, second], { clientPingAfterMs: 60_000, pongDeadlineMs: 300 })
-    const waiting = h.wait('abc-regiona', started(), { timeout: 6_000, reader: api.instance })
-    await until(() => first.subscribed().length === 1)
-    first.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
-    // The final check's re-subscribe, then the socket drops.
-    await until(() => first.subscribed().length === 2, 10_000)
-    first.close(1006)
-    await until(() => second.subscribed().length >= 1)
-    await expect(waiting).resolves.toMatchObject({ state: 'started' })
-    expect(api.batches).toHaveLength(1)
-  }, 20_000)
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 6_000, reader: api.instance })
+      const outcome = waiting.then((o) => o.state, (error: unknown) => error)
+      await advanceUntil(() => first.subscribed().length === 1)
+      first.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+      // The final check's re-subscribe, then the socket drops.
+      await advanceUntil(() => first.subscribed().length === 2, 6_000)
+      expect(Date.now()).toBe(4_505)
+      first.close(1006)
+      await advanceUntil(() => second.subscribed().length >= 1)
+      await jest.advanceTimersByTimeAsync(1_000)
+      expect(await outcome).toBe('started')
+      expect(api.batches).toHaveLength(1)
+      // The one read: the re-subscribe's window (the 300 ms pong deadline,
+      // under half the budget left), then the final reads' 5 ms gathering.
+      expect(readAt).toEqual([4_505 + 300 + 5])
+    } finally {
+      await h.detach()
+      jest.restoreAllMocks()
+    }
+  })
 
   it('takes a server-shaped batch item without wiping the fields it lacks', async () => {
     const api = fakeApi(() => 'running')
@@ -2970,7 +2986,11 @@ describe('review round 5', () => {
     // A's final check re-subscribed on its socket; the id then moves to the
     // keeper's socket, which answers only the subscribe the move itself sent.
     // That answers none of A's requests: the check re-subscribes on the new
-    // socket and, with no answer to that, reads once.
+    // socket and, with no answer to that, reads once. On fake timers, the
+    // mark's jitter pinned (0.5): the re-subscribe is queued 3 s after the
+    // wait registered and goes out with the next flush (5 ms).
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0.5)
     const api = fakeApi(() => 'booting')
     const keeperSocket = new FakeWebSocket()
     const waitSocket = new FakeWebSocket()
@@ -2978,25 +2998,29 @@ describe('review round 5', () => {
     try {
       const keeper = h.wait('x-regionb', started(), { timeout: 30_000, reader: api.instance })
       keeper.catch(() => undefined)
-      await until(() => keeperSocket.subscribed().length >= 1)
+      await advanceUntil(() => keeperSocket.subscribed().length >= 1)
+      const began = Date.now()
       const waiting = h.wait('abc-regiona', started(), { timeout: 4_000, reader: api.instance })
-      waiting.catch(() => undefined)
-      await until(() => waitSocket.subscribed().length >= 1)
+      const outcome = waiting.then(() => undefined, (error: unknown) => error)
+      await advanceUntil(() => waitSocket.subscribed().length >= 1)
       h.learn('x-regionb', 'endpoint-b')
       const abcOn = (ws: FakeWebSocket): number => ws.subscribed().filter((ids) => ids.includes('abc-regiona')).length
       waitSocket.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
       // The final check's re-subscribe goes out on the wait's socket.
-      await until(() => abcOn(waitSocket) >= 2, 5_000)
+      await advanceUntil(() => abcOn(waitSocket) >= 2, 4_000)
+      expect(Date.now() - began).toBe(3_005)
       h.learn('abc-regiona', 'endpoint-b')
-      await until(() => abcOn(keeperSocket) >= 1)
+      await advanceUntil(() => abcOn(keeperSocket) >= 1)
       keeperSocket.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 2 })
-      await expect(waiting).rejects.toBeInstanceOf(RequestTimeoutError)
+      await jest.advanceTimersByTimeAsync(4_000)
+      expect(await outcome).toBeInstanceOf(RequestTimeoutError)
       expect(abcOn(keeperSocket)).toBeGreaterThanOrEqual(2)
       expect(api.batches).toHaveLength(1)
     } finally {
       await h.detach()
+      jest.restoreAllMocks()
     }
-  }, 15_000)
+  })
 
   it('keeps a final check read one until answered, then holds the batched reads', () => {
     // The final check's one read is unheld; when the socket then stops
@@ -3190,6 +3214,11 @@ describe('review round 5', () => {
         queueMicrotask(() => second.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 3 }))
       }
     }
+    // On fake timers, the reconnect back-off pinned (0.5): the new socket's
+    // snapshot comes well inside the 1.5 s budget, whatever the runner's
+    // speed.
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0.5)
     const h = hub(api, [first, second], { clientPingAfterMs: 60_000 })
     let reading = false
     fakeConfirms(h, () => {
@@ -3198,22 +3227,25 @@ describe('review round 5', () => {
     })
     try {
       const result = h.wait('abc-regiona', started(), { timeout: 1_500, reader: api.instance }).catch((error: unknown) => error)
-      await until(() => first.subscribed().length === 1)
+      await advanceUntil(() => first.subscribed().length === 1)
       first.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
       first.inject({ type: 'event', id: 'abc-regiona', status: 'failed', version: 2 })
-      await until(() => reading)
+      await advanceUntil(() => reading)
       if (mode === 'move') {
         h.learn('abc-regiona', 'endpoint-one')
         h.learn('abc-regiona', 'endpoint-two')
       } else {
         first.close(1006)
       }
-      await until(() => second.subscribed().length >= 1, 3_000)
+      await advanceUntil(() => second.subscribed().length >= 1, 1_000)
+      expect(Date.now()).toBeLessThan(1_500)
+      await jest.advanceTimersByTimeAsync(1_500)
       expect(await result).toBeInstanceOf(RequestTimeoutError)
     } finally {
       await h.detach()
+      jest.restoreAllMocks()
     }
-  }, 10_000)
+  })
 
   it('keeps a refuted report and its back-off across a reconnect', async () => {
     // The report's read refutes it; the socket reconnects and the new
