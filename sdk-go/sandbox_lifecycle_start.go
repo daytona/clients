@@ -45,6 +45,9 @@ func (s *Sandbox) Start(ctx context.Context, opts *LifecycleWaitOptions) error {
 		if budget != NoWait {
 			settling := *w
 			settling.states = []SandboxState{SandboxStateStarted, SandboxStatePaused, SandboxStateStopped}
+			// Settling started (another caller started it) ends the call: a
+			// macOS sandbox is read once more, as after a start.
+			settling.readAfterMacOSTarget = true
 			if err = settling.run(ctx); err != nil {
 				return err
 			}
@@ -64,7 +67,9 @@ func (s *Sandbox) startObserved(ctx context.Context, w *sandboxWait, acceptedOnl
 	action := ""
 	switch s.State() {
 	case SandboxStateStarted:
-		return nil
+		// A close that began while the read was on the wire wins, also over
+		// a sandbox that needs nothing more.
+		return s.client.ensureOpen()
 	case SandboxStatePaused:
 		action = "resume"
 		w.terminal = append(w.terminal, SandboxStateStopped)

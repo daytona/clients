@@ -150,8 +150,8 @@ func (w *sandboxWait) observe(ctx context.Context, watch sandboxWatch, retry *wa
 	}
 	if watch.events == nil {
 		o.startReading(ctx, false)
-	} else {
-		o.followReading(ctx)
+	} else if decided, err := o.followReading(ctx); decided {
+		return err
 	}
 	for {
 		decided, err := o.step(ctx)
@@ -161,11 +161,33 @@ func (w *sandboxWait) observe(ctx context.Context, watch sandboxWatch, retry *wa
 	}
 }
 
-func (o *waitObserver) followReading(ctx context.Context) {
+// onReadingChange follows a change of the socket's reading mode, which may
+// also have opened or closed its connection (checkUnsent).
+func (o *waitObserver) onReadingChange(ctx context.Context) (bool, error) {
+	if decided, err := o.followReading(ctx); decided {
+		return true, err
+	}
+	o.checkUnsent(ctx)
+	return false, nil
+}
+
+// followReading follows the socket's reading mode: batched reads while it
+// reads, none otherwise. Before the batched reads start, the frames the watch
+// has already delivered are judged (judgeDelivered): a target among them
+// decides the wait with no request, as Python and TypeScript settle such a
+// waiter before their socket starts reading. It reports whether they did.
+func (o *waitObserver) followReading(ctx context.Context) (bool, error) {
 	if o.watch.activity.Reading == nil {
-		return
+		return false, nil
 	}
 	reading, changes := o.watch.activity.Reading()
+	if reading && o.member == nil {
+		if decided, err := o.judgeDelivered(ctx); decided {
+			return true, err
+		}
+		// Judging may have read (a confirming read): the mode is read again.
+		reading, changes = o.watch.activity.Reading()
+	}
 	o.changes = changes
 	o.checkMoved()
 	switch {
@@ -174,6 +196,7 @@ func (o *waitObserver) followReading(ctx context.Context) {
 	case o.member != nil && !o.once:
 		o.stopReading()
 	}
+	return false, nil
 }
 
 func (o *waitObserver) startReading(ctx context.Context, once bool) {
@@ -281,9 +304,7 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 	case <-w.sandbox.client.ctx.Done():
 		return true, closedError()
 	case <-o.changes:
-		o.followReading(ctx)
-		o.checkUnsent(ctx)
-		return false, nil
+		return o.onReadingChange(ctx)
 	case <-timer:
 		return o.onTimer(ctx)
 	case <-sent:
@@ -665,8 +686,7 @@ func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, e
 	}
 	o.retry.succeeded()
 	if decided, outcomeErr := w.readOutcome(outcome); decided {
-		if outcomeErr == nil && w.target(outcome.State) && outcome.State != SandboxStateDestroyed &&
-			w.needsReadAfterTarget() {
+		if outcomeErr == nil && w.target(outcome.State) && w.needsReadAfterTarget(outcome.State) {
 			// A batch-wait item carries neither the boot mode nor the
 			// reservation a macOS start or resume changes.
 			o.stopReading()
@@ -942,7 +962,7 @@ func (o *waitObserver) decide(ctx context.Context, event stateObservation, targe
 	if !target {
 		return true, w.terminalError(reported)
 	}
-	if !w.needsReadAfterTarget() || event.State == SandboxStateDestroyed {
+	if !w.needsReadAfterTarget(event.State) {
 		return true, nil
 	}
 	return o.readAfterTarget(ctx)
@@ -1052,11 +1072,13 @@ func (w *sandboxWait) observeEvent(event stateObservation, success bool) stateOb
 	return reported
 }
 
-// needsReadAfterTarget reports whether a target event is followed by a read:
-// only for Start and Resume of a sandbox the handle knows is macOS when the
-// event arrives.
-func (w *sandboxWait) needsReadAfterTarget() bool {
-	return w.readAfterMacOSTarget && w.sandbox.Info().Class == SandboxClassMacOS
+// needsReadAfterTarget reports whether a target report of state is followed
+// by a read: only when it is started, for the waits of a sandbox coming up
+// (Start and its settling wait, Resume, the create and fork waits) that the
+// handle knows is macOS when the report arrives. A sandbox that settled
+// paused or stopped, or is destroyed, has nothing new to fill in.
+func (w *sandboxWait) needsReadAfterTarget(state SandboxState) bool {
+	return state == SandboxStateStarted && w.readAfterMacOSTarget && w.sandbox.Info().Class == SandboxClassMacOS
 }
 
 // irreversibleState reports the terminal states a lagging read cannot show by

@@ -2138,11 +2138,20 @@ async def test_macos_fork_waits_for_the_fresh_source_state(
             _sandbox_detail_payload("mac", source_status, sandbox_class="macos"),
             fork_resp,
             *[_sandbox_detail_payload("f", status, sandbox_class="macos") for status in fork_statuses],
+            # A fork that comes up started is read once more, as after a
+            # macOS start: the boot mode and the reservation are new.
+            *(
+                [{**_sandbox_detail_payload("f", "running", sandbox_class="macos"), "reservation_id": "r1"}]
+                if expected == "started"
+                else []
+            ),
         ]
     )
     sandbox._api = api  # type: ignore[attr-defined]
 
-    assert (await sandbox.fork(wait_seconds=5)).state == expected
+    fork = await sandbox.fork(wait_seconds=5)
+    assert fork.state == expected
+    assert fork.reservation_id == ("r1" if expected == "started" else None)
     assert [(spec.method, spec.path) for spec in api.specs][:2] == [
         ("GET", "/sandboxes/mac"),
         ("POST", "/sandboxes/mac/fork"),

@@ -222,7 +222,7 @@ func (s *Sandbox) observeFork(ctx context.Context, wait forkWait) (*Sandbox, err
 		remaining -= time.Since(started)
 	}
 	if !slices.Contains(targets, s.State()) && (remaining > 0 || budget == WaitForever) {
-		err := s.Wait(ctx, &WaitOptions{Until: targets, Timeout: remaining})
+		err := s.wait(ctx, &WaitOptions{Until: targets, Timeout: remaining}, true)
 		return s, acceptedWaitError(ctx, err)
 	}
 	return s, acceptedWaitError(ctx, nil)

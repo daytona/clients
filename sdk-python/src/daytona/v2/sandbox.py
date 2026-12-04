@@ -1317,12 +1317,15 @@ class AsyncSandbox:
             # would build a toolbox transport no one closes.)
             _on_observed(resolved)
         # An events frame (or a batched read's item) carries the state and the
-        # error message, and no read follows it. A macOS start or resume
+        # error message, and no read follows it. A macOS sandbox that comes up
+        # (a start or resume, the start's settling wait, a create or fork)
         # changes the boot mode and the reservation, which neither carries:
-        # those waits fill them in with one read within the same budget. A destroyed sandbox has nothing to
-        # fill in (the GET would be a 404). The target was observed, so neither
-        # a spent budget nor a failed read turns that success into an error.
-        if resolved.state == "destroyed" or not read_after_target():
+        # those waits fill them in with one read within the same budget, only
+        # when they end ``started`` (a sandbox that settled ``paused`` or
+        # ``stopped``, or is ``destroyed``, has nothing new to fill in). The
+        # target was observed, so neither a spent budget nor a failed read
+        # turns that success into an error.
+        if resolved.state != "started" or not read_after_target():
             return
         remaining = None if deadline is None else deadline - _clock.monotonic()
         if remaining is not None and remaining <= 0:
@@ -1579,7 +1582,11 @@ class AsyncSandbox:
                     timeout = deadline - _clock.monotonic()
                     if timeout <= 0:
                         raise _wait_timed_out()
-                await self._wait_for_state(["started", "paused", "stopped"], timeout=timeout)
+                # Settling ``started`` (another caller started it) ends the
+                # call: a macOS sandbox is read once more, as after a start.
+                await self._wait_for_state(
+                    ["started", "paused", "stopped"], timeout=timeout, read_after_target=self._is_macos
+                )
                 if deadline is not None:
                     timeout = deadline - _clock.monotonic()
                     if timeout <= 0:
@@ -2586,7 +2593,9 @@ async def _wait_without_raising_for_its_end(
     propagates.
     """
     with contextlib.suppress(DaytonaError):
-        await sandbox._wait_for_state(states, timeout=timeout)
+        # A macOS sandbox that comes up started is read once more for the boot
+        # mode and the reservation, as after a start.
+        await sandbox._wait_for_state(states, timeout=timeout, read_after_target=sandbox._is_macos)
 
 
 def _json_number(number: float) -> Union[int, float]:

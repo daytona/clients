@@ -167,11 +167,13 @@ type sandboxWait struct {
 	// confirming read, as for any wait (sandbox_wait_confirm.go). A frame
 	// received after the wait registered is taken as for any wait.
 	confirmHeld bool
-	// readAfterMacOSTarget follows a target event with one read when the
-	// handle's class is macOS as the event arrives (a read during the wait
-	// may have learned it). An event carries the state and the error message;
-	// the boot mode and the reservation a macOS start or resume changes are in
-	// no response, so only Start and Resume set it. Other fields that move on
+	// readAfterMacOSTarget follows a target report of started with one read
+	// when the handle's class is macOS as the report arrives (a read during
+	// the wait may have learned it). An event carries the state and the error
+	// message; the boot mode and the reservation a macOS sandbox coming up
+	// changes are in neither a frame nor a batch item, so the waits of a
+	// sandbox coming up set it: Start (its settling wait included), Resume,
+	// and the create and fork waits. Other fields that move on
 	// a transition (StartedAt, StoppedAt, UpdatedAt, SpotEvictedAt,
 	// lifecycle-policy deadlines, the activity clock) stay as of the last read.
 	readAfterMacOSTarget bool

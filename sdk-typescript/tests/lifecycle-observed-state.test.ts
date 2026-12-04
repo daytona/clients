@@ -5,9 +5,10 @@
 
 import { WaitHub } from '../src/v2/events'
 import { createHttpClient } from '../src/v2/http'
-import { ConnectionError, NotFoundError, RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/errors/DaytonaError'
+import { ClientClosedError, ConnectionError, NotFoundError, RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/errors/DaytonaError'
 import type { SandboxInfo } from '../src/v2/types'
 import { createSandbox } from './helpers/sandbox'
+import { createSandbox as createSandboxRequest } from '../src/v2/clientCreate'
 
 const eventsSetting = process.env.DAYTONA_SANDBOX_EVENTS
 beforeEach(() => { delete process.env.DAYTONA_SANDBOX_EVENTS })
@@ -190,4 +191,60 @@ it('holds a sandbox wait for its budget, not the shorter request timeout', async
   expect(hold).toBeLessThanOrEqual(2_000)
   expect(config?.timeout).toBeGreaterThan(1_000)
   expect(config?.timeout).toBeLessThanOrEqual(2_000)
+})
+
+it.each(['linux', 'macos'] as const)('a %s create whose wait sees started reads after the target only for macOS', async (sandboxClass) => {
+  // Given a create answered pending and an events wait that reports started.
+  const api = createHttpClient('http://api.invalid')
+  const hub = new WaitHub('http://api.invalid', 'key', { enabled: true }, async () => { throw new Error('unexpected socket') }, api)
+  jest.spyOn(hub, 'wait').mockResolvedValue({ state: 'started', rawState: 'running' })
+  jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', class: sandboxClass, status: 'pending', wait_cap_seconds: 0 }, headers: {} })
+  const get = jest.spyOn(api, 'get')
+    .mockResolvedValue({ data: { ...macosDetail('running').data, class: sandboxClass, reservation_id: 'r1' }, headers: {} })
+  // When the create's wait ends on the events report.
+  const sandbox = await createSandboxRequest(
+    { api, buildSandbox: (source, options) => createSandbox(source, api, undefined, 'key', undefined, options, undefined, undefined, hub) },
+    { path: `/sandboxes${sandboxClass === 'macos' ? '/macos' : ''}`, body: { wait_seconds: 30 }, metadata: { autoDelete: false, waitSeconds: 30, image: 'img', sandboxClass } },
+  )
+  // Then for macOS one read after the report fills in the reservation, and none otherwise.
+  expect(sandbox.state).toBe('started')
+  expect(get).toHaveBeenCalledTimes(sandboxClass === 'macos' ? 1 : 0)
+  expect(sandbox.reservationId).toBe(sandboxClass === 'macos' ? 'r1' : undefined)
+})
+
+it.each(['started', 'stopped'] as const)('a macOS fork whose wait sees %s reads after the target only when it is started', async (target) => {
+  // Given a macOS source read running (a fork that comes up started) or
+  // stopped (a fork that stays stopped), and an events wait that reports it.
+  const api = createHttpClient('http://api.invalid')
+  const hub = new WaitHub('http://api.invalid', 'key', { enabled: true }, async () => { throw new Error('unexpected socket') }, api)
+  jest.spyOn(hub, 'wait').mockResolvedValue({ state: target, rawState: target === 'started' ? 'running' : 'stopped' })
+  jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'f', forked_from: 'sbx', status: 'pending' }, headers: {} })
+  const fork = (status: string, extra: Record<string, unknown> = {}) => ({ data: { ...macosDetail(status).data, id: 'f', ...extra }, headers: {} })
+  const get = jest.spyOn(api, 'get')
+    .mockResolvedValueOnce({ ...macosDetail(target === 'started' ? 'running' : 'stopped'), headers: {} })
+    .mockResolvedValueOnce(fork('pending'))
+    .mockResolvedValue(fork('running', { reservation_id: 'r1' }))
+  const sandbox = createSandbox(MACOS, api, undefined, 'key', undefined, {}, undefined, undefined, hub)
+  // When the fork's wait ends on the events report.
+  const forked = await sandbox.fork({ waitSeconds: 30 })
+  // Then a fork that came up started is read once more; a stopped one is not.
+  expect(forked.state).toBe(target)
+  expect(get).toHaveBeenCalledTimes(target === 'started' ? 3 : 2)
+  expect(forked.reservationId).toBe(target === 'started' ? 'r1' : undefined)
+})
+
+it('a start that finds the sandbox already started still ends with a close that began during its read', async () => {
+  // Given a close that begins while start's first read is on the wire, and a
+  // sandbox that read shows started (so start needs nothing more).
+  const api = createHttpClient('http://api.invalid')
+  const closing = new AbortController()
+  jest.spyOn(api, 'get').mockImplementation(async () => {
+    closing.abort()
+    return macosDetail('running')
+  })
+  const post = jest.spyOn(api, 'post')
+  const sandbox = createSandbox(MACOS, api, undefined, 'key', undefined, {}, undefined, { closed: closing.signal })
+  // When start returns, then the close wins over the no-op success.
+  await expect(sandbox.start({ timeoutSeconds: 5 })).rejects.toBeInstanceOf(ClientClosedError)
+  expect(post).not.toHaveBeenCalled()
 })

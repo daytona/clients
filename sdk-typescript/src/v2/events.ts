@@ -2047,13 +2047,16 @@ export class WaitHub {
    * with `once`: the final check's, unheld, of the sandbox as it is now). A
    * waiter already read keeps its batch: the final check's one read stays
    * one, whatever the socket does before its answer, and ends with that
-   * answer (`endReadOnce`).
+   * answer (`endReadOnce`). A waiter whose last seen state the server
+   * answers a held read on at once starts in the unheld reads, as an answer
+   * moves it there (`observeRead`).
    */
   private readWaiter(waiter: Waiter, once = false): void {
     if (waiter.slot !== undefined) return
     if (waiter.settled || this.closed) return
     waiter.readOnce = once
-    this.place(waiter, once ? undefined : waiter.readQuery())
+    const query = once ? undefined : waiter.readQuery()
+    this.place(waiter, answeredAtOnce(query, waiter.lastRaw ?? '') ? undefined : query)
   }
 
   private place(waiter: Waiter, query: ReadQuery): void {

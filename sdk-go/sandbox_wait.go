@@ -44,6 +44,13 @@ import (
 // check's one read, and the read that confirms a terminal report (whose
 // failure returns the reported state, as above).
 func (s *Sandbox) Wait(ctx context.Context, opts *WaitOptions) error {
+	return s.wait(ctx, opts, false)
+}
+
+// wait is Wait; with readAfterMacOSTarget (the create and fork waits) a macOS
+// sandbox that comes up started is read once more for its boot mode and
+// reservation, as after a start.
+func (s *Sandbox) wait(ctx context.Context, opts *WaitOptions, readAfterMacOSTarget bool) error {
 	if err := s.client.ensureOpen(); err != nil {
 		return err
 	}
@@ -63,6 +70,7 @@ func (s *Sandbox) Wait(ctx context.Context, opts *WaitOptions) error {
 	if err != nil {
 		return err
 	}
+	w.readAfterMacOSTarget = readAfterMacOSTarget
 	if ctx.Err() != nil {
 		return transportError(ctx, ctx.Err())
 	}

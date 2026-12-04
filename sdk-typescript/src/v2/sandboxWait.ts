@@ -271,12 +271,15 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     if (context.closed?.aborted === true) throw new ClientClosedError()
     if (resolved.detail === undefined) context.observe(resolved)
     // An events frame (or a batched read's item) carries the state and the
-    // error message, and no read follows it. A macOS start or resume changes
+    // error message, and no read follows it. A macOS sandbox that comes up (a
+    // start or resume, the start's settling wait, a create or fork) changes
     // the boot mode and the reservation, which neither carries: those waits
-    // fill them in with one read within the same budget. A destroyed sandbox has nothing to fill in.
-    // The target was observed, so neither a spent budget nor a failed read
-    // turns that success into an error.
-    if (resolved.state === 'destroyed' || options.readAfterTarget?.() !== true) return
+    // fill them in with one read within the same budget, only when they end
+    // `started` (a sandbox that settled `paused` or `stopped`, or is
+    // `destroyed`, has nothing new to fill in). The target was observed, so
+    // neither a spent budget nor a failed read turns that success into an
+    // error.
+    if (resolved.state !== 'started' || options.readAfterTarget?.() !== true) return
     // Read again after each await (a function, so the check is not narrowed
     // away by the one above).
     const closedNow = (): boolean => context.closed?.aborted === true

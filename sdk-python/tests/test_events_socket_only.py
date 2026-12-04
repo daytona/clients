@@ -7045,3 +7045,195 @@ async def test_a_handle_whose_id_no_request_path_can_carry_is_refused_before_any
             assert anything.calls.call_count == 0
     finally:
         await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("via", ["frame", "batched read"])
+@pytest.mark.parametrize("initial", ["stopping", "pausing"])
+async def test_a_macos_start_that_settles_started_reads_after_the_target(
+    monkeypatch: pytest.MonkeyPatch, initial: str, via: str
+) -> None:
+    # A macOS start() finds the sandbox stopping or pausing, so it first waits
+    # for that to settle; another caller starts it, and the settling wait sees
+    # running (a frame, or a batched read's item, which carries no
+    # reservation). start() ends there, after one read for the reservation.
+    clock = _VirtualTime(monkeypatch)
+    if via == "batched read":
+        monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    fc = FakeConnector()
+    ws = fc.prepare()
+    client = _client(monkeypatch, fc)
+    handle = lazy_sandbox(client, "abc-region-a")
+    state = {"status": initial}
+    api = _Api(lambda _sid: state["status"])
+    # A batched read's item carries the class, not the reservation.
+    api.extra = lambda _sid: {"class": "macos"}
+    reads: List[str] = []
+
+    def single(request: httpx.Request) -> httpx.Response:
+        reads.append(state["status"])
+        return httpx.Response(
+            200,
+            json={
+                **_sandbox_detail_payload(handle.id, state["status"]),
+                "class": "macos",
+                "reservation_id": "after" if len(reads) > 1 else "before",
+            },
+        )
+
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            router.get(url__regex=r"/sandboxes/[^/?]+(\?.*)?$").mock(side_effect=single)
+            task = asyncio.create_task(handle.start(timeout=30))
+            await _advance_until(clock, lambda: len(reads) == 1)
+            assert handle.reservation_id == "before"
+            state["status"] = "running"
+            if via == "frame":
+                await _advance_until(clock, lambda: bool(_subscribed(ws)))
+                ws.inject({"type": "event", "id": handle.id, "status": "running", "version": 1})
+            await _advance_until(clock, task.done, limit=5.0)
+            assert task.exception() is None
+        assert reads == [initial, "running"]
+        assert handle.state == "started"
+        assert handle.reservation_id == "after"
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("settled", ["paused", "stopped"])
+async def test_a_macos_start_that_settles_paused_or_stopped_makes_no_read_before_its_request(
+    monkeypatch: pytest.MonkeyPatch, settled: str
+) -> None:
+    # The settling wait ends paused or stopped: no read follows it; the
+    # resume or start request goes out next.
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    client = _client(monkeypatch, fc)
+    handle = lazy_sandbox(client, "abc-region-a")
+    reads: List[str] = []
+    posts: List[str] = []
+
+    def single(request: httpx.Request) -> httpx.Response:
+        reads.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={
+                **_sandbox_detail_payload(handle.id, "stopping" if len(reads) == 1 else "running"),
+                "class": "macos",
+            },
+        )
+
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "booting").install(router, _ticket)
+            router.get(url__regex=r"/sandboxes/[^/?]+(\?.*)?$").mock(side_effect=single)
+            router.post(url__regex=r"/sandboxes/[^/]+/(start|resume)$").mock(
+                side_effect=lambda request: (posts.append(request.url.path), httpx.Response(200, json={}))[1]
+            )
+            task = asyncio.create_task(handle.start(timeout=30))
+            await _advance_until(clock, lambda: bool(_subscribed(ws)))
+            ws.inject({"type": "event", "id": handle.id, "status": settled, "version": 1})
+            await _advance_until(clock, lambda: bool(posts))
+            assert len(reads) == 1
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        assert posts == [f"/sandboxes/{handle.id}/{'resume' if settled == 'paused' else 'start'}"]
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_a_start_that_finds_the_sandbox_already_started_still_ends_with_a_close_during_its_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # start()'s first read shows the sandbox started, so start needs nothing
+    # more; the client began closing while that read was on the wire. The
+    # close wins over the no-op success (the read's answer is refused once the
+    # client is closed: adopting it needs the client's events hub).
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
+    client = _client(monkeypatch, FakeConnector())
+    sid = "abc-region-a"
+    sandbox = lazy_sandbox(client, sid)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def read(_request: httpx.Request) -> httpx.Response:
+        entered.set()
+        await release.wait()
+        return httpx.Response(200, json={**_sandbox_detail_payload(sid, "running"), "class": "macos"})
+
+    task: Optional[asyncio.Task[None]] = None
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            posts = router.post(url__regex=r"/sandboxes/[^/]+/(start|resume)$").respond(202, json={})
+            router.get(url__regex=r"/sandboxes/[^/?]+(\?.*)?$").mock(side_effect=read)
+            task = asyncio.create_task(sandbox.start(timeout=30))
+            await asyncio.wait_for(entered.wait(), 3)
+            closing = asyncio.create_task(client.close())
+            await asyncio.sleep(0)
+            release.set()
+            with pytest.raises(ClientClosedError):
+                await asyncio.wait_for(task, 3)
+            await closing
+            assert posts.call_count == 0
+    finally:
+        release.set()
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("entry", ["reconnect", "final check"])
+async def test_a_wait_that_reenters_the_batched_reads_keeps_its_unheld_query(
+    monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    # A wait for started read its sandbox stopped, which a read held for
+    # started answers at once: it moved to the unheld reads. When its socket
+    # stops and starts reading again (a reconnect that fails once more), or
+    # its final check's one read hands it back to the batched reads, it
+    # starts there again: no held request is sent for it.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: 1.0)
+    fc = FakeConnector()
+    fc.prepare()
+    client = _client(monkeypatch, fc)
+    handle = lazy_sandbox(client, "abc-region-a")
+    hub = handle._events_hub()
+    assert hub is not None
+    _quiet_sweep(hub)
+    hub._final_check_reserve_s = 0
+    api = _Api(lambda _sid: "stopped")
+    task: Optional[asyncio.Task[object]] = None
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            task = asyncio.create_task(handle.wait(timeout=0))
+            await clock._settle()
+            sock = hub._find_socket_for_sandbox(handle.id)
+            assert sock is not None
+            hub._start_socket_reads(sock)
+            await clock.advance(0.06)
+            waiter = hub._waiters[handle.id][0]
+            assert waiter.read_slot is not None and waiter.read_slot.key[2] is None
+            assert [("wait" in query) for query in api.batches] == [True, False]
+            before = len(api.batches)
+            if entry == "reconnect":
+                hub._stop_socket_reads(sock)
+                hub._start_socket_reads(sock)
+            else:
+                hub._stop_socket_reads(sock)
+                hub._read_waiter(waiter, once=True)
+                sock.reading = True
+            await clock.advance(3.0)
+            after = api.batches[before:]
+            assert after
+            assert [query for query in after if "wait" in query or "wait_exact" in query] == []
+    finally:
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await client.close()

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Optional
@@ -303,3 +304,36 @@ async def test_a_server_408_in_the_final_read_ends_the_wait_with_it(monkeypatch:
             await _handle(client).wait(until="started", timeout=2)
     assert raised.value is server_408
     assert len(api.specs) == 1
+
+
+class _MacosApi(_Api):
+    """A macOS sandbox: every plain read carries its reservation (a batched
+    read's item or a create answer would not)."""
+
+    async def send(self, spec: RequestSpec) -> object:
+        if spec.method == "POST" and spec.path == "/sandboxes/macos":
+            spec = dataclasses.replace(spec, path="/sandboxes")
+        result = await super().send(spec)
+        if isinstance(result, dict) and spec.method == "GET" and spec.path == f"/sandboxes/{_ID}":
+            result = {**result, "class": "macos", "reservation_id": "reservation-1"}
+        return result
+
+
+async def test_a_macos_create_that_comes_up_started_reads_after_the_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The create's wait sees started on the stream (the final check's
+    # snapshot): a macOS sandbox is read once more, for its reservation.
+    sandbox = _Sandbox("pending", "running", _REACHED_AFTER_S)
+    async with _client(monkeypatch, sandbox) as (client, _api):
+        macos = _MacosApi(sandbox)
+        bind_api(client, macos)
+        created, _ = await _timed(lambda: client.create_macos("img", wait_seconds=2))
+    assert isinstance(created, AsyncSandbox)
+    assert created.sandbox_class == "macos"
+    assert created.state == "started"
+    assert created.reservation_id == "reservation-1"
+    assert [(spec.method, spec.path) for spec in macos.specs] == [
+        ("POST", "/sandboxes"),
+        ("GET", f"/sandboxes/{_ID}"),
+    ]

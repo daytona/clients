@@ -42,7 +42,7 @@ import {
   lifecycleBody,
   parseSandboxLifecycle,
 } from './http.js'
-import { BadRequestError, ClientTimeoutError, DaytonaError, RequestTimeoutError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
+import { BadRequestError, ClientClosedError, ClientTimeoutError, DaytonaError, RequestTimeoutError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
 import { eventDestinationFromHeaders, refuseUnreadableId } from './events.js'
 import type { WaitHub } from './events.js'
 import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
@@ -479,6 +479,14 @@ export class Sandbox {
     if (destination && this._hub !== undefined) this._hub.learn(this.id, destination, this.region)
   }
 
+  /**
+   * @internal The create wait: a macOS sandbox that comes up started is read
+   * once more for the boot mode and the reservation, as after a start.
+   */
+  public async waitUntilCreated(timeoutSeconds: number): Promise<void> {
+    await this.waitForState(['started'], { timeoutSeconds, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'wait' })
+  }
+
   /** @internal */
   public attachHub(hub: WaitHub): void {
     if (this._hub === undefined || this._hub.closed) this._hub = hub
@@ -834,6 +842,9 @@ export class Sandbox {
     refuseUnreadableId(this.id)
     const deadline = waitDeadline(timeoutSeconds)
     await this.refreshData()
+    // A close that began while the read was on the wire wins, also over an
+    // already started sandbox, which needs nothing more.
+    if (this.httpOptions?.closed?.aborted === true) throw new ClientClosedError()
     if (this.state === 'stopping' || this.state === 'pausing') {
       // The in-flight operation must finish before start or resume.
       if (deadline !== undefined) {
@@ -842,7 +853,9 @@ export class Sandbox {
           throw new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
         }
       }
-      await this.waitForState(['started', 'paused', 'stopped'], { timeoutSeconds, operation: 'start' })
+      // Settling `started` (another caller started it) ends the call: a macOS
+      // sandbox is read once more, as after a start.
+      await this.waitForState(['started', 'paused', 'stopped'], { timeoutSeconds, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'start' })
       if (deadline !== undefined) {
         timeoutSeconds = (deadline - Date.now()) / 1000
         if (timeoutSeconds <= 0) {
@@ -1170,7 +1183,9 @@ export class Sandbox {
     const remainingSeconds = deadline === undefined ? 0 : (deadline - Date.now()) / 1000
     if ((deadline === undefined || remainingSeconds > 0) && !states.some((state) => state === fork.state)) {
       try {
-        await fork.waitForState(states, { timeoutSeconds: remainingSeconds })
+        // A macOS fork that comes up started is read once more for the boot
+        // mode and the reservation, as after a start.
+        await fork.waitForState(states, { timeoutSeconds: remainingSeconds, readAfterTarget: () => fork.sandboxClass === 'macos' })
       } catch (error) {
         if (!(error instanceof DaytonaError) || error instanceof TransferCancelledError) throw error
       }

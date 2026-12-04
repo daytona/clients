@@ -1738,11 +1738,16 @@ class WaitHub:
         one read with ``once``: the final check's, unheld, of the sandbox as
         it is now). A waiter already read keeps its batch: the final check's
         one read stays one, whatever the socket does before its answer, and
-        ends with that answer (:meth:`_end_read_once`)."""
+        ends with that answer (:meth:`_end_read_once`). A waiter whose last
+        seen state the server answers a held read on at once starts in the
+        unheld reads, as an answer moves it there (:meth:`_observe_read`)."""
         if waiter.read_slot is not None or waiter.future.done() or self._closed:
             return
         waiter.read_once = once
-        self._place(waiter, None if once else waiter.read_query())
+        query = None if once else waiter.read_query()
+        if _answered_at_once(query, waiter.last_raw or ""):
+            query = None
+        self._place(waiter, query)
 
     @staticmethod
     def _slot_cost(slot: _BatchSlot, waiter: _Waiter) -> Optional[int]:

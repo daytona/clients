@@ -5216,3 +5216,134 @@ it('sends no held request for a batched wait a routing move regroups', async () 
     jest.restoreAllMocks()
   }
 })
+
+describe('a macOS start that finds the sandbox stopping or pausing', () => {
+  // The start first waits for the in-flight operation to settle. When
+  // another caller starts the sandbox meanwhile, that wait sees running (a
+  // frame, or a batched read's item, which carries no reservation) and the
+  // start ends there: one read follows it for the boot mode and the
+  // reservation, as after a start. A settled paused or stopped is read by
+  // nobody: the resume or start request goes out next.
+  function macosApi(status: () => string): { api: Api; reads: string[]; posts: string[] } {
+    const api = fakeApi(() => status())
+    const reads: string[] = []
+    const posts: string[] = []
+    const plainGet = api.instance.get as jest.Mock
+    const batchGet = plainGet.getMockImplementation()!
+    plainGet.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+      if (url === '/sandboxes/batch-wait') {
+        const answer = await batchGet(url, config) as { data: { sandboxes: SandboxDto[] }; headers: Record<string, string> }
+        return { ...answer, data: { sandboxes: answer.data.sandboxes.map((item) => ({ ...item, class: 'macos' })) } }
+      }
+      reads.push(status())
+      const id = url.split('/').pop() ?? ''
+      return { data: { ...detail(id, status()), class: 'macos', reservation_id: reads.length > 1 ? 'after' : 'before' }, headers: {} }
+    })
+    const plainPost = api.instance.post as jest.Mock
+    const mintPost = plainPost.getMockImplementation()!
+    plainPost.mockImplementation(async (url: string) => {
+      if (/\/(start|resume)$/.test(url)) posts.push(url)
+      return mintPost(url)
+    })
+    return { api, reads, posts }
+  }
+
+  it.each([
+    ['stopping', 'frame'],
+    ['stopping', 'batched read'],
+    ['pausing', 'frame'],
+    ['pausing', 'batched read'],
+  ] as const)('from %s, settled started through a %s, reads after the target', async (initial, via) => {
+    useVirtualTime()
+    let status: string = initial
+    const { api, reads, posts } = macosApi(() => status)
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], {}, via === 'frame' ? { enabled: true, reconcileIntervalMs: 0 } : { enabled: false })
+    const sandbox = makeSandbox('abc-regiona', api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+    let outcome: unknown = 'pending'
+    void sandbox.start({ timeoutSeconds: 30 }).then(() => { outcome = 'ok' }, (error: unknown) => { outcome = error })
+    try {
+      await advanceUntil(() => sandbox.reservationId === 'before')
+      expect(reads).toEqual([initial])
+      status = 'running'
+      if (via === 'frame') {
+        await advanceUntil(() => ws.subscribed().length > 0)
+        ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 1 })
+      }
+      await advanceUntil(() => outcome !== 'pending')
+      expect(outcome).toBe('ok')
+      expect(reads).toEqual([initial, 'running'])
+      expect(posts).toEqual([])
+      expect([sandbox.state, sandbox.reservationId]).toEqual(['started', 'after'])
+    } finally {
+      await h.detach()
+    }
+  })
+
+  it.each(['paused', 'stopped'] as const)('settled %s makes no read before its request', async (settled) => {
+    useVirtualTime()
+    let status = 'stopping'
+    const { api, reads, posts } = macosApi(() => status)
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    const sandbox = makeSandbox('abc-regiona', api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+    const start = sandbox.start({ timeoutSeconds: 30 }).then(() => undefined, (error: unknown) => error)
+    try {
+      await advanceUntil(() => ws.subscribed().length > 0)
+      status = settled
+      ws.inject({ type: 'event', id: 'abc-regiona', status: settled, version: 1 })
+      await advanceUntil(() => posts.length > 0)
+      expect(reads).toHaveLength(1)
+      expect(posts).toEqual([`/sandboxes/abc-regiona/${settled === 'paused' ? 'resume' : 'start'}`])
+    } finally {
+      await h.detach()
+      await jest.advanceTimersByTimeAsync(0)
+      await start
+    }
+  })
+})
+
+it.each(['reconnect', 'final check'] as const)('a wait that re-enters the batched reads after a %s keeps its unheld query', async (entry) => {
+  // A wait for started read its sandbox stopped, which a read held for
+  // started answers at once: it moved to the unheld reads. When its socket
+  // stops and starts reading again (a reconnect that fails once more), or its
+  // final check's one read hands it back to the batched reads, it starts
+  // there again: no held request is sent for it.
+  useVirtualTime()
+  jest.spyOn(Math, 'random').mockReturnValue(0)
+  const api = fakeApi(() => 'stopped')
+  const ws = new FakeWebSocket()
+  const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+  type Sock = { reading: boolean }
+  const inner = h as unknown as {
+    sockets: Map<string, Sock>
+    waiters: Map<string, unknown[]>
+    readWaiter: (waiter: unknown, once?: boolean) => void
+    startSocketReads: (sock: Sock) => void
+    stopSocketReads: (sock: Sock) => void
+  }
+  try {
+    void h.wait('abc-regiona', started(), { reader: api.instance, readQuery: () => ['wait', 'running'] }).catch(() => undefined)
+    await advanceUntil(() => inner.sockets.size === 1)
+    const sock = [...inner.sockets.values()][0]!
+    inner.startSocketReads(sock)
+    await jest.advanceTimersByTimeAsync(1_500)
+    expect(api.batches.map((params) => params['wait'])).toEqual(['running', undefined])
+    const before = api.batches.length
+    if (entry === 'reconnect') {
+      inner.stopSocketReads(sock)
+      inner.startSocketReads(sock)
+    } else {
+      inner.stopSocketReads(sock)
+      inner.readWaiter(inner.waiters.get('abc-regiona')![0], true)
+      sock.reading = true
+    }
+    await jest.advanceTimersByTimeAsync(3_000)
+    const after = api.batches.slice(before)
+    expect(after.length).toBeGreaterThan(0)
+    expect(after.filter((params) => params['wait'] !== undefined || params['wait_exact'] !== undefined)).toEqual([])
+  } finally {
+    await h.detach()
+    jest.restoreAllMocks()
+  }
+})

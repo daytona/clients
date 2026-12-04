@@ -4496,8 +4496,9 @@ func TestWait_aSocketThatReadsInBatchesDuringTheFinalChecksSendWindowReadsHeld(t
 		o.queuedAt, o.sendBy = start, start.Add(2*time.Second)
 		o.watch.activity.Reading = func() (bool, <-chan struct{}) { return true, make(chan struct{}) }
 		// When: the change wakes the wait.
-		o.followReading(t.Context())
-		var err error
+		decided, err := o.followReading(t.Context())
+		require.False(t, decided)
+		require.NoError(t, err)
 		for {
 			done, stepErr := o.step(t.Context())
 			if done {
@@ -4693,5 +4694,66 @@ func TestWait_aLateJoinerOfACutConfirmingReadTakesTheTargetDeliveredMeanwhile(t 
 		require.NoError(t, <-later)
 		require.Equal(t, 1, reads)
 		require.Equal(t, 50*time.Millisecond, time.Since(began))
+	})
+}
+
+func TestWait_aReadingChangeJudgesADeliveredTargetBeforeAnyBatchedRead(t *testing.T) {
+	// Run many times: the step's select picks the frame arm or the mode-change
+	// arm at random when both are ready, and either must decide with no read.
+	for range 100 {
+		synctest.Test(t, func(t *testing.T) {
+			// Given: running@9 delivered to the watch, and the socket's change
+			// to batched reads ready with it.
+			reads := 0
+			o, source := deliveredObserver(t, func(w http.ResponseWriter, _ *http.Request) {
+				reads++
+				item := sandboxFixture("sbx")
+				item["status"] = "booting"
+				writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+			})
+			o.report, o.reportKey = stateObservation{}, ""
+			source.push(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 9})
+			synctest.Wait()
+			ready := make(chan struct{})
+			close(ready)
+			o.changes = ready
+			o.watch.activity.Reading = func() (bool, <-chan struct{}) { return true, nil }
+			// When
+			done, err := o.step(t.Context())
+			require.NoError(t, err)
+			if !done {
+				synctest.Wait()
+				done, err = o.step(t.Context())
+			}
+			// Then: the delivered target decides, and no batched read went out.
+			require.True(t, done)
+			require.NoError(t, err)
+			synctest.Wait()
+			require.Zero(t, reads)
+		})
+	}
+}
+
+func TestWait_theInitialReadingModeJudgesADeliveredTargetBeforeAnyBatchedRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: frames reached the watch before observe began, and the
+		// socket reads in batches by then.
+		reads := 0
+		o, source := deliveredObserver(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			item := sandboxFixture("sbx")
+			item["status"] = "booting"
+			writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+		})
+		progress := stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2}
+		source.push(progress, stateObservation{State: SandboxStateStarted, RawState: "running", Version: 9})
+		synctest.Wait()
+		o.watch.activity.Reading = func() (bool, <-chan struct{}) { return true, nil }
+		// When
+		err := o.w.observe(t.Context(), o.watch, &waitReadRetry{})
+		// Then: the delivered target decides with no batched read.
+		require.NoError(t, err)
+		synctest.Wait()
+		require.Zero(t, reads)
 	})
 }
