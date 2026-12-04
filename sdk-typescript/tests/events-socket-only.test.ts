@@ -989,7 +989,10 @@ describe('review round', () => {
     for (const frame of frames) expect(Buffer.byteLength(JSON.stringify({ type: 'subscribe', ids: frame }))).toBeLessThanOrEqual(65_536)
   })
 
+  /** On fake timers, the final-check mark's jitter pinned (0.5: no change). */
   async function finalCheckScene(afterResubscribe: (ws: FakeWebSocket) => void, timeoutMs: number, pongDeadlineMs: number): Promise<{ api: Api; resubscribedAt: number; readAt: number }> {
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0.5)
     const api = fakeApi(() => 'booting')
     const reads: number[] = []
     const original = (api.instance.get as jest.Mock).getMockImplementation()!
@@ -1001,16 +1004,18 @@ describe('review round', () => {
     const h = hub(api, [ws], { pongDeadlineMs })
     try {
       const waiting = h.wait('abc-regiona', started(), { timeout: timeoutMs, reader: api.instance })
-      waiting.catch(() => undefined)
-      await until(() => ws.subscribed().length === 1)
+      const outcome = waiting.then(() => undefined, (error: unknown) => error)
+      await advanceUntil(() => ws.subscribed().length === 1)
       ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
-      await until(() => ws.subscribed().length === 2, timeoutMs + 1_000)
+      await advanceUntil(() => ws.subscribed().length === 2, timeoutMs + 1_000)
       const resubscribedAt = Date.now()
       afterResubscribe(ws)
-      await expect(waiting).rejects.toBeInstanceOf(RequestTimeoutError)
+      await jest.advanceTimersByTimeAsync(timeoutMs + 1_000)
+      expect(await outcome).toBeInstanceOf(RequestTimeoutError)
       return { api, resubscribedAt, readAt: reads[0] ?? Infinity }
     } finally {
       await h.detach()
+      jest.restoreAllMocks()
     }
   }
 
@@ -1030,11 +1035,12 @@ describe('review round', () => {
   })
 
   it('reads at once when the re-subscribed id is refused with LIMIT', async () => {
-    // The window is half the 1 s left (500 ms); the LIMIT reads well before it.
+    // The window is half the 1 s left (500 ms); the LIMIT reads at once:
+    // after the final reads' 5 ms gathering, not at the window's end.
     const { api, resubscribedAt, readAt } = await finalCheckScene((ws) => ws.inject({ type: 'error', id: 'abc-regiona', code: 'LIMIT', message: 'retry' }), 4_000, 10_000)
     expect(api.batches).toHaveLength(1)
-    expect(readAt - resubscribedAt).toBeLessThan(300)
-  }, 15_000)
+    expect(readAt - resubscribedAt).toBe(5)
+  })
 
   it('puts a ±10% jitter on the final check mark', () => {
     expect(finalCheckSchedule(60_000, 15_000, 10_000, 1.1)[0]).toBeCloseTo(43_500)
@@ -2730,6 +2736,10 @@ describe('review round 5', () => {
   it('confirms a burst of terminal reports in batches, re-reads included', async () => {
     // 500 waits see failed at once (provisional; every read shows booting):
     // unheld batch-wait requests of at most 200 ids, 3 in all, no plain read.
+    // On fake timers, with no lengthening, so the 500 reports fall in one
+    // collection window and their re-reads in one more.
+    useVirtualTime()
+    jest.spyOn(Math, 'random').mockReturnValue(0)
     const api = fakeApi(() => 'booting')
     const ws = new FakeWebSocket()
     const h = hub(api, [ws], { finalCheckReserveMs: 0, confirmRereadMs: [100, 200, 400, 800], confirmRereadMaxMs: 1_500 })
@@ -2737,26 +2747,31 @@ describe('review round 5', () => {
     const read = (): number => api.batches.reduce((total, params) => total + String(params['ids']).split(',').length, 0)
     try {
       const waits = ids.map((id) => h.wait(id, started(), { timeout: 0, reader: api.instance }))
-      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= 500)
+      for (const waiting of waits) waiting.catch(() => undefined)
+      await advanceUntil(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= 500)
       for (const id of ids) ws.inject({ type: 'event', id, status: 'failed', version: 1 })
-      await until(() => read() >= 500)
+      await jest.advanceTimersByTimeAsync(CONFIRM_RULES.windowMs)
+      expect(read()).toBe(500)
       expect(api.batches).toHaveLength(3)
       for (const params of api.batches) {
         expect(params['wait']).toBeUndefined()
         expect(params['wait_exact']).toBeUndefined()
         expect(params['timeout_ms']).toBeUndefined()
       }
-      // The re-reads, about 100 ms later, are batched too.
-      await until(() => read() >= 1000)
+      // The re-reads, 100 ms later, are batched the same way.
+      await jest.advanceTimersByTimeAsync(100 + CONFIRM_RULES.windowMs)
+      expect(read()).toBe(1000)
       expect(api.singleReads).toEqual([])
-      expect(api.batches.length - 3).toBeLessThanOrEqual(50)
+      expect(api.batches).toHaveLength(6)
       for (const id of ids) ws.inject({ type: 'event', id, status: 'running', version: 2 })
+      await jest.advanceTimersByTimeAsync(0)
       const results = await Promise.all(waits)
       expect(results.every((result) => result.state === 'started')).toBe(true)
     } finally {
       await h.detach()
+      jest.restoreAllMocks()
     }
-  }, 20_000)
+  })
 
   it('splits a confirming batch whose ids pass the byte limit', async () => {
     // 100 long region-tagged ids report failed at once: fewer than 200, but
