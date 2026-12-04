@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,6 +52,9 @@ type socketOnlyAPI struct {
 	mint   func(count int) (int, http.Header)
 	// answer gives the status a subscribe's snapshot reports (status when nil).
 	answer func(id string) string
+	// unanswered, when set, leaves the nth subscribe frame (from 1)
+	// without snapshots.
+	unanswered func(n int) bool
 
 	singleReads []string
 	batches     []map[string][]string
@@ -243,8 +247,12 @@ func (a *socketOnlyAPI) socket(w http.ResponseWriter, r *http.Request) {
 		}
 		a.mu.Lock()
 		a.subscribes = append(a.subscribes, ids)
-		answer := a.answer
+		answer, unanswered := a.answer, a.unanswered
+		n := len(a.subscribes)
 		a.mu.Unlock()
+		if unanswered != nil && unanswered(n) {
+			continue
+		}
 		if answer == nil {
 			answer = a.status
 		}
@@ -2253,4 +2261,77 @@ func TestSocketOnly_bracedAndURNUUIDSpellingsCarryNoRegionTag(t *testing.T) {
 			require.LessOrEqual(t, batches, 5)
 		})
 	}
+}
+
+func TestSocketOnly_onTheRealHubATargetDeliveredBeforeTheFinalChecksReadAnswersWins(t *testing.T) {
+	previous := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(previous)
+	// Given: a real API, socket and hub. The socket answers the first
+	// subscribe (booting) and not the final check's re-subscribe, so the
+	// check's one read goes out (at about 4.4 s of a 5 s budget, no jitter);
+	// the read is held and will show an older failed.
+	gate := make(chan struct{})
+	api := newSocketOnlyAPI(t, func(string) string { return "failed" })
+	api.answer = func(string) string { return "booting" }
+	api.unanswered = func(n int) bool { return n > 1 }
+	api.holdBatch = func(string) <-chan struct{} { return gate }
+	client := api.client(t, api.server(), true)
+	base, ok := client.stateSource.(*eventsStateSource)
+	require.True(t, ok)
+	watched := make(chan events.WatchLiveness, 1)
+	client.stateSource = sourceFunc(func(ctx context.Context, id, region string) (
+		<-chan stateObservation, func(), events.WatchLiveness,
+	) {
+		ch, release, live := base.watch(ctx, id, region)
+		live.Jitter = func(d time.Duration) time.Duration { return d }
+		watched <- live
+		return ch, release, live
+	})
+	sandbox, err := client.lifecycleSandbox("sbx-region-a")
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second}) }()
+	live := <-watched
+	require.Eventually(t, func() bool {
+		_, batches, _, _ := api.counts()
+		return batches == 1
+	}, 10*time.Second, 5*time.Millisecond)
+	reader := client.batches()
+	reader.mu.Lock()
+	var member *batchMember
+	for _, slots := range reader.slots {
+		for _, slot := range slots {
+			if len(slot.members) > 0 {
+				member = slot.members[0]
+			}
+		}
+	}
+	reader.mu.Unlock()
+	require.NotNil(t, member)
+	// The wait is slow to apply the first frame (the confirmations book is
+	// held), so the later ones, the target last, wait in the watch's
+	// channel and backlog.
+	book := client.confirmations()
+	book.mu.Lock()
+	held := true
+	defer func() {
+		if held {
+			book.mu.Unlock()
+		}
+	}()
+	api.frames <- `{"type":"event","id":"sbx-region-a","status":"booting","version":101}`
+	require.Eventually(t, func() bool { return live.Delivered() >= 2 }, 5*time.Second, time.Millisecond)
+	api.frames <- `{"type":"event","id":"sbx-region-a","status":"booting","version":102}`
+	api.frames <- `{"type":"event","id":"sbx-region-a","status":"running","version":103}`
+	require.Eventually(t, func() bool { return live.Delivered() >= 4 }, 5*time.Second, time.Millisecond)
+	// When: the read's answer is ready together with the delivered target.
+	close(gate)
+	require.Eventually(t, func() bool { return len(member.results) == 1 }, 5*time.Second, time.Millisecond)
+	book.mu.Unlock()
+	held = false
+	// Then: the target the hub delivered first wins over the read.
+	require.NoError(t, <-done)
+	require.Equal(t, SandboxStateStarted, sandbox.State())
+	_, batches, _, _ := api.counts()
+	require.Equal(t, 1, batches)
 }

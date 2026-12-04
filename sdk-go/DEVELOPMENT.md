@@ -303,7 +303,20 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   (`queuedSupersedes`) means the report no longer stands: the read decides
   nothing, whether it showed a target or a terminal state, and the queued
   frames decide next, as Python and TypeScript ignore a read whose
-  confirmation a newer frame dropped.
+  confirmation a newer frame dropped. A confirming read refused (401, 403,
+  a 404 that confirms nothing, a response that breaks the contract) takes
+  those frames first in the same way (`judge`). No read's answer and no
+  timer decides a wait before the frames the hub handed to the watch until
+  then (some still on their way from the watch's backlog,
+  `drainDelivered`): a batched read's answer, its failure included, is
+  judged after them, each through the frame path (`onRead`,
+  `judgeDelivered`), and a spent budget decides through `atDeadline`
+  wherever it is found (the deadline's timer, a batched answer that arrives
+  after it, a stored read reached past it, a report a newer frame no longer
+  lets stand), as Python and TypeScript dispatch a frame when it arrives.
+  A close and a cancellation, the caller's own context deadline included,
+  still win at once; a macOS `start()` / `resume()`'s read after its target
+  decides on its own.
   A read showing a state the wait goes on through refutes the
   report for that wait (`raw status @ version`, `reportKey`): frames and held
   states repeating it decide nothing, and while it repeats it is re-read on a

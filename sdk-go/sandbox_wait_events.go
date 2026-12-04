@@ -311,6 +311,44 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 	}
 }
 
+// batchOutcome is what a batched read's answer shows: its item, or the
+// sandbox missing.
+func (o *waitObserver) batchOutcome(result *batchResult) (stateObservation, error) {
+	w := o.w
+	if !result.found {
+		missing := newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")
+		return w.accept(waitReadResult{err: missing})
+	}
+	outcome, err := w.acceptBatchItem(result.detail)
+	if err != nil {
+		return outcome, err
+	}
+	raw := outcome.RawState
+	o.batchRaw.Store(&raw)
+	return outcome, nil
+}
+
+// judgeDelivered handles, through the frame path (onEvent), every frame the
+// watch has delivered so far, in order, before a read's answer is judged.
+// They stay queued while each is judged, so a confirming read one of them
+// starts sees the later ones (queuedSupersedes). The watch's end is left for
+// the next step (takeQueued), and so are the frames a confirming read queues
+// meanwhile (queuedTargetWins), delivered after the answer.
+func (o *waitObserver) judgeDelivered(ctx context.Context) (bool, error) {
+	o.queued = o.drainDelivered(ctx)
+	for n := len(o.queued); n > 0 && len(o.queued) > 0; n-- {
+		event := o.queued[0]
+		o.queued = o.queued[1:]
+		if stopped := o.w.ended(ctx); stopped != nil {
+			return true, stopped
+		}
+		if decided, err := o.onEvent(ctx, event); decided {
+			return true, err
+		}
+	}
+	return false, nil
+}
+
 // onWatch handles what the watch delivered: a frame, or its end.
 func (o *waitObserver) onWatch(ctx context.Context, event stateObservation, ok bool) (bool, error) {
 	if stopped := o.w.ended(ctx); stopped != nil {
@@ -563,8 +601,16 @@ func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, e
 	w := o.w
 	if !w.deadline.IsZero() && waitRemaining(w.deadline) == 0 {
 		// A result that lost the race with the deadline (as the Python and
-		// TypeScript timers settle it) does not extend the wait.
-		return true, w.expiredAt(ctx, w.deadline)
+		// TypeScript timers settle it) does not extend the wait: the
+		// deadline decides, as when its timer is taken first.
+		return o.atDeadline(ctx)
+	}
+	// Frames the hub handed to the watch before this answer, some still on
+	// their way from the watch's backlog, are judged first, in order, as
+	// Python and TypeScript dispatch a frame when it arrives: a target among
+	// them ends the wait, and the read's answer then decides nothing.
+	if decided, err := o.judgeDelivered(ctx); decided {
+		return true, err
 	}
 	if result.err != nil {
 		return o.readFailed(ctx, result.err)
@@ -580,21 +626,9 @@ func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, e
 		}
 		return false, nil
 	}
-	var outcome stateObservation
-	if result.found {
-		var err error
-		if outcome, err = w.acceptBatchItem(result.detail); err != nil {
-			return true, err
-		}
-		raw := outcome.RawState
-		o.batchRaw.Store(&raw)
-	} else {
-		var err error
-		missing := newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")
-		outcome, err = w.accept(waitReadResult{err: missing})
-		if err != nil {
-			return true, err
-		}
+	outcome, err := o.batchOutcome(result)
+	if err != nil {
+		return true, err
 	}
 	o.retry.succeeded()
 	if decided, outcomeErr := w.readOutcome(outcome); decided {

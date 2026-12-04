@@ -3860,3 +3860,205 @@ func TestWait_theFinalCheckTakesAnAnswerDeliveredBeforeItsWindowEnds(t *testing.
 		require.Zero(t, reads)
 	})
 }
+
+func TestWait_aTargetDeliveredBeforeTheFinalChecksReadAnswersWinsOverItsAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a 4 s wait (no jitter) whose final check's one read went out
+		// at 3.5 s and is held; its answer will show an older failed. The
+		// socket then delivers booting and running: running is still on its
+		// way from the watch's backlog when the read answers.
+		gate, started := make(chan struct{}), make(chan struct{})
+		reads := 0
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			close(started)
+			<-gate
+			item := sandboxFixture("sbx")
+			item["status"] = "failed"
+			writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+		})
+		source := newTrickleSource()
+		sandbox.client.stateSource = source
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 4 * time.Second}) }()
+		time.Sleep(3600 * time.Millisecond)
+		<-started
+		source.push(
+			stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 1},
+			stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2},
+		)
+		synctest.Wait()
+		// When: the read answers.
+		close(gate)
+		// Then: the target the watch was handed first wins over the read.
+		require.NoError(t, <-done)
+		require.Equal(t, SandboxStateStarted, sandbox.State())
+		require.Equal(t, 1, reads)
+	})
+}
+
+// writeUnauthorized answers a request with a refused credential.
+func writeUnauthorized(t *testing.T, w http.ResponseWriter) {
+	t.Helper()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusUnauthorized)
+	writeJSON(t, w, map[string]string{"code": "UNAUTHORIZED", "message": "refused", "source": "API"})
+}
+
+func TestWait_aTargetDeliveredBeforeTheFinalChecksReadIsRefusedWinsOverTheRefusal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: as above, but the held read is refused (401).
+		gate, started := make(chan struct{}), make(chan struct{})
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			close(started)
+			<-gate
+			writeUnauthorized(t, w)
+		})
+		source := newTrickleSource()
+		sandbox.client.stateSource = source
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 4 * time.Second}) }()
+		time.Sleep(3600 * time.Millisecond)
+		<-started
+		source.push(
+			stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 1},
+			stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2},
+		)
+		synctest.Wait()
+		// When: the read is refused.
+		close(gate)
+		// Then: the target the watch was handed first wins over the refusal.
+		require.NoError(t, <-done)
+		require.Equal(t, SandboxStateStarted, sandbox.State())
+	})
+}
+
+func TestWait_aTargetDeliveredDuringARefusedConfirmingReadWinsOverTheRefusal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the confirming read of failed@1 is on the wire; running@2
+		// is delivered meanwhile, still on its way when the read answers.
+		gate := make(chan struct{})
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			<-gate
+			writeUnauthorized(t, w)
+		})
+		source := newTrickleSource()
+		sandbox.client.stateSource = source
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute}) }()
+		synctest.Wait()
+		failed := stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+		source.push(failed)
+		time.Sleep(confirmWindow)
+		synctest.Wait()
+		require.Equal(t, 1, reads)
+		source.push(failed, stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		// When: the read is refused (401).
+		close(gate)
+		// Then: the newer target already delivered wins over the refusal.
+		require.NoError(t, <-done)
+		require.Equal(t, SandboxStateStarted, sandbox.State())
+		require.Equal(t, 1, reads)
+	})
+}
+
+func TestWait_aReadAnsweredAfterTheDeadlineTakesTheTargetDeliveredBeforeIt(t *testing.T) {
+	// Given: a wait whose budget is spent, whose watch was handed running
+	// before the deadline (not taken yet), and a batched read's answer
+	// showing failed that the wait takes first (Go's select picks between
+	// ready cases at random).
+	fake := newFakeServer(t, nil)
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	w, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	w.deadline = time.Now().Add(-time.Millisecond)
+	frames := make(chan stateObservation, 1)
+	frames <- stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2}
+	delivered := uint64(1)
+	observer := &waitObserver{w: w, retry: &waitReadRetry{}, watch: sandboxWatch{
+		events: frames, activity: events.WatchLiveness{Delivered: func() uint64 { return delivered }},
+	}}
+	item, err := parseSandbox([]byte(`{"id":"sbx","name":"sbx","class":"linux","status":"failed","cpu":1,"cores_max":1,` +
+		`"memory_mib":1024,"disk_mib":1024,"port_map":[],"region_id":"region-a"}`))
+	require.NoError(t, err)
+	// When
+	done, err := observer.onRead(t.Context(), &batchResult{detail: item, found: true})
+	// Then: the deadline decides as when its timer is taken first: the
+	// target delivered before it wins.
+	require.True(t, done)
+	require.NoError(t, err)
+	require.Equal(t, SandboxStateStarted, sandbox.State())
+}
+
+// spentObserver is a wait for started whose budget is spent, judging a
+// confirmation of failed@1, whose watch was handed frames before the
+// deadline that it has not taken yet.
+func spentObserver(t *testing.T, frames ...stateObservation) (*waitObserver, *Sandbox) {
+	t.Helper()
+	fake := newFakeServer(t, nil)
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	w, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	w.deadline = time.Now().Add(-time.Millisecond)
+	queue := make(chan stateObservation, len(frames))
+	for _, frame := range frames {
+		queue <- frame
+	}
+	delivered := uint64(len(frames))
+	report := stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+	return &waitObserver{w: w, retry: &waitReadRetry{}, report: report, reportKey: reportKey(report), watch: sandboxWatch{
+		events: queue, activity: events.WatchLiveness{Delivered: func() uint64 { return delivered }},
+	}}, sandbox
+}
+
+func TestWait_aSpentBudgetDecidesByTheFramesDeliveredBeforeTheDeadline(t *testing.T) {
+	running := stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2}
+	booting := stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2}
+	gone := stateObservation{NotFound: true}
+	for _, test := range []struct {
+		name   string
+		frames []stateObservation
+		decide func(o *waitObserver) (bool, error)
+		want   error
+	}{
+		// A stored read that refutes the report, read before the deadline,
+		// reached once the budget is spent: the target handed before wins.
+		{"a refuting stored read", []stateObservation{running}, func(o *waitObserver) (bool, error) {
+			r := &confirmReport{key: o.reportKey, version: 1}
+			return o.takeShared(context.Background(), o.w.sandbox.client.confirmations(), r,
+				sharedRead{fresh: booting, at: time.Now().Add(-time.Second)}, false)
+		}, nil},
+		// A re-read of a report this wait already refuted, past its budget.
+		{"a stored read it already judged", []stateObservation{running}, func(o *waitObserver) (bool, error) {
+			r := &confirmReport{key: o.reportKey, version: 1}
+			return o.takeShared(context.Background(), o.w.sandbox.client.confirmations(), r,
+				sharedRead{fresh: booting, at: time.Now().Add(-time.Second)}, true)
+		}, nil},
+		// The report no longer stands: the sandbox's NOT_FOUND, handed
+		// before the deadline, ends the wait as it does on the stream.
+		{"a superseded report", []stateObservation{gone}, func(o *waitObserver) (bool, error) {
+			return o.reportDecides(context.Background())
+		}, ErrNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given
+			observer, sandbox := spentObserver(t, test.frames...)
+			// When
+			done, err := test.decide(observer)
+			// Then: the deadline decides as when its timer is taken first.
+			require.True(t, done)
+			if test.want == nil {
+				require.NoError(t, err)
+				require.Equal(t, SandboxStateStarted, sandbox.State())
+			} else {
+				require.ErrorIs(t, err, test.want)
+			}
+		})
+	}
+}

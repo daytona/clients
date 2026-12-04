@@ -371,8 +371,12 @@ func (o *waitObserver) takeShared(
 	}
 	if spent && judgedBefore {
 		// A re-read of a report this wait already refuted, reached past its
-		// budget: the wait's own timeout ends it.
-		return true, w.check(ctx)
+		// budget: the deadline decides, taking first the frames the watch
+		// delivered before it (atDeadline), else the wait times out.
+		if stopped := w.ended(ctx); stopped != nil {
+			return true, stopped
+		}
+		return o.atDeadline(ctx)
 	}
 	if stopped := w.ended(ctx); stopped != nil {
 		return true, stopped
@@ -398,7 +402,9 @@ func (o *waitObserver) takeShared(
 		o.refutedBy(r)
 		book.mu.Unlock()
 		if spent {
-			return true, w.expiredAt(ctx, w.deadline)
+			// The budget is spent: the deadline decides, taking first the
+			// frames the watch delivered before it (atDeadline).
+			return o.atDeadline(ctx)
 		}
 	}
 	return decided, outcomeErr
@@ -550,9 +556,9 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 		// raises only for the waits it is a terminal state of, as in Python
 		// and TypeScript); or a state applied under another spelling of the
 		// sandbox dropped the shared report. The wait goes on; with the budget
-		// spent, it times out.
+		// spent, the deadline decides, taking those frames first (atDeadline).
 		if waitRemaining(o.w.deadline) == 0 {
-			return true, o.w.expiredAt(ctx, o.w.deadline)
+			return o.atDeadline(ctx)
 		}
 		return false, nil
 	}
@@ -585,18 +591,7 @@ func (o *waitObserver) queuedSupersedes() bool {
 func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err error, own bool) (bool, error) {
 	w := o.w
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrNotFound) && o.report.State == SandboxStateDestroyed:
-		case errors.Is(err, ErrNotFound) && w.missingIsDestroyed:
-			w.sandbox.observeGone()
-			return true, nil
-		case ctx.Err() != nil, errors.Is(err, ErrClientClosed), errors.Is(err, ErrAuthentication),
-			errors.Is(err, ErrForbidden), errors.Is(err, ErrNotFound), breaksContract(err):
-			// A response that breaks the contract is that error, as for any
-			// other response.
-			return true, err
-		}
-		return o.reportDecides(ctx)
+		return o.judgeFailed(ctx, err)
 	}
 	target := w.target(fresh.State)
 	lagFree := irreversibleState(fresh.State) || fresh.State == o.report.State
@@ -608,21 +603,48 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	if !target && !terminal {
 		return false, nil
 	}
-	// The frames queued while the read was on the wire come first: a newer
-	// target wins over the read; any other newer state means the report it
-	// confirmed no longer stands, so its answer decides nothing (Python and
-	// TypeScript drop the confirmation when that frame arrives and ignore
-	// the read), and the queued frames decide next.
-	if o.queuedTargetWins(ctx) {
-		return true, nil
-	}
-	if o.queuedSupersedes() {
-		return false, nil
+	if handled, decided := o.queuedFirst(ctx); handled {
+		return decided, nil
 	}
 	if target {
 		return true, nil
 	}
 	return true, w.terminalError(fresh)
+}
+
+// judgeFailed decides the wait by a confirming read that failed (judge).
+func (o *waitObserver) judgeFailed(ctx context.Context, err error) (bool, error) {
+	switch {
+	case errors.Is(err, ErrNotFound) && o.report.State == SandboxStateDestroyed:
+	case errors.Is(err, ErrNotFound) && o.w.missingIsDestroyed:
+		o.w.sandbox.observeGone()
+		return true, nil
+	case ctx.Err() != nil, errors.Is(err, ErrClientClosed):
+		return true, err
+	case errors.Is(err, ErrAuthentication), errors.Is(err, ErrForbidden), errors.Is(err, ErrNotFound),
+		breaksContract(err):
+		// A response that breaks the contract is that error, as for any
+		// other response, after the frames queued meanwhile (queuedFirst),
+		// as for a read that showed a state.
+		if handled, decided := o.queuedFirst(ctx); handled {
+			return decided, nil
+		}
+		return true, err
+	}
+	return o.reportDecides(ctx)
+}
+
+// queuedFirst takes the frames queued while a read was on the wire before its
+// answer decides: a newer target wins over the read (decided); any other
+// newer state means the report it confirmed no longer stands, so its answer
+// decides nothing (Python and TypeScript drop the confirmation when that
+// frame arrives and ignore the read), and the queued frames decide next.
+// handled reports whether either applied.
+func (o *waitObserver) queuedFirst(ctx context.Context) (handled, decided bool) {
+	if o.queuedTargetWins(ctx) {
+		return true, true
+	}
+	return o.queuedSupersedes(), false
 }
 
 // breaksContract reports whether a read failed because its response broke the
