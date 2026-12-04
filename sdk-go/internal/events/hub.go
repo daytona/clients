@@ -190,8 +190,11 @@ type session[T any] struct {
 	// every entry (refuse; a cleared refusal may leave it early, which costs
 	// one scan, never a missed retry).
 	refusedDue time.Time
-	// visits counts the entries the loop's scans visited (scanCost's test
-	// hook: a pass must not cost a scan of every subscription).
+	// visits counts the entries the socket loop's scans have visited. It is
+	// read only by TestABurstOfAnswersCostsNoScanOfEverySubscriptionPerFrame
+	// (scan_cost_test.go), which proves a pass costs no scan of every
+	// subscription by counting, not by timing; an increment under the lock
+	// the scans already hold costs nothing measurable.
 	visits     int
 	idleAt     time.Time
 	dialCancel context.CancelFunc
