@@ -1044,6 +1044,9 @@ interface SocketState {
    *  server still holds them, so a dropped re-subscribe must unsubscribe after all. */
   readonly unsubscribeReplacedIds: Set<string>
   subscribeFlushTimer: ReturnType<typeof setTimeout> | undefined
+  /** When the flush timer is due, and when a flush last ran: a flush brought forward for a short final-check window never runs sooner than one flush delay after the last one (enqueueSubscribeIds). */
+  subscribeFlushDueAt: number
+  lastFlushAt: number
   readonly snapshotPending: Map<string, number>
   /** When each subscribed id was last sent a subscribe or given a state frame. */
   readonly heardAt: Map<string, number>
@@ -1507,6 +1510,8 @@ export class WaitHub {
         pendingUnsubscribeIds: new Set(),
         unsubscribeReplacedIds: new Set(),
         subscribeFlushTimer: undefined,
+        subscribeFlushDueAt: 0,
+        lastFlushAt: -Infinity,
         snapshotPending: new Map(),
         heardAt: new Map(),
         waitedSince: new Map(),
@@ -3530,10 +3535,13 @@ export class WaitHub {
   }
 
   /**
-   * Queue subscribes for `ids`, batched into the next flush. One that must go
-   * out within `withinMs`, less than the flush delay, flushes at once: a
-   * flush still waiting out its delay is brought forward (the pending ids go
-   * out together, in the same frame, now).
+   * Queue subscribes for `ids`, batched into the next flush, one flush delay
+   * away. One that must go out within `withinMs`, less than the flush delay,
+   * brings the next flush forward, to now, but never sooner than one flush
+   * delay after the last flush: flushes stay at most one per flush delay, as
+   * before, so a burst of short windows sends no more than 20 subscribe
+   * frames a second (each split at the id limit), far under the server's
+   * inbound frame limit.
    */
   private enqueueSubscribeIds(sock: SocketState, ids: readonly string[], withinMs?: number): void {
     if (ids.length === 0) return
@@ -3541,12 +3549,17 @@ export class WaitHub {
       if (sock.pendingUnsubscribeIds.delete(id)) sock.unsubscribeReplacedIds.add(id)
       sock.pendingSubscribeIds.add(id)
     }
-    const soon = withinMs !== undefined && withinMs > 0 && withinMs < this.subscribeFlushMs
-    if (soon && sock.subscribeFlushTimer !== undefined) {
+    const now = Date.now()
+    let dueAt = now + this.subscribeFlushMs
+    if (withinMs !== undefined && withinMs > 0 && withinMs < this.subscribeFlushMs) {
+      dueAt = Math.max(now, sock.lastFlushAt + this.subscribeFlushMs)
+    }
+    if (sock.subscribeFlushTimer !== undefined) {
+      if (sock.subscribeFlushDueAt <= dueAt) return
       clearTimeout(sock.subscribeFlushTimer)
       sock.subscribeFlushTimer = undefined
     }
-    this.scheduleSubscribeFlush(sock, soon ? 0 : this.subscribeFlushMs)
+    this.scheduleSubscribeFlush(sock, dueAt - now)
   }
 
   /**
@@ -3571,10 +3584,12 @@ export class WaitHub {
 
   private scheduleSubscribeFlush(sock: SocketState, delayMs: number = this.subscribeFlushMs): void {
     if (sock.subscribeFlushTimer !== undefined) return
+    sock.subscribeFlushDueAt = Date.now() + delayMs
     const t = setTimeout(() => {
       sock.subscribeFlushTimer = undefined
+      sock.lastFlushAt = Date.now()
       void this.flushPendingSubscriptions(sock)
-    }, delayMs)
+    }, Math.ceil(delayMs))
     unrefTimer(t)
     sock.subscribeFlushTimer = t
   }

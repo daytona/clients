@@ -1356,6 +1356,96 @@ describe('review round 2', () => {
     }
   })
 
+  describe('short final-check windows keep the flush pace', () => {
+    // Every frame the client sends, with when it went out.
+    const clocked = (): { ws: FakeWebSocket; at: Array<{ at: number; type: string }> } => {
+      const ws = answeringSocket()
+      const at: Array<{ at: number; type: string }> = []
+      const send = ws.send.bind(ws)
+      ws.send = (data: string): void => {
+        at.push({ at: Date.now(), type: (JSON.parse(data) as { type: string }).type })
+        send(data)
+      }
+      return { ws, at }
+    }
+    const mostInASecond = (at: number[]): number => {
+      let most = 0
+      let first = 0
+      for (let last = 0; last < at.length; last++) {
+        while (at[last]! - at[first]! >= 1_000) first++
+        most = Math.max(most, last - first + 1)
+      }
+      return most
+    }
+    const subscribes = (at: Array<{ at: number; type: string }>): number[] => at.filter((f) => f.type === 'subscribe').map((f) => f.at)
+
+    it('1,000 waits with a 300 ms budget together send a handful of subscribe frames', async () => {
+      // Their final checks' windows (about 37 ms) are shorter than the flush
+      // delay; the flushes they bring forward stay one flush delay apart.
+      jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+      const api = fakeApi(() => 'booting')
+      const { ws, at } = clocked()
+      const h = hub(api, [ws], { subscribeFlushMs: undefined, staleSweepTickMs: undefined, clientPingAfterMs: 1_000_000 })
+      try {
+        const all = Array.from({ length: 1_000 }, (_, index) => h.wait(`ab${index}-regiona`, started(), { timeout: 300, reader: api.instance }).catch(() => undefined))
+        await jest.advanceTimersByTimeAsync(1_300)
+        await Promise.all(all)
+        expect(subscribes(at).length).toBeLessThanOrEqual(3)
+        expect(ws.subscribed().flat()).toHaveLength(2_000)
+        expect(api.batches).toEqual([])
+      } finally {
+        await h.detach()
+        jest.useRealTimers()
+      }
+    })
+
+    it('10,000 waits with a 300 ms budget, one a millisecond, send at most 21 subscribe frames in any second', async () => {
+      jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+      const api = fakeApi(() => 'booting')
+      const { ws, at } = clocked()
+      const h = hub(api, [ws], { subscribeFlushMs: undefined, staleSweepTickMs: undefined, clientPingAfterMs: 1_000_000 })
+      try {
+        const all: Array<Promise<unknown>> = []
+        for (let index = 0; index < 10_000; index++) {
+          all.push(h.wait(`ab${index}-regiona`, started(), { timeout: 300, reader: api.instance }).catch(() => undefined))
+          await jest.advanceTimersByTimeAsync(1)
+        }
+        await jest.advanceTimersByTimeAsync(1_000)
+        await Promise.all(all)
+        expect(mostInASecond(subscribes(at))).toBeLessThanOrEqual(21)
+        expect(mostInASecond(at.map((f) => f.at))).toBeLessThanOrEqual(100)
+        expect(api.batches).toEqual([])
+      } finally {
+        await h.detach()
+        jest.useRealTimers()
+      }
+    }, 120_000)
+
+    it('50 loops of 200 ms waits send at most 21 subscribe frames in any second', async () => {
+      jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+      const api = fakeApi(() => 'booting')
+      const { ws, at } = clocked()
+      const h = hub(api, [ws], { subscribeFlushMs: undefined, staleSweepTickMs: undefined, clientPingAfterMs: 1_000_000 })
+      let stop = false
+      try {
+        const loops = Array.from({ length: 50 }, async (_, index) => {
+          while (!stop) await h.wait(`ab${index}-regiona`, started(), { timeout: 200, reader: api.instance }).catch(() => undefined)
+        })
+        await jest.advanceTimersByTimeAsync(5_000)
+        stop = true
+        await jest.advanceTimersByTimeAsync(1_000)
+        await Promise.all(loops)
+        expect(subscribes(at).length).toBeGreaterThanOrEqual(40)
+        expect(mostInASecond(subscribes(at))).toBeLessThanOrEqual(21)
+        expect(mostInASecond(at.map((f) => f.at))).toBeLessThanOrEqual(100)
+        expect(api.batches).toEqual([])
+      } finally {
+        await h.detach()
+        jest.useRealTimers()
+      }
+    })
+  })
+
   it('reads nothing while an open connection holds back the re-subscribe, and once when it then closes', async () => {
     // The final check queues its re-subscribe at 15 s, behind a send that
     // waits for the subscribe budget (more ids than the burst), so it is
