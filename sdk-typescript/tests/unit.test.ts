@@ -12430,8 +12430,10 @@ describe('computer-use namespace', () => {
     const computerUse = new ComputerUseService(INTERNAL, transport.computerUseObject)
     transport.post.mockResolvedValue({ message: 'computer use started', status: {} })
     await computerUse.start()
+    transport.get.mockResolvedValueOnce({ status: 'active', desktop: 'ready', resolution: { width: 1920, height: 1080 } })
     await computerUse.start({ resolution: { width: 1920, height: 1080 } })
     transport.post.mockResolvedValue({ message: 'computer use restarted', status: 'active', desktop: 'ready' })
+    transport.get.mockResolvedValueOnce({ status: 'active', desktop: 'ready', resolution: { width: 1024, height: 768 } })
     await computerUse.restart({ resolution: { width: 1024, height: 768 } })
     expect(transport.post.mock.calls).toEqual([
       ['/computeruse/start', undefined],
@@ -12445,6 +12447,184 @@ describe('computer-use namespace', () => {
       computerUse.restart({ resolution: { width: 1920, height: 1080, depth: 24 } as never }),
     ).rejects.toThrow(/depth/)
     expect(transport.post.mock.calls).toHaveLength(3)
+  })
+
+  describe.each(['start', 'restart'] as const)('%s environment selection', (verb) => {
+    it.each([
+      {},
+      { environment: 'xfce' },
+      { environment: 'gnome' },
+      { resolution: { width: 1920, height: 1080 } },
+      { environment: 'xfce', resolution: { width: 1920, height: 1080 } },
+      { environment: 'gnome', resolution: { width: 1920, height: 1080 } },
+    ] as const)('forwards only the given settings when options are %p', async (options) => {
+      // Given a lifecycle response and a status confirming the requested settings.
+      const transport = transportStub()
+      const computerUse = new ComputerUseService(INTERNAL, transport.computerUseObject)
+      transport.post.mockResolvedValue(
+        verb === 'start'
+          ? { message: 'computer use started', status: {} }
+          : { message: 'computer use restarted', status: 'active', desktop: 'ready' },
+      )
+      transport.get.mockResolvedValue({ status: 'active', desktop: 'ready', ...options })
+
+      // When starting or restarting with the selected options.
+      await computerUse[verb](options)
+
+      // Then either setting adds one shared read; an empty options object sends no body.
+      expect(transport.post.mock.calls).toEqual([[`/computeruse/${verb}`, Object.keys(options).length === 0 ? undefined : options]])
+      expect(transport.get.mock.calls).toEqual(Object.keys(options).length > 0 ? [['/computeruse/status']] : [])
+    })
+  })
+
+  it.each([
+    ['start', null, 'null'],
+    ['restart', null, 'null'],
+    ['start', 42, 'number'],
+    ['restart', ['gnome'], 'object'],
+  ] as const)('%s refuses environment %p before any request', async (verb, environment, given) => {
+    // Given a caller that bypasses the option type.
+    const transport = transportStub()
+    const computerUse = new ComputerUseService(INTERNAL, transport.computerUseObject)
+
+    // When starting or restarting with it.
+    const call = computerUse[verb]({ environment } as never)
+
+    // Then the SDK refuses it and sends nothing.
+    await expect(call).rejects.toThrow(`ComputerUseStartOptions.environment must be a string, got ${given}`)
+    await expect(computerUse[verb]({ environment } as never)).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST' })
+    expect(transport.post).not.toHaveBeenCalled()
+    expect(transport.get).not.toHaveBeenCalled()
+  })
+
+  describe.each([
+    { status: 'inactive', desktop: 'not_started' },
+    { status: 'inactive', desktop: 'starting' },
+    { status: 'active', desktop: 'ready' },
+    { status: 'inactive', desktop: 'failed', cause: { code: 'desktop_exited', message: 'm' } },
+    { status: 'paused', desktop: 'parked' },
+  ])('status environment for $desktop', (payload) => {
+    it.each([
+      ['xfce', 'xfce'],
+      ['gnome', 'gnome'],
+      ['future-desktop', 'unknown'],
+      [null, undefined],
+    ])('normalizes the environment when reported as %p', (environment, expected) => {
+      // Given a status with an explicit environment and an unrelated field.
+      const response = { ...payload, environment, future: 1 }
+
+      // When parsing the status.
+      const status = mapComputerUseStatusResponse(response)
+
+      // Then environment is typed separately from future response fields.
+      expect([status.environment, status.rawEnvironment, status.extraFields]).toEqual([expected, environment ?? undefined, { future: 1 }])
+    })
+
+    it('omits the environment when the guest does not report it', () => {
+      // Given a guest status without environment.
+      // When parsing the status.
+      const status = mapComputerUseStatusResponse(payload)
+
+      // Then neither a normalized nor a raw environment is invented.
+      expect(status).not.toHaveProperty('environment')
+      expect(status).not.toHaveProperty('rawEnvironment')
+    })
+  })
+
+  it.each([42, true, [], {}])('names environment when the reported value is malformed: %p', (environment) => {
+    // Given an environment that is not a string or null.
+    const payload = { status: 'active', desktop: 'ready', environment }
+
+    // When parsing the status, then the protocol error names the field.
+    expectSdkProtocolError(() => mapComputerUseStatusResponse(payload), 'Invalid computer-use status response: environment must be null or a string')
+  })
+
+  it('reads back the resolution after a start or restart that sends one', async () => {
+    const transport = transportStub()
+    const computerUse = new ComputerUseService(INTERNAL, transport.computerUseObject)
+    const fullHd = { width: 1920, height: 1080 }
+    transport.post.mockResolvedValue({ message: 'computer use started', status: {} })
+
+    // A plain start reads nothing back.
+    await computerUse.start()
+    expect(transport.get).not.toHaveBeenCalled()
+
+    // The status reports the requested resolution.
+    transport.get.mockResolvedValueOnce({ status: 'active', desktop: 'ready', resolution: fullHd })
+    await expect(computerUse.start({ resolution: fullHd })).resolves.toEqual({ message: 'computer use started', status: {} })
+    expect(transport.get.mock.calls).toEqual([['/computeruse/status']])
+
+    // A guest that predates the status field: the first display decides.
+    transport.get.mockReset()
+    transport.get
+      .mockResolvedValueOnce({ status: 'active', desktop: 'ready' })
+      .mockResolvedValueOnce({ displays: [{ id: 0, x: 0, y: 0, width: 1920, height: 1080, isActive: true }] })
+    await computerUse.start({ resolution: fullHd })
+    expect(transport.get.mock.calls).toEqual([['/computeruse/status'], ['/computeruse/display/info']])
+  })
+
+  it.each([
+    [
+      'the status reports another resolution',
+      [{ status: 'active', desktop: 'ready', resolution: { width: 1280, height: 720 } }],
+      'desktop runs at 1280x720, not the requested 1920x1080; a guest that predates resolution selection ignores it, or another start or restart changed it',
+    ],
+    [
+      'an older guest runs its default',
+      [
+        { status: 'active', desktop: 'ready' },
+        { displays: [{ id: 0, x: 0, y: 0, width: 1280, height: 720, isActive: true }] },
+      ],
+      'desktop runs at 1280x720, not the requested 1920x1080; a guest that predates resolution selection ignores it, or another start or restart changed it',
+    ],
+    [
+      'an older guest reports no display',
+      [{ status: 'active', desktop: 'ready', resolution: null }, { displays: [] }],
+      'desktop runs at an unknown resolution, not the requested 1920x1080; a guest that predates resolution selection ignores it, or another start or restart changed it',
+    ],
+  ] as const)('throws UnsupportedOperationError when %s', async (_case, reads, message) => {
+    for (const verb of ['start', 'restart'] as const) {
+      const transport = transportStub()
+      const computerUse = new ComputerUseService(INTERNAL, transport.computerUseObject)
+      transport.post.mockResolvedValue(
+        verb === 'start'
+          ? { message: 'computer use started', status: {} }
+          : { message: 'computer use restarted', status: 'active', desktop: 'ready' },
+      )
+      for (const read of reads) transport.get.mockResolvedValueOnce(read)
+      const error = await computerUse[verb]({ resolution: { width: 1920, height: 1080 } }).catch((caught: Error) => caught)
+      expect(error).toBeInstanceOf(UnsupportedOperationError)
+      expect(error).toMatchObject({ message, statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
+    }
+  })
+
+  it('maps the status resolution and keeps it out of extraFields', () => {
+    const hd = { width: 1280, height: 720 }
+    expect(mapComputerUseStatusResponse({ status: 'inactive', desktop: 'not_started', resolution: hd, future: 1 })).toEqual({
+      status: 'inactive',
+      desktop: 'not_started',
+      resolution: hd,
+      extraFields: { future: 1 },
+    })
+    expect(mapComputerUseStatusResponse({ status: 'active', desktop: 'ready', resolution: hd })).toEqual({ status: 'active', desktop: 'ready', resolution: hd })
+    expect(
+      mapComputerUseStatusResponse({ status: 'inactive', desktop: 'failed', cause: { code: 'desktop_exited', message: 'm' }, resolution: hd }),
+    ).toMatchObject({ desktop: 'failed', resolution: hd })
+    expect(mapComputerUseStatusResponse({ status: 'paused', desktop: 'parked', resolution: hd })).toMatchObject({ desktop: 'unknown', resolution: hd })
+    // null is "not reported", as an absent field is.
+    expect(mapComputerUseStatusResponse({ status: 'active', desktop: 'ready', resolution: null })).toEqual({ status: 'active', desktop: 'ready' })
+  })
+
+  it.each([
+    [{ status: 'active', desktop: 'ready', resolution: '1280x720' }, 'resolution must be null or an object'],
+    [{ status: 'active', desktop: 'ready', resolution: [1280, 720] }, 'resolution must be null or an object'],
+    [{ status: 'active', desktop: 'ready', resolution: { height: 720 } }, 'resolution.width must be a non-negative int32'],
+    [{ status: 'active', desktop: 'ready', resolution: { width: 1280.5, height: 720 } }, 'resolution.width must be a non-negative int32'],
+    [{ status: 'active', desktop: 'ready', resolution: { width: 1280, height: -1 } }, 'resolution.height must be a non-negative int32'],
+    [{ status: 'active', desktop: 'ready', resolution: { width: 2 ** 31, height: 720 } }, 'resolution.width must be a non-negative int32'],
+    [{ status: 'active', desktop: 'ready', resolution: { width: 1280, height: '720' } }, 'resolution.height must be a non-negative int32'],
+  ] as const)('names the malformed resolution of status response %p', (payload, detail) => {
+    expectSdkProtocolError(() => mapComputerUseStatusResponse(payload), `Invalid computer-use status response: ${detail}`)
   })
 
   it('maps the full computer-use process-status field set and keeps future additions', () => {
