@@ -133,11 +133,12 @@ export function mapComputerUseStatusResponse(
 
   if (typeof status !== 'string') throw invalid(INVALID_STATUS_RESPONSE, 'status must be a string')
   if (typeof desktop !== 'string') throw invalid(INVALID_STATUS_RESPONSE, 'desktop must be a string')
+
+  // The Python SDK's order: cause, environment, resolution.
+  const mappedCause = mapWireCause(cause)
   if (environment !== undefined && environment !== null && typeof environment !== 'string') {
     throw invalid(INVALID_STATUS_RESPONSE, 'environment must be null or a string')
   }
-
-  const mappedCause = mapWireCause(cause)
   const mappedResolution = mapWireResolution(resolution)
   const extras: Mutable<Pick<ComputerUseReadyStatus, 'resolution' | 'environment' | 'rawEnvironment' | 'extraFields'>> = {}
   if (environment !== undefined && environment !== null) {

@@ -121,7 +121,7 @@ async function readBackSettings(transport: ComputerUseTransport, settings: toolb
   if (settings.environment !== undefined && settings.environment !== null && runsEnvironment !== settings.environment) {
     throw new UnsupportedOperationError(
       `desktop runs ${runsEnvironment || 'an unknown environment'}, not the requested ${settings.environment}; ` +
-        'a guest that predates environment selection ignores it, or another start or restart changed it',
+        'a guest that predates desktop settings ignores it, or another start or restart changed it',
       { statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' },
     )
   }

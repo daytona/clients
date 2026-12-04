@@ -77,8 +77,28 @@ describe('parseComputerUseStatus', () => {
   it.each([
     ['environment', 7, 'environment must be null or a string'],
     ['resolution', '1920x1080', 'resolution must be null or an object'],
-  ])('refuses a malformed %s', (field, value, message) => {
-    expect(() => parseComputerUseStatus({ status: 'active', desktop: 'ready', [field]: value })).toThrow(
+  ])('refuses a malformed %s with the SDK BadRequestError', (field, value, message) => {
+    let caught: unknown
+    try {
+      parseComputerUseStatus({ status: 'active', desktop: 'ready', [field]: value })
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(BadRequestError)
+    expect(caught).toMatchObject({
+      name: 'BadRequestError',
+      statusCode: 400,
+      code: 'BAD_REQUEST',
+      source: 'SDK',
+      message: `Invalid computer-use status response: ${message}`,
+    })
+  })
+
+  it.each([
+    ['cause before environment', { cause: 7, environment: 7 }, 'cause must be null or an object'],
+    ['environment before resolution', { environment: 7, resolution: '1920x1080' }, 'environment must be null or a string'],
+  ])('checks the fields in the Python SDK order: %s', (_name, fields, message) => {
+    expect(() => parseComputerUseStatus({ status: 'active', desktop: 'ready', ...fields })).toThrow(
       `Invalid computer-use status response: ${message}`,
     )
   })

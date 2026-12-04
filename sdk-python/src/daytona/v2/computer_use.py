@@ -176,7 +176,7 @@ class AsyncComputerUseService:
         if environment is not None and runs_environment != environment:
             raise UnsupportedOperationError(
                 f"desktop runs {runs_environment or 'an unknown environment'}, not the requested {environment}; "
-                "a guest that predates environment selection ignores it, or another start or restart changed it",
+                "a guest that predates desktop settings ignores it, or another start or restart changed it",
                 status_code=400,
                 code=codes.UNSUPPORTED_OPERATION,
                 source="SDK",

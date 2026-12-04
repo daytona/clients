@@ -5,7 +5,7 @@
 
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import type { Server } from 'node:http'
+import type { Server, ServerResponse } from 'node:http'
 import { Daytona } from '../src/v2/Daytona'
 import { UnprocessableEntityError, UnsupportedOperationError } from '../src/v2/errors/DaytonaError'
 import { lazySandbox } from './lazySandbox'
@@ -15,22 +15,33 @@ let base: string
 let reported: string | undefined
 let statusCode: number
 let requests: string[]
+let posted: unknown[]
+
+function answer(method: string | undefined, url: string | undefined, response: ServerResponse): void {
+  response.setHeader('Content-Type', 'application/json')
+  if (method === 'POST') {
+    response.statusCode = statusCode
+    response.end(JSON.stringify(statusCode === 422
+      ? { message: 'unknown field', code: 'UNPROCESSABLE_ENTITY', source: 'DAYTONA_DAEMON' }
+      : { message: 'started', status: url === '/computeruse/start' ? {} : 'active', desktop: 'ready' }))
+    return
+  }
+  response.end(JSON.stringify({
+    status: 'active', desktop: 'ready', environment: reported, resolution: { width: 1920, height: 1080 },
+  }))
+}
 
 beforeAll(async () => {
   server = createServer((request, response) => {
     requests.push(request.url ?? '')
-    request.resume()
-    response.setHeader('Content-Type', 'application/json')
-    if (request.method === 'POST') {
-      response.statusCode = statusCode
-      response.end(JSON.stringify(statusCode === 422
-        ? { message: 'unknown field', code: 'UNPROCESSABLE_ENTITY', source: 'DAYTONA_DAEMON' }
-        : { message: 'started', status: request.url === '/computeruse/start' ? {} : 'active', desktop: 'ready' }))
-      return
-    }
-    response.end(JSON.stringify({
-      status: 'active', desktop: 'ready', environment: reported, resolution: { width: 1920, height: 1080 },
-    }))
+    const chunks: Buffer[] = []
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
+    request.on('end', () => {
+      if (request.method === 'POST') {
+        posted.push(chunks.length === 0 ? undefined : JSON.parse(Buffer.concat(chunks).toString('utf8')))
+      }
+      answer(request.method, request.url, response)
+    })
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -41,6 +52,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   requests = []
+  posted = []
   reported = undefined
   statusCode = 200
 })
@@ -69,8 +81,9 @@ describe.each(['start', 'restart'] as const)('%s environment read-back', (verb) 
         await expect(call).rejects.toBeInstanceOf(UnsupportedOperationError)
         await expect(call).rejects.toMatchObject({ statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
         await expect(call).rejects.toThrow(`desktop runs ${runs}, not the requested gnome`)
-        await expect(call).rejects.toThrow(/or another start or restart changed it$/)
+        await expect(call).rejects.toThrow(/; a guest that predates desktop settings ignores it, or another start or restart changed it$/)
         expect(requests).toEqual([`/computeruse/${verb}`, '/computeruse/status'])
+        expect(posted).toEqual([{ environment: 'gnome', ...(withResolution ? { resolution: { width: 1920, height: 1080 } } : {}) }])
       } finally {
         await client.close()
       }
@@ -89,6 +102,7 @@ describe.each(['start', 'restart'] as const)('%s environment read-back', (verb) 
         // Then success needs exactly one status request.
         expect(result.message).toBe('started')
         expect(requests).toEqual([`/computeruse/${verb}`, '/computeruse/status'])
+        expect(posted).toEqual([{ environment, ...(withResolution ? { resolution: { width: 1920, height: 1080 } } : {}) }])
       } finally {
         await client.close()
       }
@@ -108,6 +122,7 @@ describe.each(['start', 'restart'] as const)('%s environment read-back', (verb) 
         await expect(call).rejects.toBeInstanceOf(UnprocessableEntityError)
         await expect(call).rejects.toMatchObject({ statusCode: 422, code: 'UNPROCESSABLE_ENTITY', source: 'DAYTONA_DAEMON' })
         expect(requests).toEqual([`/computeruse/${verb}`])
+        expect(posted).toEqual([{ environment: 'gnome', ...(withResolution ? { resolution: { width: 1920, height: 1080 } } : {}) }])
       } finally {
         await client.close()
       }
@@ -125,6 +140,7 @@ describe.each(['start', 'restart'] as const)('%s environment read-back', (verb) 
       // Then the call succeeds after one status read.
       expect(result.message).toBe('started')
       expect(requests).toEqual([`/computeruse/${verb}`, '/computeruse/status'])
+      expect(posted).toEqual([{ environment: 'xfce' }])
     } finally {
       await client.close()
     }
