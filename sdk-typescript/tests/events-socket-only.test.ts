@@ -4475,17 +4475,24 @@ describe('review round 5', () => {
 })
 
 describe('a confirming read on the wire', () => {
-  it('lets a newer target delivered meanwhile win over its answer', async () => {
+  it.each([200, 401, 404, 503] as const)('lets a newer target delivered meanwhile win over its answer (%d)', async (answer) => {
     // The wait's confirming read of failed@1 is on the wire; two repeats of
     // the report, then running@2, arrive meanwhile. The read then answers
-    // with the report's state: the newer target already delivered wins.
+    // (the report's state, a refusal, a not-found or a failure): the newer
+    // target already delivered wins.
     useVirtualTime()
     const api = fakeApi(() => 'failed')
     let release: () => void = () => undefined
     const held = new Promise<void>((resolve) => { release = resolve })
     const plainGet = (api.instance.get as jest.Mock).getMockImplementation()!
     ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: unknown) => {
-      if (url !== '/sandboxes/batch-wait') await held
+      if (url !== '/sandboxes/batch-wait') {
+        await held
+        if (answer !== 200) {
+          api.singleReads.push(url)
+          throw createDaytonaError('refused', answer, 'REFUSED', 'DAYTONA_API')
+        }
+      }
       return plainGet(url, config)
     })
     const ws = new FakeWebSocket()
@@ -5121,5 +5128,46 @@ it('sends no unsubscribe for an id whose first subscribe never went out', async 
     expect(ws.subscribed()).toEqual([['anchor-regiona']])
   } finally {
     await h.detach()
+  }
+})
+
+it.each([200, 401, 503] as const)('lets a target delivered while the final check read is on the wire win over its answer (%d)', async (answer) => {
+  // The final check's re-subscribe goes unanswered, so its one read goes
+  // out and is held. The socket then delivers booting and running; the read
+  // answers afterwards (an older failed view, a refusal or a failure): the
+  // target delivered first decides, and the answer nothing.
+  useVirtualTime()
+  jest.spyOn(Math, 'random').mockReturnValue(0.5)
+  const api = fakeApi(() => 'failed')
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => { release = resolve })
+  const batchGet = (api.instance.get as jest.Mock).getMockImplementation()!
+  ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+    if (url === '/sandboxes/batch-wait') {
+      api.batches.push(config?.params ?? {})
+      await held
+      if (answer !== 200) throw createDaytonaError('refused', answer, 'REFUSED', 'DAYTONA_API')
+      api.batches.pop()
+    }
+    return batchGet(url, config)
+  })
+  const ws = new FakeWebSocket()
+  const h = hub(api, [ws], { clientPingAfterMs: 60_000, pongDeadlineMs: 300, staleAfterMinMs: 1_000_000, staleAfterMs: 1_000_000, staleAfterSlowMs: 1_000_000 })
+  try {
+    let outcome: unknown
+    void h.wait('abc-regiona', started(), { timeout: 4_000, reader: api.instance }).then((o) => { outcome = o.state }, (error: unknown) => { outcome = error })
+    await advanceUntil(() => ws.subscribed().length === 1)
+    ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'booting', version: 1 })
+    await advanceUntil(() => api.batches.length === 1, 4_000)
+    ws.inject({ type: 'event', id: 'abc-regiona', status: 'booting', version: 2 })
+    ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 3 })
+    release()
+    await jest.advanceTimersByTimeAsync(10)
+    expect(outcome).toBe('started')
+    expect(api.batches).toHaveLength(1)
+  } finally {
+    release()
+    await h.detach()
+    jest.restoreAllMocks()
   }
 })

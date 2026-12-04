@@ -6092,13 +6092,14 @@ async def test_a_subscribe_queued_behind_the_budget_skips_ids_whose_waits_left()
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("answer", [200, 401, 404, 503])
 async def test_a_newer_target_delivered_during_a_confirming_read_wins_over_its_answer(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, answer: int
 ) -> None:
     # The wait's confirming read of failed@1 is on the wire; two repeats of
     # the report, then running@2, arrive meanwhile. The read then answers
-    # with the report's state: the newer target already delivered wins, and
-    # nothing else is read.
+    # (the report's state, a refusal, a not-found or a failure): the newer
+    # target already delivered wins, and nothing else is read.
     clock = _VirtualTime(monkeypatch)
     fc = FakeConnector()
     ws = fc.prepare()
@@ -6112,6 +6113,8 @@ async def test_a_newer_target_delivered_during_a_confirming_read_wins_over_its_a
     async def single(request: httpx.Request) -> httpx.Response:
         reads.append(request.url.path)
         await release.wait()
+        if answer != 200:
+            return httpx.Response(answer, json={"code": "REFUSED", "message": "refused", "source": "API"})
         return httpx.Response(200, json=_sandbox_detail_payload("abc-region-a", "failed"))
 
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
@@ -6866,4 +6869,52 @@ async def test_no_unsubscribe_is_sent_for_an_id_whose_first_subscribe_never_went
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("answer", [200, 401, 503])
+async def test_a_target_delivered_while_the_final_checks_read_is_on_the_wire_wins(
+    monkeypatch: pytest.MonkeyPatch, answer: int
+) -> None:
+    # The final check's re-subscribe goes unanswered, so its one read goes
+    # out and is held. The socket then delivers booting and running; the
+    # read answers afterwards (an older failed view, a refusal or a
+    # failure): the target delivered first decides, and the answer nothing.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.0: value)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._client_ping_after_s = 60.0
+    hub._pong_deadline_s = 0.3
+    _quiet_sweep(hub)
+    release = asyncio.Event()
+    reads: List[float] = []
+
+    async def batch(_request: httpx.Request) -> httpx.Response:
+        reads.append(clock.now)
+        await release.wait()
+        if answer != 200:
+            return httpx.Response(answer, json={"code": "REFUSED", "message": "refused", "source": "API"})
+        return httpx.Response(200, json={"sandboxes": [_sandbox_detail_payload("abc-region-a", "failed")]})
+
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "booting").install(router, _ticket)
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=4.0))
+            await _advance_until(clock, lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
+            await _advance_until(clock, lambda: len(reads) == 1, limit=4.0)
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "booting", "version": 2})
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 3})
+            await clock.advance(0.0)
+            release.set()
+            await _advance_until(clock, task.done, limit=1.0)
+            assert task.result().state == "started"
+            assert len(reads) == 1
+    finally:
+        release.set()
         await hub._close_hub()
