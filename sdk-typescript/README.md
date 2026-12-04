@@ -78,8 +78,7 @@ exists throws `ImageNameTakenError` too.
 
 A request that would start a new Dockerfile build (`images.build()`,
 `images.buildFromContext()`, `createFromBuild()`) throws `OrgSuspendedError`
-(402 `ORG_SUSPENDED`) for a suspended organization and
-`ProjectBudgetExceededError` (402 `PROJECT_BUDGET_EXCEEDED`) for a project at
+for a suspended organization and `ProjectBudgetExceededError` for a project at
 its monthly budget. A registry import (`images.pull()`, or a bare
 `ImageBuilder.fromRegistry(...)` with no further steps) starts no build and is
 not refused.
