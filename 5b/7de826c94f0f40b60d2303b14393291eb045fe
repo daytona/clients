@@ -1,0 +1,16 @@
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  h_5fc330b445be98 724-726
+sdk-python/src/daytona/v2/sandbox.py
+  h_5fc330b445be98 544-546
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5b7de826c94f0f40b60d2303b14393291eb045fe",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
