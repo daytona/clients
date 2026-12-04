@@ -59,7 +59,12 @@ ends its waits with `AuthenticationError` (401 `UNAUTHORIZED`, source `SDK`,
 `failSocketWaiters`), and a ticket mint refused with 401 or 403 ends them
 with that error (`AuthErrorInternal`); Python does the same, while Go marks
 the socket unavailable and reads its waits in batches, where the API's own
-401 or 403 ends them. A refuted report's re-reads count from the last read's answer
+401 or 403 ends them. A refuted report is read again while the stream keeps
+repeating it, on a back-off of `CONFIRM_REREAD_MS` (2 s, 4 s, 8 s, 16 s),
+then every `CONFIRM_REREAD_MAX_MS` (30 s), each step lengthened by a random
+0–20% and never shortened (the factor drawn once per collection window,
+`ConfirmWindow.factor`, and taken by every report its requests read). The
+re-reads count from the last read's answer
 (`Confirm.answeredAtMs`), and re-reads a late wait restarts after they
 stopped from the later of that answer and the restart (Go counts from the
 last answer plus the step; both keep every step at least as long as stated). `stop()` similarly waits for `stopped`.
