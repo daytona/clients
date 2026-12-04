@@ -54,6 +54,10 @@ type CreateOptions struct {
 	Persistent *bool
 	// User selects the default operating-system user.
 	User string
+	// Desktop provisions a Linux desktop; nil omits it and a zero DesktopConfig
+	// asks for the server's default, XFCE at 1280x720. Availability depends
+	// on the deployment: see DesktopConfig.
+	Desktop *DesktopConfig
 	// NetworkPolicy configures egress policy; nil leaves the policy unspecified.
 	NetworkPolicy *NetworkPolicySpec
 	// ClearNetworkPolicy sends explicit null. It cannot accompany NetworkPolicy.

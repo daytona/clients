@@ -1,0 +1,237 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package daytona
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func desktopDetail(id string, desktop any) map[string]any {
+	detail := sandboxFixture(id)
+	if desktop != nil {
+		detail["desktop"] = desktop
+	}
+	return detail
+}
+
+func TestCreate_whenDesktopIsRequested_sendsItAsGiven(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		image   string
+		desktop *DesktopConfig
+		sent    string
+	}{
+		{"omitted", "", nil, ""},
+		{"server default", "", &DesktopConfig{}, `{}`},
+		{"environment only", "img_base", &DesktopConfig{Environment: DesktopEnvironmentGNOME}, `{"environment":"gnome"}`},
+		{
+			"resolution only", "", &DesktopConfig{Resolution: &DesktopResolution{Width: 1024, Height: 768}},
+			`{"resolution":{"width":1024,"height":768}}`,
+		},
+		{"both", "img_base", &DesktopConfig{
+			Environment: DesktopEnvironmentXFCE, Resolution: &DesktopResolution{Width: 1280, Height: 720},
+		}, `{"environment":"xfce","resolution":{"width":1280,"height":720}}`},
+		// Values are the server's to decide: an unsupported one is sent as given.
+		{"unsupported values", "", &DesktopConfig{
+			Environment: "kde", Resolution: &DesktopResolution{Width: 800, Height: 600},
+		}, `{"environment":"kde","resolution":{"width":800,"height":600}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given an accepted create.
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST /sandboxes": jsonHandler(t, map[string]string{"id": "created", "status": "running"}),
+			})
+			client := newTestClient(t, fake.Server)
+			// When a desktop is requested or omitted.
+			sandbox, err := client.Create(t.Context(), tc.image, &CreateOptions{Desktop: tc.desktop, Wait: NoWait})
+			// Then the request carries it unchanged, and the handle does not
+			// infer it: the create response does not report it.
+			require.NoError(t, err)
+			var body map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(fake.requests()[0].Body, &body))
+			if tc.sent == "" {
+				require.NotContains(t, body, "desktop")
+			} else {
+				require.JSONEq(t, tc.sent, string(body["desktop"]))
+			}
+			require.Nil(t, sandbox.Info().Desktop)
+			require.Nil(t, sandbox.ToJSON().Desktop)
+		})
+	}
+}
+
+func TestCreate_whenDesktopEnvironmentIsNotUTF8_refusesBeforeRequest(t *testing.T) {
+	// Given a server that must not be reached.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{})
+	client := newTestClient(t, fake.Server)
+	// When the environment cannot be encoded.
+	_, err := client.Create(t.Context(), "", &CreateOptions{
+		Desktop: &DesktopConfig{Environment: DesktopEnvironment([]byte{0xff})}, Wait: NoWait,
+	})
+	// Then it is an SDK BadRequest and nothing is sent.
+	require.ErrorIs(t, err, ErrBadRequest)
+	require.ErrorContains(t, err, "Desktop.Environment")
+	require.Empty(t, fake.requests())
+}
+
+func TestCreate_whenDesktopCreatesAreDisabled_returnsFeatureNotEnabled(t *testing.T) {
+	// Given a deployment where desktop creates are not enabled.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			writeJSON(t, w, map[string]any{
+				"code": "FEATURE_NOT_ENABLED", "source": "DAYTONA_API", "feature": "desktop",
+				"message": "feature 'desktop' is not enabled for this organization",
+			})
+		},
+	})
+	client := newTestClient(t, fake.Server)
+	// When a desktop create is sent.
+	sandbox, err := client.Create(t.Context(), "", &CreateOptions{Desktop: &DesktopConfig{}, Wait: NoWait})
+	// Then the refusal names the feature.
+	require.Nil(t, sandbox)
+	require.ErrorIs(t, err, ErrFeatureNotEnabled)
+	var apiErr *Error
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, 403, apiErr.StatusCode)
+	require.Equal(t, "desktop", apiErr.Details.Feature)
+	require.Equal(t, "feature 'desktop' is not enabled for this organization", apiErr.Message)
+}
+
+func TestCreateFromBuild_whenDesktopIsRequested_sendsItOnlyWithTheSandboxCreate(t *testing.T) {
+	// Given a ready build followed by an accepted sandbox create.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /images":          jsonHandler(t, map[string]string{"id": "img-build"}),
+		"GET /images/img-build": jsonHandler(t, buildImageFixture("ready")),
+		"POST /sandboxes":       jsonHandler(t, map[string]string{"id": "sbx-built", "status": "running"}),
+	})
+	client := newTestClient(t, fake.Server)
+	// When building and booting with a desktop.
+	_, err := client.CreateFromBuild(t.Context(), NewImageBuilder("python:3.12-slim"), &CreateFromBuildOptions{
+		CreateOptions: CreateOptions{Desktop: &DesktopConfig{Environment: DesktopEnvironmentGNOME}, Wait: NoWait},
+	})
+	// Then only the sandbox request carries it.
+	require.NoError(t, err)
+	requests := fake.requests()
+	var build, create map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(requests[0].Body, &build))
+	require.NoError(t, json.Unmarshal(requests[len(requests)-1].Body, &create))
+	require.Equal(t, "/sandboxes", requests[len(requests)-1].Path)
+	require.NotContains(t, build, "desktop")
+	require.JSONEq(t, `{"environment":"gnome"}`, string(create["desktop"]))
+}
+
+func TestCreateFromBuild_whenDesktopIsInvalid_refusesBeforeTheBuild(t *testing.T) {
+	// Given a server that must not be reached.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{})
+	client := newTestClient(t, fake.Server)
+	// When the desktop cannot be sent.
+	_, err := client.CreateFromBuild(t.Context(), NewImageBuilder("python:3.12-slim"), &CreateFromBuildOptions{
+		CreateOptions: CreateOptions{Desktop: &DesktopConfig{Environment: DesktopEnvironment([]byte{0xff})}},
+	})
+	// Then nothing is built.
+	require.ErrorIs(t, err, ErrBadRequest)
+	require.Empty(t, fake.requests())
+}
+
+func TestSandboxDesktop_whenReadFromADetail(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		desktop  any
+		expected *DesktopSettings
+	}{
+		{"absent", nil, nil},
+		{
+			"xfce",
+			map[string]any{"environment": "xfce", "resolution": map[string]int{"width": 1280, "height": 720}},
+			&DesktopSettings{
+				Environment: DesktopEnvironmentXFCE, RawEnvironment: "xfce",
+				Resolution: DesktopResolution{Width: 1280, Height: 720},
+			},
+		},
+		{
+			"gnome",
+			map[string]any{"environment": "gnome", "resolution": map[string]int{"width": 1920, "height": 1080}},
+			&DesktopSettings{
+				Environment: DesktopEnvironmentGNOME, RawEnvironment: "gnome",
+				Resolution: DesktopResolution{Width: 1920, Height: 1080},
+			},
+		},
+		{
+			"future",
+			map[string]any{"environment": "future-desktop", "resolution": map[string]int{"width": 1600, "height": 900}},
+			&DesktopSettings{
+				Environment: DesktopEnvironmentUnknown, RawEnvironment: "future-desktop",
+				Resolution: DesktopResolution{Width: 1600, Height: 900},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a detail, and a list whose items carry no desktop field.
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/sbx": jsonHandler(t, desktopDetail("sbx", tc.desktop)),
+				"GET /sandboxes":     jsonHandler(t, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}}),
+			})
+			client := newTestClient(t, fake.Server)
+			// When the sandbox is listed, then refreshed, and read by ID.
+			page, err := client.List(t.Context(), nil)
+			require.NoError(t, err)
+			listed := page.Items[0]
+			require.Nil(t, listed.Info().Desktop)
+			require.NoError(t, listed.Refresh(t.Context()))
+			got, err := client.Get(t.Context(), "sbx", nil)
+			require.NoError(t, err)
+			// Then both reads report the detail's settings, and copies are independent.
+			require.Equal(t, tc.expected, listed.Info().Desktop)
+			require.Equal(t, tc.expected, got.Info().Desktop)
+			if tc.expected == nil {
+				require.Nil(t, got.ToJSON().Desktop)
+				return
+			}
+			require.Equal(t, &SandboxDesktopJSON{
+				Environment: tc.expected.Environment, RawEnvironment: tc.expected.RawEnvironment,
+				Resolution: SandboxDesktopResolutionJSON{
+					Width: tc.expected.Resolution.Width, Height: tc.expected.Resolution.Height,
+				},
+			}, got.ToJSON().Desktop)
+			info := got.Info()
+			info.Desktop.Resolution.Width = 1
+			require.Equal(t, tc.expected, got.Info().Desktop)
+		})
+	}
+}
+
+func TestSandboxDesktop_whenTheDetailIsMalformed_refusesIt(t *testing.T) {
+	for _, desktop := range []any{
+		true,
+		map[string]any{},
+		map[string]any{"environment": "gnome"},
+		map[string]any{"environment": 1, "resolution": map[string]int{"width": 1, "height": 1}},
+		map[string]any{"environment": "xfce", "resolution": []int{1280, 720}},
+		map[string]any{"environment": "xfce", "resolution": map[string]any{"width": "1280", "height": 720}},
+		map[string]any{"environment": "xfce", "resolution": map[string]any{"width": 1280, "height": 720.5}},
+		map[string]any{"environment": "xfce", "resolution": map[string]any{"width": -1, "height": 720}},
+		map[string]any{"environment": "xfce", "resolution": map[string]any{"width": 2147483648, "height": 720}},
+	} {
+		encoded, err := json.Marshal(desktop)
+		require.NoError(t, err)
+		t.Run(string(encoded), func(t *testing.T) {
+			// Given a detail whose desktop breaks the contract.
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/sbx": jsonHandler(t, desktopDetail("sbx", desktop)),
+			})
+			client := newTestClient(t, fake.Server)
+			// When it is read.
+			_, getErr := client.Get(t.Context(), "sbx", nil)
+			// Then it is the malformed-response error naming the field.
+			require.ErrorIs(t, getErr, ErrBadRequest)
+			require.ErrorContains(t, getErr, "desktop")
+		})
+	}
+}
