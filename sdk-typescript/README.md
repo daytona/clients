@@ -1825,8 +1825,9 @@ thrown at once, so retry it after a moment right after deleting a sandbox.
 Fork's readiness wait budget starts after acceptance, independently of retries.
 
 `await sandbox.delete()` and `await daytona.v2.delete(sandbox)` wait until the
-sandbox is `destroyed` (a 404 while waiting counts as destroyed). A sandbox
-with volumes attached stays `destroying` until the platform has finished with
+sandbox is `destroyed` (a 404 for the sandbox while waiting counts as
+destroyed; a failed batched-read request does not). A sandbox with volumes
+attached stays `destroying` until the platform has finished with
 its volumes: usually seconds, but minutes when a lot of volume data is written
 at the end, so give `delete({ timeoutSeconds: 600 })` a budget that covers it.
 If that takes too long, the sandbox reports `error` and the wait throws

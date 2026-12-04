@@ -131,13 +131,18 @@ print('ok')
 ### Delete completion
 
 `AsyncSandbox.delete(timeout=60)` (and its generated sync twin) requests
-deletion, then waits for `destroyed`. A typed 404 on any read during that wait
-also means completion, as do an id a complete batched read omits and the
+deletion, then waits for `destroyed`. A 404 for the sandbox during that wait
+(a plain read's) also means completion, as do an id a complete batched read
+omits and the
 events stream's not-found when the stream reports it knew the sandbox
 (`was_known`) or the client has seen a snapshot or event of it (`_known`);
 a not-found from a stream chosen from a learned endpoint is no answer (the
 client asks once more on the sandbox's region stream); the handle is updated to `destroyed` (raw state
-`deleted`). Ordinary `refresh_data()` and other waits still propagate 404. The
+`deleted`). A failed batched-read request is never one: its 404 is a 501
+`NotSupportedError` (`_batch_route_missing`), and any other failure of it is
+marked (`mark_batch_request_failure`), so `delete()` raises it
+(`is_batch_request_failure`). Ordinary `refresh_data()` and other waits
+still propagate 404. The
 private waiter (`_wait_for_state`) treats `destroying` as progress when
 targeting `destroyed`. `stop()` similarly waits for `stopped`.
 

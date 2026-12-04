@@ -1893,7 +1893,8 @@ On expiry the last error is raised unchanged. Other conflicts are not retried;
 fork's readiness budget starts after submission succeeds.
 
 `sandbox.delete()` and `d.v2.delete(sandbox)` wait until the sandbox is
-`destroyed` (a 404 while waiting counts as destroyed). A sandbox with volumes
+`destroyed` (a 404 for the sandbox while waiting counts as destroyed; a failed
+batched-read request does not). A sandbox with volumes
 attached stays `destroying` until the platform has finished with its volumes:
 usually seconds, but minutes when a lot of volume data is written at the end,
 so give `delete(timeout=600)` a budget that covers it. If that takes too
