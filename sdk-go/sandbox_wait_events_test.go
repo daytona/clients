@@ -4338,3 +4338,97 @@ func TestResume_aCloseDuringTheMacOSReadAfterTheTargetWins(t *testing.T) {
 		})
 	}
 }
+
+func TestWait_anUnsentFinalCheckReadsOnceAfterTheFramesDeliveredBeforeIt(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		late  bool
+		frame bool
+	}{
+		// The connection closed after the window passed on an open one
+		// (sendLate), and its reconnect hangs.
+		{"closed after the window", true, false},
+		{"closed after the window, a frame delivered", true, true},
+		// The window ended with no open connection.
+		{"no connection at the window's end, a frame delivered", false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a 10 s wait whose final-check re-subscribe is still
+				// unsent after its window; booting@2 (no answer, no target)
+				// may have been delivered meanwhile.
+				requests := 0
+				o, source := deliveredObserver(t, func(w http.ResponseWriter, _ *http.Request) {
+					requests++
+					item := sandboxFixture("sbx")
+					item["status"] = "running"
+					writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+				})
+				o.report, o.reportKey = stateObservation{}, ""
+				start := time.Now()
+				o.w.deadline = start.Add(10 * time.Second)
+				o.silence = 5 * time.Second
+				o.queuedAt, o.sendBy, o.sendLate = start.Add(-6*time.Second), start.Add(-time.Second), test.late
+				o.watch.activity.Open = func() bool { return false }
+				if test.frame {
+					source.push(stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2})
+					synctest.Wait()
+				}
+				// When: the unsent check runs (the connection's end woke it).
+				o.checkUnsent(t.Context())
+				var err error
+				for {
+					done, stepErr := o.step(t.Context())
+					if done {
+						err = stepErr
+						break
+					}
+				}
+				// Then: the queued frame is handled, then the one read
+				// decides at once, well inside the budget.
+				require.NoError(t, err)
+				require.Equal(t, 1, requests)
+				require.Equal(t, SandboxStateStarted, o.w.sandbox.State())
+				require.Less(t, time.Since(start), time.Second)
+			})
+		})
+	}
+}
+
+func TestWait_aFinalCheckLimitReadsOnceAfterAFrameThatIsNoAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the re-subscribed id was refused with LIMIT, and booting@2
+		// (no answer, no target) was delivered before the refusal was looked at.
+		requests := 0
+		o, source := deliveredObserver(t, func(w http.ResponseWriter, _ *http.Request) {
+			requests++
+			item := sandboxFixture("sbx")
+			item["status"] = "running"
+			writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+		})
+		o.report, o.reportKey = stateObservation{}, ""
+		start := time.Now()
+		o.w.deadline = start.Add(10 * time.Second)
+		o.silence = 5 * time.Second
+		source.push(stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2})
+		synctest.Wait()
+		fired := make(chan struct{})
+		close(fired)
+		o.resubscribedAt, o.limited = start.Add(-time.Second), fired
+		o.watch.activity.Limited = func() (time.Time, <-chan struct{}) { return start, make(chan struct{}) }
+		// When
+		o.checkLimited(t.Context())
+		var err error
+		for {
+			done, stepErr := o.step(t.Context())
+			if done {
+				err = stepErr
+				break
+			}
+		}
+		// Then: the frame is handled first, then the one read decides.
+		require.NoError(t, err)
+		require.Equal(t, 1, requests)
+		require.Less(t, time.Since(start), time.Second)
+	})
+}

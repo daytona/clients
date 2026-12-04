@@ -480,6 +480,10 @@ func (o *waitObserver) checkUnsent(ctx context.Context) {
 		return
 	}
 	if o.queueDelivered(ctx) {
+		// The queued frames come first; the window has passed, so the timer
+		// looks again right after them (sendLate would leave no timer
+		// armed), and the read follows unless one of them answered.
+		o.sendLate = false
 		return
 	}
 	o.queuedAt, o.sendBy, o.sent, o.sendLate = time.Time{}, time.Time{}, nil, false
