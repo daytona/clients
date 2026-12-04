@@ -2415,6 +2415,9 @@ async def _busy_budget_scene(
     #   4 s deadline, and is answered.
     # Without the final check only the sweep re-subscribes: 15 ids at 2 s and
     # 15 at 3 s.
+    # The scene needs the events stream (a caller from another module may
+    # run under conftest's events-off default).
+    monkeypatch.delenv("DAYTONA_SANDBOX_EVENTS", raising=False)
     clock = _VirtualTime(monkeypatch)
     clock._settle = _settle_until_idle  # type: ignore[method-assign]
     monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.0: value)
