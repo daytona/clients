@@ -5,6 +5,7 @@ package events
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -139,4 +140,33 @@ func TestCloseEndsAForwarderOfAWatchTheHubEndedWhoseConsumerLeft(t *testing.T) {
 
 	// Then: Close abandons the backlog and returns (and nothing leaks).
 	receive(t, closed)
+}
+
+func TestAnOlderSnapshotAnsweringASubscribeReplaysTheNewerStateHeldAsOfThatSubscribe(t *testing.T) {
+	// Given: a watch's subscribe went out, and an event newer than the
+	// snapshot that answers it arrived first (the stream leaves their order
+	// open).
+	f := newFixture(t, 0)
+	sent := f.clock.Now()
+	ch, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	f.clock.advance(time.Second)
+	send(t, p, `{"type":"event","id":"sbx","status":"failed","version":2}`)
+	require.Equal(t, Update{Status: "failed", At: f.clock.Now(), Version: 2}, receive(t, ch))
+
+	// When: the older snapshot answering the subscribe arrives.
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"booting","version":1}`)
+
+	// Then: one update, the newer state the hub holds (never the snapshot's
+	// older one), answering that subscribe: as of its send time.
+	require.Equal(t, Update{Status: "failed", At: f.clock.Now(), Version: 2, Answered: sent}, receive(t, ch))
+	send(t, p, `{"type":"ping"}`)
+	nextFrame(t, p, "pong")
+	select {
+	case extra := <-ch:
+		t.Fatalf("an extra update: %+v", extra)
+	default:
+	}
 }

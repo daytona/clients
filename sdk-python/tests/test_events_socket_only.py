@@ -2072,6 +2072,73 @@ async def test_a_re_subscribe_that_went_out_at_the_deadline_starts_no_window(
         await hub._close_hub()
 
 
+class _EventFirstWS(FakeWS):
+    """A socket that answers every subscribed id with a newer event, then the
+    older snapshot that answers the subscribe (the stream leaves their order
+    open)."""
+
+    def __init__(self, event: Callable[[int], Optional[str]]) -> None:
+        super().__init__()
+        self.version = 0
+        self.subscribes = 0
+        self.event = event
+
+    async def send(self, data: str) -> None:
+        await super().send(data)
+        frame = json.loads(data)
+        if frame.get("type") != "subscribe":
+            return
+        self.subscribes += 1
+        status = self.event(self.subscribes)
+        self.version += 2 if status else 1
+        for entry in frame["ids"]:
+            if status:
+                self.inject({"type": "event", "id": entry["id"], "status": status, "version": self.version})
+                self.inject(
+                    {"type": "snapshot", "id": entry["id"], "status": "booting", "version": self.version - 1}
+                )
+            else:
+                self.inject(
+                    {"type": "snapshot", "id": entry["id"], "status": "booting", "version": self.version}
+                )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("event", "budget", "reads"),
+    [
+        # The older snapshot still answers the final check's re-subscribe
+        # (the socket replays the newer state it holds, as of that
+        # subscribe): nothing is read.
+        (lambda _n: "booting", 60.0, 0),
+        # A newer terminal event before the older snapshot: the replayed
+        # terminal state decides nothing by itself; one read refutes it.
+        (lambda n: "failed" if n == 1 else None, 1.0, 1),
+    ],
+    ids=["final-check", "terminal"],
+)
+async def test_an_older_snapshot_after_a_newer_event_answers_with_the_newer_state(
+    monkeypatch: pytest.MonkeyPatch, event: Callable[[int], Optional[str]], budget: float, reads: int
+) -> None:
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    fc.prepare(_EventFirstWS(event))
+    hub = WaitHub(
+        _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
+    )
+    hub._client_ping_after_s = 1000.0
+    api = _Api(lambda _sid: "booting")
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            task = asyncio.create_task(hub.wait("abc-region-a", _SHORT_PREDICATE, timeout=budget))
+            await clock.advance(budget + 1.0)
+            assert isinstance(task.exception(), RequestTimeoutError)
+            assert len(api.single_reads) + sum(len(b["ids"][0].split(",")) for b in api.batches) == reads
+    finally:
+        await hub._close_hub()
+
+
 class _HeldWS(FakeWS):
     """A socket whose writes after the first subscribe never complete."""
 

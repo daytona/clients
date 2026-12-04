@@ -39,6 +39,11 @@ type pipeAPI struct {
 	// hangUpgrades makes every upgrade after the first block until the
 	// request ends (a reconnect that hangs).
 	hangUpgrades bool
+	// eventFirst, when set, gives a status for the nth subscribe frame (from
+	// 1; "" for none): its ids then get an event with that status at a newer
+	// version before the snapshot that answers the subscribe (the stream
+	// leaves their order open).
+	eventFirst func(n int) string
 }
 
 type pipeFrame struct {
@@ -177,9 +182,22 @@ func (a *pipeAPI) socket(parent context.Context, w *pipeHijack, r *http.Request,
 		case "subscribe":
 			a.mu.Lock()
 			a.subscribe++
+			n, first := a.subscribe, a.eventFirst
 			a.mu.Unlock()
 			version++
+			event := ""
+			if first != nil {
+				event = first(n)
+			}
+			if event != "" {
+				version++
+			}
 			for _, entry := range frame.IDs {
+				if event != "" {
+					out <- fmt.Appendf(nil, `{"type":"event","id":%q,"status":%q,"version":%d}`, entry.ID, event, version)
+					out <- fmt.Appendf(nil, `{"type":"snapshot","id":%q,"status":"booting","version":%d}`, entry.ID, version-1)
+					continue
+				}
 				out <- fmt.Appendf(nil, `{"type":"snapshot","id":%q,"status":"booting","version":%d}`, entry.ID, version)
 			}
 		case "ping":
@@ -346,5 +364,48 @@ func TestHealthySocket_shortFinalCheckWindowsKeepTheFlushPace(t *testing.T) {
 		require.GreaterOrEqual(t, subscribes, 40)
 		require.LessOrEqual(t, perSecond, 21)
 		require.LessOrEqual(t, all, 100)
+	})
+}
+
+func TestHealthySocket_anOlderSnapshotAfterANewerEventStillAnswersTheFinalCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a socket that answers every subscribe with a newer event
+		// first, then the older snapshot that answers the subscribe.
+		api := newPipeAPI(t)
+		api.eventFirst = func(int) string { return "booting" }
+		client := api.client(t)
+		sandbox, err := client.lifecycleSandbox("sbx")
+		require.NoError(t, err)
+		// When
+		err = sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Minute})
+		// Then: the older snapshot still answers the final check's
+		// re-subscribe (the hub replays the newer state it holds, as of that
+		// subscribe): nothing is read.
+		require.ErrorIs(t, err, ErrRequestTimeout)
+		require.Zero(t, api.readCount())
+	})
+}
+
+func TestHealthySocket_aNewerTerminalEventBeforeTheOlderSnapshotIsConfirmedByARead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the first subscribe's answers are a newer failed event, then
+		// the older snapshot (booting), which replays the held failed as of
+		// the subscribe; the sandbox reads booting.
+		api := newPipeAPI(t)
+		api.eventFirst = func(n int) string {
+			if n == 1 {
+				return "failed"
+			}
+			return ""
+		}
+		client := api.client(t)
+		sandbox, err := client.lifecycleSandbox("sbx")
+		require.NoError(t, err)
+		// When
+		err = sandbox.Wait(t.Context(), &WaitOptions{Timeout: time.Second})
+		// Then: the terminal state, answering or not, decides nothing by
+		// itself: one confirming read refutes it, and the wait runs out.
+		require.ErrorIs(t, err, ErrRequestTimeout)
+		require.Equal(t, 1, api.readCount())
 	})
 }

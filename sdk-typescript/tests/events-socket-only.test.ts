@@ -1856,6 +1856,55 @@ it('rethrows a closed client from the macOS read after the target', async () => 
 })
 
 describe('review round 4', () => {
+  it.each([
+    // The older snapshot still answers the final check's re-subscribe: nothing is read.
+    ['final check', (): string | undefined => 'booting', 60_000, 0],
+    // A newer terminal event before the older snapshot: the replayed terminal
+    // state decides nothing by itself; one read refutes it.
+    ['terminal', (n: number): string | undefined => (n === 1 ? 'failed' : undefined), 1_000, 1],
+  ] as const)('answers an older snapshot after a newer event with the newer state (%s)', async (_name, event, budget, reads) => {
+    // Every subscribe gets a newer event, then the older snapshot that
+    // answers it (the stream leaves their order open). On fake timers, the
+    // mark's jitter fixed.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    jest.spyOn(Math, 'random').mockReturnValue(0.5)
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    let version = 0
+    let subscribes = 0
+    const plainSend = ws.send.bind(ws)
+    ws.send = (data: string): void => {
+      plainSend(data)
+      const frame = JSON.parse(data) as { type?: string; ids?: Array<{ id: string }> }
+      if (frame.type !== 'subscribe') return
+      subscribes += 1
+      const status = event(subscribes)
+      version += status === undefined ? 1 : 2
+      const at = version
+      setTimeout(() => {
+        for (const { id } of frame.ids ?? []) {
+          if (status !== undefined) {
+            ws.inject({ type: 'event', id, status, version: at })
+            ws.inject({ type: 'snapshot', id, status: 'booting', version: at - 1 })
+          } else {
+            ws.inject({ type: 'snapshot', id, status: 'booting', version: at })
+          }
+        }
+      }, 0)
+    }
+    const h = hub(api, [ws], { clientPingAfterMs: 1_000_000 })
+    try {
+      const result = h.wait('abc-regiona', started(), { timeout: budget, reader: api.instance }).catch((error: unknown) => error)
+      await jest.advanceTimersByTimeAsync(budget + 1_000)
+      expect(await result).toBeInstanceOf(RequestTimeoutError)
+      expect(api.singleReads.length + api.batches.reduce((n, b) => n + String(b['ids']).split(',').length, 0)).toBe(reads)
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+      jest.restoreAllMocks()
+    }
+  })
+
   it('does not let an older snapshot confirm a newer subscribe after a per-id LIMIT', async () => {
     // Subscribe #1 goes out; an event makes the hub hold `running`. A restart
     // step's held target re-subscribes (#2). The server refuses #2 with a
