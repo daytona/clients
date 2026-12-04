@@ -1,0 +1,51 @@
+sdk-typescript/tests/unit.test.ts
+  s_22c385da9a60a8::t_e8271c9db2a17a 12452-12521
+changelog.d/desktop-environment.added.md
+  s_22c385da9a60a8::t_e8271c9db2a17a 1-8
+sdk-python/tests/test_desktop.py
+  s_22c385da9a60a8::t_e8271c9db2a17a 7,19,23,244-328,745,751
+sdk-typescript/src/v2/ComputerUseNamespaces.ts
+  s_22c385da9a60a8::t_e8271c9db2a17a 105,140-149,501-506,514-522,540-548
+sdk-python/src/daytona/v2/computer_use_core.py
+  s_22c385da9a60a8::t_ae1ba5936ef4c5 426
+  s_22c385da9a60a8::t_e8271c9db2a17a 65,408-410,453-456,462-467,470-475,478-483,489-490,502-503
+sdk-typescript/src/v2/ComputerUse.ts
+  s_22c385da9a60a8::t_e8271c9db2a17a 69-74,82-90,106-115
+sdk-python/src/daytona/v2/_sync/computer_use.py
+  s_22c385da9a60a8::t_ae1ba5936ef4c5 102
+  s_22c385da9a60a8::t_e8271c9db2a17a 14,77-93,95-101,107-115,122,125-130
+sdk-python/src/daytona/v2/__init__.py
+  s_22c385da9a60a8::t_e8271c9db2a17a 45,471
+sdk-python/src/daytona/v2/computer_use_types.py
+  s_22c385da9a60a8::t_e8271c9db2a17a 23-40,99-102,115-118,131-134,147-150,171-174
+sdk-typescript/src/v2/types.ts
+  s_22c385da9a60a8::t_e8271c9db2a17a 22,1080-1082
+  s_22c385da9a60a8::t_6f5d6889118904 1083
+sdk-typescript/src/v2/ComputerUseTypes.ts
+  s_22c385da9a60a8::t_e8271c9db2a17a 6,10,39-43,57-61,75-79,93-97,119-123,344-350
+sdk-typescript/src/v2/index.ts
+  s_22c385da9a60a8::t_e8271c9db2a17a 357
+sdk-typescript/src/v2/ComputerUseMappers.ts
+  s_22c385da9a60a8::t_e8271c9db2a17a 7,132,136-138,142-146
+sdk-python/src/daytona/v2/computer_use.py
+  s_22c385da9a60a8::t_c3e90e09bf69f6 92
+  s_22c385da9a60a8::t_e8271c9db2a17a 6-7,52-60,79-84,87-91,97-105,114-116,128-144,147-149
+sdk-python/src/daytona/v2/_exports.py
+  s_22c385da9a60a8::t_e8271c9db2a17a 71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d7cce4e74497c59ee9154214eb0c7b62b14bdf9c",
+  "prompts": {},
+  "sessions": {
+    "s_22c385da9a60a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb7f528ffetVZJUeyKUkXdpe",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
