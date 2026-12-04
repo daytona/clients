@@ -57,12 +57,22 @@ type ComputerUseStartOptions struct {
 	// Environment is the Linux desktop environment, xfce or gnome. Empty keeps
 	// the last selection, initially xfce. GNOME needs a system layer with
 	// GNOME, a successful preflight, at least 4 vCPUs and 8192 MiB. Windows and
-	// macOS refuse it.
+	// macOS refuse it. ComputerUseEnvironmentUnknown is refused with
+	// ErrBadRequest before any request.
 	Environment ComputerUseDesktopEnvironment `json:"environment,omitempty"`
 }
 
 func (o *ComputerUseStartOptions) selects() bool {
 	return o != nil && (o.Resolution != nil || o.Environment != "")
+}
+
+// check refuses ComputerUseEnvironmentUnknown, which only reports an
+// environment this release does not know and is never a selection.
+func (o *ComputerUseStartOptions) check() error {
+	if o != nil && o.Environment == ComputerUseEnvironmentUnknown {
+		return badRequest("ComputerUseStartOptions.Environment must be xfce or gnome, not unknown")
+	}
+	return nil
 }
 
 // Start starts the desktop with the selected settings. Starting a running
@@ -81,6 +91,9 @@ func (o *ComputerUseStartOptions) selects() bool {
 // ErrUnprocessableEntity. If the read fails, its error is returned although the
 // start took effect; starting again with the same settings changes nothing.
 func (c *ComputerUse) Start(ctx context.Context, opts *ComputerUseStartOptions) (*ComputerUseLifecycleResult, error) {
+	if err := opts.check(); err != nil {
+		return nil, err
+	}
 	spec := toolboxRequest{Method: http.MethodPost, Path: "/computeruse/start"}
 	if opts.selects() {
 		spec.Body = opts
@@ -118,6 +131,9 @@ func (c *ComputerUse) Stop(ctx context.Context) (*ComputerUseLifecycleResult, er
 func (c *ComputerUse) Restart(
 	ctx context.Context, opts *ComputerUseStartOptions,
 ) (*ComputerUseRestartResult, error) {
+	if err := opts.check(); err != nil {
+		return nil, err
+	}
 	spec := toolboxRequest{Method: http.MethodPost, Path: "/computeruse/restart"}
 	if opts.selects() {
 		spec.Body = opts
@@ -156,7 +172,8 @@ func (c *ComputerUse) confirmSettings(ctx context.Context, opts *ComputerUseStar
 				runs = "an unknown environment"
 			}
 			return newSDKError(CodeUnsupportedOperation, 400, fmt.Sprintf(
-				"desktop runs %s, not the requested %s; %s", runs, opts.Environment, unappliedSetting("environment")))
+				"desktop runs %s, not the requested %s; %s",
+				runs, opts.Environment, unappliedSetting("desktop settings")))
 		}
 	}
 	if opts.Resolution == nil {
@@ -181,13 +198,14 @@ func (c *ComputerUse) confirmSettings(ctx context.Context, opts *ComputerUseStar
 	}
 	return newSDKError(CodeUnsupportedOperation, 400, fmt.Sprintf(
 		"desktop runs at %s, not the requested %s; %s",
-		runsAt, formatResolution(*opts.Resolution), unappliedSetting("resolution")))
+		runsAt, formatResolution(*opts.Resolution), unappliedSetting("resolution selection")))
 }
 
 // unappliedSetting names the two reasons a desktop does not run a setting the
-// start or restart just accepted.
-func unappliedSetting(setting string) string {
-	return "a guest that predates " + setting + " selection ignores it, or another start or restart changed it"
+// start or restart just accepted. Only a guest that predates every desktop
+// setting ignores an environment; a later one refuses it.
+func unappliedSetting(predates string) string {
+	return "a guest that predates " + predates + " ignores it, or another start or restart changed it"
 }
 
 func formatResolution(r ComputerUseResolution) string {

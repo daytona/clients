@@ -135,13 +135,13 @@ func TestComputerUseStartRestart_whenGuestRunsOtherSettingsReturnsUnsupportedOpe
 			&ComputerUseStartOptions{Environment: ComputerUseEnvironmentGNOME},
 			map[string]any{"status": "active", "desktop": "ready"},
 			nil,
-			"desktop runs xfce, not the requested gnome", nil,
+			"desktop runs xfce, not the requested gnome; a guest that predates desktop settings ignores it", nil,
 		},
 		"environment differs": {
 			&ComputerUseStartOptions{Environment: ComputerUseEnvironmentGNOME},
 			map[string]any{"status": "active", "desktop": "ready", "environment": "xfce"},
 			nil,
-			"desktop runs xfce, not the requested gnome", nil,
+			"desktop runs xfce, not the requested gnome; a guest that predates desktop settings ignores it", nil,
 		},
 		"environment unknown": {
 			&ComputerUseStartOptions{Environment: ComputerUseEnvironmentGNOME, Resolution: fullHD},
@@ -150,18 +150,18 @@ func TestComputerUseStartRestart_whenGuestRunsOtherSettingsReturnsUnsupportedOpe
 				"resolution": map[string]int{"width": 1920, "height": 1080},
 			},
 			nil,
-			"desktop runs future-desktop, not the requested gnome", nil,
+			"desktop runs future-desktop, not the requested gnome; a guest that predates desktop settings ignores it", nil,
 		},
 		"resolution differs": {
 			&ComputerUseStartOptions{Resolution: fullHD},
 			map[string]any{"status": "active", "desktop": "ready", "resolution": map[string]int{"width": 1280, "height": 720}},
-			nil, "desktop runs at 1280x720, not the requested 1920x1080", nil,
+			nil, "desktop runs at 1280x720, not the requested 1920x1080; a guest that predates resolution selection ignores it", nil,
 		},
 		"resolution absent, display differs": {
 			&ComputerUseStartOptions{Resolution: fullHD},
 			map[string]any{"status": "active", "desktop": "ready"},
 			hdDisplay,
-			"desktop runs at 1280x720, not the requested 1920x1080",
+			"desktop runs at 1280x720, not the requested 1920x1080; a guest that predates resolution selection ignores it",
 			[]string{"GET /computeruse/display/info"},
 		},
 		"resolution absent, no display": {
@@ -344,4 +344,48 @@ func TestComputerUseDesktopEnvironment_whenContractChanges_detectsDrift(t *testi
 		require.Equal(t, environment, desktopEnvironment(string(environment)))
 	}
 	require.Equal(t, ComputerUseEnvironmentUnknown, desktopEnvironment("unknown"))
+}
+
+func TestComputerUseStartRestart_whenEnvironmentUnknownRefusesBeforeAnyRequest(t *testing.T) {
+	for _, verb := range []string{"start", "restart"} {
+		t.Run(verb, func(t *testing.T) {
+			// Given
+			sandbox, fake := computerUseTestSandbox(t, desktopGuest(t, nil, nil))
+			// When the output-only sentinel is passed as a selection.
+			_, err := desktopSettingsCall(verb, &ComputerUseStartOptions{
+				Environment: ComputerUseEnvironmentUnknown,
+			})(t.Context(), sandbox.ComputerUse())
+			// Then it is refused locally and nothing reaches the toolbox.
+			require.ErrorIs(t, err, ErrBadRequest)
+			var sdkErr *Error
+			require.ErrorAs(t, err, &sdkErr)
+			require.Equal(t, "SDK", sdkErr.Source)
+			require.Contains(t, sdkErr.Message, "ComputerUseStartOptions.Environment")
+			require.Empty(t, desktopPaths(fake.requests()))
+		})
+	}
+}
+
+func TestComputerUseStatus_whenSeveralSettingsMalformedReportsInPythonOrder(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body    string
+		mention string
+		not     string
+	}{
+		"cause before environment": {
+			`{"status":"active","desktop":"ready","cause":7,"environment":7}`, "", "environment",
+		},
+		"environment before resolution": {
+			`{"status":"active","desktop":"ready","environment":7,"resolution":"1920x1080"}`, "environment", "resolution",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// When
+			_, err := ParseComputerUseStatus([]byte(tc.body))
+			// Then the first field in the order cause, environment, resolution is named.
+			require.ErrorIs(t, err, ErrBadRequest)
+			require.NotContains(t, err.Error(), tc.not)
+			require.Contains(t, err.Error(), tc.mention)
+		})
+	}
 }

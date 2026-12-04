@@ -133,21 +133,21 @@ func parseDesktopStatus(raw JSONValue) (*ComputerUseStatus, error) {
 		Status: ComputerUseActivityUnknown, Desktop: ComputerUseDesktopUnknown,
 		ExtraFields: d.extras("status", "desktop", "cause", "resolution", "environment"),
 	}
+	if present(d.object["cause"]) {
+		cause, err := parseDesktopFailure(d.object["cause"])
+		d.check(err)
+		result.Cause = cause
+	}
+	if present(d.object["environment"]) {
+		result.RawEnvironment = desktopField[string](d, "environment", false)
+		result.Environment = desktopEnvironment(result.RawEnvironment)
+	}
 	if present(d.object["resolution"]) {
 		resolution := decodeDesktop(d.object["resolution"])
 		result.Resolution = &ComputerUseResolution{
 			Width: resolution.nonnegative32("width"), Height: resolution.nonnegative32("height"),
 		}
 		d.check(resolution.err)
-	}
-	if present(d.object["environment"]) {
-		result.RawEnvironment = desktopField[string](d, "environment", false)
-		result.Environment = desktopEnvironment(result.RawEnvironment)
-	}
-	if present(d.object["cause"]) {
-		cause, err := parseDesktopFailure(d.object["cause"])
-		d.check(err)
-		result.Cause = cause
 	}
 	switch result.RawStatus + "/" + result.RawDesktop {
 	case "inactive/not_started", "inactive/starting", "active/ready":
