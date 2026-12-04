@@ -35,6 +35,23 @@ it('maps image metadata and nested sources without exposing wire fields', async 
   }
 })
 
+it.each([
+  ['no build', null],
+  ['a known build', { status: 'failed', cause: 'platform', charge_status: 'not_billable', billable: false, ended_at: '2026-01-01T00:03:12Z', error: 'builder lost' }],
+  // A status, cause or charge status a later API adds is no malformed response (as Python).
+  ['later vocabularies', { status: 'queued', cause: 'quota', charge_status: 'refunded', billable: null, ended_at: null, error: null }],
+])('maps an image whose last_build reports %s', async (_label, build) => {
+  const lastBuild = build === null ? null : {
+    id: '6f1c2d9e-8b3a-4f57-9c1e-2a7d5b4e0c13', image_id: 'img-one', cpu: 1, memory_mib: 4096, region_id: 'region-a',
+    started_at: '2026-01-01T00:00:00Z', duration_seconds: 192,
+    created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:03:12Z', ...build,
+  }
+  const { http } = artifactApi(imageWire({ last_build: lastBuild }))
+  const image = await new ImagesService(INTERNAL, http).get('img-one')
+  expect(image).toMatchObject({ id: 'img-one', status: 'ready' })
+  expect(image).not.toHaveProperty('last_build')
+})
+
 it('normalizes absent image metadata to undefined, name and disk size included', () => {
   // Given optional fields explicitly null on the wire.
   const wire = imageWire({ name: null, source: null, bytes: null, layer_count: null, error: null, expires_at: null, disk_mib: null })

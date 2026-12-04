@@ -33,7 +33,9 @@ type ProjectBudget struct {
 // ProjectBudget returns the API key project's monthly budget.
 // The key needs read:spending. An unset budget has nil MonthlyLimitCents and
 // zero PeriodStartDate. Malformed responses return ErrBadRequest.
-// While over budget, sandbox creation/start can return ErrProjectBudgetExceeded.
+// While over budget, creating, starting, resuming, restarting or forking a
+// sandbox, reserving or renewing a Mac, and starting a Dockerfile image build
+// can return ErrProjectBudgetExceeded.
 func (c *Client) ProjectBudget(ctx context.Context) (*ProjectBudget, error) {
 	var raw json.RawMessage
 	if err := c.api().do(ctx, apiRequest{Path: "/usage/budget", Result: &raw}); err != nil {

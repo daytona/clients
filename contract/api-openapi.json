@@ -3844,6 +3844,17 @@
             "$ref": "#/components/schemas/ImportedFrom",
             "description": "The source platform and resource ID when this image was imported."
           },
+          "last_build": {
+            "description": "The image's newest build, or null for an image that was not built\nfrom a Dockerfile, including every platform image. In\n`GET /images/search` results it is read from the search index, so it\ncan briefly lag a build that just started or ended.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ImageBuild"
+              }
+            ]
+          },
           "layer_count": {
             "description": "The number of filesystem layers, or null until the build completes.",
             "format": "int32",
@@ -3923,6 +3934,139 @@
         ],
         "type": "object"
       },
+      "ImageBuild": {
+        "description": "One build of an image: one run of its Dockerfile on a dedicated builder.",
+        "properties": {
+          "billable": {
+            "description": "Whether the build is charged; null while the build is running. A\nbuild that failed because of the platform is not charged.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cause": {
+            "description": "Who caused the failure; null unless `status` is `failed`.\n`build_command`, `build_deadline` and `image_too_large` are caused by\nthe image's Dockerfile or size; `platform` is a failure of the platform.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ImageBuildCause"
+              }
+            ]
+          },
+          "charge_status": {
+            "$ref": "#/components/schemas/ImageBuildChargeStatus",
+            "description": "Where the build's charge stands."
+          },
+          "cpu": {
+            "description": "The builder's reserved CPU, in cores.",
+            "example": 1.0,
+            "format": "double",
+            "type": "number"
+          },
+          "created_at": {
+            "description": "When the build was recorded.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "description": "How long the build ran, in seconds; while the build is running, the\ntime elapsed so far.",
+            "example": 192,
+            "format": "int64",
+            "type": "integer"
+          },
+          "ended_at": {
+            "description": "When the build's outcome was decided; null while the build is running.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "description": "Why the build failed; null unless `status` is `failed`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The build ID.",
+            "example": "6f1c2d9e-8b3a-4f57-9c1e-2a7d5b4e0c13",
+            "format": "uuid",
+            "type": "string"
+          },
+          "image_id": {
+            "description": "The ID of the image the build belongs to.",
+            "example": "img_7fJk2mQpXv9dLc3RtY",
+            "type": "string"
+          },
+          "memory_mib": {
+            "description": "The builder's reserved memory in MiB.",
+            "example": 4096,
+            "format": "int32",
+            "type": "integer"
+          },
+          "region_id": {
+            "description": "The region the build ran in.",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "When the builder started.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImageBuildStatus",
+            "description": "The build status."
+          },
+          "updated_at": {
+            "description": "When the build was last updated.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "image_id",
+          "status",
+          "cpu",
+          "memory_mib",
+          "region_id",
+          "started_at",
+          "duration_seconds",
+          "charge_status",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ImageBuildCause": {
+        "description": "Who caused a failed image build: the Dockerfile's build command, the\nbuild's time limit, the image size limit, or the platform.",
+        "enum": [
+          "build_command",
+          "build_deadline",
+          "image_too_large",
+          "platform"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
+      "ImageBuildChargeStatus": {
+        "description": "Where an image build's charge stands.",
+        "enum": [
+          "pending",
+          "sent",
+          "dry_run",
+          "off",
+          "not_billable",
+          "failed",
+          "reversed"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
       "ImageBuildLimits": {
         "properties": {
           "concurrent": {
@@ -3934,6 +4078,39 @@
           "concurrent"
         ],
         "type": "object"
+      },
+      "ImageBuildPage": {
+        "description": "Page of image builds (`GET /images/{id}/builds`).",
+        "properties": {
+          "image_builds": {
+            "description": "The image builds in this page, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ImageBuild"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Opaque keyset token for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "image_builds"
+        ],
+        "type": "object"
+      },
+      "ImageBuildStatus": {
+        "description": "The status of an image build.",
+        "enum": [
+          "running",
+          "succeeded",
+          "failed"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
       },
       "ImageConversion": {
         "description": "An image format conversion result.",
@@ -4051,6 +4228,17 @@
           "imported_from": {
             "$ref": "#/components/schemas/ImportedFrom",
             "description": "The source platform and resource ID when this image was imported."
+          },
+          "last_build": {
+            "description": "The image's newest build, or null for an image that was not built\nfrom a Dockerfile, including every platform image. In\n`GET /images/search` results it is read from the search index, so it\ncan briefly lag a build that just started or ended.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ImageBuild"
+              }
+            ]
           },
           "layer_count": {
             "description": "The number of filesystem layers, or null until the build completes.",
@@ -13383,6 +13571,21 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request would start a new Dockerfile build, and the organization is suspended (`ORG_SUSPENDED`) or the project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
@@ -14117,6 +14320,98 @@
           }
         ],
         "summary": "Get an image's build logs URL",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/{id}/builds": {
+      "get": {
+        "description": "Each build is one run of the image's Dockerfile on a dedicated builder. Builds are returned newest first. An image that was not built from a Dockerfile has no builds.",
+        "operationId": "list_image_builds",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ImageIdOrName"
+          },
+          {
+            "$ref": "#/components/parameters/IdOnly"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBuildPage"
+                }
+              }
+            },
+            "description": "The page of image builds",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The value matches both an image ID and a different image's name (`BAD_REQUEST`). The limit or cursor is invalid (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Image not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "api_key": [
+              "read:images"
+            ]
+          },
+          {
+            "platform_token": [
+              "read:images"
+            ]
+          }
+        ],
+        "summary": "List an image's builds",
         "tags": [
           "images"
         ]
@@ -28670,6 +28965,7 @@
     },
     "/sandboxes/batch-wait": {
       "get": {
+        "description": "Timestamps may briefly trail `status` after a status change.",
         "operationId": "wait_sandboxes",
         "parameters": [
           {
@@ -29555,6 +29851,7 @@
         ]
       },
       "get": {
+        "description": "Timestamps may briefly trail `status` after a status change.",
         "operationId": "get_sandbox",
         "parameters": [
           {

@@ -15,6 +15,10 @@ import (
 // Build submits a declarative builder and returns its initial observation,
 // without waiting for readiness. Use ImageFromDockerfile for Dockerfile text.
 // Invalid options and builder inputs return ErrBadRequest before submission.
+// A submission that would start a new Dockerfile build returns ErrOrgSuspended
+// for a suspended organization and ErrProjectBudgetExceeded for a project at
+// its monthly budget. A bare registry builder (NewImageBuilder with no further
+// steps) is an import, which starts no build and is not refused.
 func (s *Images) Build(ctx context.Context, builder *ImageBuilder, opts *BuildImageOptions) (*Image, error) {
 	return s.build(ctx, builder, opts, nil)
 }
@@ -68,6 +72,8 @@ func (s *Images) build(
 // refuses contexts over 1 GiB. All sizes upload directly to storage, using the
 // server's multipart layout for large archives, without a 64 MiB API-body cap.
 // The result is an initial observation; wait using Get or BuildAndWait.
+// A suspended organization or a project at its monthly budget refuses a new
+// Dockerfile build, as in Build.
 func (s *Images) BuildFromContext(
 	ctx context.Context, contextPath string, opts *BuildFromContextOptions,
 ) (*Image, error) {

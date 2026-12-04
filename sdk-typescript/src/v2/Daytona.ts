@@ -154,8 +154,10 @@ export class Daytona {
    * Return the monthly spend budget of the API key's project. An unset budget
    * has undefined limit and period fields. The key needs `read:spending`.
    * Spend is calculated at list price, before credits, and lags usage by
-   * several minutes. While the project is over its budget, creating or
-   * starting a sandbox in it throws `ProjectBudgetExceededError`.
+   * several minutes. While the project is over its budget, creating,
+   * starting, resuming, restarting or forking a sandbox in it, reserving or
+   * renewing a Mac, or starting a Dockerfile image build throws
+   * `ProjectBudgetExceededError`.
    */
   public async getProjectBudget(): Promise<ProjectBudget> {
     return this.api.get<api.ProjectBudget>('/usage/budget').then((response) => projectBudget(response.data))
@@ -288,7 +290,11 @@ export class Daytona {
    * Local files are archived and uploaded before submission. Each part upload
    * fails once no bytes move for the client's request timeout (0: never); each
    * completion attempt uses the greater of that timeout and 600 seconds (0: no
-   * bound). No total deadline bounds the upload.
+   * bound). No total deadline bounds the upload. A suspended organization
+   * (`OrgSuspendedError`) or a project at its monthly budget
+   * (`ProjectBudgetExceededError`) refuses a new Dockerfile build; a bare
+   * registry builder is an import, not refused there, and only the sandbox
+   * create can refuse it.
    */
   public async createFromBuild(builder: ImageBuilder, options: CreateFromBuildOptions = {}): Promise<Sandbox> {
     const { image, createOptions } = await buildSandboxImage(this.images, builder, options)

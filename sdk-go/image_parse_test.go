@@ -80,6 +80,51 @@ func TestImageGet_whenOptionalFieldsAreNull(t *testing.T) {
 	require.True(t, image.ExpiresAt.IsZero())
 }
 
+func TestImageGet_whenLastBuildIsReported(t *testing.T) {
+	build := map[string]any{
+		"id": "6f1c2d9e-8b3a-4f57-9c1e-2a7d5b4e0c13", "image_id": "img", "cpu": 1, "memory_mib": 4096,
+		"region_id": "region-a", "started_at": "2026-01-01T00:00:00Z", "duration_seconds": 192,
+		"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:03:12Z",
+	}
+	known := map[string]any{"status": "failed", "cause": "platform", "charge_status": "not_billable", "billable": false, "ended_at": "2026-01-01T00:03:12Z", "error": "builder lost"}
+	later := map[string]any{"status": "queued", "cause": "quota", "charge_status": "refunded", "billable": nil, "ended_at": nil, "error": nil}
+	for _, tt := range []struct {
+		name      string
+		lastBuild any
+	}{
+		{"no build", nil},
+		{"a known build", merged(build, known)},
+		// A status, cause or charge status a later API adds is no malformed response.
+		{"later vocabularies", merged(build, later)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given an image whose newest build is reported with it.
+			wire := imageFixture("img", "ready")
+			wire["last_build"] = tt.lastBuild
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /images/img": jsonHandler(t, wire)})
+			client := newTestClient(t, fake.Server)
+
+			// When reading the image.
+			image, err := client.Images().Get(t.Context(), "img", nil)
+
+			// Then the image maps as before.
+			require.NoError(t, err)
+			require.Equal(t, "img", image.ID)
+			require.Equal(t, ImageStatusReady, image.Status)
+		})
+	}
+}
+
+func merged(maps ...map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, m := range maps {
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 func TestImageGet_whenSourceVariantChanges(t *testing.T) {
 	for _, tt := range []struct {
 		name   string

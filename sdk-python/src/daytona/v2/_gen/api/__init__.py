@@ -100,7 +100,12 @@ from daytona.v2._gen.api.models.fork_sandbox_operation import ForkSandboxOperati
 from daytona.v2._gen.api.models.fork_sandbox_request import ForkSandboxRequest as ForkSandboxRequest
 from daytona.v2._gen.api.models.health import Health as Health
 from daytona.v2._gen.api.models.image import Image as Image
+from daytona.v2._gen.api.models.image_build import ImageBuild as ImageBuild
+from daytona.v2._gen.api.models.image_build_cause import ImageBuildCause as ImageBuildCause
+from daytona.v2._gen.api.models.image_build_charge_status import ImageBuildChargeStatus as ImageBuildChargeStatus
 from daytona.v2._gen.api.models.image_build_limits import ImageBuildLimits as ImageBuildLimits
+from daytona.v2._gen.api.models.image_build_page import ImageBuildPage as ImageBuildPage
+from daytona.v2._gen.api.models.image_build_status import ImageBuildStatus as ImageBuildStatus
 from daytona.v2._gen.api.models.image_conversion import ImageConversion as ImageConversion
 from daytona.v2._gen.api.models.image_list_item import ImageListItem as ImageListItem
 from daytona.v2._gen.api.models.image_origin import ImageOrigin as ImageOrigin

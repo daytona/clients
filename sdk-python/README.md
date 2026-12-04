@@ -70,6 +70,13 @@ options (source, region, CPU architecture) raises `ImageNameTakenError` (409
 image (a failed one is imported again). Capturing or promoting to a name that
 exists raises `ImageNameTakenError` too.
 
+A request that would start a new Dockerfile build (`images.build()`,
+`images.build_from_context()`, `create_from_build()`) raises `OrgSuspendedError`
+for a suspended organization and `ProjectBudgetExceededError` for a project at
+its monthly budget. A registry import (`images.pull()`, or a bare
+`ImageBuilder.from_registry(...)` with no further steps) starts no build and is
+not refused.
+
 `with Daytona(...) as d:` releases the client's connection pools when the block
 ends (also on cancellation). A short script may instead let the interpreter
 finish — teardown drops the sockets. In a long-lived process, prefer one
@@ -811,7 +818,11 @@ raises `ImageBuildFailedError` and a
 build that outlasts `build_timeout` raises `ImageBuildTimeoutError` (a
 `RequestTimeoutError`); both carry the image's `image_id`, and in both cases
 no sandbox exists. A timed-out build keeps running: follow, wait on or delete
-it by that id. The create then gets the full, independent
+it by that id. A suspended organization or a project at its monthly budget
+refuses a new Dockerfile build (`OrgSuspendedError` /
+`ProjectBudgetExceededError`); a bare registry builder is an import, which only
+the sandbox create can refuse. The
+create then gets the full, independent
 `wait_seconds` budget and takes the same keywords as `create()`.
 
 ```python
