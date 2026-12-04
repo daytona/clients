@@ -94,8 +94,8 @@ class ComputerUseNotStartedStatus:
     cause: None = None
     # The resolution the desktop runs at or, when it is not running, the one
     # the next plain start or restart uses. None on macOS, on Windows until the
-    # console is known to support resolution changes (a start or restart with a
-    # resolution finds out), and from guests that predate it.
+    # console is known to support resolution changes (the first start or
+    # restart finds out), and from guests that predate it.
     resolution: Optional[ComputerUseResolution] = None
     # The running desktop's environment, otherwise the one the next start uses:
     # the last selected, or xfce. Linux only; None on Windows, macOS and from
@@ -113,8 +113,8 @@ class ComputerUseStartingStatus:
     cause: None = None
     # The resolution the desktop runs at or, when it is not running, the one
     # the next plain start or restart uses. None on macOS, on Windows until the
-    # console is known to support resolution changes (a start or restart with a
-    # resolution finds out), and from guests that predate it.
+    # console is known to support resolution changes (the first start or
+    # restart finds out), and from guests that predate it.
     resolution: Optional[ComputerUseResolution] = None
     # The running desktop's environment, otherwise the one the next start uses:
     # the last selected, or xfce. Linux only; None on Windows, macOS and from
@@ -132,8 +132,8 @@ class ComputerUseReadyStatus:
     cause: None = None
     # The resolution the desktop runs at or, when it is not running, the one
     # the next plain start or restart uses. None on macOS, on Windows until the
-    # console is known to support resolution changes (a start or restart with a
-    # resolution finds out), and from guests that predate it.
+    # console is known to support resolution changes (the first start or
+    # restart finds out), and from guests that predate it.
     resolution: Optional[ComputerUseResolution] = None
     # The running desktop's environment, otherwise the one the next start uses:
     # the last selected, or xfce. Linux only; None on Windows, macOS and from
@@ -151,8 +151,8 @@ class ComputerUseFailedStatus:
     desktop: Literal["failed"] = "failed"
     # The resolution the desktop runs at or, when it is not running, the one
     # the next plain start or restart uses. None on macOS, on Windows until the
-    # console is known to support resolution changes (a start or restart with a
-    # resolution finds out), and from guests that predate it.
+    # console is known to support resolution changes (the first start or
+    # restart finds out), and from guests that predate it.
     resolution: Optional[ComputerUseResolution] = None
     # The running desktop's environment, otherwise the one the next start uses:
     # the last selected, or xfce. Linux only; None on Windows, macOS and from
@@ -178,8 +178,8 @@ class ComputerUseUnknownStatus:
     cause: Optional[ComputerUseDesktopFailure] = None
     # The resolution the desktop runs at or, when it is not running, the one
     # the next plain start or restart uses. None on macOS, on Windows until the
-    # console is known to support resolution changes (a start or restart with a
-    # resolution finds out), and from guests that predate it.
+    # console is known to support resolution changes (the first start or
+    # restart finds out), and from guests that predate it.
     resolution: Optional[ComputerUseResolution] = None
     # The running desktop's environment, otherwise the one the next start uses:
     # the last selected, or xfce. Linux only; None on Windows, macOS and from

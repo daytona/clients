@@ -11,7 +11,7 @@ import pytest
 from daytona.v2._transport import AsyncTransport
 from daytona.v2.computer_use import AsyncComputerUseService
 from daytona.v2.computer_use_types import ComputerUseResolution
-from daytona.v2.errors import UnprocessableEntityError, UnsupportedOperationError
+from daytona.v2.errors import BadRequestError, UnprocessableEntityError, UnsupportedOperationError
 
 
 @pytest.mark.parametrize("verb", ["start", "restart"])
@@ -185,8 +185,6 @@ async def test_xfce_is_confirmed_by_a_guest_that_reports_no_environment(
 async def test_a_non_string_environment_is_refused_before_any_request(
     verb: Literal["start", "restart"], environment: object
 ) -> None:
-    from daytona.v2.errors import BadRequestError
-
     requests: list[str] = []
 
     def guest(request: httpx.Request) -> httpx.Response:

@@ -33,8 +33,8 @@ export interface ComputerUseNotStartedStatus {
   /**
    * The resolution the desktop runs at or, when it is not running, the one the
    * next plain start or restart uses. Absent on macOS, on Windows until the
-   * console is known to support resolution changes (a start or restart with a
-   * resolution finds out), and from guests that predate it.
+   * console is known to support resolution changes (the first start or restart
+   * finds out), and from guests that predate it.
    */
   readonly resolution?: ComputerUseResolution
   /**
@@ -56,8 +56,8 @@ export interface ComputerUseStartingStatus {
   /**
    * The resolution the desktop runs at or, when it is not running, the one the
    * next plain start or restart uses. Absent on macOS, on Windows until the
-   * console is known to support resolution changes (a start or restart with a
-   * resolution finds out), and from guests that predate it.
+   * console is known to support resolution changes (the first start or restart
+   * finds out), and from guests that predate it.
    */
   readonly resolution?: ComputerUseResolution
   /**
@@ -79,8 +79,8 @@ export interface ComputerUseReadyStatus {
   /**
    * The resolution the desktop runs at or, when it is not running, the one the
    * next plain start or restart uses. Absent on macOS, on Windows until the
-   * console is known to support resolution changes (a start or restart with a
-   * resolution finds out), and from guests that predate it.
+   * console is known to support resolution changes (the first start or restart
+   * finds out), and from guests that predate it.
    */
   readonly resolution?: ComputerUseResolution
   /**
@@ -102,8 +102,8 @@ export interface ComputerUseFailedStatus {
   /**
    * The resolution the desktop runs at or, when it is not running, the one the
    * next plain start or restart uses. Absent on macOS, on Windows until the
-   * console is known to support resolution changes (a start or restart with a
-   * resolution finds out), and from guests that predate it.
+   * console is known to support resolution changes (the first start or restart
+   * finds out), and from guests that predate it.
    */
   readonly resolution?: ComputerUseResolution
   /**
@@ -133,8 +133,8 @@ export interface ComputerUseUnknownStatus {
   /**
    * The resolution the desktop runs at or, when it is not running, the one the
    * next plain start or restart uses. Absent on macOS, on Windows until the
-   * console is known to support resolution changes (a start or restart with a
-   * resolution finds out), and from guests that predate it.
+   * console is known to support resolution changes (the first start or restart
+   * finds out), and from guests that predate it.
    */
   readonly resolution?: ComputerUseResolution
   /**
