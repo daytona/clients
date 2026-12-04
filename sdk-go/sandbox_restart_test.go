@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -469,6 +470,11 @@ func (s gatedStateSource) watch(
 	out := make(chan stateObservation)
 	stop := make(chan struct{})
 	var once sync.Once
+	// The wait reads this channel, not the hub's: its Delivered counts what
+	// this source handed over (the hub's own count includes updates it still
+	// holds back).
+	var delivered atomic.Uint64
+	activity.Delivered = delivered.Load
 	go func() {
 		defer close(out)
 		select {
@@ -479,6 +485,7 @@ func (s gatedStateSource) watch(
 		for update := range updates {
 			select {
 			case out <- update:
+				delivered.Add(1)
 			case <-stop:
 				return
 			}

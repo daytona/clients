@@ -60,9 +60,9 @@ type WatchLiveness struct {
 }
 
 // Watch subscribes until ctx ends or release is called. Release is idempotent.
-// A consumer receives every observation, in order: those it has not taken
-// yet are held for it (the stream sends one frame per transition, and keeps
-// at most one queued per id), never replaced by a newer one.
+// A consumer receives every observation, in order: the ones it has not taken
+// yet wait in an ordered backlog, one entry per frame received for the id
+// while it is busy, never replaced by a newer one. Release drops the backlog.
 func (h *Hub[T]) Watch(ctx context.Context, id, region string) (<-chan T, func()) {
 	updates, release, _ := h.WatchWithLiveness(ctx, id, region)
 	return updates, release

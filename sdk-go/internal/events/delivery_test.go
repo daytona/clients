@@ -54,13 +54,16 @@ func TestAReleasedWatchDropsWhatItsConsumerHasNotTaken(t *testing.T) {
 	// When: the consumer releases it without reading.
 	release()
 
-	// Then: the channel closes after at most what was already in it; the
-	// held updates are not delivered (and nothing leaks: TestMain checks).
+	// Then: the channel closes after what was in it, and at most the one
+	// update the backlog's forwarder was already handing over when the
+	// release came (its send and the release can both be ready, and Go picks
+	// either); the rest of the backlog is not delivered (and nothing leaks:
+	// TestMain checks).
 	var statuses []string
 	for update := range ch {
 		statuses = append(statuses, update.Status)
 	}
-	require.LessOrEqual(t, len(statuses), 2)
+	require.Contains(t, [][]string{{"stopped"}, {"stopped", "booting"}}, statuses)
 }
 
 func TestDeliveredCountsEveryUpdateHandedToTheWatch(t *testing.T) {
