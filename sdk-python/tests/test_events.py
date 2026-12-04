@@ -1295,22 +1295,30 @@ class TestHubReconcile:
             await asyncio.gather(task, return_exceptions=True)
 
     async def test_an_old_wait_is_asked_again_less_often(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The id is answered (booting) at every subscribe and never reaches
+        # its target: the stale sweep asks again at half the wait's age, at
+        # least 0.05 s and at most the 0.1 s ceiling while the wait is young,
+        # and up to 1.0 s once it is older than 0.5 s. On virtual time, the
+        # subscribes go out at exact instants.
+        from test_events_socket_only import _answer_on_send, _ClockedWS, _VirtualTime
+
+        clock = _VirtualTime(monkeypatch)
         fc, hub = self._sweep_hub(monkeypatch)
         with respx.mock:
             ticket_mock("region-a")
-            ws = fc.prepare()
+            ws = fc.prepare(_ClockedWS())
+            _answer_on_send(ws, lambda _sid: "booting")
+            began = clock.now
             task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=10))
-            await asyncio.wait_for(
-                _wait_for(lambda: self._subscribes_for(ws, "abc-region-a") == 1), timeout=1
-            )
-            answering = asyncio.create_task(_answer_every_subscribe(ws, "abc-region-a"))
-            await asyncio.sleep(2.0)
-            answering.cancel()
+            await clock.advance(2.0)
             task.cancel()
-            await asyncio.gather(task, answering, return_exceptions=True)
-        at = [t for t, f in ws.sent_frame_records() if f.get("type") == "subscribe"]
-        young = [b - a for a, b in itertools.pairwise(at) if a - at[0] < 0.4]
-        old = [b - a for a, b in itertools.pairwise(at) if a - at[0] > 0.6]
+            await asyncio.gather(task, return_exceptions=True)
+        at = [round(t - began, 6) for t, kind in ws.at if kind == "subscribe"]
+        # Young: every 0.05-0.11 s (the ceiling plus one sweep tick). Older
+        # than 0.5 s: half the wait's age (0.42 s, then 0.84 s).
+        assert at == [0.0, 0.05, 0.1, 0.2, 0.31, 0.42, 0.84, 1.68]
+        young = [b - a for a, b in itertools.pairwise(at) if a < 0.4]
+        old = [b - a for a, b in itertools.pairwise(at) if a > 0.6]
         assert young and max(young) < 0.2, young
         assert old and min(old) > 0.8, old
 
