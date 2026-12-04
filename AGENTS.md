@@ -1171,8 +1171,11 @@ TypeScript tool).
   (Python / TypeScript `refuted` per socket, Go `confirmReport`, one per
   report, so a read still on the wire for an older report never writes into
   a newer one), cleared when the id is released: frames and held states
-  repeating it trigger no read and decide nothing; a different status or a
-  higher version is a new report, and ends the refuted one's re-reads. While
+  repeating it trigger no read and decide nothing; a frame at least as new
+  as the report with a different status, or with the same status and a
+  higher version, is a new report, and ends the refuted one's re-reads
+  (Python `_dispatch_state`, TypeScript `dispatchState`, Go `dropShared`:
+  another key and a version no lower than the report's). While
   a refuted report keeps repeating it is read again on a back-off of 2 s,
   4 s, 8 s, 16 s, then every 30 s (each step lengthened by a random 0–20%
   and never shortened, so no step is shorter than stated; the lengthening is
