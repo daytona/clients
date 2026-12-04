@@ -6785,14 +6785,16 @@ async def test_a_close_that_began_before_the_wait_returns_wins(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("ending", ["close", "cancel"])
 @pytest.mark.parametrize("answer", ["running", "booting", "deleted", "503"])
 async def test_a_close_during_the_macos_read_after_the_target_wins(
-    monkeypatch: pytest.MonkeyPatch, answer: str
+    monkeypatch: pytest.MonkeyPatch, answer: str, ending: str
 ) -> None:
     # A macOS resume saw its target and makes its read after it. The client
-    # closes while that read is on the wire; the read then answers (a target,
-    # a state that would poll on, a terminal state, or a 503): the resume
-    # raises ClientClosedError, whatever the answer.
+    # closes (or the caller cancels) while that read is on the wire; the read
+    # then answers (a target, a state that would poll on, a terminal state,
+    # or a 503): the resume raises ClientClosedError (or is cancelled),
+    # whatever the answer.
     monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
     monkeypatch.delenv("DAYTONA_SANDBOX_EVENTS", raising=False)
     fc = FakeConnector()
@@ -6822,10 +6824,16 @@ async def test_a_close_during_the_macos_read_after_the_target_wins(
             await _until(lambda: len(_subscribed(ws)) == 1)
             ws.inject({"type": "snapshot", "id": sid, "status": "running", "version": 1})
             await asyncio.wait_for(entered.wait(), 3)
-            await client.close()
-            release.set()
-            with pytest.raises(ClientClosedError):
-                await asyncio.wait_for(task, 3)
+            if ending == "close":
+                await client.close()
+                release.set()
+                with pytest.raises(ClientClosedError):
+                    await asyncio.wait_for(task, 3)
+            else:
+                task.cancel()
+                release.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(task, 3)
         assert reads[0] == 1
     finally:
         release.set()
