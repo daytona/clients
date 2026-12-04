@@ -52,7 +52,9 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 	h.mu.Lock()
 	s.setOpen(true)
 	s.lastFrameAt = now
-	s.flushAt = now // Reconnect resubscribes every live ID immediately.
+	// Reconnect resubscribes every live ID immediately: the server's frame
+	// bucket is per connection, so the last connection's pace does not apply.
+	s.flushAt, s.lastFlushAt = now, time.Time{}
 	s.mints = 0
 	// The subscribe budget is per socket: a new one starts with the full burst.
 	s.tokens, s.tokensAt = subscribeBurst, now
@@ -195,7 +197,7 @@ func (l *socketLoop[T]) nextDeadline() time.Time {
 			next = at
 		}
 	}
-	consider(s.flushAt)
+	consider(s.flushDue())
 	if !l.pingAt.IsZero() {
 		consider(l.pingAt.Add(pongDeadline))
 	}

@@ -235,7 +235,7 @@ func TestADeferredFlushIsNeverDueAtTheInstantItWasSet(t *testing.T) {
 
 	// When: each flush runs when the one before it set it to.
 	flushes := 0
-	for at := now; ; at = s.flushAt {
+	for at := now; ; at = s.flushDue() {
 		flushes++
 		batches := s.pending(at)
 		if len(batches[1].ids) == 1 {
@@ -244,6 +244,7 @@ func TestADeferredFlushIsNeverDueAtTheInstantItWasSet(t *testing.T) {
 		// Then: a deferred flush is set later than the flush that deferred
 		// it (time accrues tokens), so the id goes out after a few flushes.
 		require.True(t, s.flushAt.After(at), "flush %d set the next one at its own instant", flushes)
+		require.True(t, s.flushDue().After(at))
 		require.Less(t, flushes, 5)
 	}
 }

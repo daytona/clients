@@ -155,8 +155,23 @@ func (s *session[T]) markSentEach(batches []batch, stamps [][]time.Time) {
 	}
 }
 
+// flushDue is when the next flush runs: when one was asked for (flushAt), but
+// never sooner than flushDelay after the connection's last flush. Every path
+// that asks for a flush (a new watch, the budget's deferral, the stale sweep,
+// the refused-id retries, reconcile, a final check) goes through it, so the
+// connection flushes at most once per flushDelay: at most 20 flushes a second.
+func (s *session[T]) flushDue() time.Time {
+	if s.flushAt.IsZero() || s.lastFlushAt.IsZero() {
+		return s.flushAt
+	}
+	if next := s.lastFlushAt.Add(flushDelay); next.After(s.flushAt) {
+		return next
+	}
+	return s.flushAt
+}
+
 func (s *session[T]) pending(now time.Time) []batch {
-	if s.flushAt.IsZero() || now.Before(s.flushAt) {
+	if due := s.flushDue(); due.IsZero() || now.Before(due) {
 		return nil
 	}
 	s.flushAt, s.lastFlushAt = time.Time{}, now
