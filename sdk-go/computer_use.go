@@ -156,8 +156,7 @@ func (c *ComputerUse) confirmSettings(ctx context.Context, opts *ComputerUseStar
 				runs = "an unknown environment"
 			}
 			return newSDKError(CodeUnsupportedOperation, 400, fmt.Sprintf(
-				"desktop runs %s, not the requested %s; the guest did not apply the environment selection",
-				runs, opts.Environment))
+				"desktop runs %s, not the requested %s; %s", runs, opts.Environment, unappliedSetting("environment")))
 		}
 	}
 	if opts.Resolution == nil {
@@ -181,8 +180,14 @@ func (c *ComputerUse) confirmSettings(ctx context.Context, opts *ComputerUseStar
 		runsAt = formatResolution(*actual)
 	}
 	return newSDKError(CodeUnsupportedOperation, 400, fmt.Sprintf(
-		"desktop runs at %s, not the requested %s; a guest that predates resolution selection ignores it",
-		runsAt, formatResolution(*opts.Resolution)))
+		"desktop runs at %s, not the requested %s; %s",
+		runsAt, formatResolution(*opts.Resolution), unappliedSetting("resolution")))
+}
+
+// unappliedSetting names the two reasons a desktop does not run a setting the
+// start or restart just accepted.
+func unappliedSetting(setting string) string {
+	return "a guest that predates " + setting + " selection ignores it, or another start or restart changed it"
 }
 
 func formatResolution(r ComputerUseResolution) string {

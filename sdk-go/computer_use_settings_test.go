@@ -6,7 +6,10 @@ package daytona
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -183,6 +186,7 @@ func TestComputerUseStartRestart_whenGuestRunsOtherSettingsReturnsUnsupportedOpe
 				require.Equal(t, "SDK", sdkErr.Source)
 				require.Equal(t, 400, sdkErr.StatusCode)
 				require.Contains(t, sdkErr.Message, tc.message)
+				require.True(t, strings.HasSuffix(sdkErr.Message, "or another start or restart changed it"), sdkErr.Message)
 				want := append([]string{"POST /computeruse/" + verb, "GET /computeruse/status"}, tc.paths...)
 				require.Equal(t, want, desktopPaths(fake.requests()))
 			})
@@ -312,8 +316,31 @@ func TestComputerUseStatus_whenSettingsMalformedReturnsBadRequest(t *testing.T) 
 	}
 }
 
-func TestComputerUseDesktopEnvironment_matchesTheContract(t *testing.T) {
-	for _, environment := range []ComputerUseDesktopEnvironment{ComputerUseEnvironmentXFCE, ComputerUseEnvironmentGNOME} {
+func TestComputerUseDesktopEnvironment_whenContractChanges_detectsDrift(t *testing.T) {
+	// Given the contract's environment vocabulary.
+	data, err := os.ReadFile("../contract/toolbox-openapi.json")
+	if errors.Is(err, os.ErrNotExist) && os.Getenv("DAYTONA_SDK_GO_REQUIRE_FIXTURES") == "" {
+		t.Skip("environment drift requires the repository's contract fixture")
+	}
+	require.NoError(t, err)
+	var contract struct {
+		Components struct {
+			Schemas struct {
+				Environment struct {
+					Enum []string `json:"enum"`
+				} `json:"ComputerUseDesktopEnvironment"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	require.NoError(t, json.Unmarshal(data, &contract))
+	// When / Then: every contract value has a constant and every constant is in the contract.
+	known := []ComputerUseDesktopEnvironment{ComputerUseEnvironmentXFCE, ComputerUseEnvironmentGNOME}
+	wire := make([]ComputerUseDesktopEnvironment, 0, len(contract.Components.Schemas.Environment.Enum))
+	for _, value := range contract.Components.Schemas.Environment.Enum {
+		wire = append(wire, ComputerUseDesktopEnvironment(value))
+	}
+	require.ElementsMatch(t, known, wire)
+	for _, environment := range known {
 		require.Equal(t, environment, desktopEnvironment(string(environment)))
 	}
 	require.Equal(t, ComputerUseEnvironmentUnknown, desktopEnvironment("unknown"))

@@ -69,10 +69,11 @@ export class ComputerUseService {
   /**
    * Read the desktop state and its settings. `resolution` and, on Linux,
    * `environment` are the running desktop's settings, otherwise the ones the
-   * next start uses. `resolution` is absent on macOS and on Windows consoles
-   * that cannot change it, `environment` on Windows and macOS, and both from
-   * guests that predate them. An environment this SDK does not know reads as
-   * `'unknown'`, with the reported value in `rawEnvironment`.
+   * next start uses. `resolution` is absent on macOS, and on Windows until the
+   * console is known to support resolution changes; `environment` on Windows
+   * and macOS; and both from guests that predate them. An environment this SDK
+   * does not know reads as `'unknown'`, with the reported value in
+   * `rawEnvironment`.
    */
   public async status(): Promise<ComputerUseStatusResponse> {
     return this.lifecycle.status()

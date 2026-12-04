@@ -100,7 +100,8 @@ type ComputerUseStatus struct {
 	Cause *ComputerUseDesktopFailure
 	// Resolution is the size the desktop runs at or, when it is not running,
 	// the one the next plain start or restart uses. Nil on macOS, on Windows
-	// consoles that cannot change it, and from guests that predate it.
+	// until the console is known to support resolution changes (a start or
+	// restart with a resolution finds out), and from guests that predate it.
 	Resolution *ComputerUseResolution
 	// Environment is the running desktop's environment, otherwise the one the
 	// next start uses: the last selected, or xfce. Linux only; empty on

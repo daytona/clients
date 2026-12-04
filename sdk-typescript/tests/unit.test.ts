@@ -12567,7 +12567,7 @@ describe('computer-use namespace', () => {
     [
       'the status reports another resolution',
       [{ status: 'active', desktop: 'ready', resolution: { width: 1280, height: 720 } }],
-      'desktop runs at 1280x720, not the requested 1920x1080; a guest that predates resolution selection ignores it',
+      'desktop runs at 1280x720, not the requested 1920x1080; a guest that predates resolution selection ignores it, or another start or restart changed it',
     ],
     [
       'an older guest runs its default',
@@ -12575,12 +12575,12 @@ describe('computer-use namespace', () => {
         { status: 'active', desktop: 'ready' },
         { displays: [{ id: 0, x: 0, y: 0, width: 1280, height: 720, isActive: true }] },
       ],
-      'desktop runs at 1280x720, not the requested 1920x1080; a guest that predates resolution selection ignores it',
+      'desktop runs at 1280x720, not the requested 1920x1080; a guest that predates resolution selection ignores it, or another start or restart changed it',
     ],
     [
       'an older guest reports no display',
       [{ status: 'active', desktop: 'ready', resolution: null }, { displays: [] }],
-      'desktop runs at an unknown resolution, not the requested 1920x1080; a guest that predates resolution selection ignores it',
+      'desktop runs at an unknown resolution, not the requested 1920x1080; a guest that predates resolution selection ignores it, or another start or restart changed it',
     ],
   ] as const)('throws UnsupportedOperationError when %s', async (_case, reads, message) => {
     for (const verb of ['start', 'restart'] as const) {

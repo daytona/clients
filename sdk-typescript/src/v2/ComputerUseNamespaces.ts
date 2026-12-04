@@ -121,7 +121,7 @@ async function readBackSettings(transport: ComputerUseTransport, settings: toolb
   if (settings.environment !== undefined && settings.environment !== null && runsEnvironment !== settings.environment) {
     throw new UnsupportedOperationError(
       `desktop runs ${runsEnvironment || 'an unknown environment'}, not the requested ${settings.environment}; ` +
-        'the guest did not apply the environment selection',
+        'a guest that predates environment selection ignores it, or another start or restart changed it',
       { statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' },
     )
   }
@@ -137,7 +137,7 @@ async function readBackSettings(transport: ComputerUseTransport, settings: toolb
   if (actual?.width === requested.width && actual.height === requested.height) return
   throw new UnsupportedOperationError(
     `desktop runs at ${actual === undefined ? 'an unknown resolution' : formatResolution(actual)}, ` +
-      `not the requested ${formatResolution(requested)}; a guest that predates resolution selection ignores it`,
+      `not the requested ${formatResolution(requested)}; a guest that predates resolution selection ignores it, or another start or restart changed it`,
     { statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' },
   )
 }

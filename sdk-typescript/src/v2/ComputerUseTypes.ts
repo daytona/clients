@@ -32,8 +32,9 @@ export interface ComputerUseNotStartedStatus {
   readonly cause?: never
   /**
    * The resolution the desktop runs at or, when it is not running, the one the
-   * next plain start or restart uses. Absent on macOS, on Windows consoles that
-   * cannot change it, and from guests that predate it.
+   * next plain start or restart uses. Absent on macOS, on Windows until the
+   * console is known to support resolution changes (a start or restart with a
+   * resolution finds out), and from guests that predate it.
    */
   readonly resolution?: ComputerUseResolution
   /**
@@ -54,8 +55,9 @@ export interface ComputerUseStartingStatus {
   readonly cause?: never
   /**
    * The resolution the desktop runs at or, when it is not running, the one the
-   * next plain start or restart uses. Absent on macOS, on Windows consoles that
-   * cannot change it, and from guests that predate it.
+   * next plain start or restart uses. Absent on macOS, on Windows until the
+   * console is known to support resolution changes (a start or restart with a
+   * resolution finds out), and from guests that predate it.
    */
   readonly resolution?: ComputerUseResolution
   /**
@@ -76,8 +78,9 @@ export interface ComputerUseReadyStatus {
   readonly cause?: never
   /**
    * The resolution the desktop runs at or, when it is not running, the one the
-   * next plain start or restart uses. Absent on macOS, on Windows consoles that
-   * cannot change it, and from guests that predate it.
+   * next plain start or restart uses. Absent on macOS, on Windows until the
+   * console is known to support resolution changes (a start or restart with a
+   * resolution finds out), and from guests that predate it.
    */
   readonly resolution?: ComputerUseResolution
   /**
@@ -98,8 +101,9 @@ export interface ComputerUseFailedStatus {
   readonly cause: ComputerUseDesktopFailure
   /**
    * The resolution the desktop runs at or, when it is not running, the one the
-   * next plain start or restart uses. Absent on macOS, on Windows consoles that
-   * cannot change it, and from guests that predate it.
+   * next plain start or restart uses. Absent on macOS, on Windows until the
+   * console is known to support resolution changes (a start or restart with a
+   * resolution finds out), and from guests that predate it.
    */
   readonly resolution?: ComputerUseResolution
   /**
@@ -128,8 +132,9 @@ export interface ComputerUseUnknownStatus {
   readonly cause?: ComputerUseDesktopFailure
   /**
    * The resolution the desktop runs at or, when it is not running, the one the
-   * next plain start or restart uses. Absent on macOS, on Windows consoles that
-   * cannot change it, and from guests that predate it.
+   * next plain start or restart uses. Absent on macOS, on Windows until the
+   * console is known to support resolution changes (a start or restart with a
+   * resolution finds out), and from guests that predate it.
    */
   readonly resolution?: ComputerUseResolution
   /**

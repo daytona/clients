@@ -69,6 +69,7 @@ describe.each(['start', 'restart'] as const)('%s environment read-back', (verb) 
         await expect(call).rejects.toBeInstanceOf(UnsupportedOperationError)
         await expect(call).rejects.toMatchObject({ statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
         await expect(call).rejects.toThrow(`desktop runs ${runs}, not the requested gnome`)
+        await expect(call).rejects.toThrow(/or another start or restart changed it$/)
         expect(requests).toEqual([`/computeruse/${verb}`, '/computeruse/status'])
       } finally {
         await client.close()

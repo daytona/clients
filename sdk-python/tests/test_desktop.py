@@ -363,7 +363,7 @@ async def test_start_reads_back_the_resolution_it_sent() -> None:
     ]
 
 
-_UNAPPLIED = "not the requested 1920x1080; a guest that predates resolution selection ignores it"
+_UNAPPLIED = "not the requested 1920x1080; a guest that predates resolution selection ignores it, or another start or restart changed it"
 
 
 @pytest.mark.parametrize(
