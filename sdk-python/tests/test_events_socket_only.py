@@ -2118,6 +2118,60 @@ async def test_answers_to_a_resubscribe_still_waiting_for_budget_are_handled_as_
         await hub._close_hub()
 
 
+class _CountedSet(set):  # type: ignore[type-arg]
+    """A set that counts the times it is iterated."""
+
+    iterations = 0
+
+    def __iter__(self):  # type: ignore[no-untyped-def]
+        type(self).iterations += 1
+        return super().__iter__()
+
+
+@pytest.mark.anyio
+async def test_whether_a_socket_has_waiters_is_known_without_scanning_its_subscriptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A socket with 1,000 waits whose answers resolve them all, frame by
+    # frame: each frame and each release asks whether the socket still has a
+    # waiter. That answer is a count, kept as waiters and subscriptions
+    # change: it never walks the subscriptions (a set many waits just left
+    # keeps their dead slots, which made the walk quadratic).
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(
+        _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
+    )
+    hub._client_ping_after_s = 1000.0
+    hub._stale_after_min_s = hub._stale_after_s = hub._stale_after_slow_s = 1000.0
+    api = _Api(lambda _sid: "booting")
+    ids = [f"ab{index}-region-a" for index in range(1000)]
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks = [
+                asyncio.create_task(hub.wait(sandbox_id, _SHORT_PREDICATE, timeout=0)) for sandbox_id in ids
+            ]
+            await clock.advance(0.1)
+            sock = hub._sockets["region-a"]
+            assert hub._has_any_waiter_for(sock)
+            sock.subscriptions = _CountedSet(sock.subscriptions)
+            _CountedSet.iterations = 0
+            for sandbox_id in ids:
+                ws.inject({"type": "snapshot", "id": sandbox_id, "status": "running", "version": 1})
+            await clock.advance(0.1)
+            assert all(task.done() for task in tasks)
+            assert not hub._has_any_waiter_for(sock)
+            assert _CountedSet.iterations == 0
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
 class _ClockedAnsweringWS(_AnsweringWS):
     """An answering socket that records when (on the SDK clock) each frame
     went out."""

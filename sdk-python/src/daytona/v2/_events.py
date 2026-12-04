@@ -682,6 +682,13 @@ class _SocketState:
     key: str
     region: str
     subscriptions: Set[str] = field(default_factory=set)
+    # How many of ``subscriptions`` have a live waiter: kept by the hub at
+    # every change of either (``_subscribe_id``, ``_unsubscribe_id``,
+    # ``_clear_subscriptions``, ``_add_waiter``, ``_waiters_left``), so
+    # ``_has_any_waiter_for`` is O(1). A scan of a set that many waits just
+    # left walks its dead slots, which made resolving tens of thousands of
+    # waits at once quadratic.
+    waiting: int = 0
     consecutive_failures: int = 0
     credential_refusals: int = 0
     reconnect_attempt: int = 0
@@ -1095,6 +1102,8 @@ class WaitHub:
                 if not w.future.done():
                     w.future.set_exception(err)
         self._waiters.clear()
+        for sock in self._sockets.values():
+            sock.waiting = 0
         self._cancel_batches()
         if confirming:
             await asyncio.gather(*confirming, return_exceptions=True)
@@ -1140,7 +1149,7 @@ class WaitHub:
                 sock.subscribe_flush_task.cancel()
             sock.subscribe_flush_task = None
             sock.ws = None
-            sock.subscriptions.clear()
+            self._clear_subscriptions(sock)
             sock.heard_at.clear()
             sock.waited_since.clear()
             sock.states.clear()
@@ -1230,7 +1239,7 @@ class WaitHub:
     ) -> None:
         moved_ids = list(source.subscriptions)
         for sandbox_id in moved_ids:
-            destination.subscriptions.add(sandbox_id)
+            self._subscribe_id(destination, sandbox_id)
             source_version = source.versions.get(sandbox_id)
             destination_version = destination.versions.get(sandbox_id)
             if source_version is not None and (
@@ -1276,7 +1285,7 @@ class WaitHub:
             if sandbox_id in source.refused_retry_ids:
                 destination.refused_retry_ids.add(sandbox_id)
 
-        source.subscriptions.clear()
+        self._clear_subscriptions(source)
         source.heard_at.clear()
         source.waited_since.clear()
         source.states.clear()
@@ -1426,7 +1435,7 @@ class WaitHub:
             region_hint=region_hint,
         )
         waiter.read_query = read_query if read_query is not None else lambda: _default_read_query(waiter)
-        self._waiters.setdefault(sandbox_id, []).append(waiter)
+        self._add_waiter(waiter)
 
         if not self.enabled:
             self._read_waiter(waiter)
@@ -1450,7 +1459,7 @@ class WaitHub:
                 verdict = _evaluate(predicate, held, sandbox_id)
                 outcome = WaitOutcome(held, sock.raw_states.get(sandbox_id, ""), sock.reasons.get(sandbox_id))
                 if verdict == "resolve" and not confirm_held:
-                    _remove_waiter(self._waiters, waiter)
+                    self._remove_waiter(waiter)
                     return outcome
                 if verdict == "resolve":
                     # A held target of an operation that ends where it began
@@ -1474,7 +1483,7 @@ class WaitHub:
             # background wait, say) gets the young schedule, not the old wait's.
             sock.waited_since[sandbox_id] = start
             if sandbox_id not in sock.subscriptions:
-                sock.subscriptions.add(sandbox_id)
+                self._subscribe_id(sock, sandbox_id)
                 self._enqueue_subscribe_ids(sock, [sandbox_id])
             if sock.reading:
                 self._read_waiter(waiter)
@@ -1513,7 +1522,7 @@ class WaitHub:
     def _finish_waiter(self, waiter: _Waiter) -> None:
         """Take a decided (or abandoned) waiter out of the hub."""
         self._cancel_waiter_timers(waiter)
-        _remove_waiter(self._waiters, waiter)
+        self._remove_waiter(waiter)
         # The socket that holds the id now: a learned endpoint may have moved
         # it since this wait registered.
         self._maybe_unsubscribe_for_id(waiter.sandbox_id)
@@ -3478,7 +3487,7 @@ class WaitHub:
             )
 
     def _fail_waiters(self, sandbox_id: str, error: Exception) -> None:
-        for w in list(self._waiters.pop(sandbox_id, [])):
+        for w in self._pop_waiters(sandbox_id):
             self._cancel_waiter_timers(w)
             if not w.future.done():
                 w.future.set_exception(error)
@@ -3488,7 +3497,7 @@ class WaitHub:
         if not self._waiters.get(sandbox_id):
             return
         sock = self._ensure_socket(region, region)
-        sock.subscriptions.add(sandbox_id)
+        self._subscribe_id(sock, sandbox_id)
         self._ensure_socket_task(sock)
         sock.wake.set()
         self._signal_subscribes()
@@ -3633,7 +3642,7 @@ class WaitHub:
         held = {sandbox_id} if sandbox_id in sock.heard_at else set()
         if sandbox_id in sock.writing:
             sock.released_while_writing.add(sandbox_id)
-        sock.subscriptions.discard(sandbox_id)
+        self._unsubscribe_id(sock, sandbox_id)
         sock.heard_at.pop(sandbox_id, None)
         sock.waited_since.pop(sandbox_id, None)
         sock.states.pop(sandbox_id, None)
@@ -3755,11 +3764,11 @@ class WaitHub:
     def _fail_socket_waiters(self, sock: _SocketState, error: Exception) -> None:
         """Fail all waiters that belong to this socket."""
         for sid in list(sock.subscriptions):
-            for w in list(self._waiters.pop(sid, [])):
+            for w in self._pop_waiters(sid):
                 self._cancel_waiter_timers(w)
                 if not w.future.done():
                     w.future.set_exception(error)
-        sock.subscriptions.clear()
+        self._clear_subscriptions(sock)
         sock.heard_at.clear()
         sock.waited_since.clear()
         sock.states.clear()
@@ -3783,7 +3792,50 @@ class WaitHub:
     # ------------------------------------------------------------------
 
     def _has_any_waiter_for(self, sock: _SocketState) -> bool:
-        return any(bool(self._waiters.get(sid)) for sid in sock.subscriptions)
+        return sock.waiting > 0
+
+    # The live-waiter count of each socket (``_SocketState.waiting``) follows
+    # every change of its subscriptions and of the waiters of an id.
+
+    def _subscribe_id(self, sock: _SocketState, sandbox_id: str) -> None:
+        if sandbox_id not in sock.subscriptions:
+            sock.subscriptions.add(sandbox_id)
+            if self._waiters.get(sandbox_id):
+                sock.waiting += 1
+
+    def _unsubscribe_id(self, sock: _SocketState, sandbox_id: str) -> None:
+        if sandbox_id in sock.subscriptions:
+            sock.subscriptions.discard(sandbox_id)
+            if self._waiters.get(sandbox_id):
+                sock.waiting -= 1
+
+    @staticmethod
+    def _clear_subscriptions(sock: _SocketState) -> None:
+        sock.subscriptions.clear()
+        sock.waiting = 0
+
+    def _add_waiter(self, waiter: _Waiter) -> None:
+        waiters = self._waiters.setdefault(waiter.sandbox_id, [])
+        waiters.append(waiter)
+        if len(waiters) == 1:
+            self._count_waiting(waiter.sandbox_id, 1)
+
+    def _remove_waiter(self, waiter: _Waiter) -> None:
+        if _remove_waiter(self._waiters, waiter) and waiter.sandbox_id not in self._waiters:
+            self._count_waiting(waiter.sandbox_id, -1)
+
+    def _pop_waiters(self, sandbox_id: str) -> List[_Waiter]:
+        waiters = self._waiters.pop(sandbox_id, [])
+        if waiters:
+            self._count_waiting(sandbox_id, -1)
+        return list(waiters)
+
+    def _count_waiting(self, sandbox_id: str, delta: int) -> None:
+        """The id gained its first waiter (``delta`` 1) or lost its last
+        (-1): every socket that subscribes it counts that."""
+        for sock in self._sockets.values():
+            if sandbox_id in sock.subscriptions:
+                sock.waiting += delta
 
 
 # ---------------------------------------------------------------------------
@@ -3868,16 +3920,18 @@ def _default_read_query(waiter: _Waiter) -> ReadQuery:
     return wait_query_key(wire, waiter.predicate.terminal_states, waiter.last_raw), wire
 
 
-def _remove_waiter(waiters: Dict[str, List[_Waiter]], w: _Waiter) -> None:
+def _remove_waiter(waiters: Dict[str, List[_Waiter]], w: _Waiter) -> bool:
+    """Take ``w`` out of ``waiters``; True when it was there."""
     lst = waiters.get(w.sandbox_id)
     if lst is None:
-        return
+        return False
     try:
         lst.remove(w)
     except ValueError:
-        pass
+        return False
     if not lst:
         del waiters[w.sandbox_id]
+    return True
 
 
 # ---------------------------------------------------------------------------

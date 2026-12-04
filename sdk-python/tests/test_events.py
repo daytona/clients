@@ -2333,11 +2333,11 @@ class TestUnsubscribeOnNoWaiters:
 
         async def simulate_wait(sandbox_id: str, start_delay_s: float) -> None:
             await asyncio.sleep(start_delay_s)
-            sock.subscriptions.add(sandbox_id)
             hub._waiters[sandbox_id] = [object()]  # type: ignore[list-item]
+            hub._subscribe_id(sock, sandbox_id)
             hub._enqueue_subscribe_ids(sock, [sandbox_id])
             await asyncio.sleep(0.08)
-            hub._waiters.pop(sandbox_id, None)
+            hub._pop_waiters(sandbox_id)
             hub._release_subscription(sock, sandbox_id)
 
         await asyncio.gather(
