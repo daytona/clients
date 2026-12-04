@@ -53,7 +53,13 @@ func TestRawCredentialWarningPolicy(t *testing.T) {
 	structuredPEM, err := json.Marshal(map[string]string{"private_key": pem("PRIVATE KEY")})
 	require.NoError(t, err)
 	t.Setenv("ANTHROPIC_API_KEY", anthropic)
-	cases := []struct {
+	cases := make([]struct {
+		name  string
+		key   string
+		value string
+		warn  bool
+	}, 0, 256)
+	cases = append(cases, []struct {
 		name  string
 		key   string
 		value string
@@ -94,7 +100,7 @@ func TestRawCredentialWarningPolicy(t *testing.T) {
 		{"Windows home path", "ANTHROPIC_API_KEY", `~\auth`, false},
 		{"Windows drive-relative is not absolute", "ANTHROPIC_API_KEY", "C:auth", true},
 		{"test dummy", "ANTHROPIC_API_KEY", " TeSt ", false},
-		{"dummy dummy", "ANTHROPIC_AUTH_TOKEN", "DUMMY", false},
+		{"uppercase dummy placeholder", "ANTHROPIC_AUTH_TOKEN", "DUMMY", false},
 		{"placeholder dummy", "CLAUDE_CODE_OAUTH_TOKEN", "Placeholder", false},
 		{"hyphen dummy", "OPENROUTER_API_KEY", "your-api-key", false},
 		{"underscore dummy", "ANTHROPIC_API_KEY", "YOUR_API_KEY", false},
@@ -170,7 +176,7 @@ func TestRawCredentialWarningPolicy(t *testing.T) {
 		{"query malformed escape ordinary", "TOKEN", "https://example.invalid?mode=%zz", false},
 		{"query does not recurse", "TOKEN", "https://example.invalid?next=https://user:opaque-synthetic@example.invalid", false},
 		{"fragment token ignored", "TOKEN", "https://example.invalid#token=" + jwt, false},
-	}
+	}...)
 	for _, key := range []string{
 		"ACME_API_KEY", "OPENAI_API_KEY", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
 		"DATABASE_PASSWORD", "DATABASE_PASS", "DB_PWD", "CLIENT_SECRET", "JWT_SIGNING_KEY", "ENCRYPTION_KEY",

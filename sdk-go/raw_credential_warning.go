@@ -10,19 +10,29 @@ import (
 	"strings"
 )
 
-const rawCredentialEnvWarning = "A sandbox environment variable may contain a raw API key, token, password, or other secret. Raw environment values are readable by sandbox code and may be persisted. Prefer a Daytona Secret with an allowed host for supported HTTPS-header authentication; otherwise keep credentials outside the sandbox or use short-lived, scoped credentials. https://www.daytona.io/docs/en/secrets/"
+const rawEnvWarningMessage = "A sandbox environment variable may contain a raw API key, token, password, " +
+	"or other secret. Raw environment values are readable by sandbox code and may be persisted. " +
+	"Prefer a Daytona Secret with an allowed host for supported HTTPS-header authentication; " +
+	"otherwise keep credentials outside the sandbox or use short-lived, scoped credentials. " +
+	"https://www.daytona.io/docs/en/secrets/"
 
 func warnRawCredentialEnv(ctx context.Context, logger *slog.Logger, env map[string]string) {
 	for name, value := range env {
 		if rawCredentialEnvValue(name, value) {
-			logger.WarnContext(ctx, rawCredentialEnvWarning)
+			logger.WarnContext(ctx, rawEnvWarningMessage)
 			return
 		}
 	}
 }
 
-var rawCredentialFormat = regexp.MustCompile(`^(?:(?:sk-|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-|npm_|sk_live_|sk_test_|rk_live_|rk_test_|xoxb-|xoxp-|xoxa-|xoxr-|xoxs-|xapp-|AIza|ya29\.)[A-Za-z0-9_.-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|(?:dtn_|dtno_|dtnv_)(?:[a-f0-9]{32}|[a-f0-9]{64})|dtni_[A-Za-z0-9_-]{43}|eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})$`)
-var rawCredentialURLScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+var (
+	rawCredentialFormat = regexp.MustCompile(`^(?:(?:sk-|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-|npm_|` +
+		`sk_live_|sk_test_|rk_live_|rk_test_|xoxb-|xoxp-|xoxa-|xoxr-|xoxs-|xapp-|AIza|ya29\.)` +
+		`[A-Za-z0-9_.-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|` +
+		`(?:dtn_|dtno_|dtnv_)(?:[a-f0-9]{32}|[a-f0-9]{64})|dtni_[A-Za-z0-9_-]{43}|` +
+		`eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})$`)
+	rawCredentialURLScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+)
 
 func rawCredentialEnvValue(name, value string) bool {
 	value = strings.TrimSpace(value)
@@ -206,7 +216,9 @@ func rawCredentialURL(value string) bool {
 		name, candidate, found := strings.Cut(component, "=")
 		candidate = strings.TrimSpace(candidate)
 		if found && !rawCredentialExempt(candidate) &&
-			(rawCredentialName(name) || rawCredentialNameWord(name, []string{"SIG", "SIGNATURE"}) || rawCredentialRecognizable(candidate)) {
+			(rawCredentialName(name) ||
+				rawCredentialNameWord(name, []string{"SIG", "SIGNATURE"}) ||
+				rawCredentialRecognizable(candidate)) {
 			return true
 		}
 	}
