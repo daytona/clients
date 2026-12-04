@@ -2335,7 +2335,7 @@ async def test_a_busy_subscribe_budget_on_a_healthy_socket_reads_nothing(
     monkeypatch.setattr(events_module, "_SUBSCRIBE_BURST", 320)
     monkeypatch.setattr(events_module, "_STALE_SWEEP_IDS_PER_S", 15)
     fc = FakeConnector()
-    fc.prepare(_AnsweringWS())
+    ws = fc.prepare(_AnsweringWS())
     hub = WaitHub(
         _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
     )
@@ -2354,6 +2354,10 @@ async def test_a_busy_subscribe_budget_on_a_healthy_socket_reads_nothing(
                 await clock.advance(0.1)
             assert api.batches == []
             assert api.single_reads == []
+            # The final checks (marks at 3 s ±10%) did re-subscribe: most ids
+            # went out a second time, though the budget held them back.
+            sent = collections.Counter(sandbox_id for frame in _subscribed(ws) for sandbox_id in frame)
+            assert sum(1 for index in range(400) if sent[f"ab{index}-region-a"] >= 2) >= 200
     finally:
         for task in tasks:
             task.cancel()
