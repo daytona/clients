@@ -215,6 +215,10 @@ func (w *listener[T]) deliver(h *Hub[T], update T) {
 	w.backlog = append(w.backlog, update)
 	if !w.forwarding {
 		w.forwarding = true
+		if h.forwarding == nil {
+			h.forwarding = make(map[*listener[T]]struct{})
+		}
+		h.forwarding[w] = struct{}{}
 		h.workers.Go(func() { w.forward(h) })
 	}
 }
@@ -227,6 +231,7 @@ func (w *listener[T]) forward(h *Hub[T]) {
 		h.mu.Lock()
 		if w.abandoned || len(w.backlog) == 0 {
 			w.forwarding = false
+			delete(h.forwarding, w)
 			if w.closed {
 				close(w.out)
 			}

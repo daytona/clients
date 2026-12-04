@@ -110,3 +110,33 @@ func TestDeliveredCountsAHeldReplay(t *testing.T) {
 	require.Equal(t, uint64(1), live.Delivered())
 	require.True(t, receive(t, second).Held)
 }
+
+func TestCloseEndsAForwarderOfAWatchTheHubEndedWhoseConsumerLeft(t *testing.T) {
+	// Given: a watch whose consumer neither reads nor releases, with updates
+	// held behind its channel, then ended by the hub (a NOT_FOUND), so it
+	// has left the session's entries while its backlog is still forwarded.
+	f := newFixture(t, 0)
+	_, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	for _, frame := range []string{
+		`{"type":"snapshot","id":"sbx","status":"stopped","version":1}`,
+		`{"type":"event","id":"sbx","status":"booting","version":2}`,
+		`{"type":"error","id":"sbx","code":"NOT_FOUND","was_known":true}`,
+	} {
+		send(t, p, frame)
+	}
+	send(t, p, `{"type":"ping"}`)
+	nextFrame(t, p, "pong")
+
+	// When
+	closed := make(chan struct{}, 1)
+	go func() {
+		f.hub.Close()
+		closed <- struct{}{}
+	}()
+
+	// Then: Close abandons the backlog and returns (and nothing leaks).
+	receive(t, closed)
+}

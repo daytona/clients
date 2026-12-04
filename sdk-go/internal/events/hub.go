@@ -82,6 +82,10 @@ type Hub[T any] struct {
 	newest       *knownID
 	// runs numbers each run of an entry's listeners, hub-wide (entry.run).
 	runs uint64
+	// forwarding holds the listeners whose backlog a goroutine is moving
+	// into their channel: Close abandons them, including a watch the hub
+	// already ended (a NOT_FOUND) whose consumer neither reads nor releases.
+	forwarding map[*listener[T]]struct{}
 }
 
 type listener[T any] struct {
@@ -324,6 +328,9 @@ func (h *Hub[T]) Close() {
 	h.cancel()
 	for _, s := range h.regions {
 		s.releaseAll()
+	}
+	for w := range h.forwarding {
+		w.abandon()
 	}
 	h.mu.Unlock()
 	h.workers.Wait()
