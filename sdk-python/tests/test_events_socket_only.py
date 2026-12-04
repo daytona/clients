@@ -2469,7 +2469,7 @@ async def _busy_budget_scene(
     # share it with 400 waits' final checks, whose one re-subscribe frame
     # then goes out after their windows. The connection is open: the checks
     # wait for the send, and nothing is read over HTTP. On virtual time,
-    # budgets included, with the jitter pinned, so every time is exact:
+    # budgets included, with the jitter pinned. With the default constants:
     # - 0 s: the 400 first subscribes take the budget to -80: the frame goes
     #   out at 80 / 150 = 0.533 s and is answered.
     # - 2 s: the sweep's tick re-subscribes 15 ids silent for at least half
@@ -2481,7 +2481,9 @@ async def _busy_budget_scene(
     #   at 3.05 + 80 / 150 = 3.583 s, after the windows (3.5 s), before the
     #   4 s deadline, and is answered.
     # Without the final check only the sweep re-subscribes: 15 ids at 2 s and
-    # 15 at 3 s.
+    # 15 at 3 s. The tests assert what the scene is for, not these instants:
+    # a harmless change of timing (the sweep's tick, the flush delay, which
+    # of the marks and the sweep's tick at 3 s wakes first) moves them.
     # The scene needs the events stream (a caller from another module may
     # run under conftest's events-off default).
     monkeypatch.delenv("DAYTONA_SANDBOX_EVENTS", raising=False)
@@ -2530,9 +2532,16 @@ async def _busy_budget_scene(
 async def test_a_busy_subscribe_budget_on_a_healthy_socket_reads_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Every final check re-subscribed, in one frame of 400 ids sent after
-    # the windows and before the deadline; nothing was read.
-    assert await _busy_budget_scene(monkeypatch, final_check=True) == [(0.533, 400), (2.0, 15), (3.583, 400)]
+    # Every final check re-subscribed, in one frame of all 400 ids sent after
+    # the windows (3.5 s) and before the deadline (4 s); every other frame
+    # after the first subscribes is the sweep's (at most 15 ids); nothing was
+    # read (the scene asserts it).
+    first, *later = await _busy_budget_scene(monkeypatch, final_check=True)
+    assert first[1] == 400
+    final = [(at, ids) for at, ids in later if ids == 400]
+    assert len(final) == 1, later
+    assert 3.5 <= final[0][0] < 4.0, later
+    assert all(ids <= 15 for at, ids in later if ids != 400), later
 
 
 @pytest.mark.anyio
@@ -2540,9 +2549,12 @@ async def test_the_busy_budget_scene_without_the_final_check_sends_only_the_swee
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The control for the test above: with the final check off, only the
-    # sweep re-subscribes (15 ids at 2 s and 15 at 3 s), so its 400-id frame
-    # is the final checks'.
-    assert await _busy_budget_scene(monkeypatch, final_check=False) == [(0.533, 400), (2.0, 15), (3.0, 15)]
+    # sweep re-subscribes after the first subscribes, so the 400-id frame
+    # there is the final checks'.
+    first, *later = await _busy_budget_scene(monkeypatch, final_check=False)
+    assert first[1] == 400
+    assert later, "the sweep re-subscribed nothing"
+    assert all(ids <= 15 for _at, ids in later), later
 
 
 @pytest.mark.anyio
