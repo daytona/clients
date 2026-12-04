@@ -1,0 +1,23 @@
+sdk-go/sandbox_restart_test.go
+  s_4e3f9dcca99e0b::t_4f5ccd1f1b7660 12,473-477,488
+sdk-go/internal/events/delivery_test.go
+  s_4e3f9dcca99e0b::t_4f5ccd1f1b7660 57-61,66
+sdk-go/internal/events/watch.go
+  s_4e3f9dcca99e0b::t_4f5ccd1f1b7660 63-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a3488c73673f01f3edbc741aab8049d69f3bd719",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
