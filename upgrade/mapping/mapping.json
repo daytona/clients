@@ -1059,6 +1059,21 @@
       ]
     }
   },
+  "v2Receivers": {
+    "processHandle": {
+      "py": {
+        "types": [
+          "ProcessHandle",
+          "AsyncProcessHandle"
+        ]
+      },
+      "ts": {
+        "types": [
+          "ProcessHandle"
+        ]
+      }
+    }
+  },
   "suggestions": [
     {
       "id": "sandbox.fs.createFolder",
@@ -2855,6 +2870,11 @@
         "ts": "handle.writeStdin(data)"
       },
       "category": "direct",
+      "rewrite": {
+        "receiver": "processHandle",
+        "py": "{receiver}.write_stdin({0})",
+        "ts": "{receiver}.writeStdin({0})"
+      },
       "notes": {
         "py": [],
         "ts": []

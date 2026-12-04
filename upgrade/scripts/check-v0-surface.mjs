@@ -51,6 +51,7 @@ function validate(value, rule, path = '$') {
   }
   for (const child of rule.allOf ?? []) errors.push(...validate(value, child, path));
   if (rule.if && validate(value, rule.if, path).length === 0 && rule.then) errors.push(...validate(value, rule.then, path));
+  if (rule.not && validate(value, rule.not, path).length === 0) errors.push(`${path}: matches a disallowed shape`);
   return errors;
 }
 const problems = validate(mapping, schema);
