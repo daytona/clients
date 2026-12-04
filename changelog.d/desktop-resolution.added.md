@@ -4,5 +4,5 @@ optional `resolution` (TypeScript `{ resolution: { width, height } }`, Python
 Linux default) or 1920x1080. The selection is kept for later starts and
 restarts; starting a running desktop at a different resolution raises a
 conflict error (restart with it instead). Windows sandboxes default to
-1024x768; macOS and Windows consoles that cannot change their resolution refuse
-a `resolution`.
+1024x768, and a Windows console that cannot change its resolution refuses a
+`resolution`; macOS refuses it always.

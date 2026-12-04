@@ -110,9 +110,10 @@ function formatResolution(resolution: ComputerUseResolution): string {
 }
 
 /**
- * Confirm the requested settings with one status read: a guest that predates
+ * Confirm the requested settings with a status read: a guest that predates
  * resolution selection accepts the request and ignores it. A status without a
- * resolution is checked against the first display; one without an environment
+ * resolution is checked against the first display (one more read, of the
+ * display info); one without an environment
  * comes from a guest that runs only xfce. A failed read throws too.
  */
 async function readBackSettings(transport: ComputerUseTransport, settings: toolbox.ComputerUseStartRequest): Promise<void> {
