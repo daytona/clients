@@ -705,12 +705,12 @@ least 2 cores and 8 GiB (XFCE: 1 core and 2 GiB); lower limits are refused
 with `BadRequestError`.
 
 ```ts
-const desktop = await daytona.v2.create({
+const sandbox = await daytona.v2.create({
   desktop: { environment: 'gnome', resolution: { width: 1920, height: 1080 } },
   resources: { cpuMax: 2, memoryMax: 8 },
 })
-await desktop.refreshData()
-console.log(desktop.desktop) // { environment: 'gnome', rawEnvironment: 'gnome', resolution: { ... } }
+await sandbox.refreshData()
+console.log(sandbox.desktop) // { environment: 'gnome', rawEnvironment: 'gnome', resolution: { ... } }
 ```
 
 Desktop creates are available only where the deployment enables them;
