@@ -565,8 +565,8 @@ class Daytona:
         An unset budget is returned with nullable limit and period fields. The key needs the
         ``read:spending`` permission. Spend is calculated at list price, before
         credits, and lags usage by several minutes. While the project is over
-        its budget, creating or starting a sandbox in it raises
-        ``ProjectBudgetExceededError``.
+        its budget, creating or starting a sandbox in it, or starting a
+        Dockerfile image build, raises ``ProjectBudgetExceededError``.
         """
         return self._bridge.call(lambda: self._impl.get_project_budget())
 

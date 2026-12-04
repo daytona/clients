@@ -155,7 +155,8 @@ export class Daytona {
    * has undefined limit and period fields. The key needs `read:spending`.
    * Spend is calculated at list price, before credits, and lags usage by
    * several minutes. While the project is over its budget, creating or
-   * starting a sandbox in it throws `ProjectBudgetExceededError`.
+   * starting a sandbox in it, or starting a Dockerfile image build, throws
+   * `ProjectBudgetExceededError`.
    */
   public async getProjectBudget(): Promise<ProjectBudget> {
     return this.api.get<api.ProjectBudget>('/usage/budget').then((response) => projectBudget(response.data))

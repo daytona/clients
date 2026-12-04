@@ -55,6 +55,7 @@ func TestErrorMapping(t *testing.T) {
 		{429, `{"code":"OVERLOADED","message":"platform busy","source":"DAYTONA_API"}`, cerr.ExitFailure, "retry shortly"},
 		{409, `{"code":"NOT_SUPPORTED_FOR_CLASS","message":"this sandbox class does not support the requested operation","source":"DAYTONA_API"}`, cerr.ExitConflict, "class does not support"},
 		{402, `{"code":"PROJECT_BUDGET_EXCEEDED","message":"project reached its monthly budget","source":"DAYTONA_API"}`, cerr.ExitFailure, "daytona project budget get"},
+		{402, `{"code":"PROJECT_BUDGET_EXCEEDED","message":"project reached its monthly budget","source":"DAYTONA_API"}`, cerr.ExitFailure, "start sandboxes and image builds again"},
 		{402, `{"code":"ORG_SUSPENDED","message":"organization suspended","source":"DAYTONA_API"}`, cerr.ExitFailure, ""},
 		{500, `{"code":"INTERNAL_SERVER_ERROR","message":"boom","source":"DAYTONA_API","trace_id":"abc"}`, cerr.ExitFailure, "trace id abc"},
 		{502, `not json`, cerr.ExitFailure, ""},
