@@ -142,8 +142,11 @@ sandbox of that region waited on there moves to the region's stream in one
 batch, `_retry_region`, and the old stream's later frames for them decide
 nothing); the handle is updated to `destroyed` (raw state
 `deleted`). A failed batched-read request is never one: its 404 is a 501
-`NotSupportedError` (`_batch_route_missing`), and any other failure of it is
-marked (`mark_batch_request_failure`), so `delete()` raises it
+`NotSupportedError` (`_batch_route_missing`); a transient failure of it (no
+response, a client timeout, a 429, a 5xx other than 501) is retried next
+round (not the final check's one read, which is never retried); and any
+other failure of it is marked (`mark_batch_request_failure`) and ends the
+waits it read with its error, so `delete()` raises it
 (`is_batch_request_failure`). Ordinary `refresh_data()` and other waits
 still propagate 404. The
 private waiter (`_wait_for_state`) treats `destroying` as progress when
@@ -245,10 +248,12 @@ Reads in `_wait_for_state`:
   propagates as `asyncio.CancelledError` (`wait`), and the shared read goes
   on for the other waits. With
   `confirm_held` (restart), a held target is confirmed by re-subscribing the
-  id: only a snapshot answering a subscribe sent since `confirm_since`
-  decides (`sent_at` keeps each id's unanswered subscribe times, paired
-  oldest first: `_answered_subscribe`; a per-id `LIMIT` drops the newest,
-  `_refused_subscribe`). A target decides at once. The final check, for a
+  id: a held target, or a snapshot answering a subscribe sent before
+  `confirm_since`, confirms nothing; a snapshot answering a subscribe sent
+  since then decides, and so does a live event, which is a new transition
+  (`sent_at` keeps each id's unanswered subscribe times, paired oldest
+  first: `_answered_subscribe`; a per-id `LIMIT` drops the newest,
+  `_refused_subscribe`). Otherwise a target decides at once. The final check, for a
   bounded wait the event stream decides (`_final_check` returns while the
   socket reads in batches: a wait read in batches has none), re-subscribes at min(15 s, budget / 4) left (±10%) and joins one batched
   read only when the id's own answer to it (a snapshot or a per-id

@@ -95,7 +95,8 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
     closed client, a missing sandbox, a response that breaks the API
     contract, and the caller's cancellation or context deadline); a target
     state the events stream already held when a step began (possibly from
-    before the restart) counts only once a fresh snapshot shows it.
+    before the restart) counts only once a fresh snapshot shows it (a live
+    event reporting it decides at once).
   - Reaching error, destroying or destroyed returns `*SandboxTerminalStateError`; so
     does a return to stopped or paused once the wait has seen the start begin.
     Its `Operation` names the call (`start`, `stop`, `pause`, `resume`,
@@ -574,7 +575,8 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   wait as it is (`Start` / `Resume` of a macOS sandbox still reads it once for
   its boot mode and reservation, as above), except in the steps of `Restart`:
   there a held target counts only once a fresh snapshot from the stream
-  confirms it, since it may be from before the restart. A held state that
+  confirms it, since it may be from before the restart (a live event
+  reporting the target, a new transition, decides at once). A held state that
   repeats a report a confirming read refuted decides nothing, for any wait:
   the new wait is judged by that read instead.
 - **A spent budget** returns `daytona.ErrRequestTimeout`, except while a terminal report is

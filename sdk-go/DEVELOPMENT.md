@@ -356,11 +356,13 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   final check a snapshot repeating a refuted report counts as no frame
   (`repeatedAt`). Under `confirmHeld` a held target re-subscribes, as does a
   step whose watch registered while a snapshot of the id was on its way
-  (`WatchLiveness.Pending`, which hides the held state), and
-  only a snapshot whose `Update.Answered` (the send time of the subscribe it
+  (`WatchLiveness.Pending`, which hides the held state): a held target, or
+  a snapshot whose `Update.Answered` (the send time of the subscribe it
   answers, `entry.sentAt` in the hub, paired oldest first; a per-id `LIMIT`
-  drops the newest, `entry.refused`) is no earlier than
-  the confirmation decides. The final check, for a bounded wait the event
+  drops the newest, `entry.refused`) is earlier than the confirmation,
+  confirms nothing; a snapshot answering a subscribe sent since then
+  decides, and so does a live event (no `Answered`), which is a new
+  transition. The final check, for a bounded wait the event
   stream decides (none while the wait is a batch member: a wait read in
   batches has none), re-subscribes at min(15s, budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one unheld
   batched read (`waitObserver.unheld`: no target, the sandbox as it is now)

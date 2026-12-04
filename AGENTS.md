@@ -1074,10 +1074,12 @@ TypeScript tool).
   confirmed by re-subscribing the id (as is a step that registers while a
   snapshot of the id is on its way, which hides the held state: Python /
   TypeScript `snapshot_pending` / `snapshotPending`, Go
-  `WatchLiveness.Pending`): only an answer to a subscribe sent since then
-  decides, either a snapshot or the id's per-id `NOT_FOUND`, which is
-  ordered with the snapshots and decides by the not-found rules below (the
-  learned-endpoint retry, `was_known`) (each id keeps the send times of its
+  `WatchLiveness.Pending`): the held target, or a snapshot answering a
+  subscribe sent before then, confirms nothing; an answer to a subscribe
+  sent since then decides (a snapshot, or the id's per-id `NOT_FOUND`,
+  which is ordered with the snapshots and decides by the not-found rules below (the
+  learned-endpoint retry, `was_known`)), and so does a live event, a new
+  transition (each id keeps the send times of its
   unanswered subscribes, per socket and cleared when it closes, Python
   `sent_at`, TypeScript `sentAt`, Go `entry.sentAt`, paired oldest first: per
   the contract's subscribe semantics, one socket answers an id's subscribes
