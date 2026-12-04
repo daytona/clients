@@ -530,10 +530,12 @@ TypeScript tool).
   is mechanically writable from it; any difference is `differs`. A direct row
   carries `rewrite`: the `v2Receivers` entry the call is made on and a
   per-language template over `{receiver}` and the call's positional arguments
-  `{0}`, `{1}`, ... (each once, in order). The schema requires `rewrite`
+  `{0}`, `{1}`, ... (each once, in order); a call passing an argument by
+  keyword is not covered by it. The schema requires `rewrite`
   exactly on direct rows; `check-v2-surface.mjs` binds each template to the
   `v2Receivers` classes (which must not have a member of the 0.x name) and
-  each of those classes to the SDK's v2 exports. Today only
+  to the method the row's `v2` form calls, and each of those classes to the
+  SDK's v2 exports. Today only
   `ptyHandle.sendInput` is direct.
 - **The `--json` report is public.** `upgrade/mapping/report.schema.json`
   stays open so reports from later 2.x releases still validate: no

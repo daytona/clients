@@ -75,8 +75,10 @@ rewriting calls or dependencies. Use `--remove-suggestions` to remove them.
 A row marked `direct` in the tables below has a v2 call that behaves the
 same as the 0.x call (same effect, arguments and result, nothing to note)
 and is mechanically writable from it: only the receiver and the positional
-arguments carry over. The suggestions show its v2 form without notes. On a v2
-object, the 0.x call is written as:
+arguments carry over. A call that passes an argument by keyword is not
+covered: pass it positionally (Python `write_stdin(data, /)` takes it only
+that way). The suggestions show its v2 form without notes. On a v2 object, the
+0.x call is written as:
 
 | Language | 0.x call on a v2 object | v2 call |
 | --- | --- | --- |
