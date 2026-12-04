@@ -1471,29 +1471,30 @@ TypeScript tool).
   not-found; Python `_batch_route_missing`, TypeScript `batchRouteMissing`,
   Go `batchRouteMissing`), so a delete never reports `destroyed` and a wait
   never raises not-found because of it.
-  A NOT_FOUND frame for a sandbox placed by a learned endpoint (an
-  `X-Daytona-Cell` value) is no answer, whatever `was_known` says. How the
-  sandbox was placed is recorded with its subscription (Python
-  `_SocketState.learned_ids`, TypeScript `SocketState.learnedIds`: socket
-  keys there are plain strings, so a learned value may equal a region tag
-  and share that region's socket; Go keys sessions `endpointKey{value,
-  learned}`, which keeps the two apart, and tests the session's
-  `learned`), never the region map, so every such NOT_FOUND is handled
-  alike, also after the first one changed the map: the client forgets the
-  region's endpoint if it still names that socket, and places every
-  subscription of the NOT_FOUND id's region placed there by the learned
-  endpoint again by its region tag, on the region's own socket (the same
-  socket when the learned value is the region's tag), which subscribes
-  them in its next flush (one batch, no per-id frames); other
-  subscriptions on the socket stay (Python `_dispatch_not_found` /
-  `_retry_region`, TypeScript `dispatchNotFound` / `retryRegion`, Go
-  `session.retryRegion`). A re-placed sandbox is no longer placed by a
-  learned endpoint, so this happens once: its next NOT_FOUND takes the
-  rules that follow. Nothing the old socket held about a moved id goes
-  with it, and a later frame of the old socket for one (a NOT_FOUND, a
-  snapshot) decides nothing: the id is no longer its subscription. Only a
-  NOT_FOUND for a sandbox placed by its region tag takes the rules that
-  follow.
+  Sockets keep learned endpoints (`X-Daytona-Cell` values) and region tags
+  apart, in all three SDKs: a socket's key is its kind and its value
+  (Python `_SocketKey(value, learned)`, TypeScript a `SocketKey` string of
+  the kind's letter, a colon and the value, Go `endpointKey{value,
+  learned}`), so a learned value equal to a region tag is still its own
+  socket, and a region tag's socket serves only that region. A region that
+  learns a new endpoint moves only its own sandboxes off the previous
+  endpoint's socket, which stays while another region still uses it
+  (Python `_rekey_socket`, TypeScript `rekeySocket`, Go `Hub.Learn`).
+  A NOT_FOUND frame from a learned endpoint's socket is no answer, whatever
+  `was_known` says. Whether the socket is one is its key's, never the
+  region map, so every NOT_FOUND from it is handled alike, also after the
+  first one changed the map: the client forgets the region's endpoint if it
+  still names that socket, and moves every subscription of the NOT_FOUND
+  id's region on that socket to the region's own socket (its region-tag
+  key), which subscribes them in its next flush (one batch, no per-id
+  frames); subscriptions of other regions sharing the socket stay (Python
+  `_dispatch_not_found` / `_retry_region`, TypeScript `dispatchNotFound` /
+  `retryRegion`, Go `session.retryRegion`). The region's socket decides its
+  own NOT_FOUND by the rules that follow, so a sandbox is re-placed once.
+  Nothing the old socket held about a moved id goes with it, and a later
+  frame of the old socket for one (a NOT_FOUND, a snapshot) decides
+  nothing: the id is no longer its subscription. Only a NOT_FOUND from a
+  region's own socket takes the rules that follow.
   A NOT_FOUND frame with `was_known=false` on a healthy socket moves that wait
   to the batched reads, unless the SDK itself has already seen a real
   snapshot or event for the id (its own knowledge outranks a stale echo, as
