@@ -76,11 +76,14 @@ class AsyncComputerUseService:
         self.recording: AsyncRecordingService = AsyncRecordingService(_transport)
 
     async def status(self) -> ComputerUseStatusResponse:
-        """Read the desktop state, resolution and environment. On Linux,
-        environment is the running desktop's, otherwise the next start's:
-        the last selected, or xfce. Settings are absent on Windows and macOS
-        and may be absent on older guests. Unknown environments retain their
-        raw_environment.
+        """Read the desktop state and its settings.
+
+        ``resolution`` and, on Linux, ``environment`` are the running desktop's
+        settings, otherwise the ones the next start uses. ``resolution`` is
+        absent on macOS and on Windows consoles that cannot change it,
+        ``environment`` on Windows and macOS, and both from guests that predate
+        them. An environment this SDK does not know reads as ``"unknown"``, with
+        the reported value in ``raw_environment``.
         """
         return _parse_status(await self._send(RequestSpec("GET", "/computeruse/status")))
 
@@ -92,24 +95,28 @@ class AsyncComputerUseService:
     ) -> ComputerUseLifecycleResponse:
         """Start the desktop.
 
-        ``resolution`` selects its size (1024x768, 1280x720 or 1920x1080) and is
-        kept for later starts and restarts. Omitted, the desktop uses the
-        resolution it last started at, or 1280x720. ``environment`` selects
-        xfce or gnome, kept for later starts; omitted, the last selected, or
-        xfce. GNOME needs a system layer with GNOME, a successful preflight,
-        at least 4 vCPUs and 8192 MiB. Unsupported settings or insufficient
-        resources raise ``BadRequestError``. Starting a running desktop with
-        different settings raises ``ConflictError``; use ``restart`` instead.
-        Windows and macOS refuse either setting with ``UnsupportedOperationError``,
-        as does a system layer without GNOME when it is requested. With either
-        setting, the SDK reads status once and raises ``UnsupportedOperationError``
-        if the environment is absent or differs, or the resolution differs
-        (falling back to display info when status has no resolution). A guest
-        with resolution selection but without environment selection refuses
-        ``environment`` with 422 ``UnprocessableEntityError``; older guests
-        ignore the body and start XFCE. If a read fails, its error is raised
-        although the start took effect; starting again with the same settings
-        is a no-op.
+        ``resolution`` selects its size (1024x768, 1280x720 or 1920x1080) and
+        ``environment`` its Linux desktop environment (``xfce`` or ``gnome``);
+        both are kept for later starts and restarts. An omitted setting reuses
+        the last selection, or 1280x720 (1024x768 on Windows) and xfce if none
+        was made. GNOME needs a system layer with GNOME (otherwise
+        ``UnsupportedOperationError``), at least 4 vCPUs and 8192 MiB
+        (otherwise ``BadRequestError``) and a successful preflight. Starting a
+        running desktop with different settings raises ``ConflictError``; call
+        ``restart`` instead. macOS refuses both settings and Windows refuses
+        ``environment``, with ``UnsupportedOperationError``, as does a Windows
+        console that cannot change its resolution.
+
+        With either setting, the SDK then reads the status once and raises
+        ``UnsupportedOperationError`` when the desktop does not run the
+        requested settings, since a guest that predates resolution selection
+        accepts the request and ignores it. A status without a resolution is
+        checked against the first display, and one without an environment
+        means xfce, the only environment of guests that predate the selection.
+        A guest with resolution selection but not environment selection refuses
+        ``environment`` with ``UnprocessableEntityError``. If the read fails,
+        its error is raised although the start took effect; starting again with
+        the same settings changes nothing.
         """
         started = parse_computer_use_lifecycle(
             expect_computer_use_lifecycle_response(
@@ -133,16 +140,13 @@ class AsyncComputerUseService:
         resolution: ComputerUseResolution | None = None,
         environment: Literal["xfce", "gnome"] | None = None,
     ) -> ComputerUseRestartResponse:
-        """Restart with optional ``resolution`` and ``environment`` (xfce or
-        gnome), kept for later starts. Omitted fields reuse the last selection,
-        defaulting to 1280x720 and xfce. Use this instead of ``start`` to change
-        a running desktop's settings. GNOME needs a system layer with GNOME,
-        a successful preflight, at least 4 vCPUs and 8192 MiB; insufficient
-        resources or unsupported settings raise ``BadRequestError``.
-        Windows and macOS refuse either setting with ``UnsupportedOperationError``,
-        as does a system layer without GNOME when it is requested. A concurrent
-        restart with different settings raises ``ConflictError``. With either
-        setting, the SDK confirms it as ``start`` does, sharing one status read.
+        """Restart the desktop and return once it is ready.
+
+        ``resolution`` and ``environment`` work as in ``start`` and are kept for
+        later starts; an omitted setting keeps the current selection. Use this to
+        change a running desktop's settings. A concurrent restart with different
+        settings raises ``ConflictError``. With either setting, the SDK confirms
+        it with one status read, as ``start`` does.
         """
         restarted = parse_computer_use_restart(
             await self._send(
@@ -156,16 +160,17 @@ class AsyncComputerUseService:
     async def _read_back_settings(
         self, requested: ComputerUseResolution | None, environment: Literal["xfce", "gnome"] | None
     ) -> None:
-        """Confirm requested settings with one status read. When status has no
-        resolution, use the first display. Older guests can ignore the request,
-        so an absent or different environment or a different resolution raises
-        instead of reporting success. A failed read raises too."""
+        """Confirm the requested settings with one status read: a guest that
+        predates resolution selection accepts the request and ignores it. A
+        status without a resolution is checked against the first display; one
+        without an environment comes from a guest that runs only xfce. A
+        failed read raises too."""
         status = await self.status()
-        if environment is not None and status.environment != environment:
-            runs_environment = status.raw_environment or "an unknown environment"
+        runs_environment = "xfce" if status.raw_environment is None else status.raw_environment
+        if environment is not None and runs_environment != environment:
             raise UnsupportedOperationError(
-                f"desktop runs {runs_environment}, not the requested {environment}; "
-                "the guest did not confirm environment selection",
+                f"desktop runs {runs_environment or 'an unknown environment'}, not the requested {environment}; "
+                "the guest did not apply the environment selection",
                 status_code=400,
                 code=codes.UNSUPPORTED_OPERATION,
                 source="SDK",

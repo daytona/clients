@@ -110,17 +110,18 @@ function formatResolution(resolution: ComputerUseResolution): string {
 }
 
 /**
- * Confirm requested settings with one status read. When status has no
- * resolution, use the first display. Older guests can ignore the request,
- * so an absent or different environment or a different resolution throws
- * instead of reporting success. A failed read throws too.
+ * Confirm the requested settings with one status read: a guest that predates
+ * resolution selection accepts the request and ignores it. A status without a
+ * resolution is checked against the first display; one without an environment
+ * comes from a guest that runs only xfce. A failed read throws too.
  */
 async function readBackSettings(transport: ComputerUseTransport, settings: toolbox.ComputerUseStartRequest): Promise<void> {
   const status = mapComputerUseStatusResponse(await transport.get<toolbox.ComputerUseStatusResponse>('/computeruse/status'))
-  if (settings.environment !== undefined && status.environment !== settings.environment) {
+  const runsEnvironment = status.rawEnvironment ?? 'xfce'
+  if (settings.environment !== undefined && settings.environment !== null && runsEnvironment !== settings.environment) {
     throw new UnsupportedOperationError(
-      `desktop runs ${status.rawEnvironment || 'an unknown environment'}, not the requested ${settings.environment}; ` +
-        'the guest did not confirm environment selection',
+      `desktop runs ${runsEnvironment || 'an unknown environment'}, not the requested ${settings.environment}; ` +
+        'the guest did not apply the environment selection',
       { statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' },
     )
   }
@@ -512,29 +513,14 @@ export class ComputerUseLifecycleService {
     this.transport = transport
   }
 
-  /**
-   * Read desktop state, resolution and environment. Linux reports the running
-   * environment, otherwise the next start's: last selected, or xfce. Settings
-   * are absent on Windows and macOS and may be absent on older guests.
-   * Unknown environments retain their rawEnvironment.
-   */
+  /** Read the desktop state and its settings (see `ComputerUseService.status()`). */
   public async status(): Promise<ComputerUseStatusResponse> {
     return mapComputerUseStatusResponse(
       await this.transport.get<toolbox.ComputerUseStatusResponse>('/computeruse/status'),
     )
   }
 
-  /**
-   * Start with optional `resolution` and `environment` (xfce or gnome), kept
-   * for later starts. Omitted fields reuse the last selection, defaulting to
-   * 1280x720 and xfce. Starting a running desktop with different settings
-   * throws `ConflictError`; use restart instead. GNOME needs a system layer
-   * with GNOME, a successful preflight, at least 4 vCPUs and 8192 MiB.
-   * Unsupported settings or insufficient resources throw `BadRequestError`.
-   * Windows and macOS refuse either setting with `UnsupportedOperationError`,
-   * as does a system layer without GNOME when it is requested. Either setting
-   * adds one shared status read (see `ComputerUseService.start()`).
-   */
+  /** Start the desktop (see `ComputerUseService.start()`). */
   public async start(options: ComputerUseStartOptions = {}): Promise<ComputerUseLifecycleResponse> {
     const body = desktopStartBody(options)
     const started = mapComputerUseLifecycleResponse(
@@ -550,17 +536,7 @@ export class ComputerUseLifecycleService {
     )
   }
 
-  /**
-   * Restart with optional `resolution` and `environment` (xfce or gnome), kept
-   * for later starts. Omitted fields reuse the last selection, defaulting to
-   * 1280x720 and xfce. Use this instead of start to change a running desktop's
-   * settings. GNOME needs a system layer with GNOME, a successful preflight,
-   * at least 4 vCPUs and 8192 MiB. Unsupported settings or insufficient
-   * resources throw `BadRequestError`. Windows and macOS refuse either
-   * setting with `UnsupportedOperationError`, as does a system layer without
-   * GNOME when it is requested. A concurrent restart with different settings
-   * throws `ConflictError`. Either setting adds one shared status read.
-   */
+  /** Restart the desktop (see `ComputerUseService.restart()`). */
   public async restart(options: ComputerUseStartOptions = {}): Promise<ComputerUseRestartResponse> {
     const body = desktopStartBody(options)
     const restarted = mapComputerUseRestartResponse(

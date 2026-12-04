@@ -579,18 +579,20 @@ def test_status_parser_keeps_a_failure_attached_to_an_unrecognized_pair() -> Non
 
 
 @pytest.mark.parametrize(
-    ("environment", "resolution"),
+    ("environment", "resolution", "expected_environment", "expected_resolution"),
     [
-        ("gnome", {"width": 1920, "height": 1080}),
-        # Fields the status does not read are returned as sent, whatever their shape.
-        (7, "1920x1080"),
-        (None, None),
+        ("gnome", {"width": 1920, "height": 1080}, "gnome", (1920, 1080)),
+        ("kde", {"width": 1024, "height": 768}, "unknown", (1024, 768)),
+        (None, None, None, None),
     ],
 )
-def test_status_parser_returns_environment_and_resolution_in_extra_fields(
-    environment: object, resolution: object
+def test_status_parser_reads_environment_and_resolution_out_of_extra_fields(
+    environment: object,
+    resolution: object,
+    expected_environment: object,
+    expected_resolution: tuple[int, int] | None,
 ) -> None:
-    from daytona.v2 import ComputerUseReadyStatus
+    from daytona.v2 import ComputerUseReadyStatus, ComputerUseResolution
     from daytona.v2._gen.toolbox import ComputerUseStatusResponse
     from daytona.v2.computer_use_core import parse_computer_use_status
 
@@ -604,7 +606,14 @@ def test_status_parser_returns_environment_and_resolution_in_extra_fields(
     status = parse_computer_use_status(payload)
 
     assert isinstance(status, ComputerUseReadyStatus)
-    assert status.extra_fields == {"environment": environment, "resolution": resolution, "future": 1}
+    assert status.environment == expected_environment
+    assert status.raw_environment == environment
+    assert status.resolution == (
+        None
+        if expected_resolution is None
+        else ComputerUseResolution(width=expected_resolution[0], height=expected_resolution[1])
+    )
+    assert status.extra_fields == {"future": 1}
 
     if environment == "gnome":
         model = ComputerUseStatusResponse.from_dict(payload)

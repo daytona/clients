@@ -93,11 +93,13 @@ class ComputerUseNotStartedStatus:
     desktop: Literal["not_started"] = "not_started"
     cause: None = None
     # The resolution the desktop runs at or, when it is not running, the one
-    # the next plain start or restart uses. Linux sandboxes only; None on other
-    # platforms and from guests that predate it.
+    # the next plain start or restart uses. None on macOS, on Windows consoles
+    # that cannot change it, and from guests that predate it.
     resolution: Optional[ComputerUseResolution] = None
-    # Running environment, otherwise the next start's: last selected, or xfce.
-    # Linux only; None on Windows, macOS and older guests.
+    # The running desktop's environment, otherwise the one the next start uses:
+    # the last selected, or xfce. Linux only; None on Windows, macOS and from
+    # guests that predate it (which run xfce). An environment this SDK does not
+    # know is "unknown", with the reported value in raw_environment.
     environment: Optional[ComputerUseDesktopEnvironment] = None
     raw_environment: Optional[str] = None
     extra_fields: Optional[Dict[str, JsonValue]] = None
@@ -109,11 +111,13 @@ class ComputerUseStartingStatus:
     desktop: Literal["starting"] = "starting"
     cause: None = None
     # The resolution the desktop runs at or, when it is not running, the one
-    # the next plain start or restart uses. Linux sandboxes only; None on other
-    # platforms and from guests that predate it.
+    # the next plain start or restart uses. None on macOS, on Windows consoles
+    # that cannot change it, and from guests that predate it.
     resolution: Optional[ComputerUseResolution] = None
-    # Running environment, otherwise the next start's: last selected, or xfce.
-    # Linux only; None on Windows, macOS and older guests.
+    # The running desktop's environment, otherwise the one the next start uses:
+    # the last selected, or xfce. Linux only; None on Windows, macOS and from
+    # guests that predate it (which run xfce). An environment this SDK does not
+    # know is "unknown", with the reported value in raw_environment.
     environment: Optional[ComputerUseDesktopEnvironment] = None
     raw_environment: Optional[str] = None
     extra_fields: Optional[Dict[str, JsonValue]] = None
@@ -125,11 +129,13 @@ class ComputerUseReadyStatus:
     desktop: Literal["ready"] = "ready"
     cause: None = None
     # The resolution the desktop runs at or, when it is not running, the one
-    # the next plain start or restart uses. Linux sandboxes only; None on other
-    # platforms and from guests that predate it.
+    # the next plain start or restart uses. None on macOS, on Windows consoles
+    # that cannot change it, and from guests that predate it.
     resolution: Optional[ComputerUseResolution] = None
-    # Running environment, otherwise the next start's: last selected, or xfce.
-    # Linux only; None on Windows, macOS and older guests.
+    # The running desktop's environment, otherwise the one the next start uses:
+    # the last selected, or xfce. Linux only; None on Windows, macOS and from
+    # guests that predate it (which run xfce). An environment this SDK does not
+    # know is "unknown", with the reported value in raw_environment.
     environment: Optional[ComputerUseDesktopEnvironment] = None
     raw_environment: Optional[str] = None
     extra_fields: Optional[Dict[str, JsonValue]] = None
@@ -141,11 +147,13 @@ class ComputerUseFailedStatus:
     status: Literal["inactive"] = "inactive"
     desktop: Literal["failed"] = "failed"
     # The resolution the desktop runs at or, when it is not running, the one
-    # the next plain start or restart uses. Linux sandboxes only; None on other
-    # platforms and from guests that predate it.
+    # the next plain start or restart uses. None on macOS, on Windows consoles
+    # that cannot change it, and from guests that predate it.
     resolution: Optional[ComputerUseResolution] = None
-    # Running environment, otherwise the next start's: last selected, or xfce.
-    # Linux only; None on Windows, macOS and older guests.
+    # The running desktop's environment, otherwise the one the next start uses:
+    # the last selected, or xfce. Linux only; None on Windows, macOS and from
+    # guests that predate it (which run xfce). An environment this SDK does not
+    # know is "unknown", with the reported value in raw_environment.
     environment: Optional[ComputerUseDesktopEnvironment] = None
     raw_environment: Optional[str] = None
     extra_fields: Optional[Dict[str, JsonValue]] = None
@@ -165,11 +173,13 @@ class ComputerUseUnknownStatus:
     desktop: Literal["unknown"] = "unknown"
     cause: Optional[ComputerUseDesktopFailure] = None
     # The resolution the desktop runs at or, when it is not running, the one
-    # the next plain start or restart uses. Linux sandboxes only; None on other
-    # platforms and from guests that predate it.
+    # the next plain start or restart uses. None on macOS, on Windows consoles
+    # that cannot change it, and from guests that predate it.
     resolution: Optional[ComputerUseResolution] = None
-    # Running environment, otherwise the next start's: last selected, or xfce.
-    # Linux only; None on Windows, macOS and older guests.
+    # The running desktop's environment, otherwise the one the next start uses:
+    # the last selected, or xfce. Linux only; None on Windows, macOS and from
+    # guests that predate it (which run xfce). An environment this SDK does not
+    # know is "unknown", with the reported value in raw_environment.
     environment: Optional[ComputerUseDesktopEnvironment] = None
     raw_environment: Optional[str] = None
     extra_fields: Optional[Dict[str, JsonValue]] = None

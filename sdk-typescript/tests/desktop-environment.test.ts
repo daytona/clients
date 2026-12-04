@@ -52,7 +52,11 @@ afterAll(async () => {
 
 describe.each(['start', 'restart'] as const)('%s environment read-back', (verb) => {
   describe.each([false, true])('with resolution: %p', (withResolution) => {
-    it.each([undefined, 'xfce', 'future-desktop'])('refuses success when the guest reports %p', async (environment) => {
+    it.each([
+      [undefined, 'xfce'],
+      ['xfce', 'xfce'],
+      ['future-desktop', 'future-desktop'],
+    ])('refuses success when the guest reports %p', async (environment, runs) => {
       // Given a guest that accepts the body but does not apply GNOME.
       reported = environment
       const client = new Daytona({ apiKey: 'k' })
@@ -64,6 +68,7 @@ describe.each(['start', 'restart'] as const)('%s environment read-back', (verb) 
         })
         await expect(call).rejects.toBeInstanceOf(UnsupportedOperationError)
         await expect(call).rejects.toMatchObject({ statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
+        await expect(call).rejects.toThrow(`desktop runs ${runs}, not the requested gnome`)
         expect(requests).toEqual([`/computeruse/${verb}`, '/computeruse/status'])
       } finally {
         await client.close()
@@ -89,7 +94,8 @@ describe.each(['start', 'restart'] as const)('%s environment read-back', (verb) 
     })
 
     it('preserves a guest 422 when the environment field is unknown', async () => {
-      // Given a Phase-1 guest that refuses the unknown field.
+      // Given a guest with resolution selection but not environment selection,
+      // which refuses the field it does not know.
       statusCode = 422
       const client = new Daytona({ apiKey: 'k' })
       const sandbox = lazySandbox(client, 'sbx', { toolboxUrl: base, accessToken: 't' })
@@ -105,5 +111,21 @@ describe.each(['start', 'restart'] as const)('%s environment read-back', (verb) 
         await client.close()
       }
     })
+  })
+
+  it('accepts xfce from a guest that reports no environment', async () => {
+    // Given a guest that predates environment selection: it ignores the body,
+    // runs xfce, its only environment, and reports no environment.
+    const client = new Daytona({ apiKey: 'k' })
+    const sandbox = lazySandbox(client, 'sbx', { toolboxUrl: base, accessToken: 't' })
+    try {
+      // When selecting xfce.
+      const result = await sandbox.computerUse[verb]({ environment: 'xfce' })
+      // Then the call succeeds after one status read.
+      expect(result.message).toBe('started')
+      expect(requests).toEqual([`/computeruse/${verb}`, '/computeruse/status'])
+    } finally {
+      await client.close()
+    }
   })
 })

@@ -15,11 +15,11 @@ from daytona.v2.errors import UnprocessableEntityError, UnsupportedOperationErro
 
 
 @pytest.mark.parametrize("verb", ["start", "restart"])
-@pytest.mark.parametrize("reported", [None, "xfce", "future-desktop"])
+@pytest.mark.parametrize(("reported", "runs"), [(None, "xfce"), ("xfce", "xfce"), ("future-desktop", "future-desktop")])
 @pytest.mark.parametrize("with_resolution", [False, True])
 @pytest.mark.anyio
 async def test_environment_is_refused_when_guest_does_not_confirm_it(
-    verb: Literal["start", "restart"], reported: str | None, with_resolution: bool
+    verb: Literal["start", "restart"], reported: str | None, runs: str, with_resolution: bool
 ) -> None:
     # Given a guest that accepts the body but does not apply GNOME.
     requests: list[str] = []
@@ -55,6 +55,7 @@ async def test_environment_is_refused_when_guest_does_not_confirm_it(
         "UNSUPPORTED_OPERATION",
         "SDK",
     )
+    assert raised.value.message.startswith(f"desktop runs {runs}, not the requested gnome")
     assert requests == [f"/computeruse/{verb}", "/computeruse/status"]
 
 
@@ -109,7 +110,8 @@ async def test_environment_succeeds_when_one_status_confirms_the_settings(
 async def test_guest_422_is_preserved_when_environment_is_unknown(
     verb: Literal["start", "restart"], with_resolution: bool
 ) -> None:
-    # Given a Phase-1 guest that refuses the unknown field.
+    # Given a guest with resolution selection but not environment selection,
+    # which refuses the field it does not know.
     requests: list[str] = []
 
     def guest(request: httpx.Request) -> httpx.Response:
@@ -139,3 +141,30 @@ async def test_guest_422_is_preserved_when_environment_is_unknown(
         "DAYTONA_DAEMON",
     )
     assert requests == [f"/computeruse/{verb}"]
+
+
+@pytest.mark.parametrize("verb", ["start", "restart"])
+@pytest.mark.anyio
+async def test_xfce_is_confirmed_by_a_guest_that_reports_no_environment(verb: Literal["start", "restart"]) -> None:
+    # Given a guest that predates environment selection: it ignores the body,
+    # runs xfce, its only environment, and reports no environment.
+    requests: list[str] = []
+
+    def guest(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if request.method == "POST":
+            return httpx.Response(
+                200,
+                json={"message": "started", "status": {} if verb == "start" else "active", "desktop": "ready"},
+            )
+        return httpx.Response(200, json={"status": "active", "desktop": "ready"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(guest)) as client:
+        service = AsyncComputerUseService(AsyncTransport("http://guest.invalid", client=client))
+
+        # When selecting xfce.
+        result = await getattr(service, verb)(environment="xfce")
+
+    # Then the start succeeds after one status read.
+    assert result.message == "started"
+    assert requests == [f"/computeruse/{verb}", "/computeruse/status"]
