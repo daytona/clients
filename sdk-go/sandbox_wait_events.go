@@ -269,7 +269,7 @@ func (o *waitObserver) step(ctx context.Context) (bool, error) {
 	if handled, decided, err := o.takeQueued(ctx); handled {
 		return decided, err
 	}
-	var results <-chan batchResult
+	var results <-chan *batchResult
 	if o.member != nil {
 		results = o.member.results
 	}
@@ -551,7 +551,7 @@ func (o *waitObserver) readFailed(ctx context.Context, err error) (bool, error) 
 	return false, nil
 }
 
-func (o *waitObserver) onRead(ctx context.Context, result batchResult) (bool, error) {
+func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, error) {
 	w := o.w
 	if !w.deadline.IsZero() && waitRemaining(w.deadline) == 0 {
 		// A result that lost the race with the deadline (as the Python and

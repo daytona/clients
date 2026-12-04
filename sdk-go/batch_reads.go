@@ -73,9 +73,12 @@ type batchMember struct {
 	// later ones, in order (next moves one up). No result is dropped unread:
 	// a round answering the target must reach the wait even when the next
 	// round answers before the wait looks.
-	results  chan batchResult
+	// The channel carries pointers: a result holds a whole sandbox
+	// observation, and a value received in the wait's select would sit in
+	// every wait goroutine's stack frame.
+	results  chan *batchResult
 	backlogM sync.Mutex
-	backlog  []batchResult
+	backlog  []*batchResult
 	slot     *batchSlot
 	lastRead time.Time
 	// decides reports whether a read showing a state ends the member's wait
@@ -198,13 +201,13 @@ func (b *batchReader) join(
 	decides func(SandboxState) bool, noRide, once bool,
 ) *batchMember {
 	member := &batchMember{
-		id: id, query: query, deadline: deadline, results: make(chan batchResult, 1), decides: decides,
+		id: id, query: query, deadline: deadline, results: make(chan *batchResult, 1), decides: decides,
 		noRide: noRide, once: once,
 	}
 	if err := idTooLong(id); err != nil {
 		// No batch can carry it, and the API refuses the query string: the
 		// wait fails, with no request sent.
-		member.results <- batchResult{err: err}
+		member.results <- &batchResult{err: err}
 		return member
 	}
 	b.mu.Lock()
@@ -617,7 +620,7 @@ func (b *batchReader) round(ctx context.Context, slot *batchSlot, rounds *batchR
 		}
 		b.mu.Unlock()
 		for _, member := range members {
-			deliver(member, batchResult{err: err})
+			deliver(member, &batchResult{err: err})
 		}
 		return true
 	}
@@ -682,17 +685,17 @@ func deliverAnswer(result batchAnswer, members []*batchMember) {
 		identity := sandboxIdentity(member.id)
 		if refusal, ok := result.refused[identity]; ok {
 			// Its own item broke the contract: only this wait fails.
-			deliver(member, batchResult{err: refusal})
+			deliver(member, &batchResult{err: refusal})
 			continue
 		}
 		observation, ok := result.found[identity]
 		if !ok && result.partial {
 			// Some endpoints went unread: the id is unknown, read again next
 			// round.
-			deliver(member, batchResult{unknown: true})
+			deliver(member, &batchResult{unknown: true})
 			continue
 		}
-		deliver(member, batchResult{detail: observation, found: ok})
+		deliver(member, &batchResult{detail: observation, found: ok})
 	}
 }
 
@@ -783,7 +786,7 @@ func (slot *batchSlot) answered(result batchAnswer, members []*batchMember) {
 	}
 }
 
-func deliver(member *batchMember, result batchResult) {
+func deliver(member *batchMember, result *batchResult) {
 	member.backlogM.Lock()
 	defer member.backlogM.Unlock()
 	if len(member.backlog) == 0 {
@@ -806,7 +809,7 @@ func (member *batchMember) next() {
 	}
 	select {
 	case member.results <- member.backlog[0]:
-		member.backlog[0] = batchResult{}
+		member.backlog[0] = nil
 		member.backlog = member.backlog[1:]
 	default:
 	}

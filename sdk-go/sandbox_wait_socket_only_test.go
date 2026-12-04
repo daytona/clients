@@ -1316,7 +1316,7 @@ func TestSocketOnly_aBatchResultAfterTheDeadlineDoesNotEndTheWait(t *testing.T) 
 		`"memory_mib":1024,"disk_mib":1024,"port_map":[],"region_id":"region-a"}`))
 	require.NoError(t, err)
 	// When
-	done, err := observer.onRead(t.Context(), batchResult{detail: item, found: true})
+	done, err := observer.onRead(t.Context(), &batchResult{detail: item, found: true})
 	// Then: the wait timed out, as the Python and TypeScript timers settle it.
 	require.True(t, done)
 	require.ErrorIs(t, err, ErrRequestTimeout)
