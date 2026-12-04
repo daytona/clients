@@ -64,19 +64,18 @@ import type * as V2 from './v2/index.js';
 async function check(${parameters.join(', ')}) {\n${form}\n}\n`;
 }
 
-export function checkTsForms(mapping, sdkRoot) {
+function compile(sources, sdkRoot) {
   const directory = join(sdkRoot, 'sdk-typescript');
   const config = ts.readConfigFile(join(directory, 'tsconfig.json'), ts.sys.readFile);
   if (config.error) throw new SyntaxError(ts.flattenDiagnosticMessageText(config.error.messageText, '\n'));
   const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, directory);
   const options = { ...parsed.options, noEmit: true, noUnusedLocals: false, noUnusedParameters: false };
   const forms = new Map();
-  for (const entry of mapping.suggestions) {
-    if (entry.v2.ts === null) continue;
+  for (const entry of sources) {
     const path = join(directory, 'src', `__v2_surface_${forms.size}.ts`);
-    forms.set(path, { entry, source: ts.createSourceFile(path, formSource(entry, mapping.receivers ?? {}), options.target, true) });
+    forms.set(path, { entry, source: ts.createSourceFile(path, entry.text, options.target, true) });
   }
-  if (!forms.size) return { count: 0, problems: [] };
+  if (!forms.size) return [];
   const host = ts.createCompilerHost(options);
   const readSource = host.getSourceFile.bind(host);
   const fileExists = host.fileExists.bind(host);
@@ -90,8 +89,94 @@ export function checkTsForms(mapping, sdkRoot) {
   }
   for (const { entry, source } of forms.values()) {
     for (const diagnostic of [...program.getSyntacticDiagnostics(source), ...program.getSemanticDiagnostics(source)]) {
-      problems.push(`${entry.id} ts TS${diagnostic.code}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')} | ${entry.v2.ts}`);
+      problems.push(`${entry.id} ts TS${diagnostic.code}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')} | ${entry.form}`);
     }
   }
-  return { count: forms.size, problems };
+  return problems;
+}
+
+export function checkTsForms(mapping, sdkRoot) {
+  const sources = mapping.suggestions.filter((entry) => entry.v2.ts !== null)
+    .map((entry) => ({ id: entry.id, form: entry.v2.ts, text: formSource(entry, mapping.receivers ?? {}) }));
+  return { count: sources.length, problems: compile(sources, sdkRoot) };
+}
+
+/**
+ * `{ receiver, method, args }` of source when it is exactly one call
+ * `name.method(a, b, ...)` with plain identifier arguments, else undefined.
+ */
+export function rewriteCall(source) {
+  const file = ts.createSourceFile('rewrite.ts', source, ts.ScriptTarget.Latest, true);
+  if (file.statements.length !== 1 || !ts.isExpressionStatement(file.statements[0])) return undefined;
+  const call = file.statements[0].expression;
+  if (!ts.isCallExpression(call) || call.typeArguments || call.questionDotToken) return undefined;
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee) || callee.questionDotToken || !ts.isIdentifier(callee.expression) ||
+    !ts.isIdentifier(callee.name) || !call.arguments.every(ts.isIdentifier)) return undefined;
+  return { receiver: callee.expression.text, method: callee.name.text, args: call.arguments.map((argument) => argument.text) };
+}
+
+/** A rewrite template with its receiver and positional arguments as identifiers. */
+export function renderedRewrite(template) {
+  return template.replaceAll('{receiver}', 'receiver').replace(/\{(\d+)\}/g, 'arg$1');
+}
+
+/**
+ * Every v2Receivers type is a class `@daytona/sdk/v2` exports, and every
+ * direct row's rewrite type-checks on each of its receiver's types, which
+ * have no member of the row's 0.x name (the 0.x call would then already be v2).
+ */
+export function checkTsRewrites(mapping, sdkRoot) {
+  const sources = [];
+  const problems = [];
+  const header = "import type * as V2 from './v2/index.js';\n";
+  for (const [key, receiver] of Object.entries(mapping.v2Receivers ?? {})) {
+    // Every entry names its classes, whether or not a direct row uses it yet.
+    if (receiver.ts.types.length === 0) problems.push(`v2Receivers.${key} ts: no class`);
+    for (const type of receiver.ts.types) {
+      sources.push({ id: `v2Receivers.${key}`, form: type,
+        text: `${header}export type Instance = InstanceType<typeof V2.${type}>;\n` });
+    }
+  }
+  for (const entry of mapping.suggestions) {
+    if (entry.rewrite === undefined) continue;
+    if (entry.category !== 'direct') {
+      problems.push(`${entry.id} (rewrite) ts: only a direct row has a rewrite`);
+      continue;
+    }
+    const types = mapping.v2Receivers?.[entry.rewrite.receiver]?.ts.types ?? [];
+    const slots = [...entry.rewrite.ts.matchAll(/\{(receiver|\d+)\}/g)].map((match) => match[1]);
+    const arity = slots.length - 1;
+    if (slots.join() !== ['receiver', ...Array.from({ length: arity }, (_, index) => String(index))].join() ||
+      !entry.rewrite.ts.startsWith('{receiver}.') || /\{(?:receiver|\d)/.test(entry.rewrite.ts.replace(/\{(receiver|\d+)\}/g, ''))) {
+      problems.push(`${entry.id} (rewrite) ts: expected {receiver} then {0}, {1}, ... each once, in order | ${entry.rewrite.ts}`);
+      continue;
+    }
+    // A rewrite is exactly `{receiver}.method({0}, {1}, ...)`: every argument
+    // carried through as written, nothing added or transformed, and the
+    // method the row's v2 form calls with as many arguments.
+    const shape = rewriteCall(renderedRewrite(entry.rewrite.ts));
+    if (shape === undefined || shape.receiver !== 'receiver' ||
+      shape.args.join() !== Array.from({ length: arity }, (_, index) => `arg${index}`).join()) {
+      problems.push(`${entry.id} (rewrite) ts: expected {receiver}.method({0}, {1}, ...) with each argument passed through | ${entry.rewrite.ts}`);
+      continue;
+    }
+    const expected = typeof entry.v2.ts === 'string' ? rewriteCall(entry.v2.ts) : undefined;
+    if (expected === undefined || expected.method !== shape.method || expected.args.length !== arity) {
+      problems.push(`${entry.id} (rewrite) ts: is not the v2 form's call ${entry.v2.ts} with the same arguments | ${entry.rewrite.ts}`);
+      continue;
+    }
+    if (types.length === 0) {
+      problems.push(`${entry.id} (rewrite) ts: v2Receivers.${entry.rewrite.receiver} names no TypeScript class | ${entry.rewrite.ts}`);
+      continue;
+    }
+    const form = renderedRewrite(entry.rewrite.ts);
+    const parameters = Array.from({ length: arity }, (_, index) => `, arg${index}: any`).join('');
+    for (const type of types) {
+      sources.push({ id: `${entry.id} (rewrite)`, form: entry.rewrite.ts,
+        text: `${header}export async function check(receiver: V2.${type}${parameters}) {\n  await ${form};\n` +
+          (entry.v0.ts === null ? '' : `  // @ts-expect-error the v2 class has no ${entry.v0.ts}\n  void receiver.${entry.v0.ts};\n`) + '}\n' });
+    }
+  }
+  return { count: sources.length, problems: [...problems, ...compile(sources, sdkRoot)] };
 }

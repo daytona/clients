@@ -68,6 +68,26 @@ Move one sandbox workflow at a time. Do not mix v0 and v2 handles within a
 workflow. Run either tool with `--suggest-v2` to add suggestions without
 rewriting calls or dependencies. Use `--remove-suggestions` to remove them.
 
+<a id="direct"></a>
+
+### Direct rows
+
+A row marked `direct` in the tables below has a v2 call that behaves the
+same as the 0.x call (same effect, arguments and result, nothing to note)
+and is mechanically writable from it: only the receiver and the positional
+arguments carry over. A call that passes an argument by keyword is not
+covered: pass it positionally (Python `write_stdin(data, /)` takes it only
+that way). The suggestions show its v2 form without notes. On a v2 object, the
+0.x call is written as:
+
+| Language | 0.x call on a v2 object | v2 call |
+| --- | --- | --- |
+| Python | `handle.send_input(arg0)` on ProcessHandle / AsyncProcessHandle | `handle.write_stdin(arg0)` |
+| TypeScript | `handle.sendInput(arg0)` on ProcessHandle | `handle.writeStdin(arg0)` |
+
+Every other row is `differs` (the v2 call differs in arguments, result or
+behaviour: read its notes) or `none` (no v2 equivalent).
+
 <a id="data"></a>
 
 ### What does not carry over to v2
