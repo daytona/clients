@@ -1020,6 +1020,8 @@ describe('WaitHub: unsubscribe', () => {
         ensureSocket: (key: string, region: string) => InternalSocket
         enqueueSubscribeIds: (sock: InternalSocket, ids: readonly string[]) => void
         releaseSubscription: (sock: InternalSocket, sandboxId: string) => void
+        subscribeId: (sock: InternalSocket, sandboxId: string) => void
+        takeWaiters: (sandboxId: string) => unknown[]
         waiters: Map<string, unknown[]>
       }
     const sock = internal.ensureSocket('regiona', 'regiona')
@@ -1028,12 +1030,12 @@ describe('WaitHub: unsubscribe', () => {
     const ids = Array.from({ length: 300 }, (_, index) => `steady-${index}-regiona`)
       ids.forEach((id, index) => {
         setTimeout(() => {
-          sock.subscriptions.add(id)
           internal.waiters.set(id, [{}])
+          internal.subscribeId(sock, id)
           internal.enqueueSubscribeIds(sock, [id])
         }, index * 4)
         setTimeout(() => {
-          internal.waiters.delete(id)
+          internal.takeWaiters(id)
           internal.releaseSubscription(sock, id)
         }, index * 4 + 80)
       })

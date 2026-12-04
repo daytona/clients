@@ -1010,6 +1010,8 @@ interface SocketState {
   key: string
   readonly region: string
   readonly subscriptions: Set<string>
+  /** How many of `subscriptions` have a live waiter: kept at every change of either (subscribeId, unsubscribeId, clearSubscriptions, the waiter add and remove paths), so hasAnyWaiterFor is O(1). A scan of a set that many waits just left walks the entries they left behind. */
+  waiting: number
   consecutiveFailures: number
   /** Consecutive `4401` closes. A fresh ticket is the right answer to the
    *  first one; repeating it without end is not. */
@@ -1095,12 +1097,16 @@ function defaultReadQuery(waiter: Waiter): ReadQuery {
   return [waitQueryKey(wire, waiter.predicate.terminalStates, waiter.lastRaw), wire]
 }
 
-function removeWaiter(waiters: Map<string, Waiter[]>, w: Waiter): void {
+/** Take `w` out of `waiters`: true when that left its id with none. */
+function removeWaiter(waiters: Map<string, Waiter[]>, w: Waiter): boolean {
   const list = waiters.get(w.sandboxId)
-  if (!list) return
+  if (!list) return false
   const idx = list.indexOf(w)
-  if (idx >= 0) list.splice(idx, 1)
-  if (list.length === 0) waiters.delete(w.sandboxId)
+  if (idx < 0) return false
+  list.splice(idx, 1)
+  if (list.length > 0) return false
+  waiters.delete(w.sandboxId)
+  return true
 }
 
 // ---------------------------------------------------------------------------
@@ -1279,6 +1285,7 @@ export class WaitHub {
       }
     }
     this.waiters.clear()
+    for (const sock of this.sockets.values()) sock.waiting = 0
     this.slots.clear()
     this.clearWaiterPin()
   }
@@ -1295,8 +1302,34 @@ export class WaitHub {
   }
 
   private removeWaiter(waiter: Waiter): void {
-    removeWaiter(this.waiters, waiter)
+    if (removeWaiter(this.waiters, waiter)) this.countWaiting(waiter.sandboxId, -1)
     this.clearWaiterPin()
+  }
+
+  // The live-waiter count of each socket (SocketState.waiting) follows every
+  // change of its subscriptions and of the waiters of an id.
+
+  private subscribeId(sock: SocketState, sandboxId: string): void {
+    if (sock.subscriptions.has(sandboxId)) return
+    sock.subscriptions.add(sandboxId)
+    if ((this.waiters.get(sandboxId)?.length ?? 0) > 0) sock.waiting++
+  }
+
+  private unsubscribeId(sock: SocketState, sandboxId: string): void {
+    if (!sock.subscriptions.delete(sandboxId)) return
+    if ((this.waiters.get(sandboxId)?.length ?? 0) > 0) sock.waiting--
+  }
+
+  private clearSubscriptions(sock: SocketState): void {
+    sock.subscriptions.clear()
+    sock.waiting = 0
+  }
+
+  /** The id gained its first waiter (`delta` 1) or lost its last (-1): every socket that subscribes it counts that. */
+  private countWaiting(sandboxId: string, delta: number): void {
+    for (const sock of this.sockets.values()) {
+      if (sock.subscriptions.has(sandboxId)) sock.waiting += delta
+    }
   }
 
   private clearWaiterTimers(waiter: Waiter): void {
@@ -1317,7 +1350,7 @@ export class WaitHub {
 
   private takeWaiters(sandboxId: string): Waiter[] {
     const waiters = this.waiters.get(sandboxId) ?? []
-    this.waiters.delete(sandboxId)
+    if (this.waiters.delete(sandboxId) && waiters.length > 0) this.countWaiting(sandboxId, -1)
     this.clearWaiterPin()
     return waiters
   }
@@ -1382,7 +1415,7 @@ export class WaitHub {
     const movedIds = [...source.subscriptions]
 
     for (const sid of movedIds) {
-      destination.subscriptions.add(sid)
+      this.subscribeId(destination, sid)
       const sourceVersion = source.versions.get(sid)
       const destinationVersion = destination.versions.get(sid)
       if (sourceVersion !== undefined && (destinationVersion === undefined || sourceVersion > destinationVersion)) {
@@ -1419,7 +1452,7 @@ export class WaitHub {
     }
 
     this.clearPendingSubscribeFlush(source)
-    source.subscriptions.clear()
+    this.clearSubscriptions(source)
     source.heardAt.clear()
     source.waitedSince.clear()
     source.states.clear()
@@ -1486,6 +1519,7 @@ export class WaitHub {
         key,
         region,
         subscriptions: new Set(),
+        waiting: 0,
         consecutiveFailures: 0,
         credentialRefusals: 0,
         mintRefusals: 0,
@@ -1642,7 +1676,7 @@ export class WaitHub {
       this.clearIdleClose(sock)
       setLoopHold(sock.ws, true)
       const fresh = !sock.subscriptions.has(sandboxId)
-      sock.subscriptions.add(sandboxId)
+      this.subscribeId(sock, sandboxId)
       // The newest waiter's start: a fresh wait (a start() next to an old
       // background wait, say) gets the young schedule, not the old wait's.
       // The young schedule re-subscribes sooner, so the older wait on the
@@ -1714,6 +1748,7 @@ export class WaitHub {
     const list = this.waiters.get(sandboxId) ?? []
     list.push(waiter)
     this.waiters.set(sandboxId, list)
+    if (list.length === 1) this.countWaiting(sandboxId, 1)
     this.armWaiterPin()
     if (deadline !== undefined) {
       armTimerUntilDeadline(deadline, (t) => { waiter.timeoutTimer = t }, () => {
@@ -3688,7 +3723,7 @@ export class WaitHub {
     const sock = this.ensureSocket(region, region)
     this.clearIdleClose(sock)
     setLoopHold(sock.ws, true)
-    sock.subscriptions.add(sandboxId)
+    this.subscribeId(sock, sandboxId)
     this.ensureSocketLoop(sock)
     sock.wake?.()
     if (sock.ws !== undefined && sock.ws.readyState === WS_OPEN) {
@@ -3792,7 +3827,7 @@ export class WaitHub {
     // A subscribe of the id already went out on this socket (it is stamped
     // when one is sent, or when a frame for it arrives).
     const held = sock.heardAt.has(sandboxId) ? new Set([sandboxId]) : new Set<string>()
-    sock.subscriptions.delete(sandboxId)
+    this.unsubscribeId(sock, sandboxId)
     sock.heardAt.delete(sandboxId)
     sock.waitedSince.delete(sandboxId)
     sock.states.delete(sandboxId)
@@ -3997,7 +4032,7 @@ export class WaitHub {
         w.reject(error)
       }
     }
-    sock.subscriptions.clear()
+    this.clearSubscriptions(sock)
     sock.heardAt.clear()
     sock.waitedSince.clear()
     sock.states.clear()
@@ -4046,10 +4081,7 @@ export class WaitHub {
   // ------------------------------------------------------------------
 
   private hasAnyWaiterFor(sock: SocketState): boolean {
-    for (const sid of sock.subscriptions) {
-      if ((this.waiters.get(sid)?.length ?? 0) > 0) return true
-    }
-    return false
+    return sock.waiting > 0
   }
 }
 

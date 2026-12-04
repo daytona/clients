@@ -1358,6 +1358,39 @@ describe('review round 2', () => {
     }
   })
 
+  it('knows whether a socket has waiters without scanning its subscriptions', async () => {
+    // 1,000 waits on one socket, resolved by their answers one frame each:
+    // each frame and each release asks whether the socket still has a
+    // waiter. That is a count kept as waiters and subscriptions change; it
+    // never walks the subscriptions. On fake timers.
+    jest.useFakeTimers({ now: 0, doNotFake: ['queueMicrotask', 'nextTick', 'setImmediate'] })
+    const api = fakeApi(() => 'booting')
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { clientPingAfterMs: 1_000_000, staleSweepTickMs: 0 })
+    try {
+      const ids = Array.from({ length: 1_000 }, (_, index) => `ab${index}-regiona`)
+      const all = ids.map((id) => h.wait(id, started(), { timeout: 0, reader: api.instance }))
+      await jest.advanceTimersByTimeAsync(100)
+      const sock = [...(h as unknown as { sockets: Map<string, { subscriptions: Set<string> }> }).sockets.values()][0]!
+      let iterations = 0
+      const iterate = Set.prototype[Symbol.iterator]
+      const counted = new Set(sock.subscriptions)
+      counted[Symbol.iterator] = function (this: Set<string>): SetIterator<string> {
+        iterations++
+        return iterate.call(this)
+      }
+      counted.values = counted[Symbol.iterator]
+      ;(sock as { subscriptions: Set<string> }).subscriptions = counted
+      for (const id of ids) ws.inject({ type: 'snapshot', id, status: 'running', version: 1 })
+      await jest.advanceTimersByTimeAsync(100)
+      await Promise.all(all)
+      expect(iterations).toBe(0)
+    } finally {
+      await h.detach()
+      jest.useRealTimers()
+    }
+  })
+
   describe('short final-check windows keep the flush pace', () => {
     // Every frame the client sends, with when it went out.
     const clocked = (): { ws: FakeWebSocket; at: Array<{ at: number; type: string }> } => {
