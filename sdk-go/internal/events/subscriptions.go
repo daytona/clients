@@ -159,7 +159,7 @@ func (s *session[T]) pending(now time.Time) []batch {
 	if s.flushAt.IsZero() || now.Before(s.flushAt) {
 		return nil
 	}
-	s.flushAt = time.Time{}
+	s.flushAt, s.lastFlushAt = time.Time{}, now
 	// The server's subscribe budget: ids beyond it wait for the next flush.
 	s.tokens = min(subscribeBurst, s.tokens+now.Sub(s.tokensAt).Seconds()*subscribeRate)
 	s.tokensAt = now

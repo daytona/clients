@@ -844,13 +844,14 @@ func TestTheSweepHoldsOffAnIDWhoseSnapshotIsStillDue(t *testing.T) {
 	}
 }
 
-func TestAResubscribeThatMustGoOutSoonerThanTheFlushDelayIsSentAtOnce(t *testing.T) {
-	// Given: a watch whose first subscribe went out.
+func TestAResubscribeThatMustGoOutSoonerThanTheFlushDelayKeepsTheFlushPace(t *testing.T) {
+	// Given: a watch whose first subscribe went out one flush delay ago.
 	f := newFixture(t, 0)
 	_, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
 	defer release()
 	p := receive(t, f.accepted)
 	nextFrame(t, p, "subscribe")
+	f.clock.advance(flushDelay)
 	now := f.clock.Now()
 
 	// When: an ordinary re-subscribe, then one that must go out within less
@@ -862,6 +863,16 @@ func TestAResubscribeThatMustGoOutSoonerThanTheFlushDelayIsSentAtOnce(t *testing
 	// Then: the frame goes out now, carrying the id once.
 	require.Equal(t, []subscription{{ID: "sbx", Known: false}}, subscriptions(t, nextFrame(t, p, "subscribe")))
 	require.Equal(t, now, f.clock.Now())
+
+	// When: another short window right after that flush.
+	live.Resubscribe(flushDelay - time.Millisecond)
+
+	// Then: it waits one flush delay after the last flush (the loop arms
+	// its timer for then, sending nothing now): no more than one flush per
+	// flush delay.
+	awaitTimer(t, f.clock, now.Add(flushDelay))
+	f.clock.advance(flushDelay)
+	require.Equal(t, []subscription{{ID: "sbx", Known: false}}, subscriptions(t, nextFrame(t, p, "subscribe")))
 }
 
 func TestOpenFollowsTheConnectionAndItsChangesWakeTheWatch(t *testing.T) {

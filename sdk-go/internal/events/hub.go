@@ -181,6 +181,9 @@ type session[T any] struct {
 	running   bool
 	retryAt   time.Time
 	flushAt   time.Time
+	// lastFlushAt is when pending last ran a flush: flushNow never brings the
+	// next one sooner than flushDelay after it.
+	lastFlushAt time.Time
 	// refusedDue is no later than the earliest refusedAt of the session's
 	// entries (zero when none is set): the refused ids' retries are looked
 	// for only once it is due, so a pass of the socket loop does not visit
@@ -346,12 +349,19 @@ func (s *session[T]) refuse(e *entry[T], at time.Time) {
 	}
 }
 
-// flushNow brings the next subscribe flush forward to now (the subscribe
-// budget still applies): a subscribe that must go out sooner than the flush
-// delay.
+// flushNow brings the next subscribe flush forward, for a subscribe that must
+// go out sooner than the flush delay: to now, but never sooner than flushDelay
+// after the last flush (the subscribe budget still applies). Flushes stay at
+// most one per flushDelay, as before, so a burst of short windows sends no
+// more than 20 subscribe frames a second (each split at maxFrameIDs), far
+// under the server's inbound frame limit.
 func (s *session[T]) flushNow() {
-	if now := s.hub.clock.Now(); s.flushAt.IsZero() || s.flushAt.After(now) {
-		s.flushAt = now
+	at := s.hub.clock.Now()
+	if next := s.lastFlushAt.Add(flushDelay); !s.lastFlushAt.IsZero() && next.After(at) {
+		at = next
+	}
+	if s.flushAt.IsZero() || s.flushAt.After(at) {
+		s.flushAt = at
 	}
 	select {
 	case s.wake <- struct{}{}:

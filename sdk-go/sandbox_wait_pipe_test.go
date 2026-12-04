@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -31,11 +32,19 @@ type pipeAPI struct {
 	reads     int
 	upgrades  int
 	subscribe int
+	// frames records when each client frame arrived, and its type.
+	frames []pipeFrame
 	// connections is closed by dropConnection: the open socket ends.
 	connections chan struct{}
 	// hangUpgrades makes every upgrade after the first block until the
 	// request ends (a reconnect that hangs).
 	hangUpgrades bool
+}
+
+type pipeFrame struct {
+	at   time.Time
+	kind string
+	ids  int
 }
 
 func newPipeAPI(t *testing.T) *pipeAPI {
@@ -161,6 +170,9 @@ func (a *pipeAPI) socket(parent context.Context, w *pipeHijack, r *http.Request,
 		if json.Unmarshal(data, &frame) != nil {
 			continue
 		}
+		a.mu.Lock()
+		a.frames = append(a.frames, pipeFrame{at: time.Now(), kind: frame.Type, ids: len(frame.IDs)})
+		a.mu.Unlock()
 		switch frame.Type {
 		case "subscribe":
 			a.mu.Lock()
@@ -245,5 +257,94 @@ func TestHealthySocket_aDropWhoseReconnectHangsReadsOnce(t *testing.T) {
 		// Then: with no open connection, the window's end reads it once.
 		require.ErrorIs(t, err, ErrRequestTimeout)
 		require.Equal(t, 1, api.readCount())
+	})
+}
+
+// framePace reports the subscribe frames, the most subscribe frames and the
+// most frames of any kind in any one second.
+func (a *pipeAPI) framePace() (subscribes, subscribesPerSecond, framesPerSecond int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	frameAt := make([]time.Time, 0, len(a.frames))
+	var subscribeAt []time.Time
+	for _, frame := range a.frames {
+		frameAt = append(frameAt, frame.at)
+		if frame.kind == "subscribe" {
+			subscribeAt = append(subscribeAt, frame.at)
+		}
+	}
+	return len(subscribeAt), mostInASecond(subscribeAt), mostInASecond(frameAt)
+}
+
+func mostInASecond(at []time.Time) int {
+	most, first := 0, 0
+	for last := range at {
+		for at[last].Sub(at[first]) >= time.Second {
+			first++
+		}
+		most = max(most, last-first+1)
+	}
+	return most
+}
+
+func TestHealthySocket_shortFinalCheckWindowsKeepTheFlushPace(t *testing.T) {
+	run := func(t *testing.T, scene func(t *testing.T, client *Client)) (subscribes, perSecond, all int) {
+		synctest.Test(t, func(t *testing.T) {
+			api := newPipeAPI(t)
+			client := api.client(t)
+			scene(t, client)
+			subscribes, perSecond, all = api.framePace()
+			api.mu.Lock()
+			defer api.mu.Unlock()
+			require.Equal(t, 1, api.upgrades)
+			require.Zero(t, api.reads)
+		})
+		return subscribes, perSecond, all
+	}
+	t.Run("1,000 waits with a 300 ms budget together", func(t *testing.T) {
+		// Their final checks' windows (about 37 ms) are shorter than the
+		// flush delay; the flushes they bring forward stay one flush delay
+		// apart.
+		subscribes, _, _ := run(t, func(t *testing.T, client *Client) {
+			waitAll(t, client, sandboxIDs(1000), func(sandbox *Sandbox) error {
+				return sandbox.Wait(t.Context(), &WaitOptions{Timeout: 300 * time.Millisecond})
+			})
+		})
+		require.LessOrEqual(t, subscribes, 4)
+	})
+	t.Run("10,000 waits with a 300 ms budget, one a millisecond", func(t *testing.T) {
+		_, perSecond, all := run(t, func(t *testing.T, client *Client) {
+			var group sync.WaitGroup
+			for _, id := range sandboxIDs(10000) {
+				sandbox, err := client.lifecycleSandbox(id)
+				require.NoError(t, err)
+				group.Go(func() {
+					assert.ErrorIs(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 300 * time.Millisecond}), ErrRequestTimeout)
+				})
+				time.Sleep(time.Millisecond)
+			}
+			group.Wait()
+		})
+		require.LessOrEqual(t, perSecond, 21)
+		require.LessOrEqual(t, all, 100)
+	})
+	t.Run("50 loops of 200 ms waits", func(t *testing.T) {
+		subscribes, perSecond, all := run(t, func(t *testing.T, client *Client) {
+			stop := time.Now().Add(5 * time.Second)
+			var group sync.WaitGroup
+			for _, id := range sandboxIDs(50) {
+				sandbox, err := client.lifecycleSandbox(id)
+				require.NoError(t, err)
+				group.Go(func() {
+					for time.Now().Before(stop) {
+						assert.ErrorIs(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 200 * time.Millisecond}), ErrRequestTimeout)
+					}
+				})
+			}
+			group.Wait()
+		})
+		require.GreaterOrEqual(t, subscribes, 40)
+		require.LessOrEqual(t, perSecond, 21)
+		require.LessOrEqual(t, all, 100)
 	})
 }
