@@ -474,13 +474,15 @@ func (o *waitObserver) unread(r *confirmReport, fetch *confirmFetch) {
 // queuedTargetWins takes the frames the watch queued while this wait was busy
 // with a confirming read, every one the hub has handed to the watch so far
 // (drainDelivered: some may still be on their way from the watch's backlog
-// into its channel): true when one reports a target newer than the report,
-// or correcting it at its own version (or, for a wait for destroyed, the
-// sandbox's NOT_FOUND), which wins over the read (the handle takes it), as
-// Python and TypeScript settle a target at once while a report is being
-// confirmed. The other frames are kept, in order, for the next steps
-// (o.queued); those queued before this call are not judged again.
-func (o *waitObserver) queuedTargetWins(ctx context.Context) bool {
+// into its channel): decided when one reports a target newer than the
+// report, or correcting it at its own version (or, for a wait for destroyed,
+// the sandbox's NOT_FOUND), which wins over the read, as Python and
+// TypeScript settle a target at once while a report is being confirmed. The
+// target is decided as any target frame is (decide): the handle takes it,
+// and a macOS start or resume reads once more after it. The other frames are
+// kept, in order, for the next steps (o.queued); those queued before this
+// call are not judged again.
+func (o *waitObserver) queuedTargetWins(ctx context.Context) (bool, error) {
 	earlier := len(o.queued)
 	pending := o.drainDelivered(ctx)
 	o.queued = pending[:earlier:earlier]
@@ -488,19 +490,18 @@ func (o *waitObserver) queuedTargetWins(ctx context.Context) bool {
 		if event.NotFound && o.w.missingIsDestroyed {
 			// The sandbox is gone: a wait for destroyed has its target.
 			o.w.sandbox.observeGone()
-			return true
+			return true, nil
 		}
 		// A newer version, or a correction of the report at its own
 		// version (another status).
 		newer := event.Version > o.report.Version ||
 			(event.Version == o.report.Version && event.RawState != o.report.RawState)
 		if !event.NotFound && newer && o.w.target(event.State) && !o.unconfirmedForStep(event) {
-			o.w.sandbox.observeWait(event)
-			return true
+			return o.decide(ctx, event, true, slices.Contains(o.w.terminal, event.State))
 		}
 		o.queued = append(o.queued, event)
 	}
-	return false
+	return false, nil
 }
 
 // refutedBy records that r's latest read refuted the report for this wait,
@@ -543,8 +544,8 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 		// context reports it): the caller's deadline wins, as cancellation.
 		return true, o.w.expiredAt(ctx, o.w.deadline)
 	}
-	if o.queuedTargetWins(ctx) {
-		return true, nil
+	if decided, err := o.queuedTargetWins(ctx); decided {
+		return true, err
 	}
 	if o.queuedSupersedes() || o.w.target(o.report.State) || o.reportSuperseded(nil) {
 		// A newer state arrived meanwhile: the report no longer stands (as
@@ -603,8 +604,8 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	if !target && !terminal {
 		return false, nil
 	}
-	if handled, decided := o.queuedFirst(ctx); handled {
-		return decided, nil
+	if handled, decided, queuedErr := o.queuedFirst(ctx); handled {
+		return decided, queuedErr
 	}
 	if target {
 		return true, nil
@@ -617,6 +618,12 @@ func (o *waitObserver) judgeFailed(ctx context.Context, err error) (bool, error)
 	switch {
 	case errors.Is(err, ErrNotFound) && o.report.State == SandboxStateDestroyed:
 	case errors.Is(err, ErrNotFound) && o.w.missingIsDestroyed:
+		// A missing sandbox completes a wait for destroyed, unless a frame
+		// queued while the read was on the wire superseded the report it
+		// confirmed (queuedFirst), as for any other answer.
+		if handled, decided, queuedErr := o.queuedFirst(ctx); handled {
+			return decided, queuedErr
+		}
 		o.w.sandbox.observeGone()
 		return true, nil
 	case ctx.Err() != nil, errors.Is(err, ErrClientClosed):
@@ -626,8 +633,8 @@ func (o *waitObserver) judgeFailed(ctx context.Context, err error) (bool, error)
 		// A response that breaks the contract is that error, as for any
 		// other response, after the frames queued meanwhile (queuedFirst),
 		// as for a read that showed a state.
-		if handled, decided := o.queuedFirst(ctx); handled {
-			return decided, nil
+		if handled, decided, queuedErr := o.queuedFirst(ctx); handled {
+			return decided, queuedErr
 		}
 		return true, err
 	}
@@ -639,12 +646,13 @@ func (o *waitObserver) judgeFailed(ctx context.Context, err error) (bool, error)
 // newer state means the report it confirmed no longer stands, so its answer
 // decides nothing (Python and TypeScript drop the confirmation when that
 // frame arrives and ignore the read), and the queued frames decide next.
-// handled reports whether either applied.
-func (o *waitObserver) queuedFirst(ctx context.Context) (handled, decided bool) {
-	if o.queuedTargetWins(ctx) {
-		return true, true
+// handled reports whether either applied; err is the decided target's
+// outcome (decide: a macOS start or resume reads once more).
+func (o *waitObserver) queuedFirst(ctx context.Context) (handled, decided bool, err error) {
+	if won, wonErr := o.queuedTargetWins(ctx); won {
+		return true, true, wonErr
 	}
-	return o.queuedSupersedes(), false
+	return o.queuedSupersedes(), false, nil
 }
 
 // breaksContract reports whether a read failed because its response broke the

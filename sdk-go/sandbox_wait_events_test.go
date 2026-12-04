@@ -4062,3 +4062,229 @@ func TestWait_aSpentBudgetDecidesByTheFramesDeliveredBeforeTheDeadline(t *testin
 		})
 	}
 }
+
+func TestResume_aMacOSTargetQueuedBehindAConfirmingReadStillReadsAfterTheTarget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a macOS Resume confirms failed@1; its read is held while
+		// failed@1 repeats and running@2 is delivered. Only a read after
+		// running carries the new boot mode and reservation.
+		gate, started := make(chan struct{}), make(chan struct{})
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				writeJSON(t, w, map[string]string{})
+				return
+			}
+			reads++
+			item := sandboxFixture("sbx")
+			item["class"] = "macos"
+			item["status"], item["mac_boot_mode"], item["reservation_id"] = "failed", "cold", "old-reservation"
+			if reads == 1 {
+				close(started)
+				<-gate
+			} else {
+				item["status"], item["mac_boot_mode"], item["reservation_id"] = "running", "warm", "new-reservation"
+			}
+			writeJSON(t, w, item)
+		})
+		sandbox.info.Class = SandboxClassMacOS
+		source := newTrickleSource()
+		sandbox.client.stateSource = source
+		result := make(chan error, 1)
+		go func() { result <- sandbox.Resume(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute}) }()
+		synctest.Wait()
+		failed := stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+		source.push(failed)
+		<-started
+		source.push(failed, stateObservation{State: SandboxStateStarted, RawState: "running", Version: 2})
+		synctest.Wait()
+		// When: the confirming read answers after the target was delivered.
+		close(gate)
+		// Then: the queued target wins and is followed by the read after it.
+		require.NoError(t, <-result)
+		require.Equal(t, 2, reads)
+		require.Equal(t, MacBootMode("warm"), sandbox.Info().MacBootMode)
+		require.Equal(t, "new-reservation", sandbox.Info().ReservationID)
+	})
+}
+
+func TestDelete_aNotFoundAnswerToASupersededConfirmationDoesNotComplete(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: Delete confirms failed@1; while its read is held, booting@2
+		// and booting@3 are delivered (the report no longer stands).
+		gate, started := make(chan struct{}), make(chan struct{})
+		var batches []string
+		var plain []time.Time
+		began := time.Now()
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				writeJSON(t, w, map[string]string{})
+				return
+			}
+			if r.URL.Path == "/sandboxes/batch-wait" {
+				// Later: the final check's one read, still booting.
+				batches = append(batches, r.URL.RawQuery)
+				item := sandboxFixture("sbx")
+				item["status"] = "booting"
+				writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+				return
+			}
+			plain = append(plain, time.Now())
+			if len(plain) == 1 {
+				close(started)
+				<-gate
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			writeJSON(t, w, map[string]string{"code": "NOT_FOUND", "source": "API", "message": "missing"})
+		})
+		source := newTrickleSource()
+		sandbox.client.stateSource = source
+		result := make(chan error, 1)
+		go func() { result <- sandbox.Delete(t.Context(), &LifecycleWaitOptions{Timeout: time.Second}) }()
+		synctest.Wait()
+		source.push(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		<-started
+		source.push(
+			stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2},
+			stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 3},
+		)
+		synctest.Wait()
+		// When: the read answers 404.
+		close(gate)
+		// Then: its answer decides nothing, as in Python and TypeScript. The
+		// final check's one read (booting) decides nothing either: the
+		// delete runs out.
+		require.ErrorIs(t, <-result, ErrRequestTimeout)
+		require.Equal(t, SandboxStateStarting, sandbox.State())
+		require.Len(t, plain, 1)
+		require.Len(t, batches, 1)
+		require.Equal(t, 20*time.Millisecond, plain[0].Sub(began))
+	})
+}
+
+// deliveredObserver is a wait for started confirming failed@1, its watch fed
+// by a trickleSource, its reads answered by handler.
+func deliveredObserver(t *testing.T, handler http.HandlerFunc) (*waitObserver, *trickleSource) {
+	t.Helper()
+	sandbox := virtualBatchSandbox(t, handler)
+	wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	wait.deadline = time.Now().Add(time.Minute)
+	source := newTrickleSource()
+	ch, release, live := source.watch(t.Context(), sandbox.id, "")
+	t.Cleanup(release)
+	book := sandbox.client.confirmations()
+	book.acquire(sandbox.id)
+	t.Cleanup(func() { book.release(sandbox.id) })
+	report := stateObservation{State: SandboxStateError, RawState: "failed", Version: 1}
+	o := &waitObserver{
+		w: wait, retry: &waitReadRetry{}, report: report, reportKey: reportKey(report),
+		watch: sandboxWatch{events: ch, activity: live},
+	}
+	t.Cleanup(o.stopReading)
+	return o, source
+}
+
+func TestWait_aDueReReadTakesATargetDeliveredBeforeIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a refuted report's re-read falls due while booting@2 and
+		// running@9 have been delivered to the watch.
+		requests := 0
+		o, source := deliveredObserver(t, func(w http.ResponseWriter, _ *http.Request) {
+			requests++
+			item := sandboxFixture("sbx")
+			item["status"] = "booting"
+			writeJSON(t, w, item)
+		})
+		r := &confirmReport{
+			key: o.reportKey, version: 1, has: true, refuted: true, reads: 1,
+			lastAt: time.Now().Add(-3 * time.Second), fresh: stateObservation{State: SandboxStateStarting, RawState: "booting"},
+		}
+		o.w.sandbox.client.confirmations().ids[sandboxIdentity("sbx")].report = r
+		o.judged, o.judgedReads = r, 1
+		o.rereadAt = time.Now().Add(-time.Millisecond)
+		booting := stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2}
+		source.push(booting, stateObservation{State: SandboxStateStarted, RawState: "running", Version: 9})
+		synctest.Wait()
+		// When: the re-read's timer is taken first.
+		done, err := o.onTimer(t.Context())
+		// Then: the delivered target ends the wait with no read.
+		require.True(t, done)
+		require.NoError(t, err)
+		require.Zero(t, requests)
+		require.Equal(t, 1, r.reads)
+	})
+}
+
+func TestWait_aFinalCheckSignalTakesTheFramesDeliveredBeforeItsRead(t *testing.T) {
+	for _, signal := range []string{"LIMIT", "unsent"} {
+		t.Run(signal, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: running was delivered to the watch before the final
+				// check's LIMIT or its unsent window was looked at.
+				requests := 0
+				o, source := deliveredObserver(t, func(w http.ResponseWriter, _ *http.Request) {
+					requests++
+					item := sandboxFixture("sbx")
+					item["status"] = "booting"
+					writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+				})
+				source.push(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 9})
+				synctest.Wait()
+				// When
+				switch signal {
+				case "LIMIT":
+					o.resubscribedAt = time.Now().Add(-time.Second)
+					o.watch.activity.Limited = func() (time.Time, <-chan struct{}) { return time.Now(), nil }
+					o.checkLimited(t.Context())
+				case "unsent":
+					o.queuedAt, o.sendBy = time.Now().Add(-time.Second), time.Now().Add(-time.Millisecond)
+					o.checkUnsent(t.Context())
+				}
+				synctest.Wait()
+				// Then: no read starts; the delivered target decides next.
+				require.Zero(t, requests)
+				require.Nil(t, o.member)
+				done, err := o.step(t.Context())
+				require.True(t, done)
+				require.NoError(t, err)
+			})
+		})
+	}
+}
+
+func TestWait_aRestartStepWhoseDeadlinePassedWithAHeldTarget_reportsTheBindingDeadline(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		contextDeadline bool
+		want, notWant   error
+	}{
+		{"caller deadline", true, context.DeadlineExceeded, nil},
+		{"own budget", false, ErrRequestTimeout, context.DeadlineExceeded},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a restart step (confirmHeld) whose deadline passed as a
+				// held target arrived: a held target confirms nothing.
+				o, source := deliveredObserver(t, func(http.ResponseWriter, *http.Request) {})
+				o.w.confirmHeld = true
+				o.w.deadline, o.w.contextDeadline = time.Now().Add(-time.Millisecond), test.contextDeadline
+				o.report, o.reportKey = stateObservation{}, ""
+				source.push(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 1, Held: true})
+				synctest.Wait()
+				// When: the deadline decides.
+				decided, err := o.atDeadline(t.Context())
+				// Then: the deadline that binds is the one reported.
+				require.True(t, decided)
+				require.ErrorIs(t, err, test.want)
+				if test.notWant != nil {
+					require.NotErrorIs(t, err, test.notWant)
+				} else {
+					require.ErrorIs(t, err, ErrClientTimeout)
+					require.False(t, waitSDKTimeout(err))
+				}
+			})
+		})
+	}
+}

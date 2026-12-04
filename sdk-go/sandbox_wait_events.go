@@ -405,8 +405,7 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 		return o.atDeadline(ctx)
 	}
 	if !o.rereadAt.IsZero() && !time.Now().Before(o.rereadAt) {
-		o.rereadAt = time.Time{}
-		return o.confirmRead(ctx, true)
+		return o.onReread(ctx)
 	}
 	if o.member != nil {
 		return false, nil
@@ -446,6 +445,20 @@ func (o *waitObserver) onTimer(ctx context.Context) (bool, error) {
 	return false, nil
 }
 
+// onReread makes the due re-read of a refuted report. Frames delivered before
+// it fell due come first: a target or a newer state among them saves the read.
+func (o *waitObserver) onReread(ctx context.Context) (bool, error) {
+	if decided, err := o.judgeDelivered(ctx); decided {
+		return true, err
+	}
+	if o.rereadAt.IsZero() || time.Now().Before(o.rereadAt) {
+		// A delivered frame ended or moved the re-reads.
+		return false, nil
+	}
+	o.rereadAt = time.Time{}
+	return o.confirmRead(ctx, true)
+}
+
 // checkUnsent reads once when the final check's re-subscribe is still not out
 // after its window and the session has no open connection (it dropped and its
 // reconnect hangs): no answer can come. While a connection is open, the delay
@@ -466,8 +479,21 @@ func (o *waitObserver) checkUnsent(ctx context.Context) {
 		o.sendLate = true
 		return
 	}
+	if o.queueDelivered(ctx) {
+		return
+	}
 	o.queuedAt, o.sendBy, o.sent, o.sendLate = time.Time{}, time.Time{}, nil, false
 	o.finalRead(ctx)
+}
+
+// queueDelivered takes the frames the hub has handed to the watch so far
+// (drainDelivered) for the next steps, before a final-check signal starts its
+// one read: a target or the id's answer among them saves the read. True when
+// there were any; the signal is looked at again after them.
+func (o *waitObserver) queueDelivered(ctx context.Context) bool {
+	pending := o.drainDelivered(ctx)
+	o.queued = pending
+	return len(pending) > 0
 }
 
 func (o *waitObserver) endFinalCheck() {
@@ -489,6 +515,9 @@ func (o *waitObserver) checkLimited(ctx context.Context) {
 	}
 	at, next := o.watch.activity.Limited()
 	if !at.IsZero() && !at.Before(o.resubscribedAt) {
+		if o.queueDelivered(ctx) {
+			return
+		}
 		o.finalRead(ctx)
 		return
 	}
