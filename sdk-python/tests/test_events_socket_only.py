@@ -6003,3 +6003,47 @@ async def test_a_subscribe_queued_behind_the_budget_skips_ids_whose_waits_left()
         assert not sock.last_sent
     finally:
         await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_newer_target_delivered_during_a_confirming_read_wins_over_its_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The wait's confirming read of failed@1 is on the wire; two repeats of
+    # the report, then running@2, arrive meanwhile. The read then answers
+    # with the report's state: the newer target already delivered wins, and
+    # nothing else is read.
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(
+        _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
+    )
+    hub._final_check_reserve_s = 0
+    release = asyncio.Event()
+    reads: List[str] = []
+
+    async def single(request: httpx.Request) -> httpx.Response:
+        reads.append(request.url.path)
+        await release.wait()
+        return httpx.Response(200, json=_sandbox_detail_payload("abc-region-a", "failed"))
+
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(return_value=_ticket())
+            router.get(url__regex=r"/sandboxes/abc-region-a$").mock(side_effect=single)
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=60))
+            await _advance_until(clock, lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "failed", "version": 1})
+            await _advance_until(clock, lambda: len(reads) == 1)
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "failed", "version": 1})
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "failed", "version": 1})
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 2})
+            await clock.advance(0.001)
+            release.set()
+            await _advance_until(clock, task.done)
+            assert task.result().state == "started"
+            assert len(reads) == 1
+    finally:
+        await hub._close_hub()

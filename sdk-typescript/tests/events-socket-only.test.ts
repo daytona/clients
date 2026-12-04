@@ -4353,3 +4353,41 @@ describe('review round 5', () => {
     }
   })
 })
+
+describe('a confirming read on the wire', () => {
+  it('lets a newer target delivered meanwhile win over its answer', async () => {
+    // The wait's confirming read of failed@1 is on the wire; two repeats of
+    // the report, then running@2, arrive meanwhile. The read then answers
+    // with the report's state: the newer target already delivered wins.
+    useVirtualTime()
+    const api = fakeApi(() => 'failed')
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const plainGet = (api.instance.get as jest.Mock).getMockImplementation()!
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: unknown) => {
+      if (url !== '/sandboxes/batch-wait') await held
+      return plainGet(url, config)
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+    try {
+      const waiting = h.wait('abc-regiona', started(), { timeout: 60_000, reader: api.instance })
+      waiting.catch(() => undefined)
+      await advanceUntil(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 1 })
+      // The confirming read (a plain read: the window holds only it) goes out.
+      await advanceUntil(() => (api.instance.get as jest.Mock).mock.calls.length === 1)
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 1 })
+      ws.inject({ type: 'snapshot', id: 'abc-regiona', status: 'failed', version: 1 })
+      ws.inject({ type: 'event', id: 'abc-regiona', status: 'running', version: 2 })
+      await jest.advanceTimersByTimeAsync(1)
+      release()
+      await jest.advanceTimersByTimeAsync(1)
+      await expect(waiting).resolves.toMatchObject({ state: 'started' })
+      expect(api.singleReads).toHaveLength(1)
+      expect(api.batches).toEqual([])
+    } finally {
+      await h.detach()
+    }
+  })
+})
