@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -44,6 +45,19 @@ type pipeAPI struct {
 	// version before the snapshot that answers the subscribe (the stream
 	// leaves their order open).
 	eventFirst func(n int) string
+	// mint, when set, answers the nth ticket mint (from 1) with a status and
+	// headers; a status other than 200 is an error body.
+	mint  func(n int) (int, http.Header)
+	mints int
+	// batchAt and upgradeAt record when each batched read and each socket
+	// upgrade arrived; batches records each batched read's query.
+	batchAt, upgradeAt []time.Time
+	batches            []url.Values
+	// status, when set, gives a read's status for an id ("booting" if unset).
+	status func(id string) string
+	// holdBatch, when set, holds a batched read for ids until the channel it
+	// returns closes (nil: answered at once) or the request ends.
+	holdBatch func(ids string) <-chan struct{}
 }
 
 type pipeFrame struct {
@@ -67,6 +81,45 @@ func (w *pipeHijack) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return w.conn, bufio.NewReadWriter(bufio.NewReader(w.conn), bufio.NewWriter(w.conn)), nil
 }
 
+// handlerTransport serves requests with handler in memory: an events socket
+// upgrade over net.Pipe (whose waits take part in synctest's virtual time),
+// living until the test ends; any other request synchronously.
+type handlerTransport struct {
+	t       *testing.T
+	handler http.Handler
+}
+
+func (h handlerTransport) serveSocket(w http.ResponseWriter, r *http.Request, served chan<- struct{}) {
+	defer close(served)
+	h.handler.ServeHTTP(w, r)
+}
+
+func (h handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		left, right := net.Pipe()
+		w := &pipeHijack{httptest.NewRecorder(), right, make(chan struct{})}
+		served := make(chan struct{})
+		// The socket outlives the upgrade request: it ends with the test.
+		go h.serveSocket(w, r.WithContext(h.t.Context()), served) //nolint:contextcheck // the test's lifetime, not the request's
+		select {
+		case <-w.ready:
+		case <-served:
+			// Refused before the upgrade.
+			require.NoError(h.t, left.Close())
+			return w.Result(), nil
+		}
+		response := w.Result()
+		response.Body = left
+		return response, nil
+	}
+	w := httptest.NewRecorder()
+	h.handler.ServeHTTP(w, r)
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	return w.Result(), nil
+}
+
 func (a *pipeAPI) dropConnection() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -83,10 +136,27 @@ func (a *pipeAPI) readCount() int {
 func (a *pipeAPI) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch {
 	case strings.HasSuffix(r.URL.Path, "/ticket"):
+		a.mu.Lock()
+		a.mints++
+		n, mint := a.mints, a.mint
+		a.mu.Unlock()
+		if mint != nil {
+			if status, header := mint(n); status != http.StatusOK {
+				w := httptest.NewRecorder()
+				for key, values := range header {
+					w.Header()[key] = values
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				writeJSON(a.t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "message": "busy"})
+				return w.Result(), nil
+			}
+		}
 		return a.respond(r, map[string]string{"ticket": "test-ticket"})
 	case strings.HasPrefix(r.URL.Path, "/events/"):
 		a.mu.Lock()
 		a.upgrades++
+		a.upgradeAt = append(a.upgradeAt, time.Now())
 		hang := a.hangUpgrades && a.upgrades > 1
 		dropped := a.connections
 		a.mu.Unlock()
@@ -110,11 +180,31 @@ func (a *pipeAPI) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	a.mu.Lock()
 	a.reads += len(ids)
+	var hold <-chan struct{}
+	if r.URL.Path == "/sandboxes/batch-wait" {
+		a.batchAt = append(a.batchAt, time.Now())
+		a.batches = append(a.batches, r.URL.Query())
+		if a.holdBatch != nil {
+			hold = a.holdBatch(r.URL.Query().Get("ids"))
+		}
+	}
 	a.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		}
+	}
 	items := make([]map[string]any, 0, len(ids))
 	for _, id := range ids {
 		item := sandboxFixture(id)
 		item["status"] = "booting"
+		a.mu.Lock()
+		if a.status != nil {
+			item["status"] = a.status(id)
+		}
+		a.mu.Unlock()
 		items = append(items, item)
 	}
 	if r.URL.Path != "/sandboxes/batch-wait" {
@@ -207,7 +297,12 @@ func (a *pipeAPI) socket(parent context.Context, w *pipeHijack, r *http.Request,
 }
 
 func (a *pipeAPI) client(t *testing.T) *Client {
-	on := true
+	return a.clientWithEvents(t, true)
+}
+
+// clientWithEvents builds a client on the pipe API, with the events stream
+// on or off; with it off, every wait is read in batches.
+func (a *pipeAPI) clientWithEvents(t *testing.T, on bool) *Client {
 	client := newTestClient(t, &httptest.Server{URL: "http://pipe.example"},
 		WithHTTPClient(&http.Client{Transport: a}), WithSandboxEvents(SandboxEventsConfig{Enabled: &on}))
 	t.Cleanup(func() { require.NoError(t, client.Close()) })

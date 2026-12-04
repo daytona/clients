@@ -79,6 +79,30 @@ func newSocketOnlyAPI(t *testing.T, status func(string) string) *socketOnlyAPI {
 }
 
 func (a *socketOnlyAPI) server() *httptest.Server {
+	server := httptest.NewServer(a.handler())
+	a.t.Cleanup(server.Close)
+	return server
+}
+
+// pipeClient builds a client on the same fake served in memory, events on,
+// its events socket over net.Pipe, so a test can run in synctest's virtual
+// time.
+func (a *socketOnlyAPI) pipeClient(t *testing.T) *Client {
+	t.Helper()
+	on := true
+	client := newTestClient(t, &httptest.Server{URL: "http://pipe.example"},
+		WithHTTPClient(&http.Client{Transport: handlerTransport{t: t, handler: a.handler()}}),
+		WithSandboxEvents(SandboxEventsConfig{Enabled: &on}))
+	reader := client.batches()
+	reader.gatherQuiet, reader.gatherMax = batchGatherQuiet, batchGatherMax
+	t.Cleanup(func() {
+		require.NoError(t, client.Close())
+		a.finished.Wait()
+	})
+	return client
+}
+
+func (a *socketOnlyAPI) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /events/{region}/ticket", func(w http.ResponseWriter, _ *http.Request) {
 		a.mu.Lock()
@@ -161,9 +185,7 @@ func (a *socketOnlyAPI) server() *httptest.Server {
 	mux.HandleFunc("DELETE /sandboxes/{id}", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(a.t, w, struct{}{})
 	})
-	server := httptest.NewServer(mux)
-	a.t.Cleanup(server.Close)
-	return server
+	return mux
 }
 
 // socket answers every subscribed id with a snapshot of its status and pushes
@@ -477,80 +499,92 @@ func TestSocketOnly_anIDTheBatchOmitsIsNotFoundAndDestroyedForADelete(t *testing
 }
 
 func TestSocketOnly_aRateLimitedMintIsNotAFailedConnect(t *testing.T) {
-	// Given: three mints refused with a two-second retry hint (the next mint
-	// more than a second away, so the waits read meanwhile), then a ticket.
-	api := newSocketOnlyAPI(t, func(string) string { return "booting" })
-	api.mint = func(count int) (int, http.Header) {
-		if count <= 3 {
-			return http.StatusTooManyRequests, http.Header{"Retry-After": {"2"}}
+	synctest.Test(t, func(t *testing.T) {
+		// Given: three mints refused with a two-second retry hint (the next mint
+		// more than a second away, so the waits read meanwhile), then a ticket.
+		api := newSocketOnlyAPI(t, func(string) string { return "booting" })
+		api.mint = func(count int) (int, http.Header) {
+			if count <= 3 {
+				return http.StatusTooManyRequests, http.Header{"Retry-After": {"2"}}
+			}
+			return http.StatusOK, nil
 		}
-		return http.StatusOK, nil
-	}
-	client := api.client(t, api.server(), true)
-	sandbox, err := client.lifecycleSandbox("sbx-region-a")
-	require.NoError(t, err)
-	done := make(chan error, 1)
-	go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) }()
-	// When: the socket opens after the refusals.
-	require.Eventually(t, func() bool {
+		client := api.pipeClient(t)
+		sandbox, err := client.lifecycleSandbox("sbx-region-a")
+		require.NoError(t, err)
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) }()
+		// When: the socket opens after the refusals.
+		time.Sleep(3 * 2400 * time.Millisecond)
+		synctest.Wait()
+		api.mu.Lock()
+		require.Len(t, api.subscribes, 1)
+		api.mu.Unlock()
+		_, readsMeanwhile, _, _ := api.counts()
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		_, readsAfter, _, _ := api.counts()
+		// Newer than every snapshot the stale sweep's re-subscribes drew.
+		api.frames <- `{"type":"snapshot","id":"sbx-region-a","status":"running","version":1000000}`
+		// Then: the wait was read in batches meanwhile, not after the socket
+		// opened; each mint waited out the hint; three refusals did not open the
+		// failed-connect fallback window.
+		require.NoError(t, <-done)
+		require.Positive(t, readsMeanwhile)
+		require.Equal(t, readsMeanwhile, readsAfter)
+		single, _, mints, sockets := api.counts()
+		require.Zero(t, single)
+		require.Equal(t, 4, mints)
+		require.Equal(t, 1, sockets)
 		api.mu.Lock()
 		defer api.mu.Unlock()
-		return len(api.subscribes) == 1
-	}, 15*time.Second, 5*time.Millisecond)
-	_, readsMeanwhile, _, _ := api.counts()
-	time.Sleep(1500 * time.Millisecond)
-	_, readsAfter, _, _ := api.counts()
-	api.frames <- `{"type":"snapshot","id":"sbx-region-a","status":"running","version":150}`
-	// Then: the wait was read in batches meanwhile, not after the socket
-	// opened; each mint waited out the hint; three refusals did not open the
-	// failed-connect fallback window.
-	require.NoError(t, <-done)
-	require.Positive(t, readsMeanwhile)
-	require.LessOrEqual(t, readsAfter, readsMeanwhile+1)
-	single, _, mints, sockets := api.counts()
-	require.Zero(t, single)
-	require.Equal(t, 4, mints)
-	require.Equal(t, 1, sockets)
-	api.mu.Lock()
-	defer api.mu.Unlock()
-	for index := 1; index < len(api.mints); index++ {
-		require.GreaterOrEqual(t, api.mints[index].Sub(api.mints[index-1]), 1990*time.Millisecond)
-	}
+		// Each mint waits out the hint, lengthened by at most 20% (the hub's
+		// draw, which has no hook here; the back-off draw, at most 1 s for
+		// these refusals, is below it).
+		for index := 1; index < len(api.mints); index++ {
+			gap := api.mints[index].Sub(api.mints[index-1])
+			require.GreaterOrEqual(t, gap, 2*time.Second)
+			require.LessOrEqual(t, gap, 2400*time.Millisecond)
+		}
+	})
 }
 
 func TestSocketOnly_aWaitThatStartsWhileABatchIsHeldJoinsIt(t *testing.T) {
-	// Given: a held batch stays on the wire.
-	api := newSocketOnlyAPI(t, func(string) string { return "running" })
-	api.holdBatch = func(ids string) <-chan struct{} {
-		if ids == "held-region-a" {
-			return make(chan struct{}) // until the request is cancelled
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a held batch stays on the wire.
+		api := newPipeAPI(t)
+		api.status = func(string) string { return "running" }
+		api.holdBatch = func(ids string) <-chan struct{} {
+			if ids == "held-region-a" {
+				return make(chan struct{}) // until the request is cancelled
+			}
+			return nil
 		}
-		return nil
-	}
-	client := api.client(t, api.server(), false)
-	held, err := client.lifecycleSandbox("held-region-a")
-	require.NoError(t, err)
-	late, err := client.lifecycleSandbox("late-region-a")
-	require.NoError(t, err)
-	heldDone := make(chan error, 1)
-	go func() { heldDone <- held.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) }()
-	require.Eventually(t, func() bool {
-		_, batches, _, _ := api.counts()
-		return batches == 1
-	}, 5*time.Second, 5*time.Millisecond)
-	// When
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	require.NoError(t, late.Wait(ctx, &WaitOptions{Timeout: 30 * time.Second}))
-	// Then: the held request was re-issued with both ids, no sooner than the
-	// minimum interval after it began.
-	require.NoError(t, <-heldDone)
-	api.mu.Lock()
-	defer api.mu.Unlock()
-	require.Len(t, api.batches, 2)
-	ids := strings.Split(api.batches[1]["ids"][0], ",")
-	slices.Sort(ids)
-	require.Equal(t, []string{"held-region-a", "late-region-a"}, ids)
+		client := api.clientWithEvents(t, false)
+		client.batches().random = func() float64 { return 0 }
+		held, err := client.lifecycleSandbox("held-region-a")
+		require.NoError(t, err)
+		late, err := client.lifecycleSandbox("late-region-a")
+		require.NoError(t, err)
+		heldDone := make(chan error, 1)
+		began := time.Now()
+		go func() { heldDone <- held.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) }()
+		synctest.Wait()
+		require.Len(t, api.batches, 1)
+		// When
+		require.NoError(t, late.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}))
+		// Then: the held request was re-issued with both ids exactly the
+		// minimum interval after it began (no jitter), and both waits took
+		// its answer.
+		require.Equal(t, batchMinInterval, time.Since(began))
+		require.NoError(t, <-heldDone)
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		require.Len(t, api.batches, 2)
+		ids := strings.Split(api.batches[1].Get("ids"), ",")
+		slices.Sort(ids)
+		require.Equal(t, []string{"held-region-a", "late-region-a"}, ids)
+	})
 }
 
 func TestSocketOnly_theClientConstantsFollowTheContract(t *testing.T) {
@@ -1480,43 +1514,50 @@ func TestSocketOnly_anIDTooLongForAnyRequestFailsBeforeASubscribe(t *testing.T) 
 func TestSocketOnly_waitsReadInBatchesWhileTheNextConnectIsFarAway(t *testing.T) {
 	for _, retryAfter := range []int{30, 2} {
 		t.Run(strconv.Itoa(retryAfter), func(t *testing.T) {
-			// Given: the mint answers 503 with a retry hint, then a ticket.
-			api := newSocketOnlyAPI(t, func(string) string { return "booting" })
-			api.mint = func(count int) (int, http.Header) {
-				if count == 1 {
-					return http.StatusServiceUnavailable, http.Header{"Retry-After": {strconv.Itoa(retryAfter)}}
+			synctest.Test(t, func(t *testing.T) {
+				// Given: the mint answers 503 with a retry hint, then a
+				// ticket; the socket answers every subscribe at once.
+				api := newPipeAPI(t)
+				api.mint = func(count int) (int, http.Header) {
+					if count == 1 {
+						return http.StatusServiceUnavailable, http.Header{"Retry-After": {strconv.Itoa(retryAfter)}}
+					}
+					return http.StatusOK, nil
 				}
-				return http.StatusOK, nil
-			}
-			client := api.client(t, api.server(), true)
-			sandbox, err := client.lifecycleSandbox("sbx-region-a")
-			require.NoError(t, err)
-			ctx, cancel := context.WithCancel(t.Context())
-			done := make(chan error, 1)
-			began := time.Now()
-			go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: time.Minute}) }()
-			// When / Then: the next connect is far away, so the wait is read
-			// in batches within about a second.
-			require.Eventually(t, func() bool {
-				_, batches, _, _ := api.counts()
-				return batches >= 1
-			}, 3*time.Second, 5*time.Millisecond)
-			require.Less(t, time.Since(began), 1500*time.Millisecond)
-			if retryAfter == 2 {
-				// The socket opens and its snapshot (the first frame) stops
-				// the batched reads.
-				require.Eventually(t, func() bool {
-					_, _, _, sockets := api.counts()
-					return sockets == 1
-				}, 5*time.Second, 5*time.Millisecond)
-				time.Sleep(200 * time.Millisecond)
-				_, afterFrame, _, _ := api.counts()
-				time.Sleep(2500 * time.Millisecond)
-				_, later, _, _ := api.counts()
-				require.Equal(t, afterFrame, later)
-			}
-			cancel()
-			<-done
+				client := api.client(t)
+				sandbox, err := client.lifecycleSandbox("sbx-region-a")
+				require.NoError(t, err)
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan error, 1)
+				began := time.Now()
+				go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: time.Minute}) }()
+
+				// When: the hint passes (and, with the 2 s hint, the socket
+				// opens and answers).
+				time.Sleep(time.Duration(retryAfter)*1200*time.Millisecond + 5*time.Second)
+				synctest.Wait()
+
+				// Then: the next connect is far away, so the first batched
+				// read goes out at once, when the mint is refused, not after
+				// the hint.
+				api.mu.Lock()
+				batchAt, upgradeAt := slices.Clone(api.batchAt), slices.Clone(api.upgradeAt)
+				api.mu.Unlock()
+				require.NotEmpty(t, batchAt)
+				require.Equal(t, time.Duration(0), batchAt[0].Sub(began))
+				require.Len(t, upgradeAt, 1)
+				// The socket opens exactly when the hint has passed: a failed
+				// connect's hint is a floor over its back-off draw (at most
+				// 250 ms on the first attempt), and is not lengthened.
+				require.Equal(t, time.Duration(retryAfter)*time.Second, upgradeAt[0].Sub(began))
+				// Its first frame stops the batched reads: none after it.
+				for _, at := range batchAt {
+					require.False(t, at.After(upgradeAt[0]), "a batched read %s after the socket opened", at.Sub(upgradeAt[0]))
+				}
+				require.Greater(t, len(batchAt), 1, "the reads went on while the connect was far away")
+				cancel()
+				<-done
+			})
 		})
 	}
 }
@@ -1667,168 +1708,192 @@ func TestSocketOnly_aBatchRoundIsTimedFromWhenItsRequestGoesOut(t *testing.T) {
 }
 
 func TestSocketOnly_aBurstOfTerminalReportsIsConfirmedInBatches(t *testing.T) {
-	// Given: 500 waits; every read shows booting, so each failed report is
-	// refuted and re-read on the back-off (shortened here).
-	rereads, rereadMax := confirmRereadAfter, confirmRereadMax
-	confirmRereadAfter, confirmRereadMax = []time.Duration{time.Second}, 2*time.Second
-	t.Cleanup(func() { confirmRereadAfter, confirmRereadMax = rereads, rereadMax })
-	var started atomic.Bool
-	api := newSocketOnlyAPI(t, func(string) string {
-		if started.Load() {
-			return "running"
+	synctest.Test(t, func(t *testing.T) {
+		// Given: 500 waits; every read shows booting, so each failed report is
+		// refuted and re-read on the back-off (shortened here).
+		rereads, rereadMax := confirmRereadAfter, confirmRereadMax
+		confirmRereadAfter, confirmRereadMax = []time.Duration{time.Second}, 2*time.Second
+		t.Cleanup(func() { confirmRereadAfter, confirmRereadMax = rereads, rereadMax })
+		var started atomic.Bool
+		api := newSocketOnlyAPI(t, func(string) string {
+			if started.Load() {
+				return "running"
+			}
+			return "booting"
+		})
+		// Room for every report, so pushing them never blocks the test.
+		api.frames = make(chan string, 1024)
+		client := api.pipeClient(t)
+		// The 500 reports arrive at one virtual instant: one collection window
+		// holds them all. No back-off lengthening.
+		client.confirmBatches().random = func() float64 { return 0 }
+		ids := sandboxIDs(500)
+		done := make(chan error, len(ids))
+		for _, id := range ids {
+			sandbox, err := client.lifecycleSandbox(id)
+			require.NoError(t, err)
+			go func() { done <- sandbox.Wait(context.Background(), &WaitOptions{Timeout: WaitForever}) }()
 		}
-		return "booting"
-	})
-	client := api.client(t, api.server(), true)
-	// The 500 reports cross the test socket one frame at a time: a window
-	// that holds them all however slowly they arrive (the race detector, a
-	// loaded machine), so the count is exact.
-	client.confirmBatches().window = 300 * time.Millisecond
-	ids := sandboxIDs(500)
-	done := make(chan error, len(ids))
-	for _, id := range ids {
-		sandbox, err := client.lifecycleSandbox(id)
-		require.NoError(t, err)
-		go func() { done <- sandbox.Wait(context.Background(), &WaitOptions{Timeout: WaitForever}) }()
-	}
-	require.Eventually(t, func() bool {
+		// Every subscribe has gone out (the flushes are paced) and been
+		// answered.
+		time.Sleep(time.Second)
+		synctest.Wait()
 		api.mu.Lock()
-		defer api.mu.Unlock()
-		subscribed := 0
+		subscribed := map[string]bool{}
 		for _, frame := range api.subscribes {
-			subscribed += len(frame)
+			for _, id := range frame {
+				subscribed[id] = true
+			}
 		}
-		return subscribed >= len(ids)
-	}, 10*time.Second, 5*time.Millisecond)
-	// When: the socket reports every one failed at once.
-	for _, id := range ids {
-		api.frames <- `{"type":"event","id":"` + id + `","status":"failed","version":100000}`
-	}
-	readIDs := func() int {
+		api.mu.Unlock()
+		require.Len(t, subscribed, len(ids))
+		// When: the socket reports every one failed at once.
+		for _, id := range ids {
+			api.frames <- `{"type":"event","id":"` + id + `","status":"failed","version":100000}`
+		}
+		readIDs := func() int {
+			api.mu.Lock()
+			defer api.mu.Unlock()
+			total := 0
+			for _, batch := range api.batches {
+				total += len(strings.Split(batch["ids"][0], ","))
+			}
+			return total
+		}
+		// Then: the first reads are unheld batches of at most 200 ids (3 for one
+		// endpoint), and so are the re-reads; no plain read.
+		time.Sleep(confirmWindow)
+		synctest.Wait()
+		require.Equal(t, len(ids), readIDs())
 		api.mu.Lock()
-		defer api.mu.Unlock()
-		total := 0
-		for _, batch := range api.batches {
-			total += len(strings.Split(batch["ids"][0], ","))
+		first := append([]map[string][]string(nil), api.batches...)
+		api.mu.Unlock()
+		require.Len(t, first, 3)
+		for _, batch := range first {
+			require.NotContains(t, batch, "wait")
+			require.NotContains(t, batch, "wait_exact")
+			require.NotContains(t, batch, "timeout_ms")
 		}
-		return total
-	}
-	// Then: the first reads are unheld batches of at most 200 ids (3 for one
-	// endpoint), and so are the re-reads; no plain read.
-	require.Eventually(t, func() bool { return readIDs() >= len(ids) }, 10*time.Second, 5*time.Millisecond)
-	api.mu.Lock()
-	first := append([]map[string][]string(nil), api.batches...)
-	api.mu.Unlock()
-	require.Len(t, first, 3)
-	for _, batch := range first {
-		require.NotContains(t, batch, "wait")
-		require.NotContains(t, batch, "wait_exact")
-		require.NotContains(t, batch, "timeout_ms")
-	}
-	require.Eventually(t, func() bool { return readIDs() >= 2*len(ids) }, 10*time.Second, 5*time.Millisecond)
-	single, batches, _, _ := api.counts()
-	require.Zero(t, single)
-	require.LessOrEqual(t, batches-3, len(ids)/10)
-	started.Store(true)
-	for range ids {
-		require.NoError(t, <-done)
-	}
+		// The re-reads (the shortened 1 s step) go out together too.
+		time.Sleep(time.Second + confirmWindow)
+		synctest.Wait()
+		require.Equal(t, 2*len(ids), readIDs())
+		single, batches, _, _ := api.counts()
+		require.Zero(t, single)
+		require.Equal(t, 6, batches)
+		started.Store(true)
+		for range ids {
+			require.NoError(t, <-done)
+		}
+	})
 }
 
 func TestSocketOnly_aBatchedConfirmationDecidesEachIDAsItsPlainReadWould(t *testing.T) {
-	statuses := map[string]string{"a1-region-a": "failed", "a2-region-a": "", "a3-region-a": "running"}
-	api := newSocketOnlyAPI(t, func(id string) string { return statuses[id] })
-	api.answer = func(string) string { return "booting" }
-	client := api.client(t, api.server(), true)
-	// One window holds the three reports however slowly they arrive.
-	client.confirmBatches().window = 300 * time.Millisecond
-	results := map[string]chan error{}
-	for id := range statuses {
-		sandbox, err := client.lifecycleSandbox(id)
-		require.NoError(t, err)
-		result := make(chan error, 1)
-		results[id] = result
-		go func() { result <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) }()
-	}
-	require.Eventually(t, func() bool {
-		api.mu.Lock()
-		defer api.mu.Unlock()
-		subscribed := 0
-		for _, frame := range api.subscribes {
-			subscribed += len(frame)
+	synctest.Test(t, func(t *testing.T) {
+		statuses := map[string]string{"a1-region-a": "failed", "a2-region-a": "", "a3-region-a": "running"}
+		api := newSocketOnlyAPI(t, func(id string) string { return statuses[id] })
+		api.answer = func(string) string { return "booting" }
+		client := api.pipeClient(t)
+		// The three reports arrive at one virtual instant: one window holds them.
+		results := map[string]chan error{}
+		for id := range statuses {
+			sandbox, err := client.lifecycleSandbox(id)
+			require.NoError(t, err)
+			result := make(chan error, 1)
+			results[id] = result
+			go func() { result <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) }()
 		}
-		return subscribed >= len(statuses)
-	}, 5*time.Second, 5*time.Millisecond)
-	for id := range statuses {
-		api.frames <- `{"type":"event","id":"` + id + `","status":"failed","version":150}`
-	}
-	var terminal *SandboxTerminalStateError
-	require.ErrorAs(t, <-results["a1-region-a"], &terminal)
-	require.ErrorIs(t, <-results["a2-region-a"], ErrNotFound)
-	require.NoError(t, <-results["a3-region-a"])
-	single, batches, _, _ := api.counts()
-	require.Zero(t, single)
-	require.Equal(t, 1, batches)
+		// Every subscribe has gone out (the flushes are paced) and been
+		// answered.
+		time.Sleep(time.Second)
+		synctest.Wait()
+		api.mu.Lock()
+		subscribed := map[string]bool{}
+		for _, frame := range api.subscribes {
+			for _, id := range frame {
+				subscribed[id] = true
+			}
+		}
+		api.mu.Unlock()
+		require.Len(t, subscribed, len(statuses))
+		// Newer than every snapshot the subscribes and the stale sweep drew.
+		for id := range statuses {
+			api.frames <- `{"type":"event","id":"` + id + `","status":"failed","version":1000000}`
+		}
+		var terminal *SandboxTerminalStateError
+		require.ErrorAs(t, <-results["a1-region-a"], &terminal)
+		require.ErrorIs(t, <-results["a2-region-a"], ErrNotFound)
+		require.NoError(t, <-results["a3-region-a"])
+		single, batches, _, _ := api.counts()
+		require.Zero(t, single)
+		require.Equal(t, 1, batches)
+	})
 }
 
 func TestSocketOnly_aConfirmingBatchWhoseIDsPassTheByteLimitIsSplit(t *testing.T) {
-	// Given: 100 long region-tagged ids on a working socket: fewer than 200,
-	// but their encoded length passes the id budget.
-	// Snapshots show booting; the reads that confirm a report show running.
-	api := newSocketOnlyAPI(t, func(string) string { return "running" })
-	api.answer = func(string) string { return "booting" }
-	client := api.client(t, api.server(), true)
-	client.confirmBatches().window = 300 * time.Millisecond
-	ids := make([]string, 100)
-	for index := range ids {
-		ids[index] = fmt.Sprintf("%s%03d-region-a", strings.Repeat("x", 140), index)
-	}
-	done := make(chan error, len(ids))
-	for _, id := range ids {
-		sandbox, err := client.lifecycleSandbox(id)
-		require.NoError(t, err)
-		go func() { done <- sandbox.Wait(context.Background(), &WaitOptions{Timeout: WaitForever}) }()
-	}
-	require.Eventually(t, func() bool {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: 100 long region-tagged ids on a working socket: fewer than 200,
+		// but their encoded length passes the id budget.
+		// Snapshots show booting; the reads that confirm a report show running.
+		api := newSocketOnlyAPI(t, func(string) string { return "running" })
+		api.answer = func(string) string { return "booting" }
+		client := api.pipeClient(t)
+		// The reports arrive at one virtual instant: one window holds them.
+		ids := make([]string, 100)
+		for index := range ids {
+			ids[index] = fmt.Sprintf("%s%03d-region-a", strings.Repeat("x", 140), index)
+		}
+		done := make(chan error, len(ids))
+		for _, id := range ids {
+			sandbox, err := client.lifecycleSandbox(id)
+			require.NoError(t, err)
+			go func() { done <- sandbox.Wait(context.Background(), &WaitOptions{Timeout: WaitForever}) }()
+		}
+		// Every subscribe has gone out (the flushes are paced) and been
+		// answered.
+		time.Sleep(time.Second)
+		synctest.Wait()
+		api.mu.Lock()
+		subscribed := map[string]bool{}
+		for _, frame := range api.subscribes {
+			for _, id := range frame {
+				subscribed[id] = true
+			}
+		}
+		api.mu.Unlock()
+		require.Len(t, subscribed, len(ids))
+		// When: the socket reports every one failed at once.
+		for _, id := range ids {
+			api.frames <- `{"type":"event","id":"` + id + `","status":"failed","version":100000}`
+		}
+		for range ids {
+			require.NoError(t, <-done)
+		}
+		// Then: the confirming reads take two requests, each under the API's
+		// query-string limit, and no plain read.
+		single, _, _, _ := api.counts()
+		require.Zero(t, single)
 		api.mu.Lock()
 		defer api.mu.Unlock()
-		subscribed := 0
-		for _, frame := range api.subscribes {
-			subscribed += len(frame)
+		require.Len(t, api.batches, 2)
+		read := make([]string, 0, len(ids))
+		for index, batch := range api.batches {
+			carried := strings.Split(batch["ids"][0], ",")
+			read = append(read, carried...)
+			require.Less(t, len(api.rawQueries[index]), batchMaxQueryBytes)
+			// At most 200 ids and the id byte budget per request.
+			cost := 0
+			for _, id := range carried {
+				cost += idCost(id)
+			}
+			require.LessOrEqual(t, len(carried), batchMaxIDs)
+			require.LessOrEqual(t, cost, batchMaxIDBytes)
 		}
-		return subscribed >= len(ids)
-	}, 10*time.Second, 5*time.Millisecond)
-	// When: the socket reports every one failed at once.
-	for _, id := range ids {
-		api.frames <- `{"type":"event","id":"` + id + `","status":"failed","version":100000}`
-	}
-	for range ids {
-		require.NoError(t, <-done)
-	}
-	// Then: the confirming reads take two requests, each under the API's
-	// query-string limit, and no plain read.
-	single, _, _, _ := api.counts()
-	require.Zero(t, single)
-	api.mu.Lock()
-	defer api.mu.Unlock()
-	require.Len(t, api.batches, 2)
-	read := make([]string, 0, len(ids))
-	for index, batch := range api.batches {
-		carried := strings.Split(batch["ids"][0], ",")
-		read = append(read, carried...)
-		require.Less(t, len(api.rawQueries[index]), batchMaxQueryBytes)
-		// At most 200 ids and the id byte budget per request.
-		cost := 0
-		for _, id := range carried {
-			cost += idCost(id)
-		}
-		require.LessOrEqual(t, len(carried), batchMaxIDs)
-		require.LessOrEqual(t, cost, batchMaxIDBytes)
-	}
-	slices.Sort(read)
-	expected := slices.Clone(ids)
-	slices.Sort(expected)
-	require.Equal(t, expected, read)
+		slices.Sort(read)
+		expected := slices.Clone(ids)
+		slices.Sort(expected)
+		require.Equal(t, expected, read)
+	})
 }
 
 func TestSocketOnly_aBatchItemsSSHGatewayFollowsPresence(t *testing.T) {
@@ -1900,52 +1965,57 @@ func TestSocketOnly_batchedReadsGrowWithSandboxesNotWaits(t *testing.T) {
 		requestsAfterStart int
 	}{{"1000 waits on one sandbox", 1000, 1, 1}, {"1000 waits on 250 sandboxes", 1000, 250, 2}} {
 		t.Run(test.name, func(t *testing.T) {
-			// Given: the sandboxes boot while every wait registers, then run.
-			var running atomic.Bool
-			api := newSocketOnlyAPI(t, func(string) string {
-				if running.Load() {
-					return "running"
+			synctest.Test(t, func(t *testing.T) {
+				// Given: the sandboxes boot while every wait registers and
+				// the first round reads them, then run.
+				var running atomic.Bool
+				api := newPipeAPI(t)
+				api.status = func(string) string {
+					if running.Load() {
+						return "running"
+					}
+					return "booting"
 				}
-				return "booting"
+				client := api.clientWithEvents(t, false)
+				ids := make([]string, test.waits)
+				for index := range ids {
+					ids[index] = "sb" + strconv.Itoa(index%test.sandboxes) + "-region-a"
+				}
+				results := make([]error, len(ids))
+				var group sync.WaitGroup
+				for index, id := range ids {
+					sandbox, err := client.lifecycleSandbox(id)
+					require.NoError(t, err)
+					group.Go(func() { results[index] = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) })
+				}
+				synctest.Wait()
+				api.mu.Lock()
+				before := len(api.batches)
+				api.mu.Unlock()
+				require.Positive(t, before)
+				// When
+				running.Store(true)
+				group.Wait()
+				for _, err := range results {
+					require.NoError(t, err)
+				}
+				// Then: a batch counts each sandbox once, however many waits
+				// it has: the round that sees them run carries each id once.
+				api.mu.Lock()
+				defer api.mu.Unlock()
+				after := api.batches[before:]
+				require.Len(t, after, test.requestsAfterStart)
+				read := map[string]int{}
+				for _, batch := range after {
+					for _, id := range strings.Split(batch.Get("ids"), ",") {
+						read[id]++
+					}
+				}
+				require.Len(t, read, test.sandboxes)
+				for id, times := range read {
+					require.Equal(t, 1, times, id)
+				}
 			})
-			client := api.client(t, api.server(), false)
-			ids := make([]string, test.waits)
-			for index := range ids {
-				ids[index] = "sb" + strconv.Itoa(index%test.sandboxes) + "-region-a"
-			}
-			results := make([]error, len(ids))
-			var group sync.WaitGroup
-			for index, id := range ids {
-				sandbox, err := client.lifecycleSandbox(id)
-				require.NoError(t, err)
-				group.Go(func() { results[index] = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) })
-			}
-			time.Sleep(300 * time.Millisecond)
-			api.mu.Lock()
-			before := len(api.batches)
-			api.mu.Unlock()
-			// When
-			running.Store(true)
-			group.Wait()
-			for _, err := range results {
-				require.NoError(t, err)
-			}
-			// Then: a batch counts each sandbox once, however many waits it
-			// has: the round that sees them run carries each id once.
-			api.mu.Lock()
-			defer api.mu.Unlock()
-			after := api.batches[before:]
-			require.Len(t, after, test.requestsAfterStart)
-			read := map[string]int{}
-			for _, batch := range after {
-				for _, id := range strings.Split(batch["ids"][0], ",") {
-					read[id]++
-				}
-			}
-			require.Len(t, read, test.sandboxes)
-			for id, times := range read {
-				require.Equal(t, 1, times, id)
-			}
 		})
 	}
 }
@@ -1953,78 +2023,111 @@ func TestSocketOnly_batchedReadsGrowWithSandboxesNotWaits(t *testing.T) {
 func TestSocketOnly_aHeldAnswerThatDecidesEveryWaitIsNotFollowedByAnotherRequest(t *testing.T) {
 	for _, count := range []int{1, 200} {
 		t.Run(strconv.Itoa(count), func(t *testing.T) {
-			// Given: waits on running sandboxes whose held request is answered
-			// after 1.5 s (longer than the minimum interval, so a next round
-			// would be due at once).
-			release := make(chan struct{})
-			api := newSocketOnlyAPI(t, func(string) string { return "running" })
-			api.holdBatch = func(string) <-chan struct{} { return release }
-			client := api.client(t, api.server(), false)
-			results := make([]error, count)
-			var group sync.WaitGroup
-			for index := range count {
-				sandbox, err := client.lifecycleSandbox("sb" + strconv.Itoa(index) + "-region-a")
-				require.NoError(t, err)
-				group.Go(func() { results[index] = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) })
-			}
-			time.Sleep(1500 * time.Millisecond)
-			api.mu.Lock()
-			api.holdBatch = nil
-			before := len(api.batches)
-			api.mu.Unlock()
-			// When
-			close(release)
-			group.Wait()
-			for _, err := range results {
-				require.NoError(t, err)
-			}
-			time.Sleep(1500 * time.Millisecond)
-			// Then: the answer decided every wait, so no request follows it.
-			_, after, _, _ := api.counts()
-			require.Equal(t, before, after)
+			synctest.Test(t, func(t *testing.T) {
+				// Given: waits on running sandboxes whose held request is
+				// answered 1.5 s after it went out (longer than the minimum
+				// interval, so a next round would be due at once). The waits
+				// after the first join after its request went out: it is
+				// re-issued with them at 1 s and held to 2.5 s. No jitter.
+				release := make(chan struct{})
+				api := newPipeAPI(t)
+				api.status = func(string) string { return "running" }
+				api.holdBatch = func(string) <-chan struct{} { return release }
+				client := api.clientWithEvents(t, false)
+				client.batches().random = func() float64 { return 0 }
+				results := make([]error, count)
+				var group sync.WaitGroup
+				for index := range count {
+					sandbox, err := client.lifecycleSandbox("sb" + strconv.Itoa(index) + "-region-a")
+					require.NoError(t, err)
+					group.Go(func() { results[index] = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) })
+					if index == 0 {
+						// Its request goes out before the others register.
+						synctest.Wait()
+					}
+				}
+				began := time.Now()
+				time.Sleep(2500 * time.Millisecond)
+				synctest.Wait()
+				api.mu.Lock()
+				api.holdBatch = nil
+				before := len(api.batches)
+				require.Equal(t, began, api.batchAt[0])
+				if count > 1 {
+					require.Equal(t, 2, before)
+					require.Equal(t, began.Add(batchMinInterval), api.batchAt[1])
+					require.Len(t, strings.Split(api.batches[1].Get("ids"), ","), count)
+				} else {
+					require.Equal(t, 1, before)
+				}
+				api.mu.Unlock()
+				// When
+				close(release)
+				group.Wait()
+				for _, err := range results {
+					require.NoError(t, err)
+				}
+				time.Sleep(5 * time.Second)
+				synctest.Wait()
+				// Then: the answer decided every wait, so no request follows
+				// it.
+				api.mu.Lock()
+				defer api.mu.Unlock()
+				require.Len(t, api.batches, before)
+			})
 		})
 	}
 }
 
 func TestSocketOnly_aHeldAnswerIsFollowedAtOnceForTheWaitsItLeftWaiting(t *testing.T) {
-	// Given: two waits for running in one held batch; one sandbox runs, the
-	// other is still booting when the held request is answered after 1.5 s.
-	release := make(chan struct{})
-	var booted atomic.Bool
-	api := newSocketOnlyAPI(t, func(id string) string {
-		if id == "late-region-a" && !booted.Load() {
-			return "booting"
+	synctest.Test(t, func(t *testing.T) {
+		// Given: two waits for running in one held batch (re-issued with the
+		// second at 1 s); one sandbox runs, the other is still booting when
+		// the held request is answered at 2.5 s, 1.5 s after it went out. No
+		// jitter.
+		release := make(chan struct{})
+		var booted atomic.Bool
+		api := newPipeAPI(t)
+		api.status = func(id string) string {
+			if id == "late-region-a" && !booted.Load() {
+				return "booting"
+			}
+			return "running"
 		}
-		return "running"
+		api.holdBatch = func(string) <-chan struct{} { return release }
+		client := api.clientWithEvents(t, false)
+		client.batches().random = func() float64 { return 0 }
+		done := make(chan error, 2)
+		for _, id := range []string{"early-region-a", "late-region-a"} {
+			sandbox, err := client.lifecycleSandbox(id)
+			require.NoError(t, err)
+			go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) }()
+			// The first wait's request goes out before the second registers.
+			synctest.Wait()
+		}
+		time.Sleep(2500 * time.Millisecond)
+		synctest.Wait()
+		api.mu.Lock()
+		api.holdBatch = nil
+		before := len(api.batches)
+		api.mu.Unlock()
+		require.Equal(t, 2, before)
+		// When
+		answered := time.Now()
+		close(release)
+		require.NoError(t, <-done)
+		synctest.Wait()
+		// Then: the next round goes out at once (the same instant), carrying
+		// only the wait still waiting.
+		api.mu.Lock()
+		require.Len(t, api.batches, before+1)
+		next, nextAt := api.batches[before].Get("ids"), api.batchAt[before]
+		api.mu.Unlock()
+		require.Equal(t, "late-region-a", next)
+		require.Equal(t, answered, nextAt)
+		booted.Store(true)
+		require.NoError(t, <-done)
 	})
-	api.holdBatch = func(string) <-chan struct{} { return release }
-	client := api.client(t, api.server(), false)
-	done := make(chan error, 2)
-	for _, id := range []string{"early-region-a", "late-region-a"} {
-		sandbox, err := client.lifecycleSandbox(id)
-		require.NoError(t, err)
-		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}) }()
-	}
-	time.Sleep(1500 * time.Millisecond)
-	api.mu.Lock()
-	api.holdBatch = func(string) <-chan struct{} { return nil }
-	before := len(api.batches)
-	api.mu.Unlock()
-	// When
-	close(release)
-	require.NoError(t, <-done)
-	// Then: the next round goes out at once, carrying only the wait still
-	// waiting.
-	require.Eventually(t, func() bool {
-		_, batches, _, _ := api.counts()
-		return batches > before
-	}, 500*time.Millisecond, 5*time.Millisecond)
-	api.mu.Lock()
-	next := api.batches[before]["ids"][0]
-	api.mu.Unlock()
-	require.Equal(t, "late-region-a", next)
-	booted.Store(true)
-	require.NoError(t, <-done)
 }
 
 // The UUID spellings of one sandbox the API decodes, and spellings it does not
