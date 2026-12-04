@@ -31,6 +31,8 @@ from daytona.v2._events import (
     WaitHub,
     WaitOutcome,
     _evaluate,
+    _learned_key,
+    _region_key,
     _SocketState,
     _TargetPredicate,
     _ws_url,
@@ -474,18 +476,16 @@ class TestHubSnapshotThenLive:
     async def test_a_moved_state_without_a_reason_clears_the_destinations(self) -> None:
         hub = make_hub(FakeConnector())
         hub._ensure_socket_task = lambda _sock: None  # type: ignore[method-assign]
-        source = _SocketState(key="region-a", region="region-a")
-        destination = _SocketState(key="endpoint-a", region="region-a")
-        hub._sockets.update({"region-a": source, "endpoint-a": destination})
+        source = _SocketState(key=_region_key("region-a"), region="region-a")
+        destination = _SocketState(key=_learned_key("endpoint-a"), region="region-a")
+        hub._sockets.update({_region_key("region-a"): source, _learned_key("endpoint-a"): destination})
         for sock, (state, raw) in ((source, ("started", "running")), (destination, ("error", "failed"))):
             sock.subscriptions.add("abc-region-a")
             sock.states["abc-region-a"] = state  # type: ignore[assignment]
             sock.raw_states["abc-region-a"] = raw
         destination.reasons["abc-region-a"] = "the guest crashed"
 
-        hub._move_socket_subscriptions(
-            "region-a", source, destination, preserve_state=True, placed_by_learned={"abc-region-a"}
-        )
+        hub._move_socket_subscriptions(_region_key("region-a"), source, destination, preserve_state=True)
 
         # The moved state carried no error message: none labels it.
         assert (destination.states["abc-region-a"], destination.raw_states["abc-region-a"]) == (
@@ -1179,11 +1179,11 @@ class TestHubReconcile:
             fc.prepare()
             task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=5))
             await drain()
-            started = hub._sockets["endpoint-a"].waited_since["abc-region-a"]
+            started = hub._sockets[_learned_key("endpoint-a")].waited_since["abc-region-a"]
             hub.learn("abc-region-a", "endpoint-b")
             await drain()
-            assert "endpoint-a" not in hub._sockets
-            assert hub._sockets["endpoint-b"].waited_since["abc-region-a"] == started
+            assert _learned_key("endpoint-a") not in hub._sockets
+            assert hub._sockets[_learned_key("endpoint-b")].waited_since["abc-region-a"] == started
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
@@ -1215,7 +1215,7 @@ class TestHubReconcile:
             await asyncio.wait_for(_wait_for(lambda: subscribes_for(ws_b, "other-region-b") == 1), timeout=1)
             ws_b.inject({"type": "snapshot", "id": "other-region-b", "status": "running", "version": 1})
             await asyncio.wait_for(other, timeout=1)
-            sock_b = hub._sockets["endpoint-b"]
+            sock_b = hub._sockets[_learned_key("endpoint-b")]
             await asyncio.wait_for(
                 _wait_for(lambda: sock_b.stale_task is not None and sock_b.stale_task.done()), timeout=1
             )
@@ -1364,7 +1364,7 @@ class TestHubReconcile:
             with pytest.raises(RequestTimeoutError):
                 await task
             await asyncio.sleep(hub._subscribe_flush_s + 0.05)
-            sock = hub._sockets["endpoint-b"]
+            sock = hub._sockets[_learned_key("endpoint-b")]
             assert "abc-region-a" not in sock.subscriptions
             assert "abc-region-a" not in sock.heard_at
             assert "abc-region-a" not in sock.waited_since
@@ -1674,11 +1674,11 @@ class TestEndpointRekeying:
             task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=5))
             await drain()
 
-            assert "region-a" in hub._sockets
+            assert _region_key("region-a") in hub._sockets
 
             hub.learn("abc-region-a", "endpoint-1")
-            assert "endpoint-1" in hub._sockets
-            assert "region-a" not in hub._sockets
+            assert _learned_key("endpoint-1") in hub._sockets
+            assert _region_key("region-a") not in hub._sockets
 
             ws.inject(
                 {"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1, "error": None}
@@ -1804,7 +1804,7 @@ class TestMapEvictionAndRetry:
             ws_primary.inject({"type": "error", "id": "abc-region-a", "code": "NOT_FOUND", "was_known": True})
             await drain()
 
-            assert "region-a" not in hub._sockets
+            assert _region_key("region-a") not in hub._sockets
 
     async def test_stale_endpoint_frame_cannot_resolve_a_waiter_after_map_eviction(self) -> None:
         fc = FakeConnector()
@@ -2238,7 +2238,7 @@ class TestUnsubscribeOnNoWaiters:
         unsubs = [f for f in ws.sent_frames() if f.get("type") == "unsubscribe"]
         assert len(unsubs) >= 1
         assert "abc-region-a" in unsubs[0]["ids"]
-        assert hub._sockets["region-a"].versions == {}
+        assert hub._sockets[_region_key("region-a")].versions == {}
 
     async def test_four_hundred_resolutions_in_one_tick_send_one_unsubscribe_frame(self) -> None:
         fc = FakeConnector()
@@ -2311,7 +2311,7 @@ class TestUnsubscribeOnNoWaiters:
     async def test_steady_resolved_stream_stays_within_fifty_frames_per_second(self) -> None:
         hub = make_hub(FakeConnector())
         ws = FakeWS()
-        sock = hub._ensure_socket("region-a", "region-a")
+        sock = hub._ensure_socket(_region_key("region-a"), "region-a")
         sock.ws = ws
         baseline = len(ws.sent_frame_records())
         ids = [f"steady-{index}-region-a" for index in range(300)]

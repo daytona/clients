@@ -33,6 +33,7 @@ from typing import (
     List,
     Literal,
     Mapping,
+    NamedTuple,
     Optional,
     Protocol,
     Set,
@@ -529,10 +530,28 @@ class _Reader(Protocol):
     async def send(self, spec: RequestSpec) -> object: ...
 
 
+class _SocketKey(NamedTuple):
+    """A socket's key: a learned ``X-Daytona-Cell`` value (``learned``) or a
+    region tag. The two are kept apart, as Go's ``endpointKey`` keeps them:
+    a learned value equal to a region tag is still its own socket, so a
+    region tag's socket only ever serves that region."""
+
+    value: str
+    learned: bool
+
+
+def _region_key(region: str) -> _SocketKey:
+    return _SocketKey(region, False)
+
+
+def _learned_key(endpoint: str) -> _SocketKey:
+    return _SocketKey(endpoint, True)
+
+
 #: Waiters share a batch when they read through one transport, ride one socket
 #: endpoint (the learned ``X-Daytona-Cell`` value, else the region tag) and
 #: hold for one query: a request never holds sandboxes of two endpoints.
-_SlotKey = Tuple[int, str, ReadQuery]
+_SlotKey = Tuple[int, _SocketKey, ReadQuery]
 
 
 @dataclass(eq=False)
@@ -680,7 +699,7 @@ class _WsConn(Protocol):
 
 @dataclass
 class _SocketState:
-    key: str
+    key: _SocketKey
     region: str
     subscriptions: Set[str] = field(default_factory=set)
     # How many of ``subscriptions`` have a live waiter: kept by the hub at
@@ -695,13 +714,6 @@ class _SocketState:
     reconnect_attempt: int = 0
     mint_refusals: int = 0
     permanent_fallback: bool = False
-    # The ids of ``subscriptions`` placed here by a learned endpoint (the
-    # ``X-Daytona-Cell`` value of a response), not by their region tag: a
-    # NOT_FOUND for one is no answer, and it is placed again by its region
-    # tag once (_retry_region). A property of the subscription, not of the
-    # socket: socket keys are plain strings, so a learned value may equal a
-    # region tag and share that region's socket.
-    learned_ids: Set[str] = field(default_factory=set)
     # The socket's waiters are read with batched reads (fallback, or a mint
     # refused) until the socket opens.
     reading: bool = False
@@ -996,7 +1008,7 @@ class WaitHub:
         self._connector: Callable[[str, List[str]], Awaitable[_WsConn]] = connector or _default_connector
 
         # key → socket
-        self._sockets: Dict[str, _SocketState] = {}
+        self._sockets: Dict[_SocketKey, _SocketState] = {}
         # Region → service endpoint learned from response headers.
         self._learned: Dict[str, str] = {}
         # sandbox_id → waiters
@@ -1015,7 +1027,7 @@ class WaitHub:
         # The batches of waiters read together, per read query.
         self._slots: Dict[_SlotKey, List[_BatchSlot]] = {}
         # Confirming reads collecting, by (transport, socket).
-        self._confirm_windows: Dict[Tuple[int, str], _ConfirmWindow] = {}
+        self._confirm_windows: Dict[Tuple[int, _SocketKey], _ConfirmWindow] = {}
         # A 429 or 503 holds every batch back until then.
         self._batch_paused_until: float = 0.0
         # The retry hint behind that pause: each batch resumes up to 10% of
@@ -1213,64 +1225,53 @@ class WaitHub:
 
     def _rekey_socket(self, region: str, previous_endpoint: Optional[str], endpoint: str) -> None:
         """Upgrade a region-keyed socket to an endpoint key after discovery."""
-        region_sock = self._sockets.get(region)
-        previous_endpoint_sock = (
-            self._sockets.get(previous_endpoint) if previous_endpoint is not None else None
-        )
-        endpoint_sock = self._sockets.get(endpoint)
+        region_key, endpoint_key = _region_key(region), _learned_key(endpoint)
+        region_sock = self._sockets.get(region_key)
+        previous_key = _learned_key(previous_endpoint) if previous_endpoint is not None else None
+        previous_endpoint_sock = self._sockets.get(previous_key) if previous_key is not None else None
+        endpoint_sock = self._sockets.get(endpoint_key)
 
-        if previous_endpoint_sock is not None and previous_endpoint != endpoint:
-            destination = endpoint_sock or self._ensure_socket(endpoint, region)
-            self._move_socket_subscriptions(
-                previous_endpoint,
-                previous_endpoint_sock,
-                destination,
-                preserve_state=False,
-                placed_by_learned={
+        if previous_key is not None:
+            if previous_endpoint_sock is None:
+                return  # no wait rode the previous endpoint
+            destination = endpoint_sock or self._ensure_socket(endpoint_key, region)
+            if previous_endpoint in self._learned.values():
+                # Another region still uses the previous endpoint: only this
+                # region's ids move, and that socket stays for the others.
+                moving = [
                     sandbox_id
                     for sandbox_id in previous_endpoint_sock.subscriptions
-                    if sandbox_id in previous_endpoint_sock.learned_ids
-                    or self._routing_region(sandbox_id) == region
-                },
-            )
+                    if self._waiters.get(sandbox_id) and self._routing_region(sandbox_id) == region
+                ]
+                self._move_ids(previous_endpoint_sock, destination, moving)
+            else:
+                self._move_socket_subscriptions(
+                    previous_key, previous_endpoint_sock, destination, preserve_state=False
+                )
             return
 
         if region_sock is None:
             return  # will be endpoint-keyed on first need
 
-        if endpoint_sock is region_sock:
-            # The learned value is the region's own tag: the socket stays, and
-            # its ids are now placed by the learned value.
-            region_sock.learned_ids.update(region_sock.subscriptions)
-        elif endpoint_sock is None:
+        if endpoint_sock is None:
             # Simple rename: region socket becomes endpoint socket
-            del self._sockets[region]
-            region_sock.key = endpoint
-            region_sock.learned_ids.update(region_sock.subscriptions)
-            self._sockets[endpoint] = region_sock
+            del self._sockets[region_key]
+            region_sock.key = endpoint_key
+            self._sockets[endpoint_key] = region_sock
         else:
-            self._move_socket_subscriptions(
-                region,
-                region_sock,
-                endpoint_sock,
-                preserve_state=True,
-                placed_by_learned=set(region_sock.subscriptions),
-            )
+            self._move_socket_subscriptions(region_key, region_sock, endpoint_sock, preserve_state=True)
 
     def _move_socket_subscriptions(
         self,
-        source_key: str,
+        source_key: _SocketKey,
         source: _SocketState,
         destination: _SocketState,
         *,
         preserve_state: bool,
-        placed_by_learned: AbstractSet[str],
     ) -> None:
         moved_ids = list(source.subscriptions)
         for sandbox_id in moved_ids:
             self._subscribe_id(destination, sandbox_id)
-            if sandbox_id in placed_by_learned:
-                destination.learned_ids.add(sandbox_id)
             source_version = source.versions.get(sandbox_id)
             destination_version = destination.versions.get(sandbox_id)
             if source_version is not None and (
@@ -1365,17 +1366,18 @@ class WaitHub:
     # Service endpoint selection
     # ------------------------------------------------------------------
 
-    def _socket_key_for(self, sandbox_id: str, region_hint: Optional[str] = None) -> Tuple[str, str]:
+    def _socket_key_for(self, sandbox_id: str, region_hint: Optional[str] = None) -> Tuple[_SocketKey, str]:
         """Return (key, region) for this sandbox id.
 
-        key is the service endpoint if learned, else the region tag.
-        region is always the tag used in the WebSocket URL path.
+        key is the learned service endpoint's if the region learned one, else
+        the region tag's (the two kinds never alias). region is always the
+        tag used in the WebSocket URL path.
         """
         region = region_of(sandbox_id)
         if region == "_" and region_hint:
             region = region_hint
         endpoint = self._learned.get(region)
-        key = endpoint if endpoint else region
+        key = _learned_key(endpoint) if endpoint else _region_key(region)
         return key, region
 
     def _routing_region(self, sandbox_id: str) -> str:
@@ -1385,7 +1387,7 @@ class WaitHub:
         hint = next((w.region_hint for w in self._waiters.get(sandbox_id, []) if w.region_hint), None)
         return self._socket_key_for(sandbox_id, hint)[1]
 
-    def _ensure_socket(self, key: str, region: str) -> _SocketState:
+    def _ensure_socket(self, key: _SocketKey, region: str) -> _SocketState:
         if key not in self._sockets:
             self._sockets[key] = _SocketState(key=key, region=region)
         return self._sockets[key]
@@ -1516,8 +1518,6 @@ class WaitHub:
             sock.waited_since[sandbox_id] = start
             if sandbox_id not in sock.subscriptions:
                 self._subscribe_id(sock, sandbox_id)
-                if region in self._learned:
-                    sock.learned_ids.add(sandbox_id)
                 self._enqueue_subscribe_ids(sock, [sandbox_id])
             if sock.reading:
                 self._read_waiter(waiter)
@@ -3095,7 +3095,7 @@ class WaitHub:
             return None
         return max(0.001, bound_at - _clock.monotonic())
 
-    async def _flush_confirm_window(self, key: Tuple[int, str], window: _ConfirmWindow) -> None:
+    async def _flush_confirm_window(self, key: Tuple[int, _SocketKey], window: _ConfirmWindow) -> None:
         await _sleep(_CONFIRM_WINDOW_S)
         if self._confirm_windows.get(key) is window:
             del self._confirm_windows[key]
@@ -3323,12 +3323,13 @@ class WaitHub:
 
     def _dispatch_not_found(self, sock: _SocketState, sandbox_id: str, *, was_known: bool) -> None:
         """Handle NOT_FOUND error frame."""
-        if sandbox_id in sock.learned_ids:
-            # An id placed by a learned endpoint: its NOT_FOUND is no answer,
-            # whatever ``was_known`` says. Decided by the subscription itself,
-            # not the region map, so every such id is handled alike, also
-            # after the first NOT_FOUND changed the map; once placed again by
-            # its region tag, its next NOT_FOUND is decided normally.
+        if sock.key.learned:
+            # A socket of a learned endpoint: its NOT_FOUND is no answer,
+            # whatever ``was_known`` says. Decided by the socket's key, not
+            # the region map, so every such id is handled alike, also after
+            # the first NOT_FOUND changed the map; once placed again by its
+            # region tag, on its region's socket, its next NOT_FOUND is
+            # decided normally.
             self._retry_region(sock, self._routing_region(sandbox_id))
             return
 
@@ -3530,28 +3531,34 @@ class WaitHub:
                 w.future.set_exception(error)
 
     def _retry_region(self, sock: _SocketState, region: str) -> None:
-        """A NOT_FOUND for an id of ``region`` placed on ``sock`` by a learned
-        endpoint: forget the region's endpoint if it still points at
-        ``sock``, and place every id of that region placed there by the
-        learned endpoint again by its region tag, on the region's own socket
-        (the same socket when the learned value is the region's tag), which
-        subscribes them in its next flush (one batch); none is placed by a
-        learned endpoint any more, so this happens once. Other ids on
-        ``sock`` stay. Nothing the old socket held about a moved id goes
-        with it, and a frame it sends for one later decides nothing: the id
-        is no longer its subscription (or, on the same socket, a new one)."""
-        if self._learned.get(region) == sock.key:
+        """A NOT_FOUND for an id of ``region`` on ``sock``, a learned
+        endpoint's socket: forget the region's endpoint if it still is that
+        endpoint, and place every id of that region waited on there again by
+        its region tag, on the region's own socket (a region-kind key, so it
+        only ever serves that region), which subscribes them in its next
+        flush (one batch). A region's socket decides its NOT_FOUND by
+        ``was_known``, so this happens once. Ids of other regions sharing
+        ``sock`` stay. Nothing the old socket held about a moved id goes with
+        it, and a frame it sends for one later decides nothing: the id is no
+        longer its subscription."""
+        endpoint = self._learned.get(region)
+        if endpoint is not None and self._sockets.get(_learned_key(endpoint)) is sock:
             del self._learned[region]
         moving = [
             sandbox_id
             for sandbox_id in sock.subscriptions
-            if sandbox_id in sock.learned_ids
-            and self._waiters.get(sandbox_id)
-            and self._routing_region(sandbox_id) == region
+            if self._waiters.get(sandbox_id) and self._routing_region(sandbox_id) == region
         ]
-        destination = self._ensure_socket(region, region)
+        self._move_ids(sock, self._ensure_socket(_region_key(region), region), moving)
+
+    def _move_ids(self, source: _SocketState, destination: _SocketState, moving: List[str]) -> None:
+        """Move the subscriptions ``moving`` from ``source`` to
+        ``destination``: released on ``source`` (unsubscribed there, with
+        nothing it held about them kept) and subscribed on ``destination`` in
+        its next flush, one batch; their waiters follow the destination's
+        mode (batched reads or the stream)."""
         for sandbox_id in moving:
-            self._release_subscription(sock, sandbox_id)
+            self._release_subscription(source, sandbox_id)
             self._subscribe_id(destination, sandbox_id)
         destination.idle_since = None
         for sandbox_id in moving:
@@ -3869,7 +3876,6 @@ class WaitHub:
                 sock.waiting += 1
 
     def _unsubscribe_id(self, sock: _SocketState, sandbox_id: str) -> None:
-        sock.learned_ids.discard(sandbox_id)
         if sandbox_id in sock.subscriptions:
             sock.subscriptions.discard(sandbox_id)
             if self._waiters.get(sandbox_id):
@@ -3878,7 +3884,6 @@ class WaitHub:
     @staticmethod
     def _clear_subscriptions(sock: _SocketState) -> None:
         sock.subscriptions.clear()
-        sock.learned_ids.clear()
         sock.waiting = 0
 
     def _add_waiter(self, waiter: _Waiter) -> None:

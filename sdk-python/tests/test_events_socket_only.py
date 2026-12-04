@@ -36,7 +36,7 @@ from test_events import FakeConnector, FakeWS
 
 import daytona.v2._events as events_module
 from daytona.v2._core import RequestSpec
-from daytona.v2._events import WaitHub, WaitOutcome, _TargetPredicate
+from daytona.v2._events import WaitHub, WaitOutcome, _learned_key, _region_key, _TargetPredicate, region_of
 from daytona.v2.daytona import AsyncDaytona
 from daytona.v2.errors import (
     AuthenticationError,
@@ -2100,10 +2100,10 @@ async def test_a_re_subscribe_that_went_out_at_the_deadline_starts_no_window(
         sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future()
     )
     waiter.deadline_at = clock.now
-    sock = events_module._SocketState(key="region-a", region="region-a")
+    sock = events_module._SocketState(key=_region_key("region-a"), region="region-a")
     sock.subscriptions.add("abc-region-a")
     sock.last_sent["abc-region-a"] = clock.now
-    hub._sockets = {"region-a": sock}
+    hub._sockets = {_region_key("region-a"): sock}
     hub._waiters["abc-region-a"] = [waiter]
     try:
         assert await hub._subscribe_sent(waiter, clock.now - 1.0, clock.now - 0.5) is None
@@ -2217,7 +2217,7 @@ async def test_answers_to_a_resubscribe_still_waiting_for_budget_are_handled_as_
             await clock.advance(0.5)
             first = _subscribed(ws)
             assert len(first) == 1
-            sock = hub._sockets["region-a"]
+            sock = hub._sockets[_region_key("region-a")]
             assert set(first[0]) <= set(sock.answered_at)
             await clock.advance(2.0)
             assert len(_subscribed(ws)) == 2
@@ -2278,7 +2278,7 @@ async def test_whether_a_socket_has_waiters_is_known_without_scanning_its_subscr
                 asyncio.create_task(hub.wait(sandbox_id, _SHORT_PREDICATE, timeout=0)) for sandbox_id in ids
             ]
             await clock.advance(0.1)
-            sock = hub._sockets["region-a"]
+            sock = hub._sockets[_region_key("region-a")]
             assert hub._has_any_waiter_for(sock)
             sock.subscriptions = _CountedSet(sock.subscriptions)
             _CountedSet.iterations = 0
@@ -2710,17 +2710,17 @@ async def test_a_final_check_whose_id_moves_starts_over_on_the_new_socket(
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     loop = asyncio.get_running_loop()
-    old = events_module._SocketState(key="old", region="region-a")
-    new = events_module._SocketState(key="new", region="region-a")
+    old = events_module._SocketState(key=_learned_key("old"), region="region-a")
+    new = events_module._SocketState(key=_learned_key("new"), region="region-a")
     old.subscriptions.add("abc-region-a")
     waiter = events_module._Waiter(
         sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future()
     )
     waiter.read_query = lambda: None
     hub._waiters["abc-region-a"] = [waiter]
-    hub._sockets = {"old": old}
+    hub._sockets = {_learned_key("old"): old}
     reads: List[bool] = []
-    sent_on: List[str] = []
+    sent_on: List[events_module._SocketKey] = []
 
     def sent_at_once(
         sock: events_module._SocketState, ids: List[str], *, within: Optional[float] = None
@@ -2739,7 +2739,7 @@ async def test_a_final_check_whose_id_moves_starts_over_on_the_new_socket(
 
     async def move() -> None:
         await asyncio.sleep(0.02)
-        hub._sockets = {"new": new}
+        hub._sockets = {_learned_key("new"): new}
         new.subscriptions.add("abc-region-a")
         new.answered_at["abc-region-a"] = events_module._clock.monotonic()
 
@@ -2747,7 +2747,7 @@ async def test_a_final_check_whose_id_moves_starts_over_on_the_new_socket(
         mover = asyncio.create_task(move())
         await asyncio.wait_for(hub._final_check(waiter, events_module._clock.monotonic(), 0.1), timeout=2)
         await mover
-        assert sent_on == ["old", "new"]
+        assert sent_on == [_learned_key("old"), _learned_key("new")]
         assert reads == ([] if answered_after_restart else [True])
     finally:
         hub._waiters.clear()
@@ -2835,7 +2835,7 @@ async def test_an_unsubscribe_does_not_overtake_a_subscribe_waiting_for_budget()
     fc = FakeConnector()
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
     ws = FakeWS()
-    sock = events_module._SocketState(key="region-a", region="region-a")
+    sock = events_module._SocketState(key=_region_key("region-a"), region="region-a")
     sock.ws = ws  # type: ignore[assignment]
     sock.subscribe_tokens = -800.0  # about 100 ms of budget owed
     sock.subscribe_tokens_at = events_module._clock.monotonic()
@@ -2860,7 +2860,7 @@ async def test_a_reconnect_waits_out_the_whole_retry_hint(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(events_module, "_sleep", no_sleep)
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
-    sock = events_module._SocketState(key="region-a", region="region-a")
+    sock = events_module._SocketState(key=_region_key("region-a"), region="region-a")
     try:
         await hub._after_failure(sock, retry_after=120.0)
         assert pauses == [120.0]
@@ -3243,11 +3243,11 @@ async def test_a_sandbox_without_a_region_tag_learns_its_regions_endpoint() -> N
     try:
         hub.learn(bare, "endpoint-b", region_hint="region-a")
         # A wait on it, and on a tagged id of its region, rides that endpoint.
-        assert hub._socket_key_for(bare, "region-a") == ("endpoint-b", "region-a")
-        assert hub._socket_key_for("sbx-region-a") == ("endpoint-b", "region-a")
+        assert hub._socket_key_for(bare, "region-a") == (_learned_key("endpoint-b"), "region-a")
+        assert hub._socket_key_for("sbx-region-a") == (_learned_key("endpoint-b"), "region-a")
         # An id with no tag and no known region learns nothing.
         hub.learn("0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70", "endpoint-c")
-        assert hub._socket_key_for("0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70") == ("_", "_")
+        assert hub._socket_key_for("0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70") == (_region_key("_"), "_")
     finally:
         await hub._close_hub()
 
@@ -3284,7 +3284,7 @@ async def test_a_send_queued_for_a_closed_connection_is_not_sent_on_its_replacem
     # a replacement opens: sent there, an old unsubscribe would remove the
     # replacement's own subscription. It is dropped instead.
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
-    sock = hub._ensure_socket("region-a", "region-a")
+    sock = hub._ensure_socket(_region_key("region-a"), "region-a")
     old, replacement = FakeWS(), FakeWS()
     sock.ws = old  # type: ignore[assignment]
     send = hub._send_unsubscribe_ids if kind == "unsubscribe" else hub._send_subscribe_ids
@@ -3499,7 +3499,7 @@ async def test_a_subscribe_send_time_is_recorded_once_the_frame_is_written() -> 
             await super().send(data)
 
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
-    sock = hub._ensure_socket("region-a", "region-a")
+    sock = hub._ensure_socket(_region_key("region-a"), "region-a")
     sock.ws = SlowWS()  # type: ignore[assignment]
     sock.subscriptions.add("abc-region-a")
     try:
@@ -3544,7 +3544,7 @@ async def test_an_upgrade_refused_with_429_is_a_refused_mint_and_the_back_off_re
     ws = fc.prepare()
 
     async def connector(uri: str, subprotocols: List[str]) -> FakeWS:
-        sock = hub._sockets["region-a"]
+        sock = hub._sockets[_region_key("region-a")]
         seen.append(sock.mint_refusals)
         if len(seen) <= 2:
             raise _UpgradeRefused("7")
@@ -3558,7 +3558,7 @@ async def test_an_upgrade_refused_with_429_is_a_refused_mint_and_the_back_off_re
             api.install(router, _ticket)
             task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
             await _until(lambda: len(_subscribed(ws)) == 1)
-            sock = hub._sockets["region-a"]
+            sock = hub._sockets[_region_key("region-a")]
             assert seen == [0, 1, 2]
             assert pauses == [7.0, 7.0]
             assert sock.mint_refusals == 0
@@ -3719,7 +3719,7 @@ async def test_a_subscribe_written_across_a_new_run_of_waits_is_not_that_runs_su
             await asyncio.gather(first, return_exceptions=True)
             second = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=10))
             await asyncio.sleep(0.01)
-            sock = hub._sockets["region-a"]
+            sock = hub._sockets[_region_key("region-a")]
             registered = sock.waited_since["abc-region-a"]
             gate.set()
             await _until(lambda: len(_subscribed(ws)) == 2)
@@ -3762,9 +3762,12 @@ async def test_a_limit_handled_while_its_subscribe_is_written_drops_that_writes_
             api.install(router, _ticket)
             task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=30))
             await _until(
-                lambda: "region-a" in hub._sockets and "abc-region-a" in hub._sockets["region-a"].last_sent
+                lambda: (
+                    _region_key("region-a") in hub._sockets
+                    and "abc-region-a" in hub._sockets[_region_key("region-a")].last_sent
+                )
             )
-            sock = hub._sockets["region-a"]
+            sock = hub._sockets[_region_key("region-a")]
             first = list(sock.sent_at["abc-region-a"])
             hub._enqueue_subscribe_ids(sock, ["abc-region-a"])
             await asyncio.wait_for(writing.wait(), timeout=5)
@@ -4108,7 +4111,7 @@ def test_a_limit_refusal_survives_the_socket_closing() -> None:
     # A final check that has not handled a LIMIT yet must still read at once
     # after the socket that refused the id closes.
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
-    sock = events_module._SocketState(key="region-a", region="region-a")
+    sock = events_module._SocketState(key=_region_key("region-a"), region="region-a")
     sock.subscriptions.add("abc-region-a")
     hub._final_check_refused(sock, ["abc-region-a"])
     refused = sock.limited_at["abc-region-a"]
@@ -4427,7 +4430,7 @@ async def test_a_failed_connect_waits_out_the_servers_retry_hint(
 
     monkeypatch.setattr(events_module, "_sleep", fake_sleep)
     hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=FakeConnector())
-    sock = events_module._SocketState(key="region-a", region="region-a")
+    sock = events_module._SocketState(key=_region_key("region-a"), region="region-a")
     sock.consecutive_failures = sock.reconnect_attempt = failures
     hub._start_socket_reads = lambda _sock: None  # type: ignore[method-assign]
     try:
@@ -5181,9 +5184,9 @@ async def test_a_refuted_reports_back_off_is_only_ever_lengthened(
     hub._confirm_single = booting  # type: ignore[method-assign,assignment]
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     loop = asyncio.get_running_loop()
-    sock = events_module._SocketState(key="region-a", region="region-a")
+    sock = events_module._SocketState(key=_region_key("region-a"), region="region-a")
     sock.subscriptions.add("abc-region-a")
-    hub._sockets = {"region-a": sock}
+    hub._sockets = {_region_key("region-a"): sock}
     waiter = events_module._Waiter(
         sandbox_id="abc-region-a", predicate=predicate, future=loop.create_future()
     )
@@ -6256,25 +6259,43 @@ class _NotFoundWS(FakeWS):
                 self.inject({"type": "snapshot", "id": entry["id"], "status": "booting", "version": 1})
 
 
+def _dialled(fc: FakeConnector) -> List[Tuple[str, FakeWS]]:
+    """Each connection's region (the last segment of its URL) and socket."""
+    return [(uri.rsplit("/", 1)[-1], ws) for uri, _, ws in fc._connections]
+
+
+def _socket_of(hub: WaitHub, ws: FakeWS) -> events_module._SocketState:
+    return next(sock for sock in hub._sockets.values() if sock.ws is ws)
+
+
+def _quiet_sweep(hub: WaitHub) -> None:
+    # No stale-sweep re-subscribes: every subscribe frame is one the test names.
+    hub._stale_after_min_s = hub._stale_after_s = hub._stale_after_slow_s = 1000.0
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("learned", ["before_the_socket", "after_the_socket"])
 async def test_a_learned_value_equal_to_its_own_region_tag_retries_once(
     monkeypatch: pytest.MonkeyPatch, learned: str
 ) -> None:
-    # The learned value for region-a is "region-a" itself, so the region's
-    # socket is the learned one. The socket answers every subscribe of the
-    # id with NOT_FOUND (was_known=false): the first is no answer and the id
-    # is subscribed again by its region tag, once; the second is decided by
-    # was_known (the batched reads take the wait). Over a minute, exactly two
-    # subscribes of the id, never a loop. The value is learned before the
-    # region's socket exists, or after (the socket then stays as it is).
+    # The learned value for region-a is "region-a" itself. Learned values and
+    # region tags key sockets apart, so the id rides the learned socket, not
+    # the region's. Both answer every subscribe of the id with NOT_FOUND
+    # (was_known=false): the learned socket's is no answer and the id is
+    # subscribed again on the region's socket, once; the region's is decided
+    # by was_known (the batched reads take the wait). Over a minute, one
+    # subscribe of the id on each, never a loop. Learned after the region's
+    # socket exists, that socket becomes the learned one (renamed), and the
+    # retry moves the region's other sandbox with the id, in one frame.
     clock = _VirtualTime(monkeypatch)
     fc = FakeConnector()
-    ws = fc.prepare(_NotFoundWS("abc-region-a"))
+    first = fc.prepare(_NotFoundWS("abc-region-a"))
+    second = fc.prepare(_NotFoundWS("abc-region-a"))
     hub = WaitHub(
         _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
     )
     hub._final_check_reserve_s = 0
+    _quiet_sweep(hub)
     if learned == "before_the_socket":
         hub.learn("abc-region-a", "region-a")
     api = _Api(lambda _sid: "booting")
@@ -6287,23 +6308,25 @@ async def test_a_learned_value_equal_to_its_own_region_tag_retries_once(
             if learned == "after_the_socket":
                 # Another sandbox of the region opens its socket first.
                 keeper = asyncio.create_task(hub.wait("def-region-a", predicate, timeout=0))
-                await _advance_until(clock, lambda: bool(_subscribed(ws)))
+                await _advance_until(clock, lambda: bool(_subscribed(first)))
                 hub.learn("abc-region-a", "region-a")
             task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0))
             await clock.advance(60.0)
-            subscribes = [frame for frame in _subscribed(ws) if "abc-region-a" in frame]
-            assert len(subscribes) == 2
-            assert not task.done()
-            assert api.batches, "the second NOT_FOUND hands the wait to the batched reads"
-            assert "region-a" not in hub._learned
-            assert fc.connection_count() == 1
-            if keeper is not None:
-                # The other sandbox stays on the socket: never unsubscribed.
+            assert [region for region, _ in _dialled(fc)] == ["region-a", "region-a"]
+            assert [frame for frame in _subscribed(first) if "abc-region-a" in frame] == [["abc-region-a"]]
+            if keeper is None:
+                assert _subscribed(second) == [["abc-region-a"]]
+            else:
+                assert [sorted(frame) for frame in _subscribed(second)] == [["abc-region-a", "def-region-a"]]
                 assert not keeper.done()
-                assert not any(
-                    frame.get("type") == "unsubscribe" and "def-region-a" in frame["ids"]
-                    for frame in ws.sent_frames()
-                )
+            assert not task.done()
+            assert api.batches, "the region socket's NOT_FOUND hands the wait to the batched reads"
+            assert hub._learned == {}
+            assert {key: sorted(sock.subscriptions) for key, sock in hub._sockets.items()} == {
+                _learned_key("region-a"): [],
+                # The id the region's socket did not know is read in batches now.
+                _region_key("region-a"): ["def-region-a"] if keeper else [],
+            }
     finally:
         for pending in (task, keeper):
             if pending is not None:
@@ -6316,18 +6339,21 @@ async def test_a_learned_value_equal_to_its_own_region_tag_retries_once(
 async def test_a_learned_value_equal_to_another_regions_tag_retries_by_region(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Region b's learned value is "region-a", region a's own tag: the b id
-    # rides region a's socket. A NOT_FOUND for it (was_known=false) is no
-    # answer: it is subscribed again on region b's socket, once, and read
-    # nothing. Region a's own id on that socket stays where it is.
+    # Region b's learned value is "region-a", region a's own tag. The b id
+    # rides a learned socket of its own (dialling region b), never region
+    # a's. A NOT_FOUND for it there (was_known=false) is no answer: it is
+    # subscribed again on region b's socket, once, and nothing is read.
+    # Region a's socket never sees the b id, and its own id stays on it.
     clock = _VirtualTime(monkeypatch)
     fc = FakeConnector()
-    shared = fc.prepare(_NotFoundWS("ghi-region-b"))
+    own = fc.prepare()
+    learned = fc.prepare(_NotFoundWS("ghi-region-b"))
     regional = fc.prepare()
     hub = WaitHub(
         _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
     )
     hub._final_check_reserve_s = 0
+    _quiet_sweep(hub)
     api = _Api(lambda _sid: "booting")
     predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
     tasks: List[asyncio.Task[WaitOutcome]] = []
@@ -6335,22 +6361,205 @@ async def test_a_learned_value_equal_to_another_regions_tag_retries_by_region(
         with respx.mock(assert_all_called=False) as router:
             api.install(router, _ticket)
             tasks.append(asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0)))
-            await _advance_until(clock, lambda: bool(_subscribed(shared)))
+            await _advance_until(clock, lambda: bool(_subscribed(own)))
             hub.learn("ghi-region-b", "region-a")
             tasks.append(asyncio.create_task(hub.wait("ghi-region-b", predicate, timeout=0)))
             await _advance_until(clock, lambda: bool(_subscribed(regional)))
             await clock.advance(1.0)
+            assert [(region, ws) for region, ws in _dialled(fc)] == [
+                ("region-a", own),
+                ("region-b", learned),
+                ("region-b", regional),
+            ]
+            assert _subscribed(own) == [["abc-region-a"]]
+            assert _subscribed(learned) == [["ghi-region-b"]]
             assert _subscribed(regional) == [["ghi-region-b"]]
-            assert [frame for frame in _subscribed(shared) if "ghi-region-b" in frame] == [["ghi-region-b"]]
+            assert not any(frame.get("type") == "unsubscribe" for frame in own.sent_frames())
+            assert _socket_of(hub, own).key == _region_key("region-a")
+            assert _socket_of(hub, regional).key == _region_key("region-b")
             assert api.batches == [] and api.single_reads == []
             assert not any(task.done() for task in tasks)
-            # The region's socket decides the b wait; the shared socket still
-            # decides region a's.
+            # Each region's socket decides its own wait.
             regional.inject({"type": "event", "id": "ghi-region-b", "status": "running", "version": 2})
-            shared.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 2})
+            own.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 2})
             await _advance_until(clock, lambda: all(task.done() for task in tasks))
             assert [task.result().state for task in tasks] == ["started", "started"]
-            assert not any("abc-region-a" in frame for frame in _subscribed(regional))
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_relearning_from_a_value_equal_to_another_regions_tag_moves_only_that_regions_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Region b learned "region-a" (region a's own tag), then learns "cell-x".
+    # Only b's id moves, to the "cell-x" socket (dialling region b); region
+    # a's socket keeps its tag key and its own id, and is never unsubscribed.
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    own = fc.prepare()
+    first_learned = fc.prepare()
+    second_learned = fc.prepare()
+    hub = WaitHub(
+        _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
+    )
+    hub._final_check_reserve_s = 0
+    _quiet_sweep(hub)
+    api = _Api(lambda _sid: "booting")
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks.append(asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0)))
+            await _advance_until(clock, lambda: bool(_subscribed(own)))
+            hub.learn("ghi-region-b", "region-a")
+            tasks.append(asyncio.create_task(hub.wait("ghi-region-b", predicate, timeout=0)))
+            await clock.advance(1.0)
+            hub.learn("ghi-region-b", "cell-x")
+            await clock.advance(1.0)
+            assert {key: (sock.region, sorted(sock.subscriptions)) for key, sock in hub._sockets.items()} == {
+                _region_key("region-a"): ("region-a", ["abc-region-a"]),
+                _learned_key("cell-x"): ("region-b", ["ghi-region-b"]),
+            }
+            assert _socket_of(hub, own).key == _region_key("region-a")
+            assert _socket_of(hub, second_learned).key == _learned_key("cell-x")
+            assert _dialled(fc) == [
+                ("region-a", own),
+                ("region-b", first_learned),
+                ("region-b", second_learned),
+            ]
+            assert _subscribed(own) == [["abc-region-a"]]
+            assert _subscribed(first_learned) == [["ghi-region-b"]]
+            assert _subscribed(second_learned) == [["ghi-region-b"]]
+            assert not any(frame.get("type") == "unsubscribe" for frame in own.sent_frames())
+            assert api.batches == [] and api.single_reads == []
+            own.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 2})
+            second_learned.inject({"type": "event", "id": "ghi-region-b", "status": "running", "version": 2})
+            await _advance_until(clock, lambda: all(task.done() for task in tasks))
+            assert [task.result().state for task in tasks] == ["started", "started"]
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_a_region_retry_lands_on_a_socket_that_dials_the_region(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Region c learned "region-b" (region b's own tag); region b then learns
+    # "cell-x" (its socket becomes that learned socket). A NOT_FOUND for c's
+    # id on its learned socket re-places it on region c's socket and forgets
+    # c's value; a new c wait joins it there. A NOT_FOUND for b's id on
+    # "cell-x" re-places it on region b's own socket. Every id ends on a
+    # socket that dials its own region.
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    b_socket = fc.prepare()
+    c_learned = fc.prepare()
+    c_regional = fc.prepare()
+    b_regional = fc.prepare()
+    hub = WaitHub(
+        _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
+    )
+    hub._final_check_reserve_s = 0
+    _quiet_sweep(hub)
+    api = _Api(lambda _sid: "booting")
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            tasks.append(asyncio.create_task(hub.wait("abc-region-b", predicate, timeout=0)))
+            await _advance_until(clock, lambda: bool(_subscribed(b_socket)))
+            hub.learn("def-region-c", "region-b")
+            tasks.append(asyncio.create_task(hub.wait("def-region-c", predicate, timeout=0)))
+            await _advance_until(clock, lambda: bool(_subscribed(c_learned)))
+            hub.learn("abc-region-b", "cell-x")
+            await clock.advance(1.0)
+            c_learned.inject({"type": "error", "id": "def-region-c", "code": "NOT_FOUND", "was_known": False})
+            await clock.advance(1.0)
+            tasks.append(asyncio.create_task(hub.wait("ghi-region-c", predicate, timeout=0)))
+            await clock.advance(1.0)
+            b_socket.inject({"type": "error", "id": "abc-region-b", "code": "NOT_FOUND", "was_known": False})
+            await clock.advance(1.0)
+            assert hub._learned == {}
+            assert _dialled(fc) == [
+                ("region-b", b_socket),
+                ("region-c", c_learned),
+                ("region-c", c_regional),
+                ("region-b", b_regional),
+            ]
+            for sock in hub._sockets.values():
+                assert all(region_of(sandbox_id) == sock.region for sandbox_id in sock.subscriptions)
+            assert {
+                key: sorted(sock.subscriptions) for key, sock in hub._sockets.items() if sock.subscriptions
+            } == {
+                _region_key("region-c"): ["def-region-c", "ghi-region-c"],
+                _region_key("region-b"): ["abc-region-b"],
+            }
+            assert _socket_of(hub, b_socket).key == _learned_key("cell-x")
+            assert _subscribed(b_socket) == [["abc-region-b"]]
+            assert _subscribed(c_learned) == [["def-region-c"]]
+            assert _subscribed(c_regional) == [["def-region-c"], ["ghi-region-c"]]
+            assert _subscribed(b_regional) == [["abc-region-b"]]
+            assert api.batches == [] and api.single_reads == []
+            assert not any(task.done() for task in tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
+async def test_relearning_from_a_shared_learned_value_moves_only_that_regions_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Regions a and b both learned "shared": their ids ride one learned
+    # socket. Region a then learns "cell-y": only a's id moves, to a socket
+    # dialling region a; b's stays on "shared", which is never unsubscribed.
+    clock = _VirtualTime(monkeypatch)
+    fc = FakeConnector()
+    shared = fc.prepare()
+    moved = fc.prepare()
+    hub = WaitHub(
+        _API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True, reconcile_interval=0), connector=fc
+    )
+    hub._final_check_reserve_s = 0
+    _quiet_sweep(hub)
+    api = _Api(lambda _sid: "booting")
+    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
+    tasks: List[asyncio.Task[WaitOutcome]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            hub.learn("abc-region-a", "shared")
+            hub.learn("ghi-region-b", "shared")
+            tasks.append(asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=0)))
+            tasks.append(asyncio.create_task(hub.wait("ghi-region-b", predicate, timeout=0)))
+            await _advance_until(clock, lambda: sum(map(len, _subscribed(shared))) == 2)
+            hub.learn("abc-region-a", "cell-y")
+            await clock.advance(1.0)
+            assert {key: (sock.region, sorted(sock.subscriptions)) for key, sock in hub._sockets.items()} == {
+                _learned_key("shared"): ("region-a", ["ghi-region-b"]),
+                _learned_key("cell-y"): ("region-a", ["abc-region-a"]),
+            }
+            assert [region for region, _ in _dialled(fc)] == ["region-a", "region-a"]
+            assert _subscribed(moved) == [["abc-region-a"]]
+            assert [frame["ids"] for frame in shared.sent_frames() if frame.get("type") == "unsubscribe"] == [
+                ["abc-region-a"]
+            ]
+            assert hub._learned == {"region-a": "cell-y", "region-b": "shared"}
+            shared.inject({"type": "event", "id": "ghi-region-b", "status": "running", "version": 2})
+            moved.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 2})
+            await _advance_until(clock, lambda: all(task.done() for task in tasks))
+            assert [task.result().state for task in tasks] == ["started", "started"]
     finally:
         for task in tasks:
             task.cancel()
