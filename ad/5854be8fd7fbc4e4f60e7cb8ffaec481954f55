@@ -1,0 +1,21 @@
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_ffebb7e78f0d0d 190-193
+AGENTS.md
+  s_4e3f9dcca99e0b::t_c5d3fef7d45ccf 1200-1216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad5854be8fd7fbc4e4f60e7cb8ffaec481954f55",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
