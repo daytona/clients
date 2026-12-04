@@ -263,10 +263,14 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   an unrequested item whose id does not decode, or any unrequested item
   beside a requested id that does not decode); each request runs under a
   context bounded by the latest deadline among its waits when it goes out
-  and cancelled when its last wait leaves (`confirmChunk`, `leave`); with no budget left, or when the read fails
-  other than with refused credentials, a closed client, the caller's
-  cancellation or context deadline, a not-found or a response that breaks
-  the contract (`breaksContract`), the report itself is returned (`judge`,
+  and cancelled when its last wait leaves (`confirmChunk`, `leave`); with no
+  budget left, or when the read fails with any other error, the report
+  itself is returned. These return their own error instead: refused
+  credentials (`ErrAuthentication`, `ErrForbidden`), a closed client
+  (`ErrClientClosed`), the caller's cancellation or context deadline, a
+  not-found (`ErrNotFound`; after a reported destroyed it confirms the
+  report instead) and a response that breaks the contract (`ErrBadRequest`
+  of source `SDK`, `breaksContract`) (`judge`,
   `reportDecides`: a closed client, the caller's cancellation and the
   caller's own context deadline also win over a spent budget)). A read's result belongs to the report and is
   shared; each wait judges it against its own targets (`judged` /

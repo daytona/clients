@@ -224,11 +224,14 @@ Reads in `_wait_for_state`:
   refutes the report marks it refuted and starts them (`_report_terminal`). A refusal of the read's own client (401, 403, closed)
   fails only the waits reading through that client (`_reader_of`); the
   others read again through theirs. A waiter whose budget runs out while its report is being read raises
-  the report (`pending_report`); an ordinary failed read raises it too,
-  while refused credentials, a closed client, a response that breaks the
-  contract (`_breaks_contract`, the SDK's own 400), a not-found (except after
-  a reported `destroyed`, which it confirms) and an unexpected error that is
-  not an SDK error raise their own errors; the caller's cancellation
+  the report (`pending_report`); an ordinary failed read raises it too.
+  These raise their own error instead: refused credentials
+  (`AuthenticationError`, `ForbiddenError`) and a closed client
+  (`ClientClosedError`), for the waits reading through that client; a
+  response that breaks the contract (`BadRequestError` of source `SDK`,
+  `_breaks_contract`); a not-found (`NotFoundError`; after a reported
+  `destroyed` it confirms the report instead); and an unexpected error that
+  is not a `DaytonaError`, as it is. The caller's cancellation
   propagates as `asyncio.CancelledError` (`wait`), and the shared read goes
   on for the other waits. With
   `confirm_held` (restart), a held target is confirmed by re-subscribing the
