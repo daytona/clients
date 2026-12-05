@@ -246,7 +246,10 @@ Reads in `_wait_for_state`:
   refutes the report marks it refuted and starts them (`_report_terminal`). A refusal of the read's own client (401, 403, closed)
   fails only the waits reading through that client (`_reader_of`); the
   others read again through theirs. A waiter whose budget runs out while its report is being read raises
-  the report (`pending_report`); an ordinary failed read raises it too.
+  the report (`pending_report`); an ordinary failed read raises it too, for
+  the waits it is a terminal state of (`_apply_failure`: a wait whose target
+  is the reported state, which joined a repeat of a refuted report, is not
+  decided by it and goes on to its own deadline).
   These raise their own error instead: refused credentials
   (`AuthenticationError`, `ForbiddenError`) and a closed client
   (`ClientClosedError`), for the waits reading through that client; a

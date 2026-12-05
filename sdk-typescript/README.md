@@ -1559,8 +1559,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
 
 - **A target state** the sandbox events stream reports ends the wait with no
   further request. When `start()` (its wait for a stop or pause to settle
-  included), `resume()`, `create*()` or `fork()` sees a sandbox the handle
-  knows is macOS when the target arrives reach `started`, it then reads it
+  included), `resume()`, `create*()` or `fork()` sees a sandbox reach
+  `started`, and the handle knows the sandbox is macOS when that target
+  arrives, it then reads it
   once, while budget remains, for its boot mode and reservation (a settled
   `paused` or `stopped` is not read, nor is any target of `wait()`; `resume()` on a handle built from an id alone knows
   the class only when a read during the wait reported it). That read can
@@ -1595,7 +1596,10 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   afresh), a read decides, or the last wait the report would end
   or fail ends (the stream decides the others); a wait the report would end
   or fail that starts while it still repeats starts them again. With no budget left the read is skipped, and when it fails with an SDK
-  error the wait ends with the reported state (an unexpected error
+  error a wait the report is a terminal state of ends with the reported
+  state; a wait whose target is the reported state (it joined a repeat of a
+  refuted report) is never ended by the report: a failed read decides
+  nothing for it, and it goes on to its own deadline (an unexpected error
   that is not an SDK error is thrown as it is; refused credentials end it with
   their own error, a closed client with `ClientClosedError`, a missing
   sandbox with `NotFoundError`, except after a reported `destroyed`, and a

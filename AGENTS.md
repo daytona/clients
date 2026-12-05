@@ -1204,7 +1204,12 @@ TypeScript tool).
   as it is.
   At the final check a snapshot repeating a refuted report counts as no
   frame. With no budget left, or when the read fails with any other
-  error, the report itself raises. These raise their own error instead:
+  error, the report itself raises, for the waits it is a terminal state
+  of; a wait whose target is the reported state (it joined a repeat of a
+  refuted report) is never ended by the report: a failed read decides
+  nothing for it, and it goes on to its own deadline (Python / TypeScript
+  `_apply_failure` / `applyFailure`, Go `reportDecides`). These raise their
+  own error instead:
   refused credentials and a closed client (Python `AuthenticationError` /
   `ForbiddenError` / `ClientClosedError`, TypeScript the same names, Go
   `ErrAuthentication` / `ErrForbidden` / `ErrClientClosed`), for the waits
@@ -1360,7 +1365,9 @@ TypeScript tool).
   retry hint, a refused mint or the reconnect back-off (Python / TypeScript
   `_pause_before_connect` / `pauseBeforeConnect`, Go `readWhileConnectAway`);
   and from a reconnect until the new socket's first frame; a socket that
-  refuses the credential three times in a row is the exception in Python
+  refuses the credential three times in a row (three closes with code
+  `4401` in a row; its first frame, or a close or failure of another kind,
+  resets the count) is the exception in Python
   and TypeScript, which end its waits with `AuthenticationError` (401
   `UNAUTHORIZED`, source `SDK`) and read nothing (`_MAX_CREDENTIAL_REFUSALS` /
   `MAX_CREDENTIAL_REFUSALS`), while Go reads them in batches, where the API's

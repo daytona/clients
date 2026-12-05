@@ -501,8 +501,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
 
 - **A target state** the sandbox events stream reports ends the wait with no
   further request. When `Start` (its wait for a stop or pause to settle
-  included), `Resume`, `Create*` or `Fork` sees a sandbox the handle knows
-  is macOS when the target arrives reach started, it then reads it once,
+  included), `Resume`, `Create*` or `Fork` sees a sandbox reach started,
+  and the handle knows the sandbox is macOS when that target arrives, it
+  then reads it once,
   while budget remains, for its boot mode and reservation (a settled paused
   or stopped is not read, nor is any target of `Sandbox.Wait`; `Resume` on a handle built from an id alone knows
   the class only when a read during the wait reported it). That read can
@@ -537,8 +538,11 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   afresh), a read decides, or the last wait the report would end
   or fail ends (the stream decides the others); a wait the report would end
   or fail that starts while it still repeats starts them again. With no budget
-  left the read is skipped, and when it fails the wait ends with the reported
-  state either way (refused credentials end it with their own error, a closed
+  left the read is skipped, and when it fails a wait the report is a
+  terminal state of ends with the reported state either way; a wait whose
+  target is the reported state (it joined a repeat of a refuted report) is
+  never ended by the report: a failed read decides nothing for it, and it
+  goes on to its own deadline (refused credentials end it with their own error, a closed
   client with `daytona.ErrClientClosed`, a missing sandbox with
   `daytona.ErrNotFound`, except after a reported `destroyed`, a response
   that breaks the API contract with that `daytona.ErrBadRequest`, and the

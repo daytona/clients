@@ -269,7 +269,8 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   context bounded by the latest deadline among its waits when it goes out
   and cancelled when its last wait leaves (`confirmChunk`, `leave`); with no
   budget left, or when the read fails with any other error, the report
-  itself is returned. These return their own error instead: refused
+  itself is returned, for the waits it is a terminal state of (a wait whose
+  target it is goes on, below). These return their own error instead: refused
   credentials (`ErrAuthentication`, `ErrForbidden`), a closed client
   (`ErrClientClosed`), the caller's cancellation or context deadline, a
   not-found (`ErrNotFound`; after a reported destroyed it confirms the
