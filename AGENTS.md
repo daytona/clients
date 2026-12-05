@@ -1293,12 +1293,13 @@ TypeScript tool).
   waits a millisecond apart (all three); a churn of 20,000 leaving and
   20,000 arriving waits just after the 60 s reconcile, with pings
   answered, peaks at 60 (TypeScript) and 61 (Python, Go) with 33-character
-  sandbox ids. The highest measured per SDK: about 85 (Go), 61 (Python),
+  sandbox ids. Measured in these runs: about 85 (Go), 61 (Python),
   60 (TypeScript); under the server's 100 a second with its 100-frame
-  burst, and nothing refused. A later review built worse mixes in Go
-  (LIMIT retries with four waves of 200 ms waits): 89 frames in a sliding
-  second at 33-character ids and 131 at 87-character ids, still with
-  nothing refused (the burst plus its refill, as below). The figures above
+  burst, and nothing refused. These are examples, not maxima: later
+  reviews built worse mixes in Go (LIMIT retries with four waves of
+  200 ms waits), measuring 89 frames in a sliding second at 33-character
+  ids and about 130 at 87-character ids (131 and 132 in two runs, 133 at
+  90), still with nothing refused (the burst plus its refill, as below). The figures above
   are with 33-character sandbox ids. The frames stay under the server's limit, with nothing
   refused, for sandbox ids up to 87 characters: a frame carries at most
   65,536 bytes, so longer ids split every flush into more frames, and the
