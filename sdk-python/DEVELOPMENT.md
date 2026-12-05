@@ -289,7 +289,10 @@ Reads in `_wait_for_state`:
   neither does a snapshot that repeats a refuted report (`repeated_at` at or
   after the re-subscribe): the one read still runs.
 - When no socket can decide (events off, a mint refused with 404 or with 501
-  `WORKLOAD_PLANE_ELSEWHERE` (any other 501 is a failed connect), three failed connects, any pause
+  `WORKLOAD_PLANE_ELSEWHERE` (any other 501 is a failed connect), three failed connects in a
+  row (`consecutive_failures`, reset by the replacement socket's first frame,
+  not when it opens; the refused-mint back-off, `mint_refusals`, resets when a
+  socket opens), any pause
   before the next connect longer than the batch minimum interval
   (`_pause_before_connect`: a retry hint, the reconnect back-off), and from
   a reconnect until the new socket's first frame), the hub reads its waiters
@@ -302,7 +305,9 @@ Reads in `_wait_for_state`:
   and a mint refused with 404 or 501 `WORKLOAD_PLANE_ELSEWHERE`
   (`permanent_fallback`) read for as long as the waits last, since no socket
   comes; the other cases read until a socket decides again. A socket that
-  refuses the credential three times in a row (`_MAX_CREDENTIAL_REFUSALS`)
+  refuses the credential three times in a row (`_MAX_CREDENTIAL_REFUSALS`:
+  three closes with `4401` in a row, `credential_refusals`; the socket's
+  first frame, or a close or failure of another kind, resets the count)
   is the exception: its waits end with `AuthenticationError` (401
   `UNAUTHORIZED`, source `SDK`, `_fail_socket_waiters`, which also drops the
   socket's confirmations and per-id answer state, as TypeScript does) and

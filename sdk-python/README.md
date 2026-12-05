@@ -1703,7 +1703,7 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   on it. Otherwise a not-found for a sandbox
   the stream knew (`was_known=true`), or one the client has already seen a
   snapshot or event of, is final: the wait ends with
-  `NotFoundError` (for `delete()`, done).
+  `NotFoundError` (for `delete()`, done, the handle then `destroyed`).
 - **A target state the stream already held** when the wait began ends the
   wait as it is (a macOS sandbox those calls see reach started is still
   read once for its boot mode and reservation, as above), except in the steps of `restart()`:
@@ -1795,7 +1795,7 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   null when no failure is recorded), while an answer that omits the field
   keeps the handle's. An answer item that breaks the contract fails only its own wait, and
   one that names no sandbox is skipped. A sandbox the answer omits is missing
-  (`NotFoundError`; for a delete, done), unless the answer could not cover every
+  (`NotFoundError`; for a delete, done, the handle then `destroyed`), unless the answer could not cover every
   region or carried an item naming no sandbox (or no known one), or an item
   the request did not ask for while one of its ids is not a spelling the
   client can match to the answer (a UUID, plain, hyphenated, braced or as
@@ -1809,8 +1809,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   exception: it is never retried (see above), and once sent it is had even
   if the stream stops deciding, or recovers, before its answer; the batched
   reads follow it only if no stream can decide then.
-- **A stream that refuses the credential three times in a row** is the
-  exception: it ends that stream's waits with `AuthenticationError` (401,
+- **A stream that refuses the credential three times in a row** (three
+  closes with code `4401` in a row; the stream's first frame, or a close or
+  failure of another kind, starts the count again) is the exception: it ends that stream's waits with `AuthenticationError` (401,
   `UNAUTHORIZED`), and they are not read in batches. A stream ticket
   refused with 401 or 403 ends them the same way, with that error.
 - **A sandbox id too long for any request** (more than 10,997 encoded

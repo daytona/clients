@@ -574,7 +574,7 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   on it. Otherwise a not-found for a sandbox
   the stream knew (`was_known=true`), or one the client has already seen a
   snapshot or event of, is final: the wait ends with
-  `daytona.ErrNotFound` (for `Delete`, done).
+  `daytona.ErrNotFound` (for `Delete`, done, the handle then destroyed).
 - **A target state the stream already held** when the wait began ends the
   wait as it is (a macOS sandbox those calls see reach started is still
   read once for its boot mode and reservation, as above), except in the steps of `Restart`:
@@ -632,8 +632,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   or with 501 `WORKLOAD_PLANE_ELSEWHERE`; any other 501 is a failed connect
   and is retried; three failed connects in a row, after which the stream
   is tried again 60–72 s later, or after the server's retry hint when that
-  is longer; or the stream refusing the credential three times in a row,
-  after which the reads surface the authentication failure and the stream
+  is longer; or the stream refusing the credential three times in a row
+  (three closes with code `4401` in a row; the stream's first frame, or a
+  close or failure of another kind, starts the count again), after which the reads surface the authentication failure and the stream
   is tried again 60–72 s later; or a stream ticket refused with 401 or 403,
   after which the stream is not tried again and the reads surface the
   API's own answer), that stream's waits (every wait, with events off) are read
@@ -668,7 +669,7 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   null when no failure is recorded), while an answer that omits the field
   keeps the handle's. An answer item that breaks the contract fails only its own wait, and
   one that names no sandbox is skipped. A sandbox the answer omits is missing
-  (`daytona.ErrNotFound`; for a delete, done), unless the answer could not cover every
+  (`daytona.ErrNotFound`; for a delete, done, the handle then `destroyed`), unless the answer could not cover every
   region or carried an item naming no sandbox (or no known one), or an item
   the request did not ask for while one of its ids is not a spelling the
   client can match to the answer (a UUID, plain, hyphenated, braced or as
