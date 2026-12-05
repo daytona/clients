@@ -73,8 +73,9 @@ func (s *Sandbox) startObserved(ctx context.Context, w *sandboxWait, acceptedOnl
 	switch s.State() {
 	case SandboxStateStarted:
 		// A close that began while the read was on the wire wins, also over
-		// a sandbox that needs nothing more.
-		return s.client.ensureOpen()
+		// a sandbox that needs nothing more, and so does the caller's
+		// cancellation.
+		return w.ended(ctx)
 	case SandboxStatePaused:
 		action = "resume"
 		w.terminal = append(w.terminal, SandboxStateStopped)

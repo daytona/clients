@@ -145,16 +145,22 @@ func TestStart_aMacOSStartThatSettlesPausedOrStopped_makesNoReadBeforeItsRequest
 }
 
 // closingTransport answers every request with handler after closing the
-// client, whatever the request's context says: the response of a read the
-// close raced with.
+// client (or, with cancel set, cancelling the caller's context), whatever the
+// request's context says: the response of a read the close or cancellation
+// raced with.
 type closingTransport struct {
 	client  func() *Client
 	handler http.HandlerFunc
 	closed  chan error
+	cancel  context.CancelFunc
 }
 
 func (tr closingTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	tr.closed <- tr.client().Close()
+	if tr.cancel != nil {
+		tr.cancel()
+	} else {
+		tr.closed <- tr.client().Close()
+	}
 	response := httptest.NewRecorder()
 	tr.handler.ServeHTTP(response, request)
 	return response.Result(), nil
@@ -230,6 +236,86 @@ func TestStart_aMacOSStartWhoseSettlingReadAfterStartedSpendsTheBudgetStillSucce
 				// Then: the observed target is the success.
 				require.NoError(t, err)
 				require.Equal(t, SandboxStateStarted, sandbox.State())
+				mu.Lock()
+				defer mu.Unlock()
+				require.Equal(t, 2, reads)
+				require.Zero(t, posts)
+			})
+		})
+	}
+}
+
+func TestStart_aSandboxAlreadyStartedStillEndsWithACancellationDuringItsRead(t *testing.T) {
+	// Given: Start's first read shows the sandbox started; the caller's
+	// context is cancelled while that read is on the wire, and the read's
+	// answer still arrives.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	transport := closingTransport{
+		handler: func(w http.ResponseWriter, _ *http.Request) {
+			detail := sandboxFixture("sbx")
+			detail["class"], detail["status"] = "macos", "running"
+			writeJSON(t, w, detail)
+		},
+		cancel: cancel,
+	}
+	client := newTestClient(t, &httptest.Server{URL: "http://start.example"}, WithHTTPClient(&http.Client{Transport: transport}))
+	sandbox, err := client.lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	// When
+	err = sandbox.Start(ctx, nil)
+	// Then: the cancellation wins over the no-op success.
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestStart_aCloseOrCancellationDuringASettlingMacOSReadAfterStartedWins(t *testing.T) {
+	for _, ending := range []string{"close", "cancel"} {
+		t.Run(ending, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a macOS sandbox read stopping; the settling wait sees
+				// started, and the client closes (or the caller cancels) while
+				// the read after the target is on the wire; its answer arrives.
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				var sandbox *Sandbox
+				var mu sync.Mutex
+				reads, posts := 0, 0
+				closed := make(chan error, 1)
+				sandbox = virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					if r.Method == http.MethodPost {
+						posts++
+						mu.Unlock()
+						writeJSON(t, w, map[string]string{})
+						return
+					}
+					reads++
+					n := reads
+					mu.Unlock()
+					detail := sandboxFixture("sbx")
+					detail["class"], detail["status"] = "macos", "stopping"
+					if n > 1 {
+						if ending == "close" {
+							closed <- sandbox.client.Close()
+						} else {
+							cancel()
+						}
+						detail["status"] = "running"
+					}
+					writeJSON(t, w, detail)
+				})
+				source := &waitTestSource{events: make(chan stateObservation, 1)}
+				source.events <- stateObservation{State: SandboxStateStarted, RawState: "running"}
+				sandbox.client.stateSource = source
+				// When
+				err := sandbox.Start(ctx, nil)
+				// Then: the close or the cancellation wins over the success.
+				if ending == "close" {
+					require.NoError(t, <-closed)
+					require.ErrorIs(t, err, ErrClientClosed)
+				} else {
+					require.ErrorIs(t, err, context.Canceled)
+				}
 				mu.Lock()
 				defer mu.Unlock()
 				require.Equal(t, 2, reads)
