@@ -954,6 +954,9 @@ it.each(['.', '..', '', '  '])('refuses a lifecycle call or wait on a handle nam
       () => sandbox.restart({ timeoutSeconds: 5 }),
       () => sandbox.delete({ timeoutSeconds: 5 }),
       () => sandbox.wait({ timeoutSeconds: 5 }),
+      // A fork too, before it reads its source (with and without a wait).
+      () => sandbox.fork({ waitSeconds: 5 }),
+      () => sandbox.fork({ waitSeconds: 0 }),
     ]) {
       const error = await call().then(() => undefined, (failure: unknown) => failure)
       expect(error).toBeInstanceOf(BadRequestError)

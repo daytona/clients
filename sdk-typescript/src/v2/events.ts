@@ -586,6 +586,15 @@ function answeredAtOnce(query: ReadQuery, raw: string): boolean {
 
 /** Terminal states no lag can show: a confirming read that shows one decides. */
 const IRREVERSIBLE: ReadonlySet<SandboxState> = new Set<SandboxState>(['destroying', 'destroyed', 'error'])
+
+/**
+ * Whether a confirming read's terminal state decides a wait: one no lag can
+ * show, or the reported state itself, shown again (an operation's own failure
+ * state). Another terminal state may be the read lagging behind.
+ */
+function lagFree(read: WaitOutcome, report: WaitOutcome): boolean {
+  return IRREVERSIBLE.has(read.state) || read.state === report.state
+}
 /**
  * While a refuted report keeps repeating it is read again after these pauses
  * (each lengthened by 0-20%), then every `CONFIRM_REREAD_MAX_MS`: the first read may have been
@@ -3596,12 +3605,14 @@ export class WaitHub {
         w.observe?.(outcome)
         const reported = evaluate(w.predicate, report.state)
         if (reported !== 'reject') {
-          // The report was no terminal state for this wait: only a target the
-          // read shows decides it. When the report is its target (a repeat of
-          // a refuted report), a read that does not show it refutes it for
-          // this wait too: the re-reads go on, so a commit with no new frame
-          // is still seen.
-          if (evaluate(w.predicate, outcome.state) === 'resolve') this.settle(w, outcome, 'resolve')
+          // The report was no terminal state for this wait; the read still
+          // decides it by the wait's own predicate, as any confirming read
+          // does: a target, or one of its terminal states that no lag can show
+          // (`judge`'s guard). When the report is its target (a repeat of a
+          // refuted report), any other read refutes it for this wait too: the
+          // re-reads go on, so a commit with no new frame is still seen.
+          const verdict = evaluate(w.predicate, outcome.state)
+          if (verdict === 'resolve' || (verdict === 'reject' && lagFree(outcome, report))) this.settle(w, outcome, verdict)
           else if (reported === 'resolve') refuted = true
           continue
         }
@@ -3621,7 +3632,7 @@ export class WaitHub {
       this.settle(w, outcome, verdict)
       return false
     }
-    if (verdict === 'reject' && (IRREVERSIBLE.has(outcome.state) || outcome.state === report.state)) {
+    if (verdict === 'reject' && lagFree(outcome, report)) {
       // A terminal state no lag can show, or the reported one again (an
       // operation's own failure state): the read's state and reason decide.
       this.settle(w, outcome, verdict)

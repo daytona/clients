@@ -7042,6 +7042,10 @@ async def test_a_handle_whose_id_no_request_path_can_carry_is_refused_before_any
                     await call(timeout=5)
             with pytest.raises(BadRequestError, match="sandbox id must"):
                 await handle.wait(timeout=5)
+            # A fork too, before it reads its source (with and without a wait).
+            for wait_seconds in (5, 0):
+                with pytest.raises(BadRequestError, match="sandbox id must"):
+                    await handle.fork(wait_seconds=wait_seconds)
             assert anything.calls.call_count == 0
     finally:
         await client.close()
@@ -7350,4 +7354,136 @@ async def test_a_terminal_report_whose_confirming_read_fails_names_no_earlier_re
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("path", ["joined", "stored"])
+@pytest.mark.parametrize("call", ["delete", "wait"])
+async def test_a_wait_whose_target_is_a_refuted_report_takes_a_lag_free_terminal_read(
+    monkeypatch: pytest.MonkeyPatch, call: str, path: str
+) -> None:
+    # A wait for started sees deleted@1; its confirming read shows booting,
+    # which refutes the report. A delete (or a wait for destroyed) whose
+    # target is that report then registers on it. The next read shows failed:
+    # error is one of the later wait's terminal states, and no lag can show
+    # it, so that read decides it (with the read's reason), whether the wait
+    # joined the read or took it stored. Python's twin of TypeScript's
+    # test in tests/events-socket-only.test.ts; Go decides from the read too.
+    clock = _VirtualTime(monkeypatch)
+    monkeypatch.setattr(events_module, "_batch_spread", lambda: 1.0)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    client = _client(monkeypatch, fc)
+    sid = "abc-region-a"
+    handle = lazy_sandbox(client, sid)
+    hub = handle._events_hub()
+    assert hub is not None
+    hub._final_check_reserve_s = 0
+    _quiet_sweep(hub)
+    failed = [False]
+    api = _Api(lambda _sid: "failed" if failed[0] else "booting")
+    api.reason = lambda _sid: "deletion failed" if failed[0] else None
+    started = _TargetPredicate(
+        states=frozenset({"started"}), terminal_states=frozenset({"destroyed", "error"})
+    )
+    # Holds the subscription once the first wait has ended (stored path).
+    queued = _TargetPredicate(states=frozenset({"queued"}), terminal_states=frozenset())
+    tasks: List[asyncio.Task[object]] = []
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            api.install(router, _ticket)
+            router.delete(url__regex=r"/sandboxes/[^/]+$").respond(200, json={})
+            first = asyncio.create_task(hub.wait(sid, started, timeout=0))
+            tasks.append(first)
+            await clock.advance(0.1)
+            ws.inject({"type": "event", "id": sid, "status": "deleted", "version": 1})
+            await clock.advance(0.1)
+            assert api.single_reads == [sid]
+            failed[0] = True
+            if path == "stored":
+                tasks.append(asyncio.create_task(hub.wait(sid, queued, timeout=0)))
+                # The 2 s re-read shows failed: the first wait ends with it.
+                await clock.advance(2.5)
+                assert isinstance(first.exception(), SandboxTerminalStateError)
+                assert len(api.single_reads) == 2
+            later = asyncio.create_task(
+                handle.delete(timeout=0) if call == "delete" else handle.wait(until="destroyed", timeout=0)
+            )
+            tasks.append(later)
+            await clock.advance(2.5)
+            assert later.done()
+            error = later.exception()
+            assert isinstance(error, SandboxTerminalStateError)
+            assert (error.state, error.raw_state, error.reason, error.operation) == (
+                "error",
+                "failed",
+                "deletion failed",
+                call,
+            )
+            assert (handle.state, handle.error) == ("error", "deletion failed")
+            # No more reads after the one that decided.
+            await clock.advance(65.0)
+            assert len(api.single_reads) == 2
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("ending", ["close", "cancel"])
+async def test_a_close_or_cancellation_during_a_settling_macos_read_after_started_wins(
+    monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    # The settling wait of a macOS start() sees started and makes its read
+    # after the target. The client closes (or the caller cancels) while that
+    # read is on the wire; the read then answers running: start() raises
+    # ClientClosedError (or is cancelled), not success.
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
+    monkeypatch.delenv("DAYTONA_SANDBOX_EVENTS", raising=False)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    client = _client(monkeypatch, fc)
+    sid = "abc-region-a"
+    sandbox = lazy_sandbox(client, sid)
+    entered, release = asyncio.Event(), asyncio.Event()
+    reads = [0]
+
+    async def read(_request: httpx.Request) -> httpx.Response:
+        reads[0] += 1
+        if reads[0] == 1:
+            return httpx.Response(200, json={**_sandbox_detail_payload(sid, "stopping"), "class": "macos"})
+        entered.set()
+        await release.wait()
+        return httpx.Response(200, json={**_sandbox_detail_payload(sid, "running"), "class": "macos"})
+
+    task: Optional[asyncio.Task[None]] = None
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "stopping").install(router, _ticket)
+            posts = router.post(url__regex=r"/sandboxes/[^/]+/(start|resume)$").respond(202, json={})
+            router.get(url__regex=r"/sandboxes/[^/?]+(\?.*)?$").mock(side_effect=read)
+            task = asyncio.create_task(sandbox.start(timeout=30))
+            await _until(lambda: len(_subscribed(ws)) == 1)
+            ws.inject({"type": "event", "id": sid, "status": "running", "version": 1})
+            await asyncio.wait_for(entered.wait(), 3)
+            if ending == "close":
+                await client.close()
+                release.set()
+                with pytest.raises(ClientClosedError):
+                    await asyncio.wait_for(task, 3)
+            else:
+                task.cancel()
+                release.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(task, 3)
+            assert posts.call_count == 0
+        assert reads[0] == 2
+    finally:
+        release.set()
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         await client.close()

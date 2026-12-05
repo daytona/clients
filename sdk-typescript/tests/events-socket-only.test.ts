@@ -5347,3 +5347,63 @@ it.each(['reconnect', 'final check'] as const)('a wait that re-enters the batche
     jest.restoreAllMocks()
   }
 })
+
+it.each([
+  ['delete', 'joined'],
+  ['delete', 'stored'],
+  ['wait', 'joined'],
+  ['wait', 'stored'],
+] as const)('a %s whose target is a refuted report takes a lag-free terminal read it %s', async (call, path) => {
+  // A wait for started sees deleted@1; its confirming read shows booting,
+  // which refutes the report. A delete (or a wait for destroyed) whose target
+  // is that report then registers on it. The next read shows failed: error is
+  // one of the later wait's terminal states, and no lag can show it, so that
+  // read decides it (with the read's reason), whether the wait joined the read
+  // or took it stored. Python's twin is in tests/test_events_socket_only.py;
+  // Go decides from the read too.
+  useVirtualTime()
+  jest.spyOn(Math, 'random').mockReturnValue(0)
+  let failed = false
+  const api = fakeApi(() => (failed ? 'failed' : 'booting'))
+  const plainGet = api.instance.get as jest.Mock
+  const answer = plainGet.getMockImplementation()!
+  plainGet.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+    const response = await answer(url, config) as { data: SandboxDto; headers: Record<string, string> }
+    return url === '/sandboxes/batch-wait' ? response : { ...response, data: { ...response.data, error: failed ? 'deletion failed' : null } }
+  })
+  ;(api.instance as unknown as { delete: jest.Mock }).delete = jest.fn(async () => ({ data: {}, headers: {} }))
+  const ws = new FakeWebSocket()
+  const h = hub(api, [ws], { finalCheckReserveMs: 0 })
+  const sid = 'abc-regiona'
+  // Holds the subscription once the first wait has ended (stored path).
+  const queued = targetPredicate(new Set<SandboxState>(['queued']), new Set<SandboxState>())
+  try {
+    let firstError: unknown
+    void h.wait(sid, started(), { timeout: 0, reader: api.instance }).catch((error: unknown) => { firstError = error })
+    await advanceUntil(() => ws.subscribed().length === 1)
+    ws.inject({ type: 'event', id: sid, status: 'deleted', version: 1 })
+    await advanceUntil(() => api.singleReads.length === 1)
+    failed = true
+    if (path === 'stored') {
+      void h.wait(sid, queued, { timeout: 0, reader: api.instance }).catch(() => undefined)
+      // The 2 s re-read shows failed: the first wait ends with it.
+      await jest.advanceTimersByTimeAsync(2_500)
+      expect(firstError).toBeInstanceOf(SandboxTerminalStateError)
+      expect(api.singleReads).toHaveLength(2)
+    }
+    const sandbox = makeSandbox(detail(sid, 'booting'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+    let outcome: unknown = 'pending'
+    void (call === 'delete' ? sandbox.delete({ timeoutSeconds: 0 }) : sandbox.wait({ until: 'destroyed', timeoutSeconds: 0 }))
+      .then(() => { outcome = 'ok' }, (error: unknown) => { outcome = error })
+    await jest.advanceTimersByTimeAsync(2_500)
+    expect(outcome).toBeInstanceOf(SandboxTerminalStateError)
+    expect(outcome).toMatchObject({ state: 'error', rawState: 'failed', reason: 'deletion failed', operation: call })
+    expect([sandbox.state, sandbox.error]).toEqual(['error', 'deletion failed'])
+    // No more reads after the one that decided.
+    await jest.advanceTimersByTimeAsync(65_000)
+    expect(api.singleReads).toHaveLength(2)
+  } finally {
+    await h.detach()
+    jest.restoreAllMocks()
+  }
+})

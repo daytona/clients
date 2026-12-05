@@ -841,6 +841,13 @@ _CONFIRM_REREAD_S: Final = (2.0, 4.0, 8.0, 16.0)
 _CONFIRM_REREAD_MAX_S: Final = 30.0
 
 
+def _lag_free(read: WaitOutcome, report: WaitOutcome) -> bool:
+    """Whether a confirming read's terminal state decides a wait: one no lag
+    can show, or the reported state itself, shown again (an operation's own
+    failure state). Another terminal state may be the read lagging behind."""
+    return read.state in _IRREVERSIBLE or read.state == report.state
+
+
 def _confirm_reread_after(reads: int) -> float:
     """The pause before the next read of a report read ``reads`` times."""
     if reads <= len(_CONFIRM_REREAD_S):
@@ -3323,13 +3330,16 @@ class WaitHub:
                 continue
             reported = _evaluate(w.predicate, report.state, w.sandbox_id)
             if reported != "reject":
-                # The report was no terminal state for this wait: only a
-                # target the read shows decides it. When the report is its
-                # target (a repeat of a refuted report), a read that does not
-                # show it refutes it for this wait too: the re-reads go on, so
-                # a commit with no new frame is still seen.
-                if _evaluate(w.predicate, outcome.state, w.sandbox_id) == "resolve":
-                    self._settle(w, outcome, "resolve")
+                # The report was no terminal state for this wait; the read
+                # still decides it by the wait's own predicate, as any
+                # confirming read does: a target, or one of its terminal
+                # states that no lag can show (:meth:`_judge`'s guard). When
+                # the report is its target (a repeat of a refuted report), any
+                # other read refutes it for this wait too: the re-reads go on,
+                # so a commit with no new frame is still seen.
+                verdict = _evaluate(w.predicate, outcome.state, w.sandbox_id)
+                if verdict == "resolve" or (verdict == "reject" and _lag_free(outcome, report)):
+                    self._settle(w, outcome, verdict)
                 elif reported == "resolve":
                     refuted = True
                 continue
@@ -3343,7 +3353,7 @@ class WaitHub:
         if verdict == "resolve":
             self._settle(w, outcome, verdict)
             return False
-        if verdict == "reject" and (outcome.state in _IRREVERSIBLE or outcome.state == report.state):
+        if verdict == "reject" and _lag_free(outcome, report):
             # A terminal state no lag can show, or the reported one again (an
             # operation's own failure state): the read's state and reason
             # decide.

@@ -1211,10 +1211,12 @@ class AsyncSandbox:
         :class:`AuthenticationError` (401, ``UNAUTHORIZED``, source ``SDK``),
         and a stream ticket refused with 401 or 403 ends them with that API
         error; neither is read in batches.
-        ``read_after_target`` (a macOS start or resume, whose boot mode and
-        reservation change; asked when the report arrives, since a read during
-        the wait may have learned the class) follows a reported target with one
-        read while the budget lasts (none after ``destroyed``); that read
+        ``read_after_target`` (a macOS sandbox coming up: a start, its
+        settling wait, a resume, the create and fork waits, whose boot mode
+        and reservation change; asked when the report arrives, since a read
+        during the wait may have learned the class) follows a report of
+        ``started`` with one read while the budget lasts (none after a
+        settled ``paused`` or ``stopped``, or ``destroyed``); that read
         decides the same way (a failed read keeps the reported target), so the
         handle never returns outside the target states.
         ``missing_is_destroyed`` (delete) reads a missing sandbox as ``destroyed``.
@@ -1825,6 +1827,9 @@ class AsyncSandbox:
             raise create_error("fork name must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK")
         if memory is not None and not isinstance(memory, bool):
             raise create_error("fork memory must be a boolean", 400, "BAD_REQUEST", "SDK")
+        # The id is the fork request's path id: refused before the source is
+        # read, as Go refuses it.
+        path_segment(self.id, "sandbox id")
         class_known = self.sandbox_class is not None
         # wait_seconds=0 is one request, as for create: the route is the same
         # for every class, so an unknown class is not read first; the fork then

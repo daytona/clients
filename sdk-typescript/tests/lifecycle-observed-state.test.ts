@@ -274,3 +274,24 @@ it.each(['answers', 'fails'] as const)('a macOS start whose settling wait sees s
   expect(post).not.toHaveBeenCalled()
   expect(sandbox.macBootMode).toBe(read === 'answers' ? 'warm' : undefined)
 })
+
+it('a close during the read after a macOS settling wait saw started wins', async () => {
+  // Given a macOS start that finds the sandbox stopping, a settling wait the
+  // events hub ends on started, and a close that begins while the read after
+  // the target is on the wire (whose answer still arrives).
+  const api = createHttpClient('http://api.invalid')
+  const closing = new AbortController()
+  const hub = new WaitHub('http://api.invalid', 'key', { enabled: true }, async () => { throw new Error('unexpected socket') }, api)
+  jest.spyOn(hub, 'wait').mockResolvedValue({ state: 'started', rawState: 'running' })
+  const post = jest.spyOn(api, 'post')
+  jest.spyOn(api, 'get')
+    .mockResolvedValueOnce(macosDetail('stopping'))
+    .mockImplementationOnce(async () => {
+      closing.abort()
+      return macosDetail('running')
+    })
+  const sandbox = createSandbox(MACOS, api, undefined, 'key', undefined, {}, undefined, { closed: closing.signal }, hub)
+  // When / Then: the close wins over the observed success.
+  await expect(sandbox.start({ timeoutSeconds: 30 })).rejects.toBeInstanceOf(ClientClosedError)
+  expect(post).not.toHaveBeenCalled()
+})

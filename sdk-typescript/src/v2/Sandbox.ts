@@ -1087,6 +1087,9 @@ export class Sandbox {
       body.memory = options.memory
     }
     if (options.autoDelete !== undefined && typeof options.autoDelete !== 'boolean') throw badRequest('autoDelete must be a boolean')
+    // The id is the fork request's path id: refused before the source is
+    // read, as Go refuses it.
+    pathSegment(this.id, 'sandbox id')
     const sourcePersistent = this.persistent
     // waitSeconds 0 is one request, as for create: the route is the same for
     // every class, so an unknown class is not read first; the fork then carries
