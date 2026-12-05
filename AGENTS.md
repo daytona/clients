@@ -1371,9 +1371,10 @@ TypeScript tool).
   the exception in Python
   and TypeScript, which end its waits with `AuthenticationError` (401
   `UNAUTHORIZED`, source `SDK`) and read nothing (`_MAX_CREDENTIAL_REFUSALS` /
-  `MAX_CREDENTIAL_REFUSALS`), while Go reads them in batches, where the API's
-  own refusal ends them, and tries the stream again after the fallback window
-  (`reconnect.go`); a mint refused with 401 or 403 ends the socket's waits
+  `MAX_CREDENTIAL_REFUSALS`), while Go moves them to the batched reads for
+  the rest of their wait, where the API's own refusal ends them, and tries
+  the stream again after the fallback window, for waits that start later
+  (`reconnect.go`: `releaseAll`, `retryAt`); a mint refused with 401 or 403 ends the socket's waits
   with that error in Python and TypeScript (`_AuthError` / `AuthErrorInternal`),
   while Go marks the socket permanently unavailable and reads them in
   batches, where the API's own refusal decides (`eventsFailure`)), the waits
@@ -1552,7 +1553,7 @@ TypeScript tool).
   server's retry hint; only the backoff is capped. A batched result that
   arrives once the budget is spent does not end the wait (Go checks the
   deadline first, as the Python and TypeScript timers settle it). Every `SandboxTerminalStateError` carries the wire status it
-  knows as `raw_state` / `rawState`, and one raised from a read or a
+  knows as Python `raw_state`, TypeScript `rawState` and Go `RawState`, and one raised from a read or a
   reason-bearing frame the reason too (`failed` and `lost` share the public
   `error`, so a reason read for one never labels the other); a slim terminal
   frame borrows the reason of a matching full read for the raised error only.

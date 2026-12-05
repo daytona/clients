@@ -1816,9 +1816,14 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
 - **A stream that refuses the credential three times in a row** (three
   closes with code `4401` in a row; the stream's first frame, or a close or
   failed connect of another kind, starts the count again, while a refused
-  stream ticket (429) leaves it as it is) is the exception: it ends that stream's waits with `AuthenticationError` (401,
-  `UNAUTHORIZED`), and they are not read in batches. A stream ticket
-  refused with 401 or 403 ends them the same way, with that error.
+  stream ticket (429) leaves it as it is) is the exception: it ends that
+  stream's waits with `AuthenticationError` (401, `UNAUTHORIZED`, source
+  `SDK`, so it can be told apart from the API's own refusal), and they are
+  not read in batches. A stream ticket refused with 401 or 403 ends them
+  the same way, with the API's own error. The first two `4401` closes are
+  retried after the reconnect back-off (under 1 s), with no batched reads.
+  A wait that starts later tries the stream again; until the stream sends a
+  frame, one more `4401` ends it at once.
 - **A sandbox id too long for any request** (more than 10,997 encoded
   bytes), and **an id of another kind** (a volume, image, snapshot or
   function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body,
