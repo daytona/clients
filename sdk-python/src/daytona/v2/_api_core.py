@@ -596,6 +596,12 @@ def expect_sandbox_detail(value: TransportPayload) -> Sandbox:
             field = value.get(key)
             if isinstance(field, str) and not field.strip():
                 raise create_error(f"sandbox detail response is missing its {key}", 400, "BAD_REQUEST", "SDK")
+        # The id is the path id of every request the handle makes: `.`, `..`
+        # or a surrogate would resolve to another path (as create and fork
+        # responses, and Go, refuse it).
+        sandbox_id = value.get("id")
+        if isinstance(sandbox_id, str) and not usable_path_id(sandbox_id):
+            raise create_error("sandbox detail response has an unusable id", 400, "BAD_REQUEST", "SDK")
         # The contract's int32 bound, which the generated model does not check.
         port = value.get("ssh_gateway_port")
         if isinstance(port, int) and not isinstance(port, bool) and port > INT32_MAX:

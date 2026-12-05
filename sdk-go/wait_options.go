@@ -30,12 +30,13 @@ type WaitOptions struct {
 }
 
 const (
-	waitSlice        = 30 * time.Second
-	waitReadSlack    = 5 * time.Second
-	waitMinInterval  = 200 * time.Millisecond
-	waitMaxInterval  = 2 * time.Second
-	waitFinalReserve = 5 * time.Second
-	waitEarlyProbe   = 10 * time.Second
+	waitSlice       = 30 * time.Second
+	waitReadSlack   = 5 * time.Second
+	waitMinInterval = 200 * time.Millisecond
+	waitMaxInterval = 2 * time.Second
+	// waitFinalCheck is the most of a wait's budget left when it subscribes
+	// again (contract client_rules.final_check).
+	waitFinalCheck = 15 * time.Second
 )
 
 // pollSpacing is the spacing of a wait's reads. A read that answers the same
@@ -146,37 +147,40 @@ type sandboxWait struct {
 	sandbox *Sandbox
 	// operation names the call the wait belongs to in a terminal-state error.
 	operation string
-	path      string
-	states    []SandboxState
-	terminal  []SandboxState
-	deadline  time.Time
+	// region is the sandbox's region when the wait began: with its id, it
+	// names the socket endpoint its batched reads share.
+	region   string
+	path     string
+	states   []SandboxState
+	terminal []SandboxState
+	deadline time.Time
 	// contextDeadline reports that deadline is the caller's context deadline:
 	// reaching it is the caller's context.DeadlineExceeded, not the SDK's
 	// wait timeout, even before the context's own timer has fired.
 	contextDeadline    bool
 	missingIsDestroyed bool
-	// confirmHeld takes a state the events source replays from what it held
-	// when the wait registered (stateObservation.Held), a target or a terminal
-	// state, only once a read shows it (restart's phases): that state may be
-	// from before the operation. A frame received after the wait registered is
-	// taken as for any wait. For a held state, a transiently failing read
-	// leaves the decision to the poll reads, any other failed read is returned
-	// as itself, and a spent budget is the wait's timeout.
+	// confirmHeld (restart's phases) does not take a target the events source
+	// replays from what it held when the wait registered
+	// (stateObservation.Held), which may be from before the operation: the
+	// wait re-subscribes the id, and only a snapshot answering a subscribe
+	// sent since then decides. A held terminal state gets the shared
+	// confirming read, as for any wait (sandbox_wait_confirm.go). A frame
+	// received after the wait registered is taken as for any wait.
 	confirmHeld bool
-	// readAfterMacOSTarget follows a target event with one read when the
-	// handle's class is macOS as the event arrives (a read during the wait
-	// may have learned it). An event carries the state and the error message;
-	// the boot mode and the reservation a macOS start or resume changes are in
-	// no response, so only Start and Resume set it. Other fields that move on
+	// readAfterMacOSTarget follows a target report of started with one read
+	// when the handle's class is macOS as the report arrives (a read during
+	// the wait may have learned it). An event carries the state and the error
+	// message; the boot mode and the reservation a macOS sandbox coming up
+	// changes are in neither a frame nor a batch item, so the waits of a
+	// sandbox coming up set it: Start (its settling wait included), Resume,
+	// and the create and fork waits. Other fields that move on
 	// a transition (StartedAt, StoppedAt, UpdatedAt, SpotEvictedAt,
 	// lifecycle-policy deadlines, the activity clock) stay as of the last read.
 	readAfterMacOSTarget bool
-	// lastRead is when the read that handed over to polling (one that confirmed
-	// an event, or an early probe) began, or when a failed confirming read
-	// ended; the first poll read keeps the spacing after it.
+	// lastRead is when the read after a macOS target that handed over to
+	// polling began; the first poll read keeps the spacing after it.
 	lastRead time.Time
-	// spacing paces every read of this wait the server answers at once: the
-	// events fallback, the early probes and the final reserve.
+	// spacing paces the single reads that follow a macOS target read.
 	spacing pollSpacing
 }
 
@@ -191,6 +195,19 @@ func (w *sandboxWait) terminalError(outcome stateObservation) *SandboxTerminalSt
 		SDKError: newSDKError("CONFLICT", 409, message),
 		State:    outcome.State, RawState: outcome.RawState, Reason: outcome.Reason, Operation: w.operation,
 	}
+}
+
+// ended is the closed client's or the caller's error once either has ended:
+// checked after a select took a result, which Go may pick over a close or a
+// cancellation that became ready with it. A close or a cancellation wins.
+func (w *sandboxWait) ended(ctx context.Context) error {
+	if err := w.sandbox.client.ensureOpen(); err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return transportError(ctx, ctx.Err())
+	}
+	return nil
 }
 
 func (w *sandboxWait) check(ctx context.Context) error {

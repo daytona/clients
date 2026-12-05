@@ -42,8 +42,8 @@ import {
   lifecycleBody,
   parseSandboxLifecycle,
 } from './http.js'
-import { BadRequestError, ClientTimeoutError, DaytonaError, RequestTimeoutError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
-import { eventDestinationFromHeaders } from './events.js'
+import { BadRequestError, ClientClosedError, ClientTimeoutError, DaytonaError, RequestTimeoutError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
+import { eventDestinationFromHeaders, refuseUnreadableId } from './events.js'
 import type { WaitHub } from './events.js'
 import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
 import type { IfMatchOptions } from './options.js'
@@ -476,7 +476,15 @@ export class Sandbox {
 
   /** @internal */
   public learnEventDestination(destination: string | undefined): void {
-    if (destination && this._hub !== undefined) this._hub.learn(this.id, destination)
+    if (destination && this._hub !== undefined) this._hub.learn(this.id, destination, this.region)
+  }
+
+  /**
+   * @internal The create wait: a macOS sandbox that comes up started is read
+   * once more for the boot mode and the reservation, as after a start.
+   */
+  public async waitUntilCreated(timeoutSeconds: number): Promise<void> {
+    await this.waitForState(['started'], { timeoutSeconds, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'wait' })
   }
 
   /** @internal */
@@ -622,15 +630,7 @@ export class Sandbox {
     try {
       const sandbox = await this.api.get<api.Sandbox>(`/sandboxes/${strictUriEncode(this.id)}`, requestConfig).then((response) => response.data)
       assertSandboxResponse(sandbox)
-      const observed = metadataFromSandbox(sandbox)
-      // A read that omits persistence or the fork origin keeps the value the
-      // handle already knows; one that names a value replaces it.
-      this.observed = {
-        ...observed,
-        persistent: observed.persistent ?? this.observed.persistent,
-        forkedFrom: observed.forkedFrom || this.observed.forkedFrom,
-      }
-      this.refreshToolbox(sandbox)
+      this.adoptRead(sandbox)
     } catch (error) {
       // An earlier slice/transport timer and an API HTTP 408 remain request
       // failures; only expiry of this wait's own cap is a wait timeout.
@@ -639,6 +639,56 @@ export class Sandbox {
       }
       throw error
     }
+  }
+
+  /**
+   * Take a batched read's item: its state and wire status, its error message
+   * when it carries the field (a null clears the handle's, an omitted one keeps
+   * it), and every other field it carries present and not null, which replaces
+   * the handle's. Any other field it omits, or sends as null, keeps the
+   * handle's: the API
+   * builds batch-wait items without the detail extras (labels, the lifecycle
+   * policy, spot, the run timestamps, the macOS boot mode and reservation,
+   * ...). Batch-wait items carry no toolbox proxy URL; one that does is
+   * adopted as a full read's is.
+   */
+  private adoptBatchItem(sandbox: SandboxDto): void {
+    const fresh = metadataFromSandbox(sandbox)
+    const merged: Record<string, unknown> = { ...this.observed }
+    for (const [key, value] of Object.entries(fresh)) {
+      if (key === 'labels') continue
+      if (value !== undefined) merged[key] = value
+    }
+    if (sandbox.labels !== undefined && sandbox.labels !== null) merged['labels'] = fresh.labels
+    // A carried SSH gateway replaces the handle's even when it reads as none
+    // (a blank host, port 0), as Python and Go take it: decided by the wire
+    // field's presence, then the normalised value.
+    if (sandbox.ssh_gateway_host !== undefined && sandbox.ssh_gateway_host !== null) merged['sshGatewayHost'] = fresh.sshGatewayHost
+    if (sandbox.ssh_gateway_port !== undefined && sandbox.ssh_gateway_port !== null) merged['sshGatewayPort'] = fresh.sshGatewayPort
+    merged['state'] = fresh.state
+    merged['rawState'] = fresh.rawState
+    // The API sends `error` on every item, null when no failure is recorded,
+    // describing the current state: carried (a string or null) it replaces
+    // the handle's, so a null clears a stale one, as a frame without one does;
+    // omitted it keeps the handle's.
+    if ('error' in sandbox) merged['error'] = fresh.error
+    else merged['error'] = this.observed.error
+    // SAFETY: built from the handle's own metadata and a parsed one, key by key.
+    this.observed = merged as unknown as SandboxMetadata
+    this.refreshToolbox(sandbox)
+  }
+
+  /** Take a validated full read's fields (a refresh). */
+  private adoptRead(sandbox: SandboxDto): void {
+    const observed = metadataFromSandbox(sandbox)
+    // A read that omits persistence or the fork origin keeps the value the
+    // handle already knows; one that names a value replaces it.
+    this.observed = {
+      ...observed,
+      persistent: observed.persistent ?? this.observed.persistent,
+      forkedFrom: observed.forkedFrom || this.observed.forkedFrom,
+    }
+    this.refreshToolbox(sandbox)
   }
 
   private refreshToolbox(sandbox: SandboxDto): void {
@@ -754,6 +804,9 @@ export class Sandbox {
           // has none, so it clears the handle's.
           this.observed.error = outcome.reason
         },
+        adopt: (detail) => { this.adoptBatchItem(detail) },
+        adoptRead: (detail) => { this.adoptRead(detail) },
+        api: this.api,
         closed: this.httpOptions?.closed,
       }, states, options)
     } catch (error) {
@@ -770,8 +823,9 @@ export class Sandbox {
    * sending start or resume, using the same timeout budget. A sandbox that is
    * already `starting` (a start or resume another caller sent) is waited for
    * without a new request; when that operation fails and the sandbox returns
-   * to `stopped` or `paused`, this throws `SandboxTerminalStateError` once the
-   * wait's long-poll reads confirm either state (up to one 30-second slice).
+   * to `stopped` or `paused`, this throws `SandboxTerminalStateError` once that
+   * state is confirmed (see the README's "How waits work"; without the events
+   * stream, up to one 30-second held read later).
    *
    * A stopped macOS sandbox starts with its disk and size on any Mac of the
    * organization (the handle reads the sandbox once more after the events
@@ -794,8 +848,12 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     let timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const deadline = waitDeadline(timeoutSeconds)
     await this.refreshData()
+    // A close that began while the read was on the wire wins, also over an
+    // already started sandbox, which needs nothing more.
+    if (this.httpOptions?.closed?.aborted === true) throw new ClientClosedError()
     if (this.state === 'stopping' || this.state === 'pausing') {
       // The in-flight operation must finish before start or resume.
       if (deadline !== undefined) {
@@ -804,7 +862,12 @@ export class Sandbox {
           throw new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
         }
       }
-      await this.waitForState(['started', 'paused', 'stopped'], { timeoutSeconds, operation: 'start' })
+      // Settling `started` (another caller started it) ends the call: a macOS
+      // sandbox is read once more, as after a start.
+      await this.waitForState(['started', 'paused', 'stopped'], { timeoutSeconds, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'start' })
+      // Observed started is the call's success, even when its read after the
+      // target spent the budget. (The wait moved the state: read it anew.)
+      if ((this.state as SandboxState | undefined) === 'started') return
       if (deadline !== undefined) {
         timeoutSeconds = (deadline - Date.now()) / 1000
         if (timeoutSeconds <= 0) {
@@ -842,6 +905,7 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/stop`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     await this.waitForState(['stopped'], { timeoutSeconds, operation: 'stop' })
@@ -850,8 +914,9 @@ export class Sandbox {
   /**
    * Pause the sandbox with its memory and wait until it is paused.
    * A return to started means the pause failed; this then throws
-   * `SandboxTerminalStateError` once the wait's reads confirm it, after up to
-   * one 30-second long-poll read. A paused macOS sandbox keeps
+   * `SandboxTerminalStateError` once that state is confirmed (see the README's
+   * "How waits work"; without the events stream, up to one 30-second held read
+   * later). A paused macOS sandbox keeps
    * its memory on its Mac. With auto-renew on, it keeps its reservation
    * renewing; otherwise the sandbox is stopped, with its disk, before the
    * reservation ends. Only a persistent sandbox can pause (`persistent: true`
@@ -861,6 +926,7 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/pause`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     await this.waitForState(['paused'], { timeoutSeconds, terminalStates: PAUSE_TERMINAL_STATES, operation: 'pause' })
@@ -892,6 +958,7 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/resume`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // Asked when the events report arrives: a handle built from an id alone
@@ -910,14 +977,20 @@ export class Sandbox {
    *
    * The wait counts `started` only after it has seen the sandbox leave it
    * (`stopping`, `stopped` or a start state), so the `started` before the
-   * restart never ends it. A target state the events stream reports during the
-   * wait ends a step of it with no read. A terminal state it reports gets one
-   * confirming read, which decides, except `destroyed`; when that read fails,
-   * the reported state is thrown. A state the events stream already held when a
-   * step began (possibly from before the restart), target or terminal, counts
-   * only once a read shows it, except a held `destroyed`; when that read fails
-   * transiently, the long-poll reads decide, any other failed read is thrown as
-   * itself, and a spent budget is the timeout.
+   * restart never ends it. Each step waits as the README's "How waits work"
+   * describes: a terminal report is confirmed by one read only while budget
+   * remains, and with the budget spent, or when that read fails, the reported
+   * state is thrown; a target state the events stream already held when a step
+   * began (possibly from before the restart) counts only once a fresh snapshot
+   * shows it. A confirming read can also refute the report (it shows a state
+   * the step goes on through): the step keeps waiting, and a report the stream
+   * keeps repeating is read again on the back-off the README describes.
+   * Refused credentials, a closed client and a missing sandbox end the wait
+   * with their own error instead, with one exception: when the events stream
+   * reported `destroyed` and the confirming read no longer finds the sandbox,
+   * that confirms the report and `SandboxTerminalStateError` is thrown. (A
+   * missing sandbox a batched read finds with no stream is `NotFoundError`;
+   * only `delete()` takes it as done.)
    *
    * Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so
    * does a return to `stopped` or `paused` once the wait has seen the start
@@ -939,6 +1012,7 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/restart`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // The budget counts from acceptance, as for the other lifecycle verbs.
@@ -952,8 +1026,9 @@ export class Sandbox {
       return left
     }
     // The events hub may hold a state from before the restart (its `started`
-    // above all): a state it held when a step registered counts once a read
-    // shows it; a frame received since needs no read.
+    // above all): a target it held when a step registered counts once the
+    // snapshot answering a fresh subscribe shows it; a frame received since
+    // needs no confirmation.
     await this.waitForState(RESTART_LEFT_STARTED_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true, operation: 'restart' })
     if (this.state === 'stopping' || this.state === 'stopped') {
       await this.waitForState(RESTART_START_STATES, { timeoutSeconds: remainingSeconds(), creatingTarget: true, confirmHeld: true, operation: 'restart' })
@@ -1021,6 +1096,9 @@ export class Sandbox {
       body.memory = options.memory
     }
     if (options.autoDelete !== undefined && typeof options.autoDelete !== 'boolean') throw badRequest('autoDelete must be a boolean')
+    // The preflight of every lifecycle call: an id no request can carry, or a
+    // well-formed id of another kind, is refused before the source is read.
+    refuseUnreadableId(this.id)
     const sourcePersistent = this.persistent
     // waitSeconds 0 is one request, as for create: the route is the same for
     // every class, so an unknown class is not read first; the fork then carries
@@ -1120,7 +1198,9 @@ export class Sandbox {
     const remainingSeconds = deadline === undefined ? 0 : (deadline - Date.now()) / 1000
     if ((deadline === undefined || remainingSeconds > 0) && !states.some((state) => state === fork.state)) {
       try {
-        await fork.waitForState(states, { timeoutSeconds: remainingSeconds })
+        // A macOS fork that comes up started is read once more for the boot
+        // mode and the reservation, as after a start.
+        await fork.waitForState(states, { timeoutSeconds: remainingSeconds, readAfterTarget: () => fork.sandboxClass === 'macos' })
       } catch (error) {
         if (!(error instanceof DaytonaError) || error instanceof TransferCancelledError) throw error
       }
@@ -1132,7 +1212,15 @@ export class Sandbox {
    * Delete the sandbox and wait until destroyed (or no longer found). An
    * `error` state throws {@link SandboxTerminalStateError}; one the events hub
    * reports is confirmed with one read first, while the wait has budget left
-   * and unless it already came from a full read.
+   * and unless it already came from a full read; with the budget spent, or
+   * when that read fails, the reported state is thrown. Refused credentials
+   * and a closed client end the wait with their own error instead. "No
+   * longer found" is a plain read of the sandbox answering 404, a complete
+   * batched read whose successful answer omits it, or the events stream's
+   * not-found as the README describes. A batched read request that fails is
+   * never a missing sandbox and never completes the delete: a transient
+   * failure is retried within the budget, and any other ends the wait with
+   * its error (the request's own 404 as `NotSupportedError`, 501).
    * Deleting the sandbox's image or snapshot right afterwards may still be
    * refused with 409 for a while: `images.delete()` and `snapshots.delete()`
    * retry it when the API answers `SANDBOX_TRANSITION_IN_PROGRESS`, and throw a
@@ -1142,6 +1230,7 @@ export class Sandbox {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    refuseUnreadableId(this.id)
     const r = await this.api.delete(`/sandboxes/${strictUriEncode(this.id)}`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     await this.waitForState(['destroyed'], { timeoutSeconds, terminalStates: ['error'], missingIsDestroyed: true, operation: 'delete' })
@@ -1310,24 +1399,30 @@ export class Sandbox {
    * `timeoutSeconds` is a caller wait budget in seconds. The default is 60; `0`,
    * or a value above about 24.8 days (the timer maximum), waits without a deadline. Timeout raises {@link RequestTimeoutError}, and
    * a terminal state before the target raises {@link SandboxTerminalStateError}.
-   * A wait decided by a target event from the sandbox events stream makes no further
-   * request. A terminal event (`error`, `destroying`) gets one confirming read before
-   * the wait throws, except after a `destroyed` report, once the budget is spent, or
-   * when that state already came from a full read; when that read is skipped or fails,
-   * the handle carries the reported state and the wait throws it. The handle takes an
-   * event's state and error message (an event without one clears the handle's), and keeps
-   * its other fields, `startedAt`, `stoppedAt`, `updatedAt`, `spotEvictedAt`, the
-   * lifecycle-policy deadlines and the activity clock included, as of the last read
-   * (`refreshData()` reloads them). Only `start()` and `resume()` of a macOS sandbox read
-   * once more after the target event, while budget remains and never after `destroyed`,
-   * for the boot mode and the reservation; a failed read keeps the observed success.
-   * When the events hub has reported nothing decisive, the last part
-   * of a bounded budget (up to 5 s) reads the state from the server, so a state the
-   * hub missed still ends the wait; the same holds for the other lifecycle waits and
-   * the create and fork waits.
+   * How the wait observes the sandbox (the events stream, the one read that
+   * confirms a terminal report while budget remains, the final check, the
+   * batched reads with no stream, the macOS read after `started`) is described
+   * in the README's "How waits work"; with the budget spent, or when the
+   * confirming read fails, the reported state is thrown. Refused credentials,
+   * a closed client, a missing sandbox and a response that breaks the API
+   * contract (`BadRequestError`) end the wait with their own error instead (a
+   * missing sandbox after a reported `destroyed` confirms it: that throws
+   * `SandboxTerminalStateError`). The events stream's own credential refusals
+   * end the wait without batched reads: three closes in a row refusing the
+   * credential throw `AuthenticationError` (401, `UNAUTHORIZED`), and a
+   * stream ticket refused with 401 or 403 throws that API error. A batched
+   * read that fails transiently is retried within the budget; the confirming
+   * read and the final check's one read are not. The same rules hold for the
+   * other lifecycle waits; the
+   * create and fork waits observe the same way, but once the request was
+   * accepted they return the handle when their wait ends with an SDK error.
+   * The handle takes a stream report's state and error
+   * message, keeping its other fields as of the last read (`refreshData()`
+   * reloads them); a batched read also replaces every field it carries.
    */
   public async wait(options: WaitOptions = {}): Promise<this> {
     assertKnownOptions('WaitOptions', options, WAIT_KEYS)
+    refuseUnreadableId(this.id)
     // Only an omitted `until` defaults; `null` is refused, as Python refuses `None`.
     const until: unknown = options.until === undefined ? 'started' : options.until
     if (typeof until !== 'string' && !Array.isArray(until)) throw badRequest('until must be a sandbox wait state or an array of them')

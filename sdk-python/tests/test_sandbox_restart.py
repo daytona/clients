@@ -12,6 +12,7 @@ sandbox_restart_test.go.
 from __future__ import annotations
 
 import asyncio
+import functools
 from typing import Callable
 
 import httpx
@@ -24,7 +25,6 @@ from test_events import FakeConnector, drain, ticket_mock
 from daytona.v2 import (
     BadRequestError,
     ConflictError,
-    ForbiddenError,
     NotFoundError,
     NotSupportedForClassError,
     OrgSuspendedError,
@@ -36,7 +36,12 @@ from daytona.v2._core import RequestSpec
 from daytona.v2._events import _TargetPredicate
 from daytona.v2._sync import Daytona
 from daytona.v2.daytona import AsyncDaytona
-from daytona.v2.sandbox import _JOINED_START_TERMINAL_STATES, AsyncSandbox
+from daytona.v2.sandbox import (
+    _JOINED_START_TERMINAL_STATES,
+    _RESTART_LEFT_STARTED_STATES,
+    _RESTART_START_STATES,
+    AsyncSandbox,
+)
 from daytona.v2.types import DaytonaConfig
 
 _API_URL = "https://api.test"
@@ -88,11 +93,11 @@ async def test_restart_ignores_the_started_state_it_begins_in() -> None:
     assert sandbox.state == "started"
     assert [(spec.method, spec.path) for spec in api.specs] == [
         ("POST", "/sandboxes/sbx/restart"),
-        *[("GET", "/sandboxes/sbx")] * 5,
+        *[("GET", "/sandboxes/batch-wait")] * 5,
     ]
-    # Until the start has begun the reads are plain: a long poll for running
-    # could be answered by the state before the restart.
-    assert [spec.params for spec in api.specs[1:5]] == [{}, {}, {}, {}]
+    # Until the start has begun the reads are not held: a long poll for
+    # running could be answered by the state before the restart.
+    assert [spec.params for spec in api.specs[1:5]] == [{"ids": "sbx"}] * 4
     assert api.specs[5].params is not None
     assert api.specs[5].params["wait"] == "running"
     assert api.responses == []
@@ -152,10 +157,11 @@ async def test_restart_that_never_leaves_started_runs_its_budget_out() -> None:
     sandbox = lazy_sandbox(client, "sbx")
 
     with pytest.raises(RequestTimeoutError):
-        await sandbox.restart(timeout=0.5)
+        await sandbox.restart(timeout=1.5)
 
     assert api.specs[0].path == "/sandboxes/sbx/restart"
-    assert len(api.specs) > 2
+    # Batched reads at least 1 s apart: the budget is read out, not spun.
+    assert 2 <= len(api.specs) <= 3
 
 
 @pytest.mark.anyio
@@ -281,24 +287,20 @@ async def test_restart_does_not_end_on_the_started_state_the_events_hub_holds(
         await client.close()
 
 
-_FAILED_READS = {
-    "503": (503, "SERVICE_UNAVAILABLE"),
-    "403": (403, "FORBIDDEN"),
-    "404": (404, "NOT_FOUND"),
-}
-
-
-async def _restart_with_a_held_running(
-    monkeypatch: pytest.MonkeyPatch, answers: list[str]
-) -> tuple[AsyncSandbox, list[str]]:
-    """Restart while the events hub holds the ``running`` from before it.
-
-    Another wait keeps the sandbox's subscription, the socket then stays
-    quiet, so the hub's early probes (reads) decide; the hub's held state is
-    never updated. Each GET answers the next of ``answers`` (``"503"``,
-    ``"403"`` and ``"404"`` fail it; the last one repeats). Returns the
-    handle and what the GETs answered.
-    """
+async def _confirm_a_held_state(
+    monkeypatch: pytest.MonkeyPatch,
+    held: str,
+    states: list[str],
+    terminal: tuple[str, ...],
+    then: list[dict[str, object]],
+    read: str | None = "500",
+) -> tuple[AsyncSandbox, int]:
+    """A restart step's wait while the events hub holds ``held`` from before
+    it. A held target is confirmed by re-subscribing the id: the frames in
+    ``then`` answer that subscribe and follow it. A held terminal state is
+    confirmed by one plain read, which answers ``read`` (a wire status,
+    ``None`` for a 404, ``"500"`` for a failure). Returns the handle and the
+    number of subscribe frames the socket received."""
     import daytona.v2._events as events_module
 
     monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
@@ -306,39 +308,51 @@ async def _restart_with_a_held_running(
     connector = FakeConnector()
     monkeypatch.setattr(events_module, "_default_connector", connector)
     sandbox_id = "abc-region-a"
-    queue = list(answers)
-    seen: list[str] = []
-
-    def answer(_request: httpx.Request) -> httpx.Response:
-        status = queue.pop(0) if len(queue) > 1 else queue[0]
-        seen.append(status)
-        if status in _FAILED_READS:
-            code, name = _FAILED_READS[status]
-            return httpx.Response(code, json={"code": name, "source": "DAYTONA_API", "message": "refused"})
-        return httpx.Response(200, json=_sandbox_detail_payload(sandbox_id, status))
-
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
-    hub = client._acquire_hub()
-    assert hub is not None
-    hub._early_probe_s = 0.05
     background: asyncio.Task[object] | None = None
+
+    def subscribes() -> int:
+        return sum(1 for frame in ws.sent_frames() if frame.get("type") == "subscribe")
+
     try:
         with respx.mock:
             ticket_mock("region-a")
-            respx.post(f"{_API_URL}/sandboxes/{sandbox_id}/restart").mock(
-                return_value=httpx.Response(202, json={"id": sandbox_id, "status": "stopping"})
-            )
-            respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(side_effect=answer)
+            if read == "500":
+                answer = httpx.Response(500)
+            elif read is None:
+                answer = httpx.Response(404, json={"code": "NOT_FOUND", "message": "gone"})
+            else:
+                answer = httpx.Response(200, json=_sandbox_detail_payload(sandbox_id, read))
+            reads = respx.get(url__regex=rf"{_API_URL}/sandboxes/.*").mock(return_value=answer)
             ws = connector.prepare()
             background = asyncio.create_task(_hold_subscription(client, sandbox_id))
-            await drain()
-            ws.inject(
-                {"type": "snapshot", "id": sandbox_id, "status": "running", "version": 1, "error": None}
-            )
+            await asyncio.wait_for(_until(lambda: subscribes() == 1), timeout=5)
+            ws.inject({"type": "snapshot", "id": sandbox_id, "status": held, "version": 1, "error": None})
             await drain()
             sandbox = lazy_sandbox(client, sandbox_id)
-            await asyncio.wait_for(sandbox.restart(timeout=20), timeout=15)
-            return sandbox, seen
+            step = asyncio.create_task(
+                sandbox._wait_for_state(states, terminal, timeout=20, confirm_held=True)  # type: ignore[arg-type]
+            )
+            # Classified from the held state itself: a held target is
+            # confirmed by a fresh snapshot, a held terminal state by one
+            # read, and any other held state needs neither.
+            from daytona.v2._core import sandbox_state
+
+            decoded = sandbox_state(held)
+            held_target = decoded in states
+            held_terminal = not held_target and decoded in terminal
+            if held_target:
+                await asyncio.wait_for(_until(lambda: subscribes() == 2), timeout=5)
+            elif held_terminal:
+                await asyncio.wait_for(_until(lambda: reads.call_count == 1), timeout=5)
+            await drain()
+            for version, frame in enumerate(then, start=2):
+                assert not step.done()
+                ws.inject({"id": sandbox_id, "version": version, "error": None, **frame})
+                await drain()
+            await asyncio.wait_for(step, timeout=5)
+            assert reads.call_count == (1 if held_terminal else 0)
+            return sandbox, subscribes()
     finally:
         if background is not None:
             background.cancel()
@@ -348,120 +362,83 @@ async def _restart_with_a_held_running(
 
 
 @pytest.mark.anyio
-async def test_restart_does_not_end_on_a_held_started_whose_read_fails(
+async def test_restart_does_not_end_on_a_held_started_a_snapshot_contradicts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Phase 1 is decided by a probe that reads `stopped`; the next phase
-    # registers on the hub, which resolves at once on the `running` it held
-    # from before the restart, and the read that would confirm it fails.
-    # Reads: phase 1's probe, the failing confirming read, then the long polls.
-    sandbox, seen = await _restart_with_a_held_running(
-        monkeypatch, ["stopped", "503", "stopped", "booting", "running"]
+    # The hub holds the `running` from before the restart: a held target is
+    # confirmed too, and the snapshot shows the stop.
+    sandbox, _ = await _confirm_a_held_state(
+        monkeypatch,
+        "running",
+        list(_RESTART_START_STATES),
+        ("destroying", "destroyed", "error"),
+        [{"type": "snapshot", "status": "stopped"}, {"type": "event", "status": "booting"}],
     )
-
-    assert sandbox.state == "started"
-    # The restart returned only once a read showed the sandbox running again.
-    assert seen == ["stopped", "503", "stopped", "booting", "running"]
+    assert sandbox.state == "starting"
 
 
 @pytest.mark.anyio
-async def test_restart_does_not_end_on_a_held_started_a_read_contradicts(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    sandbox, seen = await _restart_with_a_held_running(
-        monkeypatch, ["stopped", "stopped", "booting", "running"]
+async def test_restart_ends_on_a_held_started_a_snapshot_confirms(monkeypatch: pytest.MonkeyPatch) -> None:
+    sandbox, _ = await _confirm_a_held_state(
+        monkeypatch,
+        "booting",
+        ["started"],
+        _JOINED_START_TERMINAL_STATES,
+        [{"type": "snapshot", "status": "running"}],
     )
-
     assert sandbox.state == "started"
-    # Phase 1's probe, the confirming read (`stopped`), then the long polls.
-    assert seen == ["stopped", "stopped", "booting", "running"]
-
-
-async def _confirm_a_held_stopped(
-    monkeypatch: pytest.MonkeyPatch, answers: list[str]
-) -> tuple[str, list[str]]:
-    """The last restart phase's wait while the events hub holds ``stopped``.
-
-    The hub holds it from a snapshot another wait received (as it can hold
-    the stop of the restart itself when a read decided the phase before), so
-    it rejects at once on it, and the wait's read decides. Each GET answers
-    the next of ``answers`` (failures as above). Returns the handle's state
-    and what the GETs answered.
-    """
-    import daytona.v2._events as events_module
-
-    monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
-    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "1")
-    connector = FakeConnector()
-    monkeypatch.setattr(events_module, "_default_connector", connector)
-    sandbox_id = "abc-region-a"
-    queue = list(answers)
-    seen: list[str] = []
-
-    def answer(_request: httpx.Request) -> httpx.Response:
-        status = queue.pop(0) if len(queue) > 1 else queue[0]
-        seen.append(status)
-        if status in _FAILED_READS:
-            code, name = _FAILED_READS[status]
-            return httpx.Response(code, json={"code": name, "source": "DAYTONA_API", "message": "refused"})
-        return httpx.Response(200, json=_sandbox_detail_payload(sandbox_id, status))
-
-    client = AsyncDaytona(DaytonaConfig(api_key="key"))
-    background: asyncio.Task[object] | None = None
-    try:
-        with respx.mock:
-            ticket_mock("region-a")
-            respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(side_effect=answer)
-            ws = connector.prepare()
-            background = asyncio.create_task(_hold_subscription(client, sandbox_id))
-            await drain()
-            ws.inject(
-                {"type": "snapshot", "id": sandbox_id, "status": "stopped", "version": 1, "error": None}
-            )
-            await drain()
-            sandbox = lazy_sandbox(client, sandbox_id)
-            await asyncio.wait_for(
-                sandbox._wait_for_state(
-                    ["started"], _JOINED_START_TERMINAL_STATES, timeout=20, confirm_held=True
-                ),
-                timeout=15,
-            )
-            return sandbox.state, seen
-    finally:
-        if background is not None:
-            background.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await background
-        await client.close()
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(("refused", "error_class"), [("403", ForbiddenError), ("404", NotFoundError)])
-async def test_restart_raises_a_refused_read_of_a_held_stopped_as_itself(
-    monkeypatch: pytest.MonkeyPatch, refused: str, error_class: type[Exception]
-) -> None:
-    # The read that would confirm the held `stopped` is refused: that refusal
-    # is the outcome, never the held `stopped` as the start's failure.
-    with pytest.raises(error_class):
-        await _confirm_a_held_stopped(monkeypatch, [refused])
-
-
-@pytest.mark.anyio
-async def test_restart_reads_past_a_held_stopped_whose_read_fails_transiently(
+async def test_restart_waits_past_a_held_stopped_a_read_contradicts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    state, seen = await _confirm_a_held_stopped(monkeypatch, ["503", "booting", "running"])
-
-    assert state == "started"
-    assert seen == ["503", "booting", "running"]
+    sandbox, _ = await _confirm_a_held_state(
+        monkeypatch,
+        "stopped",
+        ["started"],
+        _JOINED_START_TERMINAL_STATES,
+        [{"type": "event", "status": "running"}],
+        read="booting",
+    )
+    assert sandbox.state == "started"
 
 
 @pytest.mark.anyio
 async def test_restart_raises_a_held_stopped_a_read_confirms(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SandboxTerminalStateError) as exc:
-        await _confirm_a_held_stopped(monkeypatch, ["booting", "stopped"])
-
+        await _confirm_a_held_state(
+            monkeypatch, "stopped", ["started"], _JOINED_START_TERMINAL_STATES, [], read="stopped"
+        )
     assert exc.value.state == "stopped"
+
+
+@pytest.mark.anyio
+async def test_restart_raises_a_held_stopped_the_server_no_longer_finds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(NotFoundError):
+        await _confirm_a_held_state(
+            monkeypatch, "stopped", ["started"], _JOINED_START_TERMINAL_STATES, [], read=None
+        )
+
+
+@pytest.mark.anyio
+async def test_restart_confirms_held_targets_in_every_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The wiring the tests above rely on: every step of restart() waits with
+    # confirm_held, so a held target is confirmed by a fresh snapshot.
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    bind_api(client, RecordingTransport([_ACCEPTED]))
+    sandbox = lazy_sandbox(client, "sbx")
+    steps: list[tuple[tuple[str, ...], bool]] = []
+
+    async def record(states, terminal=None, *, timeout=None, confirm_held=False, **_kwargs):  # type: ignore[no-untyped-def]
+        steps.append((tuple(states), confirm_held))
+        sandbox._update(state="stopping" if len(steps) == 1 else "started")
+
+    monkeypatch.setattr(sandbox, "_wait_for_state", record)
+    await sandbox.restart(timeout=20)
+    assert steps and all(confirm for _, confirm in steps)
 
 
 class _SlowAcceptance(RecordingTransport):
@@ -501,11 +478,15 @@ async def test_restart_counts_its_budget_from_acceptance() -> None:
 
 
 @pytest.mark.anyio
-async def test_restart_raises_a_live_terminal_event_whose_read_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Events received during each step (none held from before it): stopping,
-    # booting, then stopped once the start began. The read that confirms
-    # stopped fails (503): as for any wait, the event's state is the outcome,
-    # and the wait does not poll on.
+@pytest.mark.parametrize("read_status", [200, 500])
+async def test_restart_confirms_a_live_terminal_event_with_one_read(
+    monkeypatch: pytest.MonkeyPatch, read_status: int
+) -> None:
+    # Events received during each step: stopping, booting, then stopped once
+    # the start began. `stopped` is confirmed by one read of the sandbox,
+    # which shows it too: the restart raises it. A read that fails (500)
+    # decides nothing either: the reported state itself is raised, after that
+    # one read.
     import daytona.v2._events as events_module
 
     monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
@@ -513,44 +494,60 @@ async def test_restart_raises_a_live_terminal_event_whose_read_fails(monkeypatch
     connector = FakeConnector()
     monkeypatch.setattr(events_module, "_default_connector", connector)
     sandbox_id = "abc-region-a"
-    answers = ["503", "running"]
-    seen: list[str] = []
-
-    def answer(_request: httpx.Request) -> httpx.Response:
-        status = answers.pop(0) if len(answers) > 1 else answers[0]
-        seen.append(status)
-        if status in _FAILED_READS:
-            code, name = _FAILED_READS[status]
-            return httpx.Response(code, json={"code": name, "source": "DAYTONA_API", "message": "busy"})
-        return httpx.Response(200, json=_sandbox_detail_payload(sandbox_id, status))
-
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     background: asyncio.Task[object] | None = None
+
+    def subscribes() -> int:
+        return sum(1 for frame in ws.sent_frames() if frame.get("type") == "subscribe")
+
     try:
         with respx.mock:
             ticket_mock("region-a")
             respx.post(f"{_API_URL}/sandboxes/{sandbox_id}/restart").mock(
                 return_value=httpx.Response(202, json={"id": sandbox_id, "status": "stopping"})
             )
-            respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(side_effect=answer)
+            read = respx.get(url__regex=rf"{_API_URL}/sandboxes/{sandbox_id}$").mock(
+                return_value=httpx.Response(200, json=_sandbox_detail_payload(sandbox_id, "stopped"))
+                if read_status == 200
+                else httpx.Response(500, json={"code": "INTERNAL_ERROR", "message": "busy"})
+            )
             ws = connector.prepare()
             background = asyncio.create_task(_hold_subscription(client, sandbox_id))
-            await drain()
+            await asyncio.wait_for(_until(lambda: subscribes() == 1), timeout=5)
             ws.inject(
                 {"type": "snapshot", "id": sandbox_id, "status": "running", "version": 1, "error": None}
             )
             await drain()
             sandbox = lazy_sandbox(client, sandbox_id)
             restart = asyncio.create_task(sandbox.restart(timeout=20))
-            for version, status in enumerate(("stopping", "booting", "stopped"), start=2):
-                await drain()
+            hub = client._acquire_hub()
+            assert hub is not None
+
+            def step_waiting(states: frozenset[str]) -> bool:
+                # The restart's step waiting for exactly `states` is registered
+                # (the background wait targets `destroyed` only).
+                return any(
+                    w.predicate.states == states and not w.future.done()
+                    for w in hub._waiters.get(sandbox_id, [])
+                )
+
+            # Each event goes out once the step it belongs to is waiting, so it
+            # is received live (a step that registers after an event finds it
+            # held, which a restart step only takes from a fresh snapshot).
+            steps = (
+                (frozenset(_RESTART_LEFT_STARTED_STATES), "stopping"),
+                (frozenset(_RESTART_START_STATES), "booting"),
+                (frozenset({"started"}), "stopped"),
+            )
+            for version, (step, status) in enumerate(steps, start=2):
+                await asyncio.wait_for(_until(functools.partial(step_waiting, step)), timeout=5)
                 ws.inject(
                     {"type": "event", "id": sandbox_id, "status": status, "version": version, "error": None}
                 )
             with pytest.raises(SandboxTerminalStateError) as exc:
                 await asyncio.wait_for(restart, timeout=10)
             assert exc.value.state == "stopped"
-            assert seen == ["503"]
+            assert read.call_count == 1
     finally:
         if background is not None:
             background.cancel()

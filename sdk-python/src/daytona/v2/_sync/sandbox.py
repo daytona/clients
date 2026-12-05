@@ -179,9 +179,18 @@ class Sandbox:
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
         value above about 24.8 days, = no deadline); running out raises :class:`RequestTimeoutError`, and an
         ``error`` state raises :class:`SandboxTerminalStateError` (one the
-        events hub reports is confirmed with one read first, while the wait
-        has budget left and unless it already came from a full read). A 404 while
-        waiting counts as destroyed. Deleting the sandbox's image or snapshot
+        events stream reports is confirmed by one read first while budget
+        remains; with the budget spent, or when that read fails, the reported
+        state is raised; a batched read decides at once, with no further
+        read). Refused credentials and a closed client end the wait with their
+        own error instead. A sandbox the server no longer finds while waiting
+        counts as destroyed: a plain read of it answering 404, a complete
+        batched read whose successful answer omits it, or the events stream's
+        not-found as the README describes. A batched read request that fails
+        is never a missing sandbox and never completes the delete: a transient
+        failure is retried within the budget, and any other ends the wait with
+        its error (the request's own 404 as :class:`NotSupportedError`, 501).
+        Deleting the sandbox's image or snapshot
         right afterwards may still be refused with 409 for a while:
         ``images.delete()`` and ``snapshots.delete()`` retry it when the API
         answers ``SANDBOX_TRANSITION_IN_PROGRESS``, and raise a plain
@@ -356,8 +365,9 @@ class Sandbox:
         and processes survive pause/resume, unlike stop/start, which keeps disk.
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
         value above about 24.8 days, = no deadline). A pause that fails returns the sandbox to ``started``; this
-        then raises :class:`SandboxTerminalStateError` once the wait's reads
-        confirm it, after up to one 30-second long-poll read. A paused macOS sandbox
+        then raises :class:`SandboxTerminalStateError` once that state is
+        confirmed (see the README's "How waits work"; without the events
+        stream, up to one 30-second held read later). A paused macOS sandbox
         keeps its memory on its Mac. With auto-renew on, it keeps its
         reservation renewing; otherwise the sandbox is stopped, with its disk,
         before the reservation ends.
@@ -417,14 +427,19 @@ class Sandbox:
 
         The wait counts ``started`` only after it has seen the sandbox leave it
         (``stopping``, ``stopped`` or a start state), so the ``started`` before the
-        restart never ends it. A target state the events stream reports during the wait
-        ends a step of it with no read. A terminal state it reports gets one confirming
-        read, which decides, except ``destroyed``; when that read fails, the reported
-        state is raised. A state the events stream already held when a step began
-        (possibly from before the restart), target or terminal, counts only once a read
-        shows it, except a held ``destroyed``; when that read fails transiently, the
-        long-poll reads decide, any other failed read is raised as itself, and a spent
-        budget is the timeout.
+        restart never ends it. Each step waits as the README's "How waits work"
+        describes: a terminal report is confirmed by one read only while budget
+        remains, and with the budget spent, or when that read fails, the
+        reported state is raised; a target state the events stream already held
+        when a step began (possibly from before the restart) counts only once a
+        fresh snapshot shows it. A confirming read can also refute the report
+        (it shows a state the step goes on through): the step keeps waiting,
+        and a report the stream keeps repeating is read again on the back-off
+        the README describes. Refused credentials, a closed client and a
+        missing sandbox end the wait with their own error instead, with one
+        exception: when the events stream reported ``destroyed`` and the
+        confirming read no longer finds the sandbox, that confirms the report
+        and :class:`SandboxTerminalStateError` is raised.
 
         Reaching ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`; so does a return to ``stopped`` or
@@ -541,8 +556,9 @@ class Sandbox:
         is already ``starting`` (a start or resume another caller sent) is
         waited for without a new request; when that operation fails and the
         sandbox returns to ``stopped`` or ``paused``, this raises
-        :class:`SandboxTerminalStateError` once the wait's long-poll reads
-        confirm either state (up to one 30-second slice).
+        :class:`SandboxTerminalStateError` once that state is confirmed (see
+        the README's "How waits work"; without the events stream, up to one
+        30-second held read later).
 
         A stopped macOS sandbox starts with its disk and size on any Mac of the
         organization (the handle reads the sandbox once more after the events
@@ -651,29 +667,27 @@ class Sandbox:
         above about 24.8 days, waits without a deadline). Running out raises :class:`RequestTimeoutError`;
         reaching ``destroyed`` or ``error`` first (or ``destroying``, unless
         ``until`` includes ``destroyed``) raises
-        :class:`SandboxTerminalStateError`. A wait decided by a target event
-        from the sandbox events stream makes no further request. A terminal
-        event (``error``, ``destroying``) gets one confirming read before the
-        wait raises, except after a ``destroyed`` report, once the budget is
-        spent, or when that state already came from a full read; when that
-        read is skipped or fails, the handle carries the reported state and the
-        wait raises it. The handle takes an event's state and error message (an
-        event without one clears the handle's), and keeps its other fields, ``started_at``,
-        ``stopped_at``, ``updated_at``, ``spot_evicted_at``, the
-        ``lifecycle_policy`` deadlines and the activity clock included, as of
-        the last read (:meth:`refresh_data` reloads them). Only :meth:`start`
-        and :meth:`resume` of a macOS sandbox read once more after the target
-        event, while budget remains and never after ``destroyed``, for the boot
-        mode and the reservation; a failed read keeps the observed success.
-        When the events hub has reported nothing decisive, the
-        last part of a bounded budget (up to 5 s) reads the state from the
-        server, so a state the hub missed still ends the wait; the same holds
-        for the other lifecycle waits and the create and fork waits. A read
-        that fails transiently (no response, a stalled read, HTTP 429 other
-        than ``LIMIT_EXCEEDED``, or a 5xx other than 501) is retried with
-        back-off within the budget, and the timeout then carries the last
+        :class:`SandboxTerminalStateError`. How the wait observes the sandbox
+        (the events stream, the confirming read of a terminal report, the
+        final check, the batched reads without a stream, the macOS read after
+        ``started``) is described in the README's "How waits work" section. A
+        terminal state the stream reports is confirmed by one read only while
+        budget remains; with the budget spent, or when that read fails, the
+        reported state is raised. Refused credentials, a closed client, a
+        missing sandbox and a response that breaks the API contract
+        (:class:`BadRequestError`) end the wait with their own error instead
+        (a missing sandbox after a reported ``destroyed`` confirms it: that
+        raises :class:`SandboxTerminalStateError`). The events stream's own
+        credential refusals end the wait without batched reads: three closes
+        in a row refusing the credential raise :class:`AuthenticationError`
+        (401, ``UNAUTHORIZED``), and a stream ticket refused with 401 or 403
+        raises that API error. A
+        read that fails transiently (no response, a stalled read, HTTP 429
+        other than ``LIMIT_EXCEEDED``, or a 5xx other than 501) is retried
+        with back-off within the budget, and the timeout then carries the last
         failure as its cause; without a deadline (``timeout=0``) it is retried
-        until the server answers or the caller cancels. Any other failed read
+        until the server answers or the caller cancels. The confirming read
+        and the final check's one read are not retried. Any other failed read
         is raised at once.
         """
         self._bridge.call(lambda: self._impl.wait(until=until, timeout=timeout))

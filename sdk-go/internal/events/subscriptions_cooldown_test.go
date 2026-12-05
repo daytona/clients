@@ -32,7 +32,7 @@ func TestLimitCooldown_whenReconcileRunsBeforeRetry(t *testing.T) {
 			s := hub.session(endpointKey{value: "a"}, "a")
 			s.entries["sbx"] = &entry[Update]{
 				sent: true, fresh: tc.fresh, heardAt: now,
-				listeners: map[*listener[Update]]struct{}{{out: make(chan Update, 1), stop: func() bool { return true }}: {}},
+				listeners: map[*listener[Update]]struct{}{{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }}: {}},
 			}
 			s.dispatch(frame{Type: "error", Code: "LIMIT", ID: tc.id})
 			loop := socketLoop[Update]{session: s, reconcile: now.Add(250 * time.Millisecond), sweepAt: now.Add(time.Second)}
@@ -62,7 +62,7 @@ func TestLimitRetryBatch_whenReconcileCoincidesWithCooldownExpiry(t *testing.T) 
 	for i := range 1001 {
 		s.entries[strconv.Itoa(i)] = &entry[Update]{
 			sent: true, heardAt: now,
-			listeners: map[*listener[Update]]struct{}{{out: make(chan Update, 1), stop: func() bool { return true }}: {}},
+			listeners: map[*listener[Update]]struct{}{{out: make(chan Update, 1), done: make(chan struct{}), stop: func() bool { return true }}: {}},
 		}
 	}
 	s.dispatch(frame{Type: "error", Code: "LIMIT"})

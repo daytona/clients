@@ -32,6 +32,9 @@ type apiRequest struct {
 	BodyFactory      func(context.Context) (io.ReadCloser, error)
 	ResponseBody     *[]byte
 	ResponseHeaders  *http.Header
+	// OnSend is called as each attempt goes on the wire (after its credential
+	// is resolved): the batched reads time their rounds from it.
+	OnSend func()
 }
 
 type (

@@ -1365,6 +1365,7 @@ describe('V2 model', () => {
     const client = new Daytona({ apiKey: 'key' })
     jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: { id: 'sbx', class: 'linux', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     jest.spyOn(clientInstance(client), 'get').mockResolvedValue({ data: { id: 'sbx', name: 'sbx', status: 'deleted', class: 'linux', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+    readsInBatches(clientInstance(client))
     const del = jest.spyOn(clientInstance(client), 'delete').mockResolvedValue({ data: {} })
     const sandbox = await client.createFromSnapshot('snap', { waitSeconds: 0, autoDelete: true })
     await sandbox[Symbol.asyncDispose]()
@@ -1982,6 +1983,7 @@ describe('V2 model', () => {
     const sandbox = lazySandbox(client, 'lazy')
     const api = clientInstance(client)
     const get = jest.spyOn(api, 'get').mockResolvedValue({ data: { id: 'lazy', status: 'stopped', class: 'macos', persistent: true, name: 'lazy', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+    readsInBatches(api)
     const put = jest.spyOn(api, 'put').mockResolvedValue({ data: { labels: { team: 'sdk', name: 'lazy' } } })
     const post = jest.spyOn(api, 'post').mockResolvedValue({ data: {} })
 
@@ -2547,99 +2549,6 @@ describe('V2 model', () => {
     expect(get.mock.calls[0]).toEqual(['/sandboxes/sbx', { timeout: 1, params: { wait: 'running', timeout_ms: 1 } }])
   })
 
-  it('waitForState re-arms a failed probe poll at the full early-probe delay', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
-    const savedEnv = process.env['DAYTONA_SANDBOX_EVENTS']
-    process.env['DAYTONA_SANDBOX_EVENTS'] = '1'
-    const client = new Daytona({ apiKey: 'key' })
-    const api = clientInstance(client)
-    const ticketApi = {
-      post: jest.fn().mockResolvedValue({ data: { ticket: 't0k3n', expires_in_ms: 30_000, subprotocol: 'daytona.events.v1' } }),
-      get: jest.fn(),
-      defaults: { timeout: 30_000 },
-    } as unknown as AxiosInstance
-    const ws = new HubTestWebSocket()
-    const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, () => ws as unknown as WebSocket, ticketApi, { earlyProbeMs: 40, noFrameTimeoutMs: 5_000 })
-    const sandbox = createSandbox({ id: 'sbx', status: 'booting' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
-    const get = jest.spyOn(api, 'get').mockRejectedValue(new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' }))
-    try {
-      const waiting = sandbox.wait({ until: 'started', timeoutSeconds: 0.13 }).catch((error: unknown) => error)
-      await jest.advanceTimersByTimeAsync(130)
-      expect(await waiting).toBeInstanceOf(RequestTimeoutError)
-      expect(get.mock.calls.length).toBeLessThanOrEqual(3)
-    } finally {
-      if (savedEnv === undefined) delete process.env['DAYTONA_SANDBOX_EVENTS']
-      else process.env['DAYTONA_SANDBOX_EVENTS'] = savedEnv
-      jest.useRealTimers()
-    }
-  })
-
-  it('waitForState short-budget probes still require socket silence before polling', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
-    const savedEnv = process.env['DAYTONA_SANDBOX_EVENTS']
-    process.env['DAYTONA_SANDBOX_EVENTS'] = '1'
-    const client = new Daytona({ apiKey: 'key' })
-    const api = clientInstance(client)
-    const ticketApi = {
-      post: jest.fn().mockResolvedValue({ data: { ticket: 't0k3n', expires_in_ms: 30_000, subprotocol: 'daytona.events.v1' } }),
-      get: jest.fn(),
-      defaults: { timeout: 30_000 },
-    } as unknown as AxiosInstance
-    const ws = new HubTestWebSocket()
-    const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, () => ws as unknown as WebSocket, ticketApi, { earlyProbeMs: 80, noFrameTimeoutMs: 5_000 })
-    const sandbox = createSandbox({ id: 'sbx', status: 'booting' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
-    const get = jest.spyOn(api, 'get').mockResolvedValue({ data: sandboxDetail({ class: 'linux', id: 'sbx', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] }) })
-    try {
-      const waiting = sandbox.wait({ until: 'started', timeoutSeconds: 0.1 })
-      await jest.advanceTimersByTimeAsync(20)
-      ws.inject({ type: 'snapshot', id: 'sbx', state: 'pending', version: 1, error: null })
-      await jest.advanceTimersByTimeAsync(30)
-      expect(get).toHaveBeenCalledTimes(0)
-      const finished = waiting.catch(() => undefined)
-      await hub.detach()
-      await finished
-    } finally {
-      if (savedEnv === undefined) delete process.env['DAYTONA_SANDBOX_EVENTS']
-      else process.env['DAYTONA_SANDBOX_EVENTS'] = savedEnv
-      jest.useRealTimers()
-    }
-  })
-
-  it('waitForState resolves within budget when a probe keeps returning not-ready', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
-    const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5)
-    const savedEnv = process.env['DAYTONA_SANDBOX_EVENTS']
-    process.env['DAYTONA_SANDBOX_EVENTS'] = '1'
-    const client = new Daytona({ apiKey: 'key' })
-    const api = clientInstance(client)
-    const ticketApi = {
-      post: jest.fn().mockResolvedValue({ data: { ticket: 't0k3n', expires_in_ms: 30_000, subprotocol: 'daytona.events.v1' } }),
-      get: jest.fn(),
-      defaults: { timeout: 30_000 },
-    } as unknown as AxiosInstance
-    const ws = new HubTestWebSocket()
-    const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, () => ws as unknown as WebSocket, ticketApi, { earlyProbeMs: 1_000, noFrameTimeoutMs: 5_000 })
-    const sandbox = createSandbox({ id: 'sbx', status: 'booting' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
-    const probeAt: number[] = []
-    const startedAt = Date.now()
-    const get = jest.spyOn(api, 'get')
-      .mockImplementation(async () => {
-        probeAt.push(Date.now())
-        return { data: sandboxDetail({ id: 'sbx', status: probeAt.at(-1)! - startedAt >= 2_300 ? 'running' : 'booting' }) }
-      })
-    try {
-      const waiting = sandbox.wait({ until: ['started', 'stopped'], timeoutSeconds: 2.6 })
-      await jest.advanceTimersByTimeAsync(2_600)
-      await expect(waiting).resolves.toBe(sandbox)
-      expect(probeAt.slice(1).every((at, index) => at - probeAt[index]! >= WAIT_FOR_STATE_MIN_INTERVAL_MS)).toBe(true)
-    } finally {
-      if (savedEnv === undefined) delete process.env['DAYTONA_SANDBOX_EVENTS']
-      else process.env['DAYTONA_SANDBOX_EVENTS'] = savedEnv
-      randomSpy.mockRestore()
-      jest.useRealTimers()
-    }
-  })
-
   it('waitForState timeout above the Node timer cap re-arms until the real deadline', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
     const api = {
@@ -2653,8 +2562,8 @@ describe('V2 model', () => {
         sandboxId: string,
         predicate: ReturnType<typeof targetPredicate>,
         deadline: number | undefined,
-        observe?: ((outcome: unknown) => void) | undefined,
-        sandboxPollFn?: (() => Promise<unknown>) | undefined,
+        observe: ((outcome: unknown) => void) | undefined,
+        options: Record<string, never>,
       ) => { promise: Promise<unknown> }
     }).registerWaiter.bind(hub)
     let settled = false
@@ -2666,6 +2575,8 @@ describe('V2 model', () => {
           new Set<SandboxState>(['destroying', 'destroyed', 'error']),
         ),
         Date.now() + 2_147_483_647 + 5_000,
+        undefined,
+        {},
       ).promise.catch((error: unknown) => error).finally(() => {
         settled = true
       })
@@ -2773,7 +2684,7 @@ describe('V2 model', () => {
     expect(params).not.toHaveProperty('wait_exact')
   })
 
-  it('names the reason of the state the confirming read finds after a hub rejection', async () => {
+  it('names the reason a batched read found for the state a hub rejection reports', async () => {
     const savedEnv = process.env['DAYTONA_SANDBOX_EVENTS']
     process.env['DAYTONA_SANDBOX_EVENTS'] = '1'
     const client = new Daytona({ apiKey: 'key' })
@@ -2781,20 +2692,17 @@ describe('V2 model', () => {
     const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, async () => { throw new Error('unused') }, api)
     const sandbox = createSandbox({ id: 'sbx', status: 'deleting' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
     const get = jest.spyOn(api, 'get')
-      .mockResolvedValueOnce(wire('failed', { error: 'sandbox deletion did not finish' }))
-      // A late finish turned the row deleted between the frame and the read:
-      // the read decides, so the error is the read's state with the read's reason.
-      .mockResolvedValueOnce(wire('deleted', { error: 'stale' }))
-    jest.spyOn(hub, 'wait').mockRejectedValue(new publicSdk.SandboxTerminalStateError('sbx', 'error', { rawState: 'failed' }))
+    jest.spyOn(hub, 'wait').mockImplementation(async (_id, _predicate, options) => {
+      options?.onObserved?.({ state: 'error', rawState: 'failed', reason: 'sandbox deletion did not finish', detail: wire('failed', { error: 'sandbox deletion did not finish' }).data as never })
+      throw new publicSdk.SandboxTerminalStateError('sbx', 'error', { rawState: 'failed' })
+    })
     try {
       const named = await sandbox.wait({ until: 'destroyed', timeoutSeconds: 1 }).then(() => undefined, (e: unknown) => e)
       expect(named).toBeInstanceOf(publicSdk.SandboxTerminalStateError)
       expect(named).toMatchObject({ state: 'error', rawState: 'failed', reason: 'sandbox deletion did not finish' })
-
-      const moved = await sandbox.wait({ until: 'started', timeoutSeconds: 1 }).then(() => undefined, (e: unknown) => e)
-      expect(moved).toBeInstanceOf(publicSdk.SandboxTerminalStateError)
-      expect(moved).toMatchObject({ state: 'destroyed', rawState: 'deleted', reason: 'stale' })
-      expect((moved as Error).message).toBe('wait did not complete: sandbox sbx is destroyed: stale')
+      expect(get).not.toHaveBeenCalled()
+      expect(named).toMatchObject({ operation: 'wait' })
+      expect((named as Error).message).toBe('wait did not complete: sandbox sbx is error: sandbox deletion did not finish')
     } finally {
       get.mockRestore()
       if (savedEnv === undefined) delete process.env['DAYTONA_SANDBOX_EVENTS']
@@ -2822,16 +2730,18 @@ describe('V2 model', () => {
     const api = clientInstance(client)
     const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, async () => { throw new Error('unused') }, api)
     const sandbox = createSandbox({ id: 'sbx', status: 'deleting' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
-    // `failed` and `lost` both read as public `error`: the read decides, so the
-    // error is the read's `lost`, with lost's explanation, never `failed` with it.
-    const get = jest.spyOn(api, 'get').mockResolvedValueOnce(wire('lost', { error: 'the host stopped responding' }))
-    jest.spyOn(hub, 'wait').mockRejectedValue(new publicSdk.SandboxTerminalStateError('sbx', 'error', { rawState: 'failed' }))
+    // `failed` and `lost` both read as public `error`: lost's explanation never
+    // labels a `failed` report.
+    jest.spyOn(hub, 'wait').mockImplementation(async (_id, _predicate, options) => {
+      options?.onObserved?.({ state: 'error', rawState: 'lost', reason: 'the host stopped responding', detail: wire('lost', { error: 'the host stopped responding' }).data as never })
+      throw new publicSdk.SandboxTerminalStateError('sbx', 'error', { rawState: 'failed' })
+    })
     try {
       const error = await sandbox.wait({ until: 'destroyed', timeoutSeconds: 1 }).then(() => undefined, (e: unknown) => e)
       expect(error).toBeInstanceOf(publicSdk.SandboxTerminalStateError)
-      expect(error).toMatchObject({ state: 'error', rawState: 'lost', reason: 'the host stopped responding' })
+      expect(error).toMatchObject({ state: 'error', rawState: 'failed' })
+      expect((error as { reason?: string }).reason).toBeUndefined()
     } finally {
-      get.mockRestore()
       if (savedEnv === undefined) delete process.env['DAYTONA_SANDBOX_EVENTS']
       else process.env['DAYTONA_SANDBOX_EVENTS'] = savedEnv
     }
@@ -2844,14 +2754,14 @@ describe('V2 model', () => {
     const api = clientInstance(client)
     const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, async () => { throw new Error('unused') }, api)
     // The handle holds an explanation from an earlier read, which says
-    // nothing about this outcome; the follow-up read fails.
+    // nothing about this outcome.
     const sandbox = createSandbox({ id: 'sbx', status: 'failed', error: 'an earlier start failure' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
-    const get = jest.spyOn(api, 'get').mockRejectedValue(new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' }))
+    const get = jest.spyOn(api, 'get')
     jest.spyOn(hub, 'wait').mockRejectedValue(new publicSdk.SandboxTerminalStateError('sbx', 'error', { rawState: 'failed' }))
     try {
       const error = await sandbox.wait({ until: 'destroyed', timeoutSeconds: 1 }).then(() => undefined, (e: unknown) => e)
       expect(error).toBeInstanceOf(publicSdk.SandboxTerminalStateError)
-      expect(get).toHaveBeenCalledTimes(1)
+      expect(get).not.toHaveBeenCalled()
       expect((error as { reason?: string }).reason).toBeUndefined()
       expect((error as Error).message).toBe('wait did not complete: sandbox sbx is error')
     } finally {
@@ -2884,13 +2794,17 @@ describe('V2 model', () => {
     const api = clientInstance(client)
     const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, async () => { throw new Error('unused') }, api)
     const shared = new publicSdk.SandboxTerminalStateError('sbx', 'error', { rawState: 'failed' })
-    jest.spyOn(hub, 'wait').mockRejectedValue(shared)
+    // The hub's confirming read shows failed with its reason, then the wait
+    // throws the report (one error object the hub may hand several waits).
+    jest.spyOn(hub, 'wait').mockImplementation(async (_id, _predicate, options) => {
+      options?.onObserved?.({ state: 'error', rawState: 'failed', reason: 'the host failed', detail: wire('failed', { error: 'the host failed' }).data as never })
+      throw shared
+    })
     const sandbox = createSandbox({ id: 'sbx', status: 'running' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
     jest.spyOn(api, 'post').mockResolvedValue({ data: {}, headers: {} })
     jest.spyOn(api, 'delete').mockResolvedValue({ data: {}, headers: {} })
     const get = jest.spyOn(api, 'get')
     if (call === 'start') get.mockResolvedValueOnce(wire('stopped'))
-    get.mockResolvedValue(wire('failed', { error: 'the host failed' }))
     try {
       const error = await sandbox[call]({ timeoutSeconds: 10 }).then(() => undefined, (e: unknown) => e)
       expect(error).toBeInstanceOf(publicSdk.SandboxTerminalStateError)
@@ -2923,55 +2837,34 @@ describe('V2 model', () => {
     }
   })
 
-  it('raises RequestTimeoutError when the hub poll fallback exhausts the caller budget', async () => {
+  it('keeps the last failed batched read as the cause when the hub runs out of time', async () => {
+    // A real hub wait with events off: every batched read is cut by the
+    // client's own timeout (transient), so the wait runs out with that
+    // failure as its cause.
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
-    const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, async () => { throw new Error('unused') }, api)
-    jest.spyOn(hub, 'wait').mockImplementation(async (_sandboxId, _predicate, options) => {
-      await options?.sandboxPollFn?.()
-      throw new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
-    })
-    const sandbox = createSandbox({ id: 'sbx', status: 'booting' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
-    let clock = 1_000
-    const now = jest.spyOn(Date, 'now').mockImplementation(() => clock)
-    const get = jest.spyOn(api, 'get').mockImplementation(async () => {
-      clock = 1_002
-      return { data: { id: 'sbx', class: 'linux', status: 'booting', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } }
-    })
-
-    try {
-      await expect(sandbox.wait({ until: 'started', timeoutSeconds: 0.001 })).rejects.toBeInstanceOf(RequestTimeoutError)
-      expect(get).toHaveBeenCalledTimes(1)
-    } finally {
-      get.mockRestore()
-      now.mockRestore()
-    }
-  })
-
-  it('keeps the read that ran out of time as the cause when the wait deadline cuts it', async () => {
-    const client = new Daytona({ apiKey: 'key' })
-    const api = clientInstance(client)
-    const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, async () => { throw new Error('unused') }, api)
-    jest.spyOn(hub, 'wait').mockImplementation(async (_sandboxId, _predicate, options) => {
-      await options?.sandboxPollFn?.()
-      throw new Error('unreachable: the poll raises first')
-    })
-    const sandbox = createSandbox({ id: 'sbx', status: 'booting' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
-    let clock = 1_000
-    const now = jest.spyOn(Date, 'now').mockImplementation(() => clock)
-    const cut = new ClientTimeoutError()
-    const get = jest.spyOn(api, 'get').mockImplementation(async () => {
-      clock = 1_000_000
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, async () => { throw new Error('unused') }, api, { batchMinIntervalMs: 50, batchMaxIntervalMs: 50 })
+    const cuts: ClientTimeoutError[] = []
+    const get = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url !== '/sandboxes/batch-wait') throw new Error(`unexpected read ${url}`)
+      const cut = new ClientTimeoutError()
+      cuts.push(cut)
       throw cut
     })
+    const sandbox = createSandbox({ id: 'sbx', status: 'booting' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
     try {
-      const error = await sandbox.wait({ until: 'started', timeoutSeconds: 1 }).then(() => undefined, (caught: unknown) => caught)
+      const waiting = sandbox.wait({ until: 'started', timeoutSeconds: 1 }).then(() => undefined, (caught: unknown) => caught)
+      // This block runs on fake timers: move them through the budget.
+      for (let step = 0; step < 30; step++) await jest.advanceTimersByTimeAsync(100)
+      const error = await waiting
       expect(error).toBeInstanceOf(RequestTimeoutError)
       expect(error).toMatchObject({ message: 'sandbox failed to reach the requested state before timeout', source: 'SDK' })
-      expect((error as RequestTimeoutError).cause).toBe(cut)
+      expect(cuts.length).toBeGreaterThanOrEqual(2)
+      expect((error as RequestTimeoutError).cause).toBe(cuts[cuts.length - 1])
+      expect(get.mock.calls.every(([url]) => url === '/sandboxes/batch-wait')).toBe(true)
     } finally {
       get.mockRestore()
-      now.mockRestore()
+      await hub.detach()
     }
   })
 
@@ -3002,10 +2895,15 @@ describe('V2 model', () => {
       expect(get).not.toHaveBeenCalled()
       expect(sandbox.error).toBe('the guest stopped')
 
-      // Decided by the fallback poll: that poll is the one GET.
-      wait.mockImplementationOnce(async (_id, _predicate, options) => options!.sandboxPollFn!())
+      // Decided by a batched read: it brought every field, and no GET follows.
+      wait.mockImplementationOnce(async (_id, _predicate, options) => {
+        const detail = { id: 'sbx', class: 'macos', status: 'running', memory_mib: 2048, name: 'sbx', cpu: 1, cores_max: 1, disk_mib: 1024, region_id: '', port_map: [] }
+        const outcome = { state: 'started' as const, rawState: 'running', detail: detail as never }
+        options!.onObserved!(outcome)
+        return outcome
+      })
       await sandbox.wait({ until: 'started', timeoutSeconds: 1 })
-      expect(get).toHaveBeenCalledTimes(1)
+      expect(get).not.toHaveBeenCalled()
       expect(sandbox.sandboxClass).toBe('macos')
 
       // A macOS resume reads once after the socket decided, within its budget.
@@ -3043,18 +2941,19 @@ describe('V2 model', () => {
     }
   })
 
-  it('fills in the error reason when the socket reports a terminal state', async () => {
+  it('takes the error reason a terminal report carries, with no read', async () => {
     const savedEnv = process.env['DAYTONA_SANDBOX_EVENTS']
     process.env['DAYTONA_SANDBOX_EVENTS'] = '1'
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
     const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, async () => { throw new Error('unused') }, api)
     const sandbox = createSandbox({ id: 'sbx', status: 'booting' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
-    const get = jest.spyOn(api, 'get').mockResolvedValue({ data: { id: 'sbx', class: 'linux', status: 'failed', error: 'image pull failed', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
-    jest.spyOn(hub, 'wait').mockRejectedValue(new publicSdk.SandboxTerminalStateError('sbx', 'error'))
+    const get = jest.spyOn(api, 'get')
+    jest.spyOn(hub, 'wait').mockRejectedValue(new publicSdk.SandboxTerminalStateError('sbx', 'error', { rawState: 'failed', reason: 'image pull failed' }))
     try {
       await expect(sandbox.wait({ until: 'started', timeoutSeconds: 1 })).rejects.toBeInstanceOf(publicSdk.SandboxTerminalStateError)
       expect(sandbox.error).toBe('image pull failed')
+      expect(get).not.toHaveBeenCalled()
     } finally {
       get.mockRestore()
       if (savedEnv === undefined) delete process.env['DAYTONA_SANDBOX_EVENTS']
@@ -3062,7 +2961,8 @@ describe('V2 model', () => {
     }
   })
 
-  it('bounds the terminal-outcome refresh by the wait budget, and skips it for destroyed', async () => {
+
+  it('makes no read after a terminal report, destroyed included', async () => {
     // Real timers: the stalled GET is released only by its own timeout.
     jest.useRealTimers()
     const savedEnv = process.env['DAYTONA_SANDBOX_EVENTS']
@@ -3081,9 +2981,8 @@ describe('V2 model', () => {
     const wait = jest.spyOn(hub, 'wait')
     try {
       wait.mockRejectedValueOnce(new publicSdk.SandboxTerminalStateError('sbx', 'error'))
-      const started = Date.now()
       await expect(sandbox.wait({ until: 'started', timeoutSeconds: 0.2 })).rejects.toBeInstanceOf(publicSdk.SandboxTerminalStateError)
-      expect(Date.now() - started).toBeLessThan(2_000)
+      expect(get).not.toHaveBeenCalled()
 
       wait.mockRejectedValueOnce(new publicSdk.SandboxTerminalStateError('sbx', 'destroyed'))
       get.mockClear()
@@ -3107,12 +3006,12 @@ describe('V2 model', () => {
       throw new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
     })
     const sandbox = createSandbox({ class: 'linux', id: 'sbx', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
-    // The final read in the wait's reserve fails for good: the wait's own timeout stands.
-    const get = jest.spyOn(api, 'get').mockRejectedValue(new BadRequestError('refused', { statusCode: 400, code: 'BAD_REQUEST', source: 'DAYTONA_API' }))
+    // No read follows the hub's timeout.
+    const get = jest.spyOn(api, 'get')
 
     try {
       await expect(sandbox.wait({ until: 'started', timeoutSeconds: 1 })).rejects.toMatchObject({ constructor: RequestTimeoutError, source: 'SDK' })
-      expect(get).toHaveBeenCalledTimes(1)
+      expect(get).not.toHaveBeenCalled()
       expect(sandbox.state).toBe('stopped')
       expect(sandbox.rawState).toBe('stopped')
     } finally {
@@ -3564,6 +3463,23 @@ describe('V2 model', () => {
   })
 })
 
+describe('unreadable sandbox ids', () => {
+  it('every lifecycle call refuses one before any request', async () => {
+    // Base58 of 16 bytes: a well-formed volume id, and an id no request can carry.
+    const volume = 'vol_4P3Qx8Yb2WkZ8n6fV1sJmT'
+    for (const id of [volume, 'x'.repeat(11_000)]) {
+      const client = new Daytona({ apiKey: 'key' })
+      const api = clientInstance(client)
+      const calls = [jest.spyOn(api, 'get'), jest.spyOn(api, 'post'), jest.spyOn(api, 'delete')]
+      for (const call of [client.start, client.stop, client.pause, client.resume, client.restart, client.delete]) {
+        await expect(call.call(client, id, { timeoutSeconds: 5 })).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+      }
+      for (const spy of calls) expect(spy).not.toHaveBeenCalled()
+      await client.close()
+    }
+  })
+})
+
 describe('list fallback detail reads', () => {
   it('keeps the page when one fallback detail read fails, and caps concurrent reads', async () => {
     jest.useRealTimers()
@@ -3617,38 +3533,6 @@ describe('events hub identity under JWT auth', () => {
       else process.env['DAYTONA_SANDBOX_EVENTS'] = savedEnv
     }
   })
-})
-
-describe('recurring early probe', () => {
-  it('resolves via probe when upgrade is black-holed and sandbox becomes ready', async () => {
-    jest.useRealTimers()
-    const PROBE_MS = 50
-    const READY_AFTER_PROBES = 5
-    let probeCount = 0
-    const pollFn = jest.fn(async () => ({
-      state: (probeCount++ >= READY_AFTER_PROBES ? 'started' : 'creating') as import('../src/v2/types').SandboxState,
-      rawState: probeCount > READY_AFTER_PROBES ? 'running' : 'creating',
-    }))
-    const hub = new WaitHub(
-      'http://api.invalid',
-      'test-key',
-      { enabled: true },
-      (() => new Promise(() => {})) as unknown as WebSocketFactory,
-      undefined,
-      { earlyProbeMs: PROBE_MS, openTimeoutMs: 30_000, noFrameTimeoutMs: 70_000 },
-    )
-    hub.attach()
-    try {
-      const result = await hub.wait('sb-probe-1', targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['destroyed', 'error'])), {
-        timeout: 10_000,
-        sandboxPollFn: pollFn,
-      })
-      expect(result.state).toBe('started')
-      expect(pollFn).toHaveBeenCalledTimes(READY_AFTER_PROBES + 1)
-    } finally {
-      await hub.detach()
-    }
-  }, 5000)
 })
 
 describe('client identity headers', () => {
@@ -3729,13 +3613,15 @@ describe('creation shape', () => {
       .mockResolvedValueOnce({ data: { id: 'waiting', class: 'linux', name: 'waiting', status: 'queued', wait_cap_seconds: 3, cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     const get = jest.spyOn(clientInstance(client), 'get')
       .mockResolvedValueOnce({ data: sandboxDetail({ class: 'linux', id: 'waiting', status: 'running', name: 'waiting', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] }) })
+    readsInBatches(clientInstance(client))
 
     await client.create('python:3.12', { waitSeconds: 0 })
     await client.create('python:3.12', { waitSeconds: 60 })
 
     expect(post.mock.calls[0]?.[1]).toMatchObject({ wait_seconds: 0 })
     expect(post.mock.calls[1]?.[1]).toMatchObject({ wait_seconds: 60 })
-    expect(get).toHaveBeenCalledWith('/sandboxes/waiting', { timeout: 35000, params: { wait: 'running', timeout_ms: 30000 } })
+    // `daytona.onSend` times the batch's rounds from when the request goes out.
+    expect(get).toHaveBeenCalledWith('/sandboxes/batch-wait', { timeout: 35000, params: { ids: 'waiting', wait: 'running', timeout_ms: 30000 }, signal: expect.any(AbortSignal), daytona: { onSend: expect.any(Function) } })
   })
 
   it('a create-returned sandbox waits via the socket hub and reads nothing after the socket decision', async () => {
@@ -7298,6 +7184,7 @@ describe('toolbox service request shaping', () => {
     get.mockResolvedValueOnce({ data: { id: 'sbx', status: 'stopped', class: 'linux', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { id: 'f', class: 'linux', status: 'pending', name: 'f', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValue({ data: { id: 'f', class: 'linux', status: 'stopped', name: 'f', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+    readsInBatches(api)
     const rested = await sandbox.fork({ memory: false, waitSeconds: 5 })
     expect(rested.state).toBe('stopped')
 
@@ -9019,6 +8906,7 @@ describe('toolbox service request shaping', () => {
       .mockRejectedValueOnce(new ConnectionError('socket closed'))
       .mockResolvedValueOnce({ data: { id: 'sbx-region', class: 'linux', name: 'sbx-region', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     const get = jest.spyOn(api, 'get').mockResolvedValue({ data: { id: 'sbx-region', class: 'linux', status: 'running', name: 'sbx-region', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+    readsInBatches(api)
     const options = { image: Image.base('python:3.12'), region, name: 'same-action' }
     const uncertain = await createFixture(client, options).catch((error: unknown) => error)
     expect(uncertain).toBeInstanceOf(SandboxCreateRequestTimeoutError)
@@ -9032,8 +8920,8 @@ describe('toolbox service request shaping', () => {
       expect(body).toMatchObject({ region_id: region, name: 'same-action' })
       expect(config?.headers).toEqual({ 'Idempotency-Key': key, 'x-daytona-region': region })
     }
-    expect(get.mock.calls[0]?.[0]).toBe('/sandboxes/sbx-region')
-    expect(get.mock.calls[0]?.[1]?.headers ?? {}).not.toHaveProperty('x-daytona-region')
+    expect(get.mock.calls[0]?.[0]).toBe('/sandboxes/batch-wait')
+    expect((get.mock.calls[0]?.[1] as { headers?: object } | undefined)?.headers ?? {}).not.toHaveProperty('x-daytona-region')
     expect(api.defaults.headers.common).not.toHaveProperty('x-daytona-region')
   })
 
@@ -10629,12 +10517,17 @@ describe('macOS sandboxes and reservations', () => {
   it('reads the macOS sandbox class from metadata', async () => {
     const client = macClient()
     const sandbox = lazySandbox(client, 'mac')
-    // Only a returned `class` establishes the observed sandbox class.
+    // Only a returned `class` establishes the observed sandbox class. The
+    // batched read that reports `running` carries no boot mode or
+    // reservation: one plain read follows it.
     const get = jest.spyOn(clientInstance(client), 'get')
       .mockResolvedValueOnce({ data: { id: 'mac', status: 'stopped', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { id: 'mac', status: 'running', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
+      .mockResolvedValueOnce({ data: { id: 'mac', status: 'running', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { id: 'mac', status: 'stopped', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
-      .mockRejectedValueOnce(new NotFoundError('gone', { statusCode: 404, code: 'NOT_FOUND' }))
+      // The delete's batched read omits the sandbox: it is gone.
+      .mockResolvedValueOnce({ data: { sandboxes: [] } })
+    readsInBatches(clientInstance(client))
     const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: {} })
     const del = jest.spyOn(clientInstance(client), 'delete').mockResolvedValue({ data: {} })
 
@@ -10702,6 +10595,7 @@ describe('macOS sandboxes and reservations', () => {
       .mockResolvedValueOnce({ data: { ...macResponse, status: sourceStatus } })
     if (sourceStatus !== 'paused') get.mockResolvedValueOnce({ data: { ...macResponse, status: 'paused' } })
     get.mockResolvedValueOnce({ data: { ...macResponse, status: 'running', mac_boot_mode: 'future-mode' } })
+    readsInBatches(api)
     const post = jest.spyOn(api, 'post').mockResolvedValue({ data: { status: 'assigned', id: 'mac' } })
     await sandbox.start({ timeoutSeconds: 10 })
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/resume'])
@@ -10717,12 +10611,15 @@ describe('macOS sandboxes and reservations', () => {
       .mockResolvedValueOnce({ data: { ...macResponse, status: sourceStatus } })
       .mockResolvedValueOnce({ data: { ...macResponse, status: 'stopped' } })
       .mockResolvedValueOnce({ data: macResponse })
+      .mockResolvedValueOnce({ data: macResponse })
+    readsInBatches(api)
 
     await sandbox.start({ timeoutSeconds: 10 })
 
     expect(sandbox.state).toBe('started')
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
-    expect(get).toHaveBeenCalledTimes(3)
+    // The last one: the macOS read after a target a batched read reported.
+    expect(get).toHaveBeenCalledTimes(4)
   })
 
   it('does not send start or resume when the inflight stop never settles', async () => {
@@ -10731,6 +10628,7 @@ describe('macOS sandboxes and reservations', () => {
     const sandbox = lazySandbox(client, 'mac')
     const post = jest.spyOn(api, 'post')
     jest.spyOn(api, 'get').mockResolvedValue({ data: { ...macResponse, status: 'stopping' } })
+    readsInBatches(api)
 
     const pending = sandbox.start({ timeoutSeconds: 5 })
     const outcome = expect(pending).rejects.toBeInstanceOf(RequestTimeoutError)
@@ -10751,6 +10649,7 @@ describe('macOS sandboxes and reservations', () => {
         return { data: { ...macResponse, status: 'stopped' } }
       })
       .mockResolvedValue({ data: { ...macResponse, status: 'booting' } })
+    readsInBatches(api)
     let outcome: unknown
     void sandbox.start({ timeoutSeconds: 5 }).then(
       () => { outcome = 'started' },
@@ -10779,6 +10678,7 @@ describe('macOS sandboxes and reservations', () => {
         return { data: { ...macResponse, status: sourceStatus } }
       })
       .mockResolvedValue({ data: { ...macResponse, status: sourceStatus } })
+    readsInBatches(api)
     let outcome: unknown
     void sandbox.start({ timeoutSeconds: 5 }).then(
       () => { outcome = 'started' },
@@ -10836,6 +10736,7 @@ describe('macOS sandboxes and reservations', () => {
     const snapshotPayload = { id: 'snap', name: 'snap', class: 'future-class', kind: 'full', region_id: 'region-a', region_ids: [], status: 'pending', created_at: '2026-09-22T00:00:00Z', updated_at: '2026-09-22T00:00:00Z' }
     const get = jest.spyOn(api, 'get').mockResolvedValue({ data: odd })
     get.mockResolvedValueOnce({ data: odd }).mockResolvedValueOnce({ data: snapshotPayload })
+    readsInBatches(api)
     const post = jest.spyOn(api, 'post')
       .mockResolvedValueOnce({ data: { class: 'linux', id: 'snap', status: 'pending', name: 'snap', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { signature: SIGNED_FILE_TEST_SIGNATURE, expires_at: '2026-06-12T03:22:47Z' } })
@@ -11570,6 +11471,25 @@ describe('sandbox access tokens', () => {
     expect(mint).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * Answer the batched reads a client's waits make from the same mocked sandbox
+ * reads: call after spying on `api.get`; a batch read wraps the planned
+ * sandbox in `sandboxes`. A planned error (a 404 included) is a failed batch
+ * request; plan `{ data: { sandboxes: [] } }` for an id the batch omits. The
+ * spy still records each call's URL.
+ */
+function readsInBatches(api: AxiosInstance): void {
+  const read = api.get.bind(api)
+  const batched = async (url: string, config?: unknown): Promise<unknown> => {
+    if (url !== '/sandboxes/batch-wait') return read(url, config as never)
+    const response = await read(url, config as never) as { data?: unknown }
+    const data = response.data
+    if (data !== null && typeof data === 'object' && 'sandboxes' in data) return response
+    return { ...response, data: { sandboxes: data === undefined ? [] : [data] } }
+  }
+  api.get = batched as AxiosInstance['get']
+}
 
 function clientInstance(client: Daytona): AxiosInstance {
   return Reflect.get(client, 'api') as AxiosInstance

@@ -23,6 +23,7 @@ import {
 import { sandboxState } from '../src/v2/http'
 import {
   AuthenticationError,
+  ClientClosedError,
   ForbiddenError,
   DaytonaError,
   NotFoundError,
@@ -142,6 +143,14 @@ function makeFakeConnector(): FakeConnector {
 // mockAxios: jest.fn() mocks for post/get on an AxiosInstance-shaped object
 // ---------------------------------------------------------------------------
 
+function sandboxDetail(id: string, status: string): Record<string, unknown> {
+  return { id, name: id, status, class: 'linux', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 2048, port_map: [], region_id: 'regiona' }
+}
+
+function hubApi(hub: WaitHub): AxiosInstance {
+  return (hub as unknown as { api: AxiosInstance }).api
+}
+
 function mockAxios(
   opts: { ticketStatus?: number; sandboxStatus?: string; ticketDelayMs?: number; getStatus?: number } = {},
 ): AxiosInstance {
@@ -159,16 +168,31 @@ function mockAxios(
     return { data: {}, headers: {} }
   })
 
-  const getFn = jest.fn().mockImplementation(async () => {
+  const getFn = jest.fn().mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+    if (url === '/sandboxes/batch-wait') {
+      // The batch omits an id it cannot find.
+      if (getStatus === 404) return { data: { sandboxes: [] }, headers: {} }
+      if (getStatus >= 400) throw new DaytonaError(`get ${getStatus}`, { statusCode: getStatus })
+      const ids = String(config?.params?.['ids'] ?? SANDBOX_ID).split(',')
+      return { data: { sandboxes: ids.map((id) => sandboxDetail(id, sandboxStatus)) }, headers: {} }
+    }
     if (getStatus === 404) throw new NotFoundError('Not Found', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' })
     if (getStatus >= 400) throw new DaytonaError(`get ${getStatus}`, { statusCode: getStatus })
     return {
-      data: { status: sandboxStatus, id: SANDBOX_ID },
+      data: sandboxDetail(SANDBOX_ID, sandboxStatus),
       headers: {},
     }
   })
 
   return { post: postFn, get: getFn, defaults: { timeout: 30_000 } } as unknown as AxiosInstance
+}
+
+async function waitUntil(condition: () => boolean, timeoutMs = 5_000): Promise<void> {
+  const end = Date.now() + timeoutMs
+  while (!condition()) {
+    if (Date.now() > end) throw new Error('condition not met in time')
+    await new Promise((resolve) => setTimeout(resolve, 2))
+  }
 }
 
 function makeHub(
@@ -180,10 +204,12 @@ function makeHub(
     api?: AxiosInstance
     timings?: {
       openTimeoutMs?: number
-      noFrameTimeoutMs?: number
       closeGraceMs?: number
-      earlyProbeMs?: number
       clientPingAfterMs?: number
+      pongDeadlineMs?: number
+      finalCheckReserveMs?: number
+      batchMinIntervalMs?: number
+      batchMaxIntervalMs?: number
       subscribeFlushMs?: number
       staleAfterMinMs?: number
       staleAfterMs?: number
@@ -203,7 +229,9 @@ function makeHub(
     config,
     fc.factory.bind(fc) as unknown as (url: string, protocols: readonly string[]) => WebSocket,
     api,
-    opts.timings,
+    // The production final check; a test whose silent socket's short wait
+    // must not be read opts out with `timings: { finalCheckReserveMs: 0 }`.
+    opts.timings ?? {},
   )
 }
 
@@ -348,26 +376,34 @@ describe('WaitHub: snapshot then live', () => {
     ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'stopped', version: 1, error: 'the guest stopped' })
     await expect(first).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped' })
     // Resolved from the state the hub held when the wait registered.
-    await expect(hub.wait(SANDBOX_ID, stopped, { timeout: 5000 })).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped', held: true })
+    await expect(hub.wait(SANDBOX_ID, stopped, { timeout: 5000 })).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped' })
     // A frame without an error message clears it.
     ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 2, error: null })
     await drain()
-    await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })).resolves.toEqual({ state: 'started', rawState: 'running', held: true })
+    await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })).resolves.toEqual({ state: 'started', rawState: 'running' })
     await hub.detach()
   })
 
   test("a terminal frame's error message reaches the raised error, live and held", async () => {
     const fc = makeFakeConnector()
-    const hub = makeHub(fc)
+    const api = mockAxios()
+    ;(api.get as jest.Mock).mockResolvedValue({ data: { ...sandboxDetail(SANDBOX_ID, 'failed'), error: 'the guest crashed' }, headers: {} })
+    const hub = makeHub(fc, { api })
     const ws = fc.prepare()
     const background = hub.wait(SANDBOX_ID, targetPredicate(new Set(['destroyed']), new Set()), { timeout: 5000 })
     void background.catch(() => undefined)
     const live = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })
     void live.catch(() => undefined)
-    await drain()
-    ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'failed', version: 1, error: 'the guest crashed' })
+    const subscribes = (): number => ws.sentFrames().filter((f) => f['type'] === 'subscribe').length
+    const failed = { type: 'snapshot', id: SANDBOX_ID, status: 'failed', version: 1, error: 'the guest crashed' }
+    await waitUntil(() => subscribes() === 1)
+    ws.inject(failed)
+    // The live frame is confirmed by one read; a wait that starts later
+    // while the hub holds that report is judged by the same read.
     await expect(live).rejects.toMatchObject({ rawState: 'failed', reason: 'the guest crashed' })
-    await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })).rejects.toMatchObject({ rawState: 'failed', reason: 'the guest crashed' })
+    const held = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })
+    await expect(held).rejects.toMatchObject({ rawState: 'failed', reason: 'the guest crashed' })
+    expect((api.get as jest.Mock).mock.calls).toHaveLength(1)
     await hub.detach()
   })
 
@@ -385,8 +421,8 @@ describe('WaitHub: snapshot then live', () => {
       ensureSocketLoop: (sock: InternalSocket) => void
     }
     internal.ensureSocketLoop = () => undefined
-    const source = internal.ensureSocket('regiona', 'regiona')
-    const destination = internal.ensureSocket('endpoint-a', 'regiona')
+    const source = internal.ensureSocket('r:regiona', 'regiona')
+    const destination = internal.ensureSocket('l:endpoint-a', 'regiona')
     for (const [sock, state, raw] of [[source, 'started', 'running'], [destination, 'error', 'failed']] as const) {
       sock.subscriptions.add(SANDBOX_ID)
       sock.states.set(SANDBOX_ID, state)
@@ -394,7 +430,7 @@ describe('WaitHub: snapshot then live', () => {
     }
     destination.reasons.set(SANDBOX_ID, 'the guest crashed')
 
-    internal.moveSocketSubscriptions('regiona', source, destination, true)
+    internal.moveSocketSubscriptions('r:regiona', source, destination, true)
 
     expect([destination.states.get(SANDBOX_ID), destination.rawStates.get(SANDBOX_ID)]).toEqual(['started', 'running'])
     expect(destination.reasons.has(SANDBOX_ID)).toBe(false)
@@ -447,12 +483,17 @@ describe('WaitHub: snapshot then live', () => {
 
   test('target predicate: terminal state rejects', async () => {
     const fc = makeFakeConnector()
-    const hub = makeHub(fc)
+    const hub = makeHub(fc, { api: mockAxios({ sandboxStatus: 'failed' }) })
     const ws = fc.prepare()
     const prom = hub.wait(SANDBOX_ID, targetPredicate(new Set(['started']), new Set(['destroying', 'destroyed', 'error'])), { timeout: 5000 })
-    await drain()
+    const subscribes = (): number => ws.sentFrames().filter((f) => f['type'] === 'subscribe').length
+    await waitUntil(() => subscribes() === 1)
     ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'failed', version: 1 })
-    await expect(prom).rejects.toBeInstanceOf(SandboxTerminalStateError)
+    // Confirmed by exactly one plain read (no `wait` query), which shows it.
+    const error = await prom.catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(SandboxTerminalStateError)
+    const get = (hubApi(hub).get as jest.Mock).mock.calls as Array<[string, { params?: unknown }?]>
+    expect(get.map(([url, config]) => [url, config?.params])).toEqual([[`/sandboxes/${SANDBOX_ID}`, undefined]])
   })
 
   test('stopped is not terminal with default terminal set', async () => {
@@ -521,20 +562,19 @@ describe('WaitHub: NOT_FOUND', () => {
     await expect(prom).rejects.toBeInstanceOf(NotFoundError)
   })
 
-  test('was_known=false hands the wait to fallback polling without resolving early', async () => {
+  test('was_known=false hands the wait to the batched reads without resolving early', async () => {
     const fc = makeFakeConnector()
     const api = mockAxios()
     let releaseGet!: () => void
     jest.spyOn(api, 'get').mockImplementation(
-      () => new Promise((resolve) => { releaseGet = () => resolve({ data: { status: 'running', id: SANDBOX_ID }, headers: {} }) }),
+      () => new Promise((resolve) => { releaseGet = () => resolve({ data: { sandboxes: [sandboxDetail(SANDBOX_ID, 'running')] }, headers: {} }) }),
     )
     const hub = new WaitHub(API_URL, API_KEY, { enabled: true, reconcileIntervalMs: 0 }, fc.factory.bind(fc) as never, api)
     const ws = fc.prepare()
     const prom = hub.wait(SANDBOX_ID, targetPredicate(new Set(['started']), new Set(['error'])), { timeout: 5_000 })
     await drain()
     ws.inject({ type: 'error', id: SANDBOX_ID, code: 'NOT_FOUND', was_known: false })
-    await drain()
-    expect((api.get as jest.Mock).mock.calls).toHaveLength(1)
+    await waitUntil(() => (api.get as jest.Mock).mock.calls.length === 1)
     expect(await Promise.race([prom.then(() => 'resolved'), Promise.resolve('pending')])).toBe('pending')
     releaseGet()
     await expect(prom).resolves.toMatchObject({ state: 'started' })
@@ -548,6 +588,7 @@ describe('WaitHub: NOT_FOUND', () => {
     const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5_000 })
     await drain()
     ws.inject({ type: 'error', id: SANDBOX_ID, code: 'NOT_FOUND', was_known: false })
+    // The batch omits the id: not found.
     await expect(prom).rejects.toBeInstanceOf(NotFoundError)
     expect((api.get as jest.Mock).mock.calls).toHaveLength(1)
     await new Promise((resolve) => setTimeout(resolve, 60))
@@ -574,7 +615,9 @@ describe('WaitHub: NOT_FOUND', () => {
 describe('WaitHub: timeout', () => {
   test('deadline fires RequestTimeoutError', async () => {
     const fc = makeFakeConnector()
-    const hub = makeHub(fc)
+    // No final check: the socket never answers, so the final check's read
+    // (made once its re-subscribe went unanswered) would decide the wait.
+    const hub = makeHub(fc, { timings: { finalCheckReserveMs: 0 } })
     fc.prepare()
     await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 50 })).rejects.toBeInstanceOf(RequestTimeoutError)
   })
@@ -644,7 +687,7 @@ describe('WaitHub: timeout', () => {
         { enabled: true, reconcileIntervalMs: 0 },
         fc.factory.bind(fc) as never,
         api,
-        { noFrameTimeoutMs: 5 },
+        { clientPingAfterMs: 2, pongDeadlineMs: 3 },
       )
       for (let i = 0; i < 6; i++) fc.prepare()
       let settled: unknown
@@ -663,7 +706,7 @@ describe('WaitHub: timeout', () => {
     }
   })
 
-  test('a silent open socket hits the no-frame deadline and reconnects', async () => {
+  test('a silent open socket is pinged, then replaced at the pong deadline', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
     try {
       const fc = makeFakeConnector()
@@ -673,7 +716,7 @@ describe('WaitHub: timeout', () => {
         { enabled: true, reconcileIntervalMs: 0 },
         fc.factory.bind(fc) as never,
         mockAxios(),
-        { noFrameTimeoutMs: 200 },
+        { clientPingAfterMs: 100, pongDeadlineMs: 100 },
       )
       const ws1 = fc.prepare()
       const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5_000 })
@@ -696,262 +739,21 @@ describe('WaitHub: timeout', () => {
     }
   })
 
-  test('a wait on a closed hub polls instead of hanging', async () => {
-    // A handle made before close() must still work: nothing runs a socket
-    // loop on a closed hub, so a registered waiter would never be decided.
+  test('a wait on a closed hub is refused with ClientClosedError', async () => {
     const fc = makeFakeConnector()
     const hub = makeHub(fc)
     await hub.detach()
-    const poll = jest.fn(async () => ({ state: 'started' as const, rawState: 'running' }))
-    await expect(
-      hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 0, sandboxPollFn: poll }),
-    ).resolves.toMatchObject({ state: 'started' })
-    expect(poll).toHaveBeenCalledTimes(1)
+    await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 0 })).rejects.toBeInstanceOf(ClientClosedError)
     expect(fc.count).toBe(0)
-  })
-
-  test('an early probe uses half the remaining budget on a short wait', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
-    const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5)
-    try {
-      const fc = makeFakeConnector()
-      const api = mockAxios()
-      const poll = jest.fn(async () => ({ state: 'started' as const, rawState: 'running' }))
-      const hub = new WaitHub(
-        API_URL,
-        API_KEY,
-        { enabled: true, reconcileIntervalMs: 0 },
-        fc.factory.bind(fc) as never,
-        api,
-        { earlyProbeMs: 80, noFrameTimeoutMs: 5_000 },
-      )
-      fc.prepare()
-      const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 60, sandboxPollFn: poll }).catch(() => undefined)
-      await drain()
-      await jest.advanceTimersByTimeAsync(29)
-      await drain()
-      expect(poll).toHaveBeenCalledTimes(0)
-      await jest.advanceTimersByTimeAsync(1)
-      await drain()
-      expect(poll).toHaveBeenCalledTimes(1)
-      expect((api.get as jest.Mock).mock.calls).toHaveLength(0)
-      await hub.detach()
-      await prom
-    } finally {
-      randomSpy.mockRestore()
-      jest.useRealTimers()
-    }
-  })
-
-  test('a socket frame arriving before the probe fires cancels the early probe', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
-    try {
-      const fc = makeFakeConnector()
-      const poll = jest.fn(async () => ({ state: 'started' as const, rawState: 'running' }))
-      const hub = new WaitHub(
-        API_URL,
-        API_KEY,
-        { enabled: true, reconcileIntervalMs: 0 },
-        fc.factory.bind(fc) as never,
-        mockAxios(),
-        { earlyProbeMs: 50, noFrameTimeoutMs: 5_000 },
-      )
-      const ws = fc.prepare()
-      const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 200, sandboxPollFn: poll })
-      await drain()
-      await jest.advanceTimersByTimeAsync(20)
-      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'pending', version: 1, error: null })
-      await drain()
-      await jest.advanceTimersByTimeAsync(40)
-      await drain()
-      expect(poll).toHaveBeenCalledTimes(0)
-      expect(await Promise.race([prom.then(() => 'resolved'), Promise.resolve('pending')])).toBe('pending')
-      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 2, error: null })
-      await expect(prom).resolves.toMatchObject({ state: 'started' })
-    } finally {
-      jest.useRealTimers()
-    }
-  })
-
-  test('a socket frame arriving while the probe poll is in flight makes the socket decide', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
-    const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5)
-    try {
-      const fc = makeFakeConnector()
-      let releasePoll!: (outcome: WaitOutcome) => void
-      const poll = jest.fn(
-        () => new Promise<WaitOutcome>((resolve) => {
-          releasePoll = resolve
-        }),
-      )
-      const hub = new WaitHub(
-        API_URL,
-        API_KEY,
-        { enabled: true, reconcileIntervalMs: 0 },
-        fc.factory.bind(fc) as never,
-        mockAxios(),
-        { earlyProbeMs: 20, noFrameTimeoutMs: 5_000 },
-      )
-      const ws = fc.prepare()
-      const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 200, sandboxPollFn: poll })
-      await drain()
-      await jest.advanceTimersByTimeAsync(20)
-      await drain()
-      expect(poll).toHaveBeenCalledTimes(1)
-      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'pending', version: 1, error: null })
-      await drain()
-      releasePoll({ state: 'started', rawState: 'running' })
-      await drain()
-      expect(await Promise.race([prom.then(() => 'resolved'), Promise.resolve('pending')])).toBe('pending')
-      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 2, error: null })
-      await expect(prom).resolves.toMatchObject({ state: 'started' })
-    } finally {
-      randomSpy.mockRestore()
-      jest.useRealTimers()
-    }
-  })
-
-  test('frames for another sandbox postpone the early probe for this waiter', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
-    const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5)
-    try {
-      const fc = makeFakeConnector()
-      const poll = jest.fn(async () => ({ state: 'started' as const, rawState: 'running' }))
-      const hub = new WaitHub(
-        API_URL,
-        API_KEY,
-        { enabled: true, reconcileIntervalMs: 0 },
-        fc.factory.bind(fc) as never,
-        mockAxios(),
-        { earlyProbeMs: 20, noFrameTimeoutMs: 5_000 },
-      )
-      const ws = fc.prepare()
-      const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 200, sandboxPollFn: poll })
-      await drain()
-      await jest.advanceTimersByTimeAsync(10)
-    ws.inject({ type: 'snapshot', id: 'other-regiona', status: 'pending', version: 1, error: null })
-      await drain()
-      await jest.advanceTimersByTimeAsync(19)
-      await drain()
-      expect(poll).toHaveBeenCalledTimes(0)
-      await jest.advanceTimersByTimeAsync(1)
-      await expect(prom).resolves.toMatchObject({ state: 'started' })
-      expect(poll).toHaveBeenCalledTimes(1)
-    } finally {
-      randomSpy.mockRestore()
-      jest.useRealTimers()
-    }
-  })
-
-  test('a healthy socket keeps 200 same-id waiters from probing', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
-    const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5)
-    try {
-      const fc = makeFakeConnector()
-      const poll = jest.fn(async () => ({ state: 'creating' as const, rawState: 'pending' }))
-      const hub = new WaitHub(
-        API_URL,
-        API_KEY,
-        { enabled: true, reconcileIntervalMs: 0 },
-        fc.factory.bind(fc) as never,
-        mockAxios(),
-        { earlyProbeMs: 20, noFrameTimeoutMs: 5_000 },
-      )
-      const ws = fc.prepare()
-      const waits = Array.from({ length: 200 }, () =>
-        hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 200, sandboxPollFn: poll }).catch(() => undefined),
-      )
-      await drain()
-      for (let i = 0; i < 6; i++) {
-        await jest.advanceTimersByTimeAsync(8)
-        ws.inject({ type: 'ping' })
-        await drain()
-      }
-      expect(poll).toHaveBeenCalledTimes(0)
-      await hub.detach()
-      await Promise.all(waits)
-    } finally {
-      randomSpy.mockRestore()
-      jest.useRealTimers()
-    }
-  })
-
-  test('registering a waiter on a held snapshot does not refresh the socket quiet clock', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
-    const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5)
-    try {
-      const fc = makeFakeConnector()
-      const poll = jest.fn(async () => ({ state: 'started' as const, rawState: 'running' }))
-      const hub = new WaitHub(
-        API_URL,
-        API_KEY,
-        { enabled: true, reconcileIntervalMs: 0 },
-        fc.factory.bind(fc) as never,
-        mockAxios(),
-        { earlyProbeMs: 20, noFrameTimeoutMs: 5_000 },
-      )
-      const ws = fc.prepare()
-      const first = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 200, sandboxPollFn: poll })
-      await drain()
-      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'pending', version: 1, error: null })
-      await drain()
-      await jest.advanceTimersByTimeAsync(15)
-      const second = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 200, sandboxPollFn: poll })
-      await drain()
-      await jest.advanceTimersByTimeAsync(5)
-      await drain()
-      expect(poll).toHaveBeenCalledTimes(1)
-      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 2, error: null })
-      await expect(first).resolves.toMatchObject({ state: 'started' })
-      await expect(second).resolves.toMatchObject({ state: 'started' })
-    } finally {
-      randomSpy.mockRestore()
-      jest.useRealTimers()
-    }
-  })
-
-  test('the early probe re-arms for the remaining quiet time after a frame', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
-    const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5)
-    try {
-      const fc = makeFakeConnector()
-      const poll = jest.fn(async () => ({ state: 'started' as const, rawState: 'running' }))
-      const hub = new WaitHub(
-        API_URL,
-        API_KEY,
-        { enabled: true, reconcileIntervalMs: 0 },
-        fc.factory.bind(fc) as never,
-        mockAxios(),
-        { earlyProbeMs: 20, noFrameTimeoutMs: 5_000 },
-      )
-      const ws = fc.prepare()
-      const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 200, sandboxPollFn: poll })
-      await drain()
-      await jest.advanceTimersByTimeAsync(15)
-      ws.inject({ type: 'ping' })
-      await drain()
-      await jest.advanceTimersByTimeAsync(19)
-      await drain()
-      expect(poll).toHaveBeenCalledTimes(0)
-      await jest.advanceTimersByTimeAsync(1)
-      await expect(prom).resolves.toMatchObject({ state: 'started' })
-      expect(poll).toHaveBeenCalledTimes(1)
-    } finally {
-      randomSpy.mockRestore()
-      jest.useRealTimers()
-    }
   })
 
   test('a quiet socket sends one client ping per quiet window and re-arms on pong', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
     try {
       const fc = makeFakeConnector()
-      const hub = makeHub(fc, { timings: { clientPingAfterMs: 10, earlyProbeMs: 200, noFrameTimeoutMs: 5_000 } })
+      const hub = makeHub(fc, { timings: { clientPingAfterMs: 10, pongDeadlineMs: 1_000 } })
       const ws = fc.prepare()
-      const wait = hub.wait(SANDBOX_ID, startedPredicate(), {
-        timeout: 200,
-        sandboxPollFn: async () => ({ state: 'creating', rawState: 'pending' }),
-      }).catch(() => undefined)
+      const wait = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 2_000 }).catch(() => undefined)
       await drain()
       await jest.advanceTimersByTimeAsync(9)
       await drain()
@@ -1160,7 +962,7 @@ describe('WaitHub: unsubscribe', () => {
       const unsubs = ws.sentFrames().filter((f) => f['type'] === 'unsubscribe')
       expect(unsubs.length).toBeGreaterThanOrEqual(1)
       expect((unsubs[0]!['ids'] as string[])).toContain(SANDBOX_ID)
-    expect((hub as unknown as { sockets: Map<string, { versions: Map<string, number> }> }).sockets.get('regiona')?.versions.has(SANDBOX_ID)).toBe(false)
+    expect((hub as unknown as { sockets: Map<string, { versions: Map<string, number> }> }).sockets.get('r:regiona')?.versions.has(SANDBOX_ID)).toBe(false)
     } finally {
       jest.useRealTimers()
     }
@@ -1218,20 +1020,22 @@ describe('WaitHub: unsubscribe', () => {
         ensureSocket: (key: string, region: string) => InternalSocket
         enqueueSubscribeIds: (sock: InternalSocket, ids: readonly string[]) => void
         releaseSubscription: (sock: InternalSocket, sandboxId: string) => void
+        subscribeId: (sock: InternalSocket, sandboxId: string) => void
+        takeWaiters: (sandboxId: string) => unknown[]
         waiters: Map<string, unknown[]>
       }
-    const sock = internal.ensureSocket('regiona', 'regiona')
+    const sock = internal.ensureSocket('r:regiona', 'regiona')
       sock.ws = ws as unknown as WebSocket
       const baseline = ws.sentFrameRecords().length
     const ids = Array.from({ length: 300 }, (_, index) => `steady-${index}-regiona`)
       ids.forEach((id, index) => {
         setTimeout(() => {
-          sock.subscriptions.add(id)
           internal.waiters.set(id, [{}])
+          internal.subscribeId(sock, id)
           internal.enqueueSubscribeIds(sock, [id])
         }, index * 4)
         setTimeout(() => {
-          internal.waiters.delete(id)
+          internal.takeWaiters(id)
           internal.releaseSubscription(sock, id)
         }, index * 4 + 80)
       })
@@ -1288,18 +1092,17 @@ describe('WaitHub: stale sweep', () => {
   const subscribes = (ws: FakeWebSocket): number => ws.sentFrames().filter((f) => f['type'] === 'subscribe').length
 
   // The server answers the subscribe with a pre-target snapshot, then sends
-  // only keepalives. Those hold the early probe off, and the reconcile timer
-  // is off; the stale sweep still asks again.
+  // only keepalives, and the reconcile timer is off; the stale sweep still
+  // asks again.
   test('a waiter that hears no event is re-subscribed while keepalives flow', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
     const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5)
     try {
       const fc = makeFakeConnector()
       const api = mockAxios()
-      const poll = jest.fn(async () => ({ state: 'started' as const, rawState: 'running' }))
-      const hub = makeHub(fc, { api, timings: { staleAfterMs: 100, staleSweepTickMs: 50, noFrameTimeoutMs: 5_000 } })
+      const hub = makeHub(fc, { api, timings: { staleAfterMs: 100, staleSweepTickMs: 50 } })
       const ws = fc.prepare()
-      const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5_000, sandboxPollFn: poll })
+      const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5_000 })
       await drain()
       await jest.advanceTimersByTimeAsync(60)
       await drain()
@@ -1313,7 +1116,6 @@ describe('WaitHub: stale sweep', () => {
       expect(subscribes(ws)).toBe(2)
       ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'running', version: 2 })
       await expect(prom).resolves.toMatchObject({ state: 'started' })
-      expect(poll).not.toHaveBeenCalled()
       expect((api.get as jest.Mock).mock.calls).toHaveLength(0)
       await hub.detach()
     } finally {
@@ -1338,7 +1140,7 @@ describe('WaitHub: stale sweep', () => {
     const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5)
     try {
       const fc = makeFakeConnector()
-      const hub = makeHub(fc, { timings: { staleAfterMs: 100, staleSweepTickMs: 50, noFrameTimeoutMs: 60_000 } })
+      const hub = makeHub(fc, { timings: { staleAfterMs: 100, staleSweepTickMs: 50 } })
       const ws = fc.prepare()
       const subscribesFor = (id: string): number =>
         ws.sentFrames().filter((f) => f['type'] === 'subscribe' && (f['ids'] as Array<{ id: string }>).some((e) => e.id === id)).length
@@ -1378,7 +1180,7 @@ describe('WaitHub: stale sweep', () => {
     try {
       const fc = makeFakeConnector()
       const hub = makeHub(fc, {
-        timings: { staleAfterMs: 100, staleSweepTickMs: 300, staleSweepMaxIds: 2, noFrameTimeoutMs: 60_000 },
+        timings: { staleAfterMs: 100, staleSweepTickMs: 300, staleSweepMaxIds: 2 },
       })
       const ws = fc.prepare()
       const ids = ['a-regiona', 'b-regiona', 'c-regiona']
@@ -1418,7 +1220,7 @@ describe('WaitHub: stale sweep', () => {
     try {
       const fc = makeFakeConnector()
       const hub = makeHub(fc, {
-        timings: { staleAfterMinMs: 100, staleAfterMs: 400, staleSweepTickMs: 10, noFrameTimeoutMs: 60_000 },
+        timings: { staleAfterMinMs: 100, staleAfterMs: 400, staleSweepTickMs: 10 },
       })
       const ws = fc.prepare()
       const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 10_000 }).catch(() => undefined)
@@ -1451,7 +1253,6 @@ describe('WaitHub: stale sweep', () => {
     staleAfterSlowMs: 1_000,
     staleSlowAfterMs: 500,
     staleSweepTickMs: 10,
-    noFrameTimeoutMs: 60_000,
   }
   const subscribeTimes = (ws: FakeWebSocket, id: string): number[] =>
     ws
@@ -1590,19 +1391,19 @@ describe('WaitHub: stale sweep', () => {
     fc.prepare()
     const waiting = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5_000 }).catch(() => undefined)
     await drain()
-    const started = socketsOf(hub).get('destination-a')!.waitedSince.get(SANDBOX_ID)
+    const started = socketsOf(hub).get('l:destination-a')!.waitedSince.get(SANDBOX_ID)
     expect(started).toBeDefined()
     hub.learn(SANDBOX_ID, 'destination-b')
     await drain(30)
-    expect(socketsOf(hub).has('destination-a')).toBe(false)
-    expect(socketsOf(hub).get('destination-b')!.waitedSince.get(SANDBOX_ID)).toBe(started)
+    expect(socketsOf(hub).has('l:destination-a')).toBe(false)
+    expect(socketsOf(hub).get('l:destination-b')!.waitedSince.get(SANDBOX_ID)).toBe(started)
     await hub.detach()
     await waiting
   })
 
   test('a subscription moved onto an idle connected socket is swept', async () => {
     const fc = makeFakeConnector()
-    const hub = makeHub(fc, { timings: { staleAfterMinMs: 50, staleAfterMs: 100, staleSweepTickMs: 20, noFrameTimeoutMs: 60_000 } })
+    const hub = makeHub(fc, { timings: { staleAfterMinMs: 50, staleAfterMs: 100, staleSweepTickMs: 20 } })
     const subscribesFor = (ws: FakeWebSocket, id: string): number =>
       ws.sentFrames().filter((f) => f['type'] === 'subscribe' && (f['ids'] as Array<{ id: string }>).some((e) => e.id === id)).length
     const until = async (cond: () => boolean): Promise<void> => {
@@ -1617,7 +1418,7 @@ describe('WaitHub: stale sweep', () => {
     await until(() => subscribesFor(wsB, 'other-regionb') === 1)
     wsB.inject({ type: 'snapshot', id: 'other-regionb', status: 'running', version: 1 })
     await other
-    const sockB = (hub as unknown as { sockets: Map<string, { staleTimer: unknown }> }).sockets.get('destination-b')!
+    const sockB = (hub as unknown as { sockets: Map<string, { staleTimer: unknown }> }).sockets.get('l:destination-b')!
     await until(() => sockB.staleTimer === undefined)
 
     hub.learn(SANDBOX_ID, 'destination-a')
@@ -1636,7 +1437,7 @@ describe('WaitHub: stale sweep', () => {
     const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5)
     try {
       const fc = makeFakeConnector()
-      const hub = makeHub(fc, { timings: { staleAfterMs: 100, staleSweepTickMs: 50, noFrameTimeoutMs: 5_000 } })
+      const hub = makeHub(fc, { timings: { staleAfterMs: 100, staleSweepTickMs: 50 } })
       const ws = fc.prepare()
       const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5_000 })
       await drain()
@@ -1858,7 +1659,9 @@ describe('WaitHub: NOT_FOUND on a learned destination evicts and retries', () =>
 
   test('a late NOT_FOUND does not re-subscribe an id whose waiter already left', async () => {
     const fc = makeFakeConnector()
-    const hub = makeHub(fc)
+    // No final check: the socket never answers the re-subscribe, so the
+    // final check's read would decide the 50 ms wait.
+    const hub = makeHub(fc, { timings: { finalCheckReserveMs: 0 } })
     hub.learn(SANDBOX_ID, 'destination-1')
     const wsDestination = fc.prepare()
     const timedOut = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 50 })
@@ -1867,7 +1670,7 @@ describe('WaitHub: NOT_FOUND on a learned destination evicts and retries', () =>
     wsDestination.inject({ type: 'error', id: SANDBOX_ID, code: 'NOT_FOUND', was_known: true })
     await drain(30)
     expect(
-        (hub as unknown as { sockets: Map<string, { subscriptions: Set<string> }> }).sockets.has('regiona'),
+        (hub as unknown as { sockets: Map<string, { subscriptions: Set<string> }> }).sockets.has('r:regiona'),
     ).toBe(false)
   })
 })
@@ -1876,32 +1679,24 @@ describe('WaitHub: NOT_FOUND on a learned destination evicts and retries', () =>
 // Ticket 404 → permanent fallback (long-poll)
 // ---------------------------------------------------------------------------
 
-describe('WaitHub: 404 ticket → long-poll fallback', () => {
-  test('404 ticket → fallback resolves via sandboxPollFn', async () => {
-    const fc = makeFakeConnector()
-    const api = mockAxios({ ticketStatus: 404 })
-    const hub = new WaitHub(API_URL, API_KEY, { enabled: true, reconcileIntervalMs: 0 }, fc.factory.bind(fc) as never, api)
-    const result = await hub.wait(SANDBOX_ID, startedPredicate(), {
-      timeout: 5000,
-      sandboxPollFn: async () => ({ state: 'started' as const, rawState: 'running' }),
-    })
-    expect(result.state).toBe('started')
-  })
-
-  test('404 ticket → fallbackWait using api.get resolves', async () => {
+describe('WaitHub: 404 ticket → batched reads', () => {
+  test('404 ticket → a batched read resolves', async () => {
     const fc = makeFakeConnector()
     const api = mockAxios({ ticketStatus: 404, sandboxStatus: 'running' })
     const hub = new WaitHub(API_URL, API_KEY, { enabled: true, reconcileIntervalMs: 0 }, fc.factory.bind(fc) as never, api)
     const result = await hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })
     expect(result.state).toBe('started')
+    const [url, config] = (api.get as jest.Mock).mock.calls[0] as [string, { params: Record<string, unknown> }]
+    expect(url).toBe('/sandboxes/batch-wait')
+    expect(config.params).toMatchObject({ ids: SANDBOX_ID, wait: 'running' })
   })
 
-  test('fallbackWait skips wait= for multi-target predicates', async () => {
+  test('a batched read for several targets holds for none', async () => {
     const fc = makeFakeConnector()
     const api = mockAxios({ ticketStatus: 404 })
     const get = jest.spyOn(api, 'get')
-      .mockResolvedValueOnce({ data: { id: SANDBOX_ID, status: 'booting' }, headers: {} })
-      .mockResolvedValueOnce({ data: { id: SANDBOX_ID, status: 'stopped' }, headers: {} })
+      .mockResolvedValueOnce({ data: { sandboxes: [sandboxDetail(SANDBOX_ID, 'booting')] }, headers: {} })
+      .mockResolvedValueOnce({ data: { sandboxes: [sandboxDetail(SANDBOX_ID, 'stopped')] }, headers: {} })
     const hub = new WaitHub(API_URL, API_KEY, { enabled: true, reconcileIntervalMs: 0 }, fc.factory.bind(fc) as never, api)
     const result = await hub.wait(
       SANDBOX_ID,
@@ -1909,15 +1704,15 @@ describe('WaitHub: 404 ticket → long-poll fallback', () => {
       { timeout: 5000 },
     )
     expect(result.state).toBe('stopped')
-    for (const call of get.mock.calls) expect(call[1]?.params).toBeUndefined()
+    for (const call of get.mock.calls) expect(call[1]?.params).toEqual({ ids: SANDBOX_ID })
   })
 
-  test('fallbackWait holds an exact long poll for destroyed and names a failed deletion', async () => {
+  test('a batched read for destroyed holds an exact long poll and names a failed deletion', async () => {
     const fc = makeFakeConnector()
     const api = mockAxios({ ticketStatus: 404 })
     const get = jest.spyOn(api, 'get')
-      .mockResolvedValueOnce({ data: { id: SANDBOX_ID, status: 'deleting' }, headers: {} })
-      .mockResolvedValueOnce({ data: { id: SANDBOX_ID, status: 'failed', error: 'sandbox deletion did not finish' }, headers: {} })
+      .mockResolvedValueOnce({ data: { sandboxes: [sandboxDetail(SANDBOX_ID, 'deleting')] }, headers: {} })
+      .mockResolvedValueOnce({ data: { sandboxes: [{ ...sandboxDetail(SANDBOX_ID, 'failed'), error: 'sandbox deletion did not finish' }] }, headers: {} })
     const hub = new WaitHub(API_URL, API_KEY, { enabled: true, reconcileIntervalMs: 0 }, fc.factory.bind(fc) as never, api)
     const waiting = hub.wait(SANDBOX_ID, targetPredicate(new Set(['destroyed']), new Set(['error'])), { timeout: 5000 })
     const error = await waiting.then(() => undefined, (e: unknown) => e)
@@ -1934,11 +1729,11 @@ describe('WaitHub: 404 ticket → long-poll fallback', () => {
     }
   })
 
-  test('fallbackWait keeps the loose poll for destroyed when another terminal state is named', async () => {
+  test('a batched read for destroyed keeps the loose poll when another terminal state is named', async () => {
     const fc = makeFakeConnector()
     const api = mockAxios({ ticketStatus: 404 })
     const get = jest.spyOn(api, 'get')
-      .mockResolvedValueOnce({ data: { id: SANDBOX_ID, status: 'stopped' }, headers: {} })
+      .mockResolvedValueOnce({ data: { sandboxes: [sandboxDetail(SANDBOX_ID, 'stopped')] }, headers: {} })
     const hub = new WaitHub(API_URL, API_KEY, { enabled: true, reconcileIntervalMs: 0 }, fc.factory.bind(fc) as never, api)
     const waiting = hub.wait(SANDBOX_ID, targetPredicate(new Set(['destroyed']), new Set(['stopped', 'error'])), { timeout: 5000 })
     await expect(waiting).rejects.toMatchObject({ state: 'stopped' })
@@ -1952,8 +1747,8 @@ describe('WaitHub: 404 ticket → long-poll fallback', () => {
 // 3 consecutive failures → transient fallback
 // ---------------------------------------------------------------------------
 
-describe('WaitHub: 3 failures → transient fallback then sandboxPollFn', () => {
-  test('3 open errors → HubFallback → sandboxPollFn used', async () => {
+describe('WaitHub: 3 failures → batched reads', () => {
+  test('3 open errors → the waits are read in batches', async () => {
     let connectCount = 0
     const failFactory = (url: string, protocols: readonly string[]): WebSocket => {
       connectCount++
@@ -1972,22 +1767,17 @@ describe('WaitHub: 3 failures → transient fallback then sandboxPollFn', () => 
     const api = mockAxios({ ticketStatus: 200 })
     const hub = new WaitHub(API_URL, API_KEY, { enabled: true, reconcileIntervalMs: 0 }, failFactory, api)
 
-    let pollCalls = 0
-    const result = await hub.wait(SANDBOX_ID, startedPredicate(), {
-      timeout: 10_000,
-      sandboxPollFn: async () => { pollCalls++; return { state: 'started' as const, rawState: 'running' } },
-    })
+    const result = await hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 10_000 })
     expect(result.state).toBe('started')
-    expect(pollCalls).toBeGreaterThanOrEqual(1)
+    expect((api.get as jest.Mock).mock.calls.map((call) => call[0])).toEqual(['/sandboxes/batch-wait'])
   }, 15_000)
 })
 
 describe('WaitHub: a rate-limited ticket mint', () => {
-  test.each([
-    ['the retry hint', { retryAfterMs: 300 }, 300],
-    ['the retry hint, capped by the backoff cap', { retryAfterSeconds: 3_600 }, 30_000],
-  ])('polls the waits and mints again after %s', async (_name, hint, expectedMs) => {
+  test('reads the waits in batches and mints again after the retry hint', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
+    // No jitter: the second mint is due exactly at the hint.
+    const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0)
     try {
       const fc = makeFakeConnector()
       const ws = fc.prepare()
@@ -1999,69 +1789,82 @@ describe('WaitHub: a rate-limited ticket mint', () => {
       post.mockImplementation(async (...args: unknown[]) => {
         mints++
         if (mints === 1) {
-          throw new RateLimitError('request rate limit exceeded', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', ...hint })
+          throw new RateLimitError('request rate limit exceeded', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 300 })
         }
         return original?.(...args)
       })
-      const hub = makeHub(fc, { api, idleCloseMs: 0 })
-      // A wait registered when the mint is refused polls at once, with no
-      // time passing...
-      await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })).resolves.toMatchObject({ state: 'started' })
-      jest.advanceTimersByTime(expectedMs - 1)
-      await drain()
-      // ...as does one that arrives during the pause, which mints nothing.
-      await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })).resolves.toMatchObject({ state: 'started' })
+      // The batch minimum interval scaled down, so the 300 ms hint counts as
+      // far away: the waits read in batches only while the next mint is.
+      const hub = makeHub(fc, { api, idleCloseMs: 0, timings: { batchMinIntervalMs: 100 } })
+      // A wait registered when the mint is refused is read at once...
+      const first = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })
+      await jest.advanceTimersByTimeAsync(1)
+      await expect(first).resolves.toMatchObject({ state: 'started' })
+      // ...as is one that arrives during the pause, which mints nothing.
+      const second = hub.wait('other-regiona', startedPredicate(), { timeout: 120_000 })
+      await jest.advanceTimersByTimeAsync(1)
+      await expect(second).resolves.toMatchObject({ state: 'started' })
       expect([mints, get.mock.calls.length]).toEqual([1, 2])
-      // The next mint waits for the hint.
-      jest.advanceTimersByTime(2)
-      await drain()
+      // The next mint waits for the hint; meanwhile the sandbox reads as booting.
+      get.mockImplementation(async () => ({ data: { sandboxes: [sandboxDetail(SANDBOX_ID, 'booting')] }, headers: {} }))
       const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 120_000 })
+      await jest.advanceTimersByTimeAsync(290)
+      expect(mints).toBe(1)
+      await jest.advanceTimersByTimeAsync(20)
       await drain()
       expect(mints).toBe(2)
-      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'running', version: 1 })
+      // The socket opened and sent its first frame: the third wait is no
+      // longer read (a held read already on the wire may still finish).
+      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'booting', version: 1 })
+      await jest.advanceTimersByTimeAsync(1)
+      const reads = get.mock.calls.length
+      await jest.advanceTimersByTimeAsync(3_000)
+      expect(get.mock.calls.length).toBe(reads)
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 2 })
       await expect(prom).resolves.toMatchObject({ state: 'started' })
-      expect(get.mock.calls.length).toBe(2)
-      // Both polls are long polls, not plain reads.
-      for (const [, config] of get.mock.calls as Array<[string, { params?: Record<string, unknown> }]>) {
+      // Held batched reads, not plain reads.
+      for (const [url, config] of get.mock.calls as Array<[string, { params?: Record<string, unknown> }]>) {
+        expect(url).toBe('/sandboxes/batch-wait')
         expect(config.params?.['wait']).toBe('running')
-        expect(config.params?.['timeout_ms']).toBe(30_000)
       }
     } finally {
+      randomSpy.mockRestore()
       jest.useRealTimers()
     }
   })
 })
 
-describe('WaitHub: a rate-limited fallback poll', () => {
+describe('WaitHub: a rate-limited batched read', () => {
   test.each([
     ['the retry hint', undefined, 5_000],
     ['the retry hint, cut at the deadline', 3_000, 3_000],
   ])('waits for %s before the next read', async (_name, timeout, expectedMs) => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] })
+    const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0)
     try {
       const fc = makeFakeConnector()
       const api = mockAxios({ ticketStatus: 404 })
       const get = jest.spyOn(api, 'get')
         .mockRejectedValueOnce(new RateLimitError('request rate limit exceeded', { statusCode: 429, code: 'RATE_LIMITED', source: 'DAYTONA_API', retryAfterMs: 5_000 }))
-        .mockResolvedValueOnce({ data: { id: SANDBOX_ID, status: 'running' }, headers: {} })
+        .mockResolvedValueOnce({ data: { sandboxes: [sandboxDetail(SANDBOX_ID, 'running')] }, headers: {} })
       const hub = makeHub(fc, { api, idleCloseMs: 0 })
       let result: string | undefined
       const settled = hub.wait(SANDBOX_ID, startedPredicate(), { timeout }).then(
         (outcome) => (result = outcome.state),
         (error: Error) => (result = error.name),
       )
-      await drain()
+      await jest.advanceTimersByTimeAsync(1)
       expect(get).toHaveBeenCalledTimes(1)
-      jest.advanceTimersByTime(expectedMs - 1)
-      await drain()
+      await jest.advanceTimersByTimeAsync(expectedMs - 3)
       // Still waiting through the delay: neither a second read nor an early end.
       expect(get).toHaveBeenCalledTimes(1)
       expect(result).toBeUndefined()
-      jest.advanceTimersByTime(2)
+      await jest.advanceTimersByTimeAsync(5)
       await drain()
       expect(await settled).toBe(timeout === undefined ? 'started' : 'RequestTimeoutError')
       expect(get).toHaveBeenCalledTimes(timeout === undefined ? 2 : 1)
     } finally {
+      randomSpy.mockRestore()
       jest.useRealTimers()
     }
   })
@@ -2085,20 +1888,17 @@ describe('WaitHub: shutdown during ticket mint', () => {
 // Disabled via env
 // ---------------------------------------------------------------------------
 
-describe('WaitHub: env disabled → fallback', () => {
-  test('DAYTONA_SANDBOX_EVENTS=0 skips WS, uses sandboxPollFn', async () => {
+describe('WaitHub: env disabled → batched reads', () => {
+  test('DAYTONA_SANDBOX_EVENTS=0 skips WS and reads in batches', async () => {
     const savedEnv = process.env['DAYTONA_SANDBOX_EVENTS']
     process.env['DAYTONA_SANDBOX_EVENTS'] = '0'
     try {
       const fc = makeFakeConnector()
-      const hub = makeHub(fc, { enabled: true })
-      let called = false
-      const result = await hub.wait(SANDBOX_ID, startedPredicate(), {
-        timeout: 5000,
-        sandboxPollFn: async () => { called = true; return { state: 'started' as const, rawState: 'running' } },
-      })
+      const api = mockAxios()
+      const hub = makeHub(fc, { enabled: true, api })
+      const result = await hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })
       expect(result.state).toBe('started')
-      expect(called).toBe(true)
+      expect((api.get as jest.Mock).mock.calls.map((call) => call[0])).toEqual(['/sandboxes/batch-wait'])
       expect(fc.count).toBe(0)
     } finally {
       if (savedEnv === undefined) delete process.env['DAYTONA_SANDBOX_EVENTS']
@@ -2633,7 +2433,9 @@ describe('WaitHub: idle close', () => {
       await gate
       return original?.(...args)
     })
-    const hub = makeHub(fc, { api })
+    // No final check: with the mint held the socket has no open connection,
+    // so the final check's unsent read would run and decide the 30 ms wait.
+    const hub = makeHub(fc, { api, timings: { finalCheckReserveMs: 0 } })
     const ws = fc.prepare()
     const calls: string[] = []
     trackLoopHandle(ws as unknown as WebSocket, { ref: () => calls.push('ref'), unref: () => calls.push('unref') })
@@ -2647,7 +2449,9 @@ describe('WaitHub: idle close', () => {
   test('a socket stays open past the client ping armed for a waiter that timed out', async () => {
     const fc = makeFakeConnector()
     const api = mockAxios()
-    const hub = makeHub(fc, { api, idleCloseMs: 0, timings: { clientPingAfterMs: 150 } })
+    // No final check: the socket never answers the re-subscribe, so the
+    // final check's read would decide the 100 ms wait.
+    const hub = makeHub(fc, { api, idleCloseMs: 0, timings: { clientPingAfterMs: 150, finalCheckReserveMs: 0 } })
     const ws = fc.prepare()
     const first = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 100 })
     await drain()
@@ -2704,8 +2508,8 @@ describe('WaitHub: close', () => {
     const prom = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 10_000 })
     await drain()
     await hub.detach()
-    await expect(prom).rejects.toBeInstanceOf(ServiceUnavailableError)
-    await expect(prom).rejects.toMatchObject({ statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'SDK' })
+    // The hub closes when its last client does.
+    await expect(prom).rejects.toBeInstanceOf(ClientClosedError)
     expect(hub.closed).toBe(true)
   })
 
@@ -2774,24 +2578,43 @@ describe('eventDestinationFromHeaders', () => {
 
 describe('a terminal state the hub reports, on the real hub', () => {
   // A wait that rejects from a state the hub already holds for the sandbox
-  // carries the wire status the hub holds with it. The Python twin is in
-  // tests/test_terminal_report.py.
+  // carries the reported wire status (its confirming read decides). The Python twin
+  // is in tests/test_terminal_report.py.
   async function hold(state: string, api?: AxiosInstance) {
     const fc = makeFakeConnector()
     const ws = fc.prepare()
     const hub = makeHub(fc, api === undefined ? {} : { api })
     // A waiter that treats nothing as terminal keeps the subscription, and so
     // the state the hub holds, alive.
-    const keeper = hub.wait(SANDBOX_ID, targetPredicate(new Set(['started']), new Set()), { timeout: 30_000 }).catch(() => undefined)
-    await drain()
+    const keeper = hub.wait(SANDBOX_ID, targetPredicate(new Set(['destroyed']), new Set()), { timeout: 30_000 }).catch(() => undefined)
+    await waitUntil(() => subscribes(ws) === 1)
     ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: state, version: 1 })
     await drain()
-    return { hub, keeper }
+    return { hub, keeper, ws }
   }
+  const subscribes = (ws: FakeWebSocket): number => ws.sentFrames().filter((f) => f['type'] === 'subscribe').length
+
+  test('runs the final check by default and reads once when the socket stays silent', async () => {
+    // The production final check: with min(15 s, budget / 4) left the wait
+    // re-subscribes; no frame follows, so it reads once, in a batch.
+    const fc = makeFakeConnector()
+    const ws = fc.prepare()
+    const api = mockAxios()
+    const hub = makeHub(fc, { api, timings: { pongDeadlineMs: 50 } })
+    try {
+      const outcome = await hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 400 })
+      expect(outcome.state).toBe('started')
+      expect(subscribes(ws)).toBe(2)
+      expect((api.get as jest.Mock).mock.calls.map((call) => call[0])).toEqual(['/sandboxes/batch-wait'])
+    } finally {
+      await hub.detach()
+    }
+  })
 
   test.each(['failed', 'lost'])('a wait rejected from a held %s state carries its wire status', async (state) => {
-    const { hub, keeper } = await hold(state)
+    const { hub, keeper } = await hold(state, mockAxios({ sandboxStatus: state }))
     try {
+      // The held state is confirmed by one plain read, which shows it too.
       const error: unknown = await hub.wait(SANDBOX_ID, targetPredicate(new Set(['started']), new Set(['destroying', 'destroyed', 'error'])), { timeout: 5_000 }).catch((caught: unknown) => caught)
       expect(error).toBeInstanceOf(SandboxTerminalStateError)
       expect(error).toMatchObject({ state: 'error', rawState: state })
@@ -2801,15 +2624,14 @@ describe('a terminal state the hub reports, on the real hub', () => {
     }
   })
 
-  test('a held terminal state keeps its wire status when the confirming read fails', async () => {
+  test('a held terminal state whose confirming read fails throws the held state', async () => {
     const { createSandbox } = await import('./helpers/sandbox')
     const api = mockAxios({ getStatus: 503 })
     const { hub, keeper } = await hold('lost', api)
     try {
       const sandbox = createSandbox({ id: SANDBOX_ID, class: 'linux', status: 'running', region_id: 'regiona' }, api, undefined, 'key', undefined, {}, undefined, undefined, hub)
       const error: unknown = await sandbox.wait({ until: 'started', timeoutSeconds: 5 }).catch((caught: unknown) => caught)
-      // The confirming read was made, failed, and the held report stands.
-      expect((api.get as jest.Mock).mock.calls).toHaveLength(1)
+      expect((api.get as jest.Mock).mock.calls.map((call) => call[0])).toEqual([`/sandboxes/${SANDBOX_ID}`])
       expect(error).toBeInstanceOf(SandboxTerminalStateError)
       expect(error).toMatchObject({ state: 'error', rawState: 'lost' })
       expect((error as { reason?: string }).reason).toBeUndefined()
@@ -2821,17 +2643,15 @@ describe('a terminal state the hub reports, on the real hub', () => {
 
   test('a stale error snapshot ends a delete once the sandbox is gone', async () => {
     // delete() sends the DELETE, subscribes, and the snapshot still says
-    // `failed` (taken before the DELETE moved the sandbox on). The hub reports
-    // `error` at once; the read finds `deleting`, so the wait polls on to the
-    // 404. The Python twin is in tests/test_terminal_report.py.
+    // `failed` (taken before the DELETE moved the sandbox on). One read
+    // confirms it and shows `deleting`, so the wait goes on, on the socket,
+    // to the sandbox's end. The Python twin is in tests/test_terminal_report.py.
     const { createHttpClient } = await import('../src/v2/http')
     const { createSandbox } = await import('./helpers/sandbox')
     const { startFakeApi } = await import('./networkPolicyTestServer')
-    const detail = { id: SANDBOX_ID, class: 'linux', name: SANDBOX_ID, status: 'deleting', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, port_map: [], region_id: 'regiona' }
     const api = await startFakeApi([
       { status: 200, body: {} },
-      { status: 200, body: detail },
-      { status: 404, body: { error: 'sandbox not found', code: 'NOT_FOUND' } },
+      { status: 200, body: { id: SANDBOX_ID, name: SANDBOX_ID, class: 'linux', status: 'deleting', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 2048, port_map: [], region_id: 'regiona' } },
     ])
     const fc = makeFakeConnector()
     const ws = fc.prepare()
@@ -2839,13 +2659,15 @@ describe('a terminal state the hub reports, on the real hub', () => {
     try {
       const sandbox = createSandbox({ id: SANDBOX_ID, class: 'linux', status: 'running', region_id: 'regiona' }, createHttpClient(api.url, 'key'), undefined, 'key', undefined, {}, undefined, undefined, hub)
       const deleting = sandbox.delete({ timeoutSeconds: 5 })
-      for (let i = 0; i < 200 && !ws.sentFrames().some((f) => f['type'] === 'subscribe'); i++) await drain()
-      expect(ws.sentFrames().some((f) => f['type'] === 'subscribe')).toBe(true)
+      await waitUntil(() => subscribes(ws) === 1)
       ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'failed', version: 1, error: 'boom' })
+      await waitUntil(() => api.requests.length === 2)
+      await drain()
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'deleting', version: 2 })
+      await drain()
+      ws.inject({ type: 'error', id: SANDBOX_ID, code: 'NOT_FOUND', was_known: true })
       await deleting
-      expect(api.requests.map((r) => `${r.method} ${r.path.split('?')[0]}`)).toEqual([
-        `DELETE /sandboxes/${SANDBOX_ID}`, `GET /sandboxes/${SANDBOX_ID}`, `GET /sandboxes/${SANDBOX_ID}`,
-      ])
+      expect(api.requests.map((r) => `${r.method} ${r.path.split('?')[0]}`)).toEqual([`DELETE /sandboxes/${SANDBOX_ID}`, `GET /sandboxes/${SANDBOX_ID}`])
       expect([sandbox.state, sandbox.rawState]).toEqual(['destroyed', 'deleted'])
     } finally {
       await hub.detach()

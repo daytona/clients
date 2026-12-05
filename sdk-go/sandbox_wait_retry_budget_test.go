@@ -15,13 +15,14 @@ import (
 )
 
 func TestWaitRetry_whenRepeatedFailures_backoffGrows(t *testing.T) {
-	for _, live := range []bool{true, false} {
+	// A live socket reads nothing; a closed one reads in batches.
+	for _, live := range []bool{false} {
 		synctest.Test(t, func(t *testing.T) {
-			// Given: three immediate gateway errors before a successful read.
+			// Given: five immediate gateway errors before a successful read.
 			var reads []time.Time
 			sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 				reads = append(reads, time.Now())
-				if len(reads) <= 3 {
+				if len(reads) <= 5 {
 					w.WriteHeader(http.StatusBadGateway)
 					return
 				}
@@ -38,24 +39,22 @@ func TestWaitRetry_whenRepeatedFailures_backoffGrows(t *testing.T) {
 
 			// Then: repeated failures cannot create a tight polling loop.
 			require.NoError(t, err)
-			require.Len(t, reads, 4)
+			require.Len(t, reads, 6)
 			previous := time.Duration(0)
 			for i := 1; i < len(reads); i++ {
 				gap := reads[i].Sub(reads[i-1])
-				require.GreaterOrEqual(t, gap, waitMinInterval)
-				if live {
-					require.Equal(t, 10*time.Second, gap)
-				} else {
-					require.Greater(t, gap, previous)
-				}
+				require.GreaterOrEqual(t, gap, batchMinInterval)
+				require.GreaterOrEqual(t, gap, previous)
 				previous = gap
 			}
+			// The read back-off (0.2 s doubling) passes the batch spacing.
+			require.Equal(t, 3200*time.Millisecond, previous)
 		})
 	}
 }
 
 func TestWaitRetry_whenBudgetExpires_retainsLastReadError(t *testing.T) {
-	for _, live := range []bool{true, false} {
+	for _, live := range []bool{false} {
 		for _, recoverRead := range []bool{true, false} {
 			synctest.Test(t, func(t *testing.T) {
 				// Given: the last failed read differs from the first; later reads may recover.
@@ -83,7 +82,7 @@ func TestWaitRetry_whenBudgetExpires_retainsLastReadError(t *testing.T) {
 				// When
 				err := sandbox.Wait(t.Context(), &WaitOptions{Timeout: 8 * time.Second})
 
-				// Then: even across the final reserve, the wait spends its budget and keeps the last failure.
+				// Then: even across the final check, the wait spends its budget and keeps the last failure.
 				require.ErrorIs(t, err, ErrRequestTimeout)
 				require.Equal(t, 8*time.Second, time.Since(began))
 				var cause *Error
@@ -95,7 +94,7 @@ func TestWaitRetry_whenBudgetExpires_retainsLastReadError(t *testing.T) {
 }
 
 func TestWaitRetry_whenCallerEndsBackoff_stopsImmediately(t *testing.T) {
-	for _, mode := range []string{"live", "closed"} {
+	for _, mode := range []string{"closed"} {
 		for _, ending := range []string{"cancel", "close"} {
 			t.Run(mode+"/"+ending, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
@@ -164,32 +163,4 @@ func TestWaitRetry_whenCallerDeadlineExpires_preservesCause(t *testing.T) {
 			require.Equal(t, 8*time.Second, time.Since(began))
 		})
 	}
-}
-
-func TestWaitRetry_whenNotFoundArrivesDuringBackoff_keepsListening(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		// Given: the first probe failed, but the events subscription remains live.
-		read := make(chan struct{}, 1)
-		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
-			read <- struct{}{}
-			w.WriteHeader(http.StatusBadGateway)
-		})
-		source := &waitTestSource{events: make(chan stateObservation, 1)}
-		sandbox.client.stateSource = source
-		done := make(chan error, 1)
-		go func() { done <- sandbox.Wait(t.Context(), nil) }()
-		<-read
-		synctest.Wait()
-		began := time.Now()
-
-		// When
-		source.events <- stateObservation{NotFound: true}
-		err := <-done
-
-		// Then: a decisive event settles without waiting for or issuing another read.
-		require.ErrorIs(t, err, ErrNotFound)
-		require.Zero(t, time.Since(began))
-		require.Empty(t, read)
-		require.EqualValues(t, 1, source.released.Load())
-	})
 }

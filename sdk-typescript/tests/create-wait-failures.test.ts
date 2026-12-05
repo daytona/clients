@@ -27,7 +27,7 @@ describe('create wait error ownership', () => {
       expect(sandbox).toMatchObject({ id: 'sbx', state: 'creating' })
       expect(api.requests.map((request) => [request.method, request.path.split('?')[0]])).toEqual([
         ['POST', { create: '/sandboxes', createFromSnapshot: '/sandboxes/from-snapshot', createMacos: '/sandboxes/macos' }[route]],
-        ['GET', '/sandboxes/sbx'],
+        ['GET', '/sandboxes/batch-wait'],
       ])
     } finally {
       await client.close()

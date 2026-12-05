@@ -64,6 +64,6 @@ async def test_fork_wait_follows_source_after_retry(
         "/sandboxes/src/fork",
         "/sandboxes/src",
         "/sandboxes/fork",
-        "/sandboxes/fork",
+        "/sandboxes/batch-wait",
     ]
     assert parse_qs(urlsplit(api.requests[-1].path).query)["wait"] == [settled]

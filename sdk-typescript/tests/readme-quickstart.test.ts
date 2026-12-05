@@ -37,9 +37,10 @@ it('runs the README quickstart through registry readiness, named create, exec an
       logs: { frames: [{ cursor: 'c1', channel: 'stdout', data: 'Python 3.12.9\n', timestamp: 1 }], eof: true, nextCursor: '0', truncatedHead: false },
     },
     {},
-    { code: 'NOT_FOUND', message: 'deleted' },
+    // The delete's wait reads in a batch, which omits a sandbox it no longer finds.
+    { sandboxes: [] },
   ]
-  const requests: { readonly method: string | undefined; readonly path: string; readonly wait: string | null; readonly waitExact: string | null; readonly body: unknown }[] = []
+  const requests: { readonly method: string | undefined; readonly path: string; readonly wait: string | null; readonly waitExact: string | null; readonly ids: string | null; readonly body: unknown }[] = []
   let base = ''
   const server = createServer((request, response) => {
     let body = ''
@@ -47,10 +48,9 @@ it('runs the README quickstart through registry readiness, named create, exec an
     request.on('data', (chunk: string) => { body += chunk })
     request.on('end', () => {
       const url = new URL(request.url ?? '/', base)
-      requests.push({ method: request.method, path: url.pathname, wait: url.searchParams.get('wait'), waitExact: url.searchParams.get('wait_exact'), body: body ? JSON.parse(body) : undefined })
+      requests.push({ method: request.method, path: url.pathname, wait: url.searchParams.get('wait'), waitExact: url.searchParams.get('wait_exact'), ids: url.searchParams.get('ids'), body: body ? JSON.parse(body) : undefined })
       const payload = responses.shift()
-      const status = requests.length === 9 ? 404 : 200
-      response.writeHead(payload === undefined ? 500 : status, { 'Content-Type': 'application/json' })
+      response.writeHead(payload === undefined ? 500 : 200, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify(requests.length === 5 ? { ...payload, toolbox_proxy_url: `${base}/sandbox-api` } : payload))
     })
   })
@@ -78,11 +78,13 @@ it('runs the README quickstart through registry readiness, named create, exec an
       { method: 'POST', path: '/sandbox-api/sbx-quickstart/processes', wait: null },
       { method: 'DELETE', path: '/sandboxes/sbx-quickstart', wait: null },
       // delete() holds its long poll for `deleted` exactly.
-      { method: 'GET', path: '/sandboxes/sbx-quickstart', wait: null, waitExact: 'deleted' },
+      { method: 'GET', path: '/sandboxes/batch-wait', wait: null, waitExact: 'deleted' },
     ])
     expect(requests[0]?.body).toMatchObject({ name: 'py312', source: { type: 'registry', ref: 'python:3.12' } })
     expect(requests[4]?.body).toMatchObject({ image: 'py312' })
     expect(requests[6]?.body).toMatchObject({ shellCommand: 'python -V' })
+    // The delete's batched read names the sandbox it waits for.
+    expect(requests[8]?.ids).toBe('sbx-quickstart')
     expect(output).toEqual([[0, 'Python 3.12.9\n']])
     expect(responses).toHaveLength(0)
   } finally {
