@@ -67,6 +67,7 @@ from daytona_toolbox_api_client import (
     UpdateEnvRequest,
 )
 
+from .._utils.credential_warning import warn_raw_credentials
 from .._utils.errors import intercept_errors, is_validation_error
 from .._utils.file_url_signing import SIGNING_KEY_CACHE_TTL_SECONDS, build_signed_file_url
 from .._utils.otel_decorator import with_instrumentation
@@ -1426,6 +1427,7 @@ class Sandbox(SandboxDto):
             ```
         """
         request = UpdateEnvRequest(set=env, unset=unset)
+        warn_raw_credentials(request.set)
         _ = self._server_api.update_env(request=request)
 
     @intercept_errors(message_prefix="Failed to get preview link: ")

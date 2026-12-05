@@ -11,6 +11,7 @@ import aiohttp
 
 from daytona_toolbox_api_client_async import CreateContextRequest, InterpreterApi, InterpreterContext
 
+from .._utils.credential_warning import warn_raw_credentials
 from .._utils.errors import intercept_errors
 from .._utils.timeout import http_timeout
 from ..common.code_interpreter import ExecutionError, ExecutionResult, OutputMessage
@@ -117,17 +118,19 @@ class AsyncCodeInterpreter:
 
         result = ExecutionResult()
 
+        request: dict[str, str | int | dict[str, str]] = {"code": code}
+        if context is not None:
+            request["contextId"] = context.id
+        if envs is not None:
+            request["envs"] = envs
+        if timeout is not None:
+            request["timeout"] = timeout
+        payload = json.dumps(request)
+        warn_raw_credentials(envs)
+
         ws = await http_session_of(self._api_client.api_client).ws_connect(url, headers=headers)
         try:
-            request: dict[str, str | int | dict[str, str]] = {"code": code}
-            if context is not None:
-                request["contextId"] = context.id
-            if envs is not None:
-                request["envs"] = envs
-            if timeout is not None:
-                request["timeout"] = timeout
-
-            await ws.send_str(json.dumps(request))
+            await ws.send_str(payload)
 
             while True:
                 msg = await ws.receive()

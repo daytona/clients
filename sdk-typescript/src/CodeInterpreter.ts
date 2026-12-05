@@ -19,6 +19,7 @@ import {
 } from './errors/DaytonaError'
 import type { ExecutionError, ExecutionResult, RunCodeOptions } from './types/CodeInterpreter'
 import { createSandboxWebSocket } from './utils/WebSocket'
+import { warnIfRawCredentials } from './utils/rawCredentialWarning'
 
 type CloseEvent = {
   code: number
@@ -119,11 +120,15 @@ export class CodeInterpreter {
         if (context?.id) {
           payload.contextId = context.id
         }
+        let env: Record<string, string> | undefined
         if (options.envs) {
-          payload.envs = options.envs
+          env = options.envs
+          payload.envs = env
         }
         payload.timeout = options.timeout
+        if (env != null) payload.envs = { ...env }
 
+        warnIfRawCredentials(payload.envs)
         ws.send(JSON.stringify(payload))
       }
 

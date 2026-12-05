@@ -11,6 +11,7 @@ import (
 
 	apiclient "github.com/daytona/clients/api-client-go"
 	apiclient_cli "github.com/daytona/clients/cli/apiclient"
+	"github.com/daytona/clients/cli/internal/credentialwarning"
 	"github.com/mark3labs/mcp-go/mcp"
 
 	log "github.com/sirupsen/logrus"
@@ -97,6 +98,8 @@ func CreateSandbox(ctx context.Context, request mcp.CallToolRequest, args Create
 	if err != nil {
 		return &mcp.CallToolResult{IsError: true}, err
 	}
+
+	credentialwarning.Warn(log.StandardLogger().Out, createSandboxReq.GetEnv())
 
 	// Create new sandbox with retries
 	maxRetries := 3

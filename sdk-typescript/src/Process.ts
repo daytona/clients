@@ -21,6 +21,7 @@ import type { PtyCreateOptions, PtyConnectOptions } from './types/Pty'
 import { createSandboxWebSocket } from './utils/WebSocket'
 import { toBuffer } from './utils/Binary'
 import { WithInstrumentation } from './utils/otel.decorator'
+import { warnIfRawCredentials } from './utils/rawCredentialWarning'
 
 // 3-byte multiplexing markers inserted by the shell labelers
 export const STDOUT_PREFIX_BYTES = new Uint8Array([0x01, 0x01, 0x01])
@@ -138,15 +139,15 @@ export class Process {
     env?: Record<string, string>,
     timeout?: number,
   ): Promise<ExecuteResponse> {
-    const response = await this.apiClient.executeCommand(
-      {
-        command,
-        timeout,
-        cwd: cwd,
-        envs: env && Object.keys(env).length ? env : undefined,
-      },
-      this.execRequestOptions(timeout),
-    )
+    const request = {
+      command,
+      timeout,
+      cwd: cwd,
+      envs: env && Object.keys(env).length ? env : undefined,
+    }
+    if (request.envs != null) request.envs = { ...request.envs }
+    warnIfRawCredentials(request.envs)
+    const response = await this.apiClient.executeCommand(request, this.execRequestOptions(timeout))
 
     const result = response.data.result ?? ''
     return {
@@ -231,6 +232,8 @@ export class Process {
       envs: params?.env,
       timeout,
     }
+    if (request.envs != null) request.envs = { ...request.envs }
+    warnIfRawCredentials(request.envs)
     const response = await this.apiClient.codeRun(request, this.execRequestOptions(timeout))
     const data = response.data
 
@@ -597,8 +600,11 @@ export class Process {
     // runtimes and match the daemon's create-connect protocol.
     const headers: Record<string, any> = { ...(this.clientConfig.baseOptions?.headers || {}) }
     const subprotocols: string[] = []
+    let env: Record<string, string> | undefined
     if (options.envs && Object.keys(options.envs).length) {
-      const b64url = toBuffer(new TextEncoder().encode(JSON.stringify(options.envs)))
+      const inputEnv = options.envs
+      env = inputEnv == null ? inputEnv : { ...inputEnv }
+      const b64url = toBuffer(new TextEncoder().encode(JSON.stringify(env)))
         .toString('base64')
         .replace(/\+/g, '-')
         .replace(/\//g, '_')
@@ -606,6 +612,7 @@ export class Process {
       subprotocols.push(`X-Daytona-Pty-Envs~${b64url}`)
     }
     subprotocols.push(PTY_EXIT_CONTROL_SUBPROTOCOL)
+    warnIfRawCredentials(env)
 
     const ws = await createSandboxWebSocket(wsUrl, headers, this.getPreviewToken, subprotocols)
 

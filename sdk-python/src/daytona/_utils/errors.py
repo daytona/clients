@@ -149,6 +149,9 @@ def intercept_errors(
 
     def decorator(func: F) -> F:
         def process_n_raise_exception(e: Exception) -> NoReturn:
+            if isinstance(e, Warning):
+                raise e
+
             if isinstance(e, DaytonaError):
                 raise e.__class__(
                     _prefix_message(message_prefix, str(e)),
