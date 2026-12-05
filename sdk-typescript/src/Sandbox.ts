@@ -1339,8 +1339,15 @@ export class Sandbox {
    * organization Secret to mount under that name. The provided map replaces the previously
    * mounted set — pass an empty object to detach all secrets.
    *
-   * Attached, detached, or rotated secrets take effect for outbound requests within seconds.
-   * However, newly attached env vars only become visible to processes spawned after the update;
+   * The Sandbox receives placeholders, substituted only in HTTPS request headers to allowed
+   * hosts. Secrets created with omitted or empty `hosts` permit any HTTPS destination. Set a
+   * narrow list of exact provider hostnames for every Secret. See {@link Secret} for supported
+   * transports and host restrictions. Provision Secrets from a trusted host or the dashboard
+   * before mounting their names.
+   *
+   * Live environment updates are best-effort. If the runner cannot apply an update, restart
+   * the Sandbox to apply the persisted changes.
+   * Newly attached env vars only become visible to processes spawned after the update;
    * already-running processes keep their environment. A Sandbox created without any secrets
    * must be restarted for newly attached secrets to work.
    *
@@ -1349,8 +1356,11 @@ export class Sandbox {
    * @returns {Promise<void>}
    *
    * @example
-   * // Mount two secrets
-   * await sandbox.updateSecrets({ API_KEY: 'my-api-key', DB_PASSWORD: 'prod-db-password' });
+   * // Mount existing Secrets for HTTPS-header authentication
+   * await sandbox.updateSecrets({
+   *   ANTHROPIC_API_KEY: 'anthropic-prod',
+   *   OPENAI_API_KEY: 'openai-prod',
+   * });
    * // Detach all secrets
    * await sandbox.updateSecrets({});
    */

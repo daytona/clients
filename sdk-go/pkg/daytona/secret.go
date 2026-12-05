@@ -15,10 +15,14 @@ import (
 //
 // SecretService enables creating, listing, retrieving, updating, and deleting
 // secrets. A secret stores a write-only plaintext value that is never returned
-// by the API. Secrets can be referenced when creating a sandbox (see the
-// Secrets field on [types.SandboxBaseParams]); the env var injected into the
-// sandbox holds the secret's opaque placeholder, which is resolved to the real
-// value only for the secret's allowed hosts. Access through [Client.Secret].
+// by the API. Provision secrets from a trusted host or the dashboard, and keep
+// Daytona client credentials on the trusted host, not in the sandbox.
+// Reference existing secret names through [types.SandboxBaseParams.Secrets].
+// The sandbox receives opaque placeholders, substituted only in HTTPS request
+// headers to allowed hosts. Secrets created with omitted or empty Hosts permit
+// any HTTPS destination. Set a narrow list of exact provider hostnames for every
+// secret. See [types.Secret] for supported transports and host restrictions.
+// Access through [Client.Secret].
 //
 // Example:
 //
@@ -217,7 +221,7 @@ func (s *SecretService) Create(ctx context.Context, params *types.CreateSecretPa
 //	newValue := "sk-ant-rotated-..."
 //	secret, err := client.Secret.Update(ctx, secretID, &types.UpdateSecretParams{
 //	    Value: &newValue,
-//	    Hosts: []string{"api.anthropic.com", "*.anthropic.com"},
+//	    Hosts: []string{"api.anthropic.com"},
 //	})
 //	if err != nil {
 //	    return err

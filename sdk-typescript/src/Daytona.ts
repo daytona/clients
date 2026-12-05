@@ -214,7 +214,12 @@ export type CreateSandboxResources = Resources & {
  * @property {boolean} [ephemeral] - Whether the Sandbox should be ephemeral. If true, autoDeleteInterval will be set to 0.
  * @property {boolean} [spot] - GPU-only. When true, the Sandbox may be instantly terminated without notice to free GPU capacity for an on-demand (non-spot) GPU Sandbox. Rejected when the Sandbox requests no GPUs.
  * @property {string} [linkedSandbox] - ID or name of an existing sandbox to link the new sandbox to. The new sandbox will be scheduled on the same runner as the linked sandbox so a local network can be established between them. Linked sandboxes must be ephemeral (autoDeleteInterval=0) and cannot themselves be linked to another sandbox.
- * @property {Record<string, string>} [secrets] - Optional map of environment variable name to the name of an existing organization Secret to mount into the Sandbox. The env var is set to the Secret's opaque placeholder; the real value is substituted transparently on outbound requests to the Secret's allowed hosts. Every referenced Secret name must already exist in the organization.
+ * @property {Record<string, string>} [secrets] - Optional map of environment variable name to an existing organization Secret name.
+ * Every referenced Secret name must already exist in the organization. Provision Secrets from a trusted host
+ * or the dashboard before mounting their names. The env var holds an opaque placeholder, substituted only
+ * in HTTPS request headers to allowed hosts. Secrets created with omitted or empty `hosts` permit any HTTPS
+ * destination. Set a narrow list of exact provider hostnames for every Secret. See {@link Secret} for supported
+ * transports and host restrictions. Keep Daytona client credentials on the trusted host, not in the Sandbox.
  * @property {string} [target] - Target (region) where the Sandbox is created. Overrides the client-level `target` for this call. When omitted, the client-level `target` is used if configured; otherwise the organization's default region.
  */
 export type CreateSandboxBaseParams = {

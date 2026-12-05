@@ -10,9 +10,13 @@ module Daytona
     # Service for managing organization-scoped Daytona Secrets. Can be used to list, get, create,
     # update and delete Secrets.
     #
-    # A Secret stores a plaintext +value+ that is never returned by the API. When a Secret is
-    # referenced while creating a Sandbox, the corresponding env var holds an opaque +placeholder+
-    # that is resolved to the real value only for the Secret's allowed +hosts+.
+    # Provision Secrets from a trusted host or the dashboard, and keep Daytona client credentials
+    # on that host, not in the Sandbox. Mount existing organization Secret names through the
+    # create-sandbox +secrets+ field. The plaintext +value+ is never returned by the API.
+    # The Sandbox receives opaque placeholders, substituted only in HTTPS request headers to
+    # allowed +hosts+. Secrets created with omitted or empty +hosts+ permit any HTTPS destination.
+    # Set a narrow list of exact provider hostnames for every Secret. See `Daytona::Secret` for
+    # supported transports and host restrictions.
     #
     # @param secret_api [DaytonaApiClient::SecretApi]
     # @param otel_state [Daytona::OtelState, nil]
@@ -28,7 +32,8 @@ module Daytona
     # @param value [String] Plaintext value of the Secret. Write-only; never returned by the API.
     # @param description [String, nil] Optional description of the Secret.
     # @param hosts [Array<String>, nil] Allowed hosts this Secret may be sent to. Accepts exact
-    #   hostnames and +*.+ wildcards (no ports).
+    #   hostnames and `*.` wildcards (no ports); `*` permits any host. Omitted or empty hosts permit
+    #   any HTTPS destination. Set a narrow list of exact provider hostnames.
     # @return [Daytona::Secret]
     def create(name, value, description: nil, hosts: nil)
       Secret.new(secret_api.create_secret(
@@ -88,7 +93,8 @@ module Daytona
     # @param value [String, nil] New plaintext value. Write-only; never returned by the API.
     # @param description [String, nil] New description of the Secret.
     # @param hosts [Array<String>, nil] Allowed hosts this Secret may be sent to. Accepts exact
-    #   hostnames and +*.+ wildcards (no ports).
+    #   hostnames and `*.` wildcards (no ports); `*` permits any host. Omit to leave unchanged;
+    #   an empty array removes host restrictions. Set a narrow list of exact provider hostnames.
     # @return [Daytona::Secret]
     # @raise [DaytonaApiClient::ApiError] If no Secret with the given ID exists (404).
     def update(secret_id, value: nil, description: nil, hosts: nil)

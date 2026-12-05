@@ -902,8 +902,8 @@ if result.Error != nil {
 }
 
 // With options
-channels, err := sandbox.CodeInterpreter.RunCode(ctx, "import os; print(os.environ['API_KEY'])",
-    options.WithEnv(map[string]string{"API_KEY": "secret"}),
+channels, err := sandbox.CodeInterpreter.RunCode(ctx, "import os; print(os.environ['APP_MODE'])",
+    options.WithEnv(map[string]string{"APP_MODE": "development"}),
     options.WithInterpreterTimeout(30*time.Second),
 )
 ```
@@ -5462,7 +5462,9 @@ UpdateSecrets replaces the set of vault secrets mounted in this sandbox.
 
 Each key is an environment variable name and each value is the name of an existing organization secret \(see the Secrets field on \[types.SandboxBaseParams\]\). Pass an empty map to detach all secrets; a nil map is rejected so an uninitialized map can't detach them by accident.
 
-Attached, detached, and rotated secrets take effect for outbound requests within seconds. New environment variables only become visible to processes spawned after the update, and a sandbox created without any secrets must be restarted before newly attached secrets work.
+The sandbox receives placeholders, substituted only in HTTPS request headers to allowed hosts. Secrets created with omitted or empty Hosts permit any HTTPS destination. Set a narrow list of exact provider hostnames for every secret. See \[types.Secret\] for supported transports and restrictions. Provision secrets from a trusted host or the dashboard before mounting them. Every referenced secret name must already exist in the organization.
+
+Live environment updates are best\-effort. If the runner cannot apply an update, restart the sandbox to apply the persisted changes. New environment variables only become visible to processes spawned after the update, and a sandbox created without any secrets must be restarted before newly attached secrets work.
 
 <a name="Sandbox.UploadURL"></a>
 ### func \(\*Sandbox\) UploadURL
@@ -5845,7 +5847,7 @@ Returns \[types.ScreenshotResponse\] with the captured image.
 
 SecretService provides organization\-scoped secret management operations.
 
-SecretService enables creating, listing, retrieving, updating, and deleting secrets. A secret stores a write\-only plaintext value that is never returned by the API. Secrets can be referenced when creating a sandbox \(see the Secrets field on \[types.SandboxBaseParams\]\); the env var injected into the sandbox holds the secret's opaque placeholder, which is resolved to the real value only for the secret's allowed hosts. Access through [Client.Secret](<#Client>).
+SecretService enables creating, listing, retrieving, updating, and deleting secrets. A secret stores a write\-only plaintext value that is never returned by the API. Provision secrets from a trusted host or the dashboard, and keep Daytona client credentials on the trusted host, not in the sandbox. Reference existing secret names through \[types.SandboxBaseParams.Secrets\]. The sandbox receives opaque placeholders, substituted only in HTTPS request headers to allowed hosts. Secrets created with omitted or empty Hosts permit any HTTPS destination. Set a narrow list of exact provider hostnames for every secret. See \[types.Secret\] for supported transports and host restrictions. Access through [Client.Secret](<#Client>).
 
 Example:
 
@@ -6026,7 +6028,7 @@ Example:
 newValue := "sk-ant-rotated-..."
 secret, err := client.Secret.Update(ctx, secretID, &types.UpdateSecretParams{
     Value: &newValue,
-    Hosts: []string{"api.anthropic.com", "*.anthropic.com"},
+    Hosts: []string{"api.anthropic.com"},
 })
 if err != nil {
     return err

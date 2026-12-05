@@ -715,15 +715,21 @@ def update_secrets(secrets)
 ```
 
 Replaces the set of organization vault secrets mounted in the Sandbox. Pass an empty
-hash to detach all secrets. Rotated, attached or detached secrets take effect for
-outbound requests within seconds. New environment variables are only visible to
-processes spawned after the update; a Sandbox created without any secrets must be
-restarted for newly attached secrets to work.
+hash to detach all secrets. The Sandbox receives placeholders, substituted only in HTTPS
+request headers to allowed hosts. Secrets created with omitted or empty +hosts+ permit any
+HTTPS destination. Set a narrow list of exact provider hostnames for every Secret. See
+`Daytona::Secret` for supported transports and restrictions. Provision Secrets from a trusted
+host or the dashboard before mounting their names.
+
+Live environment updates are best-effort. If the runner cannot apply an update, restart
+the Sandbox to apply the persisted changes.
+New environment variables are only visible to processes spawned after the update; a Sandbox
+created without any secrets must be restarted for newly attached secrets to work.
 
 **Parameters**:
 
 - `secrets` _Hash\<String, String\>_ - Mapping of environment variable name to
-organization vault secret name
+organization vault secret name. Every referenced Secret name must already exist in the organization.
 
 **Returns**:
 
@@ -736,7 +742,7 @@ organization vault secret name
 **Examples:**
 
 ```ruby
-sandbox.update_secrets({ 'API_KEY' => 'my-vault-secret' })
+sandbox.update_secrets({ 'ANTHROPIC_API_KEY' => 'anthropic-prod' })
 
 ```
 
@@ -1057,9 +1063,9 @@ to the URL.
 
 For a private sandbox, requests to the URL must authenticate, otherwise they are answered
 with 401 Unauthorized. Send the returned token in the X-Daytona-Preview-Token header, or
-send your Daytona API key as "Authorization: Bearer <api key>". To get a URL that works
+send your Daytona API key as `Authorization: Bearer <api key>`. To get a URL that works
 without extra headers (for example to open it in a browser or share it), use
-{#create_signed_preview_url} instead. Public sandboxes need no credentials.
+`create_signed_preview_url` instead. Public sandboxes need no credentials.
 
 **Parameters**:
 
@@ -1188,7 +1194,7 @@ Creates a signed preview URL for the sandbox at the specified port.
 
 The access token is embedded in the returned URL, so it can be used without any headers,
 for example in a browser or by another service. The URL stops working when it expires or
-when it is expired with {#expire_signed_preview_url}.
+when it is expired with `expire_signed_preview_url`.
 
 **Parameters**:
 

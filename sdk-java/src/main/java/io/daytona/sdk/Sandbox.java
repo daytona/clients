@@ -579,12 +579,21 @@ public class Sandbox {
      * Replaces the set of vault secrets mounted in this Sandbox.
      *
      * <p>Each key is an environment variable name and each value is the name of an existing
-     * organization Secret. Pass an empty map to detach all secrets. Attached, detached, and
-     * rotated secrets take effect for outbound requests within seconds. New environment
-     * variables are only visible to processes spawned after the update; a Sandbox created
-     * without secrets must be restarted for newly attached secrets to work.
+     * organization Secret. Pass an empty map to detach all secrets.
      *
-     * @param secrets map of environment variable name to organization Secret name
+     * <p>The Sandbox receives placeholders, substituted only in HTTPS request headers to allowed
+     * hosts. Secrets created with omitted or empty {@code hosts} permit any HTTPS destination. Set a
+     * narrow list of exact provider hostnames for every Secret. See {@link SecretService} for
+     * supported transports and host restrictions. Provision Secrets from a trusted host or the
+     * dashboard before mounting their names.
+     *
+     * <p>Live environment updates are best-effort. If the runner cannot apply an update, restart
+     * the Sandbox to apply the persisted changes.
+     * New environment variables are only visible to processes spawned after the update; a Sandbox
+     * created without secrets must be restarted for newly attached secrets to work.
+     *
+     * @param secrets map of environment variable name to organization Secret name; every referenced
+     *                Secret name must already exist in the organization
      * @throws DaytonaException if the update fails
      */
     public void updateSecrets(Map<String, String> secrets) {
