@@ -1295,8 +1295,11 @@ TypeScript tool).
   answered, peaks at 60 (TypeScript) and 61 (Python, Go) with 33-character
   sandbox ids. The highest measured per SDK: about 85 (Go), 61 (Python),
   60 (TypeScript); under the server's 100 a second with its 100-frame
-  burst, and nothing refused. The figures above are with 33-character
-  sandbox ids. The frames stay under the server's limit, with nothing
+  burst, and nothing refused. A later review built worse mixes in Go
+  (LIMIT retries with four waves of 200 ms waits): 89 frames in a sliding
+  second at 33-character ids and 131 at 87-character ids, still with
+  nothing refused (the burst plus its refill, as below). The figures above
+  are with 33-character sandbox ids. The frames stay under the server's limit, with nothing
   refused, for sandbox ids up to 87 characters: a frame carries at most
   65,536 bytes, so longer ids split every flush into more frames, and the
   same churn reaches 96 to 99 frames a second at 87 characters in every SDK, 100 at 88 (Go)
