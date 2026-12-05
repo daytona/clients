@@ -54,7 +54,8 @@ func (s *Sandbox) Fork(ctx context.Context, opts *ForkOptions) (*Sandbox, error)
 		return nil, err
 	}
 	budget := options.Wait
-	segment, err := pathSegment(s.id)
+	// The preflight of every lifecycle call, before the source is read.
+	segment, err := readableID(s.id)
 	if err != nil {
 		return nil, err
 	}

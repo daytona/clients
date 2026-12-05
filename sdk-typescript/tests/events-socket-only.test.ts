@@ -2283,6 +2283,20 @@ describe('review round 5', () => {
     await h.detach()
   })
 
+  it.each(['volume', 'too long'] as const)('refuses a fork of an unreadable id (%s) before it reads its source', async (kind) => {
+    // The preflight of every lifecycle call: no source read, no fork request.
+    const api = fakeApi(() => 'running')
+    const id = kind === 'volume' ? `vol_${uuidBody()}` : 'x'.repeat(11_000)
+    for (const sandboxClass of [undefined, 'linux'] as const) {
+      const sandbox = makeSandbox(sandboxClass === undefined ? id : { ...detail(id, 'running'), class: sandboxClass }, api.instance, undefined, 'key')
+      for (const waitSeconds of [5, 0]) {
+        await expect(sandbox.fork({ waitSeconds })).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+      }
+    }
+    expect((api.instance.get as jest.Mock).mock.calls).toHaveLength(0)
+    expect((api.instance.post as jest.Mock).mock.calls).toHaveLength(0)
+  })
+
   it('refuses only well-formed ids of another kind', () => {
     const body = uuidBody()
     expect(otherKind(`vol_${body}`)).toBe('volume')

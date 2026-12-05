@@ -1827,9 +1827,10 @@ class AsyncSandbox:
             raise create_error("fork name must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK")
         if memory is not None and not isinstance(memory, bool):
             raise create_error("fork memory must be a boolean", 400, "BAD_REQUEST", "SDK")
-        # The id is the fork request's path id: refused before the source is
-        # read, as Go refuses it.
-        path_segment(self.id, "sandbox id")
+        # The preflight of every lifecycle call: an id no request can carry,
+        # or a well-formed id of another kind, is refused before the source
+        # is read.
+        refuse_unreadable_id(self.id)
         class_known = self.sandbox_class is not None
         # wait_seconds=0 is one request, as for create: the route is the same
         # for every class, so an unknown class is not read first; the fork then

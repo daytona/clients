@@ -81,6 +81,25 @@ func (s *Sandbox) wait(ctx context.Context, opts *WaitOptions, readAfterMacOSTar
 	return w.run(ctx)
 }
 
+// readableID is the preflight of every lifecycle call and wait: the id as one
+// path segment, refused before any request (NoWait included) when no request
+// can carry it, or when the API refuses a read of it as an id of another kind
+// with 400 (and a batched read that carries it with 400 for every id in the
+// batch).
+func readableID(id string) (string, error) {
+	segment, err := pathSegment(id)
+	if err != nil {
+		return "", err
+	}
+	if err = idTooLong(id); err != nil {
+		return "", err
+	}
+	if err = notASandboxID(id); err != nil {
+		return "", err
+	}
+	return segment, nil
+}
+
 func (s *Sandbox) newWait(operation string, states []SandboxState) (*sandboxWait, error) {
 	if len(states) == 0 {
 		return nil, badRequest("wait requires at least one target state")
@@ -90,18 +109,8 @@ func (s *Sandbox) newWait(operation string, states []SandboxState) (*sandboxWait
 			return nil, err
 		}
 	}
-	segment, err := pathSegment(s.id)
+	segment, err := readableID(s.id)
 	if err != nil {
-		return nil, err
-	}
-	// No request can carry the id, or the API refuses a read of an id of
-	// another kind with 400 (and a batched read that carries it with 400 for
-	// every id in the batch): every lifecycle call and wait refuses it up
-	// front, before any request, NoWait included.
-	if err = idTooLong(s.id); err != nil {
-		return nil, err
-	}
-	if err = notASandboxID(s.id); err != nil {
 		return nil, err
 	}
 	terminal := []SandboxState{SandboxStateDestroyed, SandboxStateError}

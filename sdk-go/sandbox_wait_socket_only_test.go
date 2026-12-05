@@ -1392,6 +1392,9 @@ func TestSocketOnly_everyLifecycleCallRefusesAnUnreadableIDBeforeAnyRequest(t *t
 			"Restart":       func() error { return sandbox.Restart(t.Context(), nil) },
 			"Delete NoWait": func() error { return sandbox.Delete(t.Context(), noWait) },
 			"Client.Delete": func() error { return client.Delete(t.Context(), id, noWait) },
+			// A fork too, before it reads its source.
+			"Fork":        func() error { _, forkErr := sandbox.Fork(t.Context(), nil); return forkErr },
+			"Fork NoWait": func() error { _, forkErr := sandbox.Fork(t.Context(), &ForkOptions{Wait: NoWait}); return forkErr },
 		}
 		for name, call := range calls {
 			require.ErrorIs(t, call(), ErrBadRequest, name)

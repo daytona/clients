@@ -3404,6 +3404,15 @@ async def test_every_lifecycle_call_refuses_an_unreadable_id_before_any_request(
                 ):
                     with pytest.raises(BadRequestError):
                         await call(sandbox_id, timeout=5)
+                # A fork too, before it reads its source (with and without a
+                # wait, its class known or not).
+                for sandbox_class in (None, "linux"):
+                    handle = lazy_sandbox(client, sandbox_id)
+                    if sandbox_class is not None:
+                        handle._update(sandbox_class=sandbox_class)
+                    for wait_seconds in (5, 0):
+                        with pytest.raises(BadRequestError):
+                            await handle.fork(wait_seconds=wait_seconds)
                 assert anything.calls.call_count == 0
     finally:
         await client.close()

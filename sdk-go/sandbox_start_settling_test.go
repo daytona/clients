@@ -196,16 +196,29 @@ func TestStart_aSandboxAlreadyStartedStillEndsWithACloseDuringItsRead(t *testing
 	require.Empty(t, posts)
 }
 
+// lateTransport serves requests with handler as waitTestTransport does, but
+// returns the handler's answer even when the request's context ended
+// meanwhile: an answer, or a failure, that arrives after the wait's deadline.
+type lateTransport struct{ handler http.HandlerFunc }
+
+func (tr lateTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response := httptest.NewRecorder()
+	singleReads(tr.handler).ServeHTTP(response, request)
+	return response.Result(), nil
+}
+
 func TestStart_aMacOSStartWhoseSettlingReadAfterStartedSpendsTheBudgetStillSucceeds(t *testing.T) {
-	for _, read := range []string{"answers", "fails"} {
+	// The read after the target is still on the wire when the 10 s budget
+	// runs out. It then answers running, fails with a 503 (both arriving after
+	// the deadline), or is cut by the deadline itself.
+	for _, read := range []string{"answers late", "fails late", "cut by the deadline"} {
 		t.Run(read, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Given: a macOS sandbox read stopping; the settling wait sees
-				// started, and the read after the target is still on the wire
-				// when the 10 s budget runs out.
+				// started.
 				var mu sync.Mutex
 				var reads, posts int
-				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+				handler := func(w http.ResponseWriter, r *http.Request) {
 					mu.Lock()
 					if r.Method == http.MethodPost {
 						posts++
@@ -220,22 +233,38 @@ func TestStart_aMacOSStartWhoseSettlingReadAfterStartedSpendsTheBudgetStillSucce
 					detail["class"], detail["status"] = "macos", "stopping"
 					if n > 1 {
 						time.Sleep(time.Minute)
-						if read == "fails" {
+						if read == "fails late" {
 							w.WriteHeader(http.StatusServiceUnavailable)
 							return
 						}
 						detail["status"], detail["reservation_id"] = "running", "after"
 					}
 					writeJSON(t, w, detail)
-				})
+				}
+				var sandbox *Sandbox
+				if read == "cut by the deadline" {
+					sandbox = virtualWaitSandbox(t, handler)
+				} else {
+					server := &httptest.Server{URL: "http://wait.example"}
+					client := newTestClient(t, server, WithHTTPClient(&http.Client{Transport: lateTransport{handler: handler}}))
+					var err error
+					sandbox, err = client.lifecycleSandbox("sbx")
+					require.NoError(t, err)
+				}
 				source := &waitTestSource{events: make(chan stateObservation, 1)}
 				source.events <- stateObservation{State: SandboxStateStarted, RawState: "running"}
 				sandbox.client.stateSource = source
 				// When
 				err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: 10 * time.Second})
-				// Then: the observed target is the success.
+				// Then: the observed target is the success; a read that
+				// answered fills in the reservation.
 				require.NoError(t, err)
 				require.Equal(t, SandboxStateStarted, sandbox.State())
+				if read == "answers late" {
+					require.Equal(t, "after", sandbox.Info().ReservationID)
+				} else {
+					require.Empty(t, sandbox.Info().ReservationID)
+				}
 				mu.Lock()
 				defer mu.Unlock()
 				require.Equal(t, 2, reads)
