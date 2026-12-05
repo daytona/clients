@@ -64,8 +64,9 @@ retries send their own frames, once a second and one batch per 2 s. A new connec
 handlers (`runWs`) before its resubscribe, which may wait for the subscribe
 budget. Credential refusals end waits instead of reading them in
 batches: a socket closed with `4401` three times in a row
-(`MAX_CREDENTIAL_REFUSALS`; a socket's first frame, or a close or failure
-of another kind, resets the count)
+(`MAX_CREDENTIAL_REFUSALS`; a socket's first frame, or a close or failed
+connect of another kind, resets the count; a refused mint,
+`MintRefusedError`, leaves it as it is)
 ends its waits with `AuthenticationError` (401 `UNAUTHORIZED`, source `SDK`,
 `failSocketWaiters`), and a ticket mint refused with 401 or 403 ends them
 with that error (`AuthErrorInternal`); Python does the same, while Go marks

@@ -1743,7 +1743,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   reads follow it only if no stream can decide then.
 - **A stream that refuses the credential three times in a row** (three
   closes with code `4401` in a row; the stream's first frame, or a close or
-  failure of another kind, starts the count again) is the exception: it ends that stream's waits with `AuthenticationError` (401,
+  failed connect of another kind, starts the count again, while a refused
+  stream ticket (429) leaves it as it is) is the exception: it ends that stream's waits with `AuthenticationError` (401,
   `UNAUTHORIZED`), and they are not read in batches. A stream ticket
   refused with 401 or 403 ends them the same way, with that error.
 - **A sandbox id too long for any request** (more than 10,997 encoded

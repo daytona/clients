@@ -638,7 +638,8 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   is tried again 60–72 s later, or after the server's retry hint when that
   is longer; or the stream refusing the credential three times in a row
   (three closes with code `4401` in a row; the stream's first frame, or a
-  close or failure of another kind, starts the count again), after which the reads surface the authentication failure and the stream
+  close or failed connect of another kind, starts the count again, while a
+  refused stream ticket (429) leaves it as it is), after which the reads surface the authentication failure and the stream
   is tried again 60–72 s later; or a stream ticket refused with 401 or 403,
   after which the stream is not tried again and the reads surface the
   API's own answer), that stream's waits (every wait, with events off) are read

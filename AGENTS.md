@@ -1366,8 +1366,9 @@ TypeScript tool).
   `_pause_before_connect` / `pauseBeforeConnect`, Go `readWhileConnectAway`);
   and from a reconnect until the new socket's first frame; a socket that
   refuses the credential three times in a row (three closes with code
-  `4401` in a row; its first frame, or a close or failure of another kind,
-  resets the count) is the exception in Python
+  `4401` in a row; its first frame, or a close or failed connect of another
+  kind, resets the count, while a refused mint (429) leaves it as it is) is
+  the exception in Python
   and TypeScript, which end its waits with `AuthenticationError` (401
   `UNAUTHORIZED`, source `SDK`) and read nothing (`_MAX_CREDENTIAL_REFUSALS` /
   `MAX_CREDENTIAL_REFUSALS`), while Go reads them in batches, where the API's

@@ -310,7 +310,8 @@ Reads in `_wait_for_state`:
   comes; the other cases read until a socket decides again. A socket that
   refuses the credential three times in a row (`_MAX_CREDENTIAL_REFUSALS`:
   three closes with `4401` in a row, `credential_refusals`; the socket's
-  first frame, or a close or failure of another kind, resets the count)
+  first frame, or a close or failed connect of another kind, resets the
+  count; a refused mint, `_MintRefused`, leaves it as it is)
   is the exception: its waits end with `AuthenticationError` (401
   `UNAUTHORIZED`, source `SDK`, `_fail_socket_waiters`, which also drops the
   socket's confirmations and per-id answer state, as TypeScript does) and
