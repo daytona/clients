@@ -29,6 +29,7 @@ import { deepFrozen } from './frozen.js'
 import { pathSegment } from './pathSegment.js'
 import { nestedDeeperThan } from './jsonDepth.js'
 import { abortAware, callSignal, cancelledError, throwIfAborted } from './abort.js'
+import { warnIfRawCredentials } from './rawCredentialWarning.js'
 
 const RUN_OPTION_KEYS = optionKeys<InterpreterRunOptions>()({
   language: true, context: true, isolated: true, cwd: true, env: true, timeoutSeconds: true, signal: true,
@@ -591,12 +592,15 @@ export class InterpreterService {
   public async createContext(options: InterpreterContextOptions): Promise<InterpreterContext> {
     assertKnownOptions('InterpreterContextOptions', options, CONTEXT_OPTION_KEYS)
     interpreterLanguage(options.language)
-    const session = await this.transport.post<toolbox.SessionDto>('/sessions', {
+    const body = {
       id: options.contextId,
       kernel: options.language,
       cwd: options.cwd,
       env: options.env,
-    })
+    }
+    if (body.env != null) body.env = { ...body.env }
+    warnIfRawCredentials(body.env)
+    const session = await this.transport.post<toolbox.SessionDto>('/sessions', body)
     return this.bindContext(interpreterSessionFromWire(session, options.contextId).id, options.language)
   }
 
@@ -703,12 +707,15 @@ export class InterpreterService {
       // returned (its queue), even if it differs from the requested one.
       let cleanupId = sessionId
       try {
-        const created = interpreterSessionFromWire(await this.transport.post<toolbox.SessionDto>('/sessions', {
+        const body = {
           id: sessionId,
           kernel: language,
           cwd: options.cwd,
           env: options.env,
-        }, withSignal(setupConfig(timeoutMs, timeoutMs), signal)), sessionId)
+        }
+        if (body.env != null) body.env = { ...body.env }
+        warnIfRawCredentials(body.env)
+        const created = interpreterSessionFromWire(await this.transport.post<toolbox.SessionDto>('/sessions', body, withSignal(setupConfig(timeoutMs, timeoutMs), signal)), sessionId)
         cleanupId = created.id
         const remaining = remainingBudgetMs(timeoutMs, startedAt)
         if (timeoutMs !== undefined && timeoutMs > 0 && remaining !== undefined && remaining <= 0) {

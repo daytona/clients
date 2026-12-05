@@ -109,6 +109,16 @@ func postCreate(cmd *cobra.Command, a *app.App, req any, headers http.Header) er
 	if err != nil {
 		return err
 	}
+	switch request := req.(type) {
+	case gen.CreateSandboxRequest:
+		if request.Env != nil {
+			warnRawCredentialEnv(a.Stderr, *request.Env)
+		}
+	case gen.CreateMacosSandboxRequest:
+		if request.Env != nil {
+			warnRawCredentialEnv(a.Stderr, *request.Env)
+		}
+	}
 	var created api.Raw[gen.SandboxCreateOperation]
 	if err := home.DoWithHeaders(cmd.Context(), http.MethodPost, path, nil, headers, req, &created); err != nil {
 		return withRetryKeyHint(err, headers.Get("Idempotency-Key"))

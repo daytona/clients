@@ -46,6 +46,7 @@ func (s *Interpreter) createContext(
 			return nil, err
 		}
 	}
+	warnRawCredentialEnv(ctx, s.sandbox.client.config.logger, body.Env)
 	var raw JSONValue
 	if err := s.sandbox.toolbox().do(ctx, toolboxRequest{
 		Method: http.MethodPost, Path: "/sessions", Body: body, Result: &raw, Timeout: timeout,

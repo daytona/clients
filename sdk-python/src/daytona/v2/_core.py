@@ -36,6 +36,7 @@ from urllib.parse import quote, unquote
 
 from pydantic import BaseModel, ValidationError
 
+from ._credential_warning import _warn_raw_credentials
 from ._gen.api import LifecyclePolicy
 from ._gen.toolbox import (
     BranchList,
@@ -1355,6 +1356,7 @@ def process_create_spec(
             "rows": terminal_dimension(terminal.rows, "rows"),
         }
     body.update({key: value for key, value in optional.items() if value is not None})
+    _warn_raw_credentials(body.get("env"))
     if wait_ms is None:
         return RequestSpec(
             "POST",

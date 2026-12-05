@@ -78,6 +78,7 @@ from ._core import (
     search_params,
     wait_budget_seconds,
 )
+from ._credential_warning import _warn_raw_credentials
 from ._events import WaitHub, attach_hub, detach_hub, endpoint_from_headers
 from ._gen.api import Sandbox as SandboxDto
 from ._gen.api import SandboxListItem
@@ -864,6 +865,7 @@ class AsyncDaytona:
             hold_timeout = 0.0
         else:
             hold_timeout = max(root_timeout, wait_budget + WAIT_READ_SLACK_SECONDS)
+        _warn_raw_credentials(config.get("env"))
         try:
             data = expect_object(
                 await self._api.send(
