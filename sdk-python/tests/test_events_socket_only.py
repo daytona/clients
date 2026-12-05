@@ -17,13 +17,14 @@ import asyncio
 import collections
 import contextlib
 import dataclasses
+import gc
 import itertools
 import json
 import math
 import re
 import sys
 import types
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -7495,4 +7496,116 @@ async def test_a_close_or_cancellation_during_a_settling_macos_read_after_starte
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        await client.close()
+
+
+class _QuiescentTime(_VirtualTime):
+    """``_VirtualTime`` whose settle runs every ready task to rest."""
+
+    @staticmethod
+    async def _settle() -> None:
+        loop = asyncio.get_running_loop()
+        for _ in range(20000):
+            await asyncio.sleep(0)
+            if not loop._ready:  # type: ignore[attr-defined]
+                return
+        pytest.fail("the event loop never came to rest")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("ticks", range(7))
+@pytest.mark.parametrize("ending", ["close", "cancel"])
+@pytest.mark.parametrize("answer", [403, 503])
+@pytest.mark.parametrize("path", ["fallback", "final", "confirm", "shared_batch"])
+async def test_a_close_or_cancellation_that_wins_leaves_no_task_error_unretrieved(
+    monkeypatch: pytest.MonkeyPatch, path: str, answer: int, ending: str, ticks: int
+) -> None:
+    # A wait's read (a batched read, the final check's read, a confirming
+    # read, or one batched confirming read for two waits) fails with 403 or
+    # 503 while the client closes (or the caller cancels the wait), ``ticks``
+    # loop passes apart. A close or cancellation that came first wins, and no
+    # task the SDK started is left with an error asyncio would report as
+    # never retrieved.
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
+    clock = _QuiescentTime(monkeypatch)
+    fc = FakeConnector()
+    ws = fc.prepare()
+    client = _client(monkeypatch, fc)
+    handle = lazy_sandbox(client, "abc-region-a")
+    second = lazy_sandbox(client, "def-region-a")
+    hub = handle._events_hub()
+    assert hub is not None
+    _quiet_sweep(hub)
+    hub._final_check_reserve_s = 0
+    release, entered = asyncio.Event(), asyncio.Event()
+    ended_first = [False]
+    tasks: List[asyncio.Task[object]] = []
+    loop = asyncio.get_running_loop()
+    previous_handler = loop.get_exception_handler()
+    lost: List[Dict[str, Any]] = []
+    gc.collect()
+    loop.set_exception_handler(lambda _loop, context: lost.append(context))
+
+    async def reply(_request: httpx.Request) -> httpx.Response:
+        entered.set()
+        await release.wait()
+        return httpx.Response(answer, json={"message": "refused"})
+
+    async def end() -> None:
+        for _ in range(ticks):
+            await asyncio.sleep(0)
+        ended_first[0] = not tasks[0].done()
+        if ending == "close":
+            await client.close()
+        else:
+            tasks[0].cancel()
+
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            _Api(lambda _sid: "booting").install(router, _ticket)
+            router.get(url__regex=r"/sandboxes/[^/?]+(\?.*)?$").mock(side_effect=reply)
+            router.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=reply)
+            ids = [handle.id, *([second.id] if path == "shared_batch" else [])]
+            tasks.append(asyncio.create_task(handle.wait(timeout=0)))
+            if path == "shared_batch":
+                tasks.append(asyncio.create_task(second.wait(timeout=0)))
+            await clock._settle()
+            for sid in ids:
+                ws.inject({"type": "snapshot", "id": sid, "status": "booting", "version": 1})
+            await clock._settle()
+            if path in ("confirm", "shared_batch"):
+                for sid in ids:
+                    ws.inject({"type": "event", "id": sid, "status": "failed", "version": 2})
+            elif path == "fallback":
+                hub._start_socket_reads(_socket_of(hub, ws))
+            else:
+                hub._read_waiter(hub._waiters[handle.id][0], once=True)
+            await clock.advance(0.06)
+            assert entered.is_set() and not tasks[0].done()
+            release.set()
+            ending_task = asyncio.create_task(end())
+            await clock._settle()
+            await ending_task
+            assert tasks[0].done()
+            result = (await asyncio.gather(tasks[0], return_exceptions=True))[0]
+            if ended_first[0]:
+                assert isinstance(result, ClientClosedError if ending == "close" else asyncio.CancelledError)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            # The tasks and the result's traceback keep the SDK's frames (and
+            # the tasks they started) alive: dropped, so a task left with an
+            # unretrieved error is collected and reported below.
+            tasks.clear()
+            del result, ending_task
+        for _ in range(10):
+            await asyncio.sleep(0)
+            gc.collect()
+        assert [context.get("message") for context in lost] == []
+    finally:
+        loop.set_exception_handler(previous_handler)
+        release.set()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await client.close()

@@ -3071,6 +3071,13 @@ def _client_closing(api: object) -> bool:
     return getattr(api, "closing", False) is True
 
 
+def _collect_outcome(task: asyncio.Future[object]) -> None:
+    """Read a finished task's outcome, so asyncio never reports its error as
+    never retrieved."""
+    if not task.cancelled():
+        task.exception()
+
+
 async def _until_client_closes(api: object, wait: Awaitable[WaitOutcome]) -> WaitOutcome:
     """Run a hub wait until it ends or the owning client starts closing; a
     close ends it at once with :class:`ClientClosedError` (the transport's
@@ -3083,9 +3090,16 @@ async def _until_client_closes(api: object, wait: Awaitable[WaitOutcome]) -> Wai
     try:
         await asyncio.wait({waiting, watcher}, return_when=asyncio.FIRST_COMPLETED)
     finally:
+        # Each task's outcome is collected, also when the caller's
+        # cancellation ends this wait, so asyncio never reports one as never
+        # retrieved; a task still running is collected when it ends, with no
+        # extra await here.
         for task in (waiting, watcher):
-            if not task.done():
+            if task.done():
+                _collect_outcome(task)
+            else:
                 task.cancel()
+                task.add_done_callback(_collect_outcome)
     # A close that began wins, even over a wait that ended at the same time:
     # the transport's closing state is set when the close begins, before the
     # watcher (``until_closed`` raises ClientClosedError) has run.

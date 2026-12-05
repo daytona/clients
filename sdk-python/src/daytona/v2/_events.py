@@ -1929,6 +1929,11 @@ class WaitHub:
                 request.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await request
+            elif not request.cancelled():
+                # Its outcome is collected, also when a close cancelled this
+                # round as the request failed, so asyncio never reports it as
+                # never retrieved.
+                request.exception()
 
     async def _run_batch(self, slot: _BatchSlot) -> None:
         """One batch's rounds: a read of its ids, then the next no sooner than
