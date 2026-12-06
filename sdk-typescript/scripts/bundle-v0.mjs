@@ -345,10 +345,9 @@ const runtimeDependencies = new Set([
 ])
 
 // Runtime imports v0's manifests leave undeclared (its own publish picks
-// their versions up transitively; before v0.238.0, @opentelemetry/resources
-// and @opentelemetry/otlp-exporter-base) are pinned to the single version v0's
+// their versions up transitively) are pinned to the single version v0's
 // yarn.lock resolves, as the published package declared them; an ambiguous
-// lockfile fails the bundle.
+// lockfile fails the bundle. At v0.238.0 every runtime import is declared.
 function lockedVersion(dependency) {
   const lockPath = join(dirname(rootPackagePath), 'yarn.lock')
   if (!existsSync(lockPath)) return undefined
