@@ -312,11 +312,12 @@ major version; Go uses its module path's `/v2` suffix instead:
   (`tsconfig.v0.json`, lax CJS) to `dist/cjs/v0`; the root imports it through
   the package self-reference `@daytona/sdk/v0`, which `tsconfig.json` `paths`
   map to the built declarations or, unbundled, to `src/v0-unbundled.ts`.
-  v0's runtime imports that its manifests leave undeclared
-  (`@opentelemetry/resources`, `@opentelemetry/otlp-exporter-base`) are pinned
-  to the single version v0's `yarn.lock` resolves — what the published v0
-  package declares (3.1.1 / 0.301.2 at `v0.240.0`) — so strict layouts
-  (pnpm) resolve them; an ambiguous lockfile fails the bundle. The dependency
+  v0's root manifest declares `@opentelemetry/resources` and
+  `@opentelemetry/otlp-exporter-base` (`^3.1.1` / `^0.301.2` at `v0.240.0`, as
+  its published package does), so the bundle takes those ranges; a runtime
+  import no v0 manifest declares is pinned to the single version v0's
+  `yarn.lock` resolves, so strict layouts (pnpm) resolve it; an ambiguous
+  lockfile fails the bundle. The dependency
   scan also reads v0's `requireUntraced('…')` calls, through which v0 loads
   the OpenTelemetry SDK at run time. The bundle also
   rewrites v0's `getPackageInfo()` to the bundled release, so its
