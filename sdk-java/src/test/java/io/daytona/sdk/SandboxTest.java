@@ -493,6 +493,20 @@ class SandboxTest {
     }
 
     @Test
+    void updateNetworkSettingsRemovesOutboundProxyWithEmptyString() {
+        TestSupport.setField(sandbox, "outboundProxyUrl", "http://old@proxy.example.com:3128");
+        when(sandboxApi.updateNetworkSettings(eq("sb-1"), any(UpdateSandboxNetworkSettings.class), isNull()))
+                .thenReturn(TestSupport.mainSandbox("sb-1", SandboxState.STARTED));
+
+        sandbox.updateNetworkSettings(new UpdateSandboxNetworkSettings().outboundProxyUrl(""));
+
+        ArgumentCaptor<UpdateSandboxNetworkSettings> captor = ArgumentCaptor.forClass(UpdateSandboxNetworkSettings.class);
+        verify(sandboxApi).updateNetworkSettings(eq("sb-1"), captor.capture(), isNull());
+        assertThat(io.daytona.api.client.JSON.serialize(captor.getValue())).isEqualTo("{\"outboundProxyUrl\":\"\"}");
+        assertThat(sandbox.getOutboundProxyUrl()).isNull();
+    }
+
+    @Test
     void updateSecretsSendsSingletonMapListAndUpdatesLocalState() {
         io.daytona.api.client.model.Sandbox refreshed = TestSupport.mainSandbox("sb-1", SandboxState.STARTED);
         refreshed.setLabels(Collections.singletonMap("team", "sdk"));

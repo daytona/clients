@@ -569,8 +569,10 @@ public class Sandbox {
      * <p>Set {@code outboundProxyUrl} to a new URL to replace the proxy of a Sandbox created with one,
      * for example to rotate its credentials, or to an empty string to remove it (the Sandbox then
      * egresses directly). Removal is permanent for the Sandbox, so to switch proxies send the new URL
-     * instead. A proxy cannot be added to a Sandbox created without one. A running Sandbox switches
-     * without a restart; a stopped or archived one uses it from the next start.
+     * instead. A proxy cannot be added to a Sandbox created without one. On supported runners a running
+     * Sandbox switches without a restart; otherwise, and for a stopped or archived Sandbox, the new URL
+     * is used from the next start. It can be combined with the other settings; if such a call fails,
+     * those settings may already have been applied, so retry with only {@code outboundProxyUrl}.
      *
      * <pre>{@code
      * // Rotate the proxy credentials

@@ -2160,8 +2160,10 @@ func (s *Sandbox) doSetAutoDeleteInterval(ctx context.Context, intervalMinutes *
 // Set OutboundProxyUrl to replace the outbound proxy of a sandbox created with one, for example to
 // rotate its credentials, or to an empty string to remove it (the sandbox then egresses directly).
 // Removal is permanent for the sandbox, so to switch proxies send the new URL instead. A proxy cannot
-// be added to a sandbox created without one. A running sandbox switches without a restart; a stopped
-// or archived one uses it from the next start. It can be combined with the other fields.
+// be added to a sandbox created without one. On supported runners a running sandbox switches without
+// a restart; otherwise, and for a stopped or archived sandbox, the new URL is used from the next start.
+// It can be combined with the other fields; if such a call fails, those fields may already have been
+// applied, so retry with only OutboundProxyUrl.
 //
 // Example:
 //

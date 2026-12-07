@@ -841,9 +841,10 @@ and/or replaces or removes the Sandbox's outbound proxy URL.
 - `outbound_proxy_url` - New outbound proxy URL for a Sandbox created with one, for example to rotate
   its credentials. An empty string removes the proxy, and the Sandbox then egresses directly;
   removal is permanent for the Sandbox, so to switch proxies pass the new URL instead. A proxy
-  cannot be added to a Sandbox created without one. A running Sandbox switches without a
-  restart; a stopped or archived one uses it from the next start. Can be combined with the
-  other settings.
+  cannot be added to a Sandbox created without one. On supported runners a running Sandbox
+  switches without a restart; otherwise, and for a stopped or archived Sandbox, the new URL is
+  used from the next start. Can be combined with the other settings; if such a call fails,
+  those settings may already have been applied, so retry with only ``outbound_proxy_url``.
 - `request_timeout` _float | None_ - Optional client-side request timeout in seconds. Client-side
   only. It bounds how long the SDK waits for the HTTP response and does not cancel
   the operation on the server. Positive values under 1 second are rounded up to 1
