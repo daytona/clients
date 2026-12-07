@@ -1,0 +1,36 @@
+sdk-go/sandbox_lifecycle.go
+  s_4e3f9dcca99e0b::t_5d76d0133bf813 17-18
+  s_4e3f9dcca99e0b::t_d4e35219d17ef9 76-80,147-150,154-156
+sdk-python/src/daytona/v2/sandbox.py
+  s_4e3f9dcca99e0b::t_5d76d0133bf813 1563-1564,1646-1647
+  s_4e3f9dcca99e0b::t_d4e35219d17ef9 1521-1536,1744-1750,1979-1984,1986-1992
+sdk-typescript/src/v2/Sandbox.ts
+  s_4e3f9dcca99e0b::t_d4e35219d17ef9 988-993,1218-1234,1423-1436
+sdk-go/sandbox_wait.go
+  s_4e3f9dcca99e0b::t_d4e35219d17ef9 21-29,37-40
+sdk-typescript/src/v2/Daytona.ts
+  s_4e3f9dcca99e0b::t_d4e35219d17ef9 230-233
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_4e3f9dcca99e0b::t_d4e35219d17ef9 188-193,195-201,450-456,697-712
+  s_4e3f9dcca99e0b::t_5d76d0133bf813 568-569,605-606
+sdk-python/src/daytona/v2/daytona.py
+  s_4e3f9dcca99e0b::t_d4e35219d17ef9 396-399
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_4e3f9dcca99e0b::t_d4e35219d17ef9 214-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7f2751ebb1cb8f535a6215f1a46d960409acb8db",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
