@@ -1361,8 +1361,8 @@ class Sandbox(SandboxDto):
                 removal is permanent for the Sandbox, so to switch proxies pass the new URL instead. A proxy
                 cannot be added to a Sandbox created without one. On supported runners a running Sandbox
                 switches without a restart; otherwise, and for a stopped or archived Sandbox, the new URL is
-                used from the next start. Can be combined with the other settings; if such a call fails,
-                those settings may already have been applied, so retry with only ``outbound_proxy_url``.
+                used from the next start. Can be combined with the other settings; such a call is not atomic:
+                if it fails, the other settings may or may not have been applied. Retrying the same call is safe.
                 A blank (whitespace-only) value is refused. While the runner applies the new URL, other
                 changes to the Sandbox may be refused with a conflict; retry them.
             request_timeout (float | None): Optional client-side request timeout in seconds. Client-side

@@ -757,6 +757,7 @@ describe('Sandbox', () => {
     await sandbox.updateNetworkSettings({ outboundProxyUrl: '' })
 
     expect(sandboxApi.updateNetworkSettings).toHaveBeenCalledWith(sandbox.id, { outboundProxyUrl: '' })
+    expect(JSON.stringify(sandboxApi.updateNetworkSettings.mock.calls[0][1])).toBe('{"outboundProxyUrl":""}')
     expect(sandbox.outboundProxyUrl).toBeUndefined()
   })
 

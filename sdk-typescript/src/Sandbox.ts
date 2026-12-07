@@ -1303,8 +1303,8 @@ export class Sandbox {
    * restore general internet access, or apply a CIDR allow list) without stopping the sandbox, and/or replaces or
    * removes its outbound proxy URL.
    *
-   * This maps to the same mechanism as creating a sandbox with `networkBlockAll` / `networkAllowList` /
-   * `domainAllowList`: the runner applies iptables rules to the sandbox container.
+   * For `networkBlockAll` / `networkAllowList` / `domainAllowList` this maps to the same mechanism as creating a
+   * sandbox with them: the runner applies iptables rules to the sandbox container.
    *
    * @param {UpdateSandboxNetworkSettings} settings - At least one of `networkBlockAll`, `networkAllowList`,
    *   `domainAllowList` or `outboundProxyUrl` must be set.
@@ -1313,8 +1313,9 @@ export class Sandbox {
    *   its credentials, or to an empty string to remove it (the sandbox then egresses directly). Removal is permanent
    *   for the sandbox, so to switch proxies pass the new URL instead. A proxy cannot be added to a sandbox created
    *   without one. On supported runners a running sandbox switches without a restart; otherwise, and for a stopped
-   *   or archived sandbox, the new URL is used from the next start. It can be combined with the other settings; if
-   *   such a call fails, those settings may already have been applied, so retry with only `outboundProxyUrl`.
+   *   or archived sandbox, the new URL is used from the next start. It can be combined with the other settings; such
+   *   a call is not atomic: if it fails, the other settings may or may not have been applied. Retrying the same call
+   *   is safe.
    *   A blank (whitespace-only) value is refused. While the runner applies the new URL, other changes to the sandbox
    *   may be refused with a conflict (409); retry them.
    *
