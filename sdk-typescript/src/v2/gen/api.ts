@@ -4196,6 +4196,13 @@ export interface components {
         };
         /** @description CPU defaults for one included region. */
         CpuCatalogRegion: {
+            /**
+             * @description Whether a create can be placed in this region without naming it: one
+             *     that names no region (when no default region is pinned) or names a
+             *     region that contains this one. `false`: only a create that names this
+             *     region lands here. Not a health or capacity signal.
+             */
+            automatic_placement: boolean;
             /** @description Default CPU architecture for an unhinted create. */
             default_arch: components["schemas"]["CpuArchitecture"];
             /** @description Default CPU type for an unhinted create, when configured. */
@@ -5107,6 +5114,14 @@ export interface components {
             /** @description Whether the image has no permanent name. */
             anonymous: boolean;
             /**
+             * @description The base image reference of the final stage of the Dockerfile, as
+             *     written in its `FROM`. Null for an image that was not built from a
+             *     Dockerfile, for a Dockerfile image built before this field existed,
+             *     and for a base reference that the API does not store.
+             * @example python:3.12-slim
+             */
+            base_image?: string | null;
+            /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
              */
@@ -5328,6 +5343,14 @@ export interface components {
         ImageListItem: {
             /** @description Whether the image has no permanent name. */
             anonymous: boolean;
+            /**
+             * @description The base image reference of the final stage of the Dockerfile, as
+             *     written in its `FROM`. Null for an image that was not built from a
+             *     Dockerfile, for a Dockerfile image built before this field existed,
+             *     and for a base reference that the API does not store.
+             * @example python:3.12-slim
+             */
+            base_image?: string | null;
             /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
@@ -7360,6 +7383,12 @@ export interface components {
              * @example region-a
              */
             default_region_id: string | null;
+            /**
+             * @description Whether a create that names no region is placed in the default region.
+             *     `true` when the project or organization sets one. `false`: the create
+             *     is placed in a region that accepts automatic placement.
+             */
+            default_region_pinned: boolean;
             /** @description Every listed region in tree order: Earth first, then each region followed by the regions inside it. */
             regions: components["schemas"]["Region"][];
         };
