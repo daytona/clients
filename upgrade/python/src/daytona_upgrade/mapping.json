@@ -5457,15 +5457,17 @@
           "Translate v0 block flags and allow-list strings into a v2 NetworkPolicyInput",
           "Read get_network_policy() first and supply its concurrency token through if_match",
           "Replaces the policy rather than patching individual v0 settings",
-          "Pass v0 outbound_proxy_url as outbound_proxy={'url': ...}; the URL takes no credentials, so put user:password in a project secret named by credentials_secret",
-          "Leaving outbound_proxy out removes the proxy (v0's empty string); keep it in the policy when changing only the other settings"
+          "Pass v0 outbound_proxy_url as outbound_proxy={'url': ...}; the URL takes no credentials: put user:password in a project secret named by credentials_secret, which needs an https URL and a secret whose allowed_domains include the proxy host (['*'] for an IP address)",
+          "Leaving outbound_proxy out removes the proxy (v0's empty string); keep it in the policy when changing only the other settings",
+          "macOS sandboxes refuse an outbound proxy"
         ],
         "ts": [
           "Translate v0 block flags and allow-list strings into a v2 NetworkPolicyInput",
           "Read getNetworkPolicy() first and supply its concurrency token through ifMatch",
           "Replaces the policy rather than patching individual v0 settings",
-          "Pass v0 outboundProxyUrl as outboundProxy: { url }; the URL takes no credentials, so put user:password in a project secret named by credentialsSecret",
-          "Leaving outboundProxy out removes the proxy (v0's empty string); keep it in the policy when changing only the other settings"
+          "Pass v0 outboundProxyUrl as outboundProxy: { url }; the URL takes no credentials: put user:password in a project secret named by credentialsSecret, which needs an https URL and a secret whose allowedDomains include the proxy host (['*'] for an IP address)",
+          "Leaving outboundProxy out removes the proxy (v0's empty string); keep it in the policy when changing only the other settings",
+          "macOS sandboxes refuse an outbound proxy"
         ]
       },
       "anchor": "sandbox",
