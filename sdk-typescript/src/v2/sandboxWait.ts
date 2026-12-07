@@ -16,7 +16,7 @@ import { PollSpacing, WAIT_FOR_STATE_MAX_INTERVAL_MS, WAIT_FOR_STATE_MIN_INTERVA
 export const DEFAULT_SANDBOX_TERMINAL_STATES = ['destroying', 'destroyed', 'error'] as const satisfies readonly SandboxState[]
 export const PAUSE_TERMINAL_STATES = [...DEFAULT_SANDBOX_TERMINAL_STATES, 'started'] as const
 export const RESUME_TERMINAL_STATES = [...DEFAULT_SANDBOX_TERMINAL_STATES, 'stopped'] as const
-export const JOINED_START_TERMINAL_STATES = [...RESUME_TERMINAL_STATES, 'paused'] as const
+export const RESTART_START_TERMINAL_STATES = [...RESUME_TERMINAL_STATES, 'paused'] as const
 /**
  * A target of the shared engine. `creating` (the start's `assigned`) is no
  * wait state of the public surface; a wait of several targets reads without

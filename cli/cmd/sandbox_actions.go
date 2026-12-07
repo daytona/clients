@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/daytona/clients/cli/internal/api"
 
@@ -185,7 +184,6 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 				}
 				return a.Printer().Object(detail, sandboxDetailKV(detail.V))
 			}
-			deadline := time.Now().Add(timeout)
 			final, err := workload.WaitForSandbox(cmd.Context(), resolved.Client, waitOptions)
 			if err != nil {
 				if waitID != resolved.Detail.Id {
@@ -194,16 +192,6 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 					return createdButUnreadable(waitID, err)
 				}
 				return err
-			}
-			// A Mac start or resume changes boot mode and reservation metadata.
-			// Refresh within the remaining wait budget without undoing success.
-			if resolved.Detail.Class == workload.ClassMacOS && (verb == "start" || verb == "resume") && time.Until(deadline) > 0 {
-				readCtx, cancel := context.WithDeadline(cmd.Context(), deadline)
-				defer cancel()
-				var detail api.Raw[gen.Sandbox]
-				if err := resolved.Client.Do(readCtx, http.MethodGet, fmt.Sprintf("/sandboxes/%s", url.PathEscape(waitID)), nil, nil, &detail); err == nil {
-					final = detail
-				}
 			}
 			return a.Printer().Object(final, sandboxDetailKV(final.V))
 		},

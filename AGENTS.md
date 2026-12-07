@@ -1127,46 +1127,55 @@ TypeScript tool).
   resolves from a state it already held is trusted like a fresh frame: a
   stale held target (another caller moved the sandbox and its frame has not
   arrived) can end a wait early, an accepted residual risk, except in
+  `start()` and `restart()`. `start()` sends one
+  `POST /sandboxes/{id}/start` immediately, without an initial read, a
+  local no-op or joining another caller's start. The API decides whether
+  running or transitioning sandboxes can start, and its typed errors
+  propagate unchanged. After acceptance, the full readiness budget waits
+  for `started`, with the default terminal states (`error`, `destroying`,
+  `destroyed`), not `stopped` or `paused`, which an early read may still
+  show. A paused sandbox cold-boots from disk, discarding saved memory and
+  running processes; `resume()` preserves them.
   `restart()` (`POST /sandboxes/{id}/restart`; Python `timeout`, TypeScript
   `timeoutSeconds`, default 60 s counted from acceptance, `0` = no deadline,
   no no-wait form; Go `LifecycleWaitOptions`, `Timeout` 0 = the 60 s
   default, `NoWait` returns once accepted, `WaitForever` removes the SDK
-  deadline; CLI `--timeout` / `--no-wait`). Its steps (left `started`, start
-  begun, `started`) run with Python `confirm_held`, TypeScript
-  `confirmHeld`, Go `sandboxWait.confirmHeld`: a target event received
-  during a step ends it with no read and a terminal one gets the usual
+  deadline; CLI `--timeout` / `--no-wait`). Both start's wait and restart's
+  steps (left `started`, start begun, `started`) run with Python
+  `confirm_held`, TypeScript `confirmHeld`, Go `sandboxWait.confirmHeld`:
+  a target event received during the wait ends it with no read (except
+  for macOS metadata above) and a terminal one gets the usual
   confirming read (none for `destroyed`; a failed read raises the reported
-  state), as for any wait, while a state the hub held when a step registered
+  state), as for any wait, while a state the hub held when the wait registered
   (Python `WaitOutcome.held` / `held_rejection`, TypeScript `held` /
   `isHeldRejection`, Go `stateObservation.Held`), target or terminal, gets
-  one read (none for a held `destroyed`), since a restart ends in the state
-  it began in; a transient failure of that read is left to the long polls,
+  one read (none for a held `destroyed`), since it may predate the request;
+  a transient failure of that read is left to the long polls,
   any other is raised as itself, and a spent budget is the timeout.
-  `error` / `destroying` / `destroyed`, and `stopped` / `paused` once the
-  wait has seen the start begin, raise `SandboxTerminalStateError` (CLI exit
+  In restart, `error` / `destroying` / `destroyed`, and `stopped` / `paused`
+  once the wait has seen the start begin, raise `SandboxTerminalStateError` (CLI exit
   6); a start refused or failed before the wait sees it begin, which leaves
   the sandbox `stopped`, runs the wait out, as does a stop and start between
   two observations. Refusals: 409 is `NotSupportedForClassError` /
   `ConflictError` (Go `ErrNotSupportedForClass` / `ErrConflict`), 402 is
   `OrgSuspendedError` / `ProjectBudgetExceededError` (Go `ErrOrgSuspended` /
-  `ErrProjectBudgetExceeded`). Once the target
-  was observed, a failed read there does not turn that success into an
+  `ErrProjectBudgetExceeded`). Once a fresh target
+  was observed, a failed metadata read there does not turn that success into an
   error; a read that succeeds decides: a target
   returns, a state terminal for that wait that no lag can show
   (`destroyed`, `error`, and `destroying` unless the wait targets
   `destroyed`) raises with the read's reason, and any other state polls on
   under the same deadline. An operation's own failure state (`started` for
-  a pause, `stopped` / `paused` for a joined start) is also the state before
+  a pause, `stopped` / `paused` for restart's final start phase) is also the state before
   it, which a lagging plain read shows; on this read and on the read that
   confirms a terminal state the events hub reports, it is left to the
   long-poll reads that follow. The server holds a loose `wait=paused` on
   `started` and `wait=running` on `paused` for the whole slice, so such a
   failure is reported up to one 30-second slice later; a loose
   `wait=running` answers `stopped` at once, so a lagging `stopped` row can
-  still fail a joined start (an accepted residual risk). `start()` that finds the sandbox `starting` (a start or resume
-  another caller sent) sends nothing and waits with `stopped` and `paused`
-  as terminal states too; a `start()` that sends start keeps the default
-  terminal states, since its first reads may still show `stopped`.
+  still fail restart's final start phase (an accepted residual risk).
+  This does not apply to `start()`, which always submits its own request
+  and never treats `stopped` or `paused` as terminal failures.
   Once the create or fork REQUEST has succeeded, `create*()` and `fork()`
   return the handle however their `wait_seconds` / `waitSeconds` wait ends:
   budget spent, terminal state, or a failed read (any `DaytonaError`). A

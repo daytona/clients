@@ -12,7 +12,7 @@ import { WaitHub, targetPredicate } from '../src/v2/events'
 import { createHttpClient } from '../src/v2/http'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, ProjectBudgetExceededError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
 import type { SandboxState } from '../src/v2/types'
-import { JOINED_START_TERMINAL_STATES } from '../src/v2/sandboxWait'
+import { RESTART_START_TERMINAL_STATES } from '../src/v2/sandboxWait'
 import { createSandbox } from './helpers/sandbox'
 import { startFakeApi } from './networkPolicyTestServer'
 
@@ -152,7 +152,7 @@ const restartRun: Run = async (sandbox) => { await sandbox.restart({ timeoutSeco
 const lastPhaseRun: Run = async (sandbox) => {
   // SAFETY: a test reaches the handle's private engine entry point.
   const engine = sandbox as unknown as { waitForState: (states: readonly string[], options: Record<string, unknown>) => Promise<void> }
-  await engine.waitForState(['started'], { timeoutSeconds: 20, terminalStates: JOINED_START_TERMINAL_STATES, confirmHeld: true })
+  await engine.waitForState(['started'], { timeoutSeconds: 20, terminalStates: RESTART_START_TERMINAL_STATES, confirmHeld: true })
 }
 
 const FAILED_READS: Record<string, () => Error> = {

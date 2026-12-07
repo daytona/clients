@@ -9,3 +9,5 @@ acceptance without any reads; other calls still wait for started, confirming
 an already-held target state with a read. The wait budget starts at acceptance.
 An accepted cold start with a finite wait budget that stays stopped or paused
 waits until that budget expires instead of reporting either as a terminal failure.
+This supersedes the earlier “`start()` of a starting sandbox” and
+“`start()` during stop or pause” fixes.

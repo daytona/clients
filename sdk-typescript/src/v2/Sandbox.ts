@@ -52,7 +52,7 @@ import { deepFrozen } from './frozen.js'
 import { assertSandboxResponse, isSandboxInfo, metadataFromInfo, metadataFromSandbox, parseLabels, sandboxHandleJSON } from './sandboxMetadata.js'
 import type { SandboxMetadata } from './sandboxMetadata.js'
 import { SandboxAuth, rfc3339EpochMs } from './sandboxAuth.js'
-import { JOINED_START_TERMINAL_STATES, PAUSE_TERMINAL_STATES, RESTART_LEFT_STARTED_STATES, RESTART_START_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState } from './sandboxWait.js'
+import { PAUSE_TERMINAL_STATES, RESTART_LEFT_STARTED_STATES, RESTART_START_STATES, RESTART_START_TERMINAL_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState } from './sandboxWait.js'
 import type { EngineWaitState } from './sandboxWait.js'
 import type { SandboxStateWaitOptions } from './sandboxWait.js'
 import type {
@@ -934,7 +934,7 @@ export class Sandbox {
     }
     if (this.state !== 'started') {
       // The start has begun: a return to stopped or paused is its failure.
-      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: JOINED_START_TERMINAL_STATES, confirmHeld: true, operation: 'restart' })
+      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: RESTART_START_TERMINAL_STATES, confirmHeld: true, operation: 'restart' })
     }
   }
 

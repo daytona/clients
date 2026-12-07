@@ -6,3 +6,5 @@ reservation purchase may be needed. After sandbox resolution and any Mac purchas
 confirmation, start always submits a request: the API decides whether it is allowed,
 including conflicts for running or transitioning sandboxes (exit code 6).
 The CLI no longer treats running or starting as a local no-op or joins an existing start.
+This supersedes the earlier “CLI: `sandbox start` follows the sandbox's state”
+and “`start()` during stop or pause” fixes.

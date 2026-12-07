@@ -170,9 +170,6 @@ func TestSandboxStart_waitAllowsInitialStoppedRace(t *testing.T) {
 			assert.Equal(t, "running", r.URL.Query().Get("wait"))
 			assert.NotEmpty(t, r.URL.Query().Get("timeout_ms"))
 		}},
-		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "macos", "running"), check: func(t *testing.T, r *http.Request, _ []byte) {
-			assert.Empty(t, r.URL.RawQuery)
-		}},
 	})
 	require.NoError(t, err)
 	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
@@ -427,9 +424,6 @@ func TestSandboxStart_macosRouteAndWait(t *testing.T) {
 		macReservationsRead("region-b", "active"),
 		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
 		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(id, "macos", "running")},
-		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "running"), check: func(t *testing.T, r *http.Request, _ []byte) {
-			assert.Empty(t, r.URL.RawQuery)
-		}},
 	})
 	require.NoError(t, err)
 	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
@@ -489,15 +483,9 @@ func TestSandboxResume_macosWaitsForRunning(t *testing.T) {
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "paused")},
 		{method: http.MethodPost, path: "/sandboxes/" + id + "/resume", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
 		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(id, "macos", "running")},
-		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: strings.Replace(sandboxDetailFixture(id, "macos", "running"), `"status":"running"`, `"status":"running","mac_boot_mode":"warm","reservation_id":"region-b:reservation-new"`, 1), check: func(t *testing.T, r *http.Request, _ []byte) {
-			assert.Empty(t, r.URL.RawQuery)
-		}},
 	})
 	require.NoError(t, err)
-	detail := requireJSONStdout(t, stdout)
-	require.Equal(t, "running", detail["status"])
-	require.Equal(t, "warm", detail["mac_boot_mode"])
-	require.Equal(t, "region-b:reservation-new", detail["reservation_id"])
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
 }
 
 // A resume the Mac cannot finish ends stopped, as the SDKs' macOS resume reports it.
