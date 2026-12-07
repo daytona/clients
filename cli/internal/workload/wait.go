@@ -120,7 +120,18 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 				if options.StoppedPassed {
 					return false, nil
 				}
-				if detail.Status == "stopped" && options.AllowInitialStopped && !seenProgress {
+				// A start's first reads can still show the sandbox resting or,
+				// for a paused macOS cold start, its stop before the boot.
+				if options.AllowInitialStopped && !seenProgress {
+					return false, nil
+				}
+				return false, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not %s", options.ID, detail.Status, options.Target)
+			case "paused":
+				if !options.AllowInitialStopped {
+					seenProgress = true
+					return false, nil
+				}
+				if !seenProgress {
 					return false, nil
 				}
 				return false, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not %s", options.ID, detail.Status, options.Target)

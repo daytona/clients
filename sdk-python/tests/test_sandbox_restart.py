@@ -36,7 +36,7 @@ from daytona.v2._core import RequestSpec
 from daytona.v2._events import _TargetPredicate
 from daytona.v2._sync import Daytona
 from daytona.v2.daytona import AsyncDaytona
-from daytona.v2.sandbox import _JOINED_START_TERMINAL_STATES, AsyncSandbox
+from daytona.v2.sandbox import _RESTART_START_TERMINAL_STATES, AsyncSandbox
 from daytona.v2.types import DaytonaConfig
 
 _API_URL = "https://api.test"
@@ -422,7 +422,7 @@ async def _confirm_a_held_stopped(
             sandbox = lazy_sandbox(client, sandbox_id)
             await asyncio.wait_for(
                 sandbox._wait_for_state(
-                    ["started"], _JOINED_START_TERMINAL_STATES, timeout=20, confirm_held=True
+                    ["started"], _RESTART_START_TERMINAL_STATES, timeout=20, confirm_held=True
                 ),
                 timeout=15,
             )

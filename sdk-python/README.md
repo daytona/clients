@@ -1005,7 +1005,7 @@ for the reservation). `name`, `idempotency_key`, `wait_seconds` and
 idempotency key from the name and
 stamps `labels["name"]`.
 
-Creating a macOS sandbox, starting a stopped one, reserving a Mac or renewing a
+Creating a macOS sandbox, starting a stopped or paused one, reserving a Mac or renewing a
 reservation, and turning a reservation's auto-renew on require macOS sandbox
 access for your organization: without it the API answers `403`
 `FEATURE_NOT_ENABLED` (raised as `FeatureNotEnabledError`). Reading sandboxes
@@ -1096,13 +1096,16 @@ of reservations; or `NO_MAC_AVAILABLE` when buying a reservation, with `reservat
 or through auto-reserve, finds no fitting Mac in the region). Buying a
 reservation when the organization holds its Mac reservation limit raises
 `LimitExceededError` with `limit == "max_mac_reservations"` instead.
-`MAC_DISK_FULL` never buys a reservation. Starting a stopped macOS sandbox
+`MAC_DISK_FULL` never buys a reservation. Starting a stopped or paused macOS sandbox
 (`start()`) uses its disk and size on any Mac of the organization; it answers
 `NO_FREE_SLOT` when no Mac has space for its size and `MAC_DISK_FULL` when the
-Mac with space is low on free disk space. With no Mac
+Mac with space is low on free disk space. With no live Mac
 reservation in the region and auto-reserve on, the start buys one, so it can
-fail as a create that buys one does, `LimitExceededError` with
-`limit == "max_mac_reservations"` included. A start, `fork()` or
+fail as a create that buys one does. This includes `LimitExceededError` with
+`limit == "max_mac_reservations"`, reservation conflicts
+(`AUTO_RESERVE_LIMIT_REACHED`, `NO_MAC_AVAILABLE`) and charge failures
+(`INSUFFICIENT_BALANCE`, `CHARGE_FAILED`). With auto-reserve off, no live
+reservation in the region instead raises `NO_ACTIVE_RESERVATION`. A start, `fork()` or
 `capture_image()` answers `ConflictError` with `code == "DISK_NOT_READY"` while
 the sandbox's disk is not ready yet; retry later. Reservations report `model`,
 `capacity`, `resources_used`, `origin` (`explicit` or `auto`), `auto_renew`
@@ -1733,9 +1736,20 @@ read backoff.
 (seconds) with the same default and unbounded form. They wait for
 completion: `stop()` returns at `stopped`, and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
+`start()` cold-boots a stopped or paused sandbox from disk, discarding saved
+memory and processes. Every call submits start immediately, without first
+reading the sandbox or deciding from cached state. It does not skip a running
+sandbox, join an existing start, or wait for a stop or pause to settle: the API
+decides whether to accept the request, and its typed error propagates unchanged.
+The full wait budget starts after acceptance, independently of the request
+timeout. A target state the events hub already held is confirmed by a read;
+if that read still shows `stopped` or `paused`, the wait keeps polling.
+To preserve paused memory and processes, call `resume()`
+instead; it requires a paused sandbox. This also applies to the client methods
+that accept a handle or id.
 Client methods accept a sandbox or its id and the same options, for example
 `d.v2.stop(sandbox.id, timeout=120)`. **Waits and reads:** a wait decided by
-a target event from the sandbox events stream makes no further request. A
+a fresh target event from the sandbox events stream makes no further request. A
 terminal event (`error`, `destroying`) gets one confirming read before the
 wait raises, except after a `destroyed` report or once the budget is spent;
 when that read is skipped or fails, the handle carries the reported state and
@@ -1749,10 +1763,7 @@ read it once more after the target event, while budget remains and never
 after `destroyed`, for the boot mode and the reservation: a failed read keeps
 the observed success, and a read that shows another state decides
 (`destroying`, `destroyed` or `error` raise at once; any other state, such
-as `stopped` or `paused`, keeps the wait polling under the same deadline). `start()` on a sandbox that is already `starting`, because
-another caller started or resumed it, joins that operation and raises
-`SandboxTerminalStateError` when the sandbox returns to `stopped` or `paused`,
-once the wait's long-poll reads confirm it (up to one 30-second slice). A `pause()` that fails is reported the same way,
+as `stopped` or `paused`, keeps the wait polling under the same deadline). A `pause()` that fails is reported
 after up to one 30-second long-poll read. The server decides which
 lifecycle actions the sandbox supports: `stop()`, `pause()`, `resume()` and
 `fork()` need a persistent sandbox (`sandbox.persistent`), and on one that is

@@ -446,7 +446,9 @@ class Sandbox:
         return self._bridge.call(lambda: self._impl.restart(timeout=timeout))
 
     def resume(self, *, timeout: float = 60) -> None:
-        """Resume a paused sandbox and wait until it is ``started``.
+        """Restore a paused sandbox's memory and processes and wait until it is ``started``.
+
+        Unlike :meth:`start`, this preserves saved memory and requires a paused sandbox.
 
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
         value above about 24.8 days, = no deadline). A resume that cannot finish ends ``stopped``; this then
@@ -529,22 +531,23 @@ class Sandbox:
         return self._bridge.call(lambda: self._impl.set_labels(labels))
 
     def start(self, *, timeout: float = 60) -> None:
-        """Start a stopped sandbox, or resume a paused one, and wait until it is ``started``.
+        """Submit a cold start immediately and wait until the sandbox is ``started``.
+
+        Disk is retained, but saved memory and processes are discarded, including
+        when the sandbox is paused. Use :meth:`resume` to restore paused memory.
 
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
         value above about 24.8 days, = no deadline); running out raises :class:`RequestTimeoutError`, and a
         terminal state raises :class:`SandboxTerminalStateError`. Whether the
         sandbox can be started is the API's decision: a refusal surfaces as its
-        typed error.
-        If a stop or pause is still in progress, wait for it to settle before
-        sending start or resume, using the same timeout budget. A sandbox that
-        is already ``starting`` (a start or resume another caller sent) is
-        waited for without a new request; when that operation fails and the
-        sandbox returns to ``stopped`` or ``paused``, this raises
-        :class:`SandboxTerminalStateError` once the wait's long-poll reads
-        confirm either state (up to one 30-second slice).
+        typed error unchanged. Every call sends one start request without an
+        initial read, regardless of cached state: it neither skips a running
+        sandbox, joins an existing start, nor waits for a stop or pause to settle.
+        The full wait budget starts after acceptance, independently of the request
+        timeout. A target the events hub already held must be confirmed by a read;
+        a fresh target event needs no read, except for macOS metadata below.
 
-        A stopped macOS sandbox starts with its disk and size on any Mac of the
+        A stopped or paused macOS sandbox starts with its disk and size on any Mac of the
         organization (the handle reads the sandbox once more after the events
         stream reports ``started``, while budget remains, for its boot mode and
         reservation; a failed read keeps the observed success). Other fields,

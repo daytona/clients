@@ -605,8 +605,8 @@ async def test_an_observed_target_ends_the_wait_with_no_read(verb: str) -> None:
     before = {"start": "stopped", "resume": "paused"}.get(verb, "started")
     sandbox = lazy_sandbox(_client(), "sbx")
     sandbox._update(sandbox_class="linux", state=before, raw_state="x", error="an earlier failure")
-    # start() reads the current state first; every verb but wait() then sends its request.
-    responses: list[object] = {"wait": [], "start": [_detail("sbx", "stopped"), {}]}.get(verb, [{}])
+    # Every verb but wait() submits its mutation without a preflight read.
+    responses: list[object] = [] if verb == "wait" else [{}]
     api = _Api(responses)
     sandbox._api = api  # type: ignore[attr-defined]
     sandbox._hub = _ResolvingHub(*target)  # type: ignore[assignment]
@@ -616,7 +616,7 @@ async def test_an_observed_target_ends_the_wait_with_no_read(verb: str) -> None:
     # The frame carried no error message: the handle's is cleared.
     assert (sandbox.state, sandbox.raw_state, sandbox.error) == (*target, None)
     assert api.responses == []
-    assert [spec.method for spec in api.specs].count("GET") == (1 if verb == "start" else 0)
+    assert all(spec.method != "GET" for spec in api.specs)
 
 
 @pytest.mark.anyio
@@ -729,8 +729,8 @@ async def test_a_404_in_a_delete_drops_an_error_message_read_with_another_state(
 async def test_an_observed_target_survives_a_failed_macos_metadata_refresh(verb: str) -> None:
     sandbox = lazy_sandbox(_client(), "sbx")
     sandbox._update(sandbox_class="macos", state="stopped" if verb == "start" else "paused", raw_state="x")
-    # start() reads the current state first; both then send their request.
-    responses: list[object] = [_detail("sbx", "stopped", **{"class": "macos"}), {}] if verb == "start" else [{}]
+    # Both operations submit without a preflight read.
+    responses: list[object] = [{}]
     # The read that fills in the boot mode and the reservation fails.
     responses.append(create_error("boom", 500, "INTERNAL_SERVER_ERROR", "DAYTONA_API"))
     sandbox._api = _Api(responses)  # type: ignore[attr-defined]

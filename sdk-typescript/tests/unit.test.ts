@@ -2375,30 +2375,30 @@ describe('V2 model', () => {
     expect(get).toHaveBeenCalledWith('/system/metrics')
   })
 
-  it('resumes paused sandboxes when starting them', async () => {
+  it('cold starts paused sandboxes when starting them', async () => {
     const client = new Daytona({ apiKey: 'key' })
     const sandbox = createSandbox({ id: 'sbx', status: 'paused', class: 'macos', persistent: true, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, clientInstance(client), 'http://toolbox/{sandboxId}', 'key')
     const get = jest.spyOn(clientInstance(client), 'get')
-      .mockResolvedValueOnce({ data: { id: 'sbx', status: 'paused', class: 'macos', persistent: true, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { id: 'sbx', status: 'running', class: 'macos', persistent: true, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValueOnce({ data: {} })
     await sandbox.start({ timeoutSeconds: 0.001 })
-    expect(get).toHaveBeenCalledTimes(2)
-    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/resume'])
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/start'])
   })
 
-  it('preserves an unrelated resume conflict without attempting start', async () => {
-    // Given a paused sandbox whose resume request conflicts with another operation.
+  it.each(['paused', 'stopped', 'running', 'booting', 'stopping', 'pausing'])('preserves the exact cold start conflict when cached %s', async (status) => {
+    // Given cached metadata and a start request refused by the API.
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
-    const sandbox = createSandbox({ id: 'sbx', status: 'paused', class: 'macos', persistent: true, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
-    jest.spyOn(api, 'get').mockResolvedValue({ data: { id: 'sbx', status: 'paused', class: 'macos', persistent: true, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
-    const error = new DaytonaError('another operation is in progress', { statusCode: 409, code: 'CONFLICT' })
+    const sandbox = createSandbox({ id: 'sbx', status, class: 'macos', persistent: true, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
+    const get = jest.spyOn(api, 'get')
+    const error = new ConflictError('another operation is in progress', { statusCode: 409, code: 'CONFLICT', source: 'API' })
     const post = jest.spyOn(api, 'post').mockRejectedValue(error)
 
-    // When starting requires a resume, Then the original error remains observable.
+    // When cold starting, Then the original error remains observable.
     await expect(sandbox.start({ timeoutSeconds: 0.001 })).rejects.toBe(error)
-    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/resume'])
+    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/start'])
+    expect(get).not.toHaveBeenCalled()
   })
 
   it('captures Linux snapshots with an encoded id and preserves a macOS server refusal', async () => {
@@ -2451,16 +2451,18 @@ describe('V2 model', () => {
     expect(post).toHaveBeenCalledWith(`/sandboxes/sbx/${operation}`)
   })
 
-  it('does not post start for existing startup transitions', async () => {
+  it('posts start for cached startup transitions', async () => {
+    // Given
     const client = new Daytona({ apiKey: 'key' })
     const sandbox = createSandbox({ id: 'sbx', status: 'booting' }, clientInstance(client), 'http://toolbox/{sandboxId}', 'key')
     const get = jest.spyOn(clientInstance(client), 'get')
-      .mockResolvedValueOnce({ data: { id: 'sbx', class: 'linux', status: 'booting', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { id: 'sbx', class: 'linux', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: {} })
+    // When
     await sandbox.start({ timeoutSeconds: 0.001 })
-    expect(get).toHaveBeenCalledTimes(2)
-    expect(post).not.toHaveBeenCalled()
+    // Then
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(post.mock.calls).toEqual([['/sandboxes/sbx/start']])
   })
 
   it('lists paginated preview ports and upserts exposure by port', async () => {
@@ -2889,7 +2891,6 @@ describe('V2 model', () => {
     jest.spyOn(api, 'post').mockResolvedValue({ data: {}, headers: {} })
     jest.spyOn(api, 'delete').mockResolvedValue({ data: {}, headers: {} })
     const get = jest.spyOn(api, 'get')
-    if (call === 'start') get.mockResolvedValueOnce(wire('stopped'))
     get.mockResolvedValue(wire('failed', { error: 'the host failed' }))
     try {
       const error = await sandbox[call]({ timeoutSeconds: 10 }).then(() => undefined, (e: unknown) => e)
@@ -3018,15 +3019,13 @@ describe('V2 model', () => {
       expect(config?.params).toBeUndefined()
       expect(sandbox.macBootMode).toBe('warm')
 
-      // A macOS start of a stopped sandbox: its own read before it acts, then
-      // one read after the socket decided, within the budget.
+      // A macOS start reads once after the socket decided, within the budget.
       get.mockReset()
-      get.mockResolvedValueOnce({ data: { id: 'sbx', class: 'macos', status: 'stopped', memory_mib: 2048, name: 'sbx', cpu: 1, cores_max: 1, disk_mib: 1024, region_id: '', port_map: [] } })
-        .mockResolvedValueOnce({ data: { id: 'sbx', class: 'macos', status: 'running', memory_mib: 2048, name: 'sbx', cpu: 1, cores_max: 1, disk_mib: 1024, region_id: '', port_map: [], reservation_id: 'res_b' } })
+      get.mockResolvedValueOnce({ data: { id: 'sbx', class: 'macos', status: 'running', memory_mib: 2048, name: 'sbx', cpu: 1, cores_max: 1, disk_mib: 1024, region_id: '', port_map: [], reservation_id: 'res_b' } })
       wait.mockResolvedValueOnce({ state: 'started', rawState: 'running' })
       await sandbox.start({ timeoutSeconds: 1 })
-      expect(get).toHaveBeenCalledTimes(2)
-      const startRead = get.mock.calls[1]?.[1] as { timeout?: number; params?: unknown } | undefined
+      expect(get).toHaveBeenCalledTimes(1)
+      const startRead = get.mock.calls[0]?.[1] as { timeout?: number; params?: unknown } | undefined
       expect(startRead?.timeout).toBeLessThanOrEqual(1_000)
       expect(startRead?.params).toBeUndefined()
       expect([sandbox.state, sandbox.reservationId]).toEqual(['started', 'res_b'])
@@ -10631,14 +10630,15 @@ describe('macOS sandboxes and reservations', () => {
     const sandbox = lazySandbox(client, 'mac')
     // Only a returned `class` establishes the observed sandbox class.
     const get = jest.spyOn(clientInstance(client), 'get')
-      .mockResolvedValueOnce({ data: { id: 'mac', status: 'stopped', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { id: 'mac', status: 'running', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { id: 'mac', status: 'stopped', class: 'macos', persistent: true, name: 'mac', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockRejectedValueOnce(new NotFoundError('gone', { statusCode: 404, code: 'NOT_FOUND' }))
     const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: {} })
     const del = jest.spyOn(clientInstance(client), 'delete').mockResolvedValue({ data: {} })
 
-    await sandbox.start({ timeoutSeconds: 0.001 })
+    const started = sandbox.start({ timeoutSeconds: 0.001 })
+    await jest.advanceTimersByTimeAsync(0)
+    await started
     expect(sandbox.sandboxClass).toBe('macos')
     await sandbox.stop()
     await sandbox.delete()
@@ -10694,7 +10694,8 @@ describe('macOS sandboxes and reservations', () => {
     expect(waits).toEqual(['paused', 'paused', 'running', 'running'])
   })
 
-  it.each(['paused', 'pausing', 'stopping'])('resumes a macOS sandbox from start() after observing %s', async (sourceStatus) => {
+  it.each(['paused', 'pausing', 'stopping'])('cold starts a macOS sandbox from start() after observing %s', async (sourceStatus) => {
+    // Given
     const client = macClient()
     const api = clientInstance(client)
     const sandbox = lazySandbox(client, 'mac')
@@ -10703,12 +10704,17 @@ describe('macOS sandboxes and reservations', () => {
     if (sourceStatus !== 'paused') get.mockResolvedValueOnce({ data: { ...macResponse, status: 'paused' } })
     get.mockResolvedValueOnce({ data: { ...macResponse, status: 'running', mac_boot_mode: 'future-mode' } })
     const post = jest.spyOn(api, 'post').mockResolvedValue({ data: { status: 'assigned', id: 'mac' } })
-    await sandbox.start({ timeoutSeconds: 10 })
-    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/resume'])
+    // When
+    const started = sandbox.start({ timeoutSeconds: 10 })
+    await jest.advanceTimersByTimeAsync(1000)
+    await started
+    // Then
+    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
+    expect(post.mock.invocationCallOrder[0]).toBeLessThan(get.mock.invocationCallOrder[0] ?? 0)
     expect(sandbox.macBootMode).toBe('future-mode')
   })
 
-  it.each(['stopping', 'pausing'])('sends start only after %s settles stopped', async (sourceStatus) => {
+  it.each(['stopping', 'pausing'])('sends start before observing %s', async (sourceStatus) => {
     const client = macClient()
     const api = clientInstance(client)
     const sandbox = lazySandbox(client, 'mac')
@@ -10718,48 +10724,55 @@ describe('macOS sandboxes and reservations', () => {
       .mockResolvedValueOnce({ data: { ...macResponse, status: 'stopped' } })
       .mockResolvedValueOnce({ data: macResponse })
 
-    await sandbox.start({ timeoutSeconds: 10 })
+    const started = sandbox.start({ timeoutSeconds: 10 })
+    await jest.advanceTimersByTimeAsync(1000)
+    await started
 
     expect(sandbox.state).toBe('started')
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
     expect(get).toHaveBeenCalledTimes(3)
+    expect(post.mock.invocationCallOrder[0]).toBeLessThan(get.mock.invocationCallOrder[0] ?? 0)
   })
 
-  it('does not send start or resume when the inflight stop never settles', async () => {
+  it('sends start once even when subsequent observations remain stopping', async () => {
     const client = macClient()
     const api = clientInstance(client)
     const sandbox = lazySandbox(client, 'mac')
-    const post = jest.spyOn(api, 'post')
+    const post = jest.spyOn(api, 'post').mockResolvedValue({ data: {} })
     jest.spyOn(api, 'get').mockResolvedValue({ data: { ...macResponse, status: 'stopping' } })
 
     const pending = sandbox.start({ timeoutSeconds: 5 })
     const outcome = expect(pending).rejects.toBeInstanceOf(RequestTimeoutError)
     await jest.advanceTimersByTimeAsync(5000)
     await outcome
-    expect(post).not.toHaveBeenCalled()
+    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
   })
 
-  it('shares the start timeout between an inflight stop and startup', async () => {
+  it('starts the full readiness timeout after start submission is accepted', async () => {
+    // Given a three-second submission and a five-second readiness budget.
     const client = macClient()
     const api = clientInstance(client)
     const sandbox = lazySandbox(client, 'mac')
-    const post = jest.spyOn(api, 'post').mockResolvedValue({ data: {} })
-    jest.spyOn(api, 'get')
-      .mockResolvedValueOnce({ data: { ...macResponse, status: 'stopping' } })
-      .mockImplementationOnce(async () => {
-        jest.setSystemTime(Date.now() + 3000)
-        return { data: { ...macResponse, status: 'stopped' } }
-      })
-      .mockResolvedValue({ data: { ...macResponse, status: 'booting' } })
+    const post = jest.spyOn(api, 'post').mockImplementation(async () => {
+      jest.setSystemTime(Date.now() + 3000)
+      return { data: {} }
+    })
+    jest.spyOn(api, 'get').mockResolvedValue({ data: { ...macResponse, status: 'booting' } })
     let outcome: unknown
     void sandbox.start({ timeoutSeconds: 5 }).then(
       () => { outcome = 'started' },
       (error: unknown) => { outcome = error },
     )
 
+    // When the accepted start remains booting.
     await jest.advanceTimersByTimeAsync(0)
     await jest.advanceTimersByTimeAsync(2000)
 
+    // Then submission consumed none of the readiness budget.
+    expect(outcome).toBeUndefined()
+    await jest.advanceTimersByTimeAsync(2999)
+    expect(outcome).toBeUndefined()
+    await jest.advanceTimersByTimeAsync(1)
     expect(outcome).toBeInstanceOf(RequestTimeoutError)
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
   })
@@ -10767,12 +10780,12 @@ describe('macOS sandboxes and reservations', () => {
   it.each([
     ['stopping', 2000], ['pausing', 2000],
     ['stopping', 6000], ['pausing', 6000],
-  ] as const)('charges a %s initial read taking %i ms to the transition wait', async (sourceStatus, initialReadMs) => {
+  ] as const)('charges a %s completion read taking %i ms to the wait budget', async (sourceStatus, initialReadMs) => {
     jest.useFakeTimers({ now: 0 })
     const client = macClient()
     const api = clientInstance(client)
     const sandbox = lazySandbox(client, 'mac')
-    const post = jest.spyOn(api, 'post')
+    const post = jest.spyOn(api, 'post').mockResolvedValue({ data: {} })
     const get = jest.spyOn(api, 'get')
       .mockImplementationOnce(async () => {
         jest.setSystemTime(initialReadMs)
@@ -10790,7 +10803,7 @@ describe('macOS sandboxes and reservations', () => {
 
     expect(outcome).toBeInstanceOf(RequestTimeoutError)
     expect(Date.now()).toBe(Math.max(5000, initialReadMs))
-    expect(post).not.toHaveBeenCalled()
+    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
     if (initialReadMs > 5000) expect(get).toHaveBeenCalledTimes(1)
   })
 
@@ -10837,13 +10850,14 @@ describe('macOS sandboxes and reservations', () => {
     const get = jest.spyOn(api, 'get').mockResolvedValue({ data: odd })
     get.mockResolvedValueOnce({ data: odd }).mockResolvedValueOnce({ data: snapshotPayload })
     const post = jest.spyOn(api, 'post')
+      .mockResolvedValueOnce({ data: {} })
       .mockResolvedValueOnce({ data: { class: 'linux', id: 'snap', status: 'pending', name: 'snap', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
       .mockResolvedValueOnce({ data: { signature: SIGNED_FILE_TEST_SIGNATURE, expires_at: '2026-06-12T03:22:47Z' } })
       .mockResolvedValueOnce({ status: 204, data: undefined })
       .mockResolvedValueOnce({ data: {} })
     const sandbox = lazySandbox(client, 'odd', { toolboxUrl: 'http://toolbox.invalid/sandbox-api/odd' })
 
-    // Already started: start() returns after its refresh, whatever the class.
+    // Already started metadata does not suppress the start request, whatever the class.
     await expect(sandbox.start()).resolves.toBeUndefined()
     expect(sandbox.sandboxClass).toBe('unknown')
     expect(sandbox.rawSandboxClass).toBe('future-class')
@@ -10853,19 +10867,24 @@ describe('macOS sandboxes and reservations', () => {
     await expect(sandbox.rotateSigningKey()).resolves.toBeUndefined()
     // A stopped sandbox uses the same start route.
     get.mockResolvedValueOnce({ data: { ...odd, status: 'stopped' } })
-    await expect(sandbox.start({ timeoutSeconds: 1 })).resolves.toBeUndefined()
+    const started = sandbox.start({ timeoutSeconds: 1 })
+    await jest.advanceTimersByTimeAsync(200)
+    await expect(started).resolves.toBeUndefined()
     expect(get.mock.calls.map((call) => call[0])).toContain('/snapshots/snap')
     expect(post.mock.calls.map((call) => call[0])).toEqual([
+      '/sandboxes/odd/start',
       '/sandboxes/odd/snapshots',
       '/sandboxes/odd/files/sign',
       '/sandboxes/odd/signing-key/rotate',
       '/sandboxes/odd/start',
     ])
-    // A paused sandbox uses resume without a local class gate too.
+    // A paused sandbox uses cold start without a local class gate too.
     get.mockResolvedValueOnce({ data: { ...odd, status: 'paused' } })
     post.mockResolvedValueOnce({ data: {} })
-    await expect(sandbox.start()).resolves.toBeUndefined()
-    expect(post).toHaveBeenLastCalledWith('/sandboxes/odd/resume')
+    const coldStarted = sandbox.start()
+    await jest.advanceTimersByTimeAsync(200)
+    await expect(coldStarted).resolves.toBeUndefined()
+    expect(post).toHaveBeenLastCalledWith('/sandboxes/odd/start')
   })
 
   it('drives the reservations namespace over /reservations', async () => {

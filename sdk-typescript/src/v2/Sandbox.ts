@@ -52,7 +52,7 @@ import { deepFrozen } from './frozen.js'
 import { assertSandboxResponse, isSandboxInfo, metadataFromInfo, metadataFromSandbox, parseLabels, sandboxHandleJSON } from './sandboxMetadata.js'
 import type { SandboxMetadata } from './sandboxMetadata.js'
 import { SandboxAuth, rfc3339EpochMs } from './sandboxAuth.js'
-import { DEFAULT_SANDBOX_TERMINAL_STATES, JOINED_START_TERMINAL_STATES, PAUSE_TERMINAL_STATES, RESTART_LEFT_STARTED_STATES, RESTART_START_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState } from './sandboxWait.js'
+import { PAUSE_TERMINAL_STATES, RESTART_LEFT_STARTED_STATES, RESTART_START_STATES, RESTART_START_TERMINAL_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState } from './sandboxWait.js'
 import type { EngineWaitState } from './sandboxWait.js'
 import type { SandboxStateWaitOptions } from './sandboxWait.js'
 import type {
@@ -765,15 +765,18 @@ export class Sandbox {
   }
 
   /**
-   * Start a stopped sandbox, or resume a paused one, and wait until it is started.
-   * If stop or pause is still in progress, wait for it to settle before
-   * sending start or resume, using the same timeout budget. A sandbox that is
-   * already `starting` (a start or resume another caller sent) is waited for
-   * without a new request; when that operation fails and the sandbox returns
-   * to `stopped` or `paused`, this throws `SandboxTerminalStateError` once the
-   * wait's long-poll reads confirm either state (up to one 30-second slice).
+   * Cold start a stopped or paused sandbox from disk and wait until it is started.
+   * Starting a paused sandbox discards its saved memory and running processes;
+   * use `resume()` instead to preserve them.
+   * Sends one start request immediately, without first reading the sandbox,
+   * regardless of cached state. The API decides whether a running or
+   * transitioning sandbox can start; its typed refusal propagates unchanged.
+   * After acceptance, the full `timeoutSeconds` budget waits for `started`;
+   * submitting the request does not consume that readiness budget.
+   * A target the events stream already held needs a confirming read, since it
+   * may predate this start. A fresh target event needs no read except on macOS.
    *
-   * A stopped macOS sandbox starts with its disk and size on any Mac of the
+   * A stopped or paused macOS sandbox starts with its disk and size on any Mac of the
    * organization (the handle reads the sandbox once more after the events
    * stream reports `started`, while budget remains, for its boot mode and
    * reservation; a failed read keeps the observed success). Other fields,
@@ -792,43 +795,13 @@ export class Sandbox {
    */
   public async start(options: LifecycleWaitOptions = {}): Promise<void> {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
-    let timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
+    const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
-    const deadline = waitDeadline(timeoutSeconds)
-    await this.refreshData()
-    if (this.state === 'stopping' || this.state === 'pausing') {
-      // The in-flight operation must finish before start or resume.
-      if (deadline !== undefined) {
-        timeoutSeconds = (deadline - Date.now()) / 1000
-        if (timeoutSeconds <= 0) {
-          throw new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
-        }
-      }
-      await this.waitForState(['started', 'paused', 'stopped'], { timeoutSeconds, operation: 'start' })
-      if (deadline !== undefined) {
-        timeoutSeconds = (deadline - Date.now()) / 1000
-        if (timeoutSeconds <= 0) {
-          throw new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
-        }
-      }
-    }
-    if (this.state === 'started') return
-    let terminalStates: readonly SandboxState[] = DEFAULT_SANDBOX_TERMINAL_STATES
-    if (this.state === 'paused') {
-      const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/resume`)
-      this.learnEventDestination(eventDestinationFromHeaders(r.headers))
-      terminalStates = RESUME_TERMINAL_STATES
-    } else if (this.state === 'stopped') {
-      const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/start`)
-      this.learnEventDestination(eventDestinationFromHeaders(r.headers))
-    } else if (this.state === 'starting') {
-      // Joining a start or resume another caller sent: when it fails, the
-      // sandbox goes back to stopped or paused.
-      terminalStates = JOINED_START_TERMINAL_STATES
-    }
+    const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/start`)
+    this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // A macOS start can change the boot mode and the reservation: one read
     // after the events report fills them in.
-    await this.waitForState(['started'], { timeoutSeconds, terminalStates, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'start' })
+    await this.waitForState(['started'], { timeoutSeconds, confirmHeld: true, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'start' })
   }
 
   /**
@@ -867,7 +840,8 @@ export class Sandbox {
   }
 
   /**
-   * Resume a paused sandbox and wait until it is started.
+   * Resume a paused sandbox with its saved memory and running processes, and
+   * wait until it is started. Unlike `start()`, this does not cold boot from disk.
    * A return to stopped means the resume failed; this then throws
    * `SandboxTerminalStateError`. A macOS sandbox is read once more after the
    * events stream reports `started`, while budget remains, for its boot mode
@@ -960,7 +934,7 @@ export class Sandbox {
     }
     if (this.state !== 'started') {
       // The start has begun: a return to stopped or paused is its failure.
-      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: JOINED_START_TERMINAL_STATES, confirmHeld: true, operation: 'restart' })
+      await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: RESTART_START_TERMINAL_STATES, confirmHeld: true, operation: 'restart' })
     }
   }
 

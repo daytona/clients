@@ -210,7 +210,7 @@ async def test_the_stream_gets_the_budget_less_the_reserve(monkeypatch: pytest.M
     async with _client(monkeypatch, sandbox) as (client, api):
         handle = _handle(client)
         await handle.start(timeout=1)
-        assert [spec.method for spec in api.specs] == ["GET", "POST", "GET"]
+        assert [spec.method for spec in api.specs] == ["POST", "GET"]
         final = api.specs[-1]
         assert final.params.get("wait") == "running"
         # The hub had all but the reserve (a quarter of the 1 s budget).

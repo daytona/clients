@@ -169,7 +169,7 @@ WAIT_FINAL_READ_RESERVE_S = 5.0
 # after those requests each state means failure, not something to keep waiting past.
 _PAUSE_TERMINAL_STATES: tuple[SandboxState, ...] = (*DEFAULT_SANDBOX_TERMINAL_STATES, "started")
 _RESUME_TERMINAL_STATES: tuple[SandboxState, ...] = (*DEFAULT_SANDBOX_TERMINAL_STATES, "stopped")
-_JOINED_START_TERMINAL_STATES: tuple[SandboxState, ...] = (*_RESUME_TERMINAL_STATES, "paused")
+_RESTART_START_TERMINAL_STATES: tuple[SandboxState, ...] = (*_RESUME_TERMINAL_STATES, "paused")
 # A restart ends in ``started``, the state it begins in, so a ``started`` seen
 # before the sandbox left it is the state before the restart: the wait first
 # sees the sandbox leave ``started``, then come back through its start.
@@ -1157,7 +1157,7 @@ class AsyncSandbox:
         it has decided nothing by then, the reserve is a long-poll read of the
         server, so a state the stream never reported still ends the wait.
         ``missing_is_destroyed`` (delete) reads a 404 as ``destroyed``.
-        ``confirm_held`` (restart) takes a state the events hub resolves or
+        ``confirm_held`` (start/restart) takes a state the events hub resolves or
         rejects the wait with from the state it already held when the wait
         registered, a target or a terminal state, only once a read shows it:
         that state may be from before the operation. A frame received after
@@ -1632,22 +1632,23 @@ class AsyncSandbox:
         return self
 
     async def start(self, *, timeout: float = 60) -> None:
-        """Start a stopped sandbox, or resume a paused one, and wait until it is ``started``.
+        """Submit a cold start immediately and wait until the sandbox is ``started``.
+
+        Disk is retained, but saved memory and processes are discarded, including
+        when the sandbox is paused. Use :meth:`resume` to restore paused memory.
 
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
         value above about 24.8 days, = no deadline); running out raises :class:`RequestTimeoutError`, and a
         terminal state raises :class:`SandboxTerminalStateError`. Whether the
         sandbox can be started is the API's decision: a refusal surfaces as its
-        typed error.
-        If a stop or pause is still in progress, wait for it to settle before
-        sending start or resume, using the same timeout budget. A sandbox that
-        is already ``starting`` (a start or resume another caller sent) is
-        waited for without a new request; when that operation fails and the
-        sandbox returns to ``stopped`` or ``paused``, this raises
-        :class:`SandboxTerminalStateError` once the wait's long-poll reads
-        confirm either state (up to one 30-second slice).
+        typed error unchanged. Every call sends one start request without an
+        initial read, regardless of cached state: it neither skips a running
+        sandbox, joins an existing start, nor waits for a stop or pause to settle.
+        The full wait budget starts after acceptance, independently of the request
+        timeout. A target the events hub already held must be confirmed by a read;
+        a fresh target event needs no read, except for macOS metadata below.
 
-        A stopped macOS sandbox starts with its disk and size on any Mac of the
+        A stopped or paused macOS sandbox starts with its disk and size on any Mac of the
         organization (the handle reads the sandbox once more after the events
         stream reports ``started``, while budget remains, for its boot mode and
         reservation; a failed read keeps the observed success). Other fields,
@@ -1665,40 +1666,14 @@ class AsyncSandbox:
         ``NO_MAC_AVAILABLE``, ``INSUFFICIENT_BALANCE`` or ``CHARGE_FAILED``.
         """
         timeout = _validate_timeout(timeout)
+        await self._lifecycle_mutation(
+            RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/start")
+        )
         try:
-            deadline = _wait_deadline(timeout)
-            await self.refresh_data()
-            if self.state in ("stopping", "pausing"):
-                # The in-flight operation must finish before start or resume.
-                if deadline is not None:
-                    timeout = deadline - _clock.monotonic()
-                    if timeout <= 0:
-                        raise _wait_timed_out()
-                await self._wait_for_state(["started", "paused", "stopped"], timeout=timeout)
-                if deadline is not None:
-                    timeout = deadline - _clock.monotonic()
-                    if timeout <= 0:
-                        raise _wait_timed_out()
-            if self.state == "started":
-                return
-            terminal_states: Sequence[SandboxState] = DEFAULT_SANDBOX_TERMINAL_STATES
-            if self.state == "paused":
-                await self._lifecycle_mutation(
-                    RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/resume")
-                )
-                terminal_states = _RESUME_TERMINAL_STATES
-            elif self.state == "stopped":
-                await self._lifecycle_mutation(
-                    RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/start")
-                )
-            elif self.state == "starting":
-                # Joining a start or resume another caller sent: when it fails,
-                # the sandbox goes back to stopped or paused.
-                terminal_states = _JOINED_START_TERMINAL_STATES
             # A macOS start can change the boot mode and the reservation: one read
             # after the events report fills them in.
             await self._wait_for_state(
-                ["started"], terminal_states, timeout=timeout, read_after_target=self._is_macos
+                ["started"], timeout=timeout, read_after_target=self._is_macos, confirm_held=True
             )
         except SandboxTerminalStateError as error:
             raise _with_operation(self.id, error, "start") from error.__cause__
@@ -1743,7 +1718,9 @@ class AsyncSandbox:
             raise _with_operation(self.id, error, "pause") from error.__cause__
 
     async def resume(self, *, timeout: float = 60) -> None:
-        """Resume a paused sandbox and wait until it is ``started``.
+        """Restore a paused sandbox's memory and processes and wait until it is ``started``.
+
+        Unlike :meth:`start`, this preserves saved memory and requires a paused sandbox.
 
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
         value above about 24.8 days, = no deadline). A resume that cannot finish ends ``stopped``; this then
@@ -1842,7 +1819,7 @@ class AsyncSandbox:
             if self.state != "started":
                 # The start has begun: a return to stopped or paused is its failure.
                 await self._wait_for_state(
-                    ["started"], _JOINED_START_TERMINAL_STATES, timeout=remaining(), confirm_held=True
+                    ["started"], _RESTART_START_TERMINAL_STATES, timeout=remaining(), confirm_held=True
                 )
         except SandboxTerminalStateError as error:
             raise _with_operation(self.id, error, "restart") from error.__cause__

@@ -31,7 +31,8 @@ func (s *Sandbox) Pause(ctx context.Context, opts *LifecycleWaitOptions) error {
 	}, opts)
 }
 
-// Resume resumes a paused sandbox and waits for started (default 60 seconds).
+// Resume resumes a paused sandbox, preserving disk, memory and processes,
+// and waits for started (default 60 seconds). Unlike Start, it does not cold-boot.
 // Returning to stopped is a *SandboxTerminalStateError. NoWait skips waiting.
 // A macOS sandbox is read once more after the events stream reports started,
 // while budget remains, for its boot mode and reservation; a failed read keeps
@@ -187,7 +188,9 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 	return w.run(ctx)
 }
 
-// Start starts or resumes the sandbox identified by id. See Sandbox.Start.
+// Start requests a cold boot of the sandbox identified by id, discarding saved
+// memory and processes. It submits start without a preflight read and returns
+// API refusals unchanged. NoWait returns once accepted. See Sandbox.Start.
 func (c *Client) Start(ctx context.Context, id string, opts *LifecycleWaitOptions) error {
 	s, err := c.lifecycleSandbox(id)
 	if err != nil {
@@ -214,7 +217,8 @@ func (c *Client) Pause(ctx context.Context, id string, opts *LifecycleWaitOption
 	return s.Pause(ctx, opts)
 }
 
-// Resume resumes the sandbox identified by id, waiting up to 60 seconds by default.
+// Resume resumes the paused sandbox identified by id, preserving memory and
+// processes and waiting up to 60 seconds by default. See Sandbox.Resume.
 func (c *Client) Resume(ctx context.Context, id string, opts *LifecycleWaitOptions) error {
 	s, err := c.lifecycleSandbox(id)
 	if err != nil {

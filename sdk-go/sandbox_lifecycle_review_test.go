@@ -12,31 +12,75 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestStart_whenReadConsumesBudget_sendsNoAction(t *testing.T) {
+func TestStart_whenAcceptanceIsDelayed_waitsFullPostAcceptanceBudget(t *testing.T) {
 	for _, state := range []string{"stopped", "paused"} {
 		t.Run(state, func(t *testing.T) {
+			for _, delay := range []time.Duration{750 * time.Millisecond, 2 * time.Second} {
+				t.Run(delay.String(), func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						// Given: submission takes time independently of the wait budget.
+						posts := 0
+						reads := 0
+						sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+							if r.Method == http.MethodPost {
+								posts++
+								time.Sleep(delay)
+								w.WriteHeader(http.StatusNoContent)
+								return
+							}
+							reads++
+							detail := sandboxFixture("sbx")
+							detail["status"] = state
+							writeJSON(t, w, detail)
+						})
+						sandbox.info.State = sandboxState(state)
+						began := time.Now()
+						// When
+						err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Second})
+						// Then
+						require.ErrorIs(t, err, ErrRequestTimeout)
+						require.Equal(t, delay+time.Second, time.Since(began))
+						require.Equal(t, 1, posts)
+						require.Positive(t, reads)
+					})
+				})
+			}
+		})
+	}
+}
+
+func TestStart_whenTargetEventIsHeld_confirmsBeforeCompleting(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		t.Run(map[bool]string{true: "held", false: "fresh"}[held], func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				// Given: the response is readable, but parsing crosses the SDK deadline.
-				posts := 0
+				// Given: the hub already holds started from before submission,
+				// or reports a fresh target after the wait registers.
+				var requests []string
+				reads := 0
 				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					requests = append(requests, r.Method)
 					if r.Method == http.MethodPost {
-						posts++
 						w.WriteHeader(http.StatusNoContent)
 						return
 					}
+					reads++
 					detail := sandboxFixture("sbx")
-					detail["status"] = state
+					detail["status"] = []string{"stopped", "booting", "running"}[min(reads-1, 2)]
 					writeJSON(t, w, detail)
 				})
-				wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+				sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{{
+					{State: SandboxStateStarted, RawState: "running", Held: held},
+				}}}
+				// When
+				err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Second})
+				// Then: only a fresh target can complete without a read.
 				require.NoError(t, err)
-				wait.deadline = time.Now().Add(-time.Second)
-				sandbox.info.State = sandboxState(state)
-				// When: exercise the post-read action with an already-spent shared budget.
-				err = sandbox.startObserved(t.Context(), wait, false)
-				// Then
-				require.ErrorIs(t, err, ErrRequestTimeout)
-				require.Zero(t, posts)
+				require.Equal(t, SandboxStateStarted, sandbox.State())
+				if held {
+					require.Equal(t, []string{"POST", "GET", "GET", "GET"}, requests)
+				} else {
+					require.Equal(t, []string{"POST"}, requests)
+				}
 			})
 		})
 	}

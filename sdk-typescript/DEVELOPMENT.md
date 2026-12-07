@@ -24,6 +24,23 @@ given an ID. Timeout throws `RequestTimeoutError`; a terminal state throws
 `SandboxTerminalStateError`. Server errors decide class and persistence
 support, without client-side lifecycle prechecks.
 
+`start()` immediately sends exactly one `POST /sandboxes/{id}/start` regardless
+of cached state, with no initial GET, settling wait, running no-op or joining
+an existing start. Running and transitioning sandboxes receive the API's answer
+(currently a conflict); typed errors propagate unchanged, without translation
+or fallback. After acceptance it waits for `started` with the full
+`timeoutSeconds` budget, using the default cold-start terminal states: reads may
+still show `stopped` or `paused`. Submission latency does not consume that budget.
+The existing wait engine's `confirmHeld` confirms a target the hub held before
+the wait with a read after the POST; a fresh target event needs no read.
+When the handle knows it is macOS, its metadata read after a target event
+runs only while wait budget remains; a failed refresh keeps the observed
+`started` result.
+Stopped and paused sandboxes cold boot from disk, discarding saved memory and
+running processes. Only explicit `resume()` sends `/resume`, preserving memory
+and processes and leaving paused-only validation to the API.
+The client wrappers delegate to these same handle methods for handles and IDs.
+
 An observed `destroyed` state does not guarantee that deleting the sandbox's
 image or snapshot will succeed without a conflict. Callers must still handle
 `ConflictError` from those operations.

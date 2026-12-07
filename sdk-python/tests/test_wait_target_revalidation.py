@@ -6,8 +6,8 @@
 A target state the events hub reports ends the wait with no read, except for
 a macOS start or resume: one read follows it to fill in the handle, and that
 read decides like any other: a target returns, a terminal state raises, and
-any other state keeps the wait going under the same deadline. ``start()`` that joins a start or resume another caller sent ends
-when that operation fails. The TypeScript twin is
+any other state keeps the wait going under the same deadline. Accepted starts
+use the default cold-start terminal states. The TypeScript twin is
 ``tests/wait-target-revalidation.test.ts``; Go holds the same rules in
 ``sandbox_wait_revalidation_test.go``.
 """
@@ -164,8 +164,7 @@ def _clock_steps(monkeypatch: pytest.MonkeyPatch, step: float) -> Callable[[], N
     ("verb", "state", "statuses", "frame", "target"),
     [
         ("wait", "creating", [], "running", "started"),
-        # start() reads the sandbox before it sends anything.
-        ("start", "stopped", ["stopped"], "running", "started"),
+        ("start", "stopped", [], "running", "started"),
         ("resume", "paused", [], "running", "started"),
         ("stop", "started", [], "stopped", "stopped"),
         ("pause", "started", [], "paused", "paused"),
@@ -245,8 +244,7 @@ async def test_a_macos_resume_whose_read_after_a_target_event_fails_keeps_the_ta
 @pytest.mark.parametrize(
     ("verb", "state", "statuses", "frame", "target"),
     [
-        # start() reads the sandbox first; the read after the event lags behind it.
-        ("start", "stopped", ["stopped", "booting", "running"], "running", "started"),
+        ("start", "stopped", ["booting", "running"], "running", "started"),
         ("resume", "paused", ["booting", "running"], "running", "started"),
     ],
 )
@@ -280,32 +278,31 @@ def test_the_sync_surface_reads_after_a_target_event_only_for_macos(sandbox_clas
 
 
 @pytest.mark.parametrize("hub", [True, False], ids=["events", "polling"])
-@pytest.mark.parametrize(("failed", "public"), [("stopped", "stopped"), ("paused", "paused")])
-async def test_start_that_joins_a_start_raises_when_it_fails(hub: bool, failed: str, public: str) -> None:
-    # The first read finds the sandbox starting: another caller sent the start
-    # or resume. It fails, and the sandbox goes back to where it was.
-    api = _Api(["booting", "booting", failed])
-    scripted = _ScriptedHub("booting", failed) if hub else None
+@pytest.mark.parametrize("stale", ["stopped", "paused"])
+async def test_accepted_start_waits_through_stale_resting_states(hub: bool, stale: str) -> None:
+    # Given a starting handle and stale observations after the API accepts start.
+    api = _Api(["booting", stale, "running"])
+    scripted = _ScriptedHub("booting", stale, "running") if hub else None
     sandbox = _sandbox(api, scripted, state="starting")
 
-    with pytest.raises(SandboxTerminalStateError) as raised:
-        await sandbox.start(timeout=30)
+    # When start is submitted, it does not join the old operation.
+    await sandbox.start(timeout=30)
 
-    assert (raised.value.state, raised.value.raw_state) == (public, failed)
-    # Nothing is sent: the start is joined, never repeated.
-    assert [spec.method for spec in api.specs] == ["GET"] * len(api.specs)
+    # Then a stale stopped/paused report is not a cold-start terminal state.
+    assert sandbox.state == "started"
+    assert [spec.method for spec in api.specs] == ["POST", *(["GET"] * (len(api.specs) - 1))]
     if scripted is not None:
-        assert {"stopped", "paused"} <= scripted.terminal_states
+        assert scripted.terminal_states == {"destroying", "destroyed", "error"}
 
 
-async def test_start_that_joins_a_start_returns_when_it_succeeds() -> None:
+async def test_accepted_start_from_a_starting_handle_returns_when_it_succeeds() -> None:
     api = _Api(["booting", "booting", "running"])
     sandbox = _sandbox(api, None, state="starting")
 
     await sandbox.start(timeout=30)
 
     assert sandbox.state == "started"
-    assert [spec.method for spec in api.specs] == ["GET", "GET", "GET"]
+    assert [spec.method for spec in api.specs] == ["POST", "GET", "GET", "GET"]
 
 
 async def test_start_of_a_stopped_sandbox_waits_through_a_read_that_still_shows_it_stopped() -> None:
@@ -318,19 +315,19 @@ async def test_start_of_a_stopped_sandbox_waits_through_a_read_that_still_shows_
 
     assert sandbox.state == "started"
     assert [(spec.method, spec.path) for spec in api.specs][:2] == [
-        ("GET", "/sandboxes/sbx"),
         ("POST", "/sandboxes/sbx/start"),
+        ("GET", "/sandboxes/sbx"),
     ]
 
 
 # A read can lag back to the state the sandbox was in before the operation,
-# and for a pause or a joined start that state is also the operation's own
-# failure state. Only long-poll reads decide it.
+# and for a pause that state is also the operation's own failure state.
+# Only long-poll reads decide it.
 _PRE_OPERATION = [
     # (verb, handle state, reads before the event's read, frame, the stale state, target)
     ("pause", "started", [], "paused", "running", "paused"),
-    ("start", "starting", ["booting"], "running", "stopped", "started"),
-    ("start", "starting", ["booting"], "running", "paused", "started"),
+    ("start", "starting", [], "running", "stopped", "started"),
+    ("start", "starting", [], "running", "paused", "started"),
 ]
 
 
@@ -369,7 +366,10 @@ async def test_a_held_state_before_the_operation_is_decided_by_long_polls(
     assert api.reads()[-1].params.get("wait") == frame
 
 
-@pytest.mark.parametrize(("verb", "state", "before", "frame", "stale", "target"), _MACOS_PRE_OPERATION)
+@pytest.mark.parametrize(
+    ("verb", "state", "before", "frame", "stale", "target"),
+    [("resume", "paused", [], "running", "stopped", "started")],
+)
 async def test_a_macos_operation_that_failed_is_reported_by_the_long_poll(
     verb: str, state: str, before: list[object], frame: str, stale: str, target: str
 ) -> None:
@@ -395,7 +395,10 @@ async def test_a_macos_read_showing_an_irreversible_state_after_a_target_event_r
     assert len(api.reads()) == 1
 
 
-@pytest.mark.parametrize(("verb", "state", "before", "frame", "stale", "target"), _PRE_OPERATION)
+@pytest.mark.parametrize(
+    ("verb", "state", "before", "frame", "stale", "target"),
+    [row for row in _PRE_OPERATION if row[0] == "pause"],
+)
 async def test_a_held_failure_state_that_every_read_confirms_is_reported_by_the_long_poll(
     verb: str, state: str, before: list[object], frame: str, stale: str, target: str
 ) -> None:

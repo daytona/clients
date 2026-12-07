@@ -4032,11 +4032,13 @@
       "notes": {
         "py": [
           "timeout is keyword-only and must be a number: v0's None (wait without limit) is 0 in v2",
-          "Accepts a v2 sandbox or ID and resumes it if paused; Linux requires persistent=True at creation"
+          "Accepts a v2 sandbox or ID and sends one start request immediately, without first reading or handling its state; API errors propagate unchanged, including conflicts for running, starting, stopping or pausing sandboxes; after acceptance it waits for started; paused or stopped sandboxes cold-boot from disk, including macOS, discarding paused memory and running processes; use resume() on a paused sandbox to preserve memory and processes; Linux requires persistent=True at creation",
+          "On macOS, start can buy a Mac reservation only when auto-reserve is enabled and the organization has no live (active or pending) reservation in the region, and with auto-reserve off it fails with NO_ACTIVE_RESERVATION instead; SDK calls do not prompt for purchase confirmation; NO_FREE_SLOT means no Mac has room for the sandbox's size; MAC_DISK_FULL means the Mac with room is low on free disk; DISK_NOT_READY means its disk is not ready yet, so retry later; at the organization's Mac reservation limit, auto-reserve raises LimitExceededError with limit \"max_mac_reservations\"; these and reservation and charge failures (NO_ACTIVE_RESERVATION, AUTO_RESERVE_LIMIT_REACHED, NO_MAC_AVAILABLE, INSUFFICIENT_BALANCE, CHARGE_FAILED) propagate as typed API errors"
         ],
         "ts": [
           "v0 took seconds; v2 takes timeoutSeconds, also seconds (omit it to keep the 60-second default; 0 waits without a deadline)",
-          "Accepts a v2 sandbox or ID and resumes it if paused; Linux requires persistent: true at creation"
+          "Accepts a v2 sandbox or ID and sends one start request immediately, without first reading or handling its state; API errors propagate unchanged, including conflicts for running, starting, stopping or pausing sandboxes; after acceptance it waits for started; paused or stopped sandboxes cold-boot from disk, including macOS, discarding paused memory and running processes; use resume() on a paused sandbox to preserve memory and processes; Linux requires persistent: true at creation",
+          "On macOS, start can buy a Mac reservation only when auto-reserve is enabled and the organization has no live (active or pending) reservation in the region, and with auto-reserve off it fails with NO_ACTIVE_RESERVATION instead; SDK calls do not prompt for purchase confirmation; NO_FREE_SLOT means no Mac has room for the sandbox's size; MAC_DISK_FULL means the Mac with room is low on free disk; DISK_NOT_READY means its disk is not ready yet, so retry later; at the organization's Mac reservation limit, auto-reserve raises LimitExceededError with limit \"max_mac_reservations\"; these and reservation and charge failures (NO_ACTIVE_RESERVATION, AUTO_RESERVE_LIMIT_REACHED, NO_MAC_AVAILABLE, INSUFFICIENT_BALANCE, CHARGE_FAILED) propagate as typed API errors"
         ]
       },
       "anchor": "client",
@@ -5356,11 +5358,13 @@
       "notes": {
         "py": [
           "timeout is keyword-only and must be a number: v0's None (wait without limit) is 0 in v2",
-          "Starts a stopped sandbox or resumes a paused one, and waits for started; Linux requires persistent=True at creation"
+          "Sends one start request immediately, without first reading or handling the sandbox's state; API errors propagate unchanged, including conflicts for running, starting, stopping or pausing sandboxes; after acceptance it waits for started; paused or stopped sandboxes cold-boot from disk, including macOS, discarding paused memory and running processes; use resume() on a paused sandbox to preserve memory and processes; Linux requires persistent=True at creation",
+          "On macOS, start can buy a Mac reservation only when auto-reserve is enabled and the organization has no live (active or pending) reservation in the region, and with auto-reserve off it fails with NO_ACTIVE_RESERVATION instead; SDK calls do not prompt for purchase confirmation; NO_FREE_SLOT means no Mac has room for the sandbox's size; MAC_DISK_FULL means the Mac with room is low on free disk; DISK_NOT_READY means its disk is not ready yet, so retry later; at the organization's Mac reservation limit, auto-reserve raises LimitExceededError with limit \"max_mac_reservations\"; these and reservation and charge failures (NO_ACTIVE_RESERVATION, AUTO_RESERVE_LIMIT_REACHED, NO_MAC_AVAILABLE, INSUFFICIENT_BALANCE, CHARGE_FAILED) propagate as typed API errors"
         ],
         "ts": [
           "v0 took seconds; v2 takes timeoutSeconds, also seconds (omit it to keep the 60-second default; 0 waits without a deadline)",
-          "Starts a stopped sandbox or resumes a paused one, and waits for started; Linux requires persistent: true at creation"
+          "Sends one start request immediately, without first reading or handling the sandbox's state; API errors propagate unchanged, including conflicts for running, starting, stopping or pausing sandboxes; after acceptance it waits for started; paused or stopped sandboxes cold-boot from disk, including macOS, discarding paused memory and running processes; use resume() on a paused sandbox to preserve memory and processes; Linux requires persistent: true at creation",
+          "On macOS, start can buy a Mac reservation only when auto-reserve is enabled and the organization has no live (active or pending) reservation in the region, and with auto-reserve off it fails with NO_ACTIVE_RESERVATION instead; SDK calls do not prompt for purchase confirmation; NO_FREE_SLOT means no Mac has room for the sandbox's size; MAC_DISK_FULL means the Mac with room is low on free disk; DISK_NOT_READY means its disk is not ready yet, so retry later; at the organization's Mac reservation limit, auto-reserve raises LimitExceededError with limit \"max_mac_reservations\"; these and reservation and charge failures (NO_ACTIVE_RESERVATION, AUTO_RESERVE_LIMIT_REACHED, NO_MAC_AVAILABLE, INSUFFICIENT_BALANCE, CHARGE_FAILED) propagate as typed API errors"
         ]
       },
       "anchor": "sandbox",

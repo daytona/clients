@@ -171,9 +171,9 @@ it('gives the stream the budget less the reserve, then reads once', async () => 
   // reserve's long poll is the wait's only read.
   const h = harness(new ServerSandbox('stopped', 'running', REACHED_AFTER_MS))
   await timed(h, () => handle(h).start({ timeoutSeconds: 1 }))
-  // start() reads the sandbox once before POST /start.
-  expect(h.gets).toHaveLength(2)
-  const final = h.gets[1]
+  // Start submits without a preliminary read; only the reserve reads.
+  expect(h.gets).toHaveLength(1)
+  const final = h.gets[0]
   expect(final?.['wait']).toBe('running')
   // The hub had all but the reserve (a quarter of the 1 s budget).
   expect(Number(final?.['timeout_ms'])).toBeGreaterThan(0)

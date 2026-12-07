@@ -907,7 +907,7 @@ of reservations; or `NO_MAC_AVAILABLE` when buying a reservation, with `reservat
 or through auto-reserve, finds no fitting Mac in the region). Buying a
 reservation when the organization holds its Mac reservation limit throws
 `LimitExceededError` with `limit === 'max_mac_reservations'` instead.
-`MAC_DISK_FULL` never buys a reservation. Starting a stopped macOS sandbox
+`MAC_DISK_FULL` never buys a reservation. Starting a stopped or paused macOS sandbox
 (`start()`) uses its disk and size on any Mac of the organization; it throws
 `NO_FREE_SLOT` when no Mac has space for its size and `MAC_DISK_FULL` when the
 Mac with space is low on free disk space. With no Mac
@@ -1508,6 +1508,8 @@ configures); it has no effect on code running in the sandbox.
 Pass `persistent: true` to `daytona.v2.create()` or `createFromBuild()` to
 preserve a Linux sandbox. `stop()` / `start()` keep its disk but boot fresh
 processes; `pause()` / `resume()` also preserve memory and running processes.
+`start()` on a paused sandbox cold boots from disk, discarding its saved memory
+and running processes; call `resume()` to preserve them.
 These verbs and Linux `fork()` require persistence.
 Sandboxes with attached volumes cannot pause or fork.
 When neither a per-create policy nor a project lifecycle default overrides it,
@@ -1622,6 +1624,22 @@ as its cause. A failed probe is retried on the probes' own schedule (after
 about 10 s of socket silence, or the server's retry hint when longer), not on
 the read backoff.
 
+`start()` cold boots a stopped sandbox (Linux, Windows or macOS), or a paused
+Linux or macOS sandbox, from disk. On a paused sandbox,
+it discards saved memory and running processes; `resume()` is the paused-only,
+memory- and process-preserving operation. This applies to both
+handle methods and `daytona.v2.start(sandboxOrId)` / `daytona.v2.resume(sandboxOrId)`.
+For every sandbox class, `start()` immediately submits one start request without first reading metadata,
+even when the cached state is running or transitioning. It does not skip running
+sandboxes, join another start, or wait out a stop or pause before submitting.
+The API decides whether start is allowed (currently a conflict for running or
+transitioning sandboxes); typed errors propagate unchanged, without a fallback.
+After acceptance, `start()` waits for `started` with the full `timeoutSeconds`
+budget; submitting the request does not consume the readiness budget. A target
+state the events stream already held when the wait begins needs a confirming
+read, since it may predate this start; a fresh target event needs no read except
+for the macOS metadata read described below.
+
 `start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` accept
 `{ timeoutSeconds }` with the same default and unbounded form. They wait for
 completion: `stop()` returns at `stopped`, and `delete()` returns at
@@ -1637,15 +1655,15 @@ undecided reads the sandbox while it polls. The handle takes an event's
 state and error message (an event without one clears the handle's), and its
 other fields, `startedAt`, `stoppedAt`, `updatedAt`, `spotEvictedAt`, the
 `lifecyclePolicy` deadlines and the activity clock included, are as of the
-last read (`refreshData()` reloads them). `start()` / `resume()` of a macOS
-sandbox read it once more after the target event, while budget remains and
-never after `destroyed`, for the boot mode and the reservation: a failed read
-keeps the observed success, and a read that shows another state decides
+last read (`refreshData()` reloads them). When the handle knows it is macOS,
+`start()` / `resume()` read it once more after the target event to refresh
+the handle's boot mode and reservation, while budget remains and never after
+`destroyed`. A by-id call such as `daytona.v2.start(id)` returns no handle and
+does not read solely to discover its class for this metadata refresh. A failed
+read keeps the observed success, and a read that shows another state decides
 (`destroying`, `destroyed` or `error` throw at once; any other state, such
-as `stopped` or `paused`, keeps the wait polling under the same deadline). `start()` on a sandbox that is already `starting`, because
-another caller started or resumed it, joins that operation and throws
-`SandboxTerminalStateError` when the sandbox returns to `stopped` or `paused`,
-once the wait's long-poll reads confirm it (up to one 30-second slice). A `pause()` that fails is reported the same way,
+as `stopped` or `paused`, keeps the wait polling under the same deadline).
+A `pause()` that returns to `started` throws `SandboxTerminalStateError`,
 after up to one 30-second long-poll read. The server decides which
 lifecycle actions the sandbox supports: `stop()`, `pause()`, `resume()` and
 `fork()` need a persistent sandbox (`sandbox.persistent`), and on one that is

@@ -7968,11 +7968,10 @@ async def test_daytona_list_returns_one_page_and_iter_follows_cursors_explicitly
 
 
 @pytest.mark.anyio
-async def test_sandbox_start_preserves_resume_conflicts_without_starting():
+async def test_sandbox_start_preserves_start_conflicts_without_resuming():
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     api = RecordingTransport(
         [
-            _sandbox_detail_payload("sbx", "paused", sandbox_class="macos", persistent=True),
             create_error("conflicting request", 409, code_names.CONFLICT, "DAYTONA_API"),
         ]
     )
@@ -7985,8 +7984,7 @@ async def test_sandbox_start_preserves_resume_conflicts_without_starting():
     assert exc.value.code == code_names.CONFLICT
 
     assert [spec.path for spec in api.specs] == [
-        "/sandboxes/sbx",
-        "/sandboxes/sbx/resume",
+        "/sandboxes/sbx/start",
     ]
 
 
@@ -8470,10 +8468,7 @@ def test_sandbox_terminal_state_error_names_its_operation() -> None:
 @pytest.mark.parametrize(
     ("call", "responses"),
     [
-        ("start", [_sandbox_detail_payload("sbx", "stopped"), {}]),
-        # A stop still settling, and a start another caller sent (joined).
-        ("start", [_sandbox_detail_payload("sbx", "stopping")]),
-        ("start", [_sandbox_detail_payload("sbx", "starting")]),
+        ("start", [{}]),
         ("stop", [{}]),
         ("pause", [{}]),
         ("resume", [{}]),
@@ -12732,8 +12727,8 @@ async def test_sandbox_reads_the_wire_class_first():
     running = {**mac_payload, "status": "running"}
     api = RecordingTransport(
         [
-            mac_payload,
             {},
+            mac_payload,
             running,
             {},
             {**mac_payload, "status": "stopped"},
@@ -12747,8 +12742,8 @@ async def test_sandbox_reads_the_wire_class_first():
     await mac.stop()
     await mac.delete()
     assert [(spec.method, spec.path) for spec in api.specs] == [
-        ("GET", "/sandboxes/mac"),
         ("POST", "/sandboxes/mac/start"),
+        ("GET", "/sandboxes/mac"),
         ("GET", "/sandboxes/mac"),
         ("POST", "/sandboxes/mac/stop"),
         ("GET", "/sandboxes/mac"),
@@ -12794,46 +12789,42 @@ async def test_macos_pause_and_resume_use_the_sandbox_routes_and_wait_through_tr
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("source_status", ["paused", "pausing", "stopping"])
-async def test_start_resumes_a_paused_macos_sandbox(source_status):
+async def test_start_cold_boots_a_paused_macos_sandbox(source_status):
     mac_payload = _sandbox_detail_payload("mac", "paused", sandbox_class="macos", persistent=True)
     api = RecordingTransport(
         [
-            {**mac_payload, "status": source_status},
-            *([mac_payload] if source_status != "paused" else []),
             {"status": "assigned", "id": "mac"},
-            {**mac_payload, "status": "running", "mac_boot_mode": "restored"},
+            {**mac_payload, "status": "running", "mac_boot_mode": "cold"},
         ]
     )
-    mac = AsyncSandbox(sandbox_info_from_id("mac"), api, None)
+    mac = AsyncSandbox._from_api({**mac_payload, "status": source_status}, api, None)
     await mac.start(timeout=10)
     assert [(spec.method, spec.path) for spec in api.specs] == [
-        ("GET", "/sandboxes/mac"),
-        *([("GET", "/sandboxes/mac")] if source_status != "paused" else []),
-        ("POST", "/sandboxes/mac/resume"),
+        ("POST", "/sandboxes/mac/start"),
         ("GET", "/sandboxes/mac"),
     ]
-    assert mac.mac_boot_mode == "restored"
+    assert mac.mac_boot_mode == "cold"
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(("transition", "settled"), [("stopping", "stopped"), ("pausing", "stopped")])
-async def test_start_waits_for_an_inflight_operation_before_sending_start(transition, settled):
+async def test_start_observes_an_inflight_operation_only_after_sending_start(transition, settled):
     payload = _sandbox_detail_payload("mac", "running", sandbox_class="macos", persistent=True)
     api = RecordingTransport([
-        {**payload, "status": transition}, {**payload, "status": settled}, {}, payload,
+        {}, {**payload, "status": transition}, {**payload, "status": settled}, payload,
     ])
     sandbox = AsyncSandbox(sandbox_info_from_id("mac"), api, None)
     await sandbox.start(timeout=10)
     assert sandbox.state == "started"
     assert [(spec.method, spec.path) for spec in api.specs] == [
-        ("GET", "/sandboxes/mac"), ("GET", "/sandboxes/mac"),
         ("POST", "/sandboxes/mac/start"), ("GET", "/sandboxes/mac"),
+        ("GET", "/sandboxes/mac"), ("GET", "/sandboxes/mac"),
     ]
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("settles", [False, True])
-async def test_start_keeps_one_budget_across_the_inflight_operation_and_startup(monkeypatch, settles):
+async def test_start_keeps_one_budget_across_completion_reads(monkeypatch, settles):
     now = 0.0
     monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: now)
     monkeypatch.setattr("daytona.v2.sandbox.asyncio.sleep", _no_sleep)
@@ -12853,38 +12844,35 @@ async def test_start_keeps_one_budget_across_the_inflight_operation_and_startup(
     sandbox = AsyncSandbox(sandbox_info_from_id("mac"), api, None)
     with pytest.raises(RequestTimeoutError):
         await sandbox.start(timeout=5)
-    assert [spec.path for spec in api.specs if spec.method == "POST"] == (
-        ["/sandboxes/mac/start"] if settles else []
-    )
-    if settles:
-        assert now == 6.0
+    assert [spec.path for spec in api.specs if spec.method == "POST"] == ["/sandboxes/mac/start"]
+    assert now == 6.0
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("transition", ["stopping", "pausing"])
-@pytest.mark.parametrize("initial_read_seconds", [2.0, 6.0])
-async def test_start_charges_the_initial_read_to_its_transition_wait(
-    monkeypatch, transition, initial_read_seconds
-):
+@pytest.mark.parametrize("submission_seconds", [2.0, 6.0])
+async def test_start_counts_its_completion_wait_from_acceptance(
+    monkeypatch: pytest.MonkeyPatch, transition: str, submission_seconds: float
+) -> None:
     now = 0.0
     monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: now)
     monkeypatch.setattr("daytona.v2.sandbox.asyncio.sleep", _no_sleep)
     payload = _sandbox_detail_payload("mac", transition, sandbox_class="macos", persistent=True)
 
-    class SlowReadTransport(RecordingTransport):
+    class SlowSubmissionTransport(RecordingTransport):
         async def send(self, spec):
             nonlocal now
-            now += initial_read_seconds if not self.specs else 1.0
+            now += submission_seconds if not self.specs else 1.0
             return await super().send(spec)
 
-    api = SlowReadTransport([payload] * 12)
+    api = SlowSubmissionTransport([payload] * 12)
     sandbox = AsyncSandbox(sandbox_info_from_id("mac"), api, None)
     with pytest.raises(RequestTimeoutError):
         await sandbox.start(timeout=5)
-    assert now == max(5.0, initial_read_seconds)
-    assert all(spec.method == "GET" for spec in api.specs)
-    if initial_read_seconds > 5:
-        assert len(api.specs) == 1
+    assert now == submission_seconds + 5.0
+    assert api.specs[0].method == "POST"
+    assert all(spec.method == "GET" for spec in api.specs[1:])
+    assert len(api.specs) == 6
 
 
 @pytest.mark.anyio
@@ -12989,18 +12977,18 @@ async def test_sandbox_keeps_class_blind_calls_for_an_unknown_class(monkeypatch)
     odd, api = _presigned_sandbox(
         monkeypatch,
         [
+            {},
             odd_payload,
             _snapshot_operation_payload("snap"),
             snapshot_payload,
             _sign_response(),
             None,
-            {**odd_payload, "status": "stopped"},
             {},
             odd_payload,
         ],
         sandbox_id="odd",
     )
-    # Already started: start() returns after its refresh, whatever the class.
+    # Every start is submitted, whatever the cached state or class.
     await odd.start(timeout=10)
     assert odd.sandbox_class == "unknown"
     # Snapshot and signed-URL routes do not depend on the class.
@@ -13010,6 +12998,7 @@ async def test_sandbox_keeps_class_blind_calls_for_an_unknown_class(monkeypatch)
     # Lifecycle requests go to the API whatever the class: it decides.
     await odd.start(timeout=10)
     assert [(spec.method, spec.path) for spec in api.specs if spec.method == "POST"] == [
+        ("POST", "/sandboxes/odd/start"),
         ("POST", "/sandboxes/odd/snapshots"),
         ("POST", "/sandboxes/odd/files/sign"),
         ("POST", "/sandboxes/odd/signing-key/rotate"),

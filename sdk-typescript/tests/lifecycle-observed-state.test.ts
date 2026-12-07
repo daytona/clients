@@ -34,14 +34,13 @@ it.each(['start', 'resume'] as const)('preserves observed started when the final
   jest.spyOn(hub, 'wait').mockResolvedValue({ state: 'started', rawState: 'running' })
   jest.spyOn(api, 'post').mockResolvedValue({ data: {} })
   const get = jest.spyOn(api, 'get')
-  if (method === 'start') get.mockResolvedValueOnce(macosDetail('stopped'))
   get.mockRejectedValue(new ConnectionError('refresh unavailable'))
   const sandbox = createSandbox(MACOS, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
   // When the lifecycle wait observes its target.
   await sandbox[method]()
   // Then the observed success survives a failed refresh without retry.
   expect(sandbox.state).toBe('started')
-  expect(get).toHaveBeenCalledTimes(method === 'start' ? 2 : 1)
+  expect(get).toHaveBeenCalledTimes(1)
 })
 
 it('keeps the state a successful macOS refresh reads after the hub observed the target', async () => {
