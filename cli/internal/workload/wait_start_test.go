@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/require"
 )
 
@@ -63,4 +64,5 @@ func requireStartConflict(t *testing.T, states []string, rest string) {
 
 	// Then resting after progress is a conflict.
 	require.ErrorContains(t, err, "reached "+rest+", not running")
+	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
 }
