@@ -129,8 +129,12 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 			case "paused":
 				if !options.AllowInitialStopped {
 					seenProgress = true
+					return false, nil
 				}
-				return false, nil
+				if !seenProgress {
+					return false, nil
+				}
+				return false, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not %s", options.ID, detail.Status, options.Target)
 			default:
 				seenProgress = true
 				return false, nil

@@ -37,9 +37,16 @@ func TestWaitForSandbox_startPassesPausedStoppingAndStopped_beforeTheBoot(t *tes
 	require.Equal(t, "running", string(got.V.Status))
 }
 
-func TestWaitForSandbox_startFails_whenStoppedAfterTheBootBegan(t *testing.T) {
-	// Given a start that began booting, then stopped.
-	states := []string{"stopped", "pending", "stopped"}
+func TestWaitForSandbox_startFails_whenItRestsAfterTheBootBegan(t *testing.T) {
+	for _, rest := range []string{"stopped", "paused"} {
+		t.Run(rest, func(t *testing.T) {
+			requireStartConflict(t, []string{"stopped", "pending", rest}, rest)
+		})
+	}
+}
+
+func requireStartConflict(t *testing.T, states []string, rest string) {
+	t.Helper()
 	var read atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		i := int(read.Add(1)) - 1
@@ -54,6 +61,6 @@ func TestWaitForSandbox_startFails_whenStoppedAfterTheBootBegan(t *testing.T) {
 	// When a start waits for running.
 	_, err := WaitForSandbox(t.Context(), client, SandboxWaitOptions{ID: "sbx", Target: "running", Timeout: time.Minute, AllowInitialStopped: true})
 
-	// Then the stop after progress is a conflict.
-	require.ErrorContains(t, err, "reached stopped, not running")
+	// Then resting after progress is a conflict.
+	require.ErrorContains(t, err, "reached "+rest+", not running")
 }
