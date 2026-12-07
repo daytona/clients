@@ -10,14 +10,15 @@ import { WaitHub } from '../src/v2/events'
 import { createHttpClient } from '../src/v2/http'
 import { createSandbox } from './helpers/sandbox'
 
-// A sandbox wait ends on a read of the server when the events stream is
-// silent. The stream answers each subscribe with a snapshot and then sends no
-// transitions (its reconcile is minutes away). The hub gets the budget less a
-// final reserve; the reserve reads the state from the server, so a sandbox
-// that reaches the state mid-wait is seen within the budget, and one that
-// never does still times out. Timings are scaled down (the state is reached
-// 400 ms in), and the hub's early probe is off, as it is in effect on a
-// socket kept alive by keepalive frames. The Python twin is
+// A sandbox wait asks the events socket once more before its budget ends. The
+// stream answers each subscribe with a snapshot and then sends no transitions
+// (its reconcile is minutes away). With min(15 s, budget / 4) of its budget
+// left (±10%), a pending wait re-subscribes its id (the final check), so a
+// sandbox that reaches the state mid-wait is seen within the budget with no
+// HTTP read, and one that never does still times out. Only when no frame then
+// arrives for min(the pong deadline, half the budget left), counted from when
+// the re-subscribe went out, is the sandbox read, once, with a batched read.
+// Timings are scaled down (the state is reached 400 ms in). The Python twin is
 // tests/test_wait_final_read.py.
 
 const ID = 'sbx-region-a'
@@ -41,10 +42,15 @@ class SnapshotOnlyWebSocket {
   onerror: ((ev: Event) => void) | null = null
   onclose: ((ev: CloseEvent) => void) | null = null
   private version = 0
-  constructor(private readonly sandbox: ServerSandbox) {}
+  /** How many subscribes it answers before it goes silent (undefined: all). */
+  constructor(private readonly sandbox: ServerSandbox, private answers?: number) {}
   send(data: string): void {
     const frame = JSON.parse(data) as { type?: string; ids?: Array<{ id: string }> }
     if (frame.type !== 'subscribe') return
+    if (this.answers !== undefined) {
+      if (this.answers <= 0) return
+      this.answers -= 1
+    }
     for (const entry of frame.ids ?? []) {
       this.version += 1
       const snapshot = { type: 'snapshot', id: entry.id, status: this.sandbox.status(), version: this.version, error: null }
@@ -69,12 +75,13 @@ interface Harness {
   readonly sockets: () => number
 }
 
-function harness(sandbox: ServerSandbox, earlyProbeMs = 0): Harness {
+function harness(sandbox: ServerSandbox, answers?: number): Harness {
   const api = createHttpClient('http://api.invalid', 'key')
   const gets: Array<Record<string, unknown> | undefined> = []
-  jest.spyOn(api, 'get').mockImplementation(async (_url, config) => {
+  jest.spyOn(api, 'get').mockImplementation(async (url, config) => {
     gets.push(config?.params as Record<string, unknown> | undefined)
-    return { data: detail(sandbox.status()), headers: {} }
+    const read = detail(sandbox.status())
+    return { data: url === '/sandboxes/batch-wait' ? { sandboxes: [read] } : read, headers: {} }
   })
   jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
     if (/\/events\/[^/]+\/ticket$/.test(url)) {
@@ -91,10 +98,11 @@ function harness(sandbox: ServerSandbox, earlyProbeMs = 0): Harness {
   let sockets = 0
   const factory = () => {
     sockets += 1
-    return new SnapshotOnlyWebSocket(sandbox) as unknown as WebSocket
+    return new SnapshotOnlyWebSocket(sandbox, answers) as unknown as WebSocket
   }
-  // The production reconcile (60 s) never fires within these budgets.
-  const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 60_000 }, factory, api, { earlyProbeMs })
+  // The production reconcile (60 s) never fires within these budgets; the
+  // pong deadline is scaled down with them, and no liveness ping is due.
+  const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 60_000 }, factory, api, { pongDeadlineMs: 200, clientPingAfterMs: 60_000 })
   hub.attach()
   return { api, hub, gets, sockets: () => sockets }
 }
@@ -166,78 +174,60 @@ it('create still returns the handle when the sandbox never starts', async () => 
   expect(elapsedMs).toBeGreaterThanOrEqual(900)
 })
 
-it('gives the stream the budget less the reserve, then reads once', async () => {
-  // No read before the hub's share ends: with the stream silent, the
-  // reserve's long poll is the wait's only read.
+it('makes the final check a re-subscribe, not a read', async () => {
   const h = harness(new ServerSandbox('stopped', 'running', REACHED_AFTER_MS))
-  await timed(h, () => handle(h).start({ timeoutSeconds: 1 }))
-  // Start submits without a preliminary read; only the reserve reads.
-  expect(h.gets).toHaveLength(1)
-  const final = h.gets[0]
-  expect(final?.['wait']).toBe('running')
-  // The hub had all but the reserve (a quarter of the 1 s budget).
-  expect(Number(final?.['timeout_ms'])).toBeGreaterThan(0)
-  expect(Number(final?.['timeout_ms'])).toBeLessThanOrEqual(260)
+  const sandbox = handle(h)
+  await timed(h, () => sandbox.start({ timeoutSeconds: 1 }))
+  // start() sends its request with no read before it, and the final check is
+  // a re-subscribe: no read at all.
+  expect(h.gets).toHaveLength(0)
+  expect(sandbox.state).toBe('started')
 })
 
-it('keeps the wait timeout when the read in the reserve fails', async () => {
-  const h = harness(new ServerSandbox('stopped', 'running', undefined))
+it('reads once in a batch when the socket stays silent after the final check', async () => {
+  // The socket answers the first subscribe, then says nothing.
+  const server = new ServerSandbox('booting', 'running', 300)
+  const h = harness(server, 1)
+  server.move()
   const sandbox = handle(h)
-  jest.spyOn(h.api, 'get').mockRejectedValue(new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' }))
-  const { result } = await timed(h, () => sandbox.wait({ until: 'started', timeoutSeconds: 1 }).then(() => undefined, (error: unknown) => error))
+  await timed(h, () => sandbox.wait({ until: 'started', timeoutSeconds: 2 }))
+  expect(sandbox.state).toBe('started')
+  expect(h.gets).toHaveLength(1)
+  // Unheld: the sandbox as it is now, with no target and no hold.
+  expect(h.gets[0]?.['wait']).toBeUndefined()
+  expect(h.gets[0]?.['wait_exact']).toBeUndefined()
+  expect(h.gets[0]?.['timeout_ms']).toBeUndefined()
+})
+
+it('keeps the wait timeout when the final read fails', async () => {
+  const h = harness(new ServerSandbox('booting', 'running', undefined), 1)
+  const sandbox = handle(h)
+  const get = jest.spyOn(h.api, 'get').mockRejectedValue(new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' }))
+  const { result } = await timed(h, () => sandbox.wait({ until: 'started', timeoutSeconds: 2 }).then(() => undefined, (error: unknown) => error))
   expect(result).toBeInstanceOf(RequestTimeoutError)
   expect(result).toMatchObject({ source: 'SDK', code: 'REQUEST_TIMEOUT' })
   expect((result as RequestTimeoutError).cause).toBeInstanceOf(ServiceUnavailableError)
+  // The final check's one read is never retried.
+  expect(get.mock.calls.length).toBe(1)
 })
 
-it('raises a refused credential from the read in the reserve', async () => {
-  const h = harness(new ServerSandbox('stopped', 'running', undefined))
+it('raises a refused credential from the final read', async () => {
+  const h = harness(new ServerSandbox('booting', 'running', undefined), 1)
   const sandbox = handle(h)
   const refused = new AuthenticationError('unauthorized', { statusCode: 401, code: 'UNAUTHORIZED', source: 'DAYTONA_API' })
   jest.spyOn(h.api, 'get').mockRejectedValue(refused)
-  const { result } = await timed(h, () => sandbox.wait({ until: 'started', timeoutSeconds: 1 }).then(() => undefined, (error: unknown) => error))
+  const { result } = await timed(h, () => sandbox.wait({ until: 'started', timeoutSeconds: 2 }).then(() => undefined, (error: unknown) => error))
   expect(result).toBe(refused)
 })
 
-it('holds no probe long poll past the hub\'s share', async () => {
-  // With the early probe on and a server that holds each long poll for its
-  // timeout_ms, a probe's long poll ends where the hub's share does (1.5 s of
-  // a 2 s budget), so the reserve's read starts after it, not beside it.
-  jest.spyOn(Math, 'random').mockReturnValue(0.5)
-  const h = harness(new ServerSandbox('stopped', 'running', undefined), 300)
-  const started = Date.now()
-  const reads: Array<[number, number]> = []
-  const readTimeouts: Array<[number, number]> = []
-  jest.spyOn(h.api, 'get').mockImplementation(async (_url, config) => {
-    const begun = Date.now() - started
-    // An unbounded read (absent or 0) never fits the share.
-    readTimeouts.push([begun, config?.timeout ? Number(config.timeout) : Infinity])
-    const params = config?.params as Record<string, unknown> | undefined
-    const signal = config?.signal as AbortSignal | undefined
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, Number(params?.['timeout_ms'] ?? 0))
-      signal?.addEventListener('abort', () => { clearTimeout(timer); resolve() })
-    })
-    reads.push([begun, Date.now() - started])
-    return { data: detail('stopped'), headers: {} }
-  })
-  await timed(h, () => handle(h).wait({ until: 'started', timeoutSeconds: 2 }).then(() => undefined, (error: unknown) => error))
-  reads.sort((a, b) => a[0] - b[0])
-  expect(reads.length).toBeGreaterThanOrEqual(2)
-  for (let i = 1; i < reads.length; i++) expect(reads[i]![0]).toBeGreaterThanOrEqual(reads[i - 1]![1] - 50)
-  // The probe's read itself (its slack included) ends with the hub's share.
-  const probes = readTimeouts.filter(([begun]) => begun < 1_450)
-  expect(probes.length).toBeGreaterThan(0)
-  for (const [begun, timeout] of probes) expect(begun + timeout).toBeLessThanOrEqual(1_550)
-})
-
-it('keeps the wait timeout when the read in the reserve gets a server 408', async () => {
-  const h = harness(new ServerSandbox('stopped', 'running', undefined))
+it('ends the wait with a server 408 in the final read', async () => {
+  // A server's 408 is a 4xx other than 429: not transient, so it ends the wait
+  // at once (only a client timeout is retried).
+  const h = harness(new ServerSandbox('booting', 'running', undefined), 1)
   const sandbox = handle(h)
   const server408 = new RequestTimeoutError('server timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'DAYTONA_API' })
-  jest.spyOn(h.api, 'get').mockRejectedValue(server408)
-  const { result } = await timed(h, () => sandbox.wait({ until: 'started', timeoutSeconds: 1 }).then(() => undefined, (error: unknown) => error))
-  expect(result).toBeInstanceOf(RequestTimeoutError)
-  expect(result).toMatchObject({ source: 'SDK' })
-  expect((result as RequestTimeoutError).cause).toBe(server408)
+  const get = jest.spyOn(h.api, 'get').mockRejectedValue(server408)
+  const { result } = await timed(h, () => sandbox.wait({ until: 'started', timeoutSeconds: 2 }).then(() => undefined, (error: unknown) => error))
+  expect(result).toBe(server408)
+  expect(get).toHaveBeenCalledTimes(1)
 })

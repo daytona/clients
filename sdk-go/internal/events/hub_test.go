@@ -22,8 +22,8 @@ func TestWatchDeliversLatestStateWhenFramesArrive(t *testing.T) {
 	// When
 	send(t, p, `{"type":"snapshot","id":"sbx","status":"failed","version":3,"error":"boot failed"}`)
 
-	// Then
-	require.Equal(t, Update{Status: "failed", Reason: "boot failed", At: f.clock.Now()}, receive(t, ch))
+	// Then: the snapshot answers the subscribe sent when the watch registered.
+	require.Equal(t, Update{Status: "failed", Reason: "boot failed", At: f.clock.Now(), Answered: f.clock.Now(), Version: 3}, receive(t, ch))
 }
 
 func TestFramesSkipUnknownAndMalformedWhenFollowedByValidState(t *testing.T) {
@@ -167,4 +167,26 @@ func TestWatchFallsBackWhenIDErrorArrives(t *testing.T) {
 			expectClosed(t, ch)
 		})
 	}
+}
+
+func TestAnEqualVersionCorrectionIsAppliedWhileASnapshotIsPending(t *testing.T) {
+	// Given: failed@7 is held, and a re-subscribe of the id went out, so its
+	// snapshot is pending.
+	f := newFixture(t, 0)
+	ch, release, live := f.hub.WatchWithLiveness(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"failed","version":7}`)
+	require.Equal(t, "failed", receive(t, ch).Status)
+	live.Resubscribe(0)
+	f.clock.advance(time.Second)
+	nextFrame(t, p, "subscribe")
+
+	// When: an event corrects the status at the same version.
+	send(t, p, `{"type":"event","id":"sbx","status":"running","version":7}`)
+
+	// Then: the correction reaches the watch (only a lower version is
+	// dropped while the snapshot is pending).
+	require.Equal(t, "running", receive(t, ch).Status)
 }

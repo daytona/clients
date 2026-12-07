@@ -30,7 +30,10 @@ async def test_start_wait_keeps_its_full_budget_after_slow_acceptance(
 
     with respx.mock(base_url="http://api.invalid") as router:
         router.post("/sandboxes/sbx/start").mock(side_effect=accept)
-        read = router.get("/sandboxes/sbx").respond(200, json=_sandbox_detail_payload("sbx", "running"))
+        # With the events stream off (conftest), the wait reads in batches.
+        read = router.get("/sandboxes/batch-wait").respond(
+            200, json={"sandboxes": [_sandbox_detail_payload("sbx", "running")]}
+        )
         async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
             sandbox = lazy_sandbox(root.v2, "sbx")
 
@@ -50,6 +53,8 @@ async def test_start_confirms_only_the_target_held_before_its_wait(
     monkeypatch: pytest.MonkeyPatch, held: bool, lagging_status: str
 ) -> None:
     # Given another subscriber can keep an old running snapshot in the hub.
+    # A held target may predate the start: only the snapshot answering a
+    # subscribe sent after the wait registered, or a live event, decides it.
     monkeypatch.setenv("DAYTONA_V2_API_URL", "https://api.test")
     monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "1")
     connector = FakeConnector()
@@ -73,16 +78,14 @@ async def test_start_confirms_only_the_target_held_before_its_wait(
             await sandbox.start(timeout=20)
             completed.set()
 
-        with respx.mock as router:
+        with respx.mock:
             ticket_mock()
             submission = respx.post(f"https://api.test/sandboxes/{sandbox_id}/start").respond(
                 202, json={"id": sandbox_id, "status": "booting"}
             )
-            read = respx.get(f"https://api.test/sandboxes/{sandbox_id}").mock(
-                side_effect=[
-                    httpx.Response(200, json=_sandbox_detail_payload(sandbox_id, lagging_status)),
-                    httpx.Response(200, json=_sandbox_detail_payload(sandbox_id, "running")),
-                ]
+            # Any read of the sandbox is counted: the wait makes none.
+            read = respx.get(url__regex=rf"/sandboxes/{sandbox_id}(\?.*)?$").respond(
+                200, json=_sandbox_detail_payload(sandbox_id, "running")
             )
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(keep_subscription)
@@ -90,28 +93,31 @@ async def test_start_confirms_only_the_target_held_before_its_wait(
                 if held:
                     ws.inject({"type": "snapshot", "id": sandbox_id, "status": "running", "version": 1})
                     await drain()
+                subscribes = len([f for f in ws.sent_frames() if f.get("type") == "subscribe"])
 
-                # When the POST is accepted, only a fresh target can finish without a read.
+                # When the POST is accepted, only a fresh target can finish the wait.
                 tasks.start_soon(start)
-                if not held:
+                with anyio.fail_after(5):
+                    while len(hub._waiters.get(sandbox_id, [])) < 2:
+                        await anyio.lowlevel.checkpoint()
+                if held:
+                    # The held running is re-subscribed, not taken; the
+                    # snapshot answering that subscribe shows the sandbox
+                    # still resting (the start not yet under way): no end.
                     with anyio.fail_after(5):
-                        while len(hub._waiters.get(sandbox_id, [])) < 2:
+                        while (
+                            len([f for f in ws.sent_frames() if f.get("type") == "subscribe"]) <= subscribes
+                        ):
                             await anyio.lowlevel.checkpoint()
-                    ws.inject({"type": "event", "id": sandbox_id, "status": "running", "version": 1})
+                    ws.inject({"type": "snapshot", "id": sandbox_id, "status": lagging_status, "version": 2})
+                    await drain()
+                    assert not completed.is_set()
+                ws.inject({"type": "event", "id": sandbox_id, "status": "running", "version": 3})
                 with anyio.fail_after(5):
                     await completed.wait()
                 tasks.cancel_scope.cancel()
 
-            # Then a held target is checked after POST; lagging resting rows keep polling.
+            # Then the wait ended on the live event, with no read of the sandbox.
             assert submission.call_count == 1
-            assert read.call_count == (2 if held else 0)
+            assert read.call_count == 0
             assert sandbox.state == "started"
-            assert [
-                call.request.method
-                for call in router.calls
-                if call.request.url.path == f"/sandboxes/{sandbox_id}"
-                or call.request.url.path == f"/sandboxes/{sandbox_id}/start"
-            ] == ["POST", *(["GET", "GET"] if held else [])]
-            if held:
-                assert not read.calls[0].request.url.params
-                assert read.calls[1].request.url.params["wait"] == "running"

@@ -16,6 +16,24 @@ function detail(status: string, sandboxClass: string) {
   }
 }
 
+// Through the client (events off), the wait after the one request reads in
+// batches (`GET /sandboxes/batch-wait`), and a macOS sandbox a batched read
+// reports started is read once more for its boot mode and reservation. A
+// handle built with no events hub polls the sandbox itself.
+type Entry = 'handle' | 'client-handle' | 'client-id'
+
+function macosReadAfterStarted(sandboxClass: string, entry: Entry) {
+  return sandboxClass === 'macos' && entry !== 'handle' ? [{ status: 200, body: detail('running', sandboxClass) }] : []
+}
+
+function waitRead(entry: Entry): string {
+  return entry === 'handle' ? '/sandboxes/sbx' : '/sandboxes/batch-wait'
+}
+
+function readAfterStarted(sandboxClass: string, entry: Entry): string[][] {
+  return sandboxClass === 'macos' && entry !== 'handle' ? [['GET', '/sandboxes/sbx']] : []
+}
+
 describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
   describe.each(['handle', 'client-handle', 'client-id'] as const)('through %s', (entry) => {
     it.each(['paused', 'stopped', 'running', 'booting', 'stopping', 'pausing', 'pending', 'creating'])('submits before observing when the cached state is %s', async (status) => {
@@ -23,6 +41,7 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
       const api = await startFakeApi([
         { status: 202, body: {} },
         { status: 200, body: detail('running', sandboxClass) },
+        ...macosReadAfterStarted(sandboxClass, entry),
       ])
       const root = clientAt(api.url, { events: { enabled: false } })
       const sandbox = createSandbox(detail(status, sandboxClass), createHttpClient(api.url))
@@ -32,7 +51,7 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
         else await root.v2.start(entry === 'client-id' ? 'sbx' : sandbox)
         // Then both resting states use cold start, never memory-preserving resume.
         expect(api.requests.map(({ method, path }) => [method, path.split('?')[0]])).toEqual([
-          ['POST', '/sandboxes/sbx/start'], ['GET', '/sandboxes/sbx'],
+          ['POST', '/sandboxes/sbx/start'], ['GET', waitRead(entry)], ...readAfterStarted(sandboxClass, entry),
         ])
         if (entry === 'handle') expect(sandbox.state).toBe('started')
       } finally {
@@ -47,6 +66,7 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
         { status: 202, body: {} },
         { status: 200, body: detail('stopped', sandboxClass) },
         { status: 200, body: detail('running', sandboxClass) },
+        ...macosReadAfterStarted(sandboxClass, entry),
       ])
       const root = clientAt(api.url, { events: { enabled: false } })
       const sandbox = createSandbox('sbx', createHttpClient(api.url))
@@ -55,7 +75,7 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
         if (entry === 'handle') await sandbox.start()
         else await root.v2.start(entry === 'client-id' ? 'sbx' : sandbox)
         // Then stopped is not resume's terminal failure; the running read completes.
-        expect(api.requests.map(({ method }) => method)).toEqual(['POST', 'GET', 'GET'])
+        expect(api.requests.map(({ method }) => method)).toEqual(['POST', 'GET', 'GET', ...readAfterStarted(sandboxClass, entry).map(([method]) => method)])
         if (entry === 'handle') expect(sandbox.state).toBe('started')
       } finally {
         await root.close()
@@ -108,6 +128,7 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
       const api = await startFakeApi([
         { status: 202, body: {} },
         { status: 200, body: detail('running', sandboxClass) },
+        ...macosReadAfterStarted(sandboxClass, entry),
       ])
       const root = clientAt(api.url, { events: { enabled: false } })
       const sandbox = createSandbox(detail('paused', sandboxClass), createHttpClient(api.url))
@@ -118,7 +139,7 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
         else await root.v2.resume(entry === 'client-id' ? 'sbx' : sandbox)
         // Then the memory-preserving route and its readiness wait remain unchanged.
         expect(api.requests.map(({ method, path }) => [method, path.split('?')[0]])).toEqual([
-          ['POST', '/sandboxes/sbx/resume'], ['GET', '/sandboxes/sbx'],
+          ['POST', '/sandboxes/sbx/resume'], ['GET', waitRead(entry)], ...readAfterStarted(sandboxClass, entry),
         ])
         expect(resume).toHaveBeenCalledTimes(entry === 'client-id' ? 0 : 1)
         if (entry === 'handle') expect(sandbox.state).toBe('started')

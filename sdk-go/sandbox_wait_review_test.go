@@ -6,6 +6,7 @@ package daytona
 import (
 	"errors"
 	"net/http"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -13,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWait_whenEventRefreshFails_updatesObservedReason(t *testing.T) {
+func TestWait_whenAConfirmedEventHasAReason_updatesObservedReason(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		event stateObservation
@@ -23,22 +24,36 @@ func TestWait_whenEventRefreshFails_updatesObservedReason(t *testing.T) {
 		{"healthy", stateObservation{State: SandboxStateStarted, RawState: "running"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			// Given: the last read's reason belongs to an older observation.
-			sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			// Given: the last read's reason belongs to an older observation;
+			// the read that confirms a terminal report fails.
+			var mu sync.Mutex
+			var queries []string
+			sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				queries = append(queries, r.URL.Path+"?"+r.URL.RawQuery)
+				mu.Unlock()
 				w.WriteHeader(http.StatusServiceUnavailable)
 			})
 			sandbox.info.State, sandbox.info.RawState, sandbox.info.Error = SandboxStateError, "failed", "old reason"
-			source := &waitTestSource{events: make(chan stateObservation, 1)}
-			source.events <- test.event
+			source := &waitTestSource{events: make(chan stateObservation, 4)}
+			send := confirmedBySnapshot(source)
+			send(test.event)
 			sandbox.client.stateSource = source
 
 			// When
 			err := sandbox.Wait(t.Context(), nil)
 
-			// Then: both the handle and the returned failure describe this event.
+			// Then: both the handle and the returned failure describe this
+			// event. A target makes no request; a terminal report, even one
+			// that carries its reason, gets exactly one plain confirming read
+			// (here failed, so the report itself raises).
+			mu.Lock()
+			defer mu.Unlock()
 			if test.event.State == SandboxStateStarted {
 				require.NoError(t, err)
+				require.Empty(t, queries)
 			} else {
+				require.Equal(t, []string{"/sandboxes/sbx?"}, queries)
 				var terminal *SandboxTerminalStateError
 				require.ErrorAs(t, err, &terminal)
 				require.Equal(t, test.event.Reason, terminal.Reason)
@@ -52,28 +67,27 @@ func TestWait_whenEventRefreshFails_updatesObservedReason(t *testing.T) {
 	}
 }
 
-func TestWait_whenReasonBearingTerminalEventIsStale_acceptsAuthoritativeRead(t *testing.T) {
-	// Given: even an explained failure can predate the current operation.
+func TestWait_whenReasonBearingTerminalEventIsStale_aReadDecides(t *testing.T) {
+	// Given: even an explained failure can predate the current operation; the
+	// read that confirms it shows the sandbox running.
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"GET /sandboxes/sbx": jsonHandler(t, sandboxFixture("sbx")),
 	})
 	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 	require.NoError(t, err)
-	source := &waitTestSource{events: make(chan stateObservation, 1)}
+	source := &waitTestSource{events: make(chan stateObservation, 4)}
 	source.events <- stateObservation{State: SandboxStateError, RawState: "failed", Reason: "earlier failure"}
 	sandbox.client.stateSource = source
 
 	// When
 	err = sandbox.Wait(t.Context(), nil)
 
-	// Then: the plain confirming read decides, just as for a slim event.
+	// Then: one plain read decides, just as for a slim event.
 	require.NoError(t, err)
 	require.Equal(t, SandboxStateStarted, sandbox.State())
 	require.Empty(t, sandbox.Info().Error)
-	requests := fake.requests()
-	require.Len(t, requests, 1)
-	require.Equal(t, http.MethodGet, requests[0].Method)
-	require.Empty(t, requests[0].Query)
+	require.Len(t, fake.requests(), 1)
+	require.Empty(t, fake.requests()[0].Query)
 }
 
 func TestWait_whenPollIsRateLimited_retriesAfterTheRetryHint(t *testing.T) {

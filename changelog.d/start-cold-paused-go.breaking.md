@@ -5,8 +5,10 @@ Start always submits one start request without an initial read. It no longer wai
 for an in-progress stop or pause, skips a running sandbox, or joins an existing
 start. The API decides whether to accept it; refusals, including conflicts for
 running or transitioning sandboxes, return unchanged. `NoWait` returns after
-acceptance without any reads; other calls still wait for started, confirming
-an already-held target state with a read. The wait budget starts at acceptance.
+acceptance without any reads; other calls still wait for started, where a
+started the events stream already held, which may predate the request, counts
+only once the snapshot of a fresh subscribe or a live event shows it. The wait
+budget starts at acceptance.
 An accepted cold start with a finite wait budget that stays stopped or paused
 waits until that budget expires instead of reporting either as a terminal failure.
 This supersedes the earlier “`start()` of a starting sandbox” and

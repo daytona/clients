@@ -535,9 +535,8 @@ make asynchronous callback work cancellation-aware when needed.
   id you passed) until something reads the sandbox. A create returns with no
   wait and no read when its response already reports the sandbox started (the
   usual case), when `waitSeconds` is 0, or when the server's hold used up a
-  finite `waitSeconds`; otherwise its wait reads the sandbox only as every wait does
-  (see "Waits and reads" below: never after a target event, once to confirm a
-  terminal event, and while it polls when the events stream decides nothing).
+  finite `waitSeconds`; otherwise it waits as every wait does (see
+  [How waits work](#how-waits-work)).
   Call `refreshData()` before reading `cpu`, `memory`, `disk`, their limits,
   `labels` or any other field the response does not report. Until then they
   are `undefined` (unknown). A `fork()` handle holds the fork's detail read,
@@ -1562,15 +1561,11 @@ How the wait ends:
 - It counts `started` only after it has seen the sandbox leave it
   (`stopping`, `stopped` or a start state), so the `started` before the
   restart never ends it.
-- A target state the events stream reports during the wait ends a step of it
-  with no read. A terminal state it reports gets one confirming read, which
-  decides, except `destroyed`; when that read fails, the reported state is
-  thrown.
-- A state the events stream already held when a step began (possibly from
-  before the restart), target or terminal, counts only once a read shows it,
-  except a held `destroyed`. When that read fails transiently, the wait's
-  long-poll reads decide; any other failed read is thrown as itself, and a
-  spent budget is the timeout.
+- Each step waits as [How waits work](#how-waits-work) describes; a target
+  state the events stream already held when a step began (possibly from
+  before the restart) counts only once a fresh snapshot shows it (a live
+  event reporting it decides at once), and a held terminal state is
+  confirmed by a read like any other.
 - Reaching `error`, `destroying` or `destroyed` throws `SandboxTerminalStateError`; so does a
   return to `stopped` or `paused` once the wait has seen the start begin.
 - The wait runs out (`RequestTimeoutError`) when the start after the stop is
@@ -1597,6 +1592,222 @@ that state, the explanation is `error.reason` and ends the error message.
 `'pause'`, `'resume'`, `'restart'`, `'delete'` or `'wait'`), and the message
 reads `pause did not complete: sandbox <id> is started`.
 
+#### How waits work
+
+Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
+`create*()` and `fork()`) follows these rules; the rest of this README points here.
+
+- **A target state** the sandbox events stream reports ends the wait with no
+  further request. When `start()`, `resume()`, `create*()` or `fork()` sees a sandbox reach
+  `started`, and the handle knows the sandbox is macOS when that target
+  arrives, it then reads it
+  once, while budget remains, for its boot mode and reservation (a fork
+  that ends `paused` or `stopped` is not read, nor is any target of `wait()`; `resume()` on a handle built from an id alone knows
+  the class only when a read during the wait reported it). That read can
+  change the outcome: when it shows another state, a terminal state no lag
+  can show (`destroyed`, `error`, or `destroying`) throws
+  `SandboxTerminalStateError`, and any other state (a read behind the event, or a later
+  transition) keeps the wait polling under the same budget. When the read
+  fails, the observed success stands, unless the client was closed.
+- **A terminal state that is not the target** (`error`, `destroying`,
+  `destroyed`, or the state an operation fails on, such as `started` for a
+  pause or `stopped` for a resume), whether the stream reports it live or
+  already held it when the wait began, is provisional until the platform
+  commits it. One read of the sandbox, made while budget remains and shared
+  by every wait on that sandbox in the client that follows the same stream
+  (a sandbox that moves to another stream is confirmed there again; a wait
+  that joins a read already sent is decided by its answer, unless it
+  outlives the bound that read went out with and that bound cuts it short:
+  then it reads again under its own budget), confirms it,
+  and that read decides, for each wait by its own targets: a target ends the
+  wait, a terminal state no lag can
+  show (or the reported one again) throws `SandboxTerminalStateError` with the
+  read's state and reason, and any other state refutes the report, so the
+  wait stays on the stream and frames repeating that report decide nothing, for any wait on the sandbox (also one whose target that state is, which judges the read instead).
+  While the stream keeps repeating a refuted report, it is read again on a
+  back-off of 2 s, 4 s, 8 s and 16 s, then every 30 s (each lengthened by a
+  random 0–20%, never shortened, one draw shared by every sandbox read together (by the requests of one collection window), so those at the same step fall due together and are read together again; counted from when the last read's answer arrived), shared and batched the same way as the
+  first read: a read can predate the platform's commit, and
+  the commit of a status the stream already shows sends nothing new. The
+  re-reads stop when the stream applies a frame at least as new as the
+  report with another wire status, or with the same status and a higher
+  version (`failed@8` after `failed@7` ends them too, and is confirmed
+  afresh), a read decides, or the last wait the report would end
+  or fail ends (the stream decides the others); a wait the report would end
+  or fail that starts while it still repeats starts them again. With no budget left the read is skipped, and when it fails with an SDK
+  error a wait the report is a terminal state of ends with the reported
+  state; a wait whose target is the reported state (it joined a repeat of a
+  refuted report) is never ended by the report: a failed read decides
+  nothing for it, and it goes on to its own deadline (an unexpected error
+  that is not an SDK error is thrown as it is; refused credentials end it with
+  their own error, a closed client with `ClientClosedError`, a missing
+  sandbox with `NotFoundError`, except after a reported `destroyed`, and a
+  response that breaks the API contract with that `BadRequestError`; waits
+  take no cancellation signal, so only a closed client ends one early;
+  `create*()` and `fork()` return their handle instead, as below). A wait
+  whose target is `destroyed` (`delete()`) ends on a reported `destroyed`
+  with no read, and `destroying` is not terminal for it.
+  Confirming reads that fall due within 20 ms of each other for sandboxes on
+  one stream (first reads and re-reads alike) go out together as one
+  `GET /sandboxes/batch-wait` that is not held, up to 200 sandboxes and
+  11,000 bytes of URL-encoded ids per request, each id counted with its
+  3-byte `%2C` separator, under the API's 12,288-byte query limit (so fewer
+  long ids share one);
+  a lone one stays a plain `GET /sandboxes/{id}`. A batched answer
+  decides each sandbox as its plain read would. A sandbox it omits is
+  missing only when the answer covered every region and carried no item the
+  client could not match (the same rule as the batched reads below: an item
+  naming no sandbox or no known one, or an item the request did not ask for
+  while one of its ids is a spelling the client cannot match); otherwise
+  the read is not had.
+- **A sandbox the stream does not know**: when the stream answers that it
+  has never seen the sandbox (a not-found with `was_known=false`, for
+  example right after a create, before the sandbox is visible to it) and the
+  client has not seen it on the stream either, the wait keeps waiting: it
+  reads the sandbox in batches, as below, instead of failing. Any not-found
+  from a stream the client chose for that sandbox from an earlier API
+  response, rather than by its region, is not taken as an answer, whatever
+  `was_known` says, for every sandbox of that region on that stream: the
+  client forgets that stream for the region (until a later API response
+  names it again) and asks once more about all of them, together, on the
+  stream of the region; sandboxes of other regions on the same stream stay
+  on it. Otherwise a not-found for a sandbox
+  the stream knew (`was_known=true`), or one the client has already seen a
+  snapshot or event of, is final: the wait ends with
+  `NotFoundError` (for `delete()`, done, the handle then `destroyed`).
+- **A target state the stream already held** when the wait began ends the
+  wait as it is (a macOS sandbox those calls see reach started is still
+  read once for its boot mode and reservation, as above), except in
+  `start()`'s wait and the steps of `restart()`: there a held target counts only
+  once a fresh snapshot from the stream confirms it, since it may be from
+  before the start or restart (a live event
+  reporting the target, a new transition, decides at once). A held state that
+  repeats a report a confirming read refuted decides nothing, for any wait:
+  the new wait is judged by that read instead.
+- **A spent budget** throws `RequestTimeoutError`, except while a terminal report is
+  still unconfirmed: then the wait ends with that reported state
+  (`SandboxTerminalStateError`). The handle keeps the last state it was told.
+- **The final check:** with min(15 s, a quarter of the budget) left (±10%),
+  a bounded wait whose sandbox's stream is deciding it asks the stream for a
+  fresh snapshot of its sandbox. A wait read in batches then (events off, or
+  no working stream, as below) has no final check: its batched reads already
+  read the sandbox. If
+  that sandbox's own answer (a snapshot, or a not-found) does not arrive
+  within min(10 s, half the budget then left), counted from when that request
+  went out, or the stream refuses the request (`LIMIT`), or the request
+  cannot go out within that same time counted from when it was asked for
+  while the stream has no open connection (it dropped and its reconnect
+  hangs; checked then, and again when a connection closes later with the
+  request still unsent), the sandbox is read once, as it is now, in a batch;
+  other sandboxes' frames and pongs do not count, and neither does a
+  snapshot repeating a refuted report. While a connection is open, a
+  request the client itself holds back (its subscribe budget) is waited
+  for, and the time for its answer counts from when it goes out: an open,
+  answering stream makes no read. A request that must go out sooner than
+  the client's 50 ms batching delay goes out at once, unless the client
+  flushed its subscribes on that stream less than 50 ms ago: then it goes
+  with the next flush. The client starts at most one subscribe flush every
+  50 ms on each stream; a flush sends its subscribes and its unsubscribes
+  in frames of at most 1,000 ids and 65,536 bytes, and one held back by the
+  subscribe budget goes out right after the one before it. In every load
+  measured with sandbox ids up to 87 characters, no frame was refused by
+  the server's frame bucket (longer ids split a flush into more frames).
+  That read
+  is never
+  retried: a transient
+  failure leaves the wait to time out with it as the cause, and so does an
+  answer that could not cover every region; any other failure ends the wait
+  with that error.
+- **A silent or dropped stream** is pinged after 5 s of silence and replaced
+  when no frame follows within 10 s; its waits stay registered and are
+  resubscribed on the new stream. Whenever the next connect is more than 1 s
+  away (a retry hint, a rate-limited ticket or socket, or the reconnect
+  back-off), the waits
+  are read in batches meanwhile, as below, until the new stream's first
+  frame. A stream refused with 429 (its ticket or its socket) is no failed
+  connect: it is tried again after the larger of the server's retry hint
+  lengthened by up to 20% and the reconnect back-off, which starts over
+  only once a stream opens. The count of failed connects in a row (three
+  of them select the batched reads below) starts over only on a stream's
+  first frame, not when it opens: a stream that opens and then sends
+  nothing still counts as a failed connect.
+- **With no working stream** (events off, a stream ticket refused with 404,
+  or with 501 `WORKLOAD_PLANE_ELSEWHERE`; any other 501 is a failed connect
+  and is retried; or three failed connects in a row, after which the stream
+  is tried again 60–72 s later, or after the server's retry hint when that
+  is longer), that stream's waits (every wait, with events off) are read
+  together, while other streams keep their own state and keep deciding
+  their waits; up to 200 sandboxes and 11,000 bytes of URL-encoded ids per
+  request, each id counted with its 3-byte `%2C` separator, under the API's
+  12,288-byte query limit (so fewer long ids share one), every 1–2 s, timed from when each request goes out (each
+  interval lengthened by up to 20%, never shortened), separately per event endpoint and kind of wait. A wait for one
+  target state holds its request up to 30 s for it; a request answered only
+  after the next one was due (one held for its whole 30 s, say) is followed
+  after that interval's lengthening, counted from its answer (at most
+  0.4 s), every renewal included, so clients refused together do not renew
+  their requests at one instant; a wait for several target
+  states is read with requests that are not held. A wait that starts while
+  such a request is on the wire makes the client re-issue it with the new
+  wait included (1 s, lengthened by 0–20%, after the request on the wire
+  went out),
+  except when that request already carries the wait's sandbox, has gone
+  out, and its hold ends within the wait's budget: then the wait takes that
+  request's answer, with no re-issue. `start()`'s wait, a step of `restart()`, and a wait that
+  fails on a state the sandbox was in before the call (such as `started`
+  for a pause or `stopped` for a resume), never take such an answer, since
+  it may predate their own operation: they re-issue as above. Nor does the
+  final check's one read, which reads the sandbox as it is after its
+  re-subscribe went unanswered. Such
+  a read decides at once. The handle takes the state from it; every other
+  field the answer carries with a value replaces the handle's, while a field
+  it omits or sends as null keeps the handle's (these answers carry no
+  labels, lifecycle policy, spot, run timestamps, macOS boot mode or
+  reservation). The error message is the exception: an explicit null
+  clears the handle's, as a stream report without one does (the API sends
+  null when no failure is recorded), while an answer that omits the field
+  keeps the handle's. An answer item that breaks the contract fails only its own wait, and
+  one that names no sandbox is skipped. A sandbox the answer omits is missing
+  (`NotFoundError`; for a delete, done, the handle then `destroyed`), unless the answer could not cover every
+  region or carried an item naming no sandbox (or no known one), or an item
+  the request did not ask for while one of its ids is not a spelling the
+  client can match to the answer (a UUID, plain, hyphenated, braced or as
+  `urn:uuid:`, or the base58 sandbox id): then it is
+  read again in the next round. A request that fails transiently (see
+  below; here every 429 counts as transient)
+  is retried in the next round; any other failure ends the waits it read with
+  that error, never as a missing sandbox (a 404 of the request itself, from
+  an API or a proxy that serves no batched reads, is a 501
+  `NOT_IMPLEMENTED`, `NotSupportedError`, not a not-found). The event-stream final check's one read is the
+  exception: it is never retried (see above), and once sent it is had even
+  if the stream stops deciding, or recovers, before its answer; the batched
+  reads follow it only if no stream can decide then.
+- **A stream that refuses the credential three times in a row** (three
+  closes with code `4401` in a row; the stream's first frame, or a close or
+  failed connect of another kind, starts the count again, while a refused
+  stream ticket (429) leaves it as it is) is the exception: it ends that
+  stream's waits with `AuthenticationError` (401, `UNAUTHORIZED`, source
+  `SDK`, so it can be told apart from the API's own refusal), and they are
+  not read in batches. A stream ticket refused with 401 or 403 ends them
+  the same way, with the API's own error. The first two `4401` closes are
+  retried after the reconnect back-off (under 1 s), with no batched reads.
+  A wait that starts later tries the stream again; until the stream sends a
+  frame, one more `4401` ends it at once.
+- **A sandbox id too long for any request** (more than 10,997 encoded
+  bytes), and **an id of another kind** (a volume, image, snapshot or
+  function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body,
+  optionally followed by `-` and a region tag), are refused with
+  `BadRequestError`, whether or not a region tag follows, by every wait and
+  lifecycle call before any request: such an id never shares a batched read
+  with other waits.
+- **`create*()` and `fork()`** return the handle when their wait ends with an SDK error (a terminal
+  state, a spent budget or a failed read), instead of failing; wait on the handle (for
+  example `wait({ until: 'started' })`) to get the error. An unexpected error that is not a `DaytonaError`
+  propagates.
+
+The handle takes a reported error message verbatim (a report without one
+clears it); its other fields, the timestamps and lifecycle-policy deadlines
+included, stay as of the last read (`refreshData()` reloads them).
+
 Every wait that reads the server (sandbox waits, `docker.waitUntilReady()`,
 `images.get()` / `snapshots.get()` with `wait: 'ready'` and a positive
 `timeoutSeconds`, the readiness waits of `images.pull()` and
@@ -1605,24 +1816,30 @@ stalled read, HTTP 429 other than `LIMIT_EXCEEDED`, or a 5xx other than 501)
 with backoff (200 ms doubling to 5 s, or the server's retry hint when longer:
 the error's `retryAfterMs` / `retryAfterSeconds`, else the `Retry-After`
 header) within the same budget, and never sooner than the wait's own poll
-spacing (for sandbox waits 200 ms, growing to 2 s as described next; 500 ms
-for Docker; 1 s for image and snapshot readiness). Successive polling reads of a sandbox wait (with the
-events stream off or unavailable, and in the final reads of its budget) start
-200 ms apart; the spacing doubles, up to 2 s, while the sandbox stays in the
-same state, and returns to 200 ms when it changes. A polling read the server
-held longer than the spacing is followed at once. When the budget runs out,
+spacing (for batched sandbox reads 1 s, growing to 2 s as described next;
+for the reads after a macOS sandbox was seen reaching `started`,
+200 ms doubling to 2 s; 500 ms for Docker; 1 s for image and snapshot
+readiness). Sandbox waits that no
+events stream can decide (the stream off or unavailable) are read together,
+up to 200 sandboxes and 11,000 bytes of URL-encoded ids per request (each id
+counted with its 3-byte `%2C` separator, under the API's 12,288-byte query
+limit); successive reads start at least 1 s apart, 2 s while none of their
+sandboxes changes, and a read the server held past the next one's start is
+followed after that read's lengthening (at most 0.4 s), counted from its
+answer. A 429 or 503 with a retry hint holds every such read of the
+client back until the hint has passed; one without a hint holds its batch
+until the next round. The fallback batch rounds retry a transient failure
+within the budget; the confirming reads and the final check's read do not
+(see "How waits work"). When the budget runs out,
 its timeout error carries the last failed read as `cause`. A wait without a
 deadline keeps
 retrying until the server answers or the client is closed (which ends it with
 `ClientClosedError`); `images.get()` / `snapshots.get()` with
 `wait: 'ready'` but no `timeoutSeconds` make a single server-default hold and
 do not retry. Any other failure, such as an authentication error, is thrown
-at once, with one exception: while the events stream is live, its early
-probes of a sandbox wait keep waiting through any failure other than 401,
-403, 404 or a closed client, and the wait's timeout then carries that failure
-as its cause. A failed probe is retried on the probes' own schedule (after
-about 10 s of socket silence, or the server's retry hint when longer), not on
-the read backoff.
+at once. The one read of an event-stream wait's final check (see
+[How waits work](#how-waits-work)) is not retried: a transient failure of it
+leaves the wait to time out, with that failure as its cause.
 
 `start()` cold boots a stopped sandbox (Linux, Windows or macOS), or a paused
 Linux or macOS sandbox, from disk. On a paused sandbox,
@@ -1635,36 +1852,23 @@ sandboxes, join another start, or wait out a stop or pause before submitting.
 The API decides whether start is allowed (currently a conflict for running or
 transitioning sandboxes); typed errors propagate unchanged, without a fallback.
 After acceptance, `start()` waits for `started` with the full `timeoutSeconds`
-budget; submitting the request does not consume the readiness budget. A target
-state the events stream already held when the wait begins needs a confirming
-read, since it may predate this start; a fresh target event needs no read except
-for the macOS metadata read described below.
+budget; submitting the request does not consume the readiness budget. The
+wait is the one [How waits work](#how-waits-work) describes, with one
+difference: a `started` the events stream already held before the request may
+predate it, so it ends the wait only once the snapshot of a fresh subscribe (or
+a live event) shows it. `stopped` and `paused` are no failures of a start: a
+sandbox that stays in one runs the budget out.
 
 `start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` accept
 `{ timeoutSeconds }` with the same default and unbounded form. They wait for
 completion: `stop()` returns at `stopped`, and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
 Client methods accept a sandbox or its ID and the same options, for example
-`daytona.v2.stop(sandbox.id, { timeoutSeconds: 120 })`. **Waits and reads:**
-a wait decided by a target event from the sandbox events stream makes no
-further request. A terminal event (`error`, `destroying`) gets one
-confirming read before the wait throws, except after a `destroyed` report or
-once the budget is spent; when that read is skipped or fails, the handle
-carries the reported state and the wait throws it. A wait the stream leaves
-undecided reads the sandbox while it polls. The handle takes an event's
-state and error message (an event without one clears the handle's), and its
-other fields, `startedAt`, `stoppedAt`, `updatedAt`, `spotEvictedAt`, the
-`lifecyclePolicy` deadlines and the activity clock included, are as of the
-last read (`refreshData()` reloads them). When the handle knows it is macOS,
-`start()` / `resume()` read it once more after the target event to refresh
-the handle's boot mode and reservation, while budget remains and never after
-`destroyed`. A by-id call such as `daytona.v2.start(id)` returns no handle and
-does not read solely to discover its class for this metadata refresh. A failed
-read keeps the observed success, and a read that shows another state decides
-(`destroying`, `destroyed` or `error` throw at once; any other state, such
-as `stopped` or `paused`, keeps the wait polling under the same deadline).
-A `pause()` that returns to `started` throws `SandboxTerminalStateError`,
-after up to one 30-second long-poll read. The server decides which
+`daytona.v2.stop(sandbox.id, { timeoutSeconds: 120 })`. They wait as described in
+[How waits work](#how-waits-work). A `pause()` that fails (the sandbox
+returns to `started`) throws `SandboxTerminalStateError` once that state is
+confirmed, as [How waits work](#how-waits-work) describes (without the
+stream, up to one 30-second held read later). The server decides which
 lifecycle actions the sandbox supports: `stop()`, `pause()`, `resume()` and
 `fork()` need a persistent sandbox (`sandbox.persistent`), and on one that is
 not the API throws `ConflictError` (409). Create one with `persistent: true`
@@ -1673,11 +1877,10 @@ not the API throws `ConflictError` (409). Create one with `persistent: true`
 `fork({ waitSeconds: 60 })` has its own wait budget; fractions are allowed,
 `0` skips waiting, and a value above about 24.8 days waits with no deadline. Once their create or fork request succeeds, these calls
 return the handle however the readiness wait ends, including a failed wait
-read. Caller cancellation still propagates; a cancelled create may already
-have created a sandbox. A raised create or fork means the request itself failed, except for
+read. These calls take no cancellation signal. A raised create or fork means the request itself failed, except for
 `SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
-carry the idempotency key because a sandbox may exist), caller cancellation,
-and an unexpected non-SDK error during the wait. A running persistent Linux source produces a running fork; otherwise
+carry the idempotency key because a sandbox may exist) and an unexpected
+non-SDK error during the wait. A running persistent Linux source produces a running fork; otherwise
 the fork is paused if the source was paused and memory was retained, or
 stopped. macOS forks copy only disk: a running source waits for `started`;
 a paused or stopped source waits for `stopped`, within the same wait budget.
@@ -1699,8 +1902,9 @@ thrown at once, so retry it after a moment right after deleting a sandbox.
 Fork's readiness wait budget starts after acceptance, independently of retries.
 
 `await sandbox.delete()` and `await daytona.v2.delete(sandbox)` wait until the
-sandbox is `destroyed` (a 404 while waiting counts as destroyed). A sandbox
-with volumes attached stays `destroying` until the platform has finished with
+sandbox is `destroyed` (a 404 for the sandbox while waiting counts as
+destroyed; a failed batched-read request does not). A sandbox with volumes
+attached stays `destroying` until the platform has finished with
 its volumes: usually seconds, but minutes when a lot of volume data is written
 at the end, so give `delete({ timeoutSeconds: 600 })` a budget that covers it.
 If that takes too long, the sandbox reports `error` and the wait throws

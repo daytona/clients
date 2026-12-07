@@ -48,8 +48,9 @@ type AssertExact<T extends true> = T
  * script that never calls `daytona.close()` still exits; a runtime where the
  * socket cannot be released that way (no `ws` package) closes it after
  * 10 seconds instead. `0` keeps the socket open until `close()`. Many
- * processes that share one credential can set `idleCloseSeconds` to stay under
- * the server's per-credential socket limit.
+ * processes that share one API key (or one user's platform tokens) can set
+ * `idleCloseSeconds` to stay under the server's socket limit, which is per API
+ * key, or per user across that user's platform tokens.
  */
 export interface SandboxEventsConfig {
   /**

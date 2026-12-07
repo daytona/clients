@@ -219,25 +219,293 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
 - `Client.stateSource` is a `sandboxStateSource`. Its
   `watch(ctx, sandboxID, region)` returns the observation channel, an
   idempotent release and per-watch `events.WatchLiveness`. A nil channel means
-  unavailable: use API reads. The producer owns closing the channel.
+  unavailable: use API reads. The producer owns closing the channel. The
+  channel carries every observation, in order, as Python's and TypeScript's
+  waits judge every frame: what the consumer has not taken yet is held, in
+  order, in the channel's one slot (the oldest) plus `listener.backlog` (the
+  later ones, moved into the channel by `forward`), never replaced by a
+  newer one, so a busy restart step still takes the stop before the start.
+  That pending queue holds one entry per frame the stream sends for the id
+  while its wait is busy (inside one of its own steps, a read it waits for:
+  bounded by the wait's budget, or, with no deadline, by the client's
+  request timeout, which bounds that unheld read, with no bound when it is
+  0, and always by the caller's context); a forwarder goroutine exists only while it is non-empty,
+  and `Hub.Close` abandons every forwarder (`Hub.forwarding`). A watch the
+  hub ends (a not-found, a permanent endpoint) delivers its backlog before
+  the channel closes; one the consumer releases drops it. A batched read's
+  result reaches the wait by pointer (`batchMember.results`): a value would
+  sit in every wait goroutine's frame and double its stack (about 3.5 KB a
+  wait at 40,000 waits).
   Liveness includes registration time and a lock-protected snapshot of the
   current socket's last incoming frame, following routing changes. Ping/pong,
   errors and frames for other IDs count even without a state transition.
-  Early probes follow `client_rules.early_probe` in the events contract:
-  first at `jittered(min(10s, hub budget / 2))`, then only after 10s of silence
-  measured from the later of registration and the last frame. The first probe
-  for a short budget instead requires no frame since registration. Jitter is
-  +/-10%, using the hub's injectable random source. A frame or socket change
-  during a successful GET discards that result, whatever state it shows,
-  without adopting its metadata: a live socket decides, because its frames are
-  versioned and a read can lag. This follows the TypeScript and Python hubs;
-  the contract's rule text is being reworded to match (it still lets a
-  resolving read settle). Otherwise a target or terminal read settles
-  directly. A nonterminal read rearms for the remaining quiet
-  time (at least the wait's poll spacing: 200ms, doubling up to 2s while the
-  state stays the same), a failed probe for a fresh jittered 10s. Reads that
-  fail with 401/403/404 stop the wait. The final reserve and events-disabled
-  polling do not depend on liveness.
+  `WatchLiveness` also carries `Resubscribe` (subscribe the id again, batched
+  into the next subscribe frame) and `Reading` (true while the watch's
+  session cannot decide from the socket, so the wait uses the batched reads;
+  false while the socket decides; with a channel closed when that flips). The wait engine
+  (`sandbox_wait_events.go`, `waitObserver`) follows the events contract's
+  `client_rules`, as the README's "How waits work" states them: a target
+  report decides with no read (a macOS sandbox coming up that reaches
+  started, in Start, Resume, Create* or Fork, then reads
+  once while budget remains); while the socket decides, the sandbox is read only to
+  confirm a terminal report that is not a target (any of the wait's
+  terminal states, an operation's own failure states such as `started` for
+  a pause, `stopped` for a resume or `stopped` / `paused` for a restart's
+  last step included), live or
+  held, `destroyed` included (`sandbox_wait_confirm.go`: `confirmTerminal`, one read shared
+  through the client's `confirmBook` by every wait on the id, which decides;
+  `confirm_batch.go`: reads that fall due within `confirmWindow` (20ms) for
+  ids of one endpoint go out as one unheld batch-wait, one id per sandbox
+  whatever the spellings of its reads (`groupByIdentity`: a newer report's
+  read can share a window with an older one's), at most `batchMaxIDs` (200)
+  sandboxes and `batchMaxIDBytes` (11,000) URL-encoded id bytes per request,
+  each id charged its query-escaped length plus 3 bytes for the `%2C`
+  separator (`idCost`), under the API's 12,288-byte query limit, through the batch
+  reader's `read`, and a lone sandbox stays a plain `GET /sandboxes/{id}`
+  (`readConfirmSolo`, its answer shared by each of its reads); an omitted id is not
+  found, unknown when the answer is partial (`parseBatchItems`, the same rule
+  as the batched reads: a failed-region header, an item with no usable id,
+  an unrequested item whose id does not decode, or any unrequested item
+  beside a requested id that does not decode); each request runs under a
+  context bounded by the latest deadline among its waits when it goes out
+  and cancelled when its last wait leaves (`confirmChunk`, `leave`); with no
+  budget left, or when the read fails with any other error, the report
+  itself is returned, for the waits it is a terminal state of (a wait whose
+  target it is goes on, below). These return their own error instead: refused
+  credentials (`ErrAuthentication`, `ErrForbidden`), a closed client
+  (`ErrClientClosed`), the caller's cancellation or context deadline, a
+  not-found (`ErrNotFound`; after a reported destroyed it confirms the
+  report instead) and a response that breaks the contract (`ErrBadRequest`
+  of source `SDK`, `breaksContract`) (`judge`,
+  `reportDecides`: a closed client, the caller's cancellation and the
+  caller's own context deadline also win over a spent budget)). A read's result belongs to the report and is
+  shared; each wait judges it against its own targets (`judged` /
+  `judgedReads`), so one read can end one wait and refute the report for
+  another. Every wait on the report while its read is pending is a member of
+  it (`confirmFetch.members`; the first starts it, the others `join`, and each
+  waits with its own context and deadline, `awaitConfirm`), while a wait that
+  arrives after the read finished takes its stored result instead
+  (`confirmRead` through `stepShared` / `takeShared`): the read runs
+  under the client's context, bounded by the latest deadline among its
+  members when its request is sent, and is cancelled when its last member
+  leaves (`leave`); a wait that joins a read whose last member left while
+  its window is still open takes it up again (`join`, `taken`), and one the
+  window already dropped answers it as cut (`dropped`), so a joiner is
+  never left waiting on a read no one makes; a read cut short by that bound while a member that
+  joined later still waits counts as no read for it (`answerCut`,
+  `unread`), so it reads again. The re-read back-off is lengthened by
+  0-20%, never shortened, drawn once per collection window
+  (`confirmFetch.factor`, `confirmBatcher.random`), so reports read
+  together at the same step fall due together and are gathered again. A target frame queued while a wait was busy with
+  a read, newer than the report, wins over a read that would raise, and is
+  decided as any target frame is (`queuedTargetWins` through `decide`: a
+  macOS sandbox coming up reads once more after started, as it does after a
+  target a confirming read shows, own, shared or stored, `judge`; the other
+  queued frames are handled next, `queued`),
+  except for a start's wait or a restart step a held target or a snapshot answering a
+  subscribe sent before its confirmation began (`unconfirmedForStep`,
+  applied on every path that takes a frame: `onEvent`, `queuedTargetWins`
+  and `atDeadline`). Any other newer state queued meanwhile
+  (`queuedSupersedes`) means the report no longer stands: the read decides
+  nothing, whether it showed a target or a terminal state, and the queued
+  frames decide next, as Python and TypeScript ignore a read whose
+  confirmation a newer frame dropped. A confirming read refused (401, 403,
+  a 404, a response that breaks the contract) takes those frames first in
+  the same way (`judgeFailed`), so a 404 answering a report a newer frame
+  superseded does not complete a `Delete`. No read's answer and no
+  timer decides a wait before the frames the hub handed to the watch until
+  then (some still on their way from the watch's backlog,
+  `drainDelivered`): a batched read's answer, its failure included, is
+  judged after them, each through the frame path (`onRead`,
+  `judgeDelivered`), and a spent budget decides through `atDeadline`
+  wherever it is found (the deadline's timer, a batched answer that arrives
+  after it, a stored read reached past it, a report a newer frame no longer
+  lets stand), as Python and TypeScript dispatch a frame when it arrives;
+  a confirming read cut short at another member's bound takes them before
+  this wait reads the report again (`await`'s `answerCut`);
+  a due re-read, and the final check's LIMIT and unsent signals, take those
+  frames before they start a read (`onReread`, `queueDelivered`).
+  A close and a cancellation, the caller's own context deadline included,
+  still win at once; the read after a macOS sandbox coming up reaches
+  started decides on its own.
+  A read showing a state the wait goes on through refutes the
+  report for that wait (`raw status @ version`, `reportKey`): frames and held
+  states repeating it decide nothing, and while it repeats it is re-read on a
+  back-off of 2s, 4s, 8s and 16s, then every 30s (`confirmRereadAfter`, then
+  `confirmRereadMax`), each step lengthened by 0-20% and never shortened,
+  counted from when the latest read's answer arrived (`confirmFetch.answeredAt`,
+  the same for every report one request read; a late wait schedules its
+  re-read at `confirmReport.lastAt` plus its step, where Python and
+  TypeScript count a restarted loop from the later of the answer and the
+  restart: both keep every step at least as long as stated and at most one
+  read per 30 s per stuck id), shared through `confirmBook` (keyed by
+  `sandboxIdentity`; one `confirmReport` per report, so an older read on the
+  wire never writes into a newer report). The re-reads stop when a read
+  decides, when the id's last wait leaves, or when the socket reports a
+  non-terminal state at least as new (`dropReport`, from `decide`). Any state
+  a wait applies under any spelling of the sandbox (`decide`, a target
+  included) also drops the sandbox's shared `confirmReport` when it has
+  another status and is at least as new (`dropShared`, by
+  `sandboxIdentity`, as Python and TypeScript drop their confirmation
+  whoever receives the frame), so the same status reported again is a new
+  report, read again; a read on the wire for the dropped report then decides
+  nothing (`reportSuperseded`), and a terminal frame older than any state a
+  wait on the sandbox applied, still queued for another wait, is no new
+  report, whether or not a report was pending to drop (`confirmSandbox.applied`,
+  in `newerThan`: Python and TypeScript apply frames in arrival order, so the
+  newer state would already have dropped that report); a wait that reaches a stored or ready
+  read once its budget is spent: a stored read that ended before the wait's
+  deadline is judged as Python and TypeScript judge one when a wait
+  registers (`takeShared`: a target succeeds, a terminal state no lag can
+  show raises with the read's state, a refuting read leaves the wait to its
+  timeout); one still on the wire, or that ended after the deadline, leaves
+  the report unconfirmed for it, so it ends with the reported state
+  (`reportDecides`, `answerEnded` from `awaitConfirm`), while a re-read of a
+  report it already refuted ends with its timeout (`check`). A wait whose
+  target is the report's state (it shares the re-reads of a refuted report
+  through a repeat) is never ended by the report: a failed read decides
+  nothing for it, and a spent budget is its timeout, as in Python's
+  `_apply_failure`. A missing sandbox (the read's 404) is no failed read: it
+  ends the wait as it ends any wait (`judge`): done for a delete
+  (`missingIsDestroyed`), a confirmation of a reported `destroyed`, and
+  otherwise `ErrNotFound`. A repeat of a refuted report leaves the handle as the
+  read showed it (`confirmTerminal`). When the deadline fires, the frames the watch already
+  delivered are taken first (`atDeadline`): a target still succeeds (a
+  repeat of a refuted report is judged like the report instead,
+  `standingReport`), and a
+  terminal report still standing ends the wait by a stored read of it that
+  ended before the deadline, else with that reported state, as
+  Python and TypeScript, which dispatch a frame when it arrives, do; a newer terminal report (another status at a version no lower than
+  the report's, or the same status at a higher version: `dropShared`)
+  instead replaces the report being confirmed
+  (`confirmTerminal`, which ignores a report older than the one it
+  holds, so an older frame never stops a newer report's re-reads). At the
+  final check a snapshot repeating a refuted report counts as no frame
+  (`repeatedAt`). Under `confirmHeld` a held target re-subscribes, as does a
+  step whose watch registered while a snapshot of the id was on its way
+  (`WatchLiveness.Pending`, which hides the held state): a held target, or
+  a snapshot whose `Update.Answered` (the send time of the subscribe it
+  answers, `entry.sentAt` in the hub, paired oldest first; a per-id `LIMIT`
+  drops the newest, `entry.refused`) is earlier than the confirmation,
+  confirms nothing; a snapshot answering a subscribe sent since then
+  decides, and so does a live event (no `Answered`), which is a new
+  transition. The final check, for a bounded wait the event
+  stream decides (none while the wait is a batch member: a wait read in
+  batches has none), re-subscribes at min(15s, budget / 4) left (±10%, `WatchLiveness.Jitter`) and joins one unheld
+  batched read (`waitObserver.unheld`: no target, the sandbox as it is now)
+  only if the id's own answer to it, a snapshot (`Update.Answered` no
+  earlier than the re-subscribe) or the id's own `NOT_FOUND`, does not
+  arrive within min(the 10s pong deadline, half
+  the budget left) of the re-subscribe going out, or the re-subscribe has
+  not gone out within that window of being queued while the session has no
+  open connection (`sendBy`, kept across a move before the send, and
+  `checkUnsent` with `WatchLiveness.Open`: a dropped socket whose reconnect
+  hangs; checked at `sendBy` and again when the Reading channel, which the
+  connection's opening and closing close too, wakes the step; on an open
+  connection `sendLate` waits for the send, the client's own pacing; a
+  window shorter than the flush delay asks for the flush at once,
+  `Resubscribe(within)` → `flushNow`; `session.flushDue` runs every flush,
+  whatever asked for it, no sooner than `flushDelay` after the connection's
+  last, `session.lastFlushAt`, reset on a new connection, and the loop wakes
+  at that time; so a connection flushes at most once per 50ms), or that
+  snapshot repeats a refuted report (`repeatedAt`); only a `LIMIT` for the id meanwhile reads
+  at once (`finalCheckSchedule`; `WatchLiveness.SentAt`;
+  `WatchLiveness.Limited`, which a reconnect keeps while it clears the
+  socket's per-id cooldown; `finalAnswered`). Other ids' frames and pongs do
+  not count, and a move to another session (`WatchLiveness.Moves`) starts the
+  check over there (`checkMoved`). A `NOT_FOUND` decides the wait only when
+  it is final: from a session the hub chose from a learned endpoint (the
+  session's own `learned`, set when it is created or re-keyed for one; not
+  the region map, so every NOT_FOUND from it is handled alike; session keys
+  are `endpointKey{value, learned}`, so a learned value equal to a region
+  tag is still its own session, and a re-placed id's next NOT_FOUND, on the
+  region's session, is decided normally: the retry happens once) it is no
+  answer: the hub forgets the region's endpoint if it still names that
+  session, and moves every watched id of that region there to the region's
+  session, which subscribes them in its next flush (`session.retryRegion`,
+  from `dispatch.go`; the move starts each one's check over; ids of other
+  regions stay, and the old session ignores later frames for the moved
+  ids, which it now holds only as tombstones without listeners); otherwise one with
+  `was_known=false`, for an id the hub has seen no snapshot or event of
+  under that spelling (`remember`, kept per spelling, as the subscribe
+  frame's `known` flag is), moves the wait to the batched reads, which match
+  answers by sandbox identity and so decide the same way, and only one for a
+  known id ends it (`ErrNotFound`; for `Delete`, done). A session that reads
+  in batches after a failure reads until a new socket's first frame; a
+  permanently unavailable one reads for good (below).
+  While a session reads (three failed connects, or any next connect more
+  than `readWhileConnectAway` (1s) away for a retry hint or the back-off:
+  `Reading` reports true and the watch keeps its channel; the failed-connect
+  count, the credential refusals and the back-off attempt reset on a
+  socket's first frame, not when it opens, while the refused-mint count
+  that `mintRefusedDelay` backs off by resets when a socket opens,
+  `s.mints` in `socket.go`), when the
+  endpoint becomes permanently unavailable (a ticket mint refused with 404,
+  401, 403 or 501 `WORKLOAD_PLANE_ELSEWHERE`: `eventsFailure`) or refuses
+  the credentials three times (`4401` closes in a row, `s.refusals`: the
+  batched reads then surface the API's own 401 or 403, while Python and
+  TypeScript end those waits with `AuthenticationError`, or the mint's own
+  error, without reading) (`releaseAll` closes the existing watches' channels; a permanently
+  unavailable session also reads for good, so a watch routing later moves
+  into it reads in batches, and its worker exits without minting again),
+  and for events off or an endpoint already known to be permanently
+  unavailable (`watch` returns a nil channel),
+  the wait joins the client's batched reads (`batch_reads.go`,
+  `batchReader`): `GET /sandboxes/batch-wait`, at most 200 sandboxes and an id
+  budget of 11,000 bytes per request, each id charged its query-escaped
+  length plus 3 bytes for the `%2C` separator (`idCost`), which keeps the
+  whole query under the API's 12,288-byte limit, one batch family per (socket endpoint,
+  `wait` / `wait_exact`, status) query (`batchQuery`; the endpoint is the
+  learned `X-Daytona-Cell` value, else the region tag; an id whose last read
+  the held query answers at once moves to the unheld query,
+  `answeredAtOnce`), answers matched by `sandboxIdentity` and handed to each
+  wait in order (`deliver` queues a result the wait has not taken yet in
+  `batchMember.backlog`, never overwriting it, so a round that answered the
+  target reaches the wait even when the next round answers first), an id omitted
+  under `X-Daytona-Cells-Failed` (or next to an item that names no id, or an
+  unrequested id that decodes to no identity) read again next round, a
+  malformed item that names its id failing only its own wait (an item naming
+  no id is skipped), a transient request failure retried next round and any
+  other failing that round's waits with that error, never as a not-found (a
+  404 of the request itself is `batchRouteMissing`, a 501
+  `NOT_IMPLEMENTED` that does not match `ErrNotFound`),
+  rounds at least 1s apart growing to 2s while nothing changed (each interval
+  lengthened by 0-20%, never shortened, so 1s stays a floor; an answer that
+  arrives once the next round was due, such as a held read's, the first
+  renewal included, also delays that round by the lengthening, counted from
+  the answer, `batchRounds.quietUntil`), merged into the
+  handle by `mergeBatchItem` (a field the item carries with a non-null value
+  replaces the handle's; an omitted or null one keeps it; for `error`, an
+  omitted one keeps the handle's and a null clears it), a shared pause on
+  the retry hint of a 429 or 503 (each other batch resuming up to 10% of it
+  later, the batch that got it up to 20% later, by its own back-off
+  lengthening; every 429 from batch-wait is transient, `batchReadRetryable`, while
+  other reads keep `readRetryable`, where a 429 `LIMIT_EXCEEDED` is final), and the
+  read back-off on transient failures. A wait that joins a batch on the wire
+  either rides the request (`batchSlot.rides`: the request already carries
+  its sandbox, has gone out, its hold ends within the wait's budget, and the
+  wait may take an answer that predates it, `sandboxWait.mayRide`, which
+  the event-stream final check's one read never may: `startReading` joins it with
+  `noRide`), taking
+  its answer with no re-issue (`answeredMembers`), or signals
+  `batchSlot.joined`; then `readJoinable` cancels the request once 1s,
+  lengthened by the round's spread (`batchRounds.spread`), has passed since it began and the round re-issues it with the newcomer. An
+  answer takes the members it decides out of their batch at once
+  (`batchReader.settle`, using each member's `decides`: a missing sandbox,
+  or a target or terminal state of its wait), as Python and TypeScript
+  settle their waits synchronously, so the next round, due within its
+  lengthening (at most 0.4 s, `quietUntil`) after a read held past the next
+  round's start, carries only the members
+  still waiting. A new
+  batch waits up to 50ms for waits registering together (`newTestClient`
+  turns that off so virtual clocks advance). An item is merged into the
+  handle by `acceptBatchItem` / `mergeBatchItem`: its state; every field it
+  carries with a value replaces the handle's, while an omitted or null one
+  keeps it; the error message follows presence instead: an omitted one keeps
+  the handle's and a null clears it (the API always sends it). Rounds are timed from when each request goes out (the
+  transport's `apiRequest.OnSend`), not from when they were scheduled. Test fakes written for single
+  reads keep working: `helpers_test.go` `singleReads` answers a batch from
+  the fake's `GET /sandboxes/{id}` handlers.
 - Tests share `newFakeServer`, `writeJSON`, `jsonHandler`, `sandboxFixture` and
   `newTestClient`; see the usage comment at the top of `helpers_test.go`.
   The client helper uses `t.Setenv`, so its tests must not call `t.Parallel`.

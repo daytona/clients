@@ -15,7 +15,6 @@ twin is ``tests/wait-read-retries.test.ts``; Go's is
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -24,18 +23,11 @@ from typing import Optional
 
 import httpx
 import pytest
-import respx
 from _handles import lazy_sandbox
 from network_policy_test_server import FakeApi, PlannedResponse
 from test_core import _sandbox_detail_payload, bind_api
-from test_events import _API_KEY as _EVENTS_API_KEY
-from test_events import _API_URL as _EVENTS_API_URL
-from test_events import _started_predicate as _events_started_predicate
-from test_events import ticket_mock
 
-from daytona.v2 import _clock
 from daytona.v2._core import RequestSpec, error_from_response
-from daytona.v2._events import WaitHub, WaitOutcome, _run_poll_loop, _TargetPredicate
 from daytona.v2._image_pull import ImagePull
 from daytona.v2._read_retry import (
     READ_RETRY_MIN_DELAY_S,
@@ -65,7 +57,7 @@ from daytona.v2.errors import (
 )
 from daytona.v2.image import ImageBuilder
 from daytona.v2.services import AsyncImagesService, AsyncSnapshotsService
-from daytona.v2.types import DaytonaConfig, SandboxEventsConfig
+from daytona.v2.types import DaytonaConfig
 
 pytestmark = pytest.mark.anyio
 
@@ -113,6 +105,15 @@ class _Scripted:
         self.specs.append(spec)
         self.times.append(time.monotonic())
         response = self.responses.pop(0) if len(self.responses) > 1 else self.responses[0]
+        if (
+            spec.path == "/sandboxes/batch-wait"
+            and isinstance(response, dict)
+            and "sandboxes" not in response
+        ):
+            # A sandbox wait reads in batches: a scripted sandbox detail is
+            # its batch's one item; a scripted batch stays as it is, and an
+            # error (a 404 included) is the batch request's.
+            return {"sandboxes": [response]}
         if isinstance(response, BaseException):
             raise response
         return response
@@ -206,7 +207,16 @@ async def test_the_transport_keeps_the_retry_after_header() -> None:
 # --- sandbox waits --------------------------------------------------------------
 
 
-@pytest.mark.parametrize("make", [p.values[0] for p in _TRANSIENT], ids=[p.id for p in _TRANSIENT])
+# A sandbox wait's reads are batch-wait reads: every 429 there is transient
+# (the route never answers LIMIT_EXCEEDED), unlike other reads.
+_BATCH_LIMIT = [p for p in _PERMANENT if p.id == "limit"]
+_BATCH_TRANSIENT = _TRANSIENT + [pytest.param(p.values[0], id=p.id) for p in _BATCH_LIMIT]
+_BATCH_PERMANENT = [p for p in _PERMANENT if p.id != "limit"]
+
+
+@pytest.mark.parametrize(
+    "make", [p.values[0] for p in _BATCH_TRANSIENT], ids=[p.id for p in _BATCH_TRANSIENT]
+)
 async def test_a_polling_wait_retries_one_transient_read_failure(make) -> None:  # type: ignore[no-untyped-def]
     transport = _Scripted([make(), _sandbox_detail_payload("sbx", "running")])
     sandbox = _sandbox(transport)
@@ -216,13 +226,31 @@ async def test_a_polling_wait_retries_one_transient_read_failure(make) -> None: 
     assert _gaps(transport)[0] >= READ_RETRY_MIN_DELAY_S - 0.01
 
 
-@pytest.mark.parametrize(("make", "raised"), [p.values for p in _PERMANENT], ids=[p.id for p in _PERMANENT])
+@pytest.mark.parametrize(
+    ("make", "raised"), [p.values for p in _BATCH_PERMANENT], ids=[p.id for p in _BATCH_PERMANENT]
+)
 async def test_a_polling_wait_raises_a_permanent_read_failure_at_once(make, raised) -> None:  # type: ignore[no-untyped-def]
     failure = make()
     transport = _Scripted([failure, _sandbox_detail_payload("sbx", "running")])
-    with pytest.raises(raised) as caught:
+    with pytest.raises(DaytonaError if raised is NotFoundError else raised) as caught:
         await _sandbox(transport).wait(until="started", timeout=20)
-    assert caught.value is failure
+    # The batch request's own failure, never a not-found: a 404 of the
+    # request itself is a 501 NOT_IMPLEMENTED caused by it.
+    if isinstance(failure, NotFoundError):
+        assert not isinstance(caught.value, NotFoundError)
+        assert (caught.value.status_code, caught.value.code) == (501, "NOT_IMPLEMENTED")
+        assert caught.value.__cause__ is failure
+    else:
+        assert caught.value is failure
+    assert len(transport.specs) == 1
+
+
+async def test_a_polling_wait_whose_batch_omits_the_id_is_not_found() -> None:
+    transport = _Scripted([{"sandboxes": []}, _sandbox_detail_payload("sbx", "running")])
+    with pytest.raises(NotFoundError) as caught:
+        await _sandbox(transport).wait(until="started", timeout=20)
+    # Not found, as the SDK reports it.
+    assert (caught.value.status_code, caught.value.code, caught.value.source) == (404, "NOT_FOUND", "SDK")
     assert len(transport.specs) == 1
 
 
@@ -240,12 +268,15 @@ async def test_a_polling_wait_honours_the_servers_retry_hint() -> None:
     hinted = create_error("slow down", 429, "RATE_LIMITED", "DAYTONA_API", retry_after_ms=700)
     transport = _Scripted([hinted, _sandbox_detail_payload("sbx", "running")])
     await _sandbox(transport).wait(until="started", timeout=20)
+    # The hint is a floor (batch jitter only lengthens it); 10 ms of
+    # measurement margin.
     assert _gaps(transport)[0] >= 0.69
 
 
 async def test_a_retried_read_keeps_the_waits_grown_spacing() -> None:
-    # Two unchanged answers grew the spacing to 0.4 s: a failed read is retried
-    # no sooner than that, not after the 0.2 s first back-off.
+    # Two unchanged answers grew the batch interval to 2 s (lengthened by up
+    # to 20%, never shortened): a failed read is retried no sooner than that,
+    # not after the 0.2 s first back-off.
     pending = _sandbox_detail_payload("sbx", "pending")
     transport = _Scripted(
         [pending, pending, create_error("busy", 503, None, None), _sandbox_detail_payload("sbx", "stopped")]
@@ -253,7 +284,8 @@ async def test_a_retried_read_keeps_the_waits_grown_spacing() -> None:
     await _sandbox(transport).wait(until=["stopped", "paused"], timeout=20)
     gaps = _gaps(transport)
     assert len(gaps) == 3
-    assert gaps[2] >= 0.39
+    # 20 ms of measurement margin.
+    assert gaps[2] >= 1.98
 
 
 async def test_a_retry_hint_past_the_deadline_ends_the_wait_at_its_deadline() -> None:
@@ -275,8 +307,9 @@ async def test_a_read_that_keeps_failing_ends_in_the_wait_timeout_with_its_cause
         await _sandbox(transport).wait(until="started", timeout=1)
     assert (raised.value.source, raised.value.code) == ("SDK", "REQUEST_TIMEOUT")
     assert raised.value.__cause__ is failure
-    # 0.2 + 0.4 s of back-off, then a read cut by the deadline (fewer on a slow host).
-    assert 2 <= len(transport.specs) <= 4
+    # A batched read is re-issued no sooner than 1 s after the previous one
+    # began, whatever its back-off: one read, maybe a second at the deadline.
+    assert 1 <= len(transport.specs) <= 2
 
 
 async def test_a_success_between_failures_keeps_the_last_failure_as_the_cause() -> None:
@@ -285,46 +318,6 @@ async def test_a_success_between_failures_keeps_the_last_failure_as_the_cause() 
     with pytest.raises(RequestTimeoutError) as raised:
         await _sandbox(transport).wait(until="started", timeout=0.6)
     assert raised.value.__cause__ is failure
-
-
-async def test_the_events_fallback_poll_loop_retries_a_transient_failure() -> None:
-    # A hub in fallback mode polls through _run_poll_loop; the sandbox's poll
-    # function records each failure in the shared retry and waits it out.
-    failure = create_error("bad gateway", 502, None, None)
-    predicate = _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"error"}))
-
-    def polling(retry: ReadRetry, script: list[object]):  # type: ignore[no-untyped-def]
-        async def poll() -> WaitOutcome:
-            await retry.pause(None)
-            step = script.pop(0) if len(script) > 1 else script[0]
-            if isinstance(step, DaytonaError):
-                retry.probe_failed(step)
-                raise step
-            retry.succeeded()
-            return WaitOutcome("started", "running")
-
-        return poll
-
-    retry = ReadRetry()
-    started = time.monotonic()
-    outcome = await _run_poll_loop(
-        "sbx", predicate, deadline=started + 5, fn=polling(retry, [failure, "ok"]), retry=retry
-    )
-    assert outcome.state == "started"
-    assert time.monotonic() - started >= READ_RETRY_MIN_DELAY_S - 0.01
-
-    retry = ReadRetry()
-    with pytest.raises(RequestTimeoutError) as raised:
-        await _run_poll_loop(
-            "sbx", predicate, deadline=time.monotonic() + 0.3, fn=polling(retry, [failure]), retry=retry
-        )
-    assert raised.value.__cause__ is failure
-    refused = create_error("no", 401, "UNAUTHORIZED", "DAYTONA_API")
-    retry = ReadRetry()
-    with pytest.raises(AuthenticationError):
-        await _run_poll_loop(
-            "sbx", predicate, deadline=time.monotonic() + 5, fn=polling(retry, [refused]), retry=retry
-        )
 
 
 # --- Docker readiness -------------------------------------------------------------
@@ -550,99 +543,6 @@ async def test_create_from_build_retries_a_transient_readiness_read(build_timeou
         assert retried.timeout is not None and retried.timeout <= 60
 
 
-class _ProbingHub:
-    """A hub whose early probes (``polls`` of them) decide nothing, then falls
-    back to polling or runs out of its share."""
-
-    enabled = True
-
-    def __init__(self, then_time_out: bool = False, polls: int = 1) -> None:
-        self.then_time_out = then_time_out
-        self.polls = polls
-
-    async def wait(self, sandbox_id: str, predicate: object, **kwargs: object) -> WaitOutcome:
-        poll = kwargs["sandbox_poll_fn"]
-        assert callable(poll)
-        for _ in range(self.polls):
-            with contextlib.suppress(DaytonaError):
-                await poll()
-        if self.then_time_out:
-            raise RequestTimeoutError(
-                "hub share spent", status_code=408, code="REQUEST_TIMEOUT", source="SDK"
-            )
-        return await poll()  # type: ignore[no-any-return]
-
-
-async def test_a_failed_probe_holds_back_the_fallback_read_by_its_retry_hint() -> None:
-    hinted = create_error("slow down", 429, "RATE_LIMITED", "DAYTONA_API", retry_after_ms=600)
-    transport = _Scripted([hinted, _sandbox_detail_payload("sbx", "running")])
-    sandbox = _sandbox(transport)
-    sandbox._hub = _ProbingHub()  # type: ignore[assignment]
-    await sandbox.wait(until="started", timeout=20)
-    assert sandbox.state == "started"
-    assert _gaps(transport)[0] >= 0.59
-
-
-class _PollingHub:
-    """A hub whose events stream is down: it polls with the wait's own read."""
-
-    enabled = True
-
-    async def wait(self, sandbox_id: str, predicate: object, **kwargs: object) -> WaitOutcome:
-        poll = kwargs["sandbox_poll_fn"]
-        assert callable(poll)
-        timeout = kwargs["timeout"]
-        assert timeout is None or isinstance(timeout, (int, float))
-        # As the production hub: the polls end with the wait's share of the budget.
-        deadline = None if not timeout else _clock.monotonic() + timeout
-        retry = kwargs["read_retry"]
-        return await _run_poll_loop(sandbox_id, predicate, deadline=deadline, fn=poll, retry=retry)  # type: ignore[arg-type]
-
-
-async def test_a_failed_hub_poll_is_retried_no_sooner_than_the_waits_spacing() -> None:
-    # Two unchanged answers grew the spacing to 0.4 s: the failed read is
-    # retried no sooner than that, not after the 0.2 s first back-off.
-    pending = _sandbox_detail_payload("sbx", "pending")
-    transport = _Scripted(
-        [pending, pending, create_error("busy", 503, None, None), _sandbox_detail_payload("sbx", "stopped")]
-    )
-    sandbox = _sandbox(transport)
-    sandbox._hub = _PollingHub()  # type: ignore[assignment]
-    await sandbox.wait(until=["stopped", "paused"], timeout=20)
-    gaps = _gaps(transport)
-    assert len(gaps) == 3
-    assert gaps[2] >= 0.39
-
-
-async def test_the_final_reserve_keeps_the_spacing_after_a_failed_hub_poll() -> None:
-    # Two unchanged answers grew the spacing to 0.4 s, and the hub's last poll
-    # failed before its share ran out: the reserve's first read keeps the
-    # spacing after that poll, not only its 0.2 s back-off.
-    pending = _sandbox_detail_payload("sbx", "pending")
-    transport = _Scripted(
-        [pending, pending, create_error("busy", 503, None, None), _sandbox_detail_payload("sbx", "stopped")]
-    )
-    sandbox = _sandbox(transport)
-    sandbox._hub = _ProbingHub(then_time_out=True, polls=3)  # type: ignore[assignment]
-    await sandbox.wait(until=["stopped", "paused"], timeout=20)
-    gaps = _gaps(transport)
-    assert len(gaps) == 3
-    assert gaps[2] >= 0.39
-
-
-async def test_a_failed_probe_that_is_not_retried_is_still_the_timeouts_cause() -> None:
-    # The hub keeps waiting through a probe's 400 (it stops only on 401, 403
-    # and 404); the wait's timeout then carries it.
-    refused = create_error("bad", 400, "BAD_REQUEST", "DAYTONA_API")
-    transport = _Scripted([refused, _sandbox_detail_payload("sbx", "booting")])
-    sandbox = _sandbox(transport)
-    sandbox._hub = _ProbingHub(then_time_out=True)  # type: ignore[assignment]
-    with pytest.raises(RequestTimeoutError) as raised:
-        await sandbox.wait(until="started", timeout=1)
-    assert raised.value.source == "SDK"
-    assert raised.value.__cause__ is refused
-
-
 # --- client close during a retry pause ---------------------------------------------
 
 _BUSY = PlannedResponse(
@@ -734,51 +634,6 @@ async def test_artifact_and_pull_retries_keep_the_one_second_poll_spacing() -> N
     )
     await ImagePull(transport, 60).run(RequestSpec("POST", "/images"), wait=True)  # type: ignore[arg-type]
     assert _gaps(transport)[2] >= 0.99
-
-
-async def test_the_events_hub_ends_a_wait_whose_probe_finds_the_client_closed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The live hub, not its polling fallback (this module turns events off).
-    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "1")
-
-    async def black_hole(_uri: str, _protos: list[str]) -> object:
-        await asyncio.sleep(3600)
-        raise AssertionError("unreachable")
-
-    hub = WaitHub(
-        _EVENTS_API_URL, _EVENTS_API_KEY, config=SandboxEventsConfig(enabled=True), connector=black_hole
-    )
-    hub._early_probe_s = 0.02
-    probes = 0
-
-    async def probe() -> WaitOutcome:
-        nonlocal probes
-        probes += 1
-        raise ClientClosedError()
-
-    try:
-        with respx.mock:
-            ticket_mock("region-a")
-            # A closed client ends the wait, as a refused credential does,
-            # instead of being probed again until the guard below.
-            with pytest.raises(ClientClosedError):
-                await asyncio.wait_for(
-                    hub.wait("abc-region-a", _events_started_predicate(), timeout=0, sandbox_poll_fn=probe), 2
-                )
-        assert probes == 1
-    finally:
-        await hub._close_hub()
-
-
-async def test_a_closed_client_in_the_final_reserve_is_not_a_timeout() -> None:
-    closed = ClientClosedError()
-    transport = _Scripted([closed])
-    sandbox = _sandbox(transport)
-    sandbox._hub = _ProbingHub(then_time_out=True)  # type: ignore[assignment]
-    with pytest.raises(ClientClosedError) as raised:
-        await sandbox.wait(until="started", timeout=1)
-    assert raised.value is closed
 
 
 def test_a_status_above_5xx_is_not_retryable() -> None:

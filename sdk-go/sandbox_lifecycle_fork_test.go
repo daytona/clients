@@ -71,6 +71,7 @@ func TestForkWaitUsesFreshSourceStateAndClass(t *testing.T) {
 			// Given
 			source := sandboxFixture("source")
 			source["class"], source["status"] = tc.class, tc.source
+			plainReads := 0
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
 				"GET /sandboxes/source":       jsonHandler(t, source),
 				"POST /sandboxes/source/fork": jsonHandler(t, map[string]string{"id": "fork", "status": "pending"}),
@@ -79,6 +80,8 @@ func TestForkWaitUsesFreshSourceStateAndClass(t *testing.T) {
 					detail["class"], detail["status"] = tc.class, tc.interim
 					if r.URL.Query().Get("wait") != "" {
 						detail["status"] = tc.final
+					} else if plainReads++; plainReads > 1 {
+						detail["status"], detail["reservation_id"] = tc.final, "after"
 					}
 					writeJSON(t, w, detail)
 				},
@@ -91,7 +94,18 @@ func TestForkWaitUsesFreshSourceStateAndClass(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, sandboxState(tc.final), fork.State())
 			require.Equal(t, "source", fork.Info().ForkedFrom)
-			require.Len(t, fake.requests(), 4)
+			// A macOS fork that comes up started is read once more after its
+			// target, for the boot mode and the reservation (a batched read's
+			// item carries neither); no other fork is.
+			comesUp := tc.class == "macos" && tc.final == "running"
+			if comesUp {
+				require.Len(t, fake.requests(), 5)
+				require.Empty(t, fake.requests()[4].Query)
+				require.Equal(t, "after", fork.Info().ReservationID)
+			} else {
+				require.Len(t, fake.requests(), 4)
+				require.Empty(t, fork.Info().ReservationID)
+			}
 			require.Equal(t, http.MethodGet, fake.requests()[0].Method)
 			require.Empty(t, fake.requests()[2].Query)
 			require.Equal(t, tc.final, fake.requests()[3].Query.Get("wait"))

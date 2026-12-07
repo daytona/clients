@@ -129,3 +129,40 @@ func TestCreateWaitRejectsMalformedReadWithoutLosingAcceptedHandle(t *testing.T)
 	require.Equal(t, SandboxStateCreating, sandbox.State())
 	require.Len(t, fake.requests(), 2)
 }
+
+func TestCreateWait_aMacOSSandboxThatComesUpStartedIsReadAfterTheTarget(t *testing.T) {
+	for _, class := range []SandboxClass{SandboxClassLinux, SandboxClassMacOS} {
+		t.Run(string(class), func(t *testing.T) {
+			// Given: a create answered pending, whose wait the events stream
+			// decides with started.
+			detail := sandboxFixture("sbx")
+			detail["class"], detail["status"], detail["reservation_id"] = string(class), "running", "r1"
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST /sandboxes":       jsonHandler(t, map[string]any{"id": "sbx", "status": "pending"}),
+				"POST /sandboxes/macos": jsonHandler(t, map[string]any{"id": "sbx", "status": "pending"}),
+				"GET /sandboxes/sbx":    jsonHandler(t, detail),
+			})
+			client := newTestClient(t, fake.Server)
+			client.stateSource = eventSource(stateObservation{State: SandboxStateStarted, RawState: "running"})
+			// When
+			var sandbox *Sandbox
+			var err error
+			if class == SandboxClassMacOS {
+				sandbox, err = client.CreateMacOS(t.Context(), "img", nil)
+			} else {
+				sandbox, err = client.Create(t.Context(), "img", nil)
+			}
+			// Then: a macOS sandbox is read once more, for its reservation;
+			// a Linux one is not.
+			require.NoError(t, err)
+			require.Equal(t, SandboxStateStarted, sandbox.State())
+			if class == SandboxClassMacOS {
+				require.Len(t, reads(fake), 1)
+				require.Equal(t, "r1", sandbox.Info().ReservationID)
+			} else {
+				require.Empty(t, reads(fake))
+				require.Empty(t, sandbox.Info().ReservationID)
+			}
+		})
+	}
+}

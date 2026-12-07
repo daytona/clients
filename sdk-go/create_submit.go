@@ -44,7 +44,7 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 		}
 		budget -= time.Duration(capSeconds * float64(time.Second))
 	}
-	err = sandbox.Wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateStarted}, Timeout: budget})
+	err = sandbox.wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateStarted}, Timeout: budget}, true)
 	return sandbox, acceptedWaitError(ctx, err)
 }
 
