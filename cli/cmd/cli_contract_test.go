@@ -77,6 +77,7 @@ func TestUsageErrorsExitTwo(t *testing.T) {
 		{"sandbox", "list", "--region="}, // an empty --region is refused everywhere
 		{"sandbox", "search", "q", "--region", " "},
 		{"image", "list", "--region="},
+		{"image", "list", "--region", " "},
 		{"sandbox", "create", "--region="},
 	} {
 		_, stderr, code := runReported(t, cfgDir(t), nil, args...)
@@ -782,9 +783,6 @@ func TestRegionFlagFiltersListsOnASharedAPI(t *testing.T) {
 	f.handle(http.MethodGet, "/sandboxes", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"sandboxes":[{"id":"a-us","name":"a","status":"running","region_id":"us"},{"id":"b-eu","name":"b","status":"running","region_id":"eu"}],"next_cursor":"c2"}`))
 	})
-	f.handle(http.MethodGet, "/images", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"images":[{"id":"i-us","status":"ready","region_id":"us","region_ids":["us"]},{"id":"i-eu","status":"ready","region_id":"eu","region_ids":["eu"]},{"id":"i-both","status":"ready","region_id":"eu","region_ids":["eu","us"]}]}`))
-	})
 	ids := func(stdout string) []string {
 		var out []string
 		for _, item := range mustJSON(t, stdout)["items"].([]any) {
@@ -797,9 +795,6 @@ func TestRegionFlagFiltersListsOnASharedAPI(t *testing.T) {
 	require.Equal(t, 0, code, stderr)
 	require.Equal(t, []string{"a-us"}, ids(stdout))
 	require.NotEmpty(t, mustJSON(t, stdout)["next_cursor"], "the cursor still advances over the API's page")
-	stdout, stderr, code = runReported(t, cfgDir(t), env, "--api-url", f.srv.URL, "--api-key", "k", "image", "list", "--region", "us")
-	require.Equal(t, 0, code, stderr)
-	require.ElementsMatch(t, []string{"i-us", "i-both"}, ids(stdout))
 	// A parent region selects the regions inside it.
 	stdout, stderr, code = runReported(t, cfgDir(t), env, "--api-url", f.srv.URL, "--api-key", "k", "sandbox", "list", "--region", "earth")
 	require.Equal(t, 0, code, stderr)
@@ -814,13 +809,9 @@ func TestRegionFlagFiltersListsOnASharedAPI(t *testing.T) {
 // a child region with its own API is not missed.
 func TestRegionFlagOnAParentAsksEveryChildAPI(t *testing.T) {
 	var usQueries atomic.Int32
-	us := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	us := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		usQueries.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		if strings.HasSuffix(r.URL.Path, "/images") {
-			_, _ = w.Write([]byte(`{"images":[{"id":"i-us","status":"ready","region_id":"us","region_ids":["us"]}]}`))
-			return
-		}
 		_, _ = w.Write([]byte(`{"sandboxes":[{"id":"sb1-us","name":"a","status":"running","region_id":"us"}],"next_cursor":"u2"}`))
 	}))
 	defer us.Close()
@@ -828,9 +819,6 @@ func TestRegionFlagOnAParentAsksEveryChildAPI(t *testing.T) {
 	f.on(http.MethodGet, "/regions", 200, `{"regions":[{"id":"earth","name":"Earth","available":false,"parent_region_ids":[]},{"id":"us","name":"US","available":true,"parent_region_ids":["earth"],"api_base_url":"`+us.URL+`"},{"id":"eu","name":"EU","available":true,"parent_region_ids":["earth"]},{"id":"mars","name":"Mars","available":true,"parent_region_ids":[]}],"default_region_id":null}`)
 	f.handle(http.MethodGet, "/sandboxes", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"sandboxes":[{"id":"sb2-eu","name":"b","status":"running","region_id":"eu"},{"id":"sb3-mars","name":"c","status":"running","region_id":"mars"}]}`))
-	})
-	f.handle(http.MethodGet, "/images", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"images":[{"id":"i-eu","status":"ready","region_id":"eu","region_ids":["eu"]},{"id":"i-mars","status":"ready","region_id":"mars","region_ids":["mars"]}]}`))
 	})
 	ids := func(stdout string) []string {
 		var out []string
@@ -853,15 +841,11 @@ func TestRegionFlagOnAParentAsksEveryChildAPI(t *testing.T) {
 		require.NotEqual(t, "/sandboxes", r.Path)
 	}
 	usQueries.Store(0)
-	stdout, stderr, code = runReported(t, cfgDir(t), env, "--api-url", f.srv.URL, "--api-key", "k", "image", "list", "--region", "earth")
-	require.Equal(t, 0, code, stderr)
-	require.ElementsMatch(t, []string{"i-us", "i-eu"}, ids(stdout))
-	require.Equal(t, int32(1), usQueries.Load())
 	// A region whose scope holds no other API asks only its own.
 	stdout, stderr, code = runReported(t, cfgDir(t), env, "--api-url", f.srv.URL, "--api-key", "k", "sandbox", "list", "--region", "eu")
 	require.Equal(t, 0, code, stderr)
 	require.Equal(t, []string{"sb2-eu"}, ids(stdout))
-	require.Equal(t, int32(1), usQueries.Load())
+	require.Equal(t, int32(0), usQueries.Load())
 }
 
 // Login modes conflict only when both are selected: false values are fine.

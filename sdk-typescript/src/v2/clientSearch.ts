@@ -72,6 +72,16 @@ export function regionFilter(region: string): string {
   return commaList('region', region)
 }
 
+/**
+ * Region filter as a comma-joined `region_ids` query value (`null` /
+ * `undefined` omitted).
+ * @internal
+ */
+export function regionIdsParam(region: string | readonly string[] | null | undefined): string | undefined {
+  if (region === undefined || region === null) return undefined
+  return queryText(commaList('region', region), 'region')
+}
+
 // The contract's classes only: SDK inputs are closed.
 function searchClasses(values: string | readonly string[]): string {
   const joined = commaList('sandboxClass', values)
@@ -134,7 +144,7 @@ export function searchQueryParams(input: SearchSandboxesOptions): SearchQueryPar
     id_prefix: optionalQueryText(options.idPrefix, 'idPrefix'),
     status: options.states === undefined ? undefined : searchStates(options.states),
     class: options.sandboxClass === undefined ? undefined : queryText(searchClasses(options.sandboxClass), 'sandboxClass'),
-    region_ids: options.region === undefined ? undefined : queryText(commaList('region', options.region), 'region'),
+    region_ids: regionIdsParam(options.region),
     image_ref: optionalQueryText(options.imageRef, 'imageRef'),
     image_ref_prefix: optionalQueryText(options.imageRefPrefix, 'imageRefPrefix'),
     labels: options.labels === undefined ? undefined : labelsParam(options.labels),

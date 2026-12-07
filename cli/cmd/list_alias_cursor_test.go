@@ -170,23 +170,18 @@ func TestListsRetainUnseenItemsWhenResumingAliasCursors(t *testing.T) {
 }
 
 func TestListsPreserveAliasStreamsWhenRegionNarrowsSharedEndpoint(t *testing.T) {
-	for _, kind := range []string{"sandbox", "image"} {
-		t.Run(kind, func(t *testing.T) {
-			// Given a done selected alias with two pending sibling streams.
-			f := aliasListServer(t, false)
-			// When selecting that alias's API endpoint, not the other API URL.
-			out, err := f.execute(t, kind, "list", "--all", "--limit", "1", "--region", "REGION-A", "--cursor", "region-a:=,region-b:6,region-c:4,region-d:5")
-			// Then the sibling streams are read without querying the other
-			// endpoint, and their items, which are in other regions, are left
-			// out.
-			require.NoError(t, err)
-			require.Empty(t, out.Items)
-			require.Empty(t, out.Next)
-			require.Empty(t, f.requests["b"])
-			require.NotEmpty(t, f.requests["a"])
-			require.Empty(t, f.requests["b"])
-		})
-	}
+	// Given a done selected alias with two pending sibling streams.
+	f := aliasListServer(t, false)
+	// When selecting that alias's API endpoint, not the other API URL.
+	out, err := f.execute(t, "sandbox", "list", "--all", "--limit", "1", "--region", "REGION-A", "--cursor", "region-a:=,region-b:6,region-c:4,region-d:5")
+	// Then the sibling streams are read without querying the other
+	// endpoint, and their items, which are in other regions, are left
+	// out.
+	require.NoError(t, err)
+	require.Empty(t, out.Items)
+	require.Empty(t, out.Next)
+	require.NotEmpty(t, f.requests["a"])
+	require.Empty(t, f.requests["b"])
 }
 
 func TestListsKeepPartialExitWhenAliasEndpointFails(t *testing.T) {
@@ -232,43 +227,49 @@ func TestListsResumeFailedAliasStream_whenEndpointRecovers(t *testing.T) {
 }
 
 func TestListsResumeEndpoint_whenCatalogAddsEarlierAlias(t *testing.T) {
-	for _, kind := range []string{"sandbox", "image"} {
-		for _, region := range []string{"", "REGION-B"} {
-			t.Run(kind+"/"+region, func(t *testing.T) {
-				// Given a first page saved before region-a was added ahead of region-b.
-				f := aliasListServer(t, false)
-				f.mu.Lock()
-				f.firstAliasVisible = false
-				f.mu.Unlock()
-				first, err := f.execute(t, kind, "list", "--limit", "1")
-				require.NoError(t, err)
-				require.Len(t, first.Items, 1)
-				require.Equal(t, "a", first.Items[0].ID)
-				require.Equal(t, "6", parseSandboxCursor(first.Next)["region-b"].cursor)
-				f.mu.Lock()
-				f.firstAliasVisible = true
-				f.mu.Unlock()
+	for _, tc := range []struct {
+		kind   string
+		region string
+	}{
+		{"sandbox", ""},
+		{"sandbox", "REGION-B"},
+		{"image", ""},
+	} {
+		kind, region := tc.kind, tc.region
+		t.Run(kind+"/"+region, func(t *testing.T) {
+			// Given a first page saved before region-a was added ahead of region-b.
+			f := aliasListServer(t, false)
+			f.mu.Lock()
+			f.firstAliasVisible = false
+			f.mu.Unlock()
+			first, err := f.execute(t, kind, "list", "--limit", "1")
+			require.NoError(t, err)
+			require.Len(t, first.Items, 1)
+			require.Equal(t, "a", first.Items[0].ID)
+			require.Equal(t, "6", parseSandboxCursor(first.Next)["region-b"].cursor)
+			f.mu.Lock()
+			f.firstAliasVisible = true
+			f.mu.Unlock()
 
-				// When resuming against the updated catalog at the same API URL.
-				args := []string{kind, "list", "--all", "--limit", "1", "--cursor", first.Next}
-				if region != "" {
-					args = append(args, "--region", region)
-				}
-				out, err := f.execute(t, args...)
+			// When resuming against the updated catalog at the same API URL.
+			args := []string{kind, "list", "--all", "--limit", "1", "--cursor", first.Next}
+			if region != "" {
+				args = append(args, "--region", region)
+			}
+			out, err := f.execute(t, args...)
 
-				// Then no consumed item replays, and every remaining item survives.
-				require.NoError(t, err)
-				ids := []string{}
-				for _, item := range out.Items {
-					ids = append(ids, item.ID)
-				}
-				want := []string{"b", "shared", "c", "d"}
-				if region != "" {
-					want = []string{"shared"} // region-b's only remaining item
-				}
-				require.Equal(t, want, ids)
-				require.Empty(t, out.Next)
-			})
-		}
+			// Then no consumed item replays, and every remaining item survives.
+			require.NoError(t, err)
+			ids := []string{}
+			for _, item := range out.Items {
+				ids = append(ids, item.ID)
+			}
+			want := []string{"b", "shared", "c", "d"}
+			if region != "" {
+				want = []string{"shared"} // region-b's only remaining item
+			}
+			require.Equal(t, want, ids)
+			require.Empty(t, out.Next)
+		})
 	}
 }

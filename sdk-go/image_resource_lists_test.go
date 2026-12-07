@@ -76,7 +76,17 @@ func TestSnapshotsListAll_whenCursorCycles(t *testing.T) {
 
 func TestArtifactLists_whenOptionsAreInvalid(t *testing.T) {
 	for _, options := range []ListImagesOptions{
-		{Limit: -1}, {Limit: 201}, {Cursor: "\xff"}, {Name: "\xff"}, {SandboxID: "\xff"}, {Platform: "\xff"},
+		{Limit: -1},
+		{Limit: 201},
+		{Cursor: "\xff"},
+		{Name: "\xff"},
+		{SandboxID: "\xff"},
+		{Platform: "\xff"},
+		{Regions: []string{}},
+		{Regions: []string{""}},
+		{Regions: []string{"us,eu"}},
+		{Regions: []string{"us", ""}},
+		{Regions: []string{"\xff"}},
 	} {
 		t.Run("images", func(t *testing.T) {
 			// Given invalid page or resource filters.

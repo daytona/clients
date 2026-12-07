@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { BadRequestError, DaytonaError, SearchUnavailableError } from '../src/v2/index'
+import { BadRequestError, DaytonaError, NotFoundError, SearchNotConfiguredError, SearchUnavailableError } from '../src/v2/index'
 import { SearchProbe, searchNotServed, searchOrList } from '../src/v2/searchFirst'
 import { createDaytonaError } from '../src/v2/errors/DaytonaError'
 import { imageWire, snapshotWire } from './artifactFixtures'
@@ -326,5 +326,171 @@ describe('a remembered search-off deployment that switches to search', () => {
     }
     await expect(searchOrList(search, list, new SearchProbe())).rejects.toMatchObject({ statusCode: 410 })
     expect(calls).toEqual(['search', 'list'])
+  })
+})
+
+describe('images.list region filter', () => {
+  const imagePage = (id: string, cursor: string | null = null) => ({
+    images: [imageWire({ id })],
+    next_cursor: cursor,
+  })
+
+  it('sends a single region as region_ids on /images/search', async () => {
+    const result = await run(
+      [{ status: 200, body: { ...imagePage('img_us'), total: 1, total_relation: 'eq' } }],
+      (client) => client.v2.images.list({ region: 'us' }),
+    )
+    expect(result.paths).toHaveLength(1)
+    const request = new URL(result.paths[0] ?? '', 'https://api.example')
+    expect(request.pathname).toBe('/images/search')
+    expect(request.searchParams.get('region_ids')).toBe('us')
+    expect(result.page?.items.map((item) => item.id)).toEqual(['img_us'])
+  })
+
+  it('sends multiple regions comma-joined as region_ids on /images/search', async () => {
+    const result = await run(
+      [{ status: 200, body: { ...imagePage('img_multi'), total: 1, total_relation: 'eq' } }],
+      (client) => client.v2.images.list({ region: ['us', 'eu'] }),
+    )
+    expect(result.paths).toHaveLength(1)
+    const request = new URL(result.paths[0] ?? '', 'https://api.example')
+    expect(request.pathname).toBe('/images/search')
+    expect(request.searchParams.get('region_ids')).toBe('us,eu')
+    expect(result.page?.items.map((item) => item.id)).toEqual(['img_multi'])
+  })
+
+  it('sends "local" verbatim as region_ids', async () => {
+    const result = await run(
+      [{ status: 200, body: { ...imagePage('img_local'), total: 1, total_relation: 'eq' } }],
+      (client) => client.v2.images.list({ region: 'local' }),
+    )
+    expect(result.paths).toHaveLength(1)
+    const request = new URL(result.paths[0] ?? '', 'https://api.example')
+    expect(request.pathname).toBe('/images/search')
+    expect(request.searchParams.get('region_ids')).toBe('local')
+  })
+
+  it.each([
+    ['undefined', undefined],
+    ['null', null],
+  ] as const)('omits region_ids and keeps list fallback when region is %s', async (_label, region) => {
+    const result = await run(
+      [
+        { status: 501, body: errorBody('SEARCH_NOT_CONFIGURED') },
+        { status: 200, body: imagePage('img_1') },
+      ],
+      (client) => client.v2.images.list({ name: 'base', region: region as never }),
+    )
+    expect(result.paths).toEqual(['/images/search?name=base', '/images?name=base'])
+    expect(result.page?.items.map((item) => item.id)).toEqual(['img_1'])
+  })
+
+  it('iter() forwards region_ids across pages and isolates caller array mutations', async () => {
+    const regions = ['us', 'eu']
+    const result = await run(
+      [
+        { status: 200, body: { ...imagePage('img_1', 'p2'), total: 2, total_relation: 'eq' } },
+        { status: 200, body: { ...imagePage('img_2', null), total: 2, total_relation: 'eq' } },
+      ],
+      async (client) => {
+        const items: { id: string }[] = []
+        for await (const image of client.v2.images.iter({ region: regions, limit: 1 })) {
+          regions.push('ap')
+          regions[0] = 'mutated'
+          items.push(image)
+        }
+        return { items }
+      },
+    )
+    expect(result.page?.items.map((item) => item.id)).toEqual(['img_1', 'img_2'])
+    expect(result.paths).toHaveLength(2)
+    const first = new URL(result.paths[0] ?? '', 'https://api.example')
+    const second = new URL(result.paths[1] ?? '', 'https://api.example')
+    expect(first.pathname).toBe('/images/search')
+    expect(first.searchParams.get('region_ids')).toBe('us,eu')
+    expect(first.searchParams.get('limit')).toBe('1')
+    expect(second.pathname).toBe('/images/search')
+    expect(second.searchParams.get('region_ids')).toBe('us,eu')
+    expect(second.searchParams.get('cursor')).toBe('p2')
+    expect(second.searchParams.get('limit')).toBe('1')
+  })
+
+  it('raises 501 SEARCH_NOT_CONFIGURED without fallback, and next unfiltered call skips probe', async () => {
+    const result = await run(
+      [
+        { status: 501, body: errorBody('SEARCH_NOT_CONFIGURED') },
+        { status: 200, body: imagePage('img_fallback') },
+      ],
+      async (client) => {
+        await expect(client.v2.images.list({ region: 'us' })).rejects.toBeInstanceOf(SearchNotConfiguredError)
+        return client.v2.images.list({ name: 'base' })
+      },
+    )
+    expect(result.paths).toEqual(['/images/search?region_ids=us', '/images?name=base'])
+    expect(result.page?.items.map((item) => item.id)).toEqual(['img_fallback'])
+  })
+
+  it('raises 404 without fallback, and next unfiltered call skips probe', async () => {
+    const result = await run(
+      [
+        { status: 404, body: errorBody('NOT_FOUND') },
+        { status: 200, body: imagePage('img_fallback') },
+      ],
+      async (client) => {
+        await expect(client.v2.images.list({ region: 'us' })).rejects.toBeInstanceOf(NotFoundError)
+        return client.v2.images.list({ name: 'base' })
+      },
+    )
+    expect(result.paths).toEqual(['/images/search?region_ids=us', '/images?name=base'])
+    expect(result.page?.items.map((item) => item.id)).toEqual(['img_fallback'])
+  })
+
+  it('raises 503 SEARCH_UNAVAILABLE without changing probe state', async () => {
+    const cold = await run(
+      [
+        { status: 503, body: errorBody('SEARCH_UNAVAILABLE') },
+        { status: 200, body: { ...imagePage('img_cold'), total: 1, total_relation: 'eq' } },
+      ],
+      async (client) => {
+        await expect(client.v2.images.list({ region: 'us' })).rejects.toBeInstanceOf(SearchUnavailableError)
+        return client.v2.images.list()
+      },
+    )
+    expect(cold.paths).toEqual(['/images/search?region_ids=us', '/images/search'])
+    expect(cold.page?.items.map((item) => item.id)).toEqual(['img_cold'])
+
+    const warm = await run(
+      [
+        { status: 501, body: errorBody('SEARCH_NOT_CONFIGURED') },
+        { status: 200, body: imagePage('img_1') },
+        { status: 503, body: errorBody('SEARCH_UNAVAILABLE') },
+        { status: 200, body: imagePage('img_2') },
+      ],
+      async (client) => {
+        await client.v2.images.list()
+        await expect(client.v2.images.list({ region: 'us' })).rejects.toBeInstanceOf(SearchUnavailableError)
+        return client.v2.images.list()
+      },
+    )
+    expect(warm.paths).toEqual(['/images/search', '/images', '/images/search?region_ids=us', '/images'])
+    expect(warm.page?.items.map((item) => item.id)).toEqual(['img_2'])
+  })
+
+  it('bypasses a remembered fallback and clears the probe on 200 recovery', async () => {
+    const result = await run(
+      [
+        { status: 501, body: errorBody('SEARCH_NOT_CONFIGURED') },
+        { status: 200, body: imagePage('img_1') },
+        { status: 200, body: { ...imagePage('img_2'), total: 1, total_relation: 'eq' } },
+        { status: 200, body: { ...imagePage('img_3'), total: 1, total_relation: 'eq' } },
+      ],
+      async (client) => {
+        await client.v2.images.list()
+        await client.v2.images.list({ region: 'us' })
+        return client.v2.images.list()
+      },
+    )
+    expect(result.paths).toEqual(['/images/search', '/images', '/images/search?region_ids=us', '/images/search'])
+    expect(result.page?.items.map((item) => item.id)).toEqual(['img_3'])
   })
 })

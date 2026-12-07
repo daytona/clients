@@ -179,3 +179,26 @@ func TestHintFor_unexposeOfAPortThatIsNotExposed(t *testing.T) {
 	g := hintFor(&APIError{Status: http.StatusNotFound, Code: "NOT_FOUND", Method: http.MethodGet, Path: "/sandboxes/sbx/ports/9999"})
 	require.Contains(t, g, "check the id")
 }
+
+func TestHintForSearchErrors_branchesForImageSearch(t *testing.T) {
+	require.Equal(t,
+		"image search is not enabled; omit --region to use `image list` instead",
+		hintFor(&APIError{Status: http.StatusNotImplemented, Code: CodeSearchNotConfigured, Method: http.MethodGet, Path: "/images/search?region_ids=us"}),
+	)
+	require.Equal(t,
+		"image search is not enabled; omit --region to use `image list` instead",
+		hintFor(&APIError{Status: http.StatusNotImplemented, Code: CodeSearchNotConfigured, Method: http.MethodGet, Path: "/images/search"}),
+	)
+	require.Equal(t,
+		"sandbox search is not enabled; use `sandbox list` (with --region to narrow) instead",
+		hintFor(&APIError{Status: http.StatusNotImplemented, Code: CodeSearchNotConfigured, Method: http.MethodGet, Path: "/sandboxes/search?q=box"}),
+	)
+
+	h503 := hintFor(&APIError{Status: http.StatusServiceUnavailable, Code: CodeSearchUnavailable, Method: http.MethodGet, Path: "/images/search?region_ids=us"})
+	require.Equal(t, "image search is temporarily unavailable; retry later", h503)
+	require.NotContains(t, h503, "--region")
+	require.Equal(t,
+		"sandbox search is temporarily unavailable; retry, or use `sandbox list`",
+		hintFor(&APIError{Status: http.StatusServiceUnavailable, Code: CodeSearchUnavailable, Method: http.MethodGet, Path: "/sandboxes/search"}),
+	)
+}

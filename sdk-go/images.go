@@ -7,6 +7,7 @@ import (
 	"context"
 	"iter"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -46,10 +47,19 @@ type ListImagesOptions struct {
 	SandboxID string
 	// Platform selects platform or project images; unknown values return ErrBadRequest.
 	Platform ImagePlatformFilter
+	// Regions filters images by home region (region_id) using any-of matching.
+	// Broader region values (such as "us" or "earth") are expanded server-side.
+	// A nil slice omits the filter; a non-nil empty slice or an entry that is
+	// empty, contains a comma, or is invalid UTF-8 returns ErrBadRequest.
+	// Setting Regions requires the search endpoint and does not fall back to
+	// GET /images.
+	Regions []string
 }
 
 // List returns one page of image values, preferring eventually consistent search
-// and falling back only on 404 or SEARCH_NOT_CONFIGURED. Get reads new images immediately.
+// and falling back only on 404 or SEARCH_NOT_CONFIGURED when Regions is nil.
+// Setting Regions queries /images/search directly without falling back to
+// GET /images. Get reads new images immediately.
 func (s *Images) List(ctx context.Context, opts *ListImagesOptions) (*Page[Image], error) {
 	options := ListImagesOptions{}
 	if opts != nil {
@@ -72,8 +82,23 @@ func (s *Images) List(ctx context.Context, opts *ListImagesOptions) (*Page[Image
 	default:
 		return nil, badRequest(`Platform must be "true", "false" or "any"`)
 	}
-	reader := artifactListReader{s.client, "/images", &s.client.imageSearchFallback}
-	raw, err := reader.read(ctx, query)
+	if err = regionQueryValues(query, options.Regions); err != nil {
+		return nil, err
+	}
+	var raw JSONValue
+	if options.Regions != nil {
+		err = s.client.api().do(ctx, apiRequest{
+			Method: http.MethodGet, Path: "/images/search", Query: query, Result: &raw,
+		})
+		if err == nil {
+			s.client.imageSearchFallback.Store(false)
+		} else if isSearchNotServed(err) {
+			s.client.imageSearchFallback.Store(true)
+		}
+	} else {
+		reader := artifactListReader{s.client, "/images", &s.client.imageSearchFallback}
+		raw, err = reader.read(ctx, query)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +121,7 @@ func (s *Images) ListAll(ctx context.Context, opts *ListImagesOptions) iter.Seq2
 			value := *opts.Anonymous
 			options.Anonymous = &value
 		}
+		options.Regions = slices.Clone(opts.Regions)
 	}
 	return paginate(ctx, options.Cursor, func(ctx context.Context, cursor string) (*Page[Image], error) {
 		pageOptions := options

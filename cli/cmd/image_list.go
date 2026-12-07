@@ -9,6 +9,7 @@ import (
 	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
+	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/output"
 	"github.com/daytona/clients/cli/internal/regions"
@@ -26,6 +27,46 @@ type imageListFilters struct {
 	sandboxID string
 }
 
+func parseImageRegions(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	tokens := make([]string, 0, len(parts))
+	for _, part := range parts {
+		token := strings.TrimSpace(part)
+		if token == "" {
+			return nil, cerr.Usage("--region contains an empty region")
+		}
+		tokens = append(tokens, token)
+	}
+	return tokens, nil
+}
+
+func resolveImageRegions(ctx context.Context, client *api.Client, tokens []string) (string, error) {
+	if len(tokens) == 0 {
+		return "", nil
+	}
+	cat, err := workload.NewCatalogCache().Fetch(ctx, client)
+	if err != nil {
+		return "", err
+	}
+	seen := make(map[string]struct{}, len(tokens))
+	ids := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		selected := cat.Find(token)
+		if selected == nil {
+			return "", cerr.Usage("unknown region %q", token).WithHint("`daytona region list` shows the regions")
+		}
+		if _, ok := seen[selected.Id]; ok {
+			continue
+		}
+		seen[selected.Id] = struct{}{}
+		ids = append(ids, selected.Id)
+	}
+	return strings.Join(ids, ","), nil
+}
+
 func newImageListCommand() *cobra.Command {
 	var flags struct {
 		pageFlags
@@ -34,7 +75,7 @@ func newImageListCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List images",
-		Long:  "List images.\n--platform true lists the platform images every project can boot; --platform any adds them to the project's own.\nExamples:\n  daytona image list --limit 20\n  daytona image list --platform true",
+		Long:  "List images.\n--platform true lists the platform images every project can boot; --platform any adds them to the project's own.\nExamples:\n  daytona image list --limit 20\n  daytona image list --platform true\n  daytona image list --region us",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			a := FromContext(cmd.Context())
@@ -55,12 +96,32 @@ func newImageListCommand() *cobra.Command {
 					return cerr.Usage("--platform must be true, false or any")
 				}
 			}
+			regionTokens, err := parseImageRegions(a.Globals.Region)
+			if err != nil {
+				return err
+			}
 			client, _, err := a.WorkloadClient(cmd.Context(), pickProject(a))
 			if err != nil {
 				return err
 			}
-			source := regionalListSource{home: client, catalog: workload.NewCatalogCache(), region: a.Globals.Region, raws: newRawIndex(), search: &searchProbe{}}
+			regionIDs, err := resolveImageRegions(cmd.Context(), client, regionTokens)
+			if err != nil {
+				return err
+			}
+			source := regionalListSource{home: client, catalog: workload.NewCatalogCache(), raws: newRawIndex(), search: &searchProbe{}}
 			fetch := func(ctx context.Context, cursor string) (output.List[gen.ImageListItem], error) {
+				if regionIDs != "" {
+					query := imageListQuery(listQuery(pageFlags{limit: flags.limit}, cursor), flags.imageListFilters)
+					query.Set("region_ids", regionIDs)
+					page, err := getRawList[gen.ImageListItem](ctx, client, "/images/search", query, "images")
+					if err != nil {
+						return output.List[gen.ImageListItem]{}, err
+					}
+					for _, item := range page.Items {
+						addRaw(source.raws, item)
+					}
+					return output.List[gen.ImageListItem]{Items: api.Values(page.Items), NextCursor: page.NextCursor}, nil
+				}
 				return source.fetchImagePage(ctx, listPageRequest{limit: flags.limit, cursor: cursor}, flags.imageListFilters)
 			}
 			var list output.List[gen.ImageListItem]
@@ -73,21 +134,6 @@ func newImageListCommand() *cobra.Command {
 				return err
 			}
 			list.Items = regions.Unique(list.Items, func(item gen.ImageListItem) string { return item.Id })
-			inRegion, err := source.regionFilter(cmd.Context())
-			if err != nil {
-				return err
-			}
-			list.Items = keepItems(list.Items, func(item gen.ImageListItem) bool {
-				if inRegion(item.RegionId) {
-					return true
-				}
-				for _, id := range item.RegionIds {
-					if inRegion(id) {
-						return true
-					}
-				}
-				return false
-			})
 			if err := listOutRaw(a.Printer(), rawList(source.raws, list), func(items []gen.ImageListItem) output.Table {
 				rows := make([][]string, 0, len(items))
 				for _, item := range items {
@@ -101,7 +147,7 @@ func newImageListCommand() *cobra.Command {
 		},
 	}
 	addPageFlags(cmd, &flags.pageFlags)
-	addRegionFlag(cmd, "list only the images available in this region or a region inside it (region_id or region_ids; default: every region); a page can then hold fewer than --limit items")
+	addRegionFlag(cmd, "filter by image home region (comma-separated for multiple; a broader region such as earth matches every region inside it); requires search")
 	cmd.Flags().StringVar(&flags.name, "name", "", "filter by exact image name (an explicit empty name is sent as name=, as the Python and TypeScript SDKs send it)")
 	cmd.Flags().StringVar(&flags.anonymous, "anonymous", "", "true lists only anonymous images, false only named ones (the default)")
 	cmd.Flags().StringVar(&flags.platform, "platform", "", "platform images: true (only platform images)|false (only the project's, the default)|any (both)")

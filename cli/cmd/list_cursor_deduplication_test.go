@@ -53,28 +53,25 @@ func TestRegionalLists_multipleURLsKeepIndependentCursorsFromBareStart(t *testin
 }
 
 func TestRegionalLists_regionSelectsOnlyItsEndpointAndPreservesCursor(t *testing.T) {
-	for _, resource := range []string{"sandbox", "image"} {
-		t.Run(resource, func(t *testing.T) {
-			// Given a selected alias and an unrelated API endpoint that must not be queried.
-			var calls atomic.Int32
-			regional := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls.Add(1)
-				if r.URL.Query().Get("cursor") != "start" {
-					t.Errorf("cursor = %q", r.URL.Query().Get("cursor"))
-				}
-				writeListItems(t, w, resource, []listTestItem{{"one", "north", "c1"}, {"two", "east", "c1"}}, "c1")
-			}))
-			defer regional.Close()
-			catalog := []gen.Region{listTestRegion("east", regional.URL), listTestRegion("north", regional.URL+"/"), listTestRegion("west", "http://127.0.0.1:1")}
-			// When
-			out, err := executeRegionalList(t, resource, catalog, []string{"--region", "NORTH", "--cursor", "north:start"})
-			// Then
-			require.NoError(t, err)
-			require.Len(t, out.Items, 1)
-			require.Equal(t, int32(1), calls.Load())
-			require.Equal(t, "north:c1", out.NextCursor)
-		})
-	}
+	resource := "sandbox"
+	// Given a selected alias and an unrelated API endpoint that must not be queried.
+	var calls atomic.Int32
+	regional := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Query().Get("cursor") != "start" {
+			t.Errorf("cursor = %q", r.URL.Query().Get("cursor"))
+		}
+		writeListItems(t, w, resource, []listTestItem{{"one", "north", "c1"}, {"two", "east", "c1"}}, "c1")
+	}))
+	defer regional.Close()
+	catalog := []gen.Region{listTestRegion("east", regional.URL), listTestRegion("north", regional.URL+"/"), listTestRegion("west", "http://127.0.0.1:1")}
+	// When
+	out, err := executeRegionalList(t, resource, catalog, []string{"--region", "NORTH", "--cursor", "north:start"})
+	// Then
+	require.NoError(t, err)
+	require.Len(t, out.Items, 1)
+	require.Equal(t, int32(1), calls.Load())
+	require.Equal(t, "north:c1", out.NextCursor)
 }
 
 func TestRegionalLists_allDeduplicatesIDsAcrossPages(t *testing.T) {

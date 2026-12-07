@@ -72,11 +72,20 @@ it('maps every image list filter and returns only the requested page', async () 
   // Given a typed image page with a continuation cursor.
   const { http, requests } = artifactApi({ images: [imageWire()], next_cursor: 'next-image' })
   // When listing one filtered page.
-  const page = await new ImagesService(INTERNAL, http).list({ cursor: 'first', limit: 2, name: 'base', anonymous: false, sandboxId: 'sbx', platform: 'any' })
+  const page = await new ImagesService(INTERNAL, http).list({ cursor: 'first', limit: 2, name: 'base', anonymous: false, sandboxId: 'sbx', platform: 'any', region: ['us', 'eu'] })
   // Then filters use wire names without automatically following the cursor.
   expect(requests).toHaveLength(1)
-  expect(requests[0]?.params).toEqual({ cursor: 'first', limit: 2, name: 'base', anonymous: false, sandbox_id: 'sbx', platform: 'any' })
+  expect(requests[0]?.path).toBe('/images/search')
+  expect(requests[0]?.params).toEqual({ cursor: 'first', limit: 2, name: 'base', anonymous: false, sandbox_id: 'sbx', platform: 'any', region_ids: 'us,eu' })
   expect(page).toMatchObject({ items: [{ id: 'img-one', sandboxClass: 'linux' }], nextCursor: 'next-image' })
+})
+
+it('omits region_ids when region is not provided on image list', async () => {
+  const { http, requests } = artifactApi({ images: [imageWire()], next_cursor: null })
+  await new ImagesService(INTERNAL, http).list({ name: 'base' })
+  expect(requests).toHaveLength(1)
+  expect(requests[0]?.path).toBe('/images/search')
+  expect(requests[0]?.params).not.toHaveProperty('region_ids')
 })
 
 it('maps every snapshot list filter and returns only the requested page', async () => {
