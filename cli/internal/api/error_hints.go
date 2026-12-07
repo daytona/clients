@@ -62,7 +62,7 @@ func hintFor(ae *APIError) string {
 		return "sandbox search is not enabled; use `sandbox list` (with --region to narrow) instead"
 	case ae.Status == http.StatusServiceUnavailable && ae.Code == CodeSearchUnavailable:
 		if path, _, _ := strings.Cut(ae.Path, "?"); path == "/snapshots/search" {
-			return "snapshot search is temporarily unavailable; retry, or omit --region to use `snapshot list`"
+			return "snapshot search is temporarily unavailable; retry later"
 		}
 		return "sandbox search is temporarily unavailable; retry, or use `sandbox list`"
 	case ae.Status == http.StatusServiceUnavailable && ae.Source == SourceProxy && ae.Code == CodeSandboxWaking:

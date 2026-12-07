@@ -187,9 +187,9 @@ func TestHintForSearchErrors_branchesForSnapshotSearch(t *testing.T) {
 	require.NotContains(t, notConfigured, "sandbox")
 
 	unavailable := hintFor(&APIError{Status: http.StatusServiceUnavailable, Code: CodeSearchUnavailable, Method: http.MethodGet, Path: "/snapshots/search?region_ids=us"})
-	require.Contains(t, unavailable, "snapshot search is temporarily unavailable")
-	require.Contains(t, unavailable, "omit --region")
+	require.Equal(t, "snapshot search is temporarily unavailable; retry later", unavailable)
 	require.NotContains(t, unavailable, "sandbox")
+	require.NotContains(t, unavailable, "--region")
 
 	sandboxNotConfigured := hintFor(&APIError{Status: http.StatusNotImplemented, Code: CodeSearchNotConfigured, Method: http.MethodGet, Path: "/sandboxes/search?region_ids=us"})
 	require.Contains(t, sandboxNotConfigured, "sandbox search is not enabled")
