@@ -68,14 +68,14 @@ func TestSandboxStart_refusesMacPurchase_whenPausedWithoutConsent(t *testing.T) 
 }
 
 func TestSandboxAction_returnsWaitDetail_whenMacReachesRunning(t *testing.T) {
-	for _, verb := range []string{"start", "resume"} {
+	for verb, bootMode := range map[string]string{"start": "cold", "resume": "warm"} {
 		t.Run(verb, func(t *testing.T) {
 			// Given
 			id := testMacSandboxID
 			requests := []expectedRequest{
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "paused")},
 				{method: http.MethodPost, path: "/sandboxes/" + id + "/" + verb, status: 202, response: `{"status":"pending","id":"` + id + `"}`},
-				{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: strings.Replace(sandboxDetailFixture(id, "macos", "running"), `"status":"running"`, `"status":"running","mac_boot_mode":"warm","reservation_id":"region-b:reservation-new"`, 1)},
+				{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: strings.Replace(sandboxDetailFixture(id, "macos", "running"), `"status":"running"`, `"status":"running","mac_boot_mode":"`+bootMode+`","reservation_id":"region-b:reservation-new"`, 1)},
 			}
 
 			// When
@@ -85,7 +85,7 @@ func TestSandboxAction_returnsWaitDetail_whenMacReachesRunning(t *testing.T) {
 			require.NoError(t, err)
 			detail := requireJSONStdout(t, stdout)
 			require.Equal(t, "running", detail["status"])
-			require.Equal(t, "warm", detail["mac_boot_mode"])
+			require.Equal(t, bootMode, detail["mac_boot_mode"])
 			require.Equal(t, "region-b:reservation-new", detail["reservation_id"])
 		})
 	}

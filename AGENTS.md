@@ -1131,8 +1131,9 @@ TypeScript tool).
   `POST /sandboxes/{id}/start` immediately, without an initial read, a
   local no-op or joining another caller's start. The API decides whether
   running or transitioning sandboxes can start, and its typed errors
-  propagate unchanged. After acceptance, the full readiness budget waits
-  for `started`, with the default terminal states (`error`, `destroying`,
+  propagate unchanged. Go `NoWait` and CLI `--no-wait` return once the
+  request is accepted. Otherwise, after acceptance, the full readiness
+  budget waits for `started`, with the default terminal states (`error`, `destroying`,
   `destroyed`), not `stopped` or `paused`, which an early read may still
   show. A paused sandbox cold-boots from disk, discarding saved memory and
   running processes; `resume()` preserves them.

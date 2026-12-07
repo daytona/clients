@@ -36,9 +36,9 @@ the wait with a read after the POST; a fresh target event needs no read.
 When the handle knows it is macOS, its metadata read after a target event
 runs only while wait budget remains; a failed refresh keeps the observed
 `started` result.
-Stopped and paused sandboxes cold boot from disk, discarding saved memory.
-Only explicit `resume()`
-sends `/resume`, preserving memory and leaving paused-only validation to the API.
+Stopped and paused sandboxes cold boot from disk, discarding saved memory and
+running processes. Only explicit `resume()` sends `/resume`, preserving memory
+and processes and leaving paused-only validation to the API.
 The client wrappers delegate to these same handle methods for handles and IDs.
 
 An observed `destroyed` state does not guarantee that deleting the sandbox's
