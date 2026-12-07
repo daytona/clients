@@ -563,9 +563,23 @@ public class Sandbox {
     }
 
     /**
-     * Updates outbound network policy on the runner (block all, restore access, or CIDR allow list).
+     * Updates outbound network policy on the runner (block all, restore access, or CIDR allow list),
+     * and/or replaces or removes the Sandbox's outbound proxy URL.
      *
-     * @param settings request body; at least one of networkBlockAll or networkAllowList must be set
+     * <p>Set {@code outboundProxyUrl} to a new URL to replace the proxy of a Sandbox created with one,
+     * for example to rotate its credentials, or to an empty string to remove it (the Sandbox then
+     * egresses directly). Removal is permanent for the Sandbox, so to switch proxies send the new URL
+     * instead. A proxy cannot be added to a Sandbox created without one. A running Sandbox switches
+     * without a restart; a stopped or archived one uses it from the next start.
+     *
+     * <pre>{@code
+     * // Rotate the proxy credentials
+     * sandbox.updateNetworkSettings(new UpdateSandboxNetworkSettings()
+     *         .outboundProxyUrl("http://user:new-pass@proxy.example.com:3128"));
+     * }</pre>
+     *
+     * @param settings request body; at least one of networkBlockAll, networkAllowList, domainAllowList
+     *     or outboundProxyUrl must be set
      * @throws DaytonaException if the update fails
      */
     public void updateNetworkSettings(UpdateSandboxNetworkSettings settings) {

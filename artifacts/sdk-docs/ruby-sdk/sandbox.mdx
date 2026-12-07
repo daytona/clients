@@ -687,17 +687,23 @@ The Sandbox will automatically delete after being continuously stopped for the s
 #### update_network_settings()
 
 ```ruby
-def update_network_settings(network_block_all: nil, network_allow_list: nil, domain_allow_list: nil)
+def update_network_settings(network_block_all: nil, network_allow_list: nil, domain_allow_list: nil, outbound_proxy_url: nil)
 
 ```
 
-Updates outbound network policy on the runner (block all, restore access, or CIDR allow list).
+Updates outbound network policy on the runner (block all, restore access, or CIDR allow list),
+and/or replaces or removes the Sandbox's outbound proxy URL.
 
 **Parameters**:
 
 - `network_block_all` _Boolean, nil_ -
 - `network_allow_list` _String, nil_ -
 - `domain_allow_list` _String, nil_ -
+- `outbound_proxy_url` _String, nil_ - New outbound proxy URL for a Sandbox created with one, for
+example to rotate its credentials. An empty string removes the proxy, and the Sandbox then egresses
+directly; removal is permanent for the Sandbox, so to switch proxies pass the new URL instead. A proxy
+cannot be added to a Sandbox created without one. A running Sandbox switches without a restart; a
+stopped or archived one uses it from the next start. Can be combined with the other settings.
 
 **Returns**:
 
@@ -706,6 +712,13 @@ Updates outbound network policy on the runner (block all, restore access, or CID
 **Raises**:
 
 - `Daytona:Sdk:Error` -
+
+**Examples:**
+
+```ruby
+sandbox.update_network_settings(outbound_proxy_url: 'http://user:new-pass@proxy.example.com:3128')
+
+```
 
 #### update_secrets()
 

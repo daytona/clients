@@ -110,6 +110,7 @@ def make_sandbox_dto(
         kvm=cast(bool, kwargs.get("kvm", False)),
         network_allow_list=cast(str | None, kwargs.get("network_allow_list", None)),
         domain_allow_list=cast(str | None, kwargs.get("domain_allow_list", None)),
+        outbound_proxy_url=cast(str | None, kwargs.get("outbound_proxy_url", None)),
         auto_destroy_at=cast(str | None, kwargs.get("auto_destroy_at", None)),
         queue_timeout=cast(int | None, kwargs.get("queue_timeout", None)),
         queue_timed_out_at=cast(str | None, kwargs.get("queue_timed_out_at", None)),

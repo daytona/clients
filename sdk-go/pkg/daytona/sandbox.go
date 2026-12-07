@@ -2156,6 +2156,19 @@ func (s *Sandbox) doSetAutoDeleteInterval(ctx context.Context, intervalMinutes *
 // UpdateNetworkSettings updates outbound network policy for this sandbox on the runner (for example
 // block all traffic, restore general internet access, or apply a CIDR allow list) without stopping
 // the sandbox.
+//
+// Set OutboundProxyUrl to replace the outbound proxy of a sandbox created with one, for example to
+// rotate its credentials, or to an empty string to remove it (the sandbox then egresses directly).
+// Removal is permanent for the sandbox, so to switch proxies send the new URL instead. A proxy cannot
+// be added to a sandbox created without one. A running sandbox switches without a restart; a stopped
+// or archived one uses it from the next start. It can be combined with the other fields.
+//
+// Example:
+//
+//	// Rotate the proxy credentials
+//	err := sandbox.UpdateNetworkSettings(ctx, apiclient.UpdateSandboxNetworkSettings{
+//		OutboundProxyUrl: apiclient.PtrString("http://user:new-pass@proxy.example.com:3128"),
+//	})
 func (s *Sandbox) UpdateNetworkSettings(ctx context.Context, settings apiclient.UpdateSandboxNetworkSettings) error {
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "UpdateNetworkSettings", func(ctx context.Context) error {
 		return s.doUpdateNetworkSettings(ctx, settings)

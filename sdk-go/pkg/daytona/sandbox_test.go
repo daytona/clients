@@ -1211,6 +1211,39 @@ func TestSandboxUpdateSecrets(t *testing.T) {
 	require.Error(t, sandbox.UpdateSecrets(ctx, nil))
 }
 
+func TestSandboxUpdateNetworkSettingsOutboundProxyURL(t *testing.T) {
+	newURL := "http://new@proxy.example.com:3128"
+	var body map[string]any
+	respondWith := newURL
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Contains(t, r.URL.Path, "/network-settings")
+		body = nil
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		payload := testSandboxPayload("sb", "sandbox", apiclient.SANDBOXSTATE_STARTED)
+		if respondWith != "" {
+			payload["outboundProxyUrl"] = respondWith
+		}
+		writeJSONResponse(t, w, http.StatusOK, payload)
+	}))
+	defer server.Close()
+
+	client := createTestClientWithServer(t, server)
+	sandbox := newSandboxForTest(client, "sb", "sandbox", apiclient.SANDBOXSTATE_STARTED, "us", 0, -1, false, nil)
+	ctx := context.Background()
+
+	require.NoError(t, sandbox.UpdateNetworkSettings(ctx, apiclient.UpdateSandboxNetworkSettings{OutboundProxyUrl: apiclient.PtrString(newURL)}))
+	assert.Equal(t, map[string]any{"outboundProxyUrl": newURL}, body)
+	require.NotNil(t, sandbox.OutboundProxyUrl)
+	assert.Equal(t, newURL, *sandbox.OutboundProxyUrl)
+
+	// An empty string removes the proxy: it must be sent, not omitted.
+	respondWith = ""
+	require.NoError(t, sandbox.UpdateNetworkSettings(ctx, apiclient.UpdateSandboxNetworkSettings{OutboundProxyUrl: apiclient.PtrString("")}))
+	assert.Equal(t, map[string]any{"outboundProxyUrl": ""}, body)
+	assert.Nil(t, sandbox.OutboundProxyUrl)
+}
+
 func TestSandboxUpdateSecretsAPIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

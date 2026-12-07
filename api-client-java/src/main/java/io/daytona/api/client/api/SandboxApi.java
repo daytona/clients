@@ -6933,7 +6933,7 @@ public class SandboxApi {
 
     /**
      * Update sandbox network settings
-     * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list).
+     * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list). Can also replace or remove (empty value, permanent for the sandbox) the outbound proxy URL of a sandbox created with one, alone or together with the policy fields; on supported runners a running sandbox switches without a restart, otherwise from the next start.
      * @param sandboxIdOrName ID or name of the sandbox (required)
      * @param updateSandboxNetworkSettings  (required)
      * @param xDaytonaOrganizationID Use with JWT to specify the organization ID (optional)
@@ -6953,7 +6953,7 @@ public class SandboxApi {
 
     /**
      * Update sandbox network settings
-     * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list).
+     * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list). Can also replace or remove (empty value, permanent for the sandbox) the outbound proxy URL of a sandbox created with one, alone or together with the policy fields; on supported runners a running sandbox switches without a restart, otherwise from the next start.
      * @param sandboxIdOrName ID or name of the sandbox (required)
      * @param updateSandboxNetworkSettings  (required)
      * @param xDaytonaOrganizationID Use with JWT to specify the organization ID (optional)
@@ -6974,7 +6974,7 @@ public class SandboxApi {
 
     /**
      * Update sandbox network settings (asynchronously)
-     * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list).
+     * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list). Can also replace or remove (empty value, permanent for the sandbox) the outbound proxy URL of a sandbox created with one, alone or together with the policy fields; on supported runners a running sandbox switches without a restart, otherwise from the next start.
      * @param sandboxIdOrName ID or name of the sandbox (required)
      * @param updateSandboxNetworkSettings  (required)
      * @param xDaytonaOrganizationID Use with JWT to specify the organization ID (optional)

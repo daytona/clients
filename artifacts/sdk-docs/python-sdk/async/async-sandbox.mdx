@@ -829,10 +829,12 @@ async def update_network_settings(
         network_block_all: bool | None = None,
         network_allow_list: str | None = None,
         domain_allow_list: str | None = None,
+        outbound_proxy_url: str | None = None,
         request_timeout: float | None = None) -> None
 ```
 
-Updates outbound network policy on the runner (block all, restore access, or CIDR allow list).
+Updates outbound network policy on the runner (block all, restore access, or CIDR allow list),
+and/or replaces or removes the Sandbox's outbound proxy URL.
 
 **Arguments**:
 
@@ -840,6 +842,12 @@ Updates outbound network policy on the runner (block all, restore access, or CID
   outbound access (and clears a stored allow list).
 - `network_allow_list` - Comma-separated IPv4 CIDRs to allow; implies not blocking all.
 - `domain_allow_list` - Comma-separated domains to allow; implies not blocking all.
+- `outbound_proxy_url` - New outbound proxy URL for a Sandbox created with one, for example to rotate
+  its credentials. An empty string removes the proxy, and the Sandbox then egresses directly;
+  removal is permanent for the Sandbox, so to switch proxies pass the new URL instead. A proxy
+  cannot be added to a Sandbox created without one. A running Sandbox switches without a
+  restart; a stopped or archived one uses it from the next start. Can be combined with the
+  other settings.
 - `request_timeout` _float | None_ - Optional client-side request timeout in seconds. Client-side
   only. It bounds how long the SDK waits for the HTTP response and does not cancel
   the operation on the server. Positive values under 1 second are rounded up to 1
@@ -848,7 +856,7 @@ Updates outbound network policy on the runner (block all, restore access, or CID
 
 **Raises**:
 
-- `DaytonaValidationError` - If neither argument is set.
+- `DaytonaValidationError` - If none of the settings is set.
   
 
 **Example**:
@@ -856,6 +864,8 @@ Updates outbound network policy on the runner (block all, restore access, or CID
 ```python
 await sandbox.update_network_settings(network_block_all=True)
 await sandbox.update_network_settings(network_block_all=False)
+# Rotate the proxy credentials
+await sandbox.update_network_settings(outbound_proxy_url="http://user:new-pass@proxy.example.com:3128")
 ```
 
 #### AsyncSandbox.update\_secrets

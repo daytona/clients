@@ -308,28 +308,41 @@ module Daytona
       @auto_delete_interval = interval
     end
 
-    # Updates outbound network policy on the runner (block all, restore access, or CIDR allow list).
+    # Updates outbound network policy on the runner (block all, restore access, or CIDR allow list),
+    # and/or replaces or removes the Sandbox's outbound proxy URL.
     #
     # @param network_block_all [Boolean, nil]
     # @param network_allow_list [String, nil]
     # @param domain_allow_list [String, nil]
+    # @param outbound_proxy_url [String, nil] New outbound proxy URL for a Sandbox created with one, for
+    #   example to rotate its credentials. An empty string removes the proxy, and the Sandbox then egresses
+    #   directly; removal is permanent for the Sandbox, so to switch proxies pass the new URL instead. A proxy
+    #   cannot be added to a Sandbox created without one. A running Sandbox switches without a restart; a
+    #   stopped or archived one uses it from the next start. Can be combined with the other settings.
     # @return [void]
     # @raise [Daytona::Sdk::Error]
-    def update_network_settings(network_block_all: nil, network_allow_list: nil, domain_allow_list: nil)
-      if network_block_all.nil? && network_allow_list.nil? && domain_allow_list.nil?
+    #
+    # @example Rotate the proxy credentials
+    #   sandbox.update_network_settings(outbound_proxy_url: 'http://user:new-pass@proxy.example.com:3128')
+    def update_network_settings(network_block_all: nil, network_allow_list: nil, domain_allow_list: nil,
+                                outbound_proxy_url: nil)
+      if [network_block_all, network_allow_list, domain_allow_list, outbound_proxy_url].all?(&:nil?)
         raise Sdk::Error,
-              'At least one of network_block_all, network_allow_list or domain_allow_list must be provided'
+              'At least one of network_block_all, network_allow_list, domain_allow_list or outbound_proxy_url ' \
+              'must be provided'
       end
 
       body = DaytonaApiClient::UpdateSandboxNetworkSettings.new(
         network_block_all:,
         network_allow_list:,
-        domain_allow_list:
+        domain_allow_list:,
+        outbound_proxy_url:
       )
       data = sandbox_api.update_network_settings(id, body)
       @network_block_all = data.network_block_all
       @network_allow_list = data.network_allow_list
       @domain_allow_list = data.domain_allow_list
+      @outbound_proxy_url = data.outbound_proxy_url
     end
 
     # Replaces the set of organization vault secrets mounted in the Sandbox. Pass an empty
