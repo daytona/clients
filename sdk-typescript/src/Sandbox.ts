@@ -1300,14 +1300,24 @@ export class Sandbox {
 
   /**
    * Updates outbound network policy for this sandbox on the runner (for example block all traffic,
-   * restore general internet access, or apply a CIDR allow list) without stopping the sandbox.
+   * restore general internet access, or apply a CIDR allow list) without stopping the sandbox, and/or replaces or
+   * removes its outbound proxy URL.
    *
-   * This maps to the same mechanism as creating a sandbox with `networkBlockAll` / `networkAllowList` /
-   * `domainAllowList`: the runner applies iptables rules to the sandbox container.
+   * For `networkBlockAll` / `networkAllowList` / `domainAllowList` this maps to the same mechanism as creating a
+   * sandbox with them: the runner applies iptables rules to the sandbox container.
    *
-   * @param {UpdateSandboxNetworkSettings} settings - At least one of `networkBlockAll`, `networkAllowList` or
-   *   `domainAllowList` must be set.
+   * @param {UpdateSandboxNetworkSettings} settings - At least one of `networkBlockAll`, `networkAllowList`,
+   *   `domainAllowList` or `outboundProxyUrl` must be set.
    *   Set `networkBlockAll` to `false` to restore outbound access after a block (and clear a stored allow list).
+   *   Set `outboundProxyUrl` to a new URL to replace the proxy of a sandbox created with one, for example to rotate
+   *   its credentials, or to an empty string to remove it (the sandbox then egresses directly). Removal is permanent
+   *   for the sandbox, so to switch proxies pass the new URL instead. A proxy cannot be added to a sandbox created
+   *   without one. On supported runners a running sandbox switches without a restart; otherwise, and for a stopped
+   *   or archived sandbox, the new URL is used from the next start. It can be combined with the other settings; such
+   *   a call is not atomic: if it fails, the other settings may or may not have been applied. Retrying the same call
+   *   is safe.
+   *   A blank (whitespace-only) value is refused. While the runner applies the new URL, other changes to the sandbox
+   *   may be refused with a conflict (409); retry them.
    *
    * @example
    * // Pause internet (outbound blocked)
@@ -1316,16 +1326,19 @@ export class Sandbox {
    * await sandbox.updateNetworkSettings({ networkBlockAll: false });
    * // Allow only specific domains
    * await sandbox.updateNetworkSettings({ domainAllowList: 'example.com,*.daytona.io' });
+   * // Rotate the proxy credentials
+   * await sandbox.updateNetworkSettings({ outboundProxyUrl: 'http://user:new-pass@proxy.example.com:3128' });
    */
   @WithInstrumentation()
   public async updateNetworkSettings(settings: UpdateSandboxNetworkSettings): Promise<void> {
     if (
       settings.networkBlockAll === undefined &&
       settings.networkAllowList === undefined &&
-      settings.domainAllowList === undefined
+      settings.domainAllowList === undefined &&
+      settings.outboundProxyUrl === undefined
     ) {
       throw new DaytonaInvalidArgumentError(
-        'At least one of networkBlockAll, networkAllowList or domainAllowList must be set',
+        'At least one of networkBlockAll, networkAllowList, domainAllowList or outboundProxyUrl must be set',
       )
     }
     const response = await this.sandboxApi.updateNetworkSettings(this.id, settings)

@@ -135,6 +135,7 @@ const makeSandbox = (
     removeSandboxNodes: jest.fn(),
     replaceSandboxNode: jest.fn(),
     getGangMembershipOperation: jest.fn(),
+    updateNetworkSettings: jest.fn(),
   }
   const subscriptionManager: SubscriptionManagerMock = {
     subscribe: jest.fn(() => subscribeReturns),
@@ -736,6 +737,35 @@ describe('Sandbox', () => {
     const { sandbox } = makeSandbox()
     const call = (sandbox as unknown as Record<string, (n: number) => Promise<void>>)[method].bind(sandbox)
     await expect(call(arg)).rejects.toThrow(message)
+  })
+
+  it('rotates the outbound proxy URL through network settings', async () => {
+    const { sandbox, sandboxApi } = makeSandbox({ outboundProxyUrl: 'http://old@proxy.example.com:3128' })
+    const newUrl = 'http://new@proxy.example.com:3128'
+    sandboxApi.updateNetworkSettings.mockResolvedValue(createApiResponse({ ...baseDto, outboundProxyUrl: newUrl }))
+
+    await sandbox.updateNetworkSettings({ outboundProxyUrl: newUrl })
+
+    expect(sandboxApi.updateNetworkSettings).toHaveBeenCalledWith(sandbox.id, { outboundProxyUrl: newUrl })
+    expect(sandbox.outboundProxyUrl).toBe(newUrl)
+  })
+
+  it('removes the outbound proxy with an empty string', async () => {
+    const { sandbox, sandboxApi } = makeSandbox({ outboundProxyUrl: 'http://old@proxy.example.com:3128' })
+    sandboxApi.updateNetworkSettings.mockResolvedValue(createApiResponse({ ...baseDto }))
+
+    await sandbox.updateNetworkSettings({ outboundProxyUrl: '' })
+
+    expect(sandboxApi.updateNetworkSettings).toHaveBeenCalledWith(sandbox.id, { outboundProxyUrl: '' })
+    expect(JSON.stringify(sandboxApi.updateNetworkSettings.mock.calls[0][1])).toBe('{"outboundProxyUrl":""}')
+    expect(sandbox.outboundProxyUrl).toBeUndefined()
+  })
+
+  it('refuses network settings with nothing to change', async () => {
+    const { sandbox, sandboxApi } = makeSandbox()
+
+    await expect(sandbox.updateNetworkSettings({})).rejects.toThrow(/outboundProxyUrl/)
+    expect(sandboxApi.updateNetworkSettings).not.toHaveBeenCalled()
   })
 
   it('updates labels and lifecycle intervals', async () => {

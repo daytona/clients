@@ -439,6 +439,43 @@ class TestSandboxOperations:
         assert result == new_labels
         assert sandbox.labels == new_labels
 
+    def test_update_network_settings_rotates_outbound_proxy_url(
+        self, sandbox_dto, mock_toolbox_api_client, mock_sandbox_api
+    ):
+        sandbox = make_sandbox(sandbox_dto, mock_toolbox_api_client, mock_sandbox_api)
+        new_url = "http://user:new@proxy.example.com:3128"
+        mock_sandbox_api.update_network_settings.return_value = make_sandbox_dto(outbound_proxy_url=new_url)
+
+        sandbox.update_network_settings(outbound_proxy_url=new_url)
+
+        body = mock_sandbox_api.update_network_settings.call_args.args[1]
+        assert body.to_dict() == {"outboundProxyUrl": new_url}
+        assert sandbox.outbound_proxy_url == new_url
+
+    def test_update_network_settings_removes_outbound_proxy_with_empty_string(
+        self, sandbox_dto, mock_toolbox_api_client, mock_sandbox_api
+    ):
+        sandbox = make_sandbox(
+            make_sandbox_dto(outbound_proxy_url="http://proxy.example.com:3128"),
+            mock_toolbox_api_client,
+            mock_sandbox_api,
+        )
+        mock_sandbox_api.update_network_settings.return_value = make_sandbox_dto()
+
+        assert sandbox.outbound_proxy_url == "http://proxy.example.com:3128"
+
+        sandbox.update_network_settings(outbound_proxy_url="", network_block_all=False)
+
+        body = mock_sandbox_api.update_network_settings.call_args.args[1]
+        assert body.to_dict() == {"networkBlockAll": False, "outboundProxyUrl": ""}
+        assert sandbox.outbound_proxy_url is None
+
+    def test_update_network_settings_requires_a_setting(self, sandbox_dto, mock_toolbox_api_client, mock_sandbox_api):
+        sandbox = make_sandbox(sandbox_dto, mock_toolbox_api_client, mock_sandbox_api)
+        with pytest.raises(DaytonaValidationError, match="outbound_proxy_url"):
+            sandbox.update_network_settings()
+        mock_sandbox_api.update_network_settings.assert_not_called()
+
     def test_create_lsp_server(self, sandbox_dto, mock_toolbox_api_client, mock_sandbox_api):
         from daytona._sync.lsp_server import LspServer
 

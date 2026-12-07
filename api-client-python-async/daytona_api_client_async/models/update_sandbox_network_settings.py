@@ -33,8 +33,9 @@ class UpdateSandboxNetworkSettings(BaseModel):
     network_block_all: Optional[StrictBool] = Field(default=None, description="Whether to block all network access for the sandbox", serialization_alias="networkBlockAll")
     network_allow_list: Optional[StrictStr] = Field(default=None, description="Comma-separated list of allowed CIDR network addresses for the sandbox", serialization_alias="networkAllowList")
     domain_allow_list: Optional[StrictStr] = Field(default=None, description="Comma-separated list of allowed domains for the sandbox", serialization_alias="domainAllowList")
+    outbound_proxy_url: Optional[StrictStr] = Field(default=None, description="Replaces the outbound proxy URL of a sandbox that was created with one (for example to rotate the proxy credentials), or removes it when an empty string (a blank value is refused): the sandbox then egresses directly; removing again stores nothing and re-sends the removal to a running sandbox. Removing is permanent for the sandbox: a proxy cannot be set on it again, so to switch proxies send the new URL rather than removing first. Cannot add a proxy to a sandbox created without one: its traffic does not go through the proxy chain, which is set up when a sandbox is created with a proxy. When sent with the other fields, the URL is checked first (a refused URL changes nothing), then the policy change is stored and sent to the runner, then the URL is stored and pushed; should storing the URL fail after that, retry with outboundProxyUrl alone (the policy change was already stored and sent). On supported runners a running sandbox switches to the new URL (or drops the proxy) without a restart, once its runner has finished any operation in progress on it (connections open through the previous proxy are closed). Otherwise, and for stopped or archived sandboxes, it is used from the next start. While the runner applies it (usually seconds), other changes to the sandbox (network settings, resize, snapshot) may be refused with 409; retry them.", serialization_alias="outboundProxyUrl")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["networkBlockAll", "networkAllowList", "domainAllowList"]
+    __properties: ClassVar[List[str]] = ["networkBlockAll", "networkAllowList", "domainAllowList", "outboundProxyUrl"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -95,7 +96,8 @@ class UpdateSandboxNetworkSettings(BaseModel):
         _obj = cls.model_validate({
             "network_block_all": obj.get("networkBlockAll"),
             "network_allow_list": obj.get("networkAllowList"),
-            "domain_allow_list": obj.get("domainAllowList")
+            "domain_allow_list": obj.get("domainAllowList"),
+            "outbound_proxy_url": obj.get("outboundProxyUrl")
         })
         # store additional fields in additional_properties
         for _key in obj.keys():

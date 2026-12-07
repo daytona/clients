@@ -1345,38 +1345,58 @@ class Sandbox(SandboxDto):
         network_block_all: bool | None = None,
         network_allow_list: str | None = None,
         domain_allow_list: str | None = None,
+        outbound_proxy_url: str | None = None,
         request_timeout: float | None = None,
     ) -> None:
-        """Updates outbound network policy on the runner (block all, restore access, or CIDR allow list).
+        """Updates outbound network policy on the runner (block all, restore access, or CIDR allow list),
+        and/or replaces or removes the Sandbox's outbound proxy URL.
 
         Args:
             network_block_all: When ``True``, blocks all outbound traffic. When ``False``, restores general
                 outbound access (and clears a stored allow list).
             network_allow_list: Comma-separated IPv4 CIDRs to allow; implies not blocking all.
             domain_allow_list: Comma-separated domains to allow; implies not blocking all.
+            outbound_proxy_url: New outbound proxy URL for a Sandbox created with one, for example to rotate
+                its credentials. An empty string removes the proxy, and the Sandbox then egresses directly;
+                removal is permanent for the Sandbox, so to switch proxies pass the new URL instead. A proxy
+                cannot be added to a Sandbox created without one. On supported runners a running Sandbox
+                switches without a restart; otherwise, and for a stopped or archived Sandbox, the new URL is
+                used from the next start. Can be combined with the other settings; such a call is not atomic:
+                if it fails, the other settings may or may not have been applied. Retrying the same call is safe.
+                A blank (whitespace-only) value is refused. While the runner applies the new URL, other
+                changes to the Sandbox may be refused with a conflict; retry them.
             request_timeout (float | None): Optional client-side request timeout in seconds. Client-side
                 only. It bounds how long the SDK waits for the HTTP response and does not cancel
                 the operation on the server. Positive values under 1 second are rounded up to 1
                 second; 0 disables the client-side timeout and negative values are rejected.
 
         Raises:
-            DaytonaValidationError: If neither argument is set.
+            DaytonaValidationError: If none of the settings is set.
 
         Example:
             ```python
             sandbox.update_network_settings(network_block_all=True)
             sandbox.update_network_settings(network_block_all=False)
+            # Rotate the proxy credentials
+            sandbox.update_network_settings(outbound_proxy_url="http://user:new-pass@proxy.example.com:3128")
             ```
         """
-        if network_block_all is None and network_allow_list is None and domain_allow_list is None:
+        if (
+            network_block_all is None
+            and network_allow_list is None
+            and domain_allow_list is None
+            and outbound_proxy_url is None
+        ):
             raise DaytonaValidationError(
-                "At least one of network_block_all, network_allow_list or domain_allow_list must be set"
+                "At least one of network_block_all, network_allow_list, domain_allow_list or outbound_proxy_url"
+                + " must be set"
             )
 
         body = UpdateSandboxNetworkSettings(
             network_block_all=network_block_all,
             network_allow_list=network_allow_list,
             domain_allow_list=domain_allow_list,
+            outbound_proxy_url=outbound_proxy_url,
         )
         updated = self._sandbox_api.update_network_settings(
             self.id, body, _request_timeout=http_timeout(request_timeout)
@@ -1384,6 +1404,7 @@ class Sandbox(SandboxDto):
         self.network_block_all = updated.network_block_all
         self.network_allow_list = updated.network_allow_list
         self.domain_allow_list = updated.domain_allow_list
+        self.outbound_proxy_url = updated.outbound_proxy_url
 
     @intercept_errors(message_prefix="Failed to update secrets: ")
     @with_instrumentation()

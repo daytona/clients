@@ -15,6 +15,7 @@ import io.daytona.api.client.model.SandboxDesiredState;
 import io.daytona.api.client.model.SandboxLabels;
 import io.daytona.api.client.model.SandboxState;
 import io.daytona.api.client.model.ToolboxProxyUrl;
+import io.daytona.api.client.model.UpdateSandboxNetworkSettings;
 import io.daytona.api.client.model.UpdateSandboxSecrets;
 import io.daytona.sdk.exception.DaytonaBadRequestException;
 import io.daytona.sdk.exception.DaytonaConflictException;
@@ -474,6 +475,35 @@ class SandboxTest {
         assertThat(loaded.getDesiredState()).isEqualTo(SandboxDesiredState.STARTED);
         assertThat(loaded.getDaemonVersion()).isEqualTo("1.2.3");
         assertThat(loaded.getOtelEndpointOverride()).isNull();
+    }
+
+    @Test
+    void updateNetworkSettingsSendsOutboundProxyUrlAndUpdatesLocalState() {
+        String newUrl = "http://new@proxy.example.com:3128";
+        io.daytona.api.client.model.Sandbox refreshed = TestSupport.mainSandbox("sb-1", SandboxState.STARTED);
+        refreshed.setOutboundProxyUrl(newUrl);
+        when(sandboxApi.updateNetworkSettings(eq("sb-1"), any(UpdateSandboxNetworkSettings.class), isNull())).thenReturn(refreshed);
+
+        sandbox.updateNetworkSettings(new UpdateSandboxNetworkSettings().outboundProxyUrl(newUrl));
+
+        ArgumentCaptor<UpdateSandboxNetworkSettings> captor = ArgumentCaptor.forClass(UpdateSandboxNetworkSettings.class);
+        verify(sandboxApi).updateNetworkSettings(eq("sb-1"), captor.capture(), isNull());
+        assertThat(captor.getValue().getOutboundProxyUrl()).isEqualTo(newUrl);
+        assertThat(sandbox.getOutboundProxyUrl()).isEqualTo(newUrl);
+    }
+
+    @Test
+    void updateNetworkSettingsRemovesOutboundProxyWithEmptyString() {
+        TestSupport.setField(sandbox, "outboundProxyUrl", "http://old@proxy.example.com:3128");
+        when(sandboxApi.updateNetworkSettings(eq("sb-1"), any(UpdateSandboxNetworkSettings.class), isNull()))
+                .thenReturn(TestSupport.mainSandbox("sb-1", SandboxState.STARTED));
+
+        sandbox.updateNetworkSettings(new UpdateSandboxNetworkSettings().outboundProxyUrl(""));
+
+        ArgumentCaptor<UpdateSandboxNetworkSettings> captor = ArgumentCaptor.forClass(UpdateSandboxNetworkSettings.class);
+        verify(sandboxApi).updateNetworkSettings(eq("sb-1"), captor.capture(), isNull());
+        assertThat(io.daytona.api.client.JSON.serialize(captor.getValue())).isEqualTo("{\"outboundProxyUrl\":\"\"}");
+        assertThat(sandbox.getOutboundProxyUrl()).isNull();
     }
 
     @Test

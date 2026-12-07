@@ -357,6 +357,41 @@ RSpec.describe Daytona::Sandbox do
     end
   end
 
+  describe '#update_network_settings' do
+    let(:sandbox_dto) { build_sandbox_dto(outbound_proxy_url: 'http://old@proxy.example.com:3128') }
+
+    it 'rotates the outbound proxy URL' do
+      new_url = 'http://new@proxy.example.com:3128'
+      allow(sandbox_api).to receive(:update_network_settings).and_return(build_sandbox_dto(outbound_proxy_url: new_url))
+
+      sandbox.update_network_settings(outbound_proxy_url: new_url)
+
+      expect(sandbox_api).to have_received(:update_network_settings) do |id, request|
+        expect(id).to eq('sandbox-123')
+        expect(request.to_hash).to eq({ outboundProxyUrl: new_url })
+      end
+      expect(sandbox.outbound_proxy_url).to eq(new_url)
+    end
+
+    it 'removes the outbound proxy with an empty string' do
+      allow(sandbox_api).to receive(:update_network_settings).and_return(build_sandbox_dto)
+
+      sandbox.update_network_settings(outbound_proxy_url: '', network_block_all: false)
+
+      expect(sandbox_api).to have_received(:update_network_settings) do |_id, request|
+        expect(request.to_hash).to eq({ networkBlockAll: false, outboundProxyUrl: '' })
+      end
+      expect(sandbox.outbound_proxy_url).to be_nil
+    end
+
+    it 'raises when nothing is set' do
+      allow(sandbox_api).to receive(:update_network_settings)
+
+      expect { sandbox.update_network_settings }.to raise_error(Daytona::Sdk::Error, /outbound_proxy_url/)
+      expect(sandbox_api).not_to have_received(:update_network_settings)
+    end
+  end
+
   describe '#update_secrets' do
     it 'converts the hash to an array of single-entry hashes and refreshes state' do
       allow(sandbox_api).to receive(:update_sandbox_secrets)

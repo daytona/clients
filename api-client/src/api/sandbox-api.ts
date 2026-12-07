@@ -2445,7 +2445,7 @@ export const SandboxApiAxiosParamCreator = function (configuration?: Configurati
             };
         },
         /**
-         * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list).
+         * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list). Can also replace or remove (empty value, permanent for the sandbox) the outbound proxy URL of a sandbox created with one, alone or together with the policy fields; on supported runners a running sandbox switches without a restart, otherwise from the next start.
          * @summary Update sandbox network settings
          * @param {string} sandboxIdOrName ID or name of the sandbox
          * @param {UpdateSandboxNetworkSettings} updateSandboxNetworkSettings 
@@ -3397,7 +3397,7 @@ export const SandboxApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
-         * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list).
+         * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list). Can also replace or remove (empty value, permanent for the sandbox) the outbound proxy URL of a sandbox created with one, alone or together with the policy fields; on supported runners a running sandbox switches without a restart, otherwise from the next start.
          * @summary Update sandbox network settings
          * @param {string} sandboxIdOrName ID or name of the sandbox
          * @param {UpdateSandboxNetworkSettings} updateSandboxNetworkSettings 
@@ -4047,7 +4047,7 @@ export const SandboxApiFactory = function (configuration?: Configuration, basePa
             return localVarFp.updateLastActivity(sandboxId, xDaytonaOrganizationID, updateLastActivity, options).then((request) => request(axios, basePath));
         },
         /**
-         * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list).
+         * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list). Can also replace or remove (empty value, permanent for the sandbox) the outbound proxy URL of a sandbox created with one, alone or together with the policy fields; on supported runners a running sandbox switches without a restart, otherwise from the next start.
          * @summary Update sandbox network settings
          * @param {string} sandboxIdOrName ID or name of the sandbox
          * @param {UpdateSandboxNetworkSettings} updateSandboxNetworkSettings 
@@ -4725,7 +4725,7 @@ export class SandboxApi extends BaseAPI {
     }
 
     /**
-     * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list).
+     * Changes outbound network policy on the runner for a running sandbox (for example block all traffic, restore access, or set a CIDR allow list). Can also replace or remove (empty value, permanent for the sandbox) the outbound proxy URL of a sandbox created with one, alone or together with the policy fields; on supported runners a running sandbox switches without a restart, otherwise from the next start.
      * @summary Update sandbox network settings
      * @param {string} sandboxIdOrName ID or name of the sandbox
      * @param {UpdateSandboxNetworkSettings} updateSandboxNetworkSettings 

@@ -411,6 +411,51 @@ class TestAsyncSandboxOperations:
         result = await sandbox.set_labels(new_labels)
         assert result == new_labels
 
+    @pytest.mark.asyncio
+    async def test_update_network_settings_rotates_outbound_proxy_url(
+        self, sandbox_dto, mock_async_toolbox_api_client, mock_async_sandbox_api
+    ):
+        sandbox = make_async_sandbox(sandbox_dto, mock_async_toolbox_api_client, mock_async_sandbox_api)
+        new_url = "http://user:new@proxy.example.com:3128"
+        mock_async_sandbox_api.update_network_settings = AsyncMock(
+            return_value=make_sandbox_dto(outbound_proxy_url=new_url)
+        )
+
+        await sandbox.update_network_settings(outbound_proxy_url=new_url)
+
+        body = mock_async_sandbox_api.update_network_settings.call_args.args[1]
+        assert body.to_dict() == {"outboundProxyUrl": new_url}
+        assert sandbox.outbound_proxy_url == new_url
+
+    @pytest.mark.asyncio
+    async def test_update_network_settings_removes_outbound_proxy_with_empty_string(
+        self, sandbox_dto, mock_async_toolbox_api_client, mock_async_sandbox_api
+    ):
+        sandbox = make_async_sandbox(
+            make_sandbox_dto(outbound_proxy_url="http://proxy.example.com:3128"),
+            mock_async_toolbox_api_client,
+            mock_async_sandbox_api,
+        )
+        mock_async_sandbox_api.update_network_settings = AsyncMock(return_value=make_sandbox_dto())
+
+        assert sandbox.outbound_proxy_url == "http://proxy.example.com:3128"
+
+        await sandbox.update_network_settings(outbound_proxy_url="", network_block_all=False)
+
+        body = mock_async_sandbox_api.update_network_settings.call_args.args[1]
+        assert body.to_dict() == {"networkBlockAll": False, "outboundProxyUrl": ""}
+        assert sandbox.outbound_proxy_url is None
+
+    @pytest.mark.asyncio
+    async def test_update_network_settings_requires_a_setting(
+        self, sandbox_dto, mock_async_toolbox_api_client, mock_async_sandbox_api
+    ):
+        sandbox = make_async_sandbox(sandbox_dto, mock_async_toolbox_api_client, mock_async_sandbox_api)
+        mock_async_sandbox_api.update_network_settings = AsyncMock()
+        with pytest.raises(DaytonaValidationError, match="outbound_proxy_url"):
+            await sandbox.update_network_settings()
+        mock_async_sandbox_api.update_network_settings.assert_not_called()
+
     def test_create_lsp_server(self, sandbox_dto, mock_async_toolbox_api_client, mock_async_sandbox_api):
         from daytona._async.lsp_server import AsyncLspServer
 
